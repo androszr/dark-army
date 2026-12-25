@@ -32,11 +32,19 @@ work, running too long or holding too much memory in one program is ended
 ``xcodebuild test`` is tried once more on another booted iPhone. One line per
 run or wait goes to ``suite-runs.jsonl`` beside the lock.
 
+A run from a card's folder is counted against that card's run allowance: the
+record says how many it has used, every run prints the count, and past the limit
+(or after a second stuck end of one kind) an ordinary run is refused. The exact
+whole-suite commands are never refused for the count. The Lead Agent adds runs:
+
+    python3 tools/suite_lock.py --grant N --by lead|person --reason "<why>"
+
 Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
-leave: nothing ran. Exit 77 means the command was not queued: nothing ran.
-Exit 76 means the run was ended: not a pass and not a
-failure. Neither is a test failure. A lock that cannot be opened at all runs
-the command unlocked.
+leave: nothing ran. Exit 77 means nothing ran either: the command was not queued,
+or the card's allowance refused it (`CARD RUNS USED`, `STUCK TWICE ON THIS
+CARD`). Exit 76 means the run was ended: not a pass and not a failure. None of
+them is a test failure. A lock that cannot be opened at all runs the command
+unlocked.
 
 Stdlib only and Python 3.9-compatible: it runs under whatever ``python3`` the
 agent's shell has. The contract is ``docs/machine-load.md``, *One suite at a
@@ -69,6 +77,25 @@ TIMEOUT_ENV = "DARK_ARMY_SUITE_LOCK_TIMEOUT"
 EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
 EXIT_REFUSED = 77
+#: A card's run allowance, counted over all its rounds and sessions.
+CARD_RUNS = 20
+CARD_PHONE_RUNS = 8
+CARD_RUNS_WARN = 12
+GRANT_NAME = "suite-grants.jsonl"
+GRANT_MOST = 5
+GRANT_BY = ("lead", "person")
+GRANT_REASON_MOST = 200
+#: Row endings where nothing ran, so nothing is counted.
+NOT_RUN = ("left", "gave_up", "refused")
+CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
+#: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
+HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
+PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PHONE_SUITE = re.compile(
+    r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
+    r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
+    r'-skipPackagePluginValidation '
+    r'''-derivedDataPath (?:"[^"]*"|'[^']*'|[^\s;&|]+)''')
 NEXT_STEP = ("suite lock: run the same command once more; if that wait runs out too, stop and "
              "report it. No retry loop: a call moved to the background keeps its place")
 REPEAT_EVERY = 60.0
@@ -723,6 +750,224 @@ def renamed(command: "List[str]", old: str, new: str) -> "List[str]":
     return [pattern.sub(lambda m: m.group(1) + new, word) for word in command]
 
 
+# --- a card's run allowance ------------------------------------------------------
+
+
+def card_of(cwd: str) -> str:
+    """The card whose folder `cwd` is in (8 hex), or "". No card, no limit."""
+    found = CARD_ID.search(cwd or "")
+    return found.group(1) if found else ""
+
+
+def _unwrapped(command: "List[str]") -> "List[str]":
+    """The command without the priority and simulator wrappers before it."""
+    words = list(command)
+    while words:
+        if os.path.basename(words[0]) == "low-priority.sh":
+            words = words[1:]
+        elif (len(words) > 4 and os.path.basename(words[0]) == "bash"
+              and os.path.basename(words[1]) == "gate.sh"
+              and words[2:4] == ["simulator", "--"]):
+            words = words[4:]
+        else:
+            break
+    return words
+
+
+def suite_of(command: "List[str]") -> str:
+    """`host`, `panel` or `phone` when the command is exactly that whole suite,
+    else "". One word added or changed is not a whole suite."""
+    words = _unwrapped(command)
+    if not words:
+        return ""
+    if words[0].endswith(".venv/bin/pytest") and words[1:] == HOST_SUITE_ARGS:
+        return "host"
+    if len(words) != 3 or words[1] != "-c" or os.path.basename(words[0]) not in ("sh", "bash"):
+        return ""
+    if words[2] == PANEL_SUITE:
+        return "panel"
+    return "phone" if PHONE_SUITE.fullmatch(words[2]) else ""
+
+
+def is_phone_test(command: "List[str]") -> bool:
+    return bool(XCODEBUILD_TEST.search(" ".join(command)))
+
+
+def _phone_row(row: dict) -> bool:
+    # A row without the key is an older tool's: its device says it.
+    return bool(row["phone"]) if "phone" in row else bool(row.get("device"))
+
+
+def _seconds(value) -> float:
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def _lines(path: Path) -> "List[dict]":
+    """The JSON objects of a file, [] when there is none. Raises on a file that
+    cannot be read or a line that is not an object."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return []
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError("not an object")
+    return rows
+
+
+def read_grants(folder: Path, card: str) -> "List[dict]":
+    """The card's grants. A missing or unreadable file means none; a bad line
+    is skipped on its own."""
+    try:
+        data = (folder / GRANT_NAME).read_bytes()
+    except OSError:
+        return []
+    grants = []
+    for line in data.splitlines():
+        try:
+            grant = json.loads(line.decode("utf-8"))
+        except ValueError:
+            continue
+        if (isinstance(grant, dict) and grant.get("card") == card
+                and isinstance(grant.get("runs"), int)):
+            grants.append(grant)
+    return grants
+
+
+def _empty_tally() -> dict:
+    return {"runs": 0, "phone": 0, "added": 0, "stuck": {"phone": 0, "other": 0},
+            "red": {"host": 0, "panel": 0, "phone": 0}}
+
+
+def _test_failure(row: dict) -> bool:
+    """Whether the run itself went red. A run the queue ended or turned back, a
+    command that could not start and a signal prove nothing about the code."""
+    code = row.get("code")
+    return (row.get("ended") == "own" and isinstance(code, int) and 0 < code < 128
+            and code not in (EXIT_TIMEOUT, EXIT_STUCK, 126, 127))
+
+
+def _turned_back(row: dict) -> bool:
+    # A phone run that waited for its simulator, or met a looping one, exits 75
+    # with nothing run. Its row ends `own`, and names a phone.
+    return row.get("code") == EXIT_TIMEOUT and bool(_phone_row(row) or row.get("device"))
+
+
+def card_tally(folder: Path, card: str, rows: "Optional[List[dict]]" = None) -> dict:
+    """What the card has used, from the record in `folder`: `runs` and `phone`
+    (rows that ran, not the merge check's), `added` by grants, the stuck ends of
+    each kind since the last grant, and per whole suite the test failures in a
+    row since then among runs started past the limit. A record that cannot be
+    read gives an empty tally marked `unread`, so the run goes ahead."""
+    tally = _empty_tally()
+    try:
+        if rows is None:
+            rows = _lines(folder / RECORD_NAME)
+        grants = read_grants(folder, card)
+        tally["added"] = sum(g["runs"] for g in grants)
+        since = max([_seconds(g.get("at")) for g in grants] or [0.0])
+        for row in rows:
+            if (card_of(str(row.get("cwd") or "")) != card or row.get("front") is True
+                    or row.get("ended") in NOT_RUN or _turned_back(row)):
+                continue
+            phone = _phone_row(row)
+            suite = row.get("suite")
+            past = (tally["runs"] >= CARD_RUNS + tally["added"]
+                    or (suite == "phone"
+                        and tally["phone"] >= CARD_PHONE_RUNS + tally["added"]))
+            tally["runs"] += 1
+            tally["phone"] += phone
+            ended = sum(_seconds(row.get(key)) for key in ("at", "wait_s", "held_s"))
+            if since and ended <= since:
+                continue
+            if row.get("ended") == "stuck":
+                tally["stuck"]["phone" if phone else "other"] += 1
+            elif suite in tally["red"]:
+                if row.get("code") == 0:
+                    tally["red"][suite] = 0
+                elif past and _test_failure(row):
+                    tally["red"][suite] += 1
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return dict(_empty_tally(), unread=True)
+    return tally
+
+
+def count_line(tally: dict, this_run: bool = False, phone: bool = False) -> str:
+    if tally.get("unread"):
+        return "card runs: unknown \u2014 the record cannot be read"
+    runs = tally["runs"] + this_run
+    line = "card runs: %d of %d, phone tests %d of %d" % (
+        runs, CARD_RUNS + tally["added"], tally["phone"] + (this_run and phone),
+        CARD_PHONE_RUNS + tally["added"])
+    if this_run and runs >= CARD_RUNS_WARN:
+        line += (" \u2014 more than most cards ever need; say what is still red before "
+                 "the next run")
+    return line
+
+
+def refusal(tally: dict, command: "List[str]") -> "Optional[str]":
+    """Why this run may not start, or None. The first line begins `CARD RUNS
+    USED` or `STUCK TWICE ON THIS CARD`."""
+    phone = is_phone_test(command)
+    suite = suite_of(command)
+    grant = ('the Lead Agent adds runs: python3 tools/suite_lock.py --grant %d --by lead '
+             '--reason "<why>"' % GRANT_MOST)
+    if tally["stuck"]["phone" if phone else "other"] >= 2:
+        return ("STUCK TWICE ON THIS CARD: the queue has ended two %s on this card, so no more "
+                "of them start.\nThe build stops here: report a fault in the tools and do not "
+                "look for the cause in the card. If the hang is the card's own, %s."
+                % ("phone tests" if phone else "runs of other kinds", grant))
+    used = count_line(tally)
+    if suite:
+        if tally["red"].get(suite, 0) < 2:
+            return None
+        return ("CARD RUNS USED: the whole %s suite has been red twice past the limit, so the "
+                "code is not final (%s).\nThe build stops here: ask the Lead Agent; %s."
+                % (suite, used, grant))
+    if tally["runs"] >= CARD_RUNS + tally["added"]:
+        what = "this card's test runs are used up"
+    elif phone and tally["phone"] >= CARD_PHONE_RUNS + tally["added"]:
+        what = "this card's phone test runs are used up"
+    else:
+        return None
+    return ("CARD RUNS USED: %s (%s).\nThe build stops here. Two ways on: %s; or, for finished "
+            "code only, run the exact whole-suite command, which is never refused for the count."
+            % (what, used, grant))
+
+
+def one_line(text: str) -> str:
+    """Typed words as one printable line: control characters dropped."""
+    return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())
+
+
+def add_grant(folder: Path, card: str, runs: int, by: str, reason: str) -> bool:
+    """One line in the grants file (0600). False when it could not be written or
+    does not read back."""
+    grant = {"v": 1, "at": round(time.time(), 1), "card": card, "runs": runs, "by": by,
+             "reason": reason[:GRANT_REASON_MOST]}
+    try:
+        fd = os.open(str(folder / GRANT_NAME), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            line = (json.dumps(grant) + "\n").encode("utf-8")
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                line = b"\n" + line  # a half-written line must not swallow this one
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return grant in read_grants(folder, card)
+
+
+def _cwd() -> str:
+    try:
+        return os.getcwd()
+    except OSError:
+        return ""
+
+
 # --- the record ------------------------------------------------------------------
 
 
@@ -751,12 +996,8 @@ def record(lock: Path, row: dict, trim: bool = False) -> None:
 
 def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: float = 0.0,
          device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0,
-         front: bool = False, build: str = "") -> dict:
-    try:
-        cwd = os.getcwd()
-    except OSError:
-        cwd = ""
-    row = {"v": 1, "at": round(at, 1), "label": label, "cwd": cwd,
+         front: bool = False, build: str = "", command: "Tuple[str, ...]" = ()) -> dict:
+    row = {"v": 1, "at": round(at, 1), "label": label, "cwd": _cwd(),
            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
            "ended": ended, "tries": tries, "code": code,
            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
@@ -764,6 +1005,15 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
         row["front"] = True
     if build:
         row["build"] = build  # an app build: `lane` or `line`
+    # What kind of run it was, never the command itself.
+    words = list(command)
+    suite = suite_of(words)
+    if suite:
+        row["suite"] = suite
+    if words and is_phone_test(words):
+        row["phone"] = True
+    elif words and iphone_of(words):
+        row["phone"] = False  # a build that names a phone is not a phone test
     return row
 
 
@@ -916,8 +1166,47 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               "start it again once", file=sys.stderr, flush=True)
         code = EXIT_STUCK
     record(path, _row(label, at, waited, reason or "own", code, time.monotonic() - started,
-                      device, tries, quiet, peak, args.front, build), trim=locked)
+                      device, tries, quiet, peak, args.front, build, command), trim=locked)
     return code
+
+
+def admitted(path: Path, command: "List[str]", label: str, at: float, waited: float,
+             announce: bool) -> bool:
+    """Ask the card's allowance. A refusal is printed and written down; with
+    `announce` an admitted run says the count. No card folder: always admitted."""
+    card = card_of(_cwd())
+    if not card:
+        return True
+    tally = card_tally(path.parent, card)
+    why = refusal(tally, command)
+    if why is None:
+        if announce:
+            print(count_line(tally, True, is_phone_test(command)), file=sys.stderr, flush=True)
+        return True
+    print(why, file=sys.stderr, flush=True)
+    record(path, _row(label, at, waited, "refused", EXIT_REFUSED, command=command))
+    return False
+
+
+def grant_runs(parser: argparse.ArgumentParser, args) -> int:
+    card = card_of(_cwd())
+    if args.command:
+        parser.error("--grant takes no command")
+    if not card:
+        parser.error("--grant is run in the card's own folder")
+    if not 1 <= args.grant <= GRANT_MOST:
+        parser.error("--grant takes 1 to %d runs" % GRANT_MOST)
+    if args.by is None:
+        parser.error("--grant needs --by %s" % " or ".join(GRANT_BY))
+    reason = one_line(args.reason or "")
+    if not reason:
+        parser.error("--grant needs a --reason")
+    folder = lock_path().parent
+    if not add_grant(folder, card, args.grant, args.by, reason):
+        print("suite lock: the grant could not be written", file=sys.stderr)
+        return 1
+    print(count_line(card_tally(folder, card)))
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -941,8 +1230,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                              "look pictures 1800, a phone release build 3000; 0: off)")
     parser.add_argument("--memory-limit", type=float, default=MEMORY_LIMIT,
                         help="end a run when one program holds this many GB (0: off)")
+    parser.add_argument("--grant", type=int, default=None,
+                        help="add this many runs (1 to 5) to the card whose folder this is")
+    parser.add_argument("--by", choices=GRANT_BY, default=None, help="who adds them")
+    parser.add_argument("--reason", default=None, help="why, written beside the grant")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
+    if args.grant is not None:
+        return grant_runs(parser, args)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("no command after --")
@@ -961,12 +1256,18 @@ def main(argv: Optional[List[str]] = None) -> int:
               file=sys.stderr, flush=True)
         record(path, _row(label, at, 0.0, "refused", EXIT_REFUSED))
         return EXIT_REFUSED
+    # The card's allowance. The merge check's `--front` is never asked; nor is a
+    # re-entrant run, which left above.
+    if not args.front and not admitted(path, command, label, at, 0.0, False):
+        return EXIT_REFUSED
     build, short = "", False
     if phone and only_builds(command):
         short = not overran(path)
         build = "lane" if short else "line"
     fd, writable = open_lock(path)
     if fd is None:
+        if not args.front and not admitted(path, command, label, at, 0.0, True):
+            return EXIT_REFUSED
         return take_turn(command, None, label, args, path, at, 0.0, False, build)
     try:
         joined = time.monotonic()
@@ -988,6 +1289,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if waited >= 1.0 or args.front:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
+        # Asked again: other runs of this card may have ended while it waited.
+        if not args.front and not admitted(path, command, label, at, waited, True):
+            return EXIT_REFUSED
         if writable:
             write_holder(fd, label, args.front, short)
         return take_turn(command, os.getpid(), label, args, path, at, waited, True, build)

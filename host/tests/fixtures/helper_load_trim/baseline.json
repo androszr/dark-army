@@ -1558,6 +1558,16 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "Three triggers, over this run's baseline delta: packaging (installing, hooks and the agent pack), saved data",
    "why": "The path list moved to gate.sh alone; the section names the three triggers and the two floors."
+  },
+  "de7f5f6e69be": {
+   "home": ".claude/agents/bc-implementer.md",
+   "anchor": "`ledger` (`$SCRATCH/ship-attempts.json`) is **JSON Lines**: one object per",
+   "why": "The implement route says where the ledger is once; the implementer's brief, Attempt ledger, holds the rest."
+  },
+  "221df0cf0cae": {
+   "home": ".claude/agents/bc-implementer.md",
+   "anchor": "writes a `\"gate\": \"dispatch\"` row at every spawn — `attempt` `null`, the ordinal in `dispatch`",
+   "why": "The dispatch row's shape is stated in the implementer's brief; the six-dispatch cap stays in the route."
   }
  }
 }

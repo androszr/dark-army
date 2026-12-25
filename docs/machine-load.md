@@ -140,7 +140,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   and exits **77**; `gate.sh run` prints `NOT QUEUED` and it is no attempt.
   Anything it cannot read for certain, a timeout or a failed check goes ahead,
   and the merge check's `--front` runs are never read. About 2 s for a command
-  that can start.
+  that can start. A card's run allowance shares the code **77** and the
+  `refused` end word, and the first words tell them apart: `suite lock: not
+  queued:` here, `CARD RUNS USED` or `STUCK TWICE ON THIS CARD` there (*A card's
+  run allowance*).
 - **App builds take a short lane** (24 Dec 2026). A build with no test action
   goes next after the current run, still one at a time, and behind the merge
   check's front runs: `docs/card-worktrees.md`, *The merge's place in the
@@ -190,7 +193,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **The record.** `suite-runs.jsonl` beside the lock (0600): one line a run or a
   waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
   `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`,
-  `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command. An
+  `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command. A
+  recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
+  and a phone test's `"phone": true`; a row without `phone` counts as a phone
+  test when `device` is set. An
   app build's row also says `"build": "lane"` or `"line"`, and the holder line
   of one in the lane says `"short": true`. Kept to 2,000 lines past
   3,000. A merge check's rows also carry `"front": true`, read by the report's
@@ -236,6 +242,61 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
+
+## A card's run allowance
+
+*24 Dec 2026.* One card made 38 test runs. The queue now counts the runs of
+each card: 20 in all and 8 phone test runs (`CARD_RUNS`, `CARD_PHONE_RUNS` in
+`tools/suite_lock.py`), with a warning from the 12th (`CARD_RUNS_WARN`). On the
+queue's record that day the median card made 5 runs and 80% made 14 or fewer;
+of 59 cards 14 reached 12, 7 passed 20, 5 passed 8 phone test runs (four of
+them also passed 20) and 8 met either limit, nearly all from two redesigns.
+
+**What counts.** Every row of the card's folder (`.worktrees/card-<8 hex>`)
+that ran, in every session and round: a red, stuck, over-time or one-second run
+counts. Rows ending `left`, `gave_up` or `refused` and the merge check's
+`front` rows do not. A run outside a card folder (the main checkout, CI, a
+release) has no allowance. A phone run that ends 75 (the simulator stayed taken,
+or was looping) does not count, including one a loop cut off part way. An unreadable record lets the
+run go ahead and prints `card runs: unknown`. A bad line in the grants file is
+skipped on its own; an unreadable grants file means no runs were added. Because
+the record is trimmed, a card's oldest runs are forgotten after about six
+days.
+
+**What it says.** Each run of a card prints
+`card runs: 13 of 20, phone tests 5 of 8`. At the limit an ordinary run is
+refused with `CARD RUNS USED` and exit **77**: nothing runs and one row ends
+`refused`. For this refusal and the stuck-twice one, `gate.sh run` writes no
+ledger row, repeats the tool's first line and exits **3**, which stops the
+dispatch; a command that was only `not queued` stays `NOT QUEUED`, exit 77.
+Past the phone limit alone only phone tests are refused.
+
+**The closing run is never refused for the count.** The tool knows it by the
+command: the exact whole-suite command for the host, the panel or the phone,
+wrapped or not. One extra word (`-k`, `-only-testing`), an app build or a
+picture run never matches. Whole suites count like any run, and past the limit
+each may be red twice; a third needs the Lead, and a green one ends it. Only a
+test failure is a red: exit 75, 76, 126, 127 or a signal is not.
+
+**Adding runs.** In the card's folder:
+`python3 tools/suite_lock.py --grant 5 --by lead --reason "<why>"` (`--by` is
+`lead` or `person`, 1 to 5 runs, a reason is required). It appends to
+`suite-grants.jsonl` beside the lock (0600), raises both limits by that number
+and clears the stuck and twice-red counts.
+
+**Stuck twice.** Two rows of one kind (phone test, or everything else) ending
+`stuck` since the last grant refuse further runs of that kind, whole suites
+included: `STUCK TWICE ON THIS CARD`, exit 77. That is a fault in the tools, not
+in the card. Over-time and memory ends do not count here.
+
+**The report.** `python3 tools/suite_line_report.py --cards [--since <ISO>]`
+prints per card the runs, phone tests, stuck, refused and added runs (who and
+why), and ends `card runs: MET` or `NOT MET`.
+
+It is a guard against waste, not a boundary: an agent that wants to get round
+it can. It is also not the suite time budget: the allowance limits how often one
+card uses the queue, the other how many tests there are and how long a run
+takes.
 
 ## Dark Army's own share
 
@@ -530,8 +591,9 @@ them out. CI's rule is a superset and fails toward running.
 **Once per code, in the queue** (22 Dec 2026). `gate.sh run phone` takes the
 suite lock (exit 75 is no attempt) and stamps its log with the fingerprint of
 the other suites plus `xcodebuild -version`, `xcode-select -p` and the
-simulator runtimes. The checker asks `gate.sh reuse phone`: the same commit and
-bytes anywhere in the tree, the same tools, the canonical command from the
+simulator runtimes. The checker asks `gate.sh reuse phone`: the same bytes and
+tracked files anywhere in the tree (a commit of exactly those files still
+counts), the same tools, the canonical command from the
 checkout's root (only the iPhone's name is free, so `-only-testing` is refused)
 and a green summary in every bundle (`gate.sh run phone` refuses any other
 destination, an `id=` one included, before building); anything else, or a tool that cannot be

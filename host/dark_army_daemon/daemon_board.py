@@ -51,6 +51,7 @@ from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
 from . import chief_chain
+from . import card_change_request
 from . import card_line_notes
 from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import card_run_steps
@@ -1473,6 +1474,10 @@ class BoardVerbsMixin:
             # false, so the Mac draws no switch against it rather than one
             # whose write `_board_named_fields` would refuse.
             "partner_supported": True,
+            # This daemon keeps `change_request`; an older one drops the
+            # unknown field without a word, so the phone asks only where
+            # this key is true.
+            "change_request_supported": True,
             # And a seventh, on `queue_writable`'s argument once more: this
             # daemon knows the `priority` card column, and an older one
             # simply sends no key — which decodes false, so the number box
@@ -5294,7 +5299,18 @@ class BoardVerbsMixin:
             # Judged before the write, which clears the card's own mark.
             loop = asyncio.get_running_loop()
             owns = await loop.run_in_executor(None, self._batch_owned_by, before)
+            self._restore_change_request(
+                before, str(update.get("column_name")
+                            or (before or {}).get("column_name") or ""), update)
             card, detail = await self._board_call("update", card_id, update)
+            if (card is not None
+                    and str((before or {}).get("column_name") or "") == "done"
+                    and str(card.get("column_name") or "") != "done"):
+                # A bool, never the words.
+                self._log_card_event(
+                    card, "card_reopened",
+                    with_words=bool(update.get("change_request")
+                                    and card.get("change_request")))
             if card is not None:
                 await self._spend_size_tick(card)
                 card = await self._board_call("get", card_id)
@@ -5319,6 +5335,7 @@ class BoardVerbsMixin:
             # cleared: it is the cooldown, and a reset must not be a way to
             # press Start twice in a second.
             self._dispatch_baseline.pop(str(card_id), None)
+            self._change_requests_map().pop(str(card_id), None)
             self._spawn_shell_pids.pop(str(card_id), None)
             self._spawn_pty_pids.pop(str(card_id), None)
             getattr(self, "_own_terminal_dispatch", set()).discard(str(card_id))
@@ -5327,6 +5344,49 @@ class BoardVerbsMixin:
             self._refine_missing_since.pop(str(card_id), None)
             await self._publish_board()
         return card, detail
+
+    def _change_requests_map(self) -> dict:
+        """card id → the words a Start sent with a run that has not yet bound
+        (or, for a waiting batch member, has not reached). Memory-only; each
+        side reads or pops it in one dict operation."""
+        return self.__dict__.setdefault("_change_requests_sent", {})
+
+    def _restore_change_request(self, before: Optional[dict], dest: str,
+                                fields: dict) -> None:
+        """A Start cancelled before any assistant appeared: add the words it
+        took to the write that cancels it, unless newer ones are on the card
+        or in that write, or the card is headed for Done."""
+        row = before or {}
+        if (str(row.get("link_state") or "") != "dispatching" or dest == "done"
+                or row.get("change_request") or "change_request" in fields):
+            return
+        sent = self._change_requests_map().get(str(row.get("id") or ""))
+        if sent:
+            fields["change_request"] = sent
+
+    async def _settle_change_request(self, card: dict) -> bool:
+        """A Start has carried this card's words: remember them for a give-up,
+        clear them off the card and put them in its messages. Whether any
+        went."""
+        cid = str(card.get("id") or "")
+        words = str(card.get("change_request") or "")
+        self._change_requests_map().pop(cid, None)
+        if not words:
+            return False
+        self._change_requests_map()[cid] = words
+        await self._clear_change_request(cid, words)
+        return True
+
+    async def _clear_change_request(self, card_id: str, words: str) -> None:
+        if not await self._board_call(
+                "change_request_delivered", card_id, words):
+            return
+        row, _why = await self._board_call(
+            "add_message", card_id, "bob",
+            card_change_request.thread_note(words), "note", "") or (None, "")
+        if row is None:
+            logger.info("card %s: its messages took no note of the change "
+                        "asked for", card_id[:8])
 
     @staticmethod
     def _batch_head_of(card: Optional[dict]) -> bool:
@@ -5389,6 +5449,7 @@ class BoardVerbsMixin:
             # a live run whose baseline, receipt and cooldown its bind needs.
             self._dispatch_attempts.pop(str(card_id), None)
             self._dispatch_baseline.pop(str(card_id), None)
+            self._change_requests_map().pop(str(card_id), None)
             self._spawn_shell_pids.pop(str(card_id), None)
             self._spawn_pty_pids.pop(str(card_id), None)
             getattr(self, "_own_terminal_dispatch", set()).discard(str(card_id))
@@ -5649,6 +5710,7 @@ class BoardVerbsMixin:
                 }
             extra = dict(fields or {})
             if unlink is not None:
+                self._restore_change_request(current, dest, extra)
                 # The unlink wins over anything the surface sent: those keys
                 # are not in `_BOARD_FIELDS` anyway, so this is belt over
                 # braces rather than a live conflict.
@@ -5658,6 +5720,7 @@ class BoardVerbsMixin:
         if card is not None:
             if unlink is not None:
                 self._dispatch_baseline.pop(str(card_id), None)
+                self._change_requests_map().pop(str(card_id), None)
                 self._spawn_shell_pids.pop(str(card_id), None)
                 self._spawn_pty_pids.pop(str(card_id), None)
                 self._board_missing_since.pop(str(card_id), None)
@@ -6696,6 +6759,12 @@ class BoardVerbsMixin:
                     card["plan_path"], card.get("root"), roots)
                 prompt += dispatch.door_block(rubric)
         prompt += resume
+        if batch is None:
+            # What the person wants changed, last of all: it comes before
+            # everything above, the resume note included. `card` is the row
+            # read for this press, so a queued or prepared start carries the
+            # words as they are now.
+            prompt += card_change_request.block(card)
 
         # The card's own model wins; a card left at Default takes the
         # main-session model chosen for this assistant in this project
@@ -6841,6 +6910,17 @@ class BoardVerbsMixin:
                 await self._board_call(
                     "add_message", card["id"], "bob",
                     card_line_notes.delivered_thread_note(gone), "note", "")
+        # The words went with the spawn, so they leave the card now. A batch
+        # prompt was built from the rows the press read, not the re-read one:
+        # only what it held is settled, so words edited in between wait.
+        another_pass = await self._settle_change_request(
+            batch[0] if batch else card)
+        for member in (batch or [])[1:]:
+            mid = str(member.get("id") or "")
+            words = str(member.get("change_request") or "")
+            self._change_requests_map().pop(mid, None)
+            if words and mid != card["id"]:
+                self._change_requests_map()[mid] = words
         self._dispatch_attempts[card["id"]] = now
         self._dispatch_baseline[card["id"]] = baseline
         self._forget_worktree_state(str(card["id"]))
@@ -6931,6 +7011,8 @@ class BoardVerbsMixin:
                 self.track_event("card_started_above_four", {
                     "place": speed_running_before + 1, "limit": base})
         extra = {"taste": True} if taste_paths else {}
+        if another_pass:
+            extra["another_pass"] = True
         if restart:
             extra["restart"] = True
         self._log_card_event(card, "card_dispatched",
@@ -7879,6 +7961,8 @@ class BoardVerbsMixin:
         # for every other card, so its argv is byte-identical to before.
         prompt += dispatch.reopened_block(
             await self._board_call("reopened_decisions", card["id"]))
+        # What the person wants changed; only a Start clears it.
+        prompt += card_change_request.block(card)
         r_model, r_effort, r_fallback, r_picked = self._role_launch(
             card.get("root"), tool, "refine")
         argv = dispatch.with_fallback(dispatch.argv_for(
@@ -8513,6 +8597,11 @@ class BoardVerbsMixin:
                 bid) or (None, "")
             if bound is None:
                 continue
+            # This member's words were in the prompt the session opened on;
+            # they clear now, unless they were edited since.
+            sent = self._change_requests_map().pop(str(member["id"]), None)
+            if sent:
+                await self._clear_change_request(str(member["id"]), sent)
             bound, _why = await self._board_call("update", member["id"], {
                 "dispatched_at": now, "dispatch_error": ""},
                 bump=False) or (bound, "")
@@ -11863,6 +11952,7 @@ class BoardVerbsMixin:
                 self.__dict__.setdefault("_goal_pilot_launches", {}).pop(cid, None)
                 self.__dict__.setdefault("_goal_pilot_give_ups", {}).pop(cid, None)
                 self._dispatch_baseline.pop(cid, None)
+                self._change_requests_map().pop(cid, None)
                 self._spawn_shell_pids.pop(cid, None)
                 self._spawn_pty_pids.pop(cid, None)
                 if pty_pid:
@@ -11915,18 +12005,25 @@ class BoardVerbsMixin:
             # sending a card back because no session appeared is Dark Army's
             # bookkeeping, not a person changing a word on it.
             stays = self._goal_pilot_give_up_in_place(current, error)
-            self._board.update(cid, {
+            back = {
                 "column_name": ("in_progress" if stays
                                 else "backlog" if str(card.get("plan_path") or "")
                                 else "prep"),
                 "link_state": "",
                 "dispatched_at": None,
                 "dispatch_error": error,
-            }, bump=False)
+            }
+            # The words that run took go back on the card, unless somebody
+            # has typed new ones since.
+            sent = self._change_requests_map().get(cid)
+            if sent and not str(current.get("change_request") or ""):
+                back["change_request"] = sent
+            self._board.update(cid, back, bump=False)
             self._release_expired_batch(card, owns_batch)
             # On the executor: `_log_event` appends directly here.
             self._log_card_event(card, "card_dispatch_failed", error=error)
         self._dispatch_baseline.pop(cid, None)
+        self._change_requests_map().pop(cid, None)
         self._spawn_shell_pids.pop(cid, None)
         self._spawn_pty_pids.pop(cid, None)
         logger.info("card %s gave up waiting for its session", cid[:8])

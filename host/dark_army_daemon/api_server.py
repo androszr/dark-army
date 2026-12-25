@@ -768,6 +768,8 @@ class _Request:
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
+                              "— those words are a person's")
 
 
 class _PayloadOnly:
@@ -5629,6 +5631,10 @@ class ApiServer:
             elif (action in self.BOT_NEVER_INTO_CHIEF
                     and self._daemon.chief_input_target(payload)):
                 refused = BOT_CHIEF_REFUSAL
+            elif "change_request" in payload:
+                # The next run is told these are the person's words and that
+                # they outrank the plan. Refused, never dropped.
+                refused = BOT_CHANGE_REQUEST_REFUSAL
         if refused:
             # Judged by the verified sender, never a payload name, the way
             # `set_bot_access` refuses the bot itself: a Write grant lets the
@@ -7845,7 +7851,13 @@ class ApiServer:
                      "beneficiary", "intended_benefit", "success_criterion", "outcome_check_on",
                      # The cards this one waits on, as one string of
                      # newline-joined ids (comment above).
-                     "blocked_by")
+                     "blocked_by",
+                     # What the person wants changed on a reopened card: a
+                     # thing a person states, carried by `board_reset`'s one
+                     # write. The next run is told these words outrank the
+                     # plan, so `_lan_run` refuses them to the paired bot
+                     # (`BOT_CHANGE_REQUEST_REFUSAL`).
+                     "change_request")
 
     #: Keys in a board payload that are the envelope rather than the card, and
     #: so do not count as "the caller named a field". `skip_plan_gate` is the

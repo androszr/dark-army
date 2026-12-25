@@ -25,6 +25,8 @@ final class CardPicturesTests: XCTestCase {
         var refusal = ""
         /// Recorded as deployed.
         var live = false
+        /// The Reopen box already open, holding these words.
+        var asking: String?
     }
 
     /// An invented session of this card, `question` the tail of its JSON.
@@ -157,6 +159,13 @@ final class CardPicturesTests: XCTestCase {
                 $0.worktreeBranch = "card/sample"
                 $0.mergeState = "merged"
             }, live: true),
+            Shot(name: "reopen", card: done, asking: ""),
+            Shot(name: "reopen-typed", card: done,
+                 asking: "Make the empty state one line and move the button under it."),
+            Shot(name: "waiting-words", card: card("backlog") {
+                $0.planPath = "/sample/plan.md"
+                $0.changeRequest = "Make the empty state one line and move the button under it."
+            }),
         ]
     }
 
@@ -296,6 +305,7 @@ final class CardPicturesTests: XCTestCase {
         snapshot.board.parityVerbsWritable = true
         snapshot.board.manualOutcomeWritable = true
         snapshot.board.cardMessageWritable = true
+        snapshot.board.changeRequestSupported = true
         if shot.live { snapshot.board.live.offDone = [card.id] }
         if let json = shot.agent,
            let agent = try? JSONDecoder().decode(Agent.self, from: Data(json.utf8)) {
@@ -326,7 +336,10 @@ final class CardPicturesTests: XCTestCase {
         }
         return AnyView(PhoneCardDetailView(seed: shot.card, client: client(shot),
                                            retained: drafts, page: shot.page, tab: shot.tab,
-                                           opened: shot.opened)
+                                           opened: shot.opened,
+                                           asking: shot.asking.map {
+                                               AnotherPass.Draft(text: $0, over: "")
+                                           })
             .environmentObject(PhoneSheetRouter()))
     }
 
