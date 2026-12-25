@@ -101,6 +101,9 @@ DEFAULTS = {
     # work is merged (daemon_rebuild.py). On by default: the person said yes;
     # only they can change it.
     "chief_rebuilds": True,
+    # A Lead may plan, make and commit a small change on main in one run
+    # (daemon_fast_track.py). Off by default: only the person turns it on.
+    "fast_track": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents

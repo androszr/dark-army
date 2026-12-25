@@ -165,6 +165,7 @@ from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
+from .daemon_fast_track import FastTrackMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
@@ -1692,6 +1693,8 @@ CHANNEL_MESSAGE_TYPES = (
     # Every other press Lead Agents may make on a Chief Agent hand-off
     # (`HandoffVerbsMixin.handoff_action`).
     "handoff_action_request",
+    # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
+    "fast_track_request",
     # The Chief Agent speeding a project up, or stopping it
     # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
     "speed_up_request",
@@ -2116,7 +2119,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ChiefCancelMixin, ChiefWaitingMixin, LeadPermissionMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
-                StandingRebuildMixin, RulesMixin,
+                StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 ChiefWaitsMixin):
     def __init__(
         self,
@@ -2584,6 +2587,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The person's switch for the Chief Agent's Rebuild & restart, fed by
         # the menu-bar app. The version this process runs is read in `run()`.
         self.chief_rebuilds_enabled: bool = True
+        # Fast track (`daemon_fast_track.py`): the person's switch, off until
+        # the menu-bar app pushes theirs, and the runs on record.
+        self.fast_track_enabled: bool = False
+        self._fast_tracks: dict = {}
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -3823,6 +3830,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         "chief_queue_request", "chief_cancel_request",
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
+                        "fast_track_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3932,6 +3940,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return await self._handle_speed_up_request(msg)
         if msg.get("type") == "handoff_action_request":
             return await self._handle_handoff_action_request(msg)
+        if msg.get("type") == "fast_track_request":
+            return await self._handle_fast_track_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -5384,6 +5394,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         channel = self._channel_for_session(session_id)
         if channel is None:
             return False
+        if (meta or {}).get("kind") != "user":
+            # Dark Army's own words, not the person's (`_fast_typed`).
+            self._fast_wrote(session_id, pushed=True)
         return await self._send_to_channel(
             channel["port"], {"type": "event", "content": content,
                               "meta": meta or {}})
@@ -5776,6 +5789,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + WRAP_UP_COMMAND,
             still_clear=lambda: (session_id not in self._prompts_by_session()
@@ -6225,6 +6239,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if not pid:
             return False, "No PID on record for this session."
 
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", INPUT_LINE_CLEAR + LOW_PRIORITY_COMMAND)
         if not (result and result.get("sent")):
@@ -8116,6 +8131,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 session_id, machine, bool(getattr(step, "own_prompt", False)))
             self._step_prompt(session_id, step.now, machine=machine)
             self._lead_note_started(session_id, who)
+            if not machine:
+                self._fast_prompted(session_id, who)
         else:
             self._touch_session(session_id, step.now)
 
@@ -12873,6 +12890,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # the user never wrote (`please rewri/compact`). Ctrl-U is the
             # kill-line both harnesses honour, so the worst case becomes a
             # discarded draft rather than a submitted mangled one.
+            self._fast_wrote(sid)
             result = await session_io.send_text(pid, "", INPUT_LINE_CLEAR + text)
         ok = bool(result and result.get("sent"))
         await self._journal_result(compact_intent,
@@ -14977,6 +14995,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_review_merge_pending()
         except Exception:
             logger.debug("review+merge pending check failed", exc_info=True)
+        # And a fast track whose Lead tab has gone (`FastTrackMixin`).
+        try:
+            await self._flush_fast_tracks()
+        except Exception:
+            logger.debug("fast track sweep failed", exc_info=True)
         # And a Fix helper that has said `## Merge ready`: its terminal is
         # the only thing holding the card on FIXING….
         try:
@@ -18110,6 +18133,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # saying it happened.
                 logger.info("filled expected stages on %d board card(s)",
                             filled)
+            # Open fast tracks settled before the first snapshot.
+            try:
+                await self._fast_restore()
+            except Exception:
+                logger.warning("fast tracks not restored", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

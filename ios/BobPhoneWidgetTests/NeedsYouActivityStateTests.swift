@@ -220,6 +220,13 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
                since: ago(75), sessionId: "s-2", working: 12, needsYou: 11,
                standingBy: 10, costUsd: 1234.56, tokensK: 98_765,
                costUsdHour: 42.1, tokensKHour: 9_999), false),  // unstamped: a dash
+        ("permission-buttons-worst-case",
+         .init(nickname: "Nyx", slug: "nyx", kind: "permission",
+               work: String(repeating: "Rename the strip ladder and every label ", count: 2)
+                   .prefix(80).description,
+               since: ago(75), sessionId: "s-6", requestId: "r-6", working: 12,
+               needsYou: 11, standingBy: 10, updatedAt: ago(0.2), queueCount: 12,
+               queueTopSource: "chief", queueTopSince: ago(125)), false),
         ("waiting-queue-worst-case",
          .init(nickname: "Nyx", slug: "nyx", kind: "permission",
                work: String(repeating: "Rename the strip ladder and every label ", count: 2)
@@ -232,6 +239,13 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
                                 work: "Card screen", since: ago(52), sessionId: "s-3",
                                 working: nil, needsYou: nil, standingBy: nil,
                                 updatedAt: ago(40)), true),
+        ("waiting-stale-worst-case",
+         .init(nickname: "Nyx", slug: "nyx", kind: "permission",
+               work: String(repeating: "Rename the strip ladder and every label ", count: 2)
+                   .prefix(80).description,
+               since: ago(75), sessionId: "s-5", requestId: "r-5", working: 12,
+               needsYou: 11, standingBy: 10, updatedAt: ago(125), queueCount: 12,
+               queueTopSource: "chief", queueTopSince: ago(125)), true),
     ] }
 
     private func decode(_ json: String) throws -> NeedsYouAttributes.ContentState {

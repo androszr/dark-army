@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 
 /// The home-screen tile and the Lock Screen circle, tested for the first
@@ -193,6 +194,13 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(busy.countsLine, "3 working \u{00B7} 418 to-do")
     }
 
+    func testTheLargeTileNamesAnEmptyFleetInWords() throws {
+        let empty = try summary(#"{"needsYou":0,"working":0,"todo":4}"#)
+        XCTAssertEqual(empty.largeHead, "Nobody is working")
+        XCTAssertEqual(try summary(#"{"needsYou":0,"working":3}"#).largeHead, "3 working")
+        XCTAssertEqual(try summary(#"{"needsYou":2,"working":0}"#).largeHead, "2 need you")
+    }
+
     func testTheTopItemCarriesTheWaiterAndAnOlderNoteHasNone() throws {
         let note = try summary("""
         {"needsYou":1,"top":{"kind":"permission","session_id":"s1","request_id":"r1",\
@@ -204,14 +212,6 @@ final class WidgetTileTests: XCTestCase {
         let old = try summary(#"{"needsYou":1,"top":{"kind":"permission","session_id":"s1"}}"#)
         XCTAssertEqual(old.top?.name, "")
         XCTAssertEqual(old.top?.toolClass, "")
-    }
-
-    func testTheHeroColumnArithmeticFits() {
-        XCTAssertGreaterThanOrEqual(
-            WidgetTheme.mediumContentWidth - WidgetTheme.usageColumnWidth
-                - WidgetTheme.columnSpacing,
-            WidgetTheme.minHeroColumnWidth)
-        XCTAssertGreaterThanOrEqual(MediumFleetView.heroSize, 28)
     }
 
     // MARK: - the note the app leaves for the tile
@@ -321,5 +321,88 @@ final class WidgetTileTests: XCTestCase {
             .map { FleetSummary.Stage(column: $0, name: $0, count: 0) })
         XCTAssertEqual(note.tileStages.map(\.column), ["prep", "backlog", "in_progress", "done"])
         XCTAssertNil(note.reviewLine)
+    }
+
+    // MARK: - the new note keys and the tiles
+
+    func testAnOlderNoteHasNoWaitStartAndNoChiefCount() throws {
+        let old = try summary(#"{"needsYou":1,"top":{"kind":"permission","session_id":"s1"}}"#)
+        XCTAssertEqual(old.top?.since, 0)
+        XCTAssertEqual(old.chiefWaiting, 0)
+        let junk = try summary(#"{"chiefWaiting":"x","top":{"since":"y"}}"#)
+        XCTAssertEqual(junk.chiefWaiting, 0)
+        XCTAssertEqual(junk.top?.since, 0)
+        let new = try summary(#"{"chiefWaiting":3,"top":{"since":1700000000}}"#)
+        XCTAssertEqual(new.chiefWaiting, 3)
+        XCTAssertEqual(new.top?.since, 1_700_000_000)
+    }
+
+    func testTheTilesWords() {
+        XCTAssertEqual(FleetSummary(needsYou: 3).oldLine, "3 needed you")
+        XCTAssertEqual(FleetSummary(working: 4).oldLine, "4 were working")
+        XCTAssertEqual(FleetSummary(needsYou: 3).moreWaiting, "2 more wait")
+        XCTAssertEqual(FleetSummary(needsYou: 2).moreWaiting, "1 more waits")
+        XCTAssertEqual(FleetSummary(needsYou: 1).moreWaiting, "")
+        XCTAssertNil(ChiefTalkWidget.waitingLine(0))
+        XCTAssertEqual(ChiefTalkWidget.waitingLine(1), "1 question waits")
+        XCTAssertEqual(ChiefTalkWidget.waitingLine(3), "3 questions wait")
+    }
+
+    /// A review run no session is bound to has no cast face: the small tile
+    /// never puts another agent's face beside "<project> asks".
+    func testAWaiterWithNoFaceNeverWearsAnotherAgents() {
+        let worker = FleetSummary.Face(slug: "vex", name: "Vex", rule: "work")
+        var note = FleetSummary(needsYou: 1, working: 1, faces: [worker])
+        note.top = FleetSummary.Top(kind: "review", name: "dark-army")
+        XCTAssertEqual(note.leadingFace?.slug, "")
+        XCTAssertEqual(note.leadingFace?.rule, "alert")
+        note.top = FleetSummary.Top(kind: "permission", name: "Ledger", slug: "ledger")
+        XCTAssertEqual(note.leadingFace?.slug, "ledger")
+        // An older note names no waiter, and a quiet one has none.
+        note.top = nil
+        XCTAssertEqual(note.leadingFace, worker)
+        XCTAssertEqual(FleetSummary(working: 1, faces: [worker]).leadingFace, worker)
+    }
+
+    func testTheChiefsTileTurnsOldAtTheNotesOwnTime() {
+        var note = FleetSummary(generatedAt: 1_000, dimAfter: 900)
+        note.chiefWaiting = 3
+        let fresh = ChiefTalkWidget.entries(note: note, now: Date(timeIntervalSince1970: 1_100))
+        XCTAssertEqual(fresh.map(\.old), [false, true])
+        XCTAssertEqual(fresh.last?.date, Date(timeIntervalSince1970: 1_900))
+        let late = ChiefTalkWidget.entries(note: note, now: Date(timeIntervalSince1970: 5_000))
+        XCTAssertEqual(late.map(\.old), [true])
+        XCTAssertEqual(ChiefTalkWidget.entries(note: nil, now: Date()).map(\.waiting), [0])
+    }
+
+    /// Every tile in every state lays out inside its width: asking, quiet, old
+    /// numbers and never heard from.
+    func testEveryTileLaysOut() {
+        var asking = FleetSummary(needsYou: 3, working: 4)
+        asking.top = FleetSummary.Top(kind: "permission", sessionId: "s1", requestId: "r1",
+                                      name: "Ledger", slug: "ledger", toolClass: "bash",
+                                      since: Date().timeIntervalSince1970 - 120)
+        let quiet = FleetSummary(working: 4, faces: faces(4))
+        for note in [asking, quiet] {
+            for stale in [false, true] {
+                let tiles: [(AnyView, CGSize)] = [
+                    (AnyView(SmallFleetView(summary: note, stale: stale)),
+                     CGSize(width: 142, height: 142)),
+                    (AnyView(MediumFleetView(summary: note, stale: stale, face: note.faces.first)),
+                     CGSize(width: 307, height: 142)),
+                    (AnyView(LargeFleetView(summary: note, stale: stale)),
+                     CGSize(width: 307, height: 324)),
+                    (AnyView(WideFleetView(summary: note, stale: stale)),
+                     CGSize(width: 157, height: 72)),
+                ]
+                for (tile, size) in tiles {
+                    let fit = UIHostingController(rootView: tile).sizeThatFits(in: size)
+                    XCTAssertLessThanOrEqual(fit.width, size.width + 0.5)
+                }
+            }
+        }
+        let never = UIHostingController(rootView: NotConnectedView())
+            .sizeThatFits(in: CGSize(width: 142, height: 142))
+        XCTAssertLessThanOrEqual(never.width, 142.5)
     }
 }

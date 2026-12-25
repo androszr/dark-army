@@ -253,13 +253,6 @@ struct MenuView: View {
         .modifier(PhoneTopBar(tab: host, pushes: .menu, client: client, outbox: outbox,
                               pairing: pairing, onForget: onForget, onMask: close))
         .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) {
-            if client.status == .unpaired {
-                UnpairedBanner(message: client.lastError.isEmpty
-                               ? "no longer paired" : client.lastError,
-                               onPairAgain: onForget)
-            }
-        }
         .navigationDestination(item: $open) { section in
             MenuSectionScreen(section: section, client: client,
                               selected: front == host && open == section)

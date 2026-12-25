@@ -3247,6 +3247,9 @@ class BoardVerbsMixin:
             before = await self._board_call("get", card_id) or {}
             dest = str((fields or {}).get("column_name") or "")
             refusal = self._merge_move_refusal(before, dest)
+            if not refusal and dest \
+                    and dest != str(before.get("column_name") or ""):
+                refusal = self._fast_card_held(card_id)
             if refusal:
                 return None, refusal
             if (not allow_unplanned and dest == "in_progress"
@@ -5294,6 +5297,7 @@ class BoardVerbsMixin:
             before = await self._board_call("get", card_id)
             refusal = self._merge_move_refusal(
                 before, str(update.get("column_name") or ""))
+            refusal = refusal or self._fast_card_held(card_id)
             if refusal:
                 return None, refusal
             # Judged before the write, which clears the card's own mark.
@@ -5420,6 +5424,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock, self._board_write_lock:
+            # A fast track has no session on its card, so the store cannot
+            # see it runs.
+            held = self._fast_card_held(card_id)
+            if held:
+                return False, held
             loop = asyncio.get_running_loop()
             # Read under the lock: an advance, a start or a reset may have
             # moved the card while this waited. The batch judgement is made
@@ -5691,6 +5700,8 @@ class BoardVerbsMixin:
                 return None, "no such card"
             dest = str(column or "") or str(current.get("column_name") or "")
             refusal = self._merge_move_refusal(current, dest)
+            if not refusal and dest != str(current.get("column_name") or ""):
+                refusal = self._fast_card_held(card_id)
             if refusal:
                 return None, refusal
             if (not allow_unplanned and dest == "in_progress"
@@ -6377,6 +6388,9 @@ class BoardVerbsMixin:
         dict and the argv are byte-identical to what they were.
         """
         self._last_batch_token = ""
+        held = self._fast_card_held(card_id)
+        if held:
+            return False, held
         card = await self._board_call("get", card_id)
         if not queued_replay and not _AUTOMATIC_START.get():
             # A person's Start (or queueing) takes the card in hand
@@ -7896,6 +7910,9 @@ class BoardVerbsMixin:
 
     async def _refine_card_locked(self, card_id: str) -> tuple:
         """The body of `refine_card`, under `_dispatch_lock`. No other caller."""
+        held = self._fast_card_held(card_id)
+        if held:
+            return False, held
         card = await self._board_call("get", card_id)
         if card is not None:
             refusal = await self._enrollment_refusal(card)
@@ -8100,6 +8117,9 @@ class BoardVerbsMixin:
             return False, BATCH_TOO_MANY_REFUSAL.format(limit=board.MAX_BATCH_CARDS)
         cards: list = []
         for cid in ids:
+            held = self._fast_card_held(cid)
+            if held:
+                return False, held
             card = await self._board_call("get", cid)
             if card is None:
                 return False, "no such card"
@@ -9842,6 +9862,8 @@ class BoardVerbsMixin:
                 "sid:" + session_id, slot=role_slot, model=role_model,
                 effort=role_effort, fallback=role_fallback,
                 picked=role_picked)
+        # Its opening line is Dark Army's, not the person's (`_fast_typed`).
+        self._fast_wrote(session_id)
         spawned, spawn_detail, pid = await dispatch.spawn_local(
             canonical, argv, mission.PTY_NAME,
             stamp=origin.stamp("mission"))
@@ -11711,7 +11733,8 @@ class BoardVerbsMixin:
         drift check alike."""
         return board_queue.being_worked(
             card, active=active, open_turns=open_turns, mid_turn=mid_turn,
-            goal_running=goals.goal_running(card))
+            goal_running=goals.goal_running(card),
+            fast_running=str(card.get("id") or "") in self.fast_running_ids())
 
     @staticmethod
     def _card_session_working(card: dict, running_ids: set,
@@ -12297,7 +12320,10 @@ class BoardVerbsMixin:
             # (`_consider_standing_worktree`): a review or fix recreated it,
             # and nothing else would release it once the helper has gone.
             self._forget_worktree_state(cid)
-            if entry.get("purpose") == "review":
+            if entry.get("purpose") == "fast_check":
+                # A fast track's reader: the verdict for this commit.
+                self._fast_verdict(cid, entry, text)
+            elif entry.get("purpose") == "review":
                 # A review's answer: the verdict off its first line, with
                 # the branch version it judged.
                 await self._record_review_from_answer(cid, entry, text)
@@ -20038,7 +20064,9 @@ class BoardVerbsMixin:
 
     async def _merge_checkout_gate(self, root: str, trunk: str,
                                    base_tip: str, merge_tip: str,
-                                   carried: list | None = None) -> str:
+                                   carried: list | None = None, *,
+                                   carry: bool = True,
+                                   last_look=None) -> str:
         """The last look at the main checkout, then the move. `""` when the
         trunk moved forward onto `merge_tip`; the refusal words otherwise,
         with **nothing changed**.
@@ -20050,8 +20078,14 @@ class BoardVerbsMixin:
         none is untracked and they apply cleanly on top of the merge
         (`argv_carry_check`) — then `--ff-only --autostash` carries them and
         the sentence saying so is appended to `carried`; otherwise plain
-        `--ff-only`; (e) checked out nowhere: only the pointer moves, and
-        only from the old value."""
+        `--ff-only`; with `carry=False` (a fast track) any unsaved edit in a
+        changed file, and any file already standing where one is added,
+        refuses and nothing is stashed; (e) checked out nowhere: only the pointer moves, and
+        only from the old value.
+
+        `last_look` is a synchronous `() -> str` asked after every await
+        above, right before the move: a non-empty answer is returned as the
+        refusal and nothing moves."""
         if await self._merge_tip(root, f"refs/heads/{trunk}") != base_tip:
             return merges.TRUNK_MOVED_REFUSAL.format(trunk)
         if await self._merge_markers(root, merges.ROOT_BUSY_MARKERS):
@@ -20095,6 +20129,20 @@ class BoardVerbsMixin:
             clash = merges.overlap(merges.parse_status_paths(listing),
                                    incoming_paths)
             stashed_before = None
+            if not carry:
+                # An ignored file at an added path is invisible to `status`
+                # and git would overwrite it without a word.
+                ok, added, why = await self._run_git(
+                    merges.argv_added_paths(root, base_tip, merge_tip), root)
+                if not ok:
+                    return merges.GIT_FAILED_REFUSAL.format(why)
+                added_paths = merges.parse_paths_z(added)
+                standing = await loop.run_in_executor(
+                    None, lambda: [p for p in added_paths if os.path.lexists(
+                        os.path.join(root, p))])
+                clash = list(dict.fromkeys([*clash, *standing]))
+                if clash:
+                    return merges.OVERLAP_REFUSAL.format(merges.listed(clash))
             if clash:
                 # The person's unsaved edits meet the merge. They are carried
                 # across (git's autostash) only when provably safe: none is
@@ -20120,6 +20168,9 @@ class BoardVerbsMixin:
                 if not ok:
                     return merges.GIT_FAILED_REFUSAL.format(why)
                 stashed_before = len(out.split())
+            stop = last_look() if last_look else ""
+            if stop:
+                return stop
             ok, _o, why = await self._run_git(
                 merges.argv_ff(root, merge_tip, autostash=bool(clash)), root,
                 timeout=merges.FF_TIMEOUT_SECONDS, env=merges.merge_env())
@@ -20136,6 +20187,9 @@ class BoardVerbsMixin:
                             merges.listed(clash), root,
                             "kept in stash" if kept else "applied")
             return ""
+        stop = last_look() if last_look else ""
+        if stop:
+            return stop
         ok, _o, why = await self._run_git(
             merges.argv_update_ref(root, trunk, merge_tip, base_tip), root)
         if not ok:

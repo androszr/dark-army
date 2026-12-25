@@ -13,7 +13,8 @@ import UserNotifications
 /// re-checks the pairing, the lease and the verb as it does for any press.
 /// A question buzz (`act: "question"`) carries **Reply** (a text field)
 /// and, when the agent offered named choices, a `choices` count that draws
-/// **Option 1..3**: each is one `reply` write, the Reply's typed line or the
+/// **Option 1..3**, beside which the typed field is called **Something
+/// else…**: each is one `reply` write, the typed line or the
 /// option's number, which the Mac resolves against the agent's current offer.
 /// A picks buzz also carries **Open review**, a `.foreground` button that
 /// writes nothing: it asks for the unlock and opens the app on Needs you,
@@ -59,10 +60,15 @@ enum LockScreenActions {
         // A question the agent asked: type a reply or tap a numbered choice
         // (the words never ride the buzz; the Mac resolves the number against
         // the agent's current offer when the press lands), or acknowledge.
-        let replyAction = UNTextInputNotificationAction(
-            identifier: replyText, title: "Reply",
-            options: [.authenticationRequired],
-            textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+        func typed(_ title: String) -> UNTextInputNotificationAction {
+            UNTextInputNotificationAction(
+                identifier: replyText, title: title,
+                options: [.authenticationRequired],
+                textInputButtonTitle: "Send", textInputPlaceholder: "Reply")
+        }
+        let replyAction = typed("Reply")
+        // Beside named choices the typed answer is the other one.
+        let otherAction = typed("Something else…")
         var questions = [UNNotificationCategory(
             identifier: questionCategory, actions: [replyAction, ackAction],
             intentIdentifiers: [], options: [])]
@@ -74,7 +80,7 @@ enum LockScreenActions {
             }
             questions.append(UNNotificationCategory(
                 identifier: "\(questionCategory).c\(count)",
-                actions: options + [replyAction, ackAction],
+                actions: options + [otherAction, ackAction],
                 intentIdentifiers: [], options: []))
         }
         let openAction = UNNotificationAction(
