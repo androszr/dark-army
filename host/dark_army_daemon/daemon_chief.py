@@ -56,7 +56,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import (background_watch, bearings, board_queue, chat_names, chief, identity,
+from . import (background_watch, bearings, board_queue, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, mission, paths, session_io)
 from . import lead_fresh, lead_permission, lead_route
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
@@ -281,7 +281,8 @@ class ChiefMixin:
         if not card:
             return None, "no card has that id"
         ok, detail = await self.dispatch_card(card_id)
-        if not ok:
+        # A too-big card is split first: the start was taken up.
+        if not ok and not dispatch.is_split_reply(detail):
             refusal = str(detail or "Dark Army refused to start it")
             if chief.needs_plan(card):
                 refusal = f"{refusal}. {chief.NO_PLAN_HINT}"
@@ -317,7 +318,8 @@ class ChiefMixin:
         logger.info("the Chief Agent started board card %s",
                     str(card.get("id") or "")[:8])
         return {"ok": True, "detail": detail, "title": card.get("title"),
-                "project": card.get("project")}
+                "project": card.get("project"),
+                "split": dispatch.is_split_reply(detail)}
 
     # --- dark_army_review_merge ----------------------------------------
 
