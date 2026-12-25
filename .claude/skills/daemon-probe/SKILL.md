@@ -111,9 +111,9 @@ PY
 Assert and report:
 
 - every import in the installed handler is stdlib (`json`, `os`, `socket`, `sys`,
-  `time`, `subprocess`, `pathlib`, `re`, `uuid`, `hashlib`, `urllib`). **Any
-  `dark_army_*` import is a total failure of the event path** — that
-  directory has no package to import from.
+  `time`, `subprocess`, `pathlib`, `re`, `uuid`, `hashlib`, `urllib`,
+  `ctypes`). **Any `dark_army_*` import is a total failure of the event path** —
+  that directory has no package to import from.
 - it parses under `/usr/bin/python3` (3.9). Walrus is fine; `match` is not.
 - `MISSING` is empty. `HOOKS_CONFIG` declares **13** events today — the eleven
   obvious ones plus `PermissionRequest` and `PostToolUseFailure`, which are easy
