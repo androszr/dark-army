@@ -150,9 +150,15 @@ Each must be checkable by running something. Prefix human-only checks `MANUAL:`.
 This list is what the blind verifier executes — it stays fully technical; its
 human-readable counterpart lives in `## How you'll know it worked` above.
 
-- [ ] `cd host && .venv/bin/pytest -q` exits 0
-- [ ] <`command` → expected result>
-- [ ] <`grep -c ...` → expected count>
+**The planner ran each command once before filing.** `now` is what it printed
+on the project as it was, `after` is what it must print when the work is done;
+the verifier judges `after` alone. `now: not there yet` means the test does not
+exist, `now: not run (<why>)` a whole suite, an app or simulator build, or a
+command that writes outside a scratch folder.
+
+- [ ] `cd host && .venv/bin/pytest -q` — now: not run (whole suite); after: exits 0
+- [ ] <`command`> — now: <what it prints today>; after: <what it must print>
+- [ ] <`grep -c ...`, only when no test can show it> — now: <count>; after: <count>
 - [ ] MANUAL: <exact steps, exact expected observation, on which surface>
 
 ## Out of scope
