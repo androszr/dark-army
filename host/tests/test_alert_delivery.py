@@ -131,20 +131,22 @@ def test_the_preference_is_read_at_posting_time():
     app._notifier.post.assert_not_called()
 
 
-@pytest.mark.parametrize("action,method", [
-    ("reveal", "reveal_session_terminal"),
-    ("dismiss", "dismiss_notification"),
-])
-def test_a_tap_runs_the_daemon_verb_it_names(action, method, monkeypatch):
+@pytest.mark.parametrize("action", ["reveal", "dismiss", "rm -rf"])
+def test_an_old_notifications_buttons_never_reach_a_daemon_verb(action, monkeypatch):
+    """A notification posted before the buttons changed can still send
+    `reveal` (it opens the agent) or `dismiss` (it does nothing)."""
     from dark_army_menubar import app as A
 
     app = _app()
-    scheduled = []
+    opened = []
+    monkeypatch.setattr(A.BobCompanionApp, "_open_panel_on",
+                        lambda self, sid: opened.append(sid))
     monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe",
-                        lambda coro, loop: scheduled.append(coro))
-    app._on_notification_action(action, "s1")
-    assert len(scheduled) == 1
-    getattr(app._daemon, method).assert_called_once_with("s1")
+                        lambda coro, loop: pytest.fail("hopped"))
+    app._on_notification_action(action, {"session_id": "s1"})
+    assert opened == (["s1"] if action == "reveal" else [])
+    app._daemon.dismiss_notification.assert_not_called()
+    app._daemon.reveal_session_terminal.assert_not_called()
 
 
 def test_mute_does_not_go_through_the_loop(monkeypatch):
@@ -155,7 +157,7 @@ def test_mute_does_not_go_through_the_loop(monkeypatch):
     app = _app()
     monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe",
                         lambda coro, loop: pytest.fail("hopped for a mute"))
-    app._on_notification_action("mute", "s1")
+    app._on_notification_action("mute", {"session_id": "s1"})
     app._daemon.mute_session_alerts.assert_called_once_with("s1")
 
 
@@ -175,28 +177,17 @@ def test_the_body_tap_opens_the_panel_on_that_agent(monkeypatch):
     monkeypatch.setattr(A.asyncio, "run_coroutine_threadsafe",
                         lambda coro, loop: pytest.fail("hopped for an open"))
 
-    app._on_notification_action("open", "s1")
+    app._on_notification_action("open", {"session_id": "s1"})
 
     app._panel.show.assert_called_once_with((1, 2, 3, 4), focus="s1")
     app._panel.toggle.assert_not_called()
     app._daemon.reveal_session_terminal.assert_not_called()
 
 
-def test_an_unknown_verb_does_nothing():
-    """The action identifier comes back from macOS; a name we do not recognise
-    must not be guessed at."""
-    from dark_army_menubar import app as A
-
-    app = _app()
-    app._on_notification_action("rm -rf", "s1")
-    app._daemon.reveal_session_terminal.assert_not_called()
-    app._daemon.dismiss_notification.assert_not_called()
-
-
 def test_a_tap_before_the_daemon_is_up_is_ignored():
     app = _app()
     app._daemon = None
-    app._on_notification_action("reveal", "s1")   # must not raise
+    app._on_notification_action("mute", {"session_id": "s1"})   # must not raise
 
 
 # ── the notifier itself ──────────────────────────────────────────────────────
