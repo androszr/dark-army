@@ -33,7 +33,7 @@ from typing import Optional
 
 from . import account_handoff, agent_models, dispatch, enrollment, goals, launch_accounts
 from . import origin
-from . import paths, session_io, trust_marks
+from . import paths, session_io, steering, trust_marks
 from . import session_stats as ss
 
 logger = logging.getLogger("dark-army.handoff")
@@ -488,10 +488,13 @@ class HandoffMixin:
         pid = self._ensure_session_pid(sid, st) or self._roster_pid(sid)
         if not pid:
             return False, "no terminal to type into"
+        if not await self._input_line_ready(sid):
+            return False, session_io.PTY_DRAFT_REFUSAL
         intent = await self._handoff_journal(ep, "ask", {"session_id": sid})
         self._lead_own_typed(sid)
-        result = await session_io.send_text(
-            pid, "", _KILL_LINE + account_handoff.ask_text())
+        with steering.composing():
+            result = await session_io.send_text(
+                pid, "", _KILL_LINE + account_handoff.ask_text())
         ok = bool(result and result.get("sent"))
         if not ok:
             self._lead_own_untyped(sid)

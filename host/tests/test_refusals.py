@@ -42,6 +42,8 @@ _CONSTANTS = [
     (dispatch.DECISION_PENDING_REFUSAL, "waiting_on_you"),
     (daemon.PROMPT_BLOCKED_REFUSAL, "waiting_on_you"),
     (daemon.TERMINAL_QUESTION_REFUSAL, "waiting_on_you"),
+    (daemon.TERMINAL_DRAFT_REFUSAL, "waiting_on_you"),
+    (session_io.PTY_DRAFT_REFUSAL, "waiting_on_you"),
     (dispatch.NO_TOOL_REFUSAL, "setup"),
     (dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), "setup"),
     (dispatch.LAUNCHER_REFUSAL, "setup"),
