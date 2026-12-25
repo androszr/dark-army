@@ -532,6 +532,16 @@ async def test_the_chiefs_rebuild_switch_cannot_be_proposed(monkeypatch):
     assert _snapshot(daemon)["proposals"] == []
 
 
+@pytest.mark.asyncio
+async def test_the_fast_track_switch_cannot_be_proposed(monkeypatch):
+    daemon = _daemon(monkeypatch)
+    assert "set_fast_track" in setting_asks.HANDS_ONLY
+    assert "set_fast_track" not in ApiServer.LAN_ACTIONS
+    reply = await _propose(daemon, "set_fast_track", True)
+    assert reply["ok"] is False
+    assert _snapshot(daemon)["proposals"] == []
+
+
 # -- a change the person asked for is pressed, in every text that says so --------
 
 

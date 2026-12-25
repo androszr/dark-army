@@ -231,6 +231,10 @@ Who asked decides the route:
   start the card so it runs as its own card session in its own worktree,
   and you follow it through (*A card you coordinate, end to end*).
 
+**Fast track** (`docs/fast-track.md`), which Dark Army itself lands:
+`dark_army_fast_track` for small asked-for screen/test change + docs,
+not rules, data, phone link. Never commit on main by hand.
+
 So:
 
 - **"Add a card" / "file this" / an idea for later** — call the board

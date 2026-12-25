@@ -69,6 +69,12 @@ reviewer reads by itself, never through a summary.
   opposite of `?sections=changed`'s absence-means-carried rule. A change that
   conflates the two is `BLOCK`.
 
+### Fast track, a way onto main
+- `docs/fast-track.md`, `fast_track.py`, `daemon_fast_track.py` and the
+  `fast_track` block of `docs/agent-context.json` decide who may start one,
+  what may land and when main moves. A widened area, a skipped or forgeable
+  check, a lost re-check before the move, or a new way onto main is `BLOCK`.
+
 ### The two tuples
 - `LAN_ACTIONS` and `REMOTE_ACTIONS` are two named tuples and **`REMOTE_ACTIONS`
   may never exceed `LAN_ACTIONS`**. A new name in either is a new capability

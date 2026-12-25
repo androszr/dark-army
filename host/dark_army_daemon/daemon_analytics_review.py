@@ -330,6 +330,7 @@ class AnalyticsReviewMixin:
             pid = self._roster_pid(session_id)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
+        self._fast_wrote(session_id)
         result = await session_io.send_text(
             pid, "", _D.INPUT_LINE_CLEAR + text, still_clear=clear)
         if not (result and result.get("sent")):

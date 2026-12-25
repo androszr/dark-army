@@ -919,6 +919,53 @@ def argv_trial_merge(root: str, trunk: str, branch: str) -> list:
         str(trunk), str(branch)]
 
 
+def argv_commit_tree(root: str, tree: str, parent: str, subject: str,
+                     body: str) -> list:
+    """One single-parent commit of `tree` on `parent`, printed as its hash.
+    No work tree, index or ref is touched and no hook runs (a fast track,
+    `docs/fast-track.md`)."""
+    return work_record._git(root) + [
+        "commit-tree", str(tree), "-p", str(parent), "-m", str(subject),
+        "-m", str(body)]
+
+
+def argv_raw_diff(root: str, base: str, tip: str) -> list:
+    """Every file `tip` changes against `base` with its modes and status,
+    renames as a delete and an add, NUL separated."""
+    return work_record._git_read(root) + [
+        "diff", *work_record.DIFF_HARDENING, "--raw", "-z", "--no-renames",
+        str(base), str(tip), "--"]
+
+
+def argv_file_patch(root: str, base: str, tip: str, rel: str) -> list:
+    """One file's changed lines, without context."""
+    return work_record._git_read(root) + [
+        "--literal-pathspecs", "diff", *work_record.DIFF_HARDENING, "-U0",
+        "--no-renames", "--no-color", str(base), str(tip), "--", str(rel)]
+
+
+def argv_added_paths(root: str, base: str, tip: str) -> list:
+    return work_record._git_read(root) + [
+        "diff", *work_record.DIFF_HARDENING, "--name-only", "-z",
+        "--no-renames", "--diff-filter=A", str(base), str(tip), "--"]
+
+
+def fast_body(card, checked_tree: str, *, takes_back: str = "") -> str:
+    """The trailers of a fast track's one commit. `Fast-Track:` is how a
+    later failure tells it from a reviewed merge."""
+    card = card if isinstance(card, dict) else {}
+    lines = [f"Card: {card.get('id') or ''}", "Fast-Track: yes"]
+    lines.append(f"Takes-Back: {takes_back}" if takes_back
+                 else "Review: ship")
+    lines.append(f"Checked-Tree: {checked_tree}")
+    return "\n".join(lines)
+
+
+def take_back_subject(card) -> str:
+    """`Take back card/<id8>: <title>`."""
+    return "Take back" + merge_subject(card)[len("Merge"):]
+
+
 def argv_update_ref(root: str, trunk: str, new: str, old: str) -> list:
     """Move the branch pointer, only if it still holds `old`."""
     return work_record._git(root) + [

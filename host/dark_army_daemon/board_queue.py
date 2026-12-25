@@ -164,7 +164,8 @@ def being_worked(card: Optional[Mapping], *,
                  active: Optional[Set[str]],
                  open_turns: Optional[Set[str]],
                  mid_turn: Optional[Set[str]],
-                 goal_running: bool = False) -> bool:
+                 goal_running: bool = False,
+                 fast_running: bool = False) -> bool:
     """Whether somebody is still working on an In progress card.
 
     **False is when the person still needs Done.** `run_active` stays true
@@ -178,7 +179,8 @@ def being_worked(card: Optional[Mapping], *,
     if str(card.get("column_name") or "") != "in_progress":
         return False
     state = str(card.get("link_state") or "")
-    if state == "dispatching":
+    # A fast track's card has no session of its own: Dark Army says it runs.
+    if fast_running or state == "dispatching":
         return True
     if open_turns is None:
         return run_active(card, active)

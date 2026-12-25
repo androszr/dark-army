@@ -500,6 +500,7 @@ class LeadRouteMixin:
         """Said at the typing site, so the turn it starts, however late, is
         not read as the person's."""
         self._lead_own_lines[session_id] = time.time() + lr.OWN_TYPED_SECONDS
+        self._fast_wrote(session_id)
 
     def _lead_own_stopped(self, session_id: str) -> None:
         """The turn ended. A queued line's hook follows at once; one the
@@ -517,6 +518,7 @@ class LeadRouteMixin:
         theirs, however lately a Lead or Dark Army typed there."""
         self._lead_acts.pop(session_id, None)
         self._lead_own_untyped(session_id)
+        (self.__dict__.get("_fast_pushes") or set()).discard(session_id)
 
     def _lead_person_entered(self, session_id: str, data,
                              handle: str = "") -> None:
@@ -525,7 +527,8 @@ class LeadRouteMixin:
         raw = data.encode() if isinstance(data, str) else bytes(data or b"")
         if b"\r" not in raw and b"\n" not in raw:
             return
-        for sid in {*self._lead_acts, *self._lead_own_lines}:
+        for sid in {*self._lead_acts, *self._lead_own_lines,
+                    *(self.__dict__.get("_fast_pushes") or ())}:
             if sid == session_id or (
                     handle and self._pty_handle_for(sid) == handle):
                 self._lead_person_words(sid)

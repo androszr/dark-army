@@ -74,6 +74,9 @@ extension DaemonClient {
         /// Whether the Chief Agent may rebuild and restart Dark Army once
         /// meaningful work is merged. On unless the daemon says otherwise.
         var chiefRebuilds = true
+        /// Whether a Lead may plan, make and commit a small change on main
+        /// in one run. Off unless the daemon says otherwise.
+        var fastTrack = false
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -307,6 +310,7 @@ extension DaemonClient {
             if let v = raw["auto_compact"] as? Bool { autoCompact = v }
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
             if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
+            if let v = raw["fast_track"] as? Bool { fastTrack = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
