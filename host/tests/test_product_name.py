@@ -62,6 +62,7 @@ _HISTORY = re.compile(
     r"^(?:plans/|docs/research/|docs/20\d\d-"
     r"|host/tests/fixtures/ship_efficiency/"
     r"|host/tests/data/permission_hold_livefire/"
+    r"|host/tests/fixtures/brief_packet/results/"
     r"|claude-md-baseline\.json$)")
 
 
