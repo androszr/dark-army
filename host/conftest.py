@@ -1,14 +1,26 @@
-"""The host suite's root plugin: share the cores between concurrent runs.
+"""The host suite's root plugin: share the cores between concurrent runs, and
+the long test files between the workers of one run.
 
-Runs before pytest-xdist turns `-n` into workers (both are `tryfirst`; a
-conftest registers after the xdist entry point, so it is called first). The
-fixtures live in `tests/conftest.py`; the sharing rule in
-`tests/worker_share.py`.
+The core share runs before pytest-xdist turns `-n` into workers (both are
+`tryfirst`; a conftest registers after the xdist entry point, so it is called
+first). The fixtures live in `tests/conftest.py`; the sharing rules in
+`tests/worker_share.py` and `tests/balance.py`.
 """
 
 import pytest
 
-from tests import worker_share
+from tests import balance, worker_share
+
+
+# `optionalhook`: a run without xdist has no such hook to implement.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config, log):
+    if config.option.dist != "loadfile":
+        return None
+    from xdist.scheduler import LoadFileScheduling
+    # Its own sort, by the number of tests, would undo the order.
+    config.option.loadscopereorder = False
+    return balance.scheduling(LoadFileScheduling)(config, log)
 
 
 @pytest.hookimpl(tryfirst=True)

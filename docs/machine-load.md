@@ -243,6 +243,30 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
 
+## Sharing the long files
+
+`--dist loadfile` keeps one file on one worker, so the longest file set the
+length of the whole run. A file listed in `HEAVY` (`host/tests/balance.py`)
+goes in parts that different workers take at once, and the listed parts start
+first, heaviest first; the rest follow in collection order. `host/conftest.py`
+wires it in for `--dist loadfile` only; any other `--dist` is left alone.
+Every row of one function stays in one part, and no test moves or is renamed.
+
+**To add a file**: give it a line in `HEAVY` with its seconds of test time and
+a number of parts (1 names it for the order only), check
+`cd host && .venv/bin/python -m tests.balance plan --workers 8`, then run it
+three times on 4 workers through the queue. Tests that break when they run side
+by side go in one part by name in `PLACED`, or the file goes back to 1 part,
+with the reason written beside it. A file nobody lists runs as before.
+
+Whole host suite on one Mac, 25 Dec 2026, eight workers asked, other work going
+on; wall is pytest's own time, without the wait for the queue:
+
+| Run | Wall s | User s | System s | Tests |
+|---|---|---|---|---|
+| before sharing | 462.67 | 1220.13 | 1080.84 | 26807 |
+| after sharing | 343.55 | 992.85 | 939.33 | 26818 |
+
 ## A card's run allowance
 
 *24 Dec 2026.* One card made 38 test runs. The queue now counts the runs of
