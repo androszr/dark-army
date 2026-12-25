@@ -78,6 +78,7 @@ struct PhoneTopBar: ViewModifier {
             // signal, so `.onAppear` asks too.
             .onAppear {
                 applyResume()
+                Task { @MainActor in applyConnection() }
                 if opens == .link { showingLink = true }
                 if opens == .unsent { showingUnsent = true }
                 if opens == .needsYou { showingNeedsYou = true }
@@ -88,6 +89,10 @@ struct PhoneTopBar: ViewModifier {
             .onChange(of: router.composeSignal) {
                 Task { @MainActor in applyResume() }
             }
+            // A turn later: the same arrival closes the panel first.
+            .onChange(of: router.connectionSignal) {
+                Task { @MainActor in applyConnection() }
+            }
             // A tap or link arriving puts its own screen up.
             .onChange(of: router.signal) {
                 showingLink = false
@@ -97,6 +102,11 @@ struct PhoneTopBar: ViewModifier {
                 showingLink = false
                 ideaNote = nil
             }
+    }
+
+    private func applyConnection() {
+        guard answersSignals, router.takeConnection(for: tab) else { return }
+        showingLink = true
     }
 
     private func applyResume() {
@@ -369,6 +379,12 @@ struct PhoneTopBar: ViewModifier {
                 LookVerbButton(verb: LookVerb(id: "again", title: "Check again",
                                               symbol: "arrow.clockwise", role: .plain,
                                               action: retry), wide: true)
+            } else {
+                // The way back once the lost pairing's sheet was swiped away.
+                LookVerbButton(verb: LookVerb(id: "connect-again",
+                                              title: UnpairedWords.connectAgain,
+                                              symbol: "qrcode.viewfinder", role: .main,
+                                              action: onForget), wide: true)
             }
         }
         .padding(Look.Size.edge)

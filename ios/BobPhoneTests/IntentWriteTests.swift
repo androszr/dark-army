@@ -86,8 +86,13 @@ final class IntentWriteTests: XCTestCase {
         XCTAssertFalse(IntentWrite.mayWrite(protectedDataAvailable: false))
         XCTAssertTrue(IntentWrite.mayWrite(protectedDataAvailable: true))
         let saved = IntentWrite.protectedDataAvailable
-        defer { IntentWrite.protectedDataAvailable = saved }
+        let notify = IntentWrite.notify
+        defer {
+            IntentWrite.protectedDataAvailable = saved
+            IntentWrite.notify = notify
+        }
         IntentWrite.protectedDataAvailable = { false }
+        IntentWrite.notify = { _, _, _ in }
         let sent = await IntentWrite.send(.allow, sessionId: "s1", requestId: "r1")
         XCTAssertFalse(sent, "fail closed: no protected data, no write")
     }

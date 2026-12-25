@@ -1279,6 +1279,14 @@ final class PhoneClient: ObservableObject {
         return pause
     }
 
+    /// After a deliberate forget: the lost pairing is answered. Left
+    /// `.unpaired`, the next pairing's first screen would say the Mac no longer
+    /// knows this phone, and its press would forget the new record.
+    func settleAfterForget() {
+        status = .idle
+        lastError = ""
+    }
+
     func stop() {
         if !restarting { endOpening(.left) }
         stopWatch()
@@ -2103,8 +2111,8 @@ final class PhoneClient: ObservableObject {
         var body = fields
         body["action"] = action
         // With no deadline every timeout is exactly what it always was; the
-        // voice ask alone passes one, and each leg is then the lesser of its
-        // own timeout and what is left.
+        // voice ask and an outside-the-app press pass one, and each leg is
+        // then the lesser of its own timeout and what is left.
         func cap(_ seconds: TimeInterval) -> TimeInterval {
             guard let deadline else { return seconds }
             return min(seconds, max(0.5, deadline.timeIntervalSinceNow))
@@ -2163,6 +2171,10 @@ final class PhoneClient: ObservableObject {
     /// sleep and arms its held polls, so even the fallthrough is prompt.
     /// It is wanted for this one write only and closed before returning,
     /// so no background line is ever left for iOS to suspend.
+    ///
+    /// **The whole press has `lockScreenBudget`.** iOS gives a button about
+    /// 30 s, and the notice saying an answer did not arrive is posted only
+    /// after this returns.
     func lockScreenWrite(record: PairingRecord, action: String,
                          fields: [String: String]) async -> Bool {
         stop()
@@ -2179,11 +2191,14 @@ final class PhoneClient: ObservableObject {
         seedRouteFromLastPoll()
         let line = channel?.socket
         line?.wanted = true
-        if knowsItIsAway, let line {
-            _ = await line.ready(within: Self.lockScreenLineGrace)
+        let deadline = Date().addingTimeInterval(Self.lockScreenBudget)
+        let ok = await Self.answered(within: Self.lockScreenBudget) { [self] in
+            if knowsItIsAway, let line {
+                _ = await line.ready(within: Self.lockScreenLineGrace)
+            }
+            return await quietPost(record: record, channel: channel, home: home,
+                                   action: action, fields: fields, deadline: deadline)
         }
-        let ok = await quietPost(record: record, channel: channel, home: home,
-                                 action: action, fields: fields)
         line?.wanted = false
         flushCounters()
         flushHomeCounters()
@@ -2196,6 +2211,44 @@ final class PhoneClient: ObservableObject {
     /// can cost `relay_client.IDLE_GAP_MAX`.
     static let lockScreenLineGrace: TimeInterval = 3
 
+    /// Every leg of an outside-the-app press together, the line's grace
+    /// included: well inside iOS's background window.
+    static let lockScreenBudget: TimeInterval = 22
+
+    /// `walk`'s answer, or false once `budget` has passed. A leg's own
+    /// timeout cannot promise that (the line's deadline, the mailbox's clock
+    /// that starts after its POST, a home address that trickles), so the
+    /// wait itself ends here and the walk is cancelled, never awaited:
+    /// nothing it had not sent yet is sent.
+    static func answered(within budget: TimeInterval,
+                         _ walk: @escaping @MainActor () async -> Bool) async -> Bool {
+        let race = PressRace()
+        return await withCheckedContinuation { continuation in
+            race.waiter = continuation
+            let work = Task { @MainActor in race.finish(await walk()) }
+            race.clock = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                race.finish(false)
+                work.cancel()
+            }
+        }
+    }
+
+    /// The first of the walk and the clock to speak.
+    @MainActor
+    private final class PressRace {
+        var waiter: CheckedContinuation<Bool, Never>?
+        var clock: Task<Void, Never>?
+
+        func finish(_ landed: Bool) {
+            guard let waiter else { return }
+            self.waiter = nil
+            clock?.cancel()
+            waiter.resume(returning: landed)
+        }
+    }
+
     /// "Ask Dark Army" (`VoiceIntents.swift`): one check-in, then
     /// `VoiceAskFlow.run` over this client's own quiet walk — `lockScreenWrite`'s
     /// shape, a fresh client, its own socket line wanted for this run only and
@@ -2206,8 +2259,11 @@ final class PhoneClient: ObservableObject {
     /// its words. The reply is read off the sealed `conversation` kind on a
     /// timer: a background run holds no event stream.
     func voiceAsk(record: PairingRecord?, text: String,
-                  mayWrite: Bool) async -> (VoiceAskRules.Outcome, String?) {
+                  mayWrite: Bool) async -> (VoiceAskRules.Outcome, String?, chief: Bool) {
         var line: RelaySocket?
+        // Who is asked, chosen once from the check-in's picture: the same
+        // session is checked, written to and read.
+        var target = VoiceAskTarget.Choice()
         let result = await VoiceAskFlow.run(
             question: text, mayWrite: mayWrite, paired: record != nil,
             checkIn: { [self] budget in
@@ -2215,10 +2271,16 @@ final class PhoneClient: ObservableObject {
                 guard await backgroundRefresh(
                     record: record, budget: budget) else { return nil }
                 let mission = snapshot.mission
+                target = VoiceAskTarget.choose(
+                    tabs: mission.tabs.map {
+                        VoiceAskTarget.Tab(sessionId: $0.sessionId, alive: $0.alive,
+                                           chief: $0.chief)
+                    },
+                    leadSessionId: mission.sessionId)
                 let found = VoiceAskFlow.Mission(
-                    available: mission.available, alive: mission.alive,
-                    exited: mission.exited, sessionId: mission.sessionId,
-                    rowState: snapshot.agents.row(session: mission.sessionId)?.1 ?? "",
+                    available: mission.available, alive: target.chief || mission.alive,
+                    exited: !target.chief && mission.exited, sessionId: target.sessionId,
+                    rowState: snapshot.agents.row(session: target.sessionId)?.1 ?? "",
                     conversationSupported: snapshot.board.conversationSupported)
                 // The walk for the write and the reads, built once the Mac
                 // has answered: the direction the check-in learned.
@@ -2251,7 +2313,7 @@ final class PhoneClient: ObservableObject {
                 return deadline.timeIntervalSinceNow <= 1 ? .unknown : .refused
             },
             read: { [self] since, key, timeout in
-                await voiceRead(since: since, key: key, timeout: timeout)
+                await voiceRead(session: target.sessionId, since: since, key: key, timeout: timeout)
             },
             now: { Date() },
             sleep: { seconds in
@@ -2261,15 +2323,14 @@ final class PhoneClient: ObservableObject {
         flushCounters()
         flushHomeCounters()
         stop()
-        return result
+        return (result.0, result.1, chief: target.chief)
     }
 
     /// One sealed `conversation` read for `voiceAsk`: Lead Agents' own
     /// session, from `since`. Nil when the Mac did not answer a page.
-    private func voiceRead(since: Int, key: String,
+    private func voiceRead(session sid: String, since: Int, key: String,
                            timeout: TimeInterval) async -> VoiceAskFlow.Page? {
         guard let record, !record.token.isEmpty else { return nil }
-        let sid = snapshot.mission.sessionId
         guard !sid.isEmpty else { return nil }
         let body: [String: Any] = [
             "query": ConversationSubject.query(key: sid, since: since, cursorKey: key)]
@@ -4632,7 +4693,8 @@ final class PhoneClient: ObservableObject {
         return FleetSummary.Top(kind: subject.kind, sessionId: subject.sessionId,
                                 requestId: subject.requestId,
                                 name: String(subject.nickname.prefix(FleetSummary.maxNameChars)),
-                                slug: subject.slug, toolClass: subject.toolClass)
+                                slug: subject.slug, toolClass: subject.toolClass,
+                                since: subject.since)
     }
 
     private func widgetFaces() -> [FleetSummary.Face] {
@@ -4783,7 +4845,8 @@ final class PhoneClient: ObservableObject {
             faces: widgetFaces(),
             top: widgetTop(),
             fleet: widgetFleet(),
-            stages: widgetStages())
+            stages: widgetStages(),
+            chiefWaiting: ChiefQueuePane.awakeCount(snapshot.mission.chiefAsks))
         let writeError = summary.store()
         let report = writeError.isEmpty
             ? "ok \(Int(summary.generatedAt))" : writeError
@@ -4812,6 +4875,9 @@ final class PhoneClient: ObservableObject {
         }
         recordReload(of: summary)
         WidgetCenter.shared.reloadTimelines(ofKind: "BobFleetTile")
+        // The Chief's tile rides every such reload: it dates its count from the
+        // same note.
+        WidgetCenter.shared.reloadTimelines(ofKind: "BobChiefTalkWidget")
         // The Control Center "Needs you" button shows the same count.
         if #available(iOS 18.0, *) {
             ControlCenter.shared.reloadControls(ofKind: FleetLinks.needsYouControlKind)
@@ -4888,6 +4954,7 @@ final class PhoneClient: ObservableObject {
         guard spendCountedReload() else { return }
         recordReload(of: note)
         WidgetCenter.shared.reloadTimelines(ofKind: "BobFleetTile")
+        WidgetCenter.shared.reloadTimelines(ofKind: "BobChiefTalkWidget")
     }
 }
 

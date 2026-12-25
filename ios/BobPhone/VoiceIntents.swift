@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import SwiftUI
 
 /// Siri, the Shortcuts app and the Action button: two App Shortcuts in the
 /// app's own process. The decisions live in `VoiceAskRules.swift` (run under
@@ -12,8 +13,8 @@ import Foundation
 
 /// Says how many agents need you and who is first, from the note the
 /// Lock Screen card already reads. Works on a locked phone: it reads the
-/// count, the working count, the top waiter's name and its kind of ask, and
-/// nothing the agent said.
+/// count, the working count, the top waiter's name and its kind of ask (its
+/// card may add a second waiting name), and nothing the agent said.
 struct WhatNeedsMeIntent: AppIntent {
     static var title: LocalizedStringResource = "What needs me"
     static var description = IntentDescription(
@@ -24,7 +25,7 @@ struct WhatNeedsMeIntent: AppIntent {
     init() {}
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let started = Date()
         var note = FleetSummary.load()
         var checkedIn = false
@@ -60,22 +61,71 @@ struct WhatNeedsMeIntent: AppIntent {
             durationSeconds: Int(Date().timeIntervalSince(started)))
         // The process may suspend before the queue's own timer fires.
         PhoneAnalytics.shared.flushNow()
-        return .result(dialog: IntentDialog(stringLiteral: line))
+        return .result(dialog: IntentDialog(stringLiteral: line),
+                       view: NeedsSnippet(waiting: NeedsSnippet.waiting(in: note), line: line))
     }
 }
 
-/// Sends a spoken question to Lead Agents and reads the start of its
-/// reply. The phone must be unlocked: it writes to the Mac. A phone never
-/// starts Lead Agents: if it is off, nothing is sent.
+/// The small card under the spoken answer: up to two waiting faces with their
+/// names, from the app's note: names only, never what an agent said or is on.
+struct NeedsSnippet: View {
+    let waiting: [FleetSummary.Face]
+    let line: String
+
+    /// The top waiter, then the next waiting face with another name.
+    static func waiting(in note: FleetSummary?) -> [FleetSummary.Face] {
+        guard let note, note.needsYou > 0 else { return [] }
+        var out: [FleetSummary.Face] = []
+        if let top = note.top, !top.name.isEmpty {
+            out.append(FleetSummary.Face(slug: top.slug, name: top.name))
+        }
+        for face in note.faces where face.rule == "alert" && !face.name.isEmpty {
+            if !out.contains(where: { $0.name == face.name }) { out.append(face) }
+        }
+        return Array(out.prefix(2))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(waiting.enumerated()), id: \.offset) { _, one in
+                HStack(spacing: 10) {
+                    if let face = Cast.portrait(one.slug) {
+                        Image(uiImage: face)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(Circle())
+                            .accessibilityHidden(true)
+                    }
+                    Text(one.name)
+                        .font(.body.weight(.semibold))
+                }
+            }
+            if waiting.isEmpty {
+                Text(line).font(.body)
+            }
+            if #available(iOS 18.0, *) {
+                Button("Open Needs you", intent: OpenURLIntent(FleetLinks.needsYouURL))
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Sends a spoken question to the Chief, or to Lead Agents where his tab is
+/// closed, and reads the start of the reply. The phone must be unlocked: it
+/// writes to the Mac. A phone never starts either: if both are off, nothing
+/// is sent.
 struct AskMissionControlIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask Dark Army"
     static var description = IntentDescription(
-        "Ask Lead Agents a question and hear the start of its reply.")
+        "Ask the Chief, or Lead Agents, a question and hear the start of the reply.")
     static var openAppWhenRun: Bool { false }
     static var authenticationPolicy: IntentAuthenticationPolicy { .requiresAuthentication }
 
     @Parameter(title: "Question",
-               requestValueDialog: IntentDialog("What should I ask Lead Agents?"))
+               requestValueDialog: IntentDialog("What should I ask?"))
     var question: String
 
     init() {}
@@ -87,14 +137,14 @@ struct AskMissionControlIntent: AppIntent {
         pairing.load()
         let mayWrite = IntentWrite.mayWrite(
             protectedDataAvailable: IntentWrite.protectedDataAvailable())
-        let (outcome, reply) = await VoiceClient.make(pairing).voiceAsk(
+        let (outcome, reply, chief) = await VoiceClient.make(pairing).voiceAsk(
             record: pairing.record, text: question, mayWrite: mayWrite)
         PhoneAnalytics.shared.voiceAsked(
             kind: "ask", outcome: outcome.rawValue,
             durationSeconds: Int(Date().timeIntervalSince(started)))
         PhoneAnalytics.shared.flushNow()
         return .result(dialog: IntentDialog(
-            stringLiteral: VoiceAskRules.askLine(for: outcome, reply: reply)))
+            stringLiteral: VoiceAskRules.askLine(for: outcome, reply: reply, chief: chief)))
     }
 }
 
