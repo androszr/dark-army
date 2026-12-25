@@ -20,7 +20,10 @@ alive between messages.
   as its own card session in its own worktree, answers the card's
   questions and follows it to Review & merge. It never edits product code
   in its own tab on your hand-off. (What the person types straight into a
-  Lead Agents tab is theirs: that tab may build it right there.) Never
+  Lead Agents tab is theirs: that tab may build it right there.) The
+  one exception is a fast track, which Dark Army itself lands: a small screen
+  or test change Lead Agents may make with `dark_army_fast_track` on a handed
+  card, quoting the person's words. Never
   tell the person that Start is theirs to press on a card Lead Agents
   coordinates: say "Lead Agents will start it and follow it through"; a
   refusal (the parallel limit, the kill switch) is reported in one line,

@@ -1879,6 +1879,8 @@ class ChiefMixin:
         # the person typing (`_permission_typed`).
         sending = state.setdefault("sending", set())
         sending.add(sid)
+        # Outside the steering lane, so said here (`_fast_typed`).
+        self._fast_wrote(sid)
         try:
             typed = await self._reply_to_hosted_terminal(
                 sid, chief.lead_wait_nudge(held))
@@ -5013,6 +5015,7 @@ class ChiefMixin:
         on the next tick: the lines stay gathered."""
         if await self.push_channel_event(bob, text, {"kind": "fleet"}):
             return True
+        self._fast_wrote(bob)
         typed = await self._reply_to_hosted_terminal(bob, text)
         if typed is None:
             return False

@@ -9,7 +9,7 @@
 #   SHIP_BASELINE_CMD  the test row's command narrowed to one test, with `{id}`
 #                      where the id goes, run inside the baseline worktree —
 #                      unset, every baseline replay is UNAVAILABLE (= yours)
-#   SHIP_FAST_LINES    the fast lane's line ceiling (150)
+#   SHIP_FAST_LINES    the short review's line ceiling (150)
 #   SHIP_FAIL_REGEX    one extra regex whose first group is a failing test id
 #                      (with no group, the whole line)
 #                      (a red row names failed tests, else compile errors or one
