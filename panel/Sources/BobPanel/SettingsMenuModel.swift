@@ -610,7 +610,8 @@ enum SettingsMenuModel {
                         + "again this many times. A check that failed in its "
                         + "own build or tests is reported, never re-run. "
                         + "Dark Army's own TestFlight step follows the same "
-                        + "rule.",
+                        + "rule. A project that restarts such checks by "
+                        + "itself, as Dark Army's own does, is left to do so.",
                     rows: ciRerunOptions.map { option in
                         pick(option.label, action: "set_deploy_ci_reruns",
                              value: .int(option.value),

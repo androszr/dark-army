@@ -117,6 +117,16 @@ public:
 host/.venv/bin/python tools/semgrep_gate.py scan   # first line: clean
 ```
 
+**Then GitHub's checks, before the tag.** Read the status lines for the commit
+to be tagged (read-only):
+```bash
+python3 tools/ci_rerun_dropped.py --status --commit "$(git rev-parse HEAD)"
+```
+All `PASSED` goes on, and `NOT RUN` is fine for TestFlight. On `WAITING FOR A
+GITHUB MACHINE` (or `RUNNING`) report it, do not tag, do not re-run, and look
+again later. `FAILED` or `GAVE UP` stops with that line. Exit 1 means GitHub
+did not answer: stop and say so.
+
 **5. Tag and push** — tag on `main` HEAD, then push it:
 ```bash
 git tag -a vX.Y.Z -m "Dark Army vX.Y.Z — <one-line summary>"

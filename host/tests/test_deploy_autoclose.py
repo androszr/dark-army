@@ -164,6 +164,9 @@ LINK = "https://github.com/me/app/actions/runs/123456/job/789"
 CI_WORDS = "the macOS job went red " + "x" * 260 + " " + LINK
 CHECK_FAILED = CLEAN.replace("STEP ci: done — green",
                              f"STEP ci: failed — {CI_WORDS}")
+CHECK_WAITING = CLEAN.replace(
+    "STEP ci: done — green",
+    f"STEP ci: waiting — waiting for a GitHub machine: Tests {LINK}")
 
 
 def _row(daemon):
@@ -310,8 +313,52 @@ def test_check_failed_predicate_is_a_deploys_alone():
 
 
 @pytest.mark.asyncio
+async def test_check_waiting_closes_itself_and_stays_a_day(
+        daemon, project, monkeypatch):
+    run_id = await _finished(daemon, project, monkeypatch, CHECK_WAITING)
+    await _pass(daemon, monkeypatch, idle=30.0)
+    assert daemon._pty.closed == []
+    await _pass(daemon, monkeypatch)
+    assert daemon._pty.closed == ["h-1"]
+    rec = daemon._review_find(run_id)
+    assert rec["state"] == "ended" and rec["closed_itself"] is True
+    daemon._review_set(run_id, finished_at=time.time()
+                       - deploys.SHOW_WAITING_CHECK_SECONDS + 600)
+    entry = _row(daemon)
+    assert _ci(entry)["status"] == "waiting" and _ci(entry)["url"] == LINK
+    daemon._review_set(run_id, finished_at=time.time()
+                       - deploys.SHOW_WAITING_CHECK_SECONDS - 60)
+    entry = _row(daemon)
+    assert entry is None or entry["run"] == {}
+
+
+@pytest.mark.asyncio
+async def test_check_waiting_typed_into_afterwards_stays_open(
+        daemon, project, monkeypatch):
+    run_id = await _finished(daemon, project, monkeypatch, CHECK_WAITING)
+    after = daemon._review_find(run_id)["finished_at"] + 5
+    daemon._agents_snapshot_cache = {
+        "sleeping": [{"session_id": "s-1", "prompt_at": after}]}
+    await _pass(daemon, monkeypatch)
+    assert daemon._pty.closed == []
+
+
+def test_check_waiting_predicate_is_a_deploys_alone():
+    run = {"state": "done", "steps": [{"id": "push"}, {"id": "ci"}],
+           "ledger": [{"id": "push", "status": "done"},
+                      {"id": "ci", "status": "waiting"}]}
+    deploy = {**run, "mode": "deploy"}
+    assert review_run.finished_check_waiting(deploy)
+    assert not review_run.finished_check_failed(deploy)
+    assert not review_run.finished_clean(deploy)
+    assert not review_run.finished_check_waiting({**run, "mode": ""})
+    assert not review_run.finished_check_waiting({**deploy, "state": "fixing"})
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("steps,outcome", [
-    (CLEAN, "clean"), (CHECK_FAILED, "check_failed")])
+    (CLEAN, "clean"), (CHECK_FAILED, "check_failed"),
+    (CHECK_WAITING, "check_waiting")])
 async def test_closing_itself_is_counted(
         daemon, project, monkeypatch, steps, outcome):
     sent = []
@@ -331,7 +378,8 @@ async def test_closing_itself_is_counted(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("steps,kept", [(CHECK_FAILED, True), (CLEAN, False)])
+@pytest.mark.parametrize("steps,kept", [
+    (CHECK_FAILED, True), (CHECK_WAITING, True), (CLEAN, False)])
 async def test_check_failed_line_survives_the_next_presses_stale_close(
         daemon, project, monkeypatch, steps, kept):
     """A review or a later-refused Deploy closes the idle terminal first;
