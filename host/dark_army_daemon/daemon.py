@@ -2322,7 +2322,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # timer by a dedicated worker (`_scratch_sweeper`). Inert under pytest:
         # `default_roots()` is None there, so no test reaches the real folders.
         self._scratch = scratch_sweep.ScratchSweeper(
-            scratch_sweep.default_roots(), owner_alive=_still_our_process)
+            scratch_sweep.default_roots(), owner_alive=_still_our_process,
+            resolve=lambda sid: self._claude_transcript(sid),
+            needs_record=lambda sid: self._scratch_needs_record(sid))
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -16766,6 +16768,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _scratch_live_ids(self) -> frozenset:
         """Every session id Dark Army holds as live, read on the loop."""
         return frozenset(self._session_states) | frozenset(self._agent_records)
+
+    def _scratch_needs_record(self, sid: str) -> bool:
+        """Can live session `sid` have a scratchpad record? False only for a
+        Codex or Grok row or tombstone and a background roster row with no
+        process: none of those writes one, and waiting for it would hold the
+        numbered folders for ever. Called on the scratch worker: `dict.get`
+        reads only."""
+        state = self._session_states.get(sid)
+        if state is not None:
+            return state.get("provider") not in ("codex", "grok")
+        record = self._agent_records.get(sid)
+        if record is not None:
+            return not (record.is_background and record.pid is None)
+        tomb = self._finished.get(sid)
+        stub = tomb.get("stub") if isinstance(tomb, dict) else None
+        if isinstance(stub, dict) and stub.get("provider") in ("codex", "grok"):
+            return False
+        return True
 
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()

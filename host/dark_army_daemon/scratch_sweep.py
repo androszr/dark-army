@@ -1,7 +1,9 @@
 """Clearing the scratch folders agents leave behind in the temporary area.
 
 Every Claude Code session gets a scratch folder under
-``/private/tmp/claude-<uid>/``, and agents fill it with build copies — Xcode
+``<temp>/claude-<uid>/``, where ``<temp>`` is ``/private/tmp`` unless the
+person moved it with Claude Code's ``CLAUDE_CODE_TMPDIR`` (`claude_temp_dir`),
+and agents fill it with build copies — Xcode
 DerivedData, copies of the panel, probe trees — at 0.7–1.5 GB apiece. Nothing
 cleared them when the session ended: on 5 Dec 2026 there were about 13 GB
 under the per-project layout, 3.5 GB under the newer ``s/<number>`` layout and
@@ -17,9 +19,16 @@ inside, and every check is re-run at the moment of deletion. What may go:
   in both);
 - ``claude-<uid>/s/<digits>`` — the newer layout's scratchpad, tied to its
   session by the ``environment`` attachment record in the session's own
-  transcript (``snapshot.scratchpadDirectory``);
+  transcript (``snapshot.scratchpadDirectory``), which the daemon's resolver
+  finds under any account. While a live Claude session is not *placed* that
+  way, no unclaimed numbered folder is touched;
 - ``/private/tmp/da-dd-*`` — loose DerivedData written straight into the
   shared temporary folder, which belongs to nobody.
+
+A tree holding a ``.worktrees`` entry, or anything named ``.git`` that is not a
+folder (a git worktree's marker), is never deleted. ``.git`` folders are not
+protected: nearly all of those found here are package checkouts that can be
+downloaded again.
 
 **The guard is ownership plus disuse, re-checked at the moment of deletion**
 (`docs/session-state-contract.md`, *A finished session's scratch folder*):
@@ -41,6 +50,7 @@ import fnmatch
 import json
 import logging
 import os
+import pwd
 import re
 import shutil
 import stat as stat_mod
@@ -79,7 +89,10 @@ LOOSE_GLOB = "da-dd-*"
 _SID = re.compile(r"\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
 _S_NUMBER = re.compile(r"\A[0-9]{1,32}\Z")
 #: A folder holding one of these is skipped and logged, never deleted: a git
-#: worktree under it is somebody's work.
+#: worktree under it is somebody's work. `survey` also refuses anything named
+#: ``.git`` that is not a folder; that name is not here, since `_target_ok` and
+#: `owned_folder` match this set by name alone. ``.git`` folders are deleted
+#: with their tree: protecting them would keep about 29 GB of package checkouts.
 _FORBIDDEN_NAMES = frozenset({".worktrees"})
 #: The per-session folder's scratchpad child, in the older layout and the newer.
 _SCRATCHPAD = "scratchpad"
@@ -93,18 +106,60 @@ _READ_CHUNK = 1024 * 1024
 
 @dataclass(frozen=True)
 class Roots:
-    """Where the two shapes live: ``claude`` is ``/private/tmp/claude-<uid>``,
-    ``tmp`` the shared temporary folder the loose glob is matched in."""
+    """Where the two shapes live: ``claude`` is ``<temp>/claude-<uid>``
+    (`claude_temp_dir`), ``tmp`` the shared temporary folder the loose glob
+    is matched in."""
     claude: Path
     tmp: Path
 
 
+#: Where Claude Code keeps its temporary folders unless the person moved them.
+DEFAULT_TEMP_DIR = "/private/tmp"
+#: Claude Code's own setting that moves them: it then puts ``claude-<uid>/``
+#: (and ``cc-socks/``) inside this folder instead, in the same layout.
+TEMP_DIR_ENV = "CLAUDE_CODE_TMPDIR"
+
+
+def _user_settings_path() -> Path:
+    """`~/.claude/settings.json` of the real account, whatever ``$HOME`` says."""
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude" / "settings.json"
+
+
+def claude_temp_dir(environ: Optional[dict] = None,
+                    settings_path: Optional[Path] = None) -> Path:
+    """The folder Claude Code puts ``claude-<uid>/`` in, resolved.
+
+    ``CLAUDE_CODE_TMPDIR`` from this process's environment first, then from
+    the ``env`` block of the person's ``~/.claude/settings.json`` — the app
+    is started by launchd and rarely inherits a shell's variables, while
+    every Claude Code session reads that block — else ``/private/tmp``. A
+    value that is not an absolute path to an existing folder, or a settings
+    file that cannot be read, falls back to the default: the sweep then
+    looks where it always did, and deletes nothing it could not before."""
+    env = os.environ if environ is None else environ
+    value = env.get(TEMP_DIR_ENV) or ""
+    if not value:
+        try:
+            with open(settings_path or _user_settings_path(), "rb") as f:
+                data = json.loads(f.read(1024 * 1024))
+            block = data.get("env") if isinstance(data, dict) else None
+            raw = block.get(TEMP_DIR_ENV) if isinstance(block, dict) else None
+            value = raw if isinstance(raw, str) else ""
+        except (OSError, ValueError):
+            value = ""
+    if value and os.path.isabs(value) and os.path.isdir(value):
+        return Path(os.path.realpath(value))
+    return Path(DEFAULT_TEMP_DIR)
+
+
 def default_roots() -> Optional[Roots]:
     """The real roots, or None under pytest — mirroring `paths._home()`, so no
-    test that builds a daemon can reach the running fleet's scratch folders."""
+    test that builds a daemon can reach the running fleet's scratch folders.
+    Read once, at the daemon's start: moving the folder takes a restart."""
     if "pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST"):
         return None
-    return Roots(Path("/private/tmp/claude-%d" % os.getuid()), Path("/private/tmp"))
+    return Roots(claude_temp_dir() / ("claude-%d" % os.getuid()),
+                 Path(DEFAULT_TEMP_DIR))
 
 
 def _contains(folder: str, path: str) -> bool:
@@ -134,21 +189,31 @@ def _mine(st: os.stat_result) -> bool:
 
 def scratch_from_transcript(path: str, start: int = 0) -> tuple[str, int]:
     """The last ``scratchpadDirectory`` the transcript at `path` names, read
-    from byte `start`, and the offset to resume from.
+    from byte `start`, and the offset to resume from. Any failure answers
+    ``("", start)``."""
+    value, offset, _ = _read_claim(path, start)
+    return value, offset
+
+
+def _read_claim(path: str, start: int = 0) -> tuple[str, int, bool]:
+    """`scratch_from_transcript` plus whether the read is complete: it reached
+    the end of the file and the held-back partial line names no record. A
+    failed open, a non-regular file or a spent `MAX_TRANSCRIPT_SCAN_BYTES` is
+    not complete.
 
     The transcript is not Dark Army's file and its path is a hook's claim, so
     the open is `background_watch`'s: ``O_RDONLY | O_NONBLOCK`` and the
     regular-file test on the opened descriptor — a FIFO at that name would
     otherwise hang the worker for ever. A trailing partial line is held back
-    for the next read. Any failure answers ``("", start)``."""
+    for the next read."""
     if not isinstance(path, str) or not path or "\0" in path:
-        return "", start
+        return "", start, False
     fd = None
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         st = os.fstat(fd)
         if not stat_mod.S_ISREG(st.st_mode):
-            return "", start
+            return "", start, False
         if start < 0 or start > st.st_size:
             start = 0
         os.lseek(fd, start, os.SEEK_SET)
@@ -156,9 +221,11 @@ def scratch_from_transcript(path: str, start: int = 0) -> tuple[str, int]:
         offset = start
         carry = b""
         budget = MAX_TRANSCRIPT_SCAN_BYTES
+        ended = False
         while budget > 0:
             block = os.read(fd, min(_READ_CHUNK, budget))
             if not block:
+                ended = True
                 break
             budget -= len(block)
             data = carry + block
@@ -171,9 +238,9 @@ def scratch_from_transcript(path: str, start: int = 0) -> tuple[str, int]:
                 value = _scratchpad_of(line)
                 if value:
                     found = value
-        return found, offset
+        return found, offset, ended and _RECORD_NEEDLE not in carry
     except (OSError, ValueError):
-        return "", start
+        return "", start, False
     finally:
         if fd is not None:
             os.close(fd)
@@ -310,6 +377,41 @@ def orphan_candidates(roots: Roots) -> list[Path]:
     return found
 
 
+def _is_numbered(folder, roots: Roots) -> bool:
+    """Is `folder` a ``<claude root>/s/<digits>``?"""
+    try:
+        real = os.path.realpath(folder)
+        newer = os.path.join(os.path.realpath(roots.claude), _NEWER_LAYOUT)
+    except (OSError, ValueError, TypeError):
+        return False
+    return (os.path.dirname(real) == newer
+            and bool(_S_NUMBER.match(os.path.basename(real))))
+
+
+def _usable(value: str, owned: Optional[Path], roots: Roots) -> bool:
+    """Does a record's value say where its session writes? Yes when it names
+    a folder `owned_folder` answers, or lies outside ``<root>/s``; a value
+    inside ``<root>/s`` of any other shape is a layout this build does not
+    know."""
+    if owned is not None:
+        return True
+    try:
+        claimed = os.path.realpath(value)
+        newer = os.path.join(os.path.realpath(roots.claude), _NEWER_LAYOUT)
+    except (OSError, ValueError):
+        return False
+    return not _contains(newer, claimed)
+
+
+def _has_scratchpad(sid: str, roots: Roots) -> bool:
+    """The older layout's ``<component>/<sid>/scratchpad``, a real folder."""
+    for folder in session_folders(sid, roots):
+        pad = folder / _SCRATCHPAD
+        if os.path.isdir(pad) and not os.path.islink(pad):
+            return True
+    return False
+
+
 # ── disuse ─────────────────────────────────────────────────────────────────
 
 
@@ -317,14 +419,15 @@ def orphan_candidates(roots: Roots) -> list[Path]:
 class Survey:
     newest: float       # the newest lstat mtime seen
     size: int           # bytes seen (lstat sizes)
-    forbidden: bool     # a `.worktrees` entry was met
+    forbidden: bool     # a `.worktrees` entry or a git worktree was met
     complete: bool      # the whole tree was walked without an error
 
 
 def survey(path, cutoff: float, stop: Optional[threading.Event] = None,
            measure: bool = False) -> Survey:
     """Walk `path` with lstat (symlinks never followed), stopping early at an
-    entry newer than `cutoff` or a forbidden name. Never raises.
+    entry newer than `cutoff`, a forbidden name or a ``.git`` that is not a
+    folder. Never raises.
 
     With `measure` the walk never stops early: a young entry or a forbidden
     name is noted and the walk goes on, so `size` is the whole tree's and
@@ -360,6 +463,11 @@ def survey(path, cutoff: float, stop: Optional[threading.Event] = None,
                             return Survey(newest, size, False, False)
                         ok = False
                         continue
+                    # A file or a link named `.git` marks a git worktree.
+                    if entry.name == ".git" and not stat_mod.S_ISDIR(est.st_mode):
+                        forbidden = True
+                        if not measure:
+                            return Survey(newest, size, True, False)
                     if est.st_mtime > newest:
                         newest = est.st_mtime
                     if newest > cutoff and not measure:
@@ -509,9 +617,25 @@ class SpaceReport:
         }
 
 
-def _resolve_transcript(sid: str) -> str:
-    from . import session_stats
-    return session_stats.resolve_transcript(sid)
+def _unresolved(sid: str) -> str:
+    """The default resolver: a sweeper built without one finds no transcript,
+    so it keeps folders instead of guessing which account to search."""
+    return ""
+
+
+def _every_session(sid: str) -> bool:
+    """The default `needs_record`: any live session may have a numbered folder."""
+    return True
+
+
+@dataclass
+class _Claim:
+    """What one live session's transcript has said about its scratchpad."""
+    transcript: str
+    offset: int = 0
+    folder: Optional[Path] = None
+    named: Optional[bool] = None    # None: no value yet; else is the last usable
+    complete: bool = False          # the last read reached the end of the file
 
 
 class ScratchSweeper:
@@ -524,19 +648,23 @@ class ScratchSweeper:
                  held: Callable[[], Optional[frozenset]] = held_paths,
                  clock: Callable[[], float] = time.time,
                  mono: Callable[[], float] = time.monotonic,
-                 resolve: Callable[[str], str] = _resolve_transcript):
+                 resolve: Callable[[str], str] = _unresolved,
+                 needs_record: Callable[[str], bool] = _every_session):
         self.roots = roots
         self._owner_alive = owner_alive
         self._held = held
         self._clock = clock
         self._mono = mono
         self._resolve = resolve
+        self._needs_record = needs_record
+        # The unplaced sessions the timer last logged.
+        self._held_logged: frozenset = frozenset()
         self._lock = threading.Lock()
         self._pending: deque[_Ended] = deque(maxlen=MAX_PENDING)
         self._stop = threading.Event()
-        # sid -> (transcript, offset, folder): the live sessions' own
-        # scratchpads, read incrementally so a long transcript is read once.
-        self._scratch_by_sid: dict[str, tuple[str, int, Optional[Path]]] = {}
+        # sid -> the live sessions' own scratchpads, read incrementally so a
+        # long transcript is read once.
+        self._scratch_by_sid: dict[str, _Claim] = {}
         # path -> wall-clock time before which a young orphan is not re-walked.
         self._next_look: dict[str, float] = {}
         # path -> wall-clock time before which a candidate refused as held, or
@@ -649,6 +777,10 @@ class ScratchSweeper:
         real = os.path.realpath(folder)
         if real in protected:
             return "owner_alive"
+        # `sid` is empty only for an orphan: nobody's record names it, and it
+        # may be the folder of a session whose record was not found.
+        if not sid and _is_numbered(folder, self.roots) and self._unplaced(live):
+            return "unplaced_owner"
         if s.forbidden:
             return "forbidden"
         if not _target_ok(folder, self.roots):
@@ -716,7 +848,8 @@ class ScratchSweeper:
                 if reason == "forbidden":
                     # Logged once and let go: the idle sweep logs it at most
                     # every 12 hours after this.
-                    logger.info("Scratch: skipped %s (holds a .worktrees folder)", folder)
+                    logger.info("Scratch: skipped %s (holds a git worktree or "
+                                "a .worktrees folder)", folder)
                     waiting[e.sid].remove(folder)
                 elif reason == "bad_target":
                     if not press:
@@ -733,9 +866,16 @@ class ScratchSweeper:
         for memo in (self._next_look, self._deferred):
             for key in [k for k in memo if k not in found_keys]:
                 del memo[key]
+        unplaced = self._unplaced(live)
+        held_back = 0
         for folder in found:
             key = str(folder)
             if key in seen or self._owned_by_live(folder, live):
+                continue
+            # Asked before the walk, and no memo set: it goes on the first
+            # pass after the session is placed or ends.
+            if unplaced and _is_numbered(folder, roots):
+                held_back += 1
                 continue
             if not press and now < max(self._next_look.get(key, 0.0),
                                        self._deferred.get(key, 0.0)):
@@ -746,7 +886,8 @@ class ScratchSweeper:
             reason = self._verdict(folder, live, frozenset(), s, idle_cutoff,
                                    "", protected)
             if reason == "forbidden":
-                logger.info("Scratch: skipped %s (holds a .worktrees folder)", folder)
+                logger.info("Scratch: skipped %s (holds a git worktree or "
+                            "a .worktrees folder)", folder)
                 if not press:
                     self._next_look[key] = now + IDLE_SECONDS
                 continue
@@ -757,6 +898,8 @@ class ScratchSweeper:
                     s.size, "", s, idle_cutoff))
             elif not press and s.newest > idle_cutoff:
                 self._next_look[key] = s.newest + IDLE_SECONDS
+
+        self._log_held_back(held_back, unplaced, press)
 
         removed: list[tuple[str, str, int]] = []
         if candidates:
@@ -799,6 +942,20 @@ class ScratchSweeper:
                    or any(os.path.lexists(f) for f in waiting[e.sid])]
         self._prune_memo(live, keep)
         return removed
+
+    def _log_held_back(self, count: int, unplaced: frozenset,
+                       press: bool) -> None:
+        """One line for a pass that held numbered folders back: on a press
+        always, on the timer only when the unplaced sessions change."""
+        ids = unplaced if count else frozenset()
+        if not press:
+            if ids == self._held_logged:
+                return
+            self._held_logged = ids
+        if ids:
+            logger.info("Scratch: kept %d numbered folder(s): no scratchpad "
+                        "record yet for live session(s) %s", count,
+                        ", ".join(sorted(sid[:8] for sid in ids)))
 
     # -- the report -------------------------------------------------------
 
@@ -888,19 +1045,48 @@ class ScratchSweeper:
         for sid in live:
             if not isinstance(sid, str) or not _SID.match(sid):
                 continue
-            memo = self._scratch_by_sid.get(sid)
-            if only_new and memo is not None:
+            claim = self._scratch_by_sid.get(sid)
+            if only_new and claim is not None:
                 continue
-            transcript, offset, folder = memo or ("", 0, None)
-            if not transcript:
-                transcript = self._safe_resolve(sid)
-                offset = 0
-            if not transcript:
-                continue
-            value, offset = scratch_from_transcript(transcript, offset)
+            # Asked again each full refresh (one `stat` in the common case):
+            # a session handed to another account writes a new transcript.
+            path = self._safe_resolve(sid)
+            if claim is None:
+                if not path:
+                    continue
+                claim = self._scratch_by_sid[sid] = _Claim(path)
+            elif path and path != claim.transcript:
+                claim.transcript, claim.offset, claim.named = path, 0, None
+            value, claim.offset, claim.complete = _read_claim(claim.transcript,
+                                                              claim.offset)
             if value:
-                folder = owned_folder(value, sid, self.roots) or folder
-            self._scratch_by_sid[sid] = (transcript, offset, folder)
+                owned = owned_folder(value, sid, self.roots)
+                claim.folder = owned or claim.folder
+                claim.named = _usable(value, owned, self.roots)
+
+    def _unplaced(self, live: frozenset) -> frozenset:
+        """The live sessions that may own a numbered folder nothing names yet:
+        each needs a record and is not *placed* — its transcript read to the
+        end and either naming a usable scratchpad, or naming none while its
+        older-layout scratchpad exists."""
+        out: set[str] = set()
+        for sid in live:
+            if not isinstance(sid, str) or not _SID.match(sid):
+                continue
+            try:
+                needs = bool(self._needs_record(sid))
+            except Exception:
+                needs = True
+            if not needs:
+                continue
+            claim = self._scratch_by_sid.get(sid)
+            if claim is not None and claim.complete:
+                if claim.named:
+                    continue
+                if claim.named is None and _has_scratchpad(sid, self.roots):
+                    continue
+            out.add(sid)
+        return frozenset(out)
 
     def _prune_memo(self, live: frozenset, keep: list[_Ended]) -> None:
         wanted = set(live) | {e.sid for e in keep}
@@ -914,7 +1100,8 @@ class ScratchSweeper:
             return True
         real = os.path.realpath(folder)
         for sid in live:
-            memo = self._scratch_by_sid.get(sid)
-            if memo and memo[2] is not None and os.path.realpath(memo[2]) == real:
+            claim = self._scratch_by_sid.get(sid)
+            if (claim is not None and claim.folder is not None
+                    and os.path.realpath(claim.folder) == real):
                 return True
         return False

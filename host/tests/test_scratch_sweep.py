@@ -8,6 +8,8 @@ Every case runs over fake roots under `tmp_path` —
 trees are aged with `os.utime`. The real `/private/tmp/claude-<uid>` is never
 reached: `default_roots()` is None under pytest, which is itself pinned here.
 """
+import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -84,13 +86,14 @@ class _Alive:
         return self.alive
 
 
-def _sweeper(roots, alive=False, held=frozenset(), resolve=None, clock=None):
+def _sweeper(roots, alive=False, held=frozenset(), resolve=None, clock=None,
+             **kw):
     owner = alive if callable(alive) else _Alive(alive)
     return ScratchSweeper(
         roots, owner_alive=owner,
         held=(held if callable(held) else (lambda: held)),
         clock=clock or (lambda: NOW),
-        resolve=resolve or (lambda sid: ""))
+        resolve=resolve or (lambda sid: ""), **kw)
 
 
 def _no_live():
@@ -684,3 +687,357 @@ def test_a_failed_remove_is_deferred_on_the_end_path_too(roots, monkeypatch):
     s.run_pass(_no_live)
     assert len(tries) == 2
     assert folder.exists()
+
+
+# ── where the claude-<uid> folder lives ────────────────────────────────────
+# Claude Code's CLAUDE_CODE_TMPDIR moves it; the daemon learns that from its
+# own environment or from the env block of ~/.claude/settings.json.
+
+
+def test_the_temp_dir_defaults_to_private_tmp(tmp_path):
+    assert sw.claude_temp_dir({}, tmp_path / "absent.json") == Path("/private/tmp")
+
+
+def test_the_temp_dir_follows_the_environment_first(tmp_path):
+    moved, other = tmp_path / "moved", tmp_path / "other"
+    moved.mkdir()
+    other.mkdir()
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: str(other)}}))
+    got = sw.claude_temp_dir({sw.TEMP_DIR_ENV: str(moved)}, settings)
+    assert got == Path(os.path.realpath(moved))
+
+
+def test_the_temp_dir_follows_the_settings_env_block(tmp_path):
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: str(moved)}}))
+    assert sw.claude_temp_dir({}, settings) == Path(os.path.realpath(moved))
+
+
+@pytest.mark.parametrize("value", ["relative/dir", "/no/such/folder/anywhere", 7, ""])
+def test_an_unusable_temp_dir_falls_back_to_the_default(tmp_path, value):
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"env": {sw.TEMP_DIR_ENV: value}}))
+    assert sw.claude_temp_dir({}, settings) == Path("/private/tmp")
+
+
+@pytest.mark.parametrize("body", ["{not json", "[1, 2]", '{"env": "x"}'])
+def test_an_unreadable_settings_file_falls_back_to_the_default(tmp_path, body):
+    settings = tmp_path / "settings.json"
+    settings.write_text(body)
+    assert sw.claude_temp_dir({}, settings) == Path("/private/tmp")
+
+
+# ── a live session's folder, and work in progress ───────────────────────────
+# The `test_guard_` cases fail on the sweep as it was before the account-aware
+# resolver, the fail-closed rule and the worktree marker. Every keep also
+# asserts that an ordinary leftover beside it went: a pass that keeps
+# everything looks like a pass that works.
+
+#: name -> (the quiet the pass asks for, how old the trees are)
+_PASSES = {"timer": (sw.IDLE_SECONDS, 13 * HOUR),
+           "press": (sw.SETTLE_SECONDS, 10 * MIN)}
+
+
+def _numbered(roots, number: int, age: float) -> Path:
+    folder = roots.claude / "s" / str(number)
+    _tree(folder / "scratchpad")
+    _age(folder, age)
+    return folder
+
+
+def _leftover(roots, age: float) -> Path:
+    folder = roots.claude / "-Users-me-proj" / _sid()
+    _tree(folder / "scratchpad")
+    _age(folder, age)
+    return folder
+
+
+@pytest.mark.parametrize("how", ["timer", "press"])
+def test_guard_no_record_keeps_every_numbered_folder(roots, how):
+    idle, age = _PASSES[how]
+    numbered = _numbered(roots, 7, age)
+    old = _leftover(roots, age)
+    loose = _tree(roots.tmp / "da-dd-x", age)
+    sid = _sid()
+    _sweeper(roots).run_pass(lambda: frozenset({sid}), idle_seconds=idle)
+    assert numbered.exists()
+    assert not old.exists() and not loose.exists()
+
+
+def _account_daemon(monkeypatch, tmp_path, roots, age):
+    """A real daemon with a second account whose transcript only is under that
+    account's folder, and no `transcript_path` on the session."""
+    from dark_army_daemon import session_stats
+    from dark_army_daemon.daemon import BobDaemon
+    second = tmp_path / "second"
+    project = second / "projects" / "p"
+    project.mkdir(parents=True)
+    sid = _sid()
+    own = _numbered(roots, 11, age)
+    (project / (sid + ".jsonl")).write_text(
+        _record(str(own / "scratchpad")) + "\n", encoding="utf-8")
+    unclaimed = _numbered(roots, 12, age)
+    search = session_stats.resolve_transcript
+    default = tmp_path / "default" / "projects"
+    monkeypatch.setattr(session_stats, "resolve_transcript",
+                        lambda s, extra_dirs=(): search(s, default, extra_dirs))
+    monkeypatch.setattr(session_stats, "_TRANSCRIPT_PATHS",
+                        type(session_stats._TRANSCRIPT_PATHS)())
+    monkeypatch.setattr(session_stats, "_TRANSCRIPT_MISSES",
+                        type(session_stats._TRANSCRIPT_MISSES)())
+    daemon = BobDaemon()
+    daemon.launch_accounts = [{"name": "second", "config_dir": str(second)}]
+    daemon._session_states[sid] = {
+        "state": "idle", "project": "p", "last_event": time.time(),
+        "pid": os.getpid(), "provider": "claude"}
+    daemon._scratch.roots = roots
+    daemon._scratch._held = lambda: frozenset()
+    return daemon, own, unclaimed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_guard_a_second_account_session_keeps_its_folder(
+        monkeypatch, tmp_path, roots, how):
+    from dark_army_daemon import daemon as daemon_mod
+    daemon, own, unclaimed = _account_daemon(
+        monkeypatch, tmp_path, roots, _PASSES[how][1])
+    try:
+        if how == "press":
+            ok, words, _extra = await daemon.free_scratch_space()
+            assert ok, words
+        else:
+            done = threading.Event()
+            inner = daemon._scratch.run_pass
+
+            def one_pass(*args, **kwargs):
+                try:
+                    return inner(*args, **kwargs)
+                finally:
+                    done.set()
+
+            monkeypatch.setattr(daemon._scratch, "run_pass", one_pass)
+            monkeypatch.setattr(daemon_mod, "SCRATCH_SWEEP_SECONDS", 0.01)
+            daemon._running = True
+            task = asyncio.create_task(daemon._scratch_sweeper())
+            try:
+                for _ in range(500):
+                    if done.is_set():
+                        break
+                    await asyncio.sleep(0.01)
+                assert done.is_set()
+            finally:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        assert own.exists()
+        assert not unclaimed.exists()
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+def _worktree_marker(folder: Path) -> Path:
+    """A `.git` file deep inside `folder`'s build tree, beside an unsaved file,
+    written by hand: what `git worktree add` leaves."""
+    here = folder / "scratchpad" / "build" / "probe" / "tree"
+    here.mkdir(parents=True)
+    (here / ".git").write_text("gitdir: /Users/me/proj/.git/worktrees/tree\n")
+    (here / "unsaved.py").write_text("work")
+    return here / "unsaved.py"
+
+
+@pytest.mark.parametrize("how", ["timer", "press"])
+def test_guard_a_git_worktree_keeps_its_folder(roots, caplog, how):
+    idle, age = _PASSES[how]
+    kept = roots.claude / "-Users-me-proj" / _sid()
+    unsaved = _worktree_marker(kept)
+    _age(kept, age)
+    old = _leftover(roots, age)
+    with caplog.at_level(logging.INFO, logger="dark-army.scratch"):
+        _sweeper(roots).run_pass(_no_live, idle_seconds=idle)
+    assert unsaved.read_text() == "work"
+    assert not old.exists()
+
+
+def test_guard_a_worktree_keeps_an_ended_sessions_folder(roots):
+    sid = _sid()
+    kept = roots.claude / "-Users-me-proj" / sid
+    unsaved = _worktree_marker(kept)
+    _age(kept, 10 * MIN)
+    old = _leftover(roots, 13 * HOUR)
+    s = _sweeper(roots)
+    s.note_ended(sid, None, "claude", "", "ended")
+    s.run_pass(_no_live)
+    assert unsaved.read_text() == "work"
+    assert not old.exists()
+
+
+def _long_transcript(tmp_path: Path, record_path: str, lines: int) -> Path:
+    t = tmp_path / ("t-%s.jsonl" % uuid.uuid4().hex[:8])
+    pad = json.dumps({"type": "assistant", "pad": "y" * 1000})
+    t.write_text("\n".join([pad] * lines + [_record(record_path)]) + "\n",
+                 encoding="utf-8")
+    return t
+
+
+def test_guard_a_half_read_record_keeps_the_numbered_folders(
+        roots, tmp_path, monkeypatch):
+    own = _numbered(roots, 3, 13 * HOUR)
+    other = _numbered(roots, 4, 13 * HOUR)
+    old = _leftover(roots, 13 * HOUR)
+    t = _long_transcript(tmp_path, str(own / "scratchpad"), 10)
+    monkeypatch.setattr(sw, "MAX_TRANSCRIPT_SCAN_BYTES", 2048)
+    sid = _sid()
+    _sweeper(roots, resolve=lambda _s: str(t)).run_pass(
+        lambda: frozenset({sid}))
+    assert own.exists() and other.exists()
+    assert not old.exists()
+
+
+# ── the rule for "placed", and its edges ────────────────────────────────────
+
+
+def test_a_half_read_transcript_is_finished_on_later_passes(
+        roots, tmp_path, monkeypatch):
+    own = _numbered(roots, 3, 13 * HOUR)
+    other = _numbered(roots, 4, 13 * HOUR)
+    t = _long_transcript(tmp_path, str(own / "scratchpad"), 10)
+    monkeypatch.setattr(sw, "MAX_TRANSCRIPT_SCAN_BYTES", 4096)
+    sid = _sid()
+    s = _sweeper(roots, resolve=lambda _s: str(t))
+    for _ in range(6):
+        s.run_pass(lambda: frozenset({sid}))
+    assert own.exists()
+    assert not other.exists()
+
+
+@pytest.mark.parametrize("claim,held", [("elsewhere", False),
+                                        ("unknown shape", True)])
+def test_a_record_outside_the_numbered_tree_does_not_hold(
+        roots, tmp_path, claim, held):
+    other = _numbered(roots, 4, 13 * HOUR)
+    path = (tmp_path / "elsewhere" / "scratchpad" if claim == "elsewhere"
+            else roots.claude / "s" / "9" / "deeper" / "scratchpad")
+    t = _transcript(tmp_path, str(path))
+    sid = _sid()
+    # An older-layout scratchpad does not excuse a record that names a folder
+    # this build does not know.
+    (roots.claude / "-Users-me-proj" / sid / "scratchpad").mkdir(parents=True)
+    _sweeper(roots, resolve=lambda _s: str(t)).run_pass(
+        lambda: frozenset({sid}))
+    assert other.exists() is held
+
+
+def test_no_record_holds_until_the_older_layout_scratchpad_exists(
+        roots, tmp_path):
+    other = _numbered(roots, 4, 13 * HOUR)
+    t = _transcript(tmp_path)
+    sid = _sid()
+    s = _sweeper(roots, resolve=lambda _s: str(t))
+    live = lambda: frozenset({sid})
+    s.run_pass(live)
+    assert other.exists()
+    (roots.claude / "-Users-me-proj" / sid / "scratchpad").mkdir(parents=True)
+    s.run_pass(live)
+    assert not other.exists()
+
+
+def test_needs_record_false_does_not_hold_and_raising_does(roots):
+    def boom(_sid):
+        raise RuntimeError("gone")
+
+    sid = _sid()
+    live = lambda: frozenset({sid})
+    folder = _numbered(roots, 4, 13 * HOUR)
+    _sweeper(roots, needs_record=boom).run_pass(live)
+    assert folder.exists()
+    _sweeper(roots, needs_record=lambda _s: False).run_pass(live)
+    assert not folder.exists()
+
+
+def test_the_daemon_says_which_sessions_can_have_a_record():
+    from dark_army_daemon.agents_poll import AgentRecord
+    from dark_army_daemon.daemon import BobDaemon
+    daemon = BobDaemon()
+    daemon._session_states.update({
+        "codex-row": {"provider": "codex"}, "grok-row": {"provider": "grok"},
+        "claude-row": {"provider": "claude"}, "bare-row": {}})
+    daemon._agent_records.update({
+        "idle-background": AgentRecord("idle-background", kind="background"),
+        "running-background": AgentRecord("running-background",
+                                          kind="background", pid=7),
+        "interactive": AgentRecord("interactive", kind="interactive")})
+    daemon._finished.update({
+        "gone-codex": {"stub": {"provider": "codex"}},
+        "gone-claude": {"stub": {"provider": "claude"}}})
+    for sid in ("codex-row", "grok-row", "idle-background", "gone-codex"):
+        assert daemon._scratch_needs_record(sid) is False, sid
+    for sid in ("claude-row", "bare-row", "running-background", "interactive",
+                "gone-claude", "nobody"):
+        assert daemon._scratch_needs_record(sid) is True, sid
+
+
+def test_a_new_transcript_path_is_read_and_its_folder_kept(roots, tmp_path):
+    first = _numbered(roots, 3, 13 * HOUR)
+    second = _numbered(roots, 4, 13 * HOUR)
+    paths = [str(_transcript(tmp_path, str(first / "scratchpad")))]
+    sid = _sid()
+    s = _sweeper(roots, resolve=lambda _s: paths[0])
+    live = lambda: frozenset({sid})
+    s.run_pass(live)
+    assert first.exists() and not second.exists()
+    second = _numbered(roots, 4, 13 * HOUR)
+    paths[0] = str(_transcript(tmp_path, str(second / "scratchpad")))
+    s.run_pass(live)
+    assert second.exists()
+
+
+def test_a_git_link_is_protected(roots, tmp_path):
+    kept = _leftover(roots, 13 * HOUR)
+    (kept / "scratchpad" / ".git").symlink_to(tmp_path, target_is_directory=True)
+    _age(kept, 13 * HOUR)
+    old = _leftover(roots, 13 * HOUR)
+    _sweeper(roots).run_pass(_no_live)
+    assert kept.exists() and not old.exists()
+
+
+def test_a_git_folder_is_not_protected(roots):
+    checkout = _leftover(roots, 13 * HOUR)
+    (checkout / "scratchpad" / "SourcePackages" / "checkouts" / "x"
+     / ".git").mkdir(parents=True)
+    _age(checkout, 13 * HOUR)
+    _sweeper(roots).run_pass(_no_live)
+    assert not checkout.exists()
+
+
+def test_a_held_back_folder_is_logged_once_and_not_walked(
+        roots, caplog, monkeypatch):
+    numbered = _numbered(roots, 4, 13 * HOUR)
+    walked = []
+    real = sw.survey
+
+    def counting(path, cutoff, stop=None, measure=False):
+        walked.append(str(path))
+        return real(path, cutoff, stop, measure)
+
+    monkeypatch.setattr(sw, "survey", counting)
+    sid = _sid()
+    s = _sweeper(roots)
+    live = lambda: frozenset({sid})
+
+    def lines():
+        return [r.getMessage() for r in caplog.records
+                if "no scratchpad record" in r.getMessage()]
+
+    with caplog.at_level(logging.INFO, logger="dark-army.scratch"):
+        s.run_pass(live)
+        s.run_pass(live)
+        assert lines() == ["Scratch: kept 1 numbered folder(s): no scratchpad "
+                           "record yet for live session(s) " + sid[:8]]
+        assert str(numbered) not in walked
+        # A press always says so.
+        s.run_pass(live, idle_seconds=sw.SETTLE_SECONDS)
+        assert len(lines()) == 2
