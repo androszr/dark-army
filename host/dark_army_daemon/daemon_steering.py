@@ -130,7 +130,8 @@ class SteeringMixin:
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
-            work=work, from_door=from_door)
+            work=work, from_door=from_door,
+            composed=steering.COMPOSED.get())
         # The place in the lane is taken now, before any store write, so
         # arrival order is the order of the calls.
         future = lanes.reserve(key, entry)
@@ -154,7 +155,8 @@ class SteeringMixin:
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
         entry = steering.Entry(kind=kind, session_id=session_id, work=work,
-                               created_at=time.time())
+                               created_at=time.time(),
+                               composed=steering.COMPOSED.get())
         return lanes.submit(key, entry)
 
     def _steer_raw(self, key: str, write) -> tuple:
@@ -295,7 +297,9 @@ class SteeringMixin:
         state = "typed"
         self._steer_persons_words(entry)
         try:
-            ok, detail = await self._steer_run(entry)
+            # Said per entry: the lane's worker carries another's context.
+            with steering.composing(entry.composed):
+                ok, detail = await self._steer_run(entry)
         except asyncio.CancelledError:
             # Shutdown: the intent stays open and the next launch calls it
             # interrupted; the row stays queued.
@@ -312,8 +316,11 @@ class SteeringMixin:
                 self._steer_persons_words(entry, arrived=True)
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
-        if not ok:
-            # Before the resolve blanks the words (`steer_resolve`).
+        if not ok and not (detail == session_io.PTY_DRAFT_REFUSAL
+                           and not entry.from_door):
+            # Before the resolve blanks the words (`steer_resolve`). Dark
+            # Army's own line held for a draft is still waiting, so it is not
+            # listed as undelivered.
             self._steer_note_entry(entry, state, detail)
         await self._steer_settle(entry, state, ok, detail)
         if entry.replayed:

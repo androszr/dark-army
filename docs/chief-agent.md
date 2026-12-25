@@ -208,7 +208,8 @@ clear replaces him (*New rules at a clear*).
   Lead gets it at once. Otherwise it goes to the **front** of the line with
   `now`, and is typed **mid-turn** (`_delegate_mid_turn`): Claude Code
   reads a typed line at the next tool boundary. Never over a permission
-  prompt or a question (it waits, first in line), never into a tab stopped
+  prompt, a question or unsent words in the input box (it waits, first in
+  line), never into a tab stopped
   on its usage limit; a typed-but-not-sent line is never typed twice; a
   `/clear` hands it back. Its report counts only once the turn has stayed
   over for `ANSWER_SETTLE_SECONDS`, so the old turn's last words are not
@@ -954,7 +955,9 @@ cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
 `since` moves when the reason changes, except between `loop` and `turn`, which
 are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
-`question`, `limit`, `answer` (the last answer not yet taken), `loop` (the
+`question`, `draft` (somebody's unsent words sit in the input box; named only
+where it is what blocks, the turn over or the first message replacing;
+`docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
 more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
@@ -962,6 +965,13 @@ says how long, how many messages, why, the oldest's first words and, for `loop`
 and `turn`, that a hand-off with `replaces` reaches the tab now. The same
 reason, shorter, rides `Leads now` and each waiting item's `why` on the Mac and
 the phone. It types nothing into any session.
+A tab with a draft is not free and not ready, so untargeted work goes to
+another Lead; a named one, a new job, a milestone and a relayed answer wait
+in its line and are typed once the box is empty. Work handed back after three
+hours of this says the box held unsent words, not that the tab stayed busy. A
+hand-off waiting on a `/clear` or a new tab's opening is never dropped for a
+draft: past `DELIVERY_WAIT_SECONDS` it goes first in that tab's line with its
+hand-over, under the same three hours.
 
 **Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
 its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),

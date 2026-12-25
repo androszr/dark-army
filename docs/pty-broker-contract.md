@@ -362,3 +362,57 @@ confirmed by it (`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After either that or a
 drain that runs out (the busy refusal) the words sit in the input box unsent
 and the Enter is never sent; both refusals say so, since a blind retry would
 submit the words twice. Pinned by `test_terminal_line_enter.py`.
+
+**A draft keeps apart** (`input_draft.py`, 25 Dec 2026). Dark Army's line was
+appended to whatever a person had half typed, and its Enter submitted both.
+Now nothing of Dark Army's is typed into a box holding words that are not its
+own: it waits, or a person's message is refused (`PTY_DRAFT_REFUSAL`) with
+nothing typed. Nothing erases or puts back a draft. A bare Enter from the
+desk (an empty line) is the person sending their box and is let through.
+
+*How the box is read*, off the `Screen` the daemon already keeps (measured on
+Claude Code 2.1.352), on the loop only since reading parses: from the cursor,
+a rule of `─` below and one above (the upper may carry a label), `❯` or `!`
+plus a no-break space on the first row, two blanks on every following row.
+Content is any cell from column 2 that is neither blank nor dim; the inverse
+cell under the cursor does not count where the box also holds dim cells (a
+greyed-out hint's first letter). The suggested next prompt and a fresh
+session's placeholder are drawn wholly dim, cursor at column 2 and no
+inverse cell, so they read as empty (measured on 2.1.352 at 100 columns).
+`!` is always a draft. With the upper rule
+scrolled off, indented rows with content are a draft. Anything else is
+unread (a picker, history search).
+
+*Which way it fails.* A sure draft holds; a sure empty box types; an unread
+box types as before, unless the person's keys say words are open (a printable
+key or a paste since the last Enter, Ctrl-U or Ctrl-C; terminal reports are
+not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
+may trail. Codex and Grok terminals are not judged. `input_box_unread` counts
+boxes that could not be read; `typed_line_held` counts lines held.
+
+*Its own words.* `session_io` remembers, in memory, the last line Dark Army
+composed and typed, per handle. A line is remembered only where its composer
+marked it (`steering.composing`); any other line, a person's Comm, phone or
+typed reply among them, drops the handle's memory, so one left unsent is never
+cleared. The one exception: a retype after a reload that finds exactly its own
+words in the box, with no key since, clears and types them again. Words in the box that are those (ignoring wrapping, or a piece of 40
+characters or more of them), with no key of the person's since, are Dark
+Army's (a key pressed while a permission prompt or a question was open on the
+session answers the dialog and does not count): a dialog left them unsent. It looks again up to 20 times at 0.05 s,
+then clears them with at most 80 single Ctrl-U writes, stopping on a dialog,
+a key or an empty box. After a daemon restart they are not remembered and
+read as a draft.
+
+*Where.* The hosted line leg (`_terminal_line_input`) gates under the pty
+lock and holds back its Enter if a key got in between. The kill-line routes
+(typed reply, Dark Army's own `/clear`, auto-compact, limit resume, the
+account hand-off's ask, the analytics review) ask `_input_line_ready` before
+their journal intent. A line retyped after a reload waits up to
+`TYPED_LINE_RETYPE_HOLD_SECONDS` (600) for an empty box.
+
+*Ctrl-U removes one drawn row, not the draft* (2,000 characters on 100
+columns took 22 presses). The kill-line in front of a slash command therefore
+never made a draft safe: it submitted the rest of it with the command. Still
+open: Dark Army's lines into a card's own terminal and a person's own Wrap up
+or Low priority press start with one Ctrl-U. Pinned by `test_input_draft.py`
+and `test_draft_keeps_apart.py`.

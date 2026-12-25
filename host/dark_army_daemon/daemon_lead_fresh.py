@@ -16,7 +16,7 @@ import asyncio
 import logging
 import time
 
-from . import chief, identity, lead_fresh, lead_permission
+from . import chief, identity, lead_fresh, lead_permission, session_io, steering
 from .board import LIVE_RUN_STATES
 
 logger = logging.getLogger("dark-army.chief")
@@ -259,8 +259,13 @@ class LeadFreshMixin:
         handed.setdefault(sid, {"text": "", "submits": submits})
         sending = state.setdefault("sending", set())
         sending.add(sid)
+        refused = self.__dict__.setdefault("_lead_line_refused", {})
+        refused.pop(sid, None)
         try:
-            ok, detail = await self.reply_to_session(sid, text)
+            with steering.composing():
+                ok, detail = await self.reply_to_session(sid, text)
+            if not ok:
+                refused[sid] = detail
             if ok:
                 mark = handed.get(sid)
                 if had and mark and mark.get("submits") is not None:
@@ -270,6 +275,12 @@ class LeadFreshMixin:
         finally:
             sending.discard(sid)
         return bool(ok)
+
+    def _lead_line_held(self, sid: str) -> bool:
+        """The last `_lead_line` there was refused for a person's draft: its
+        own answer, not a second look at a box that may have emptied since."""
+        return (self.__dict__.get("_lead_line_refused", {}).get(sid)
+                == session_io.PTY_DRAFT_REFUSAL)
 
     # --- the fresh start ---------------------------------------------------
 
@@ -294,12 +305,10 @@ class LeadFreshMixin:
                              job: dict) -> None:
         """Type a waiting job into the conversation the tab has now."""
         state = self._chief_state()
+        stamp = self._permission_stamp(tab)
         line.remove(item)
         state.setdefault("holds", {}).pop(tab, None)
         self._chief_save_lines()
-        if job["how"] == "kept":
-            # The conversation goes on, so a note about it is already old.
-            self._lead_record(tab, sid).update(note="", note_conv="")
         taking = state.setdefault("taking", set())
         taking.add(tab)
         try:
@@ -309,6 +318,16 @@ class LeadFreshMixin:
         finally:
             taking.discard(tab)
         where = chief.who_of("mission", label)
+        if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
+            # Nothing was typed: the job goes back to the front of the line.
+            self._permission_restamp(item, tab, stamp)
+            line.insert(0, item)
+            self._chief_note_hold(tab, "draft")
+            self._chief_save_lines()
+            return
+        if job["how"] == "kept":
+            # The conversation goes on, so a note about it is already old.
+            self._lead_record(tab, sid).update(note="", note_conv="")
         if not ok:
             self._chief_note(f"\u26a0 {where} did not get a waiting hand-off "
                              f"({reason}); hand it over again.")
@@ -368,6 +387,10 @@ class LeadFreshMixin:
                 self._chief_note_hold(tab, "note")
                 if await self._lead_line(sid, lead_fresh.NOTE_ASK):
                     return
+                if self._lead_line_held(sid):
+                    item.pop("noted_at", None)
+                    item.pop("note_before", None)
+                    return                    # asked again once it is empty
                 if not line or line[0] is not item:
                     return                    # taken back meanwhile
                 note = words
@@ -455,7 +478,8 @@ class LeadFreshMixin:
             for other in line:
                 other["conv"] = other.get("conv") or sid
             line.insert(0, item)
-            if (self._lead_block(tab, sid) in lead_fresh.PASSING
+            if detail == session_io.PTY_DRAFT_REFUSAL or (
+                    self._lead_block(tab, sid) in lead_fresh.PASSING
                     and time.time() - item.get("ready_at", 0.0)
                     < chief.FRESH_WAIT_SECONDS):
                 self._chief_save_lines()
