@@ -279,6 +279,11 @@ struct BobPhoneApp: App {
                     pairing.persistRelayPass(token: token, pass: pass)
                 }
                 client.storedRelayPass = { pairing.storedRelayPass() }
+                // The live line's address, collected the same way.
+                client.onSocketAddress = { token, address in
+                    pairing.persistSocketAddress(token: token, address: address)
+                }
+                client.storedSocketAddress = { pairing.storedSocketAddress() }
             }
             .onChange(of: lock.unlocked) { _, unlocked in
                 decryptFeedback.cancel()
@@ -395,8 +400,7 @@ extension PairingRecord {
         BackgroundGrace.PairingIdentity(
             token: token, host: host, hosts: hosts, port: port,
             deviceId: deviceId, relayKey: relayKey, relayURL: relayURL,
-            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear,
-            relayWSURL: relayWSURL)
+            homeKey: homeKey, homeKeyCrossedInClear: homeKeyCrossedInClear)
     }
 }
 
