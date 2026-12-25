@@ -1568,6 +1568,11 @@
    "home": ".claude/agents/bc-implementer.md",
    "anchor": "writes a `\"gate\": \"dispatch\"` row at every spawn — `attempt` `null`, the ordinal in `dispatch`",
    "why": "The dispatch row's shape is stated in the implementer's brief; the six-dispatch cap stays in the route."
+  },
+  "cb170294b45b": {
+   "home": ".claude/skills/buildidea/references/common.md",
+   "anchor": "2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is habitually dirty",
+   "why": "The paragraph stays in place; only its dated count of changed files left it, because any count goes stale."
   }
  }
 }

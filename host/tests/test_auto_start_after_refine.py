@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 PHONE_MODELS = ROOT / "ios" / "BobPhone" / "Models.swift"
 PHONE_CARD = ROOT / "ios" / "BobPhone" / "CardDetailView.swift"
+from tests.composer_source import composer_text
+
 PHONE_COMPOSER = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 PANEL_CARD = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift"
@@ -112,7 +114,7 @@ def test_the_panel_sheet_draws_both_ticks():
 def test_the_phone_gates_both_ticks_on_the_marker():
     assert "if canRefine && board.startWhenPlannedSupported {" \
         in _read(PHONE_CARD)
-    assert "if board.startWhenPlannedSupported {" in _read(PHONE_COMPOSER)
+    assert "if board.startWhenPlannedSupported {" in composer_text()
 
 
 # --- the writes --------------------------------------------------------------

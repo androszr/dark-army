@@ -87,7 +87,7 @@ anonymous `distinct_id`.
 | `autopilot_merge_refused` | autopilot's merge is refused | `reason` | Why does autopilot stall on merges? | mapped |
 | `autopilot_pilot_swapped` | a goal's pilot session is replaced | — | How often does a pilot need relaunching? | mapped |
 | `autopilot_card_superseded` | autopilot closes an older card a goal's merged card replaced | — | How many old cards does a goal tidy away by itself? | mapped |
-| `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed`) | How often does a deploy's terminal close by itself, and how often after a red check? | live |
+| `deploy_closed_itself` | Dark Army closes a finished deploy's terminal unasked (daemon) | `outcome` (`clean` / `check_failed` / `check_waiting`) | How often does a deploy's terminal close by itself, how often after a red check, and how often while GitHub still has no machine for its checks? | live |
 | `autopilot_pilot_woken` | Dark Army's wake or nudge reaches a goal's pilot (delivered, typed or swapped) | `kind`, `mode`, `status` | Does filing the whole route cut pilot wakes per merged goal step? | mapped |
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `card_size_checked` | once per start of Dark Army, after the first board pass | `total`, `over`, `excepted`, `unreadable` | How many planned cards that wait are too big? | live |
@@ -176,7 +176,7 @@ anonymous `distinct_id`.
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |
 | `phone_goal_thread_viewed` | a goal card's GOAL THREAD block first appears on the phone's card screen | `posts`, `more` | Do people follow a goal's conversation from the phone, and how long are the conversations they open there? | live |
 | `phone_sheet_closed` | the phone's sheet stack empties | `kind`, `acted`, `duration_seconds` | Are sheets opened and closed without doing anything? | live |
-| `phone_composer_closed` | the new-card composer closes | `outcome`, `prepared`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
+| `phone_composer_closed` | the new-card composer closes | `outcome` (`saved`, `planned`, `kept_draft`, `discarded`, `left`), `step` (`idea`, `written`, `details`), `prepared`, `duration_seconds` | Now that a bare idea can be saved, does the person file ideas from the phone? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
 | `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss`, or a card's verb including `pause` and `promote`, the Board's `merge_all`, `merge_batch`, `start_batch`, `plan_batch`, `start_epic`, or `follow_up`, `plan_ideas`, `hide_project`, `other` for an unknown one) | Do people answer from the first page, and how often do they take an answer back? | live |
 | `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |

@@ -205,8 +205,26 @@ LIBRARY_DRAWINGS = {
     "not-yet": ("menu-not-yet", "board-unavailable"),
 }
 
+#: The same for `IdeaPicturesTests`, step 8a's new idea.
+IDEA_DRAWINGS = {
+    "idea": ("chat-new-card",),
+    "idea-away": ("chat-new-card-offline",),
+    "idea-no-projects": ("chat-new-card",),
+    "write-up-failed": ("chat-new-card",),
+    "written": ("chat-new-card-full",),
+    "written-undo": ("chat-new-card-full",),
+    "written-queued": ("chat-new-card-full",),
+    "written-refused": ("chat-new-card-full",),
+    "details": ("chat-new-card-full",),
+    "details-older-mac": ("chat-new-card-full",),
+    "assistant": ("chat-new-card-full",),
+    "pictures": ("chat-new-card-full",),
+    "leave": ("chat-new-card-leave",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
+    "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
     "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),

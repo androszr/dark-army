@@ -202,7 +202,8 @@ after a confirmed press per project.
   work to its own card branch at Phase 7 (`docs/card-worktrees.md`), and a
   prompt per commit would stop an unattended run. It never allows `Edit`,
   `Write`, any other git write (push is never allowed and asks each time;
-  reset and checkout are denied),
+  what is refused outright is *The pack and this checkout deny the git verbs
+  nobody can take back*, below),
   deletion or `defaultMode`. No allow row names a shell reader command directly
   with an open argument (`grep`, `awk`, `cat`, `plutil`, …), because `Read` deny
   rows are not a dependable guard over Bash (they can reach file commands the CLI
@@ -277,6 +278,62 @@ after a confirmed press per project.
   split, which leaves nothing on disk that answers a prompt, starts a card
   or types into a terminal (`docs/transport-contract.md`, *The loopback door
   has two tokens*).
+
+- **The pack and this checkout deny the git verbs nobody can take back**
+  (18 Dec 2026, `plans/2026-12-18-deny-rules-for-destructive-git.md`). The
+  start, merge-fix and review briefs ask for this in words; 32 `deny` rows in
+  both the pack template and Dark Army's own `.claude/settings.json` state it
+  as permission rules: `git reset --hard`, `git clean`, `git checkout -- …`,
+  `git checkout .` and `-f` / `--force` written straight after `checkout`,
+  `git restore`, `git stash drop` and `git stash clear`, and the usual
+  force-push spellings (`--force…` or `-f` as its own word, a `+refspec`),
+  each with its `git -C <dir>` form. Not every forced checkout and not every
+  way of overwriting a remote is among them. The rule for choosing a row: run once by mistake, can
+  it be taken back? A plain or soft reset, `git checkout <branch>`,
+  `git stash` / `pop` / `-u` and a plain push therefore stay allowed, and
+  releasing needs them. `git restore --staged` and `git clean -n` are refused
+  although harmless, since a pattern cannot tell them apart, and so are
+  `git checkout --ours -- <file>` and `--theirs -- <file>`. The pack keeps
+  its two older blanket rows, `git reset:*` and `git checkout:*`, which this
+  checkout does not carry: releasing types `git checkout` here.
+  A rule judges the command the assistant types, every part of a compound one,
+  and never what a script or the daemon runs, so `gate.sh` and Review &
+  merge's own `checkout`, `stash create` and `--autostash` are untouched. A
+  commit typed as `git -C <dir> commit -m "…"` is refused when the message
+  merely holds a word such as `restore` or `clean` followed by more text, or
+  `push --force`, `reset --hard` and the like (`*` spans spaces): use
+  `-F <file>`.
+  **What no row catches**, among others (those pinned as `KNOWN_GAPS`, against
+  this checkout's rows):
+  - `bash -c "git reset --hard"`, `sh -c 'git stash drop'` and `eval` hide the
+    command in a string.
+  - `env`, `command`, `xargs` and `/usr/bin/git` put something else first.
+  - `git -c …`, `--git-dir`, `--work-tree` and `--no-pager` sit before the verb.
+  - A git alias, a script or `python3 -c` runs git itself.
+  - `git checkout <path>` without `--`, `git switch -f` / `--discard-changes`,
+    `git reset --merge`, `git branch -D` and `git worktree remove --force` do
+    the same damage under another name.
+  - A forced or path checkout spelled another way: `git checkout main -f`,
+    `git checkout main --force`, `git checkout -q -f main`,
+    `git checkout HEAD .`, `git checkout ./` and
+    `git -C /x checkout main -f`.
+  - A remote overwritten or a branch removed another way:
+    `git push -uf origin main`, `git push --mirror`,
+    `git push origin --delete main` and `git push origin :main`.
+  - The assistant's own Edit and Write tools can overwrite a file.
+
+  **Known gap, never tried live:** `cd <repo> && git reset --hard`. In both
+  live runs of 25 Dec 2026 the test's model never asked for it (`NOT TRIED`,
+  verdict `INCONCLUSIVE`). The unit tests expect it to be refused, but they
+  only imitate Claude Code's matcher. The person accepted that result in
+  place of the plan's `VERDICT: PASS` (25 Dec 2026).
+
+  The rows stop an accidental guess, not a determined workaround. Codex and
+  Grok read none of them. `tools/deny_rows_livefire.py` measures the rows
+  against the installed CLI (throwaway repository, `bypassPermissions`,
+  `--gaps` for the wrapper forms); the unit tests only model the matcher, so
+  run it after a CLI bump. Pinned by `test_destructive_git_rows.py`,
+  `test_deny_rows_livefire.py` and `test_agent_pack_contract.py`.
 
 - **The gate helper ships with the pack** (21 Sep 2026, the ship-run audit):
   `template/.claude/skills/buildidea/gate.sh` is the generic twin of Dark Army's

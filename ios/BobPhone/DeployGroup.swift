@@ -294,7 +294,8 @@ enum DeployRules {
         let pushed = step(run, "push")?.status == "done"
         if pushed {
             var line = "released " + versionTag(run.version)
-            if !running(run), step(run, "ci")?.status == "failed",
+            let ci = step(run, "ci")?.status ?? ""
+            if !running(run), ci == "failed" || ci == "waiting",
                project.ahead > 0 || project.changed > 0,
                !next.isEmpty, project.nextVersion != run.version {
                 line += " · " + next
@@ -432,6 +433,10 @@ enum DeployRules {
                 return "Pushed, but the GitHub check failed"
                     + (ci?.words.isEmpty == false ? " — \(ci!.words)" : "")
             }
+            if ci?.status == "waiting" {
+                return "Pushed — waiting for a GitHub machine when last checked; "
+                    + "it is tried again by itself for up to a day"
+            }
             if ci?.status == "started" && running(run) {
                 return "Pushed — following the GitHub checks…"
             }
@@ -467,6 +472,7 @@ enum DeployRules {
         if step(run, "push")?.status == "done" {
             let ci = step(run, "ci")?.status
             if ci == "failed" { return .bad }
+            if ci == "waiting" { return .quiet }
             if ci == "started" && running(run) { return .working }
             return .good
         }
@@ -477,12 +483,17 @@ enum DeployRules {
         }
     }
 
-    static let checkLinkLabel = "Open the failed check"
+    /// The words on that link: a waiting run has not failed.
+    static func checkLinkLabel(_ run: DeployRun) -> String {
+        step(run, "ci")?.status == "waiting"
+            ? "Open the GitHub run" : "Open the failed check"
+    }
 
-    /// The link to a failed check: an `https` page on `github.com` and
-    /// nothing else, since the words it came from were written by an agent.
+    /// The link to a failed or waiting check: an `https` page on `github.com`
+    /// and nothing else, since the words it came from were written by an agent.
     static func checkURL(_ run: DeployRun) -> URL? {
-        guard let ci = step(run, "ci"), ci.status == "failed",
+        guard let ci = step(run, "ci"),
+              ci.status == "failed" || ci.status == "waiting",
               let url = URL(string: ci.url), url.scheme == "https",
               url.host == "github.com", url.user == nil, url.password == nil
         else { return nil }

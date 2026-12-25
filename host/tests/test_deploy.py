@@ -251,18 +251,33 @@ def test_the_deploy_archives_the_phone_app_before_the_push():
     assert "GAP:" in words and "word for word in the STEP push line" in words
 
 
-def test_the_re_run_rule_waits_for_the_repositorys_own_second_try():
-    rule = deploys.rerun_rule(2)
-    assert "rerun-dropped.yml" in rule and "wait for that second attempt" in rule
-    assert "count it" in rule and "uploads twice" in rule
-    how = deploys.steps_for(remote="origin", branch="main", vis="private")[3]["how"]
-    assert rule in how
+@pytest.mark.parametrize("reruns", [0, 2])
+def test_a_repository_that_retries_by_itself_is_never_re_run(reruns):
+    rule = deploys.rerun_rule(reruns)
+    own = rule.split("When the repository has ", 1)[1].split(
+        "In every other repository", 1)[0]
+    assert own.startswith(".github/workflows/rerun-dropped.yml")
+    assert "never start, re-run or dispatch a dropped run there" in own
+    assert "whatever the re-run count in Settings says" in own
+    assert "tools/ci_rerun_dropped.py --status --commit" in own
+    assert "STEP ci: waiting — waiting for a GitHub machine:" in own
+    assert "reads RUNNING is followed to that run's end" in own
+    assert "PASSED or FAILED is a run that has ended" in own
+    assert ("When a followed RUNNING run ends red, read the status lines "
+            "again (only then) and apply these same rules") in own
+    assert ("STEP ci: waiting only when a line says WAITING FOR A GITHUB "
+            "MACHINE") in own
+    assert "failed by itself still makes the step failed" in own
+    how = deploys.steps_for(remote="origin", branch="main", vis="private",
+                            ci_reruns=reruns)[3]["how"]
+    assert rule in how and "STEP ci: waiting" in how
 
 
-def test_the_wait_for_the_second_try_is_bounded():
-    rule = deploys.rerun_rule(2)
-    assert "That wait is bounded" in rule and "still on attempt 1" in rule
-    assert "or none appears, carry on with this rule" in rule
+def test_every_other_repository_keeps_the_count_and_waits_for_a_second_try():
+    rule = deploys.rerun_rule(2).split("In every other repository", 1)[1]
+    assert "at most 2 times per run" in rule
+    assert "wait for that second attempt" in rule and "count it" in rule
+    assert "uploads twice" in rule
 
 
 def test_with_re_runs_off_the_repositorys_own_try_is_still_looked_for():
@@ -270,6 +285,22 @@ def test_with_re_runs_off_the_repositorys_own_try_is_still_looked_for():
     assert "may still try it once on its own" in off
     assert "check its attempt" in off and "before reporting" in off
     assert "gh run rerun" not in off
+
+
+def test_own_testflight_reads_the_status_before_it_starts_a_build():
+    steps = review_run.steps_for(own=True, after_steps=None,
+                                 has_upstream=True)
+    how = next(s for s in steps if s["id"] == "testflight")["how"]
+    assert how.index("tools/ci_rerun_dropped.py --status") \
+        < how.index("gh workflow run testflight.yml")
+    assert "start no build beside it" in how
+    assert "STEP testflight: waiting" in how
+    unknown = how.split("exits 1 or that line says UNKNOWN", 1)[1].split(
+        "Otherwise", 1)[0]
+    assert "start no build" in unknown
+    assert "STEP testflight: failed" in unknown and "reason" in unknown
+    assert how.index("says UNKNOWN") < how.index("gh workflow run testflight.yml")
+    assert "STEP ci: waiting" not in how
 
 
 def test_the_re_run_workflows_own_runs_are_not_checks():

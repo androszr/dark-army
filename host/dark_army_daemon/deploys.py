@@ -57,6 +57,9 @@ SHOW_FINISHED_SECONDS = 15 * 60.0
 #: run is over, unless a newer deploy replaces it (`KEEP_FINISHED_SECONDS`,
 #: the record's own life).
 SHOW_FAILED_CHECK_SECONDS = 7 * 24 * 3600.0
+#: The same for a check still waiting for a GitHub machine: the day the
+#: repository keeps trying it (`tools/ci_rerun_dropped.py`).
+SHOW_WAITING_CHECK_SECONDS = 24 * 3600.0
 
 VISIBILITIES = ("public", "private", "unset")
 
@@ -411,13 +414,35 @@ def clamp_ci_reruns(value) -> int:
         return CI_RERUNS
 
 
-def rerun_rule(reruns=CI_RERUNS) -> str:
-    """The one sentence on re-running a run no runner picked up, shared by
-    the deploy's `ci` step and Dark Army's own TestFlight step."""
+def rerun_rule(reruns=CI_RERUNS, step: str = "ci") -> str:
+    """The rule on a run no runner picked up, shared by the deploy's `ci`
+    step and Dark Army's own TestFlight step (`step` names the line it
+    writes). A repository with `rerun-dropped.yml` retries such a run
+    itself, so the session never does; any other keeps the Settings count."""
     reruns = clamp_ci_reruns(reruns)
     first = ("A run that failed before any of its own steps ran — no runner "
              "picked it up (\"was not acquired by Runner\"), the runner was "
-             "lost, or it was cancelled or timed out while queued — ")
+             "lost, or it was cancelled or timed out while queued — is a "
+             "dropped run. When the repository has "
+             ".github/workflows/rerun-dropped.yml (Dark Army's does), that "
+             "workflow tries a dropped run again by itself for up to a day: "
+             "never start, re-run or dispatch a dropped run there, whatever "
+             "the re-run count in Settings says. When a run is dropped, or "
+             "has sat queued for 15 minutes with no step run, read the status "
+             "lines once (python3 tools/ci_rerun_dropped.py --status --commit "
+             "<the full 40-character pushed sha>) and follow the other runs "
+             "to their end. A line that reads RUNNING is followed to that "
+             "run's end; one that reads PASSED or FAILED is a run that has "
+             "ended. When a followed RUNNING run ends red, read the status "
+             "lines again (only then) and apply these same rules to them. "
+             f"Write STEP {step}: waiting only when a line says WAITING "
+             f"FOR A GITHUB MACHINE: STEP {step}: waiting — waiting for a "
+             "GitHub machine: <workflow>, tried again by itself until <time> "
+             "<run URL>, with the time and URL from that line, and without "
+             "\"tried again by itself until\" when the line names no time. "
+             "A run that failed by itself still makes the step failed, and "
+             "so does a GAVE UP line. In every other repository "
+             "a dropped run ")
     if reruns:
         first += (f"is tried again, at most {reruns} times per run, and "
                   "followed again: when the workflow file has "
@@ -426,14 +451,9 @@ def rerun_rule(reruns=CI_RERUNS) -> str:
                   "--ref <branch>), because a workflow may refuse a re-run "
                   "(a TestFlight build number refuses run_attempt above 1); "
                   "otherwise gh run rerun <id> --failed. When the repository "
-                  "re-runs such a run by itself (Dark Army's "
-                  ".github/workflows/rerun-dropped.yml does, once), wait for "
+                  "re-runs such a run by itself some other way, wait for "
                   "that second attempt and count it as one of those tries "
-                  "before starting another, so TestFlight never uploads "
-                  "twice. That wait is bounded: if the run is still on attempt "
-                  "1 (gh run view <id> --json attempt,status) a few minutes "
-                  "after the \"Re-run dropped runs\" run for it has finished, "
-                  "or none appears, carry on with this rule. ")
+                  "before starting another, so nothing uploads twice. ")
     else:
         first += ("is not re-run (re-runs are off in Settings): report it. "
                   "The repository may still try it once on its own, so check "
@@ -457,10 +477,13 @@ def ci_how(reruns=CI_RERUNS) -> str:
         "a red check, and it is not watched with --exit-status. Follow each "
         "of the others to its end (gh run watch "
         "<id> --exit-status, in a background shell or repeated short waits, "
-        "since a build can take 20 minutes). " + rerun_rule(reruns) + " "
+        "since a build can take 20 minutes), except a dropped one the next "
+        "rule leaves waiting. " + rerun_rule(reruns) + " "
         + CI_REPAIR + " Write "
         "STEP ci: done — <each workflow and how it ended, with any re-runs "
-        "and the repair> when every run passed, STEP ci: failed — <the "
+        "and the repair> when every run passed, STEP ci: waiting — as above "
+        "when nothing failed by itself and a dropped run is being tried "
+        "again, STEP ci: failed — <the "
         "workflow, the step, the root cause and the run URL> otherwise, and "
         "STEP ci: skipped — <why> with no push, no workflows or no working gh"
     )
@@ -585,7 +608,8 @@ def prompt(run: dict) -> str:
         "skipped — <the BLOCK>` and do not push.",
         "- Any step not listed here is not authorised: do not install, "
         "restart, rebuild, tag, release, force-push or rewrite history.",
-        f"- After each step append `STEP <id>: done|failed|skipped|started — "
+        "- After each step append "
+        "`STEP <id>: done|failed|skipped|started|waiting — "
         f"<one line>` to `{review_run.STEPS_NAME}` in the run folder. When "
         f"everything is complete, always write `DONE` as the last line of "
         f"`{review_run.STEPS_NAME}`.",

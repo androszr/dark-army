@@ -8,22 +8,33 @@ struct LookField: View {
     private let text: Binding<String>
     private let hint: String
     private let many: Bool
+    /// The dictation id: a microphone in the label row, where given.
+    private let mic: String?
+    @ObservedObject private var dictation = DictationEngine.shared
 
-    init(_ label: String, text: Binding<String>, hint: String = "", many: Bool = false) {
+    init(_ label: String, text: Binding<String>, hint: String = "", many: Bool = false,
+         mic: String? = nil) {
         self.label = label
         self.text = text
         self.hint = hint
         self.many = many
+        self.mic = mic
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .lookFont(.detail, .semibold)
-                .foregroundStyle(Look.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Text(label)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+                if let mic {
+                    Spacer(minLength: 0)
+                    MicButton(id: mic, text: text)
+                }
+            }
             TextField("", text: text, axis: .vertical)
                 .lookFont(.body)
                 .foregroundStyle(Look.text)
@@ -35,6 +46,12 @@ struct LookField: View {
                 .lookContrastEdge(shape)
                 .accessibilityLabel(label)
                 .accessibilityHint(hint)
+            if let mic, dictation.noteField == mic, !dictation.note.isEmpty {
+                Text(dictation.note)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

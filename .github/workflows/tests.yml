@@ -16,7 +16,8 @@ name: Tests
 # `git diff` on a 1x `ubuntu-latest` runner, and the phone job runs only when
 # the push touched `ios/**`, this file or `phone-tests.yml` — the reusable
 # workflow that holds the phone job's steps, which `testflight.yml` also
-# calls before it uploads.
+# calls before it uploads when this run has no phone pass for the commit
+# (`tools/ci_phone_gate.py`).
 #
 # A push that touches `panel/` but not `ios/` therefore does not compile the
 # phone — and does not need to. The cross-surface byte-identical pairs

@@ -23,6 +23,10 @@ OUTBOX = PHONE / "Outbox.swift"
 #: The two prose surfaces this plan handed back to the ordinary keyboard.
 PROSE_FILES = (COMPOSER, ANSWER_BOX)
 
+#: The composer's pages and rules, split out of `ComposerView.swift` (8a).
+PAGES = PHONE / "IdeaPages.swift"
+IDEA_RULES = PHONE / "IdeaRules.swift"
+
 
 def _read(path: Path) -> str:
     assert path.is_file(), f"missing file: {path}"
@@ -109,7 +113,8 @@ def test_prepare_enabled_is_decoded_and_gates_the_button():
     assert models.count("prepare_enabled") == 1
     assert "prepareEnabled = c.value(.prepareEnabled, false)" in models
     # Absent, never inert: the button is inside the flag's own `if`.
-    assert "if board.prepareEnabled {" in _read(COMPOSER)
+    assert "facts.writeUpOffered = board.prepareEnabled" in _read(COMPOSER)
+    assert "if facts.writeUpOffered {" in _read(PAGES)
 
 
 # --- the keyboard -------------------------------------------------------------
@@ -139,14 +144,10 @@ def test_the_form_lowers_the_keyboard_on_a_scroll_drag():
 
 
 def test_the_background_tap_lowers_the_keyboard():
-    """A tap in the gaps clears the focus — and the well keeps its own tap,
-    so this pin cannot be satisfied by deleting the thing it protects."""
+    """A tap in the gaps clears the focus, from one layer behind the page."""
     text = _read(COMPOSER)
-    assert text.count("focusedField = nil") == 1
-    assert ".onTapGesture { focusedField = nil }" in text
-    # Anti-vacuous: the field well's own tap and its call site are still here.
-    assert "onTap: { focusedField = key }" in text
-    assert ".fieldWell(" in text
+    assert text.count(".onTapGesture { focusedField = nil }") == 1
+    assert ".background(tapAway)" in _read(PAGES)
 
 
 def test_the_dismiss_gesture_does_not_compete_with_the_controls():
@@ -175,7 +176,7 @@ def test_only_the_composer_changed():
              "ScoutReportsView.swift",
              "PlansView.swift", "Pairing.swift"}
     for path in _swift_files():
-        if path == COMPOSER:
+        if path in (COMPOSER, PAGES):
             continue
         text = _read(path)
         if path.name not in drags:
@@ -195,7 +196,10 @@ def test_only_the_composer_changed():
 def test_save_is_held_while_a_photo_is_still_uploading():
     text = _read(COMPOSER)
     assert "guard !tool.isEmpty, !saving, !uploading, !staging else { return }" in text
-    assert ".disabled(tool.isEmpty || saving || preparing || uploading || staging)" in text
+    assert "if uploading { return .sendingPictures }" in text
+    # A busy form dims both verbs (`IdeaBarRule.face`).
+    assert "facts.hasWords && facts.hasTool && facts.busy == nil" in _read(IDEA_RULES)
+    assert ".disabled(!face.enabled)" in _read(PAGES)
 
 
 def test_prepare_is_held_while_a_photo_is_still_uploading():
@@ -207,14 +211,10 @@ def test_prepare_is_held_while_a_photo_is_still_uploading():
         "guard canPrepare, !preparing, !saving, !uploading, !staging,\n"
         "              prepareRouteAvailable else { return }"
     ) in text
-    assert (
-        ".disabled(!canPrepare || preparing || saving || uploading"
-        " || staging || !prepareRouteAvailable)"
-    ) in text
 
 
 def test_the_hold_names_itself_rather_than_only_dimming():
-    assert '"photos are still sending…"' in _read(COMPOSER)
+    assert '"photos are still sending\\u{2026}"' in _read(IDEA_RULES)
 
 
 def test_an_upload_refusal_without_a_sentence_still_says_something():
@@ -225,15 +225,13 @@ def test_an_upload_refusal_without_a_sentence_still_says_something():
 
 
 def test_the_composer_draws_the_idea_box_and_it_types_like_prose():
-    """The box the whole feature is: a multiline prose field, first in the
-    form, with the mic beside it like every other typed field."""
+    """The box the whole feature is: a growing prose field on the writing
+    page, with the mic in the bar under it."""
     text = _read(COMPOSER)
-    assert '@State private var idea = ""' in text
-    assert 'field("your idea", text: $idea, axis: .vertical,' in text
-    assert 'dictation: "composer.idea"' in text
-    # Prose, so the keyboard helps: the file asserts autocapitalisation once
-    # for every field it draws, and `field` is the one that draws this.
+    assert '@State var idea = ""' in text
+    assert 'TextField("", text: $idea,' in text
     assert ".textInputAutocapitalization(.sentences)" in text
+    assert 'MicButton(id: "composer.idea", text: $idea)' in _read(PAGES)
 
 
 def test_the_composer_shows_specialists_as_faces_not_a_box():
@@ -246,7 +244,7 @@ def test_the_composer_shows_specialists_as_faces_not_a_box():
 
 def test_prepare_can_run_from_either_box():
     text = _read(COMPOSER)
-    assert "private var prepareInputEmpty: Bool {" in text
+    assert "var prepareInputEmpty: Bool {" in text
     assert "!prepareInputEmpty && !tool.isEmpty && !projectRoot.isEmpty" in text
 
 
@@ -288,8 +286,8 @@ def test_the_composer_holds_the_suggestion_as_view_state_only():
     """It is on no card, no store column, no snapshot and in no banked draft,
     so a resumed draft never carries a stale opinion."""
     text = _read(COMPOSER)
-    assert "@State private var suggestedRoot" in text
-    assert "@State private var revertRoot" in text
+    assert "@State var suggestedRoot" in text
+    assert "@State var revertRoot" in text
     # The draft's own field list, which is what gets banked.
     assert "suggestedRoot" not in _read(OUTBOX)
     assert "revertRoot" not in _read(OUTBOX)
@@ -309,7 +307,7 @@ def test_the_suggestion_applies_itself_and_offers_one_way_back():
     assert "projectRoot = pick.root" in text
     assert "suggestedRoot = pick.root" in text
     # A second, independent guard: only a project this phone can select.
-    assert "private var revertProject: BoardProject? {" in text
+    assert "var revertProject: BoardProject? {" in text
     # One way back, worded as the panel words it, and drawn exactly once.
     assert text.count('Button("Use \\(') == 1
     assert text.count(' instead") {') == 1
@@ -318,7 +316,7 @@ def test_the_suggestion_applies_itself_and_offers_one_way_back():
     assert '"use it"' not in text
     # Cleared at the top of the press, on the picker's buttons, and by the
     # revert button itself.
-    assert text.count('revertRoot = ""') >= 3
+    assert (text + _read(PAGES)).count('revertRoot = ""') >= 3
 
 
 def test_the_draft_carries_the_idea_and_counts_it_as_typed_work():
@@ -332,60 +330,31 @@ def test_the_draft_carries_the_idea_and_counts_it_as_typed_work():
 # --- the prepare button sits under the idea box ---
 
 
-def _prepare_block(text: str) -> str:
-    """The `prepareBlock` declaration alone, up to whatever is declared next."""
-    start = text.index("private var prepareBlock")
-    rest = text.index("private ", start + len("private var prepareBlock"))
-    return text[start:rest]
-
-
-def test_prepare_is_drawn_once_and_between_the_idea_and_title_fields():
-    """The flow reads the way it works: one box, one press, the rest fills in."""
+def test_prepare_is_reached_only_through_plan_it():
+    """One box, one press: Plan it on the writing page, or Write it up again
+    on the written one."""
     text = _read(COMPOSER)
-    assert text.count('"Prepare"') == 1
-    assert text.count("if board.prepareEnabled {") == 1
-    body_start = text.index("var body: some View")
-    idea = text.index('field("your idea"', body_start)
-    call = text.index("prepareBlock", idea)
-    title = text.index('field("title"', body_start)
-    assert body_start < idea < call < title, (body_start, idea, call, title)
+    pages = _read(PAGES)
+    assert text.count("await prepare()") == 1
+    assert "case .writeUp:" in text
+    assert pages.count("press(.writeUp)") == 1
+    assert _read(IDEA_RULES).count('return "Plan it"') == 1
 
 
-def test_the_prepare_notes_travel_with_the_button():
-    text = _read(COMPOSER)
-    block = _prepare_block(text)
-    for line in ("Writing from away — this can take up to two minutes.",
-                 "Prepare needs the Mac, which is out of reach right now."):
-        assert line in block, line
-        assert text.count(line) == 1, line
-
-
-def test_save_stays_at_the_bottom_with_the_save_facts():
-    text = _read(COMPOSER)
-    assert text.count('"Save"') == 1
-    body_start = text.index("var body: some View")
-    save = text.index('"Save"')
-    picker = text.index("projectPicker\n", body_start)
-    title = text.index('field("title"', body_start)
-    assert picker < save, (picker, save)
-    saved = ("This card will be saved on your phone and sent to the board "
-             "when the Mac is back in reach.")
-    assert text.count(saved) == 1
-    assert text.index(saved) > save
-    for hold in ("photos are still sending…",
-                 "photos are being saved on this phone…"):
-        assert title < text.index(hold) < save, hold
+def test_the_prepare_notes_are_the_one_status_line():
+    rules = _read(IDEA_RULES)
+    for line in ("Writing from away. This can take two minutes.",
+                 "Planning needs your Mac. Save keeps your idea.",
+                 "Saved here, sent when your Mac is back"):
+        assert rules.count(line) == 1, line
 
 
 def test_the_error_note_is_one_slot():
-    """`note` is written by the photo paths, by Prepare and by Save alike, so
-    a second one under the button would either double every photo refusal or
-    invent a rule about which writer last wrote it."""
+    """`note` is written by the photo paths, by Prepare and by Save alike, and
+    read by one status line."""
     text = _read(COMPOSER)
-    assert text.count("Text(note)") == 1
-    body_start = text.index("var body: some View")
-    picker = text.index("projectPicker\n", body_start)
-    assert picker < text.index("Text(note)") < text.index('"Save"')
+    assert text.count("IdeaBarRule.status(page, facts, note: shownNote)") == 1
+    assert "Text(note)" not in text + _read(PAGES)
 
 
 # --- the objective, typed before the card exists ---
@@ -398,12 +367,12 @@ def test_the_objective_boxes_are_drawn_only_against_a_mac_that_takes_them():
     assert models.count("objective_on_create_supported") == 1
     assert ("objectiveOnCreateSupported = "
             "c.value(.objectiveOnCreateSupported, false)") in models
-    text = _read(COMPOSER)
+    text = _read(PAGES)
     assert text.count("if board.objectiveOnCreateSupported {") == 1
     gate = text.index("if board.objectiveOnCreateSupported {")
-    block = text[gate:text.index('"Save"', gate)]
-    for label in ('field("who benefits"', 'field("intended benefit"',
-                  'field("success criterion"'):
+    block = text[gate:text.index("if board.areasSupported {", gate)]
+    for label in ('LookField("Who benefits"', 'LookField("What good it does"',
+                  'LookField("How you will know"'):
         assert block.count(label) == 1, label
     assert ".lineLimit(" not in block
 
@@ -417,7 +386,7 @@ def test_prepare_fills_an_objective_box_only_when_it_is_empty_on_the_phone():
 
 def test_save_adds_each_objective_key_only_when_typed():
     text = _read(COMPOSER)
-    start = text.index("private func save(refine: Bool = false)")
+    start = text.index("func createFields(refine: Bool)")
     body = text[start:]
     for key, name in (("beneficiary", "beneficiary"),
                       ("intended_benefit", "intendedBenefit"),

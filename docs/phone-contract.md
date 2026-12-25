@@ -1011,7 +1011,7 @@ it behind the face check.
 |---|---|
 | `dashboard`, `needs`, `review` | Dashboard |
 | `chief`, `board`, `search` | that tab; `worktrees` the Board |
-| `compose` | the composer over the Board |
+| `compose` | the new idea's sheet over the Board |
 | `fleet` | the Agents tab |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
@@ -1026,8 +1026,8 @@ the Dashboard (`composerTab`). Any link closes an open Menu.
 
 `PhoneTopBar`, one modifier over the shared `LookTopBar`, stands on Dashboard,
 Chief, Board, Agents and the Menu page: the **mask** (opens or closes the
-Menu), one **label** and a **plus**. It holds that page's composer and Needs
-you pushes, and a paused-project entry pushes the project screen on the page
+Menu), one **label** and a **plus**. It holds that page's new-idea sheet and
+Needs you push, and a paused-project entry pushes the project screen on the page
 showing the list (under the Menu the Needs you list and Terminals push from
 their own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
 not answering (with the
@@ -1624,6 +1624,23 @@ or, for `.words`, unfolds the row in place. The widget and
 `test_push_subject.py`, `test_phone_held_picture.py`,
 `test_phone_offline_and_receipts.py` and `NotificationLogTests.swift`.
 
+### A new idea, in two taps
+
+The plus opens a sheet (`PhoneTopBar`, large detent, grabber; a sheet already
+up is closed first, `PhoneRouter.whenSheetGone`) on one growing box with the
+keyboard up. **Save** keeps the whole thought as the instructions, with a
+title made on the phone from its first sentence (`IdeaCard`, whose limits and
+refusals are the store's). **Plan it** has the assistant write it up; the
+written page offers **Plan it now** (five seconds of Undo, `CardPress`; one
+held receipt, so it sends with the page gone) and **Save for later**. Project,
+assistant, pictures and details are one step away. The pages are
+`IdeaPages.swift`, the bar and the one status line `IdeaRules.swift`
+(`IdeaBarRule`). **Leaving keeps the draft** (`OutboxStore.closeDraft`): no
+question, "Draft kept" with Delete for five seconds, and on Prep the row
+*Draft on this phone* (`IdeaDraftRow`) with Finish. A lock keeps the draft
+open, so it comes back. A draft behind a held or unsent Plan it now is
+dropped only when the Mac has the card (`settleDraft`).
+
 **And PREPARE keeps working with the Mac out of reach**, with the person's
 own Anthropic key. `AnthropicKeyStore` (`AnthropicPrepare.swift`) keeps it
 in the Keychain — `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never
@@ -1664,11 +1681,11 @@ assigns `usage`. Pinned by `host/tests/test_phone_composer_usage.py` and
 `ComposerUsageRuleTests`.
 
 **The form offers Build / Scout** (`kindControl`, the Mac composer's
-chips) only against a Mac whose board says `scout_supported`; an older
+chips, on the Details page) only against a Mac whose board says `scout_supported`; an older
 Mac drops `kind` on `board_create` and would write a build card, so the
 control is absent there rather than present and ignored. `kind` rides the
 create, the banked outbox entry and the draft only as `"scout"`; a scout
-draft has no plan, so Save & Refine and start-when-planned are absent for
+draft has no plan, so Plan it now and start-when-planned are absent for
 it. `test_scout_cards.py` pins the three files.
 
 **A scout's report is its own section** (`CardSections.Section.report`,
@@ -3133,7 +3150,8 @@ only) keeps short anonymous notes and hands them to the Mac, which passes
 each through its one sender (`docs/transport-contract.md`, *The phone's usage
 rides a sealed kind*; `docs/analytics.md`).
 
-- **Thirteen events** (`analytics/events.md`, *Phone*): `phone_app_opened`,
+- **The events** (`analytics/events.md`, *Phone*, lists every one;
+  `PHONE_EVENTS` is what the Mac takes). Among them `phone_app_opened`,
   `phone_screen_viewed`, `phone_card_opened`, `phone_sheet_closed`,
   `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
   `phone_connection_lost`, `phone_connection_restored`,
