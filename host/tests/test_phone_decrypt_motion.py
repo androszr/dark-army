@@ -8,6 +8,8 @@ import pytest
 from tests import swift_build
 
 ROOT = Path(__file__).resolve().parents[2]
+from tests.composer_source import composer_text
+
 PHONE = ROOT / "ios/BobPhone"
 
 
@@ -259,7 +261,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():
-    text = (PHONE / "ComposerView.swift").read_text()
+    text = composer_text()
     assert "DecryptButton { showingPhotos = true }" in text
     assert ".photosPicker(isPresented: $showingPhotos, selection: $picked," in text
     assert "if !presented { decryptFeedback?.returnedFromPresentation() }" in text

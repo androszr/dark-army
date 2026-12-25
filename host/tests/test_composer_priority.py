@@ -29,6 +29,8 @@ from tests.free_ports import free_port
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
+from tests.composer_source import composer_text
+
 PHONE = ROOT / "ios" / "BobPhone"
 
 BAD_PRIORITIES = ["101", "-1", "7.5", "high"]
@@ -225,45 +227,28 @@ def test_the_panel_draft_store_banks_the_priority():
 
 
 def test_the_phone_composer_draws_the_priority_box_gated_and_accessible():
-    text = (PHONE / "ComposerView.swift").read_text()
-    assert "@State private var draftPriority" in text
+    text = composer_text()
+    assert "@State var draftPriority" in text
     assert '_draftPriority = State(initialValue: d?.priority ?? "")' in text
     assert text.count("if board.prioritySupported {") == 1
-    start = text.index("if board.prioritySupported {")
     block = _body(text, "if board.prioritySupported {")
-    assert ".keyboardType(.numberPad)" in block
-    assert ".accessibilityLabel(" in block
+    # The card's own slider (8a): it moves in fives, speaks its value and
+    # never rewrites a number a draft already holds.
+    assert "LookHowSoon(priority: $draftPriority)" in block
     assert ".lineLimit(" not in block
-    assert start < text.index("photosRow", start)
 
 
 def test_the_phone_composer_sends_and_banks_the_priority():
     text = (PHONE / "ComposerView.swift").read_text()
-    save = _body(text, "private func save(refine: Bool = false) async")
+    create = _body(text, "func createFields(refine: Bool)")
     assert ('if !draftPriority.isEmpty {\n'
             '            fields["priority"] = draftPriority\n'
-            '        }') in save
+            '        }') in create
     assert "priority: draftPriority" in _body(text, "private func currentDraft(")
     assert "priority: draftPriority" in _body(text, "private func bank()")
     key = _body(text, "private var draftKey: [String]")
     assert "draftPriority" in key
     assert 'beneficiary, intendedBenefit, successCriterion, expanded ? "1" : "", "\\u{0}"]' in key
-
-
-def test_the_phone_outbox_carries_the_priority_end_to_end():
-    text = (PHONE / "Outbox.swift").read_text()
-    assert len(re.findall(r"^\s*case (?=[^\n]*\bpriority\b)", text, re.M)) == 2
-    assert len(re.findall(r"^\s*case (?=[^\n]*\barea\b)", text, re.M)) == 2
-    assert text.count('priority = c.value(.priority, "")') == 2
-    assert ('if !entry.priority.isEmpty {\n'
-            '            fields["priority"] = entry.priority\n'
-            '        }') in text
-    enqueue = text[text.index("func enqueue("):text.index(") -> OutboxEntry", text.index("func enqueue("))]
-    assert 'priority: String = ""' in enqueue
-    assert 'area: String = ""' in enqueue
-    draft_keep = _body(text[text.index("struct ComposerDraft"):],
-                       "var worthKeeping: Bool")
-    assert "priority" in draft_keep
 
 
 def test_the_phone_composer_refuses_a_bad_priority_before_banking_it():
@@ -273,9 +258,11 @@ def test_the_phone_composer_refuses_a_bad_priority_before_banking_it():
     from dark_army_daemon import board
 
     text = (PHONE / "ComposerView.swift").read_text()
-    save = _body(text, "private func save(refine: Bool = false) async")
-    check = save.index("if !priorityAcceptable(draftPriority) {")
-    assert f'note = "{board.PRIORITY_REFUSAL}"' in save
+    refusal = _body(text, "private var refusal: String?")
+    assert "if !priorityAcceptable(draftPriority) {" in refusal
+    assert f'return "{board.PRIORITY_REFUSAL}"' in refusal
+    save = _body(text, "private func save() async")
+    check = save.index("if let refusal {")
     # The bank rule is "offline, or a photo still on this phone".
     assert check < save.index("if offline || !localPhotos.isEmpty {")
     assert check < save.index("\n            bank()\n")

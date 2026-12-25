@@ -62,6 +62,12 @@ def test_every_field_has_a_way_to_put_the_keyboard_away():
     missing = []
     for path, i, lines in _fields():
         window = "\n".join(lines[i:i + _REACH])
+        # The new idea's one growing box (8a): a hide button beside the words
+        # would narrow them, so dragging the page lowers its keyboard.
+        if path.name == "ComposerView.swift" \
+                and 'equals: "composer.idea"' in window:
+            assert ".scrollDismissesKeyboard(.immediately)" in _read(path)
+            continue
         if not any(way in window for way in _WAYS_DOWN):
             missing.append(f"{path.name}:{i + 1}")
     assert not missing, (

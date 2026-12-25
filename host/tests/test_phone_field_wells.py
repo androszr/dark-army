@@ -101,10 +101,9 @@ def test_the_well_added_no_colour_of_its_own():
 
 @pytest.mark.parametrize(
     "path,minimum",
-    [(COMPOSER, 1), (ANSWER_BOX, 1), (PAIRING, 3)])
+    [(ANSWER_BOX, 1), (PAIRING, 3)])
 def test_every_typing_surface_uses_the_shared_well(path, minimum):
-    """The composer routes all three of its inputs through one `field(…)`
-    helper, so its own count is the helper's single call; pairing draws its
+    """Pairing draws its
     three fields separately and must show three. The agent detail draws no
     well of its own any more: its terminal's send box became SwiftTerm's
     own keyboard (`TerminalPane.swift`), and its reply box is `AnswerBox`'s."""
@@ -129,12 +128,11 @@ def test_the_long_fields_open_with_room(path):
 
 
 def test_the_composer_marks_only_its_long_fields_multiline():
-    text = _read(COMPOSER)
-    assert text.count("multiline: true") == 5, (
-        "the idea, summary, notes, intended benefit and success criterion "
-        "are the tall fields; title and who-benefits are not, and "
-        "specialists are faces")
-    assert "prompt: Text(hint)" in text, "no placeholder hint on the fields"
+    """The new idea's boxes are the new look's `LookField` (8a): what it is,
+    the instructions, the good and the criterion are tall; title and who
+    benefits are one line until the words need more."""
+    pages = _read(COMPOSER.with_name("IdeaPages.swift"))
+    assert pages.count("many: true, mic:") == 4
 
 
 def test_the_reply_keeps_its_microphone_at_the_top_and_commits_with_send():

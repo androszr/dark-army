@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests import swift_build
+from tests.composer_source import composer_text
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
@@ -147,12 +148,11 @@ def test_the_rule_is_foundation_only():
 
 
 def test_the_row_sits_under_the_switch_once():
-    text = _read(COMPOSER)
+    text = composer_text()
     assert text.count("ComposerUsageRow(") == 1
     call = text.index("ComposerUsageRow(")
     switch = text.index("PhoneProviderSwitch(tools: ProviderChoice.offered(")
-    phase = text.index("if phaseTwoVisible {")
-    assert switch < call < phase
+    assert switch < call
     assert "bars: client.usage" in text[call:call + 200]
 
 

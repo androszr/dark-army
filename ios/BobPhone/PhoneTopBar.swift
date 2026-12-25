@@ -15,10 +15,18 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// A sheet's content, known to the router while it is on screen so that
+    /// another screen can be asked for after it. Its `onDismiss` reports it gone.
+    func onScreen(as name: String, close: @escaping () -> Void) -> some View {
+        onAppear { PhoneRouter.shared.sheetUp(name, close: close) }
+    }
+}
+
 /// The shared top bar (`LookTopBar`) wired to the client: the mask, one label
 /// and a plus — a refresh button while the Mac does not answer. It stands on
 /// the four tab roots and on the Menu page, and holds that page's composer
-/// and Needs you pushes. The label's state is `PillRule`'s; its height never
+/// sheet, the word left after it and the Needs you push. The label's state is `PillRule`'s; its height never
 /// follows the link, so the page under it never moves.
 struct PhoneTopBar: ViewModifier {
     /// The tab the composer is stamped with.
@@ -39,6 +47,11 @@ struct PhoneTopBar: ViewModifier {
     @Environment(\.phoneBarOpens) private var opens
 
     @State private var composing = false
+    /// The word left above the tab bar after the sheet, five seconds.
+    @State private var ideaNote: IdeaNote?
+    /// The draft whose Plan it now was held as the sheet closed.
+    @State private var heldIdea = ""
+    @ObservedObject private var presses = CardPress.presses
     @State private var showingNeedsYou = false
     @State private var showingLink = false
     @State private var showingUnsent = false
@@ -48,15 +61,18 @@ struct PhoneTopBar: ViewModifier {
             // Hung over the page, under the bar: opening it moves nothing.
             .overlay(alignment: .top) { if showingLink { linkPanel } }
             .lookBars(top: { bar }, bottom: { EmptyView() })
-            .navigationDestination(isPresented: $composing) {
-                ComposerView(client: client, outbox: outbox, tab: tab,
-                             pairing: pairing, onForget: onForget)
+            .overlay(alignment: .bottom) { afterIdea }
+            .sheet(isPresented: composingBinding,
+                   onDismiss: { router.sheetGone(PhoneRouter.ideaSheet) }) {
+                composerSheet
             }
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: pushes ?? tab)
             }
-            .sheet(isPresented: $showingUnsent) {
+            .sheet(isPresented: $showingUnsent,
+                   onDismiss: { router.sheetGone(PhoneRouter.unsentSheet) }) {
                 UnsentSheet(client: client, outbox: outbox)
+                    .onScreen(as: PhoneRouter.unsentSheet) { showingUnsent = false }
             }
             // A root selected *by* a resume does not exist to hear the
             // signal, so `.onAppear` asks too.
@@ -77,13 +93,104 @@ struct PhoneTopBar: ViewModifier {
                 showingLink = false
                 showingUnsent = false
             }
-            .onDisappear { showingLink = false }
+            .onDisappear {
+                showingLink = false
+                ideaNote = nil
+            }
     }
 
     private func applyResume() {
         guard answersSignals else { return }
-        if outbox.takeResume(for: tab) { composing = true }
-        if router.takeCompose(for: tab) { composing = true }
+        let resumed = outbox.takeResume(for: tab)
+        let asked = router.takeCompose(for: tab)
+        guard resumed || asked else { return }
+        // A tap or link waiting to show its own screen outranks a draft
+        // coming back by itself; the draft is kept.
+        if !asked && !router.arrivalIsCompose
+            && (router.pendingTab != nil || router.pendingReceipt != nil) {
+            outbox.closeDraft()
+            return
+        }
+        router.whenSheetGone(keeping: PhoneRouter.ideaSheet) { open() }
+    }
+
+    private func open() {
+        ideaNote = nil
+        composing = true
+    }
+
+    // MARK: - the new idea's sheet
+
+    /// The close button and a swipe down both come through this setter.
+    private var composingBinding: Binding<Bool> {
+        Binding(get: { composing }, set: { up in
+            if !up && composing { closed() }
+            composing = up
+        })
+    }
+
+    private var composerSheet: some View {
+        NavigationStack {
+            ComposerView(client: client, outbox: outbox, tab: tab,
+                         pairing: pairing, onForget: onForget)
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(Look.Radius.sheet)
+        .presentationBackground(Look.canvas)
+        .onAppear { PhoneAnalytics.shared.pushOverlay("composer") }
+        .onScreen(as: PhoneRouter.ideaSheet) { composingBinding.wrappedValue = false }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("composer") }
+    }
+
+    /// The sheet is going. A lock takes it down too, and changes nothing.
+    private func closed() {
+        let (closedItself, word) = outbox.takeClosing()
+        if closedItself {
+            ideaNote = word
+            return
+        }
+        guard !outbox.locking else { return }
+        let id = outbox.draft?.id ?? ""
+        let kept = outbox.closeDraft()
+        if CardPress.held(card: id) != nil {
+            heldIdea = id
+            return
+        }
+        let landing = OutboxStore.landing(of: id, receipts: client.receipts.receipts,
+                                          cards: client.snapshot.board.cards,
+                                          held: false)
+        // A press on its way is reported when it is settled.
+        if landing.locksThePage { return }
+        PhoneAnalytics.shared.composerClosed(kept ? "kept_draft" : "left",
+                                             prepared: outbox.composerFacts.prepared,
+                                             step: outbox.composerFacts.step)
+        ideaNote = kept ? .kept : nil
+    }
+
+    @ViewBuilder private var afterIdea: some View {
+        if let press = heldIdea.isEmpty ? nil : CardPress.held(card: heldIdea) {
+            // The Board draws this Undo itself (`BoardUndoBar`).
+            if tab != .board || pushes != nil {
+                LookBarShell {
+                    LookUndoBar(words: press.words, since: press.since) {
+                        PhoneAnalytics.shared.undoPressed(.refine)
+                        CardPress.undo(card: heldIdea)
+                        outbox.settleDraft(receipts: client.receipts.receipts,
+                                           cards: client.snapshot.board.cards)
+                    }
+                }
+            }
+        } else if let note = ideaNote {
+            IdeaNoteBar(note: note) {
+                outbox.clearDraft(deletingPhotos: true)
+                ideaNote = nil
+            }
+            .task(id: note) {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { ideaNote = nil }
+            }
+        }
     }
 
     // MARK: - the bar
@@ -164,7 +271,7 @@ struct PhoneTopBar: ViewModifier {
         // with the pairing.
         guard state != .unpaired, away.canAct else { return [] }
         return [LookBarButton(id: "new-card", symbol: "plus", label: "New card") {
-            composing = true
+            open()
         }]
     }
 
