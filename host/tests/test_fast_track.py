@@ -108,6 +108,18 @@ def test_guard_set_tests_are_all_refused():
     assert allowed == []
 
 
+def test_phone_files_on_the_connection_are_all_refused():
+    """A phone file that sends, reads the network path or holds a key cannot
+    be added later and forgotten by the map."""
+    wire = re.compile(r"URLRequest|URLSession|NWPath|SecItem|SymmetricKey")
+    found = [p.name for p in sorted((REPO / "ios/BobPhone").glob("*.swift"))
+             if any(wire.search(line) for line in p.read_text().split("\n")
+                    if not line.strip().startswith("//"))]
+    assert "MailboxLine.swift" in found
+    assert [n for n in [*found, "AwayRules.swift"]
+            if not ft.area_refusal("ios/BobPhone/" + n, RULES)] == []
+
+
 def test_map_cannot_widen_past_the_code():
     wide = ft.rules_from({"fast_track": {
         "allow": ["*"], "never": [],

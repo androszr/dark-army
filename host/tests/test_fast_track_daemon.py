@@ -495,7 +495,7 @@ async def test_a_declared_file_outside_the_area_is_refused_with_the_reason(
 
 
 @pytest.mark.asyncio
-async def test_start_refine_and_move_leave_a_fast_card_alone(world):
+async def test_start_refine_move_and_delete_leave_a_fast_card_alone(world):
     cid = world.card()
     await world.start(cid)
     d = world.d
@@ -507,6 +507,20 @@ async def test_start_refine_and_move_leave_a_fast_card_alone(world):
     assert card is None and detail == ft.CARD_HELD_REFUSAL
     card, detail = await d.reset_card(cid, {"column_name": "backlog"})
     assert card is None and detail == ft.CARD_HELD_REFUSAL
+    assert (await d.delete_card(cid)) == (False, ft.CARD_HELD_REFUSAL)
+    assert world.get(cid)
+
+
+@pytest.mark.asyncio
+async def test_a_card_gone_while_preparing_frees_the_tab_and_the_project(world):
+    cid = world.card()
+    await world.start(cid)
+    world.store.delete(cid)
+    await restarted(world, cid, stage="preparing")
+    assert world.rec(cid)["stage"] == "returned"
+    world.typed()
+    ok, detail = await world.start(world.card(title="Another label"))
+    assert ok, detail
 
 
 # -- the hand-in and the checks --------------------------------------------------

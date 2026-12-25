@@ -5424,6 +5424,11 @@ class BoardVerbsMixin:
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock, self._board_write_lock:
+            # A fast track has no session on its card, so the store cannot
+            # see it runs.
+            held = self._fast_card_held(card_id)
+            if held:
+                return False, held
             loop = asyncio.get_running_loop()
             # Read under the lock: an advance, a start or a reset may have
             # moved the card while this waited. The batch judgement is made

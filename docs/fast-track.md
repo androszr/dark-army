@@ -58,7 +58,8 @@ security word is refused too, as `gate.sh` reads the whole patch (held equal by
 
 1. **start**: the declared files are judged by path. The card moves to In
    progress with no session of its own, its folder is prepared and the Lead is
-   told where. Start, Refine, move and reset refuse a card on a fast track.
+   told where. Start, Refine, move, reset and delete refuse a card on a
+   fast track.
 2. **working**: the Lead edits only in the card's folder, runs the covering
    tests and commits on the card's branch, never on main. The work clock is 20
    minutes; checks and waiting do not count against it.

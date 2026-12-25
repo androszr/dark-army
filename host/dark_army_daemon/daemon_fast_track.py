@@ -60,7 +60,8 @@ class FastTrackMixin:
                          if r.get("stage") in ft.OPEN_STAGES)
 
     def _fast_card_held(self, card_id) -> str:
-        """The refusal for Start, Refine and move on a card on a fast track."""
+        """The refusal for Start, Refine, move and delete of a card on a
+        fast track."""
         return (ft.CARD_HELD_REFUSAL
                 if str(card_id or "") in self.fast_running_ids() else "")
 
@@ -387,7 +388,11 @@ class FastTrackMixin:
         try:
             rec = self._fast_rec(cid)
             card = await self._board_call("get", cid)
-            if rec.get("stage") != "preparing" or not card:
+            if rec.get("stage") != "preparing":
+                return
+            if not card:
+                # An open record would hold the tab and the project for good.
+                await self._fast_return(cid, "person", "its card is gone.")
                 return
             root = rec["root"]
             path = await self._reusable_worktree(card)
