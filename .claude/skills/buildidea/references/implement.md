@@ -13,8 +13,8 @@ The steps and branches below, and in the Phase 0 and failure rows of `references
 ## Phase 6: implement
 
 *Implement mode only.* In plan mode the skill ended at Phase 5b, and the card
-is picked up by pressing Start on the board. If you are here from `/buildidea
-implement <plan path>`, read that plan now. Take the Phase 0 baseline snapshot now if this
+is picked up by pressing Start on the board. Read the
+plan now. Take the Phase 0 baseline snapshot now if this
 session did not already (`SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh snapshot`).
 The card and its plan are the whole package
 (`docs/context-board.md`, *A complete Prep card is the handoff*); never ask
