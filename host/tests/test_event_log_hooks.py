@@ -249,6 +249,18 @@ def test_two_stopfailures_log_one_error(tmp_path):
     assert d._event_log.recent()[0]["text"] == "claude hit an API error in bob"
 
 
+def test_a_usage_limit_stop_is_logged_as_usage_limit(tmp_path):
+    d = _daemon(tmp_path)
+    _known(d)
+    asyncio.run(d._handle_message(
+        {"event": "add", "hook": "StopFailure", "session_id": "s1",
+         "project": "bob", "message": "You've hit your limit",
+         "error_kind": "rate_limit"}))
+    entry = d._event_log.recent()[0]
+    assert entry["detail"]["reason"] == "usage_limit"
+    assert entry["text"] == "claude stopped on its usage limit in bob"
+
+
 # ── permissions ───────────────────────────────────────────────────────────────
 
 def _ask(daemon, *, sid="s1", request_id="hook-abc", claim="cl41m"):

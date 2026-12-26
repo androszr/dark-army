@@ -385,7 +385,7 @@ project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
 
 **A card naming no assistant is given the Default assistant** — the
-`default_tool` preference, default **claude** (Settings ▸ Pipeline ▸ *Default
+`default_tool` preference, default **claude** (Settings ▸ Board ▸ *Default
 assistant*; `set_default_tool`, normalised by `dispatch.normalise_default_tool`
 to a launchable tool). `create_card` fills it on every new card, and
 `_with_default_tool` writes it onto an older unnamed card before each
@@ -397,7 +397,7 @@ board snapshot publishes it as `default_tool`, the composer's starting pick.
 of the Mac** — machine-wide, beside the per-project slot rule below
 (`fleet_load.py`, the `board_load_ceiling` preference, default
 **50**%, 0 = off, clamped 10..95 by `set_board_load_ceiling`; the Settings ▸
-Pipeline ▸ *Load ceiling* picker). The reading is the process trees of every
+Board ▸ *Load ceiling* picker). The reading is the process trees of every
 session with a pid plus Dark Army's own, re-read on `_vitals_refresh`'s
 cadence: CPU as a share of every core, memory as summed resident size over
 physical memory. It is an **admission** gate, never a throttle: nothing

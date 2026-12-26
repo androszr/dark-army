@@ -227,6 +227,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.
+- **Deploys.** A deploy's host and panel suites take this queue too, through
+  `tools/deploy_suites.py` and `gate.sh run`, on eight workers; its reused host
+  run takes only the unlocked guard set (`docs/deploy.md`, *The suites, in one
+  command*). Its phone release build takes the queue under `phone-archive`.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
@@ -538,7 +542,7 @@ take `after.json` after a minute, and `compare`.
    *Why:* Chrome at about 3.1 GB and six assistants at about 1.8 GB leave the
    Mac paging, which is what makes typing lag. *The step:* close finished
    sessions (press Close on the row), keep `board_parallel` at 1, trim Chrome
-   tabs. Settings ▸ Pipeline ▸ *Load ceiling* (default 50%) holds further card
+   tabs. Settings ▸ Board ▸ *Load ceiling* (default 50%) holds further card
    starts while Dark Army's agents use more than that share of the Mac
    (`docs/context-board.md`). Full test suites also queue one at a time (`tools/suite_lock.py`). *The check:* `swap:` used falls and `pageouts` stops rising between two
    `watch` readings.

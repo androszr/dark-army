@@ -94,8 +94,7 @@ ALLOWED = {
     ("BoardCardView.swift", 'Button("Answer") { openDetail() }'),
     # The settings window's zero-size keyboard-shortcut buttons: nothing is
     # drawn, so there is nothing to point at.
-    ("SettingsView.swift", 'Button("") { state.escape() }'),
-    ("SettingsView.swift", 'Button("") { state.select(section: section) }'),
+    ("SettingsView.swift", 'Button("", action: press)'),
     # The Library's right-click and ⋯ rows, and the order picker inside its
     # menu: AppKit draws menu rows.
     ("LibraryReaders.swift", 'Button("File Follow-ups as Cards", action: fileAll)'),

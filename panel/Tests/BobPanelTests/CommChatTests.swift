@@ -18,8 +18,7 @@ final class CommChatTests: XCTestCase {
         let rows = SettingsMenuModel.rows(settings: DaemonClient.Settings(),
                                           context: DaemonClient.PanelContext(),
                                           enrollment: Enrollment(),
-                                          recordingShortcut: false,
-                                          unenrolArmed: nil)
+                                          recordingShortcut: false)
         guard let group = rows.first(where: { $0.id == "submenu:terminal" }),
               case .submenu(_, let nested) = group.kind else {
             return XCTFail("no Hosted terminal group")

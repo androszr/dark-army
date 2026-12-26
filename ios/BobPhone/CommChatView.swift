@@ -94,6 +94,9 @@ struct CommChatView: View {
     @State private var loadingEarlier = false
     /// The first read has not landed in `loadStallSeconds`.
     @State private var loadStalled = false
+    /// Stepped by Try again: restarts the 20 s clock even when nothing else
+    /// about the page changed.
+    @State private var loadTry = 0
     private static let loadStallSeconds: UInt64 = 20
     /// A thumbnail's picture, full screen over the chat (`PicturePopup`).
     @State private var picture: PicturePick?
@@ -228,7 +231,8 @@ struct CommChatView: View {
                             else if !settled { loadingShapes }
                             else if let emptyPage { emptyPage }
                             else { empty }
-                        } else if settled { empty } else { loadingRow }
+                        } else if let reason = failure { loadingRow(reason) }
+                        else if settled { empty } else { waitingRow }
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
@@ -292,6 +296,7 @@ struct CommChatView: View {
                     }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
+                    if let reason = staleReason { staleRow(reason) }
                     // The foot holds the space below the last message, so
                     // its lower edge is the end itself: a `scrollTo` whose
                     // last frame lands late cannot leave the chat short.
@@ -446,7 +451,12 @@ struct CommChatView: View {
             toBottom()
             take()
         }
-        .task(id: "\(session)|\(settled)") {
+        .onChange(of: staleReason == nil) { _, _ in
+            // The line under the last message came or went: keep a reader
+            // at the foot there, and leave one scrolled up where they are.
+            if atBottom { keepAtEnd() }
+        }
+        .task(id: "\(session)|\(settled)|\(loadTry)") {
             loadStalled = false
             guard !settled else { return }
             try? await Task.sleep(nanoseconds: Self.loadStallSeconds * 1_000_000_000)
@@ -614,35 +624,45 @@ struct CommChatView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// One quiet row until the first read has landed: no welcome flash. When
-    /// the phone knows the Mac is unreachable, or the read has not landed in
-    /// `loadStallSeconds`, it says so and offers Retry instead of waiting
-    /// for ever.
-    @ViewBuilder
-    private var loadingRow: some View {
-        if client.status == .unreachable || loadStalled {
-            VStack(spacing: 6) {
-                Text("Can't reach the Mac")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(ChatInk.dim)
-                DecryptButton("Retry") {
-                    loadStalled = false
-                    let own = session
-                    // The conversation's own read, not a poll: the phone has
-                    // no Sync button (`test_phone_top_bar.py`).
-                    Task { await client.catchUpConversation(own) }
-                }
+    /// The read failed or has not landed in `loadStallSeconds`: why, and Try
+    /// again, which asks again every time it is pressed.
+    private func loadingRow(_ reason: String) -> some View {
+        VStack(spacing: 6) {
+            Text(reason)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChatInk.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            // The conversation's own read, not a poll: the phone has no Sync
+            // button (`test_phone_top_bar.py`).
+            DecryptButton("Try again") { tryAgain() }
                 .font(Theme.Text.meta.mono(.semibold))
                 .foregroundStyle(ChatInk.phosphor)
                 .frame(minWidth: 44, minHeight: 44)
-            }
-            .padding(.top, 20)
-            .frame(maxWidth: .infinity)
-        } else {
-            waitingRow
         }
+        .padding(.top, 20)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
     }
 
+    /// Under the last message: at once while the Mac is out of reach, else
+    /// once two chat reads in a row have failed (`staleWords`).
+    private func staleRow(_ reason: String) -> some View {
+        VStack(spacing: 4) {
+            Text("Not up to date. " + reason)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChatInk.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            DecryptButton("Try again") { tryAgain() }
+                .font(Theme.Text.meta.mono(.semibold))
+                .foregroundStyle(ChatInk.phosphor)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// One quiet row until the first read has landed: no welcome flash.
     private var waitingRow: some View {
         HStack(spacing: 8) {
             CommPhoneCaret()
@@ -1055,11 +1075,58 @@ struct CommChatView: View {
         }
     }
 
-    /// Why nothing can be shown: the Mac's reason, or that it is out of reach.
+    /// Why nothing can be shown (`failureWords`).
     private var failure: String? {
-        ChatPageRules.loadFailure(reason: client.conversationUnavailable[session] ?? "",
-                                  settled: settled,
-                                  unreachable: client.status == .unreachable || loadStalled)
+        Self.failureWords(reason: client.conversationUnavailable[session] ?? "",
+                          settled: settled, miss: client.conversationMisses[session],
+                          unreachable: client.status == .unreachable,
+                          lastError: client.lastError, stalled: loadStalled)
+    }
+
+    /// In order: the Mac's reason for this session; nothing once caught up;
+    /// the read's own failure; why the Mac is out of reach; that no answer
+    /// has come in `loadStallSeconds`.
+    static func failureWords(reason: String, settled: Bool, miss: ReadMiss?,
+                             unreachable: Bool, lastError: String,
+                             stalled: Bool) -> String? {
+        if !reason.isEmpty {
+            return ChatPageRules.loadFailure(reason: reason, settled: settled,
+                                             unreachable: false).map(ReadTrouble.plain)
+        }
+        if settled { return nil }
+        if let miss { return ReadTrouble.plain(miss.reason) }
+        if unreachable {
+            return ReadTrouble.plain(lastError.isEmpty ? ReadTrouble.noAnswer : lastError)
+        }
+        return stalled ? ReadTrouble.notYet : nil
+    }
+
+    private var staleReason: String? {
+        Self.staleWords(hasBubbles: !bubbles.isEmpty,
+                        miss: client.conversationMisses[session],
+                        unreachable: client.status == .unreachable,
+                        lastError: client.lastError)
+    }
+
+    /// Said under messages already on screen: at once when the Mac is out of
+    /// reach (no chat read is made then, so none can fail), else after a
+    /// second chat read in a row has failed.
+    static func staleWords(hasBubbles: Bool, miss: ReadMiss?,
+                           unreachable: Bool = false, lastError: String = "") -> String? {
+        guard hasBubbles else { return nil }
+        if unreachable {
+            return ReadTrouble.plain(lastError.isEmpty ? ReadTrouble.noAnswer : lastError)
+        }
+        guard let miss, miss.again else { return nil }
+        return ReadTrouble.plain(miss.reason)
+    }
+
+    private func tryAgain() {
+        PhoneAnalytics.shared.retryPressed()
+        loadStalled = false
+        loadTry += 1
+        let own = session
+        Task { await client.askConversationAgain(own) }
     }
 
     private func failedPage(_ reason: String) -> some View {
@@ -1073,12 +1140,8 @@ struct CommChatView: View {
             Text(Self.failedSafe)
                 .lookFont(.detail)
                 .foregroundStyle(Look.muted)
-            DecryptButton("Try again") {
-                loadStalled = false
-                let own = session
-                Task { await client.catchUpConversation(own) }
-            }
-            .buttonStyle(.look(.main))
+            DecryptButton("Try again") { tryAgain() }
+                .buttonStyle(.look(.main))
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)

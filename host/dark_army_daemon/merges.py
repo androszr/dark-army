@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import unicodedata
 
 from . import tests_first, work_record, worktrees
@@ -324,6 +325,55 @@ REVIEW_MERGE_QUEUED_LINE = "Review & merge waiting its turn to start…"
 REVIEW_MERGE_PLACE_LINE = ("Review & merge queued, {0} in line — starts "
                            "when the one before it has merged or stopped.")
 REVIEW_MERGE_UNQUEUED_NOTE = "taken out of the Review & merge queue"
+#: A press held because no account has anything left (`_review_account`): it
+#: keeps its place and starts by itself. The reply, the launch's own refusal
+#: (queued on, never a stop) and the card's line.
+REVIEW_NO_ROOM_NOTE = ("Queued — Review & merge is waiting for an account "
+                       "with room.")
+REVIEW_NO_ROOM_REFUSAL = "No account has room for a review right now."
+#: `.format(ordinal(place), room_about(...))`.
+REVIEW_WAITING_ROOM_LINE = ("Review & merge is waiting for an account with "
+                            "room, {0} in line{1}.")
+#: A review that ended without a verdict. The two stored stop notes are what
+#: `unjudged_cause` reads.
+REVIEW_LIMIT_STOPPED_NOTE = (
+    "Review & merge stopped: the review hit an account's usage limit and is "
+    "not being tried again, so nothing was merged. Press Review & merge "
+    "again.")
+REVIEW_UNJUDGED_NOTE = (
+    "Review & merge stopped: the review ended without a verdict, so nothing "
+    "was merged. Press Review & merge again.")
+REVIEW_LIMIT_REQUEUED_NOTE = (
+    "The review stopped on an account's usage limit before a verdict. It "
+    "keeps its place in the merge line and starts again when an account has "
+    "room.")
+#: The prompt's extra words for the repeat (`dispatch.review_merge_prompt`).
+REVIEW_RESUMED_ORDERS = (
+    "An earlier review of this card stopped on a usage limit before a "
+    "verdict. Look at any uncommitted edits in this folder first, and keep "
+    "and commit what is right.")
+
+
+def unjudged_cause(note) -> str:
+    """Why a stored stop note says a review ended with no verdict:
+    `"usage limit"`, `"no verdict"`, or `""` for any other note. Pure."""
+    note = str(note or "").strip()
+    if note == REVIEW_LIMIT_STOPPED_NOTE:
+        return "usage limit"
+    if note == REVIEW_UNJUDGED_NOTE:
+        return "no verdict"
+    return ""
+
+
+def room_about(until, now: float) -> str:
+    """`" (about 14:30)"`, `" (about Thu 09:00)"` for another day, `""` when
+    the time is unknown or past. Pure."""
+    if not isinstance(until, (int, float)) or until <= now:
+        return ""
+    when = time.localtime(until)
+    same = when[:3] == time.localtime(now)[:3]
+    return time.strftime(" (about %H:%M)" if same else " (about %a %H:%M)",
+                         when)
 
 # --- side by side (`docs/card-worktrees.md`, *Review and merge*) --------------
 #: How many Review & merge helpers of one project may review at once, where

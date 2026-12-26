@@ -1,0 +1,441 @@
+import Foundation
+
+// The one holding step in front of the ways of answering that already exist
+// (`docs/panel-window-contract.md`, *Answering in place*). Each ask has its
+// own `LookPresses`, so each waits its own five seconds with its own Undo and
+// one answer never sends another. It writes no waiting code of its own.
+
+/// What leaves for Dark Army, one case per existing verb.
+enum AskWire: Equatable {
+    case option(session: String, questionId: String, index: Int)
+    case words(session: String, questionId: String, text: String)
+    case picks(session: String, questionId: String, picks: [[Int]])
+    case permission(request: String, session: String, allow: Bool)
+    case reply(session: String, text: String)
+    /// `option` counts from 1; 0 where the answer is `text`.
+    case queue(id: String, option: Int, text: String)
+    case queueParts(id: String, picks: [[Int]])
+    case snooze(id: String, choice: String)
+
+    /// The daemon's verb, for `RefusalRecovery`.
+    var verb: String {
+        switch self {
+        case .option, .words: return "answer_question"
+        case .picks: return "answer_questions"
+        case .permission: return "permission_verdict"
+        case .reply: return "reply"
+        case .queue, .queueParts: return "chief_queue_answer"
+        case .snooze: return "chief_queue_snooze"
+        }
+    }
+}
+
+@MainActor
+final class AskPresses: ObservableObject {
+    static let shared = AskPresses()
+
+    enum State: Equatable {
+        case open
+        case held(words: String, since: Date)
+        case sending
+        case refused(String)
+    }
+
+    enum Place: String { case band, list, map, queue, agent, chat, menu }
+
+    typealias Send = @MainActor (AskWire) async -> ActionResult
+
+    static let noReason = "Dark Army said no and gave no reason."
+    static let movedOn = "The question changed, so your last answer was not sent."
+    /// How long a sent answer waits for the picture to move before the card
+    /// opens again.
+    static let settleTimeout: TimeInterval = 8
+
+    private struct Slot {
+        var ask: Ask
+        var presses: LookPresses
+        var wire: AskWire
+        var words: String
+        var from: Place
+        var byKey: Bool
+        var state: State
+        /// Press order; newest is largest.
+        var stamp: Int
+        var confirmed = false
+        /// The wait ended on an ask that had changed or gone.
+        var gone = false
+        /// Gone, and another question stands under its key: said as a note
+        /// beside that one, never as its state.
+        var replaced = false
+        var refusalCode = ""
+    }
+
+    @Published private var slots: [Ask.Key: Slot] = [:]
+    @Published private var visible: [Place: Int] = [:]
+    private var stamp = 0
+
+    let seconds: Double
+    private var send: Send?
+    private var snapshot: () -> Snapshot
+    private let now: () -> Double
+    private let track: @MainActor (String, [String: Any]) -> Void
+    private let countUndo: @MainActor (UndoAction) -> Void
+
+    init(seconds: Double = BoardUndoOffer.seconds, send: Send? = nil,
+         snapshot: @escaping () -> Snapshot = { Snapshot() },
+         now: @escaping () -> Double = { Date().timeIntervalSince1970 },
+         track: @escaping @MainActor (String, [String: Any]) -> Void = {
+             PanelAnalytics.track($0, $1)
+         },
+         countUndo: @escaping @MainActor (UndoAction) -> Void = {
+             PanelUsage.shared.undoPressed($0)
+         }) {
+        self.seconds = seconds
+        self.send = send
+        self.snapshot = snapshot
+        self.now = now
+        self.track = track
+        self.countUndo = countUndo
+    }
+
+    /// The window's own client and row verbs; once.
+    func attach(client: DaemonClient, actions: RowActions) {
+        snapshot = { [weak client] in client?.snapshot ?? Snapshot() }
+        send = { [weak client, weak actions] wire in
+            guard let client, let actions else {
+                return ActionResult(ok: false, detail: "Dark Army is not answering.")
+            }
+            return await Self.perform(wire, client: client, actions: actions)
+        }
+    }
+
+    private static func perform(_ wire: AskWire, client: DaemonClient,
+                                actions: RowActions) async -> ActionResult {
+        let gone = ActionResult(ok: false, detail: AskRules.answeredAlready)
+        func agent(_ session: String) -> Agent? {
+            client.snapshot.agents.row(session: session)?.0
+        }
+        switch wire {
+        case .option(let session, let questionId, let index):
+            guard let agent = agent(session) else { return gone }
+            return await actions.sendAnswer(agent, questionId: questionId, index: index,
+                                            client: client)
+        case .words(let session, let questionId, let text):
+            return await client.answerQuestionInOwnWords(session, questionId: questionId,
+                                                         text: text)
+        case .picks(let session, let questionId, let picks):
+            guard let agent = agent(session) else { return gone }
+            return await actions.sendAnswers(agent, questionId: questionId, choices: picks,
+                                             client: client)
+        case .permission(let request, let session, let allow):
+            guard let prompt = client.snapshot.permissions.first(where: {
+                $0.requestId == request
+            }), let agent = agent(session) else { return gone }
+            return await actions.sendPermission(prompt, allow: allow, agent: agent,
+                                                client: client)
+        case .reply(let session, let text):
+            guard let agent = agent(session) else { return gone }
+            return await actions.sendReply(agent, text: text, client: client)
+        case .queue(let id, let option, let text):
+            return await client.chiefQueueAnswer(id: id, option: option, text: text)
+        case .queueParts(let id, let picks):
+            return await client.chiefQueueAnswerParts(id: id, picks: picks.map {
+                ChiefQueueRules.PartPick(option: ($0.first ?? -1) + 1)
+            })
+        case .snooze(let id, let choice):
+            return await client.chiefQueueSnooze(id: id, choice: choice)
+        }
+    }
+
+    // MARK: - the presses
+
+    func answer(_ ask: Ask, option: Int, from: Place, byKey: Bool) {
+        guard ask.options.indices.contains(option) else { return }
+        let wire: AskWire
+        switch ask.id {
+        case .question(let session):
+            wire = .option(session: session, questionId: ask.proof, index: option)
+        case .choices(let session):
+            let raw = ask.proof.components(separatedBy: AskModel.choiceSeparator)
+            guard raw.indices.contains(option) else { return }
+            wire = .reply(session: session, text: raw[option])
+        case .queue(let id):
+            wire = .queue(id: id, option: option + 1, text: "")
+        case .permission, .item:
+            return
+        }
+        hold(ask, wire: wire, words: AskRules.heldAnswer(label: ask.options[option].label),
+             from: from, byKey: byKey)
+    }
+
+    func answer(_ ask: Ask, words: String, from: Place) {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let wire: AskWire
+        switch ask.id {
+        case .question(let session):
+            wire = .words(session: session, questionId: ask.proof, text: text)
+        case .choices(let session): wire = .reply(session: session, text: text)
+        case .queue(let id): wire = .queue(id: id, option: 0, text: text)
+        case .permission, .item: return
+        }
+        hold(ask, wire: wire, words: AskRules.heldAnswer(label: text),
+             from: from, byKey: false)
+    }
+
+    /// Several parts, one group of 0-based indexes per question.
+    func answer(_ ask: Ask, picks: [[Int]], from: Place) {
+        guard !picks.isEmpty else { return }
+        let wire: AskWire
+        switch ask.id {
+        case .question(let session):
+            wire = .picks(session: session, questionId: ask.proof, picks: picks)
+        case .queue(let id): wire = .queueParts(id: id, picks: picks)
+        case .choices, .permission, .item: return
+        }
+        hold(ask, wire: wire,
+             words: AskRules.heldAnswer(label: "\(picks.count) answers"),
+             from: from, byKey: false, answerable: true)
+    }
+
+    func permit(_ ask: Ask, allow: Bool, from: Place, byKey: Bool) {
+        guard case .permission(let request) = ask.id else { return }
+        hold(ask, wire: .permission(request: request, session: ask.session, allow: allow),
+             words: AskRules.heldPermission(behavior: allow ? "allow" : "deny", tool: ask.tool),
+             from: from, byKey: byKey)
+    }
+
+    /// Snooze a queued question with the first choice Dark Army offers; sent
+    /// at once.
+    func snooze(_ ask: Ask) {
+        guard case .queue(let id) = ask.id, ask.canSnooze,
+              let choice = snapshot().mission.chiefQueueSnoozeChoices.first,
+              !busy(ask) else { return }
+        stamp += 1
+        slots[ask.id] = Slot(ask: ask, presses: LookPresses(seconds: 0, count: { _ in }),
+                             wire: .snooze(id: id, choice: choice.key), words: "",
+                             from: .queue, byKey: false, state: .sending, stamp: stamp)
+        deliver(ask.id, track: false)
+    }
+
+    private func busy(_ ask: Ask) -> Bool {
+        switch state(of: ask) {
+        case .held, .sending: return true
+        default: return false
+        }
+    }
+
+    private func hold(_ ask: Ask, wire: AskWire, words: String, from: Place,
+                      byKey: Bool, answerable: Bool? = nil) {
+        guard answerable ?? ask.answerableHere, !ask.proof.isEmpty, !busy(ask)
+        else { return }
+        // A wait still running on the question before this one would send
+        // nothing; it goes.
+        if let old = slots[ask.id], old.ask.proof != ask.proof { old.presses.discard() }
+        stamp += 1
+        let presses = LookPresses(seconds: seconds, count: countUndo)
+        let at = Date()
+        slots[ask.id] = Slot(ask: ask, presses: presses, wire: wire, words: words,
+                             from: from, byKey: byKey,
+                             state: .held(words: words, since: at), stamp: stamp)
+        let key = ask.id
+        // Risky: the person was asked already, so it goes with no wait.
+        if ask.risky {
+            fire(key)
+            return
+        }
+        presses.press(
+            id: "ask", words: words, counts: .answer,
+            expiresIn: ask.expiresAt > 0 ? ask.expiresAt - now() : nil,
+            onDrop: { [weak self] in self?.slots[key] = nil },
+            send: { [weak self] in self?.fire(key) })
+        if let since = presses.current?.since {
+            slots[key]?.state = .held(words: words, since: since)
+        }
+    }
+
+    /// The wait ended: send only what is still the same ask.
+    private func fire(_ key: Ask.Key) {
+        guard let slot = slots[key] else { return }
+        let current = AskModel.current(key, in: snapshot())
+        guard let current, current.proof == slot.ask.proof else {
+            slots[key]?.gone = true
+            slots[key]?.replaced = current != nil
+            slots[key]?.state = .refused(AskRules.answeredAlready)
+            report(slot, outcome: "gone")
+            return
+        }
+        slots[key]?.state = .sending
+        deliver(key, track: true)
+    }
+
+    private func deliver(_ key: Ask.Key, track report: Bool) {
+        guard let slot = slots[key], let send else {
+            slots[key]?.state = .refused(Self.noReason)
+            return
+        }
+        LastSends.run { [weak self] in
+            let result = await send(slot.wire)
+            guard let self else { return }
+            if report { self.report(slot, outcome: result.ok ? "sent" : "refused") }
+            // Dropped or pressed again meanwhile: that press owns the card.
+            guard self.slots[key]?.stamp == slot.stamp else { return }
+            if result.ok {
+                self.slots[key]?.confirmed = true
+                self.expire(key, stamp: slot.stamp)
+            } else {
+                self.slots[key]?.refusalCode = result.refusalCode
+                self.slots[key]?.state = .refused(
+                    result.detail.isEmpty ? Self.noReason : result.detail)
+            }
+        }
+    }
+
+    private func expire(_ key: Ask.Key, stamp: Int) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.settleTimeout))
+            guard let self, self.slots[key]?.stamp == stamp,
+                  self.slots[key]?.confirmed == true else { return }
+            self.slots[key] = nil
+        }
+    }
+
+    private func report(_ slot: Slot, outcome: String) {
+        track("ask_answered_in_place",
+              ["where": slot.from.rawValue, "kind": slot.ask.kindWord,
+               "via": slot.byKey ? "key" : "click", "outcome": outcome])
+    }
+
+    // MARK: - reading
+
+    func state(_ key: Ask.Key) -> State {
+        slots[key]?.state ?? .open
+    }
+
+    /// What `ask`'s card shows: nothing said about an earlier question of the
+    /// same session.
+    func state(of ask: Ask) -> State {
+        guard let slot = slots[ask.id], slot.ask.proof == ask.proof else { return .open }
+        return slot.state
+    }
+
+    /// What `ask`'s card says about an answer to the question before it that
+    /// was not sent.
+    func note(for ask: Ask) -> String? {
+        guard let slot = slots[ask.id], slot.gone, case .refused = slot.state,
+              slot.ask.proof != ask.proof else { return nil }
+        return Self.movedOn
+    }
+
+    /// Held answers, newest last.
+    var held: [(key: Ask.Key, words: String, since: Date)] {
+        slots.compactMap { key, slot -> (Int, Ask.Key, String, Date)? in
+            guard case .held(let words, let since) = slot.state else { return nil }
+            return (slot.stamp, key, words, since)
+        }
+        .sorted { $0.0 < $1.0 }
+        .map { (key: $0.1, words: $0.2, since: $0.3) }
+    }
+
+    /// Asks with something to show that `listed` no longer carries, oldest
+    /// press first: a held or refused answer keeps its card.
+    func kept(besides listed: Set<Ask.Key>) -> [Ask] {
+        slots.values.filter { !listed.contains($0.ask.id) && !$0.confirmed && !$0.replaced }
+            .sorted { $0.stamp < $1.stamp }.map(\.ask)
+    }
+
+    /// Whether "Try again" is offered under this ask's refusal.
+    func canRetry(_ key: Ask.Key) -> Bool {
+        guard let slot = slots[key], case .refused = slot.state, !slot.gone else { return false }
+        return RefusalRecovery.move(verb: slot.wire.verb, refusal: slot.refusalCode,
+                                    attempt: 0) == .offerRetry
+    }
+
+    func retry(_ key: Ask.Key) {
+        guard canRetry(key), let slot = slots[key],
+              let current = AskModel.current(key, in: snapshot()),
+              current.proof == slot.ask.proof else { return }
+        hold(slot.ask, wire: slot.wire, words: slot.words, from: slot.from,
+             byKey: false, answerable: true)
+    }
+
+    // MARK: - taking back
+
+    /// Takes back `key`'s held answer, or the newest.
+    func undo(_ key: Ask.Key? = nil) {
+        guard let key = key ?? held.last?.key, case .held = state(key) else { return }
+        slots[key]?.presses.undo()
+    }
+
+    /// A refusal read.
+    func putAway(_ key: Ask.Key) {
+        guard case .refused = state(key) else { return }
+        slots[key] = nil
+    }
+
+    /// A direct answer elsewhere: the held one is dropped unsent.
+    func drop(session: String) {
+        guard !session.isEmpty else { return }
+        for (key, slot) in slots where slot.ask.session == session {
+            switch slot.state {
+            case .held: slot.presses.discard()
+            case .refused: slots[key] = nil
+            case .sending, .open: break
+            }
+        }
+    }
+
+    /// Sends each held answer now, checked: hide and quit call it.
+    func flush() {
+        for entry in held {
+            slots[entry.key]?.presses.flush()
+        }
+    }
+
+    /// The picture moved: a confirmed answer whose ask is gone clears its
+    /// card, and so does a refusal about an ask that is no longer there.
+    func prune() {
+        guard !slots.isEmpty else { return }
+        let picture = snapshot()
+        for (key, slot) in slots {
+            let current = AskModel.current(key, in: picture)
+            let same = current?.proof == slot.ask.proof
+            switch slot.state {
+            case .sending where slot.confirmed && !same:
+                slots[key] = nil
+            case .refused where !slot.gone && !same:
+                slots[key] = nil
+            // Another question stands there: the note stays with it, and
+            // leaves with it.
+            case .refused where slot.gone && current != nil && !same:
+                slots[key]?.replaced = true
+            case .refused where slot.replaced && current == nil:
+                slots[key] = nil
+            default:
+                break
+            }
+        }
+    }
+
+    // MARK: - where it is on screen
+
+    /// A place drawing its cards says so, so the window's toast stays away.
+    func showing(_ place: Place, _ on: Bool) {
+        visible[place] = max(0, (visible[place] ?? 0) + (on ? 1 : -1))
+    }
+
+    /// The newest held answer whose place is not on screen.
+    var awayHeld: (key: Ask.Key, words: String, since: Date)? {
+        held.last { (visible[slots[$0.key]?.from ?? .band] ?? 0) == 0 }
+    }
+
+    /// ⌘Z takes back the newest held press, an ask's or the window's.
+    static func undoNewest(asks: AskPresses, looks: LookPresses) {
+        let ask = asks.held.last
+        if let ask, looks.current.map({ $0.since <= ask.since }) ?? true {
+            asks.undo(ask.key)
+        } else {
+            looks.undo()
+        }
+    }
+}

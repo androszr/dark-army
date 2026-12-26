@@ -20,7 +20,7 @@ final class SettingsModelsTableTests: XCTestCase {
         }
         return SettingsMenuModel.rows(
             settings: modelSettings(), context: DaemonClient.PanelContext(),
-            enrollment: enrollment, recordingShortcut: false, unenrolArmed: nil)
+            enrollment: enrollment, recordingShortcut: false)
     }
 
     private func machineWide() -> SettingsModelsTable.Table {
@@ -167,7 +167,7 @@ final class SettingsModelsTableTests: XCTestCase {
         }
         return SettingsMenuModel.rows(
             settings: effortSettings(), context: DaemonClient.PanelContext(),
-            enrollment: enrollment, recordingShortcut: false, unenrolArmed: nil)
+            enrollment: enrollment, recordingShortcut: false)
     }
 
     private func effortMachineWide() -> SettingsModelsTable.Table {
@@ -360,18 +360,16 @@ final class SettingsModelsTableTests: XCTestCase {
             let page = SettingsWindowMetrics.pageContentWidth(windowWidth: width)
             XCTAssertLessThanOrEqual(needed, page, "window \(width)")
         }
-        XCTAssertEqual(SettingsWindowMetrics.pageContentWidth(windowWidth: 720), 461)
+        XCTAssertEqual(SettingsWindowMetrics.pageContentWidth(windowWidth: 820), 535)
         XCTAssertEqual(needed, 434)
     }
 
     /// Why the project's table is not in the detail pane: beside the list,
-    /// the pane is narrower than the table's floor even at the first size.
+    /// the pane is narrower than the table's floor at the smallest size.
     func testTheDetailPaneBesideTheListIsTooNarrowForTheTable() {
         let needed = SettingsModelsGridMetrics.minimumWidth(
             columns: DaemonClient.AgentModels.providers.count)
-        for width in [SettingsWindowMetrics.minWidth, SettingsWindowMetrics.defaultWidth] {
-            XCTAssertLessThan(SettingsModelsGridMetrics.projectDetailWidth(windowWidth: width),
-                              needed, "window \(width)")
-        }
+        XCTAssertLessThan(SettingsModelsGridMetrics.projectDetailWidth(
+            windowWidth: SettingsWindowMetrics.minWidth), needed)
     }
 }

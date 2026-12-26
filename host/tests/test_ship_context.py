@@ -206,7 +206,10 @@ def test_the_preservation_map_resolves_and_every_old_paragraph_has_a_home():
     # Twenty-four on 13 Dec 2026: the account hand-off made the daemon act on
     # a session in four places, and the count is inside the recorded opening
     # of the "exactly three places" paragraph (624fde40351a).
-    assert len(pmap["exceptions"]) <= 24, "every exception is a verified stale statement, named"
+    # Twenty-five on 25 Dec 2026: the Mac's Dashboard answers in place, so
+    # "The inbox routes; it does not answer" is false on both surfaces
+    # (602f3af9a2c4).
+    assert len(pmap["exceptions"]) <= 25, "every exception is a verified stale statement, named"
     for entry in pmap["exceptions"].values():
         assert entry["why"] and entry["replacement"]
     problems, edited = se.preservation_report(ROOT, pmap, baseline)

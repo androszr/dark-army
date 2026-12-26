@@ -19,7 +19,9 @@ def _run(tmp_path: Path, plan_text: str, guard_exit: int | None = None) -> str:
     checklist = tmp_path / "checklist"
     checklist.mkdir(exist_ok=True)
     shutil.copy(IOS / "PREFLIGHT-ios.md", checklist / "PREFLIGHT-ios.md")
-    (checklist / "PREFLIGHT-CHECKLIST.md").write_text("")
+    # A main list with no check stops any plan, so this one says nothing.
+    (checklist / "PREFLIGHT-CHECKLIST.md").write_text("```bash\ntrue\n```\n")
+    script = shutil.copy(PREFLIGHT, checklist)
     project = tmp_path / "project"
     (project / "scripts").mkdir(parents=True, exist_ok=True)
     if guard_exit is not None:
@@ -28,7 +30,7 @@ def _run(tmp_path: Path, plan_text: str, guard_exit: int | None = None) -> str:
     plan = tmp_path / "plan.md"
     plan.write_text(plan_text)
     result = subprocess.run(
-        ["bash", str(PREFLIGHT), str(plan), str(checklist)],
+        ["bash", script, str(plan)],
         cwd=project, capture_output=True, text=True, timeout=60)
     return result.stdout
 

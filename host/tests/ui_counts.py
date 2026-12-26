@@ -57,6 +57,8 @@ FOLDERS = {
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
+    # The answer card's one icon button, "Open this agent".
+    "AskCards.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
@@ -77,8 +79,7 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 1,
-    "SettingsSidebar.swift": 1,
+    "UsageChip.swift": 1,
     "TerminalsPane.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).

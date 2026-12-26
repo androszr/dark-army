@@ -142,7 +142,7 @@ struct Snapshot: Decodable {
     var flags = FlagsSection()
     /// The Claude accounts by name with their readings, the choice, the two
     /// limits and the hand-off switch (`launch_accounts.accounts_section`):
-    /// the tiles under Settings ▸ Board ▸ Accounts. Absent from an older
+    /// the tiles under Settings ▸ Accounts. Absent from an older
     /// daemon: `available == false`, and no tiles are drawn.
     var accounts = AccountsSection()
 
