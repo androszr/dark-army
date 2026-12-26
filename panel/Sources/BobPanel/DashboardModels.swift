@@ -597,22 +597,6 @@ enum DashboardRules {
                            : "\(hidden) more waiting in other projects"
     }
 
-    /// The headline's stamp: when the picture last changed, "last change
-    /// 14:03:07 · 12s ago", local time in `en_US_POSIX`. Nil when nothing
-    /// is dated. Worded *last change*, never *updated*: a quiet fleet sends
-    /// no frame, so an "updated" clock would lie.
-    static func lastChange(generatedAt: Double, now: Double,
-                           timeZone: TimeZone = .current) -> String? {
-        guard generatedAt > 0 else { return nil }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = timeZone
-        format.dateFormat = "HH:mm:ss"
-        let stamp = format.string(from: Date(timeIntervalSince1970: generatedAt))
-        return "last change \(stamp) · "
-            + FleetAge.text(startedAt: generatedAt, now: now) + " ago"
-    }
-
     /// How many of a list's rows to draw and how many are left over: the
     /// first `cap`, or every row once expanded. `more` is what the foot
     /// line offers to show.
@@ -660,16 +644,6 @@ enum DashboardRules {
         let line = section.counting ? "still counting"
             : "API-priced · " + turns(section.todayTurns)
         return Spend(value: money(today), line: line, bars: bars)
-    }
-
-    /// The live pulse's state: green and beating while the daemon answers
-    /// and something works; steady green when connected and quiet; red when
-    /// the daemon is gone.
-    enum Pulse: Equatable { case live, quiet, offline }
-
-    static func pulse(connected: Bool, working: Int) -> Pulse {
-        guard connected else { return .offline }
-        return working > 0 ? .live : .quiet
     }
 }
 

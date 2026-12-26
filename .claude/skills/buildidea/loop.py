@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """The improvement loop's helper: friction cards, rules from findings, the run record.
 
-Two subcommands, both stdlib-only and parseable under Python 3.9 (it runs
-under whatever `python3` the session has), and both always exit 0 and print
+Three subcommands, all stdlib-only and parseable under Python 3.9 (it runs
+under whatever `python3` the session has), and all always exit 0 and print
 one plain line per fact. A figure that cannot be read is a missing figure,
 never a failed close, so nothing here raises past `main`.
 
     loop.py dedup --title T [--root R] [--state-file F]
         NEW | DUPLICATE: <existing title> | UNKNOWN: <reason>
+
+    loop.py tests-added --scratch S [--root R]
+        TESTS ADDED: <n> in <m> new file(s)
 
     loop.py close --scratch S --card <title> --plan <abs path>
                   --friction "Friction: ..."|none [--rule "<#> => <id>"]...
@@ -33,6 +36,12 @@ never a failed close, so nothing here raises past `main`.
   missing keys defaulted by readers, never renamed. `root` is the checkout the
   run ran in (a card's folder included); `project` is the project's main
   checkout, so rows from several projects can be told apart.
+* `failed_tests` is `{gate: [ids]}`, the ids seen red in this run's attempt
+  ledger (at most 200 a gate, 300 characters an id; `failed_tests_dropped`
+  counts the cut ones); `{}` means no red run. `tests_added` is
+  `{"functions", "files"}`: test functions added minus removed, and new test
+  files, between `pre-ship-head.txt` and the tree. A row without either key
+  means "not recorded", never "none".
 """
 
 from __future__ import annotations
@@ -54,6 +63,8 @@ MAX_LINES = 2000
 KEEP_LINES = 1500
 JACCARD = 0.6
 MAX_READ = 16 << 20
+MAX_FAILED_IDS = 200
+MAX_ID_CHARS = 300
 #: No proxy: a machine-wide `http_proxy` must not carry a loopback request
 #: away.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -272,6 +283,141 @@ def fold_seconds(scratch):
     return out
 
 
+def fold_failed(scratch):
+    """`({gate: [ids]}, dropped)`: the union of each gate's `all_failing_ids`
+    (else `failing_ids`), first seen first. `(None, 0)` when there is no
+    ledger to read, which is "not recorded"."""
+    path = os.path.join(scratch, "ship-attempts.json")
+    if not os.path.isfile(path):
+        return None, 0
+    seen, cut = {}, {}
+    for row in _rows(path):
+        gate = row.get("gate")
+        if not gate or gate == "dispatch":
+            continue
+        ids = row.get("all_failing_ids") or row.get("failing_ids")
+        if not isinstance(ids, list):
+            continue
+        for item in ids:
+            if not item:
+                continue
+            item = str(item)[:MAX_ID_CHARS]
+            kept = seen.setdefault(str(gate), {})
+            if item in kept:
+                continue
+            if len(kept) < MAX_FAILED_IDS:
+                kept[item] = True
+            else:
+                cut.setdefault(str(gate), set()).add(item)
+    return ({g: list(v) for g, v in seen.items()},
+            sum(len(v) for v in cut.values()))
+
+
+# --- added tests -----------------------------------------------------------
+
+def is_test_file(path):
+    """A Python or Swift file that holds tests, by name or folder."""
+    parts = path.split("/")
+    name = parts[-1]
+    if name.endswith(".py"):
+        return (name.startswith("test_") or name.endswith("_test.py")
+                or "tests" in parts[:-1])
+    if name.endswith(".swift"):
+        return any(p.endswith("Tests") for p in parts[:-1]) \
+            or name.endswith("Tests.swift")
+    return False
+
+
+def count_tests(path, lines):
+    """Test functions among `lines`: Python `def test_`; Swift `func test`
+    and `@Test`, an `@Test` and the function under it counted once."""
+    if path.endswith(".py"):
+        return sum(1 for ln in lines
+                   if re.match(r"\s*(async\s+)?def\s+test_", ln))
+    found, marked = 0, False
+    for ln in lines:
+        if re.match(r"\s*//", ln):
+            continue
+        if re.search(r"@Test\b", ln):
+            found += 1
+            marked = not re.search(r"\bfunc\b", ln)
+        elif re.search(r"\bfunc\s+test\w*\s*[(<]", ln):
+            found += 0 if marked else 1
+            marked = False
+        elif re.search(r"\bfunc\b", ln):
+            marked = False
+    return found
+
+
+def _git_out(root, argv):
+    out = subprocess.run(["git", "-C", root, "-c", "core.quotePath=false"] + argv,
+                         capture_output=True, timeout=60)
+    if out.returncode != 0:
+        raise ValueError("git %s failed" % argv[0])
+    return out.stdout.decode("utf-8", "replace")
+
+
+def tests_added(scratch, root=None):
+    """`{"functions", "files"}` from `pre-ship-head.txt` to the tree, untracked
+    files included. Raises `OSError` / `ValueError` when it cannot be told."""
+    with open(os.path.join(scratch, "pre-ship-head.txt"), "r",
+              encoding="utf-8") as fh:
+        head = fh.read().strip()
+    if not re.match(r"^[0-9a-f]{7,64}$", head):
+        raise ValueError("pre-ship-head.txt holds no commit")
+    root = _real(root) if root else default_root()
+    functions = files = 0
+    names = _git_out(root, ["diff", "--name-status", "-z", "-M", head]).split("\0")
+    i = 0
+    while i + 1 < len(names):
+        status, old = names[i], names[i + 1]
+        new = old
+        i += 2
+        if status[:1] in ("R", "C"):
+            new = names[i]
+            i += 1
+        if not (is_test_file(new) or is_test_file(old)):
+            continue
+        body = _git_out(root, ["diff", "-M", "--unified=0", "--no-color",
+                               "--no-ext-diff", head, "--"]
+                        + sorted({old, new}))
+        plus, minus, hunk = [], [], False
+        for line in body.split("\n"):
+            if line.startswith("diff --git"):
+                hunk = False
+            elif line.startswith("@@"):
+                hunk = True
+                plus.append("")
+                minus.append("")
+            elif hunk and line.startswith("+"):
+                plus.append(line[1:])
+            elif hunk and line.startswith("-"):
+                minus.append(line[1:])
+        gained = count_tests(new, plus)
+        functions += gained - count_tests(old, minus)
+        if status[:1] == "A" and gained:
+            files += 1
+    for path in _git_out(root, ["ls-files", "--others", "--exclude-standard",
+                                "-z"]).split("\0"):
+        if not path or not is_test_file(path):
+            continue
+        with open(os.path.join(root, path), "r", encoding="utf-8",
+                  errors="replace") as fh:
+            found = count_tests(path, fh.read().split("\n"))
+        functions += found
+        files += 1 if found else 0
+    return {"functions": functions, "files": files}
+
+
+def tests_added_line(scratch, root=None):
+    try:
+        found = tests_added(scratch, root)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return "TESTS ADDED: unknown (%s)" % (str(exc) or exc.__class__.__name__)
+    return "TESTS ADDED: %d in %d new file(s)" % (found["functions"],
+                                                  found["files"])
+
+
 def append_row(path, row):
     folder = os.path.dirname(path)
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -443,6 +589,15 @@ def close(args, env, out):
         "rules": rules,
         "issues": run_issues(args.card, args.root, args.state_file, env),
     }
+    failed, dropped = fold_failed(args.scratch)
+    if failed is not None:
+        row["failed_tests"] = failed
+        if dropped:
+            row["failed_tests_dropped"] = dropped
+    try:
+        row["tests_added"] = tests_added(args.scratch, args.root)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass  # not recorded
     path = ship_runs_path(env)
     try:
         if not (again and replace_row(path, at, args.card, args.plan, row)):
@@ -467,6 +622,9 @@ def build_parser():
     d.add_argument("--state-file")
     d.add_argument("--columns", help="only these column_name values count, "
                    "comma-separated (default: every column)")
+    t = sub.add_parser("tests-added", help="count the tests this run added")
+    t.add_argument("--scratch", required=True)
+    t.add_argument("--root")
     c = sub.add_parser("close", help="record the run: rules, friction, ledger row")
     c.add_argument("--scratch", required=True)
     c.add_argument("--card", default="")
@@ -496,6 +654,8 @@ def main(argv=None, env=None, out=print):
             cols = [c.strip().lower() for c in (args.columns or "").split(",")
                     if c.strip()]
             out(dedup(args.title, args.root, args.state_file, env, cols))
+        elif args.cmd == "tests-added":
+            out(tests_added_line(args.scratch, args.root))
         elif args.cmd == "close":
             close(args, env, out)
         else:

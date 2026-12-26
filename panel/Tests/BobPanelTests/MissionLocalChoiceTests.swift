@@ -72,8 +72,7 @@ final class MissionLocalChoiceTests: XCTestCase {
                       localModels: [String]) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: settings, context: DaemonClient.PanelContext(),
-            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
-            localModels: localModels, missionLocal: offer)
+            enrollment: Enrollment(), recordingShortcut: false, localModels: localModels, missionLocal: offer)
     }
 
     func testTheRowsAreDrawnWhereOllamaListsAModel() {
@@ -99,8 +98,7 @@ final class MissionLocalChoiceTests: XCTestCase {
     func testRouterModelsAreListedBesideOllamas() {
         let flat = SettingsMenuModel.flattened(SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
-            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
-            localModels: ["local:qwen3.8:27b"], routerModels: ["router:bocian"],
+            enrollment: Enrollment(), recordingShortcut: false, localModels: ["local:qwen3.8:27b"], routerModels: ["router:bocian"],
             missionLocal: offer))
         guard let submenu = flat.first(where: { $0.id == "submenu:mission-local-model" }),
               case .submenu(_, let picks) = submenu.kind else {

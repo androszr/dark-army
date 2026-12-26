@@ -331,6 +331,7 @@ final class TalkController: ObservableObject {
                     if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
                     return
                 }
+                AskPresses.shared.drop(session: session)
                 let result = await transport.answerQuestionInOwnWords(session, questionId: open.id, text: line)
                 guard alive(mine) else { return }
                 if !result.ok {
@@ -353,6 +354,7 @@ final class TalkController: ObservableObject {
                 if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
                 return
             }
+            AskPresses.shared.drop(session: session)
             let result = await transport.answerQuestion(session, questionId: open.id, index: index)
             guard alive(mine) else { return }
             if !result.ok {

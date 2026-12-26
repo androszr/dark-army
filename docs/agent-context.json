@@ -498,6 +498,7 @@
       "host/tests/test_preferences.py",
       "host/tests/test_preferences_guard.py",
       "host/tests/test_preferences_shrink_notice.py",
+      "host/tests/test_preflight_script.py",
       "host/tests/test_product_name.py",
       "host/tests/test_pty_clear_successor.py",
       "host/tests/test_pty_persist.py",
