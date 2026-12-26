@@ -592,3 +592,29 @@ async def test_a_landed_merge_starts_no_round(daemon, repo, monkeypatch):
     await _settle(d)
     assert store.get(card["id"])["merge_state"] == "merged"
     assert spawned == [] and not d._review_merge_auto
+
+
+# -- the order of the line (`merge_order`) --
+
+@pytest.mark.asyncio
+async def test_places_follow_priority_and_a_hand_order(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    cards = [await _done_card(d, store, repo, title=f"card {n}",
+                              file=f"f{n}.txt") for n in range(3)]
+    root = dispatch.normalise_root(repo)
+    now = time.time()
+    d._card_press_waiting = {
+        c["id"]: {"verb": "review_merge", "why": "queued", "root": root,
+                  "since": now - 30 + n} for n, c in enumerate(cards)}
+    ids = [c["id"] for c in cards]
+    store.update(ids[2], {"priority": "90"}, bump=False)
+    await d._line_facts_refresh()
+    assert d._review_merge_line(root) == [ids[2], ids[0], ids[1]]
+    assert d._review_merge_place(cards[2]) == 1
+    d._merge_hand_order = {root: (ids[1], ids[0])}
+    assert d._review_merge_line(root) == [ids[1], ids[0], ids[2]]
+    d._drop_card_press_waiting(ids[1])
+    assert d._merge_hand_order == {root: (ids[0],)}
+    d._drop_card_press_waiting(ids[0])
+    assert d._merge_hand_order == {}

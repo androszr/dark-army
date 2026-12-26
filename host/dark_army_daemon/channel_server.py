@@ -1609,7 +1609,7 @@ HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "message", "answer", "pick", "close", "request_start",
                    "unqueue", "goal_limit", "deploy", "rebuild", "enroll",
                    "unenroll", "setting",
-                   "delete_done", "hide_live")
+                   "delete_done", "hide_live", "order_merges")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
@@ -1655,7 +1655,9 @@ HANDOFF_TOOL = {
         "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
-        "call without the true ones is refused with them. Never answers a "
+        "call without the true ones is refused with them. order_merges "
+        "takes card_ids: the cards waiting to merge, first to last; an "
+        "empty list clears the hand order in every project. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
@@ -1686,6 +1688,10 @@ HANDOFF_TOOL = {
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
+            "card_ids": {"type": "array", "maxItems": 50,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": "For order_merges: the cards "
+                                        "waiting to merge, first to last."},
             "expected_count": {"type": "integer", "minimum": 1,
                                "description": "For delete_done: how many "
                                               "finished cards."},
@@ -3434,6 +3440,12 @@ class ChannelServer:
                 "question", "card_limit")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        ids = args.get("card_ids")
+        # Whole or not at all: a trimmed list is another order, and an empty
+        # one clears the order.
+        if isinstance(ids, list) and len(ids) <= 50 and all(
+                isinstance(i, str) and len(i) <= 64 for i in ids):
+            passed["card_ids"] = ids
         picks = args.get("picks")
         if isinstance(picks, list) and len(picks) <= 4:
             passed["picks"] = [
