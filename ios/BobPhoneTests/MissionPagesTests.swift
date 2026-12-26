@@ -1,11 +1,11 @@
 import XCTest
 @testable import BobPhone
 
-/// Lead Agents' terminals as pages on the Comm tab, as the phone runs
-/// the rules. The same table runs on the host under `swiftc`
+/// Lead Agents' terminals as pages, as the phone runs the rules. Each page's
+/// draft is `ChatDraftsTests`'. The same table runs on the host under `swiftc`
 /// (`host/tests/test_phone_mission_pages.py`).
+@MainActor
 final class MissionPagesTests: XCTestCase {
-    private typealias P = MissionPages.Parked
     private let three = ["a", "b"]
 
     func testIds() {
@@ -53,92 +53,19 @@ final class MissionPagesTests: XCTestCase {
     }
 
     func testArrive() {
-        let promoted = MissionPages.arrive(kept: "", pending: "c", extra: ["a", "c"])
+        let promoted = ChatDrafts.arrive(kept: "", pending: "c", extra: ["a", "c"])
         XCTAssertEqual(promoted.shown, "c")
         XCTAssertEqual(promoted.pending, "")
-        let waiting = MissionPages.arrive(kept: "a", pending: "c", extra: ["a"])
+        let waiting = ChatDrafts.arrive(kept: "a", pending: "c", extra: ["a"])
         XCTAssertEqual(waiting.shown, "a")
         XCTAssertEqual(waiting.pending, "c")
-        let none = MissionPages.arrive(kept: "a", pending: "", extra: ["a"])
+        let none = ChatDrafts.arrive(kept: "a", pending: "", extra: ["a"])
         XCTAssertEqual(none.shown, "a")
         XCTAssertEqual(none.pending, "")
         // The vanish rule is the caller's: kept is what shows.
-        let vanished = MissionPages.arrive(kept: "", pending: "", extra: [])
+        let vanished = ChatDrafts.arrive(kept: "", pending: "", extra: [])
         XCTAssertEqual(vanished.shown, "")
         XCTAssertEqual(vanished.pending, "")
-    }
-
-    func testSwapParksAndRestores() {
-        let parked = MissionPages.swap(
-            current: P(draft: "hello", staged: ["s1/p.jpg"], stagingId: "s1"),
-            parked: [:], leaving: "", arriving: "a", fresh: "f1")
-        XCTAssertEqual(parked.parked[""], P(draft: "hello", staged: ["s1/p.jpg"], stagingId: "s1"))
-        XCTAssertEqual(parked.current, P(draft: "", staged: [], stagingId: "f1"))
-
-        let kept = P(draft: "for b", staged: [], stagingId: "sb")
-        let restored = MissionPages.swap(
-            current: P(draft: "", staged: [], stagingId: "s0"),
-            parked: ["b": kept], leaving: "", arriving: "b", fresh: "f1")
-        XCTAssertEqual(restored.current, kept)
-        XCTAssertNil(restored.parked["b"])
-    }
-
-    func testSwapHelloNeverCrosses() {
-        let away = MissionPages.swap(
-            current: P(draft: "hello", staged: [], stagingId: "s0"),
-            parked: [:], leaving: "", arriving: "a", fresh: "f1")
-        XCTAssertEqual(away.current.draft, "")
-        let back = MissionPages.swap(current: away.current, parked: away.parked,
-                                     leaving: "a", arriving: "", fresh: "f2")
-        XCTAssertEqual(back.current.draft, "hello")
-        XCTAssertEqual(back.current.stagingId, "s0")
-        XCTAssertNil(back.parked["a"])
-    }
-
-    func testSwapEmptyParksNothing() {
-        XCTAssertFalse(P(draft: "", staged: [], stagingId: "s0").holdsAnything)
-        XCTAssertTrue(P(draft: "", staged: ["s0/p.jpg"], stagingId: "s0").holdsAnything)
-        let r = MissionPages.swap(
-            current: P(draft: "", staged: [], stagingId: "s0"),
-            parked: ["": P(draft: "old", staged: [], stagingId: "s9")],
-            leaving: "", arriving: "a", fresh: "f1")
-        XCTAssertTrue(r.parked.isEmpty)
-        let cur = P(draft: "keep", staged: [], stagingId: "s0")
-        let same = MissionPages.swap(current: cur, parked: [:], leaving: "a",
-                                     arriving: "a", fresh: "f1")
-        XCTAssertEqual(same.current, cur)
-        XCTAssertTrue(same.parked.isEmpty)
-    }
-
-    func testSwapSamePageChangesNothing() {
-        let cur = P(draft: "keep", staged: [], stagingId: "s0")
-        let r = MissionPages.swap(current: cur, parked: [:], leaving: "a",
-                                  arriving: "a", fresh: "f1")
-        XCTAssertEqual(r.current, cur)
-        XCTAssertTrue(r.parked.isEmpty)
-    }
-
-    func testSwapUploadingEmptyPageGetsItsFolderBack() {
-        let away = MissionPages.swap(
-            current: P(draft: "", staged: [], stagingId: "s0"),
-            parked: [:], leaving: "", arriving: "a", fresh: "f1", uploading: true)
-        XCTAssertEqual(away.parked[""], P(draft: "", staged: [], stagingId: "s0"))
-        XCTAssertEqual(away.current.stagingId, "f1")
-        let back = MissionPages.swap(current: away.current, parked: away.parked,
-                                     leaving: "a", arriving: "", fresh: "f2")
-        XCTAssertEqual(back.current.stagingId, "s0")
-        let idle = MissionPages.swap(
-            current: P(draft: "", staged: [], stagingId: "s0"),
-            parked: [:], leaving: "", arriving: "a", fresh: "f1", uploading: false)
-        XCTAssertTrue(idle.parked.isEmpty)
-    }
-
-    func testPrune() {
-        let parked = ["": P(draft: "m", staged: [], stagingId: "s0"),
-                      "a": P(draft: "x", staged: [], stagingId: "s1"),
-                      "b": P(draft: "y", staged: [], stagingId: "s2")]
-        XCTAssertEqual(Set(MissionPages.prune(parked, extra: ["b"]).keys), ["", "b"])
-        XCTAssertEqual(Set(MissionPages.prune(parked, extra: []).keys), [""])
     }
 
     // MARK: - Comm's + asking Claude or Local (docs/local-model.md)

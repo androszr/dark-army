@@ -1291,12 +1291,11 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`, and a **Queue · N | Chat** switch under
-  the header (`ChiefQueuePane`; Queue when anything waits at the visit's
-  start).
-  - Comm moved into the Menu (`MenuSection.comm`).
+  once per visit with `chief_open`; his waiting questions are counted on the
+  bar's label, which opens the **Questions** page.
+  - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
-    `comm` lands on the Menu's Comm (`PhoneLanding`).
+    `comm` lands there (`PhoneLanding`).
 - **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
@@ -1592,7 +1591,7 @@ waiting (`tileBadge`), the top bar shows a `queued` tally beside
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
+**The phone.** The Chief Agent tab's **Questions** page draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A question goes in `state["carrying"]`

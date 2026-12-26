@@ -929,9 +929,9 @@ extension DecodeToleranceTests {
         XCTAssertFalse(section.chiefAsks[1].groupBulk)
     }
 
-    func testTheQueuePaneOpensOnQueueOnlyWhenSomethingWaits() {
-        XCTAssertEqual(ChiefQueuePane.initial(count: 0), .chat)
-        XCTAssertEqual(ChiefQueuePane.initial(count: 2), .queue)
+    func testTheQueueNeverTakesTheLabelUnlessSomethingWaits() {
+        XCTAssertFalse(PillRule.chief(.clear, questions: 0).questions)
+        XCTAssertEqual(PillRule.chief(.clear, questions: 2).state, .needsYou(2))
         XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
     }
 
@@ -1019,9 +1019,10 @@ extension DecodeToleranceTests {
                        ["blocking", "next", "snoozed"])
         XCTAssertEqual(ChiefQueuePane.awakeCount(items), 2)
         XCTAssertEqual(ChiefQueuePane.snoozedCount(items), 1)
-        XCTAssertEqual(ChiefQueuePane.initial(count: ChiefQueuePane.awakeCount(items)), .queue)
-        XCTAssertEqual(ChiefQueuePane.initial(
-            count: ChiefQueuePane.awakeCount([items[0]])), .chat)
+        XCTAssertEqual(PillRule.chief(
+            .clear, questions: ChiefQueuePane.awakeCount(items)).state, .needsYou(2))
+        XCTAssertFalse(PillRule.chief(
+            .clear, questions: ChiefQueuePane.awakeCount([items[0]])).questions)
         XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 1),
                        "Queue \u{00B7} 2 queued \u{00B7} 1 snoozed")
         XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 0), "Queue \u{00B7} 2")

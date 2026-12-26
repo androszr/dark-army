@@ -12,9 +12,10 @@ enum AskState: Equatable {
     case sent(words: String, line: String)
 }
 
-/// Holds, sends and undoes a press made on the Dashboard or in Needs you
+/// Holds, sends and undoes a press made on the Dashboard or in Needs you, and
+/// the chat's single question (`MessageAsk`)
 /// (`docs/phone-contract.md`, *The answer comes first*). The only sender for
-/// both pages: a press waits five seconds in a `VerdictHold`, then is written
+/// them: a press waits five seconds in a `VerdictHold`, then is written
 /// down synchronously, so nothing can lock the app between the two. Face ID
 /// is asked at the press, never when the wait ends.
 @MainActor
@@ -143,6 +144,21 @@ final class AskPress: ObservableObject {
                         note: note(item, snapshot: client.snapshot) ?? "")
     }
 
+    /// The line under the chat's question: the press's own, else why the last
+    /// answer to it did not go, in the Mac's words where the Mac said no.
+    func answerNote(session: String, question: String, client: PhoneClient) -> String {
+        let id = PressID.answer(session: session, question: question)
+        if let own = notes[id], !own.isEmpty { return own }
+        let last = client.receipts.receipts
+            .filter {
+                $0.scope == session && $0.action == PhoneActions.answerQuestion
+                    && $0.fields["question_id"] == question
+            }
+            .max { $0.createdAt < $1.createdAt }
+        guard let last, last.state == .refused || last.state == .stuck else { return "" }
+        return last.lastError
+    }
+
     private func permissionState(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
         let tool = client.snapshot.permissions
             .first { $0.requestId == item.requestId }?.toolName ?? ""
@@ -195,7 +211,15 @@ final class AskPress: ObservableObject {
 
     func answer(_ item: PhoneInboxItem, question: AgentQuestion, index: Int,
                 client: PhoneClient) async {
-        let id = PressID.answer(session: item.sessionId, question: question.id)
+        await answer(session: item.sessionId, under: item.id, question: question,
+                     index: index, client: client)
+    }
+
+    /// The same press by its session: the chat's question has no inbox entry,
+    /// so `itemId` is empty there. One hold for every screen that asks it.
+    func answer(session: String, under itemId: String = "", question: AgentQuestion,
+                index: Int, client: PhoneClient) async {
+        let id = PressID.answer(session: session, question: question.id)
         guard answers.behavior(for: id) == nil else { return }
         let key = id
         guard await passes(client) else {
@@ -204,13 +228,11 @@ final class AskPress: ObservableObject {
         }
         // Read again: the sheet may have stood while the Mac moved on.
         guard answers.behavior(for: id) == nil,
-              Self.stillAsks(question, session: item.sessionId, client: client)
+              Self.stillAsks(question, session: session, client: client)
         else { return }
         notes[key] = nil
-        notes[item.id] = nil
+        notes[itemId] = nil
         labels[id] = label(question, index: String(index))
-        let session = item.sessionId
-        let itemId = item.id
         answers.hold(requestId: id, behavior: String(index)) { [weak self, weak client] in
             guard let self, let client else { return }
             guard Self.stillAsks(question, session: session, client: client) else {
@@ -275,7 +297,12 @@ final class AskPress: ObservableObject {
         }
         guard let question = Self.question(session: item.sessionId,
                                            snapshot: client.snapshot) else { return }
-        let id = PressID.answer(session: item.sessionId, question: question.id)
+        undoAnswer(session: item.sessionId, question: question.id)
+    }
+
+    /// Undo on a held answer, by the question it was for.
+    func undoAnswer(session: String, question: String) {
+        let id = PressID.answer(session: session, question: question)
         guard answers.behavior(for: id) != nil else { return }
         answers.undo(requestId: id)
         PhoneAnalytics.shared.undoPressed("answer")
