@@ -72,6 +72,33 @@ else is `other`). `compare` prints the signed change of each. It reads
 The readers drop `LC_ALL` and set `LC_NUMERIC=C`, so a comma-decimal Mac reads
 like CI (`8.91`, never `8,91`); `test_machine_load_probe.py` pins it.
 
+## Rules that keep Dark Army quick
+
+Each was a measured cost on 26 Dec 2026, and `host/tests/test_speed_rules.py`
+holds each, so a card cut earlier cannot bring one back in a clean merge. When
+taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
+
+- **Nothing endless is animated by SwiftUI.** `repeatForever` and a fast
+  `TimelineView` lay the whole window out on every frame, however small the
+  piece: 45% of a core with the window open, for a dot and a glow. A
+  decoration goes through `LayerLoop`, which the window server plays; a clock
+  ticks as often as what it draws changes, at most twice a second. The four
+  files with a faster clock are listed, with the reason, in the test.
+- **A far tray is empty space.** Every lazy stack costs something on every
+  scrolled frame, however far away, and the board has one per epic tray. A
+  tray of closed lines more than a screen away is `NearbyLines`' blank of
+  exactly its height. On a board of 796 cards and 105 epics, in instructions:
+  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%.
+- **A custom layout answers for its alignment.** `BoardBeside` returns nil;
+  SwiftUI's default measured the whole Board to answer.
+- **A refused press waits for a change.** A held Review & merge press is tried
+  again when its project moved, or after 30 seconds, not on every pass.
+- **Git is asked once per change.** The merge lanes remember branch tips by the
+  repository's fingerprint: 1,150 git processes a minute became 26.
+- **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
+  at twice the cards; a smaller one rewrote its file 2,500 times a minute.
+- **The panel suite is split and its windows stay hidden**, below.
+
 ## One suite at a time
 
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
@@ -80,7 +107,7 @@ in line in when it ends.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
-cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'
 ```
 
 - **Why eight workers.** Measured on 7 Dec 2026 with `-n auto` (18 workers on 18
@@ -91,6 +118,19 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `docs/ship-efficiency.md` measured the xdist speed-up at. It is one literal in
   the briefs, `gate.sh`'s callers and the docs; do not compute it. CI keeps
   `-n auto`: its runner is its own machine.
+- **The panel suite is eight processes, not one.** `tools/panel_tests.py` gives
+  each test of the built bundle to exactly one of eight `xctest` processes.
+  Measured on 26 Dec 2026: 305 s for 3072 tests one after another, 41 s so.
+  196 tests, the ones that open a window and wait for it to settle, were nearly
+  all of it, and waits can overlap. Nothing is skipped or retried: the run is
+  red unless every listed test reported exactly one result.
+  `panel/Tests/slow-tests.json` (seconds of the slow tests) only balances the
+  processes; `--write-times` renews it. CI keeps `swift test`, one process in
+  order, so both ways of running stay proved.
+- **Test windows never stand on the screen.** `panel/Tests/QuietWindows`,
+  linked into the test bundle alone, tells the window server to keep each test
+  window under the desktop picture, with no opening or closing fade.
+  `DARK_ARMY_SHOW_TEST_WINDOWS=1` shows them, to watch a test.
 - **The lock file and its holder line.** The holder writes one JSON line
   (`pid`, `label`, `since` in epoch seconds, `cwd`). The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not

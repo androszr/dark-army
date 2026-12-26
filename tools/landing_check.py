@@ -311,7 +311,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
                              left), root / "host", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
-            "sh", "-c", "swift build --build-tests && swift test --skip-build"
+            "sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"
         ], left), root / "panel", env)
     name = iphone(env, root)
     if not name:

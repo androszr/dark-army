@@ -164,6 +164,16 @@ final class AnswerBarRedrawTests: XCTestCase {
     private func otherAgentFrames(_ client: DaemonClient, ask: PermissionPrompt?,
                                   rebuild: Bool = false, reply: Bool = false,
                                   mission: MissionSection? = nil) {
+        // In a fresh process SwiftUI redraws a pane on its first two or three
+        // updates whatever changed, until it has learned how to compare the
+        // pane's values. Those are spent here, so the count is the same
+        // whether this test runs first, last or alone; a bar that redraws
+        // for another agent does it on every one of the twenty below.
+        for tick in 21...26 {
+            feed(client, tick: tick, ask: ask, rebuild: rebuild, reply: reply, mission: mission)
+            PumpWait.turn(0.01)
+        }
+        zero()
         for tick in 1...20 {
             feed(client, tick: tick, ask: ask, rebuild: rebuild, reply: reply, mission: mission)
             XCTAssertEqual(client.snapshot.generatedAt, Double(frames), "the frame landed")

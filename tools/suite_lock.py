@@ -93,7 +93,7 @@ NOT_RUN = ("left", "gave_up", "refused")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
 #: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
 HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PANEL_SUITE = "swift build --build-tests && python3 ../tools/panel_tests.py"
 PHONE_SUITE = re.compile(
     r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
     r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '

@@ -72,6 +72,7 @@ private final class FakeListener: TalkListening {
 private final class FakeWindows: TalkWindowsDriving {
     var onDismiss: (() -> Void)?
     var onOpenComm: (() -> Void)?
+    var onStart: (() -> Void)?
     var states: [TalkViewState] = []
     var closed = 0
     func update(_ state: TalkViewState, anchor: CGRect?) { states.append(state) }
@@ -274,6 +275,116 @@ final class TalkControllerTests: XCTestCase {
         await controller.release()
         XCTAssertTrue(transport.calls.isEmpty)
         XCTAssertEqual(tracked.filter { $0.0 == "talk_used" }.count, 1)
+    }
+
+    // MARK: what is offered again
+
+    private func refused(_ controller: TalkController, _ readings: [TalkMissionReading?],
+                         open: ActionResult = ActionResult(ok: true, detail: "started"),
+                         input: ActionResult = ActionResult(ok: true, detail: "")) async {
+        listener.transcript = "ship the fix"
+        transport.readings = readings
+        transport.openResult = open
+        transport.inputResult = input
+        controller.pressed()
+        await controller.release()
+        XCTAssertEqual(controller.state.phase, .refused)
+    }
+
+    private let no = ActionResult(ok: false, detail: "Starting sessions from the board is off.")
+
+    func testARefusedOpeningIsOfferedAgain() async {
+        let controller = make()
+        await refused(controller, [reading("off")], open: no)
+        XCTAssertTrue(controller.state.offersStart)
+        XCTAssertEqual(controller.state.words, "ship the fix")
+    }
+
+    func testAnOpeningThatRanOutOfTimeIsOfferedAgain() async {
+        let controller = make()
+        await refused(controller, [reading("off"), reading("starting")])
+        XCTAssertTrue(controller.state.offersStart)
+        XCTAssertEqual(controller.state.words, "ship the fix")
+    }
+
+    func testARefusedSendIsNotOfferedAgain() async {
+        let controller = make()
+        await refused(controller, [reading("ready")], input: no)
+        XCTAssertFalse(controller.state.offersStart)
+    }
+
+    func testAMacThatCannotStartHimOffersNothing() async {
+        let controller = make()
+        await refused(controller, [TalkMissionReading(mission: MissionSection(available: false),
+                                                      rowState: "", rowSeen: false)])
+        XCTAssertFalse(controller.state.offersStart)
+    }
+
+    func testAHoldTooLongOrAnUnheardOneOffersNothing() async {
+        let controller = make()
+        listener.transcript = "too long"
+        controller.pressed()
+        listener.capFired?()
+        XCTAssertEqual(controller.state.phase, .refused)
+        XCTAssertFalse(controller.state.offersStart)
+        XCTAssertNil(controller.startAgain())
+    }
+
+    func testStartHimOpensOnceAndSendsTheSameWordsOnce() async {
+        let controller = make()
+        await refused(controller, [reading("off")], open: no)
+        transport.calls = []
+        transport.openResult = ActionResult(ok: true, detail: "started")
+        transport.readings = [reading("off"), reading("off"), reading("ready")]
+        transport.pages = [page([user(10, "ship the fix"), agent(11, "Done.")])]
+
+        let first = controller.startAgain()
+        let second = controller.startAgain()
+        XCTAssertNotNil(first)
+        XCTAssertNil(second)
+        await first?.value
+
+        XCTAssertEqual(transport.calls.filter { $0 == "missionOpen" }.count, 1)
+        XCTAssertEqual(transport.typed.map(\.text), ["ship the fix"])
+        XCTAssertEqual(controller.state.phase, .reply)
+        // Counted as one more hold.
+        let used = tracked.filter { $0.0 == "talk_used" }
+        XCTAssertEqual(used.map { $0.1["outcome"] as? String }, ["refused", "sent"])
+        XCTAssertEqual(used.last?.1["opened"] as? Bool, true)
+        XCTAssertNil(controller.startAgain())
+    }
+
+    func testASecondRefusalOffersItAgain() async {
+        let controller = make()
+        await refused(controller, [reading("off")], open: no)
+        await controller.startAgain()?.value
+        XCTAssertEqual(controller.state.phase, .refused)
+        XCTAssertTrue(controller.state.offersStart)
+        XCTAssertEqual(controller.state.words, "ship the fix")
+        XCTAssertTrue(transport.typed.isEmpty)
+    }
+
+    func testANewHoldEndsTheRetry() async {
+        let controller = make()
+        await refused(controller, [reading("off")], open: no)
+        transport.openResult = ActionResult(ok: true, detail: "started")
+        transport.readings = [reading("ready")]
+        let run = controller.startAgain()
+        controller.pressed()
+        await run?.value
+        XCTAssertEqual(controller.state.phase, .listening)
+        XCTAssertTrue(transport.typed.isEmpty)
+    }
+
+    func testDismissEndsTheRetry() async {
+        let controller = make()
+        await refused(controller, [reading("off")], open: no)
+        transport.readings = [reading("ready")]
+        let run = controller.startAgain()
+        controller.closeWindows()
+        await run?.value
+        XCTAssertEqual(controller.state.phase, .idle)
+        XCTAssertTrue(transport.typed.isEmpty)
     }
 
     func testAPressWhileListeningIsIgnored() {

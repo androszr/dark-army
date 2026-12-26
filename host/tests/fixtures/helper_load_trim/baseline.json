@@ -1578,6 +1578,11 @@
    "home": ".agents/skills/buildidea/SKILL.md",
    "anchor": "Nothing here repeats a rule the references state; where this file and a reference disagree, the reference wins and this file is the bug.",
    "why": "The paragraph stays in place; its sentence on the plan check now names the one shared script beside the Claude checklist."
+  },
+  "9b79e347413a": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "swift build --build-tests && python3 ../tools/panel_tests.py",
+   "why": "the panel suite runs through tools/panel_tests.py, eight processes for one (26 Dec 2026)"
   }
  }
 }
