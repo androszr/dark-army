@@ -107,7 +107,7 @@ file its cards (`propose_analytics_card` refuses any session but main's).
   - The preference key stays in the file, stored and ignored: a preference
     key is never dropped, and an older build still reads it.
   - The daemon's switch code below is kept, and its tests still run it.
-- **One setting**, in Settings ▸ Board ▸ Pipeline beside the helpers' row:
+- **One setting**, in Settings ▸ Models beside the helpers' row:
   **Support Agents' local model**, `mission_local_model` (`""` is the
   suggestion, else `local:<tag>` or `router:<name>` — every model router
   choice is listed after Ollama's tags). A router choice the router lists
@@ -303,7 +303,7 @@ LiteLLM proxy or claude-code-proxy serve the same design when they listen
 there. Dark Army never installs, starts, stops or configures the router, never
 reads `~/.claude-code-router/service.json` or `config.sqlite`, and draws no
 button that does. The person installs it and chooses its providers on its own
-page, then switches **Settings → Board → Model router** on (off by default;
+page, then switches **Settings → Models → Model router** on (off by default;
 off means Dark Army never contacts it and no router model is listed).
 
 - **The router is a per-session choice, never the default.** Claude Code
@@ -426,7 +426,7 @@ A middle way between a wholly Anthropic session and a wholly local one (plan
 `plans/2026-12-20-split-traffic-local.md`): **the main conversation stays on
 Anthropic, on the person's own Claude login, while Claude Code's quick
 background turns (and, if chosen, the helpers its agents spawn) run on the
-local Ollama model.** Off by default. **Settings → Board → Local model** has
+local Ollama model.** Off by default. **Settings → Models → Local model** has
 *Send some work to the local model* (Off — everything on Anthropic / Quick
 background turns / Background turns and helpers) and *Local model for that
 work* (Default or an installed tag); preferences `local_split_mode` (`off`,

@@ -1849,6 +1849,8 @@ struct PhoneCardDetailView: View {
         } else if !card.decisionQuestion.isEmpty && !card.decisionAnswer.isEmpty {
             prose("You answered: \(card.decisionAnswer)", ink: Look.muted)
         }
+        // Outside the chain above, so an open session question does not hide it.
+        undeliveredBlock
         waitingWords
         checkBlock
         closeBlock
@@ -1866,6 +1868,33 @@ struct PhoneCardDetailView: View {
             .id(card.id)
         }
         rows(now)
+    }
+
+    /// The Mac's words that the recorded answer did not arrive, and the press
+    /// that sends it again. The button is drawn off a live card only, since it
+    /// echoes what the Mac is showing.
+    @ViewBuilder
+    private var undeliveredBlock: some View {
+        if !card.decisionUndelivered.isEmpty {
+            prose(card.decisionUndelivered, ink: Look.warning)
+            if cardIsLive && PhoneCardAck.showsDecisionResend(card: card, board: board) {
+                let out = client.queuedAction(for: card.id) == PhoneActions.boardDecisionAnswer
+                DecryptButton { pressDecisionResend() } label: {
+                    Text(out ? mark : "Send again")
+                }
+                    .buttonStyle(.look(.plain, .small))
+                    .disabled(sending || out)
+                    .accessibilityLabel(out ? spokenMark : "Send again")
+            }
+        }
+    }
+
+    private func pressDecisionResend() {
+        Task {
+            let result = await send(PhoneActions.boardDecisionAnswer,
+                                    PhoneCardAck.decisionResendFields(card), as: .other)
+            apply(result)
+        }
     }
 
     private func questionText(_ words: String) -> some View {

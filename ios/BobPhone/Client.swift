@@ -256,6 +256,14 @@ final class PhoneClient: ObservableObject {
     /// screen. Owned here so the "Needs you" row and the agent detail read
     /// one copy; pruned beside `pruneSettling`, at poll cadence.
     let answerDrafts = AnswerDrafts()
+    /// The chats' unsent words and pictures (`ChatDrafts`), beside the answer
+    /// drafts: a lock drops the screen, never these.
+    let chatDrafts = ChatDrafts()
+
+    /// Read the drafts file, from a view that exists only once unlocked.
+    func openChatDrafts() {
+        if let token = record?.token { chatDrafts.open(pairingToken: token) }
+    }
 
     enum Status: Equatable {
         case idle
@@ -322,11 +330,16 @@ final class PhoneClient: ObservableObject {
     /// A test's stand-in for "away": no channel, so nothing can leave.
     private var awayForTests = false
 
+    #if DEBUG
     /// A test's pairing without `start`: no channel, no poller, no network.
     func standForTests(record: PairingRecord, away: Bool = false) {
         self.record = record
         awayForTests = away
+        // Nil without a home key; with one, a test's own URL protocol is
+        // the door.
+        homeChannel = buildHomeChannel(record)
     }
+    #endif
 
     /// Told when the sealed-frame counters move, so the pairing store can
     /// persist them. Throttled here: at most once a minute, plus a flush on
@@ -1903,6 +1916,23 @@ final class PhoneClient: ObservableObject {
         kickSender()
         return PhoneActionResult(ok: true, detail: "")
     }
+
+    /// Try again on words sent to a session the page no longer talks to: one
+    /// copy to the new one, however often it is pressed. `enqueue` looks for
+    /// a duplicate before Face ID only, so the old record is held here.
+    func resendElsewhere(_ id: String, fields: [String: String],
+                         to session: String) async -> PhoneActionResult {
+        guard !resending.contains(id), receipts.receipts.contains(where: { $0.id == id })
+        else { return PhoneActionResult(ok: true, detail: "") }
+        resending.insert(id)
+        defer { resending.remove(id) }
+        let result = await enqueue(action: PhoneActions.terminalInput,
+                                   fields: fields, scope: session)
+        // The old record goes only once the new one is written down.
+        if result.ok { discardPress(id) }
+        return result
+    }
+    private var resending: Set<String> = []
 
     /// Same subject, same verb, **same payload**: a double-tap. A different
     /// press on the same subject queues behind the first.
@@ -4539,6 +4569,7 @@ final class PhoneClient: ObservableObject {
         // left there, the next unlock would file the old Mac's under the
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
+        chatDrafts.drop()
         // A merge's result is about this Mac's cards.
         UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)

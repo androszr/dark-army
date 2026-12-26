@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import (analytics, cast, channel_server, chief, identity,
+from dark_army_daemon import (analytics, cast, channel_server, chief, identity, merges,
                               lead_fresh)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_mission_control import (  # noqa: F401 — fixtures
@@ -431,6 +431,40 @@ def test_the_briefing_follows_a_review_and_merge_step_by_step():
         assert urgent and any("the person's call" in line for line in lines)
     # Nothing moved, nothing said.
     assert chief.diff(marks[4], marks[4], {}, {}) == ([], False)
+
+
+@pytest.mark.parametrize("note,words", [
+    (merges.REVIEW_LIMIT_STOPPED_NOTE, "Merge stopped on a usage limit"),
+    (merges.REVIEW_UNJUDGED_NOTE,
+     "Merge stopped on a review with no verdict"),
+])
+def test_an_unjudged_stop_names_its_reason_once(note, words):
+    card = dict(_card("a", "done", title="Waveform"),
+                merge_unjudged=merges.unjudged_cause(note),
+                merge_state="blocked")
+    before = chief.card_marks([_card("a", "done", title="Waveform")])
+    after = chief.card_marks([card])
+    lines, urgent = chief.diff(before, after, {}, {})
+    assert urgent and len(lines) == 1 and words in lines[0]
+    assert chief.diff(after, chief.card_marks([card]), {}, {}) == ([], False)
+
+
+def test_an_unjudged_cause_survives_the_pressable_latch():
+    card = dict(_card("a", "done"), merge_state="blocked",
+                merge_unjudged="usage limit")
+    marks = chief.card_marks([card])
+    held = {"a": marks["a"][:9] + (True,) + marks["a"][10:]}
+    latched = chief.latch_pressable(held, marks)
+    assert latched["a"][9] is True and latched["a"][10] == "usage limit"
+    assert chief.diff(latched, chief.latch_pressable(latched, marks),
+                      {}, {}) == ([], False)
+
+
+def test_a_blocked_merge_with_another_note_is_not_called_unjudged():
+    card = dict(_card("a", "done"), merge_state="blocked")
+    lines, _ = chief.diff(chief.card_marks([_card("a", "done")]),
+                          chief.card_marks([card]), {}, {})
+    assert any("Merge stopped on blocked" in line for line in lines)
 
 
 @pytest.mark.asyncio

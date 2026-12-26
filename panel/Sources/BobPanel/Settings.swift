@@ -133,7 +133,7 @@ extension DaemonClient {
         /// older menu bar omits both: off, unpicked.
         var missionLocalEnabled = false
         var missionLocalModel = ""
-        /// Settings → Board → Model router (`model_router_enabled`,
+        /// Settings ▸ Models ▸ Model router (`model_router_enabled`,
         /// `model_router_models`, `model_router_key_set`): the switch, the
         /// names typed when the router lists none, and whether a client key
         /// file exists (never the key). An older menu bar omits them: off,
@@ -141,7 +141,7 @@ extension DaemonClient {
         var modelRouterEnabled = false
         var modelRouterModels: [String] = []
         var modelRouterKeySet = false
-        /// Settings → Board → Local model → Send some work to the local model
+        /// Settings ▸ Models ▸ Local models ▸ Send some work to the local model
         /// (`local_split_mode`: `off`, `background`, `helpers`) and the
         /// model it runs on (`local_split_model`, `""` is the default). An
         /// older menu bar omits them: off, default.

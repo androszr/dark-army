@@ -49,6 +49,7 @@ from typing import Iterable, Optional
 from . import (attachments, board_outcomes, board_queue, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
+from . import decision_delivery
 from . import procedure_check as _procedure_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
@@ -733,6 +734,12 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_answer TEXT NOT NULL DEFAULT '',
     decision_session_id TEXT NOT NULL DEFAULT '',
     decision_mark TEXT NOT NULL DEFAULT '',
+    -- Whether that answer reached the agent (no version of its own,
+    -- `no_work_note`'s precedent): `decision_delivery.py`'s states, and
+    -- `'lead'` where a Lead wrote the answer. Never `_WRITABLE`, never an
+    -- API field.
+    decision_delivery TEXT NOT NULL DEFAULT '',
+    decision_answer_by TEXT NOT NULL DEFAULT '',
     -- The refinement's "no work needed" reason (no version of its own): why a Prep card has
     -- nothing to plan (already fixed, a duplicate). `flag_no_work` writes it
     -- and nothing else moves; Refine or leaving Prep clears it. Never
@@ -1165,10 +1172,17 @@ SINGLE_WRITER = {
     # The needs-decision marker (v38): the question and its session are
     # `flag_decision`'s (a session on its own card), the answer is
     # `answer_decision`'s (a person alone) — no channel tool clears.
+    # `answer_decision` also re-stamps the session (to the card's holder), and
+    # `hand_over_run` is the second writer of the session and the delivery:
+    # it moves an answered question to the successor.
     "decision_question": "flag_decision",
     "decision_session_id": "flag_decision",
     "decision_mark": "flag_decision",
     "decision_answer": "answer_decision",
+    "decision_answer_by": "answer_decision",
+    # Whether that answer arrived: `mark_decision_delivery` after a send;
+    # `flag_decision` and `answer_decision` blank it in their own UPDATE.
+    "decision_delivery": "mark_decision_delivery",
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
     "no_work_note": "flag_no_work",
@@ -1221,6 +1235,9 @@ REVISED_COLUMNS = frozenset({
     "manual_check_path",
     # The parked question and the person's answer, at v38: drawn on the card.
     "decision_question", "decision_answer",
+    # The line saying the answer did not arrive is drawn from this, so a
+    # phone holding a stale copy re-fetches.
+    "decision_delivery",
     # The no-work reason: drawn on the card, so a stale phone re-fetches.
     "no_work_note",
     # A loop's renewal date: drawn on the card's line, so a stale phone
@@ -1670,6 +1687,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # The agent's routine mark on that question (`board_queue
         # .routine_stamp`). Absent or `''` is the person's question.
         ("decision_mark", "TEXT NOT NULL DEFAULT ''"),
+        # Whether the answer arrived, and whose it is (no version of its
+        # own). Same spelling as `_SCHEMA` above.
+        ("decision_delivery", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_answer_by", "TEXT NOT NULL DEFAULT ''"),
         # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
         ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
         # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
@@ -2506,6 +2527,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                      delegations, kept_out, cost) + pvals + (risk, procedure_text))
             self._conn.commit()
         return self.run_for(cid), "recorded"
+
+    def has_build_run(self, card_id: str) -> bool:
+        """Whether a build session ever ran this card. Read-only. Both ledgers
+        outlive *Back to Backlog*, *Reopen* and *Clear*, which blank the card's
+        own session: an implementation row in `outcome_runs` (written when a
+        build session binds; `refinement`, a planning run, does not count), or
+        a finished `card_runs` record."""
+        cid = str(card_id or "")
+        if not cid:
+            return False
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM outcome_runs WHERE card_id = ?"
+                " AND phase = 'implementation' AND session_id != ''"
+                " UNION ALL SELECT 1 FROM card_runs WHERE card_id = ?"
+                " AND recorded_at IS NOT NULL LIMIT 1",
+                (cid, cid)).fetchone() is not None
+
+    def end_split_run(self, card_id: str, plan_path: str,
+                      refine_session_id: str) -> bool:
+        """Mark a splitting session gone, only while the card is still the one
+        it was splitting. False when its stages (or a new run) landed since
+        the caller read the card."""
+        with self._lock:
+            current = self.get(card_id)
+            if (not current
+                    or str(current.get("refine_state") or "") != "live"
+                    or str(current.get("plan_path") or "") != plan_path
+                    or str(current.get("refine_session_id") or "")
+                    != refine_session_id):
+                return False
+            updated, _detail = self.update(card_id, {"refine_state": "ended"})
+            return updated is not None
 
     def run_for(self, card_id: str):
         """This card's record with `files` decoded, or None.
@@ -3700,6 +3754,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_question = ?, decision_answer = '',"
+                " decision_delivery = '',"
                 " decision_session_id = ?, decision_mark = ?,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?"
@@ -3712,7 +3767,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "flagged"
 
     def answer_decision(self, card_id: str, answer: str,
-                        expected_question: str) -> tuple:
+                        expected_question: str, by: str = "") -> tuple:
         """A person answering the question parked on a card.
         `(card_or_None, detail)`.
 
@@ -3722,7 +3777,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the UPDATE's own WHERE together with "a question, not yet answered",
         so a late replay against a replaced question writes nothing and is
         `DECISION_CHANGED_REFUSAL`. Answering moves nothing and starts
-        nothing.
+        nothing. It stamps `decision_session_id` with the session holding the
+        card now: a pending question survives a hand-over under the old one,
+        and the delivery is marked against the session that will be sent to.
         """
         current = self.get(card_id)
         if current is None:
@@ -3739,15 +3796,57 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_answer = ?, decision_mark = '',"
+                " decision_delivery = '', decision_answer_by = ?,"
+                " decision_session_id = session_id,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND decision_question != ''"
                 " AND decision_answer = '' AND decision_question = ?",
-                (text, now, str(card_id), echo))
+                (text, str(by or ""), now, str(card_id), echo))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
             return None, DECISION_CHANGED_REFUSAL
         return self.get(card_id), "answered"
+
+    def mark_decision_delivery(self, card_id: str, session_id: str,
+                               question: str, was: tuple, state: str) -> bool:
+        """What became of the answer's way to the agent. One UPDATE whose
+        WHERE pins the card, the session that asked and still holds it, the
+        question, an answer, and the state being left, so a new question, a
+        new run or a second press changes nothing. `revision` steps only when
+        what is drawn changes: into or out of `decision_delivery.FAILED`."""
+        was = tuple(str(w) for w in was)
+        if not was:
+            return False
+        state = str(state or "")
+        drawn = state in decision_delivery.FAILED
+        marks = ",".join("?" for _ in was)
+        failed = ",".join("?" for _ in decision_delivery.FAILED)
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_delivery = ?, updated_at = ?,"
+                " revision = revision + ((decision_delivery IN"
+                f" ({failed})) != ?)"
+                " WHERE id = ? AND session_id = ? AND decision_session_id = ?"
+                " AND decision_question = ? AND decision_answer != ''"
+                f" AND decision_delivery IN ({marks})",
+                (state, time.time(), *decision_delivery.FAILED, int(drawn),
+                 str(card_id), str(session_id), str(session_id),
+                 str(question), *was))
+            self._conn.commit()
+            return bool(cur.rowcount)
+
+    def settle_interrupted_deliveries(self) -> int:
+        """At startup: an answer still `sending` was cut off by the restart,
+        so whether it arrived is not known. Returns how many."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_delivery = ?, updated_at = ?,"
+                " revision = revision + 1 WHERE decision_delivery = ?",
+                (decision_delivery.UNCONFIRMED, time.time(),
+                 decision_delivery.SENDING))
+            self._conn.commit()
+            return cur.rowcount
 
     def flag_no_work(self, card_id: str, session_id: str, note: str) -> tuple:
         """A refinement reporting that a Prep card needs no work.
@@ -4255,9 +4354,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return {"cards": filed, "retired": retired}, "filed"
 
     #: What a split refused because the whole card moved on.
-    SPLIT_MOVED_REFUSAL = ("that card moved, was queued or started while the "
-                           "stages were written — nothing was split, and it "
-                           "runs whole")
+    SPLIT_MOVED_REFUSAL = ("that card moved or was started while the stages "
+                           "were written — nothing was split")
 
     #: What every stage takes from the card it was split out of.
     _SPLIT_COPIED = ("project", "root", "tool", "model", "effort",
@@ -4277,7 +4375,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         it still waits for the finished whole. The guard rides in that
         UPDATE's `WHERE`, and no row changed rolls everything back. A
         `stages` item is `{"title", "summary", "plan"}`, plans already
-        resolved; `author` signs the note."""
+        resolved; `author` signs the note.
+
+        A **queued** card may be split: every stage takes its place in the
+        queue (`queue_state`, `queued_at`, `queue_rank`) in the same
+        transaction, so the queue may pass `MAX_QUEUED_PER_PROJECT` by at most
+        five — the stages of one press. `refine_state` is cleared, the
+        splitting session's `refine_session_id` stays."""
         stages = list(stages or [])
         if len(stages) < 2:
             return None, "a split needs at least two stages"
@@ -4297,6 +4401,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     return None, refusal
                 card.update({k: whole[k] for k in self._SPLIT_COPIED
                              if k in whole})
+                if str(whole.get("queue_state") or "") == "queued":
+                    card.update({k: whole.get(k) for k in
+                                 ("queue_state", "queued_at", "queue_rank")})
                 # Just above the whole card, in stage order.
                 card["position"] = position - (len(stages) - place) * 0.001
                 built.append((stage, card))
@@ -4319,11 +4426,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 cur = self._conn.execute(
                     "UPDATE cards SET plan_path = ?, blocked_by = ?,"
                     " plan_approved = '', plan_approved_at = NULL,"
-                    " start_when_planned = '', updated_at = ?,"
+                    " start_when_planned = '', refine_state = '',"
+                    " dispatch_error = '', updated_at = ?,"
                     " revision = revision + 1"
                     " WHERE id = ? AND column_name = 'backlog'"
                     " AND plan_path = ? AND kind = '' AND session_id = ''"
-                    " AND link_state = '' AND queue_state = ''"
+                    " AND link_state = ''"
+                    " AND queue_state IN ('', 'queued')"
                     " AND batch_id = '' AND route_step = ''",
                     (str(stages[-1]["plan"]), waits, now, str(card_id),
                      str(whole_path)))
@@ -5141,18 +5250,35 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         session** and **not in Done** is moved; `rowcount == 0` means "that
         card moved" and nothing is written. Dark Army's own bookkeeping, so
         `revision` does not step (`bind_session`'s rule), and the column is
-        left exactly as it was — a hand-off never moves a card."""
+        left exactly as it was — a hand-off never moves a card. An **answered**
+        decision the old session parked moves with the run, or its delivery
+        could no longer be marked or sent again; a pending one stays, so its
+        routine mark ends with the session that parked it. A delivery still
+        `sending` becomes `unconfirmed`, the one change here that steps
+        `revision`: the old session's watch can no longer match it."""
         old = str(old_session_id or "")
         new = str(new_session_id or "")
         if not old or not new:
             return None, "a hand-over needs both sessions"
         with self._lock:
+            # Every SET expression reads the row as it was.
+            cut_off = ("decision_session_id = ? AND decision_answer != ''"
+                       " AND decision_delivery = ?")
             cur = self._conn.execute(
                 "UPDATE cards SET session_id = ?, run_account = ?,"
+                " decision_session_id = CASE WHEN decision_session_id = ?"
+                " AND decision_answer != '' THEN ?"
+                " ELSE decision_session_id END,"
+                f" decision_delivery = CASE WHEN {cut_off} THEN ?"
+                " ELSE decision_delivery END,"
+                f" revision = revision + ({cut_off}),"
                 " link_state = 'live', session_ended_at = NULL,"
                 " updated_at = ? WHERE id = ? AND session_id = ?"
                 " AND column_name <> 'done'",
-                (new, str(run_account or ""), time.time(), str(card_id), old))
+                (new, str(run_account or ""), old, new,
+                 old, decision_delivery.SENDING, decision_delivery.UNCONFIRMED,
+                 old, decision_delivery.SENDING,
+                 time.time(), str(card_id), old))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:

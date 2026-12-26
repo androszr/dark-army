@@ -119,6 +119,13 @@ enum WindowCommands {
     /// key does; ⌃ digits and Escape do not.
     static func passesTerminal(_ key: WindowKey) -> Bool { key.command }
 
+    /// The keys a Needs you card takes while it has the keyboard. The card
+    /// hears them itself (`LookCardKeys`); no window monitor does.
+    static let questionKeys: [(glyph: String, word: String)] = [
+        ("1–9", "Mark an answer"), ("⏎", "Send it, or Allow"),
+        ("O", "Something else"), ("Esc", "Deny, or let go"),
+    ]
+
     /// Keys that a field or a hosted terminal keeps for itself, and that do
     /// nothing outside the page they act on.
     static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
