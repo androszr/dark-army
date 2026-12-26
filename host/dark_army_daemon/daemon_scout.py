@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import functools
 import json
 import logging
@@ -60,7 +61,8 @@ class ScoutAgentMixin:
             return None
 
     async def _scout_save(self) -> None:
-        data = sa.dump_state(self._scout_state())
+        # A copy: it is written on another thread while this one goes on.
+        data = copy.deepcopy(sa.dump_state(self._scout_state()))
         lock = self.__dict__.setdefault("_scout_save_lock", asyncio.Lock())
         async with lock:
             try:
