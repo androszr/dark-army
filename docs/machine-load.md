@@ -638,6 +638,27 @@ take `after.json` after a minute, and `compare`.
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
 
+## A test that failed on an overloaded Mac
+
+The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test
+again instead of stopping the merge, only when all of this holds: the busiest
+minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
+more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
+card changed neither the test's file nor a source file the test names. Each is
+then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+chance. *Why three:* on the same day an iPhone test that looked like bad luck
+was a real bug, red on 8 of 12 cold starts.
+It is never silent: the card gets a note naming the tests, `merge_check_ran`
+counts them (`rerun_tests`), and each is a line in
+`~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
+week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
+helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
+runs down as `review` and counts none of them against the card's 20 runs or 8
+phone runs. The stuck rule still stops it.
+
 ## The phone's simulator tests
 
 **The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and

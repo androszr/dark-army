@@ -27,7 +27,10 @@ REGISTRY_FILES = frozenset((
 #: A name shorter than this is too common a word for the added-lines look.
 NAME_MIN_CHARS = 8
 #: More names than this and the question is not asked: related.
-MAX_NAMES = 400
+MAX_NAMES = 1000
+#: Changed lines read for one card. At git's ordinary 256 KB a big card was
+#: unread, and so related to every other.
+MAX_DIFF_BYTES = 4_000_000
 #: What may be put into the map's query.
 _QUERY_SAFE = re.compile(r"^[A-Za-z0-9_./+ -]+$")
 
@@ -37,10 +40,17 @@ _DECLARED = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)")
 _HUNK = re.compile(r"^@@ [^@]*@@ ?(.*)$")
 
+#: A name no ordinary sentence holds: an underscore, a digit or a capital
+#: inside it. `question` and `finished` are words before they are functions.
+_CODE_NAME = re.compile(r"[a-z0-9_][A-Z]|[A-Za-z]_+[A-Za-z]|\d")
+
 SAME_FILE = "same_file"
 USES = "uses"
 NAMES = "names"
 NO_MAP = "no_map"
+#: The answers that are a fact about the two cards; every other "related" is a
+#: doubt, which holds a card back only from one that is at work.
+CERTAIN = frozenset((SAME_FILE, USES, NAMES))
 
 
 def counts(path: str) -> bool:
@@ -95,6 +105,15 @@ def work(paths, diff: str) -> Work:
         if found:
             names.add((path, found.group(1)))
     return Work(files, frozenset(names), "\n".join(added))
+
+
+def _telling(names, text: str) -> frozenset:
+    """The names whose appearance in `text` means the function: one shaped
+    like code, or a plain word that `text` calls (`finished(`)."""
+    return frozenset(
+        (path, name) for path, name in names
+        if _CODE_NAME.search(name) or re.search(
+            r"(?<![A-Za-z0-9_])%s\(" % re.escape(name), text))
 
 
 def map_query(a: Work, b: Work) -> "str | None":
@@ -174,6 +193,7 @@ def related(a: "Work | None", b: "Work | None", map_answer) -> "tuple":
         if (key in a.names and used_in in b.files) \
                 or (key in b.names and used_in in a.files):
             return True, USES
-    if _said(a.names, b.added) or _said(b.names, a.added):
+    if _said(_telling(a.names, b.added), b.added) \
+            or _said(_telling(b.names, a.added), a.added):
         return True, NAMES
     return False, ""
