@@ -22,6 +22,8 @@ struct WorkRoadView: View {
     let face: (WorkRoad.Row) -> Face?
     let press: (WorkRoad.Stage) -> Void
 
+    @Environment(\.dynamicTypeSize) private var textSize
+
     static let stageMin: CGFloat = 116
     static let gap: CGFloat = 16
 
@@ -112,7 +114,17 @@ struct WorkRoadView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(stages) { facts in
                 stage(facts) {
-                    ViewThatFits(in: .horizontal) {
+                    // One rule for every stage, so the columns line up.
+                    if textSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 6) {
+                            name(facts)
+                            figure(facts)
+                            faces(facts)
+                            pile(facts)
+                            note(facts)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
                         HStack(alignment: .top, spacing: Look.Size.gap) {
                             VStack(alignment: .leading, spacing: 0) {
                                 name(facts)
@@ -124,16 +136,8 @@ struct WorkRoadView: View {
                                 pile(facts)
                                 note(facts)
                             }
-                            .frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        VStack(alignment: .leading, spacing: 6) {
-                            name(facts)
-                            figure(facts)
-                            faces(facts)
-                            pile(facts)
-                            note(facts)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 if facts.id != stages.last?.id {

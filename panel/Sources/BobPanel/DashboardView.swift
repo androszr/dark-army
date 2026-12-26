@@ -711,10 +711,12 @@ struct DashboardView: View {
                     countRoad(stage.rawValue, "board", road)
                     onBoard()
                 }]
-                let offered = DashboardDense.reviewQueue(f.cards).count
+                // The board's button asks about every project, so this one says so.
+                let offered = ReviewMergeAll.ids(f.snapshot.board.cards).count
                 if stage == .merge, offered > 0 {
                     verbs.insert(LookVerb(id: "road-merge-all",
-                                          title: "Review & merge all \(offered)", role: .main) {
+                                          title: "Review & merge all \(offered)" + (f.narrowed ? " in every project" : ""),
+                                          role: .main) {
                         countRoad(stage.rawValue, "review_merge_all", road)
                         onReviewMergeAll()
                     }, at: 0)
@@ -755,13 +757,18 @@ struct DashboardView: View {
     /// Who works, this Mac and today's spend: what the road leans on.
     private func gauges(_ f: Figures, _ proxy: ScrollViewProxy) -> some View {
         let running = f.shownLive.filter { $0.category == .running }
-        let off = running.filter { f.snapshot.board.card(forSession: $0.agent.sessionId) == nil }.count
+        // A reviewer or a merge helper works on a card too.
+        let helping = Set(f.snapshot.board.cards.flatMap { [$0.reviewSessionId, $0.mergeFixSessionId] })
+        let off = running.filter {
+            f.snapshot.board.card(forSession: $0.agent.sessionId) == nil
+                && !helping.contains($0.agent.sessionId)
+        }.count
         let spend = DashboardRules.spend(f.snapshot.fleetFigures, section: f.snapshot.spend)
         let machine = DashboardRules.gauges(vitals: f.snapshot.vitals, power: f.snapshot.power)
         let cpu = machine.first { $0.label == "cpu" }
         let all: [DashboardGauge] = [
             DashboardGauge(name: "Agents working", value: "\(running.count)",
-                           note: off > 0 ? "\(off) on no card" : "all on cards") {
+                           note: off > 0 ? "\(off) on no card" : running.isEmpty ? "" : "all on cards") {
                 countPress("working_cell", "open")
                 onTerminals()
             },

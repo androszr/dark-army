@@ -53,6 +53,12 @@ class WorkRoadMixin:
         held = self.__dict__.get("_work_road")
         return held if isinstance(held, dict) else {"available": False, "projects": []}
 
+    def _work_road_card_ids(self) -> list:
+        """The finished cards the road lists at Review & merge: the board
+        frame keeps them, however old, so a press opens the card."""
+        return [row["id"] for road in self.work_road_snapshot()["projects"]
+                for row in road["merge"]["cards"]]
+
     def _work_road_refresh(self) -> None:
         """Recompute at most every `REFRESH_SECONDS`. **Executor only.** A
         failure keeps the last answer."""

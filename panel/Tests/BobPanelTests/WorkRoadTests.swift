@@ -68,4 +68,28 @@ final class WorkRoadTests: XCTestCase {
             WorkRoad.age(since: $0, now: now)
         }, ["", "1 min", "59 min", "2 h", "2 days"])
     }
+
+    func testOnePausedProjectDoesNotPauseTheOthers() throws {
+        let road = try XCTUnwrap(WorkRoad.joined(section("""
+        {"available":true,"projects":[
+         {"project":"a","queue":{"count":1,"held":"Paused: x."},"merge":{"count":2,"hours":40},"main":{"landed":1}},
+         {"project":"b","queue":{"count":3,"ready":3},"merge":{"count":2,"hours":2},"main":{"landed":7}}]}
+        """), selected: []))
+        let queue = try XCTUnwrap(WorkRoad.stages(road, now: now).first { $0.stage == .queue })
+        XCTAssertEqual(queue.note, "1 paused")
+        XCTAssertFalse(queue.stopped)
+        XCTAssertEqual(WorkRoad.detail(.queue, road: road), "a: Paused: x.")
+        XCTAssertEqual(road.merge.hours, 12)
+    }
+
+    func testBuildingDrawsOnlyWhatTakesAPlaceAndCountsEveryFreeOne() throws {
+        var road = WorkRoad.Road()
+        road.building.count = 1
+        road.building.limit = 11
+        road.building.cards = [WorkRoad.Row(id: "a", title: "a"),
+                               WorkRoad.Row(id: "b", title: "b", line: "Nobody is working on it now")]
+        let build = try XCTUnwrap(WorkRoad.stages(road, now: now).first { $0.stage == .building })
+        XCTAssertEqual([build.ages.count, build.free, build.rows.count], [1, WorkRoad.freeCap, 2])
+        XCTAssertEqual(build.note, "10 free places")
+    }
 }

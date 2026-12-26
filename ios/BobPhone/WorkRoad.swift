@@ -60,7 +60,11 @@ enum WorkRoad {
         var landed = 0
         var finished = 0
         var held = ""
+        /// Queued cards of paused projects, once several are joined.
+        var paused = 0
         var cards: [Row] = []
+
+        var pausedCards: Int { paused > 0 ? paused : held.isEmpty ? 0 : count }
 
         enum CodingKeys: String, CodingKey {
             case count, ready, limit, hours, landed, finished, held, cards
@@ -143,17 +147,26 @@ enum WorkRoad {
     /// the newest first), and the headline of the project that is stuck worst.
     static func joined(_ section: Section, selected: Set<String>) -> Road? {
         guard section.available else { return nil }
-        let roads = section.projects.filter {
+        let picked = section.projects.filter {
             selected.isEmpty || selected.contains($0.project)
         }
-        guard let first = roads.first else { return Road() }
-        guard roads.count > 1 else { return first }
+        guard let first = picked.first else { return Road() }
+        guard picked.count > 1 else { return first }
+        let roads: [Road] = picked.map { road in
+            var road = road
+            road.queue.paused = road.queue.pausedCards
+            if !road.queue.held.isEmpty { road.queue.held = "\(road.project): \(road.queue.held)" }
+            return road
+        }
         var out = Road()
         out.prep = roads.reduce(0) { $0 + $1.prep }
         out.queue = add(roads.map(\.queue))
         out.building = add(roads.map(\.building))
         out.merge = add(roads.map(\.merge))
         out.main = add(roads.map(\.main))
+        // The pile and the pace of all of them, not the slowest one's hours.
+        out.merge.hours = out.main.landed > 0
+            ? Int((Double(out.merge.count) * 24 / Double(out.main.landed)).rounded()) : 0
         out.main.cards.sort { $0.since > $1.since }
         // One test line for the whole Mac: said once, never added up.
         out.tests = roads.compactMap(\.tests).first
@@ -180,7 +193,7 @@ enum WorkRoad {
             out.limit += stop.limit
             out.landed += stop.landed
             out.finished += stop.finished
-            out.hours = max(out.hours, stop.hours)
+            out.paused += stop.paused
             if out.held.isEmpty { out.held = stop.held }
             out.cards += stop.cards
         }
@@ -252,6 +265,8 @@ enum WorkRoad {
 
     /// Blocks one stage draws at most.
     static let pileCap = 24
+    /// Empty blocks drawn at most; the words count them all.
+    static let freeCap = 6
 
     static func stages(_ road: Road, now: Double) -> [Facts] {
         var out: [Facts] = []
@@ -262,10 +277,10 @@ enum WorkRoad {
         var waits = Facts(stage: .queue, figure: "\(queue.count)")
         if queue.count == 0 {
             waits.note = "Nothing queued"
-        } else if !queue.held.isEmpty {
-            waits.note = "Paused"
+        } else if queue.pausedCards > 0 {
+            waits.stopped = queue.pausedCards >= queue.count
+            waits.note = waits.stopped ? "Paused" : "\(queue.pausedCards) paused"
             waits.warn = true
-            waits.stopped = true
         } else {
             waits.note = queue.ready == queue.count ? "All ready to start"
                 : "\(queue.ready) ready, \(queue.count - queue.ready) wait for another card"
@@ -275,11 +290,18 @@ enum WorkRoad {
         let building = road.building
         var build = Facts(stage: .building, figure: "\(building.count)",
                           unit: building.limit > 0 ? "of \(building.limit)" : "")
-        build.free = min(6, max(0, building.limit - building.count))
+        let free = max(0, building.limit - building.count)
+        build.free = min(freeCap, free)
         build.note = building.count == 0 && building.cards.isEmpty ? "Nobody is building"
-            : build.free == 0 ? "Every place is taken"
-            : build.free == 1 ? "1 free place" : "\(build.free) free places"
-        out.append(piled(build, building, now: now))
+            : building.limit == 0 ? ""
+            : free == 0 ? "Every place is taken"
+            : free == 1 ? "1 free place" : "\(free) free places"
+        // A card nobody works on takes no place: listed, not drawn as one.
+        var worked = building
+        worked.cards = Array(building.cards.filter(\.line.isEmpty).prefix(building.count))
+        build = piled(build, worked, now: now)
+        build.rows = building.cards
+        out.append(build)
 
         if let tests = road.tests {
             out.append(Facts(stage: .tests, figure: "\(tests.ahead)", unit: "in line",
@@ -338,10 +360,12 @@ enum WorkRoad {
             return road.queue.count == 0 ? "Cards you start wait here for a free place."
                 : "\(road.queue.ready) of \(road.queue.count) can start as soon as a place is free."
         case .building:
+            let idle = road.building.cards.filter { !$0.line.isEmpty }.count
             return road.building.count == 0 && road.building.cards.isEmpty
                 ? "No agent is working on a card."
                 : "\(cards(road.building.count)) being built"
                     + (road.building.limit > 0 ? ", \(road.building.limit) at most." : ".")
+                    + (idle > 0 ? " \(cards(idle)) started, with nobody on \(idle == 1 ? "it" : "them") now." : "")
         case .tests:
             guard let tests = road.tests else { return "" }
             return (tests.running ? "One big test run is going. " : "No big test run is going. ")

@@ -22,6 +22,8 @@ final class DashboardRenderTests: XCTestCase {
         var list = false
         /// The Map box alone with this stage pressed open.
         var stage: WorkRoad.Stage?
+        /// The box on its second view, the org chart.
+        var team = false
         /// The window's Undo toast over the page: its one glass part.
         var toast = false
         /// Presses made before the picture, on the held sender.
@@ -87,6 +89,19 @@ final class DashboardRenderTests: XCTestCase {
                  edit: { picture in quiet(&picture); Self.road(&picture) }),
             Shot(name: "road-stage", size: NSSize(width: 1180, height: 860), items: [],
                  edit: { Self.road(&$0) }, stage: .merge),
+            Shot(name: "road-team", size: NSSize(width: 1180, height: 1100), items: [],
+                 edit: { picture in
+                     Self.road(&picture)
+                     let stations = ["you", "tools", "files", "shell", "skills", "web", "helpers"]
+                     let sessions = ["cipher-1", "ledger-1", "vex-1", "relay-1"].map { id in
+                         (id, ["calls": [["station": "files", "tool": "Read", "seq": 1]],
+                               "station_counts": ["files": 3], "errors": 0] as [String: Any])
+                     }
+                     picture["fleet_activity"] = [
+                         "version": 1, "available": true,
+                         "stations": stations.map { ["id": $0, "title": $0] },
+                         "sessions": Dictionary(uniqueKeysWithValues: sessions)] as [String: Any]
+                 }, stage: .merge, team: true),
             Shot(name: "road-asks", size: NSSize(width: 1210, height: 1700),
                  edit: { Self.road(&$0) }),
             Shot(name: "road-narrow", size: NSSize(width: 760, height: 2000), items: [],
@@ -218,7 +233,7 @@ final class DashboardRenderTests: XCTestCase {
                 } else if let stage = shot.stage {
                     DashboardRoadBox(
                         road: WorkRoad.joined(picture.workRoad, selected: []) ?? WorkRoad.Road(),
-                        expanded: false, side: .constant(.work), chosen: .constant(stage),
+                        expanded: false, side: .constant(shot.team ? .team : .work), chosen: .constant(stage),
                         face: { $0.id == "c-check" ? ("vex", .working) : nil },
                         verbs: { _ in [
                             LookVerb(id: "a", title: "Review & merge all 6", role: .main) {},
@@ -226,7 +241,12 @@ final class DashboardRenderTests: XCTestCase {
                         rowVerb: { row in row.id.hasSuffix("-2") ? LookVerb(
                             id: row.id, title: "Review & merge", role: .outlined) {} : nil },
                         open: { _ in }, count: { _, _ in }, onExpand: {},
-                        team: AnyView(EmptyView()))
+                        team: AnyView(FleetMapPane(
+                            agents: live, activity: picture.fleetActivity, board: picture.board,
+                            mission: picture.mission, project: nil, visible: true,
+                            reduceMotion: true, selected: nil, onSelect: { _ in }, compact: true)
+                            .environment(\.fleetRailWidth, 924)
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)))
                         .padding(16)
                         .frame(maxHeight: .infinity, alignment: .top)
                         .background(Look.canvas)

@@ -205,3 +205,36 @@ def test_a_project_with_a_closed_window_keeps_its_pile(monkeypatch, tmp_path):
     daemon._work_road_refresh()
     roads = {r["project"]: r for r in daemon.work_road_snapshot()["projects"]}
     assert roads["closed"]["merge"]["count"] == 4
+
+
+def test_cards_landed_together_all_count():
+    out = road([], [done(1), done(2), done(3)],
+               log_lines=[f"{int(NOW - 60)}\tLand two finished cards together: 00000001, 00000002"])
+    assert (out["merge"]["count"], out["main"]["landed"]) == (1, 2)
+
+
+def test_a_card_finished_again_after_it_landed_waits_again():
+    again = done(1, hours=1)
+    out = road([], [again], log_lines=[f"{int(NOW - 3 * HOUR)}\tMerge card/00000001: x"])
+    assert (out["merge"]["count"], out["main"]["landed"]) == (1, 0)
+
+
+def test_prep_leaves_out_scouts_and_goals_and_an_empty_queue_is_not_held():
+    out = road([{"id": k, "project": "p", "column_name": "prep", "kind": k}
+                for k in ("scout", "goal", "")], held="Paused")
+    assert (out["prep"], out["queue"]["held"]) == (1, "")
+
+
+def test_a_started_card_nobody_works_on_says_so_and_comes_last():
+    out = road([{"id": "idle", "project": "p", "column_name": "in_progress",
+                 "being_worked": False, "dispatched_at": 1},
+                {"id": "busy", "project": "p", "column_name": "in_progress",
+                 "being_worked": True, "dispatched_at": 2}])
+    assert [(c["id"], bool(c["line"])) for c in out["building"]["cards"]] == [
+        ("busy", False), ("idle", True)]
+
+
+def test_a_quiet_line_is_never_named_slow():
+    runs = [{"at": NOW - HOUR, "cwd": "/w/p", "wait_s": 1800, "ended": "gave_up"}]
+    assert work_road.tests(runs, 0, None, "/w/p", NOW)["slow"] is False
+    assert work_road.tests(runs, 1, None, "/w/p", NOW)["slow"] is True

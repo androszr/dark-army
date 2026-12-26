@@ -29,7 +29,9 @@ DAY = 86400.0
 
 #: What is left of "…, see <path>" once the path is out.
 _PATH_TAIL = re.compile(r"(?:\s*[,;:—-])?(?:\s+(?:see|in|at))?\s+<path>")
-_CARD_BRANCH = re.compile(r"\bcard/([0-9a-f]{8})\b")
+#: A card's short id in a landing's subject: `Merge card/<id>`, or several
+#: cards joined and landed in one commit. Only a finished card's own counts.
+_SHORT_ID = re.compile(r"\b[0-9a-f]{8}\b")
 #: A stopped merge's stored note lists files and git's own words, so the road
 #: says these; the card screen keeps the note. Every other line is a wait.
 _STOPPED = {
@@ -99,10 +101,12 @@ def landed(log_lines, done_cards, since: float) -> list:
     for text in log_lines:
         stamp, _, subject = str(text).partition("\t")
         when = _stamp(stamp)
-        hit = _CARD_BRANCH.search(subject)
-        card = by_short.get(hit.group(1)) if hit else None
-        if card is not None and on_road(card) and when >= since:
-            found.setdefault(card["id"], (when, card))
+        for short in _SHORT_ID.findall(subject):
+            card = by_short.get(short)
+            # Finished again after it landed: that work is not there yet.
+            if card is not None and on_road(card) and when >= since \
+                    and when >= _stamp(card.get("done_at")):
+                found.setdefault(card["id"], (when, card))
     for card in done_cards:
         when = _stamp(card.get("done_at"))
         if on_road(card) and not card.get("worktree_branch") and when >= since:
@@ -119,13 +123,14 @@ def tests(runs, ahead: int, holder, root: str, now: float):
         if _stamp(run.get("at")) < now - DAY \
                 or not (str(run.get("cwd") or "") + "/").startswith(prefix):
             continue
-        if run.get("ended") == "own":
+        # A run that gave up waited too.
+        if run.get("ended") in ("own", "gave_up"):
             waits.append(max(0.0, number(run.get("wait_s"))) / 60.0)
     if not waits:
         return None
     typical = int(round(statistics.median(waits)))
     ahead = max(0, int(ahead))
-    slow = ahead >= TEST_AHEAD or typical >= TEST_WAIT_MIN
+    slow = ahead >= TEST_AHEAD or (ahead > 0 and typical >= TEST_WAIT_MIN)
     line = f"A run usually waits {typical} min" if typical else "Runs start at once"
     return {"ahead": ahead, "running": bool(holder),
             "typical_min": typical, "slow": slow, "line": line}
@@ -169,12 +174,13 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
     cards = [c for c in cards if str(c.get("project") or "") == project]
     done_cards = [c for c in done_cards if str(c.get("project") or "") == project]
     said = {c.get("id"): c for c in cards}
-    prep = sum(1 for c in cards if c.get("column_name") == "prep")
-    queued = sorted((c for c in cards if c.get("queue_state") == "queued"),
+    prep = sum(1 for c in cards if c.get("column_name") == "prep" and on_road(c))
+    queued = sorted((c for c in cards if c.get("queue_state") == "queued" and on_road(c)),
                     key=lambda c: int(c.get("queue_place") or 999))
     building = sorted((c for c in cards if c.get("column_name") == "in_progress"
                        and c.get("queue_state") != "queued" and on_road(c)),
-                      key=lambda c: _stamp(c.get("dispatched_at")))
+                      key=lambda c: (c.get("being_worked") is False,
+                                     _stamp(c.get("dispatched_at"))))
     # An unread log says nothing: it is not a day without a landing.
     unread = log_lines is None
     reached = landed(log_lines or (), done_cards, now - DAY)
@@ -189,7 +195,7 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
         "project": project,
         "prep": prep,
         "queue": {
-            "count": len(queued), "ready": ready, "held": _said(held),
+            "count": len(queued), "ready": ready, "held": _said(held) if queued else "",
             "cards": [row(c, c.get("queued_at"),
                           c.get("queue_wait")
                           or ("Ready to start" if c.get("queue_ready") else ""))
@@ -197,7 +203,11 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
         "building": {
             "count": int(places.get("taken") or 0),
             "limit": int(places.get("places") or 0),
-            "cards": [row(c, c.get("dispatched_at")) for c in building[:ROW_CAP]]},
+            # A line only on a card nobody works on: it takes no place.
+            "cards": [row(c, c.get("dispatched_at"),
+                          "Nobody is working on it now"
+                          if c.get("being_worked") is False else "")
+                      for c in building[:ROW_CAP]]},
         "merge": {
             "count": len(waiting), "hours": hours,
             "cards": [row(c, c.get("done_at"),
