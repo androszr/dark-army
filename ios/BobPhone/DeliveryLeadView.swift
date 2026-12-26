@@ -85,7 +85,7 @@ struct DeliveryLeadView: View {
             }
             if mission.available, !opening {
                 LookVerbButton(verb: LookVerb(id: "delivery.open", title: DeliveryLead.start,
-                                              role: .outlined) { open() })
+                                              role: .plain) { open() })
             }
         }
         .padding(.horizontal, Look.Size.edge)
@@ -95,7 +95,7 @@ struct DeliveryLeadView: View {
         VStack(alignment: .leading, spacing: 8) {
             words(DeliveryLead.readOnly, ink: Look.muted)
             LookVerbButton(verb: LookVerb(id: "delivery.ask", title: DeliveryLead.ask,
-                                          role: .outlined) {
+                                          role: .plain) {
                 dismiss()
                 askChief()
             }, wide: true)
