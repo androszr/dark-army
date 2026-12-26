@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from dark_army_daemon import api_server as api_mod
-from dark_army_daemon import merge_trip, work_road
+from dark_army_daemon import daemon_work_road, merge_trip, work_road
 from dark_army_daemon.daemon_work_road import WorkRoadMixin
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -155,3 +155,53 @@ def test_both_apps_read_it_with_one_rule_file():
     assert re.search(r'case workRoad = "work_road"', (ROOT / "ios/BobPhone/Models.swift").read_text())
     assert re.search(r'case workRoad = "work_road"',
                      (ROOT / "panel/Sources/BobPanel/Models.swift").read_text())
+
+
+def test_a_lines_file_path_never_rides_and_the_sentence_still_reads():
+    card = {"id": "c", "title": "T"}
+    said = work_road.row(card, 1, "The merge checks failed (exit 1) — see /Users/x/.dark-army/m/x.log.")
+    assert said["line"] == "The merge checks failed (exit 1)"
+
+
+def test_a_damaged_record_is_read_as_nothing_and_stays_json():
+    now = 1_000_000.0
+    runs = [{"at": now - 5, "cwd": "/w/p", "ended": "own", "wait_s": bad}
+            for bad in ("x", float("nan"), float("inf"), 600)]
+    out = work_road.tests(runs, 0, {"since": float("inf")}, "/w/p", now)
+    assert out["typical_min"] == 0
+    json.dumps(out, allow_nan=False)
+    assert daemon_work_road._alive(10 ** 20) is False
+
+
+def test_an_unread_log_is_not_a_day_without_a_landing():
+    now = 1_000_000.0
+    done = [{"id": f"0000000{n}", "project": "p", "column_name": "done", "title": "t",
+             "worktree_branch": "card/x", "done_at": now - 9 * 3600} for n in range(4)]
+    for lines, slow in ((None, ""), ([], "merge")):
+        road = work_road.compose("p", [], done, places={}, log_lines=lines, now=now)
+        assert road["slow"] == slow
+
+
+def test_a_stopped_merge_says_a_sentence_of_the_roads_own():
+    note = "Conflicts in secret/file.py and /Users/x/a b.py"
+    for state in ("conflict", "checks_failed", "blocked", "unsaved", "folder_dirty"):
+        card = done(1, merge_state=state, merge_line=note)
+        line = road([card], [card])["merge"]["cards"][0]["line"]
+        assert line.endswith((".",)) and "secret" not in line and "/" not in line
+
+
+def test_a_card_found_on_main_does_not_also_wait():
+    out = road([], [done(1), done(2)], log_lines=log(1))
+    assert (out["merge"]["count"], out["main"]["landed"]) == (1, 1)
+
+
+def test_a_project_with_a_closed_window_keeps_its_pile(monkeypatch, tmp_path):
+    from dark_army_daemon import enrollment, paths
+    monkeypatch.setattr(paths, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(enrollment, "_run_git", lambda *a, **k: (0, "", ""))
+    daemon = _Daemon(0)
+    daemon._board.done_since = lambda since, limit: [
+        done(n, project="closed", root="/w/closed") for n in range(4)]
+    daemon._work_road_refresh()
+    roads = {r["project"]: r for r in daemon.work_road_snapshot()["projects"]}
+    assert roads["closed"]["merge"]["count"] == 4

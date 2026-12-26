@@ -340,7 +340,8 @@ enum WorkRoad {
         case .building:
             return road.building.count == 0 && road.building.cards.isEmpty
                 ? "No agent is working on a card."
-                : "\(cards(road.building.count)) being built, \(road.building.limit) at most."
+                : "\(cards(road.building.count)) being built"
+                    + (road.building.limit > 0 ? ", \(road.building.limit) at most." : ".")
         case .tests:
             guard let tests = road.tests else { return "" }
             return (tests.running ? "One big test run is going. " : "No big test run is going. ")

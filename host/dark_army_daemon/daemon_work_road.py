@@ -27,6 +27,9 @@ REFRESH_SECONDS = 15.0
 #: main's log is one git call a project.
 LOG_SECONDS = 60.0
 _GIT_TIMEOUT_S = 3.0
+#: No further log is read in a refresh that has already taken this long: the
+#: agents push waits for it.
+_GIT_BUDGET_S = 3.0
 _DONE_LIMIT = 400
 #: The least a finished card's wait is looked for: older ones left the board.
 _DONE_DAYS = 14
@@ -39,7 +42,7 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError):
         return False
     return True
 
@@ -71,7 +74,16 @@ class WorkRoadMixin:
         done = store.done_since(now - _DONE_DAYS * work_road.DAY, _DONE_LIMIT)
         runs, ahead, holder = self._test_line_now()
         roads = []
-        for places in state.get("queue_lines") or ():
+        until = time.monotonic() + _GIT_BUDGET_S
+        lines = list(state.get("queue_lines") or ())
+        # A project whose window is closed still has its pile.
+        named = {str(line.get("project") or "") for line in lines}
+        for card in done:
+            name = str(card.get("project") or "")
+            if name and name not in named and card.get("root") and work_road.unmerged(card):
+                named.add(name)
+                lines.append({"project": name, "root": card["root"]})
+        for places in lines:
             name, root = str(places.get("project") or ""), str(places.get("root") or "")
             if not name or not root:
                 continue
@@ -83,15 +95,16 @@ class WorkRoadMixin:
                 name, cards, done, places=places,
                 held=self._auto_start_hold(root),
                 holds_queue=self._waiting_to_merge(key) > merge_trip.WAITING_MOST,
-                paused=paused, log_lines=self._main_log(key, now),
+                paused=paused, log_lines=self._main_log(key, now, until),
                 test_line=work_road.tests(runs, ahead, holder, key, now), now=now))
         return {"available": True, "projects": roads}
 
-    def _main_log(self, root: str, now: float) -> list:
-        """The last day of the project's own branch, one line a commit."""
+    def _main_log(self, root: str, now: float, until: float):
+        """The last day of the project's own branch, one line a commit; None
+        while it has never been read."""
         memo = self.__dict__.setdefault("_work_road_logs", {})
-        at, lines = memo.get(root, (0.0, []))
-        if now - at < LOG_SECONDS:
+        at, lines = memo.get(root, (0.0, None))
+        if now - at < LOG_SECONDS or time.monotonic() > until:
             return lines
         found = enrollment._run_git(
             Path(root), ["log", "--first-parent", "--since=1.day", "-n", "300",
@@ -136,6 +149,6 @@ class WorkRoadMixin:
             entry = json.loads((folder / "heavy-suite.lock").read_text())
             if isinstance(entry, dict) and _alive(int(entry.get("pid") or 0)):
                 holder = entry
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, OverflowError):
             pass
         return runs, ahead, holder

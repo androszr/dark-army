@@ -7,8 +7,11 @@ the line and the counts verbatim and never work them out again.
 
 from __future__ import annotations
 
+import math
 import re
 import statistics
+
+from . import merges
 
 #: Cards listed per stage. The count beside them is always the whole number.
 ROW_CAP = 20
@@ -24,7 +27,18 @@ TEST_WAIT_MIN = 15
 READY_PILE = 3
 DAY = 86400.0
 
+#: What is left of "…, see <path>" once the path is out.
+_PATH_TAIL = re.compile(r"(?:\s*[,;:—-])?(?:\s+(?:see|in|at))?\s+<path>")
 _CARD_BRANCH = re.compile(r"\bcard/([0-9a-f]{8})\b")
+#: A stopped merge's stored note lists files and git's own words, so the road
+#: says these; the card screen keeps the note. Every other line is a wait.
+_STOPPED = {
+    "blocked": "Stopped before the merge. Open the card for the reason.",
+    "conflict": "Its changes clash with main. Open the card to fix it.",
+    "checks_failed": "The merge checks failed. Open the card to fix it.",
+    "unsaved": "Unsaved edits on main are in its way. Open the card to fix it.",
+    "folder_dirty": "Its folder holds uncommitted work. Open the card to fix it.",
+}
 #: Kinds that are not built and merged: a scout writes a report, a goal plans.
 _OFF_ROAD = ("scout", "goal")
 
@@ -34,11 +48,23 @@ def _text(value, cap: int = LINE_CAP) -> str:
     return out if len(out) <= cap else out[:cap - 1].rstrip() + "…"
 
 
-def _stamp(value) -> float:
+def _said(value) -> str:
+    """Another part of Dark Army's own sentence, without the file it names:
+    the road goes to the phone, and no path rides it."""
+    return _text(_PATH_TAIL.sub("", merges.public_text(value, 1000)))
+
+
+def number(value) -> float:
+    """A finite number, or 0: infinity and NaN are no JSON."""
     try:
-        return round(float(value or 0), 0)
-    except (TypeError, ValueError):
+        out = float(value or 0)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return out if math.isfinite(out) else 0.0
+
+
+def _stamp(value) -> float:
+    return round(number(value), 0)
 
 
 def on_road(card) -> bool:
@@ -52,9 +78,15 @@ def unmerged(card) -> bool:
             and str(card.get("merge_state") or "") != "merged")
 
 
+def _merge_words(card) -> str:
+    card = card or {}
+    return (_STOPPED.get(str(card.get("merge_state") or ""))
+            or card.get("merge_line") or "Waits for Review & merge")
+
+
 def row(card, since, line="") -> dict:
     return {"id": str(card.get("id") or ""), "title": _text(card.get("title"), 120),
-            "since": _stamp(since), "line": _text(line)}
+            "since": _stamp(since), "line": _said(line)}
 
 
 def landed(log_lines, done_cards, since: float) -> list:
@@ -88,7 +120,7 @@ def tests(runs, ahead: int, holder, root: str, now: float):
                 or not (str(run.get("cwd") or "") + "/").startswith(prefix):
             continue
         if run.get("ended") == "own":
-            waits.append(float(run.get("wait_s") or 0) / 60.0)
+            waits.append(max(0.0, number(run.get("wait_s"))) / 60.0)
     if not waits:
         return None
     typical = int(round(statistics.median(waits)))
@@ -96,7 +128,6 @@ def tests(runs, ahead: int, holder, root: str, now: float):
     slow = ahead >= TEST_AHEAD or typical >= TEST_WAIT_MIN
     line = f"A run usually waits {typical} min" if typical else "Runs start at once"
     return {"ahead": ahead, "running": bool(holder),
-            "since": _stamp((holder or {}).get("since")),
             "typical_min": typical, "slow": slow, "line": line}
 
 
@@ -117,7 +148,7 @@ def headline(road: dict, *, holds_queue: bool, paused: str, oldest: float,
             line += " Until some land, no queued card starts by itself."
         return {"slow": "merge", "title": "Stuck at Review & merge", "line": line}
     if paused and queue["count"]:
-        return {"slow": "queue", "title": "The queue is paused", "line": _text(paused)}
+        return {"slow": "queue", "title": "The queue is paused", "line": _said(paused)}
     line_now = road.get("tests")
     if line_now and line_now["slow"]:
         return {"slow": "tests", "title": "Slowed by tests",
@@ -144,9 +175,12 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
     building = sorted((c for c in cards if c.get("column_name") == "in_progress"
                        and c.get("queue_state") != "queued" and on_road(c)),
                       key=lambda c: _stamp(c.get("dispatched_at")))
-    waiting = sorted((c for c in done_cards if unmerged(c)),
+    # An unread log says nothing: it is not a day without a landing.
+    unread = log_lines is None
+    reached = landed(log_lines or (), done_cards, now - DAY)
+    there = {card["id"] for _when, card in reached}
+    waiting = sorted((c for c in done_cards if unmerged(c) and c["id"] not in there),
                      key=lambda c: _stamp(c.get("done_at")))
-    reached = landed(log_lines, done_cards, now - DAY)
     finished = sum(1 for c in done_cards if on_road(c)
                    and _stamp(c.get("done_at")) >= now - DAY)
     hours = int(round(len(waiting) * 24.0 / len(reached))) if reached else 0
@@ -155,7 +189,7 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
         "project": project,
         "prep": prep,
         "queue": {
-            "count": len(queued), "ready": ready, "held": _text(held),
+            "count": len(queued), "ready": ready, "held": _said(held),
             "cards": [row(c, c.get("queued_at"),
                           c.get("queue_wait")
                           or ("Ready to start" if c.get("queue_ready") else ""))
@@ -167,8 +201,7 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
         "merge": {
             "count": len(waiting), "hours": hours,
             "cards": [row(c, c.get("done_at"),
-                          (said.get(c["id"]) or {}).get("merge_line")
-                          or "Waits for Review & merge")
+                          _merge_words(said.get(c["id"])))
                       for c in waiting[:ROW_CAP]]},
         "main": {
             "landed": len(reached), "finished": finished,
@@ -176,7 +209,7 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
     }
     if test_line:
         road["tests"] = test_line
-    oldest = _stamp(waiting[0].get("done_at")) if waiting else 0.0
+    oldest = _stamp(waiting[0].get("done_at")) if waiting and not unread else 0.0
     road.update(headline(road, holds_queue=holds_queue, paused=paused,
                          oldest=oldest, now=now))
     return road
