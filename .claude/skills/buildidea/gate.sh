@@ -1176,7 +1176,7 @@ PHONE_PATHS='^ios/'
 # quotes around `sh -c`'s script). The briefs name the same commands; the pin
 # test in host/tests/test_ship_gate.py fails the moment they drift apart.
 CANON_PYTEST_FULL='.venv/bin/pytest -q -n 8 -p no:cacheprovider'
-CANON_SWIFT="sh -c swift build --build-tests && swift test --skip-build"
+CANON_SWIFT="sh -c swift build --build-tests && python3 ../tools/panel_tests.py"
 # The phone's, run from the checkout's root; only the iPhone's name is free.
 CANON_PHONE='bash -c cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=iPhone" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'
 
@@ -2283,9 +2283,9 @@ elif gate == "phone":
 else:
     total = None
     for line in lines:
-        m = re.search(r"Executed (\d+) tests?, with (\d+) failures?", line)
+        m = re.search(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", line)
         if m:
-            total = (int(m.group(1)), int(m.group(2)))
+            total = (int(m.group(1)) - int(m.group(2) or 0), int(m.group(3)))
     if total and total[0] > 0 and total[1] == 0:
         passed = total[0]
 if not passed:

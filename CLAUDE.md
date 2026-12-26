@@ -65,20 +65,19 @@ decision. Dependencies: `afplay`, `rumps`/PyObjC, `py2app`.
 ## Build and test
 
 Requires Xcode for the panel and Python **3.11+** for the host (`host/.venv`;
-system Python 3.9 cannot install `pyobjc-core`). Why: the strict build,
-flags, phone job and asset pipelines in
+system Python 3.9 cannot install `pyobjc-core`). Why:
 `docs/context-development.md`.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: once, on finished code, whatever changed
-cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'   # a panel/ change (debug)
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'   # a panel/ change (debug)
 cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the covering files only
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
 ```
 
-Run a whole suite exactly as written, never in one process (15 minutes
-against 4), and one suite after another: they share a queue. Exit 75: the
-wait ran out and nothing ran, so run it again. Exit 76: the queue ended a
+Run a whole suite exactly as written, never in one process,
+one after another: they share a queue. Exit 75: the
+wait ran out, so run it again. Exit 76: the queue ended a
 stuck run, neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
@@ -225,6 +224,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   after a downgrade: a new key gets a default on read, a removed key is
   tolerated, a preference key is never renamed, private files are in
   `paths._PRIVATE_FILES` (`docs/context-host.md`, *paths.py*).
+- **Speed is held by tests**: `docs/machine-load.md`, *Rules that keep Dark Army quick*.
 - **The menu-bar strip measures itself** against `STRIP_BUDGET_PT` (310pt);
   kerning after an attachment is discarded by AppKit, so a gap after an icon
   is a real spacer character; only `work` animates

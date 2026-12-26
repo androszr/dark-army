@@ -1502,8 +1502,14 @@ first-come line per project in `_card_press_waiting` (`why: "queued"`, its
 has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
 under way, or an earlier press waiting; a transient `helper_guard` refusal
 and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
-presses the line in `since` order on every agents push, so the next card
-starts the push after the one before has merged, stopped or failed. **No
+presses the line in `since` order on an agents push, so the next card
+starts the push after the one before has merged, stopped or failed. A press
+the line held is **not repeated while nothing moved**: `_press_line_mark_sync`
+(the line, the reviews, pending and running merges, the card, the project's
+git refs) is equal to the last held press's, for at most
+`PRESS_RETRY_SECONDS` (30 s, for what the mark cannot see). A repeat that
+changes nothing publishes no board: each one used to run some twenty git
+processes and rebuild every card (26 Dec 2026). **No
 time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
 terminal; a queued press leaves by starting, by its card leaving Done, by a
 lasting refusal, or by `board_unqueue` (*Take out of the line* on the Mac

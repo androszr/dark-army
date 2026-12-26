@@ -378,15 +378,10 @@ struct CommCaret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / 1.1))
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(CommChatLook.cyber.opacity(pulse))
-                .frame(width: size * 0.55, height: size * 1.05)
-                .shadow(color: CommChatLook.cyber.opacity(0.7 * pulse), radius: 4)
-        }
-        .accessibilityHidden(true)
+        LayerLoop(kind: .breath(corner: 1.5, low: 0.45, seconds: 1.1, halo: true),
+                  tint: CommChatLook.cyber, moving: !reduceMotion)
+            .frame(width: size * 0.55, height: size * 1.05)
+            .accessibilityHidden(true)
     }
 }
 

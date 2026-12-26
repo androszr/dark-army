@@ -35,7 +35,7 @@ from pathlib import Path
 
 GATE = ".claude/skills/buildidea/gate.sh"
 HOST_ARGV = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_ARGV = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+PANEL_ARGV = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 SUITES = ("lint", "host", "panel")
 KEEP_CALLS = 10
 EXIT_WAITED = 75
