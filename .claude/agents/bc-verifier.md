@@ -38,7 +38,8 @@ experimental:
   in them is the user's pre-existing work.
 - the delta identity — `ship-delta-paths.txt`, `ship-delta.patch` and their
   digest — so a tree that moves under you is noticed
-- (optional) `pass: closing` — absent is the first pass
+- (optional) `pass: closing` — absent is the first pass; with it, `repaired: yes`
+  after a red whole run that was repaired
 
 **You must NOT be given, and must not seek out, the implementer's report, its
 claimed pass results or any interpreted summary of its work.** If any of them
@@ -55,12 +56,21 @@ run nothing. A row needing the full suite reads `AT THE FULL RUN`: neither
 PASS nor FAIL, outside the verdict. A criterion naming some of `tests/` cites
 the touched row where its argv holds them, else runs them.
 
-**`pass: closing`.** Run `gate.sh reuse pytest-full` yourself, settle every
+The *Panel* and *Phone* rows read the same way: on `RERUN`, `AT THE FULL RUN`,
+never a whole run of yours.
+
+**`pass: closing`** comes only off a `card/` branch; on one, the merge settles
+those rows and your first verdict is final. Run `gate.sh reuse pytest-full` yourself, settle every
 `AT THE FULL RUN` row, give the final verdict. On `RERUN` run the Tests command
-and quote `gate.sh fingerprint pytest-full` from before and after.
+and quote `gate.sh fingerprint pytest-full` from before and after. After a red
+full run that was repaired (`repaired: yes` in the packet) no whole suite runs
+again: the Tests row is `gate.sh reuse pytest-touched`, the red ids are run by
+name, and an app's row is its red and repaired classes, run by you with
+`gate.sh run swift-targeted` or `phone-targeted`. The merge runs the rest.
 
 **App builds wait too.** A criterion that builds the app (`xcodebuild build`)
-reads `AT THE FULL RUN`: build once, at the closing pass. Your own green build
+reads `AT THE FULL RUN`: build once, at the closing pass, or now on a `card/`
+branch. Your own green build
 stands while `gate.sh fingerprint ios` and `xcodebuild -version` print the
 same. Never run `build-for-testing` in place of phone tests that did not run:
 say they did not run.
@@ -138,7 +148,7 @@ is the folder `gate.sh venv` prints.
 | Analytics (if the plan's `## Analytics` names events) | `python3 .claude/skills/analytics/analytics_check.py` | exit 0. Each named event is sent through the wrapper and is `live` in `analytics/events.md`, and no property carries free text, a path, a name, an email, a ticker or an amount. A missing event FAILs that promise |
 | Tests first (a report, never a gate) | `python3 .claude/skills/buildidea/tests_first.py check --scratch "$SCRATCH" --plan <plan_path>`, then on `red-before` or `not-first` run the printed `RERUN:` command itself through the table above (cite the full-suite row when it is that command's superset in the same cwd and environment) | the rerun exits 0 now; a still-red rerun is already the tests row's FAIL. The status line is reported under the table and is no input to `VERIFY VERDICT` |
 | Byte-compile | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | exit 0 |
-| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` (`gate.sh reuse swift` first) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned |
+| Panel builds and tests (if `panel/` touched) | `cd panel && ../.claude/skills/buildidea/low-priority.sh python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` (closing pass; `gate.sh reuse swift` first) | exit 0, or a `REUSE` your own `gate.sh reuse swift` returned; first-pass `RERUN`: `AT THE FULL RUN` |
 | Phone simulator tests (only if `gate.sh phone` says `run`) | First pass: `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone --final && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh reuse phone`, never a build. Closing: the same; `RERUN`: at most once, from root, on the name `bash .claude/skills/buildidea/gate.sh simulator-pick` prints, with no boot of your own (suite lock, longest tool timeout; `name=`, never `id=`): `python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator -- .claude/skills/buildidea/low-priority.sh sh -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<iPhone>" -skipPackagePluginValidation -derivedDataPath "<scratch>/build/phone"'`; a `LOCK TIMEOUT` (exit 75) is not a FAIL: run it once more. Nor is `SIMULATOR LOOPING` (exit 75, the phone kept crashing): once more on the one `simulator-pick` names; a phone of your own, never `simctl create`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`; `reuse phone` refuses it). This form judges no crash (only `gate.sh run` does): on a red run with a new `SpringBoard-*.ips` for that iPhone in `~/Library/Logs/DiagnosticReports`, run it once more | `REUSE` or exit 0; first-pass `RERUN`: `AT THE FULL RUN`; `skip`: `skipped — CI's phone job` |
 | No AppKit work off the main thread | `grep -rn 'run_coroutine_threadsafe' host/dark_army_menubar/ \| wc -l` then read each site | every daemon call from AppKit hops, and no `.result(` blocking wait on the AppKit thread |
 

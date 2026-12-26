@@ -70,6 +70,12 @@ def test_the_lines_it_reads_are_the_ones_swift_and_xctest_write():
     assert not tool.LISTED.match("Build complete! (0,56 sek.)")
 
 
+def test_only_keeps_whole_classes_and_names_the_ones_nobody_has():
+    tests = ["BobPanelTests.A/testOne", "BobPanelTests.A/testTwo", "BobPanelTests.AB/testOne"]
+    assert tool.only(tests, ["A"]) == (tests[:2], [])
+    assert tool.only(tests, ["AB", "Gone"]) == (tests[2:], ["Gone"])
+
+
 def test_the_times_file_only_balances():
     times = tool.load_times()
     assert times and all(v >= tool.SLOW for v in times.values())

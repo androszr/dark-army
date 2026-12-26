@@ -1006,8 +1006,10 @@ writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
-and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
-branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
+and the Mac and phone suites when `panel/`/`ios/` differ between the old main
+line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
+the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
+each at
 low priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
