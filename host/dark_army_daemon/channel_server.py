@@ -1617,7 +1617,8 @@ HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "the Chief Agent. Only Lead Agents may call it (the Chief Agent may "
+        "call message alone, with persons_word and never question): a card action on a "
         "card you were handed (until it is merged, removed or taken back), "
         "any other action only while working on a hand-off — except start "
         "and start_new_tab, which "
@@ -1629,9 +1630,11 @@ HANDOFF_TOOL = {
         "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
-        "attach_report (path), review_only, message (text, typed to the "
-        "card's session: a fact while it works, or work for one that "
-        "stopped with no question open), answer (text) and pick (picks: "
+        "attach_report (path), review_only, message (text: a note to an "
+        "agent at work or waiting for its own background work, or work for "
+        "one that stopped with no question open; target \"review\" sends a "
+        "note to the card's review instead, for a Lead that holds the "
+        "card), answer (text) and pick (picks: "
         "one list of 1-based option numbers per question), each only on a "
         "question its agent marked routine; every other question is the "
         "person's. To hand on the person's own answer on any of the three, "
@@ -1676,6 +1679,9 @@ HANDOFF_TOOL = {
                                           "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "target": {"type": "string", "enum": ["building", "review"],
+                       "description": "For message: the card's building "
+                                      "agent (the default) or its review."},
             "picks": {"type": "array", "maxItems": 4,
                       "items": {"type": "array", "maxItems": 9,
                                 "items": {"type": "integer", "minimum": 1,
@@ -3484,7 +3490,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question", "card_limit")
+                "question", "card_limit", "target")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")
@@ -3523,9 +3529,10 @@ class ChannelServer:
             # Accepted, not done: the detail says so itself.
             return self._tool_result(
                 f"{reply.get('detail')} Tell the Chief Agent in one line.")
+        tell = ("" if reply.get("chief")
+                else " Tell the Chief Agent in one line.")
         return self._tool_result(
-            f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
-            "the Chief Agent in one line.")
+            f"{action} done{where}: {reply.get('detail') or 'done'}.{tell}")
 
     def _call_fast_track(self, args: dict) -> dict:
         """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""

@@ -56,7 +56,6 @@ from . import factory_fix
 from . import card_change_request
 from . import card_line_notes
 from . import decision_delivery
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import card_run_steps
 from . import card_size
 from . import card_source
@@ -78,6 +77,7 @@ from . import grok_roster
 from . import identity
 from . import inbox_ack
 from . import launch_accounts
+from . import lead_route
 from . import limits
 from . import live_cards
 from . import loops
@@ -4166,7 +4166,7 @@ class BoardVerbsMixin:
         why = self._lead_may_deliver(lead, card) if card else "changed"
         if why:
             await self._lead_words_dropped(lead, why)
-            return False, PERSONS_ONLY_REFUSAL
+            return False, lead_route.refusal_words(why)
         text = str(answer or "").strip()
         if not text and lead.get("row") != "word":
             return False, "say what the answer is"
@@ -4237,7 +4237,7 @@ class BoardVerbsMixin:
             why = judge() if judge is not None else ""
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, "Something changed after you pressed."
+                return False, lead_route.refusal_words(why)
             pushed = await self.push_channel_event(
                 session_id, content, {"kind": "fleet"})
             if not pushed:
@@ -4247,7 +4247,7 @@ class BoardVerbsMixin:
             session_id, content, judge)
         if why and lead is not None:
             await self._lead_words_dropped(lead, why, left=left)
-            return False, "Something changed after you pressed."
+            return False, lead_route.refusal_words(why)
         return ok, detail
 
     async def _handle_board_decision_request(self, msg: dict) -> dict:
@@ -9229,8 +9229,8 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is None:
             return False, "no such card"
-        sid = str(card.get("session_id") or "")
-        if not sid or card.get("link_state") != "live":
+        sid = self._message_card_session(card, lead)
+        if not sid:
             # Nothing is queued for a card with nobody to type at.
             return False, _D.CARD_MESSAGE_NO_SESSION_REFUSAL
         # In the session's steering lane, after anything already waiting for it.
@@ -9243,6 +9243,16 @@ class BoardVerbsMixin:
         if ok:
             self._lead_sent_to(sid)
         return ok, detail
+
+    def _message_card_session(self, card: dict, lead: Optional[dict]) -> str:
+        """The session a card message is typed into, `""` for none. A Lead's
+        record may name the card's review; the person's own message is always
+        for the live builder."""
+        if lead is not None and lead.get("target") == lead_route.RUN_REVIEW:
+            return self._lead_review_session(str(card.get("id") or ""))
+        if card.get("link_state") != "live":
+            return ""
+        return str(card.get("session_id") or "")
 
     async def send_line_notes(self, card_id: str, tip, notes) -> tuple:
         """Notes a person left on the changed lines of a card's own diff.
@@ -9347,7 +9357,7 @@ class BoardVerbsMixin:
 
         if not still_clear():
             if dropped:
-                return False, PERSONS_ONLY_REFUSAL, dropped[0], False, ""
+                return False, lead_route.refusal_words(dropped[0]), dropped[0], False, ""
             refusal = (_D.PROMPT_BLOCKED_REFUSAL
                        if sid in self._prompts_by_session()
                        else _D.CARD_MESSAGE_QUESTION_REFUSAL)
@@ -9365,7 +9375,7 @@ class BoardVerbsMixin:
                 cleared = await session_io.send_text(
                     pid, "", _D.INPUT_LINE_CLEAR, newline=False)
                 left = not (cleared and cleared.get("sent"))
-            return False, PERSONS_ONLY_REFUSAL, dropped[0], left, ""
+            return False, lead_route.refusal_words(dropped[0]), dropped[0], left, ""
         if not sent:
             return (False, _D._typed_nothing_refusal(result)
                     or _D.NO_TYPING_WINDOW_REFUSAL, "", False, "")
@@ -9398,8 +9408,13 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is None:
             return False, "no such card"
-        sid = str(card.get("session_id") or "")
-        if not sid or card.get("link_state") != "live":
+        sid = self._message_card_session(card, lead)
+        if not sid:
+            # A review that ended since the press is told to the Lead.
+            if (lead is not None
+                    and lead.get("target") == lead_route.RUN_REVIEW):
+                await self._lead_words_dropped(lead, "changed")
+                return False, lead_route.refusal_words("changed")
             return False, _D.CARD_MESSAGE_NO_SESSION_REFUSAL
         if self._session_provider(sid) == "codex":
             return False, _D.CARD_MESSAGE_CODEX_REFUSAL
@@ -9438,7 +9453,7 @@ class BoardVerbsMixin:
             why = self._lead_may_deliver(lead, card)
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
             typed = self._lead_act_line(lead, text)
             if any(ord(c) < 32 or ord(c) == 127 for c in typed):
                 return False, _D.CARD_MESSAGE_ONE_LINE_REFUSAL
@@ -9450,7 +9465,7 @@ class BoardVerbsMixin:
                 sid, typed, lambda: self._lead_may_deliver(lead, card))
             if why:
                 await self._lead_words_dropped(lead, why, left=left)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
             if not ok:
                 return False, detail
         else:
