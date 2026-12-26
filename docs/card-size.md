@@ -85,8 +85,8 @@ keeps its id, title and notes, takes the last stage's plan and waits for the
 one before, so whatever waited for it still does. A card that was moved
 or started in between is not split.
 
-A card of a goal is not split past the goal's cap: the 40-card lifetime cap,
-or for a standing loop its open-card and weekly caps.
+A card of a goal is not split past the goal's cap: the goal's own card limit (40
+unless raised), or for a standing loop its open-card and weekly caps.
 
 A **queued** card may be split: every stage takes its `queue_state`,
 `queued_at` and `queue_rank` in the same transaction, so the stages stand where

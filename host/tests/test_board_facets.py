@@ -108,11 +108,10 @@ def test_the_search_bar_draws_the_filter_and_a_chip_per_choice():
 BoardSearchBarClear = 'static let clearLabel = "× CLEAR"'
 
 
-def test_the_card_line_and_window_state_who_added_it():
+def test_the_card_window_states_who_added_it():
     line = (PANEL / "BoardCardView.swift").read_text()
-    assert "BoardFacets.badge(card.source)" in line
-    lines = line.split("private var lineMarks", 1)[1].split("static func decorated", 1)[0]
-    assert "BoardFacets" not in lines   # a provenance word, never a status mark
+    # The tile and line say one state; who added a card is the window's.
+    assert "BoardFacets" not in line
     assert "BoardFacets.addedLine(live.source)" in (PANEL / "BoardCardSheet.swift").read_text()
     usage = (PANEL / "PanelUsage.swift").read_text()
     assert '"card_source": BoardFacets.eventSource(source)' in usage
@@ -262,9 +261,9 @@ def test_both_card_screens_say_when_the_card_was_added():
 def test_the_author_face_is_asked_on_both_clients():
     view = (PANEL / "BoardCardView.swift").read_text()
     sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    assert "Cast.character(forAuthor: card.author" in view
+    assert "Cast.character(forAuthor:" not in view   # the window draws the author
     assert "Cast.character(forAuthor: live.author" in sheet
-    assert view.count("Cast.character(forNickname:") == 1   # the closed-by face
+    assert "Cast.character(forNickname:" not in view
     # The card window's closed-by face keeps the nickname hash.
     close = sheet.split("private var closeSignature: some View {", 1)[1][:600]
     assert "Cast.character(forNickname: name)" in close

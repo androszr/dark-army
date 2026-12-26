@@ -26,7 +26,6 @@ def test_no_declared_minimum_under_44_on_a_control():
     # The controls the plan names, each at the floor.
     for name, needle in (("FleetView.swift", ".frame(minHeight: 44)"),
                          ("AgentDetailView.swift", ".frame(minHeight: 44)"),
-                         ("TerminalsView.swift", ".frame(minHeight: 44)"),
                          ("PlansView.swift", "minHeight: Look.Size.row, alignment: .leading"),
                          ("ProjectChoice.swift", "minWidth: 44, minHeight: 44")):
         assert needle in _code(_read(name)), name
@@ -69,7 +68,7 @@ def test_haptics_come_from_the_central_places():
 
 
 def test_every_read_screen_pulls_and_every_failure_sentence_retries():
-    for name in ("CommView", "TerminalsView",
+    for name in ("CommView", "AgentsListViews",
                  "ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView",
                  "YourMacView", "CardDetailView", "AgentDetailView", "ProjectScreen",
                  "DashboardView"):
@@ -88,28 +87,24 @@ def test_every_read_screen_pulls_and_every_failure_sentence_retries():
 def test_row_actions_reuse_needs_yous_verbs_and_stay_two_press():
     tools = _read("ListTools.swift")
     assert "InboxAgentVerb.offered(" in tools and "for: agent" in tools
-    assert "client.enqueue(" in tools
+    # The send, held or asked first, is `AgentPresses`' alone.
+    assert "AgentPresses.shared.press(" in tools
+    assert "client.enqueue(" in _read("AgentPresses.swift")
     assert "allowsFullSwipe: false" in tools
-    # A menu item only sets `pending`; the dialog's button is the send.
-    assert tools.count("press(verb)") == 2
-    assert "pending = verb" in tools
+    assert ".lookAsk($ask)" in _read("FleetView.swift")
     fleet = _read("FleetView.swift")
-    assert fleet.count(".agentRowActions(") == 2
+    assert fleet.count(".agentRowActions(") == 1
     needs = _read("NeedsYouView.swift")
     assert ".contextMenu {" in needs
     # A menu item only asks; the sheet's button is the send.
     assert "choose(verb, on: item)" in needs.split(".contextMenu {")[1]
     assert ".lookAsk($ask)" in needs
     assert ".contextMenu" not in _read("BoardView.swift")
-    assert "TerminalRowMenu" in _read("TerminalsView.swift")
 
 
-def test_search_is_on_the_two_lists_and_says_when_nothing_matches():
-    for name, token in (("FleetView.swift", "Search the fleet"),
-                        ("TerminalsView.swift", "Search the terminals")):
-        text = _read(name)
-        assert "ListSearchLine(" in text and token in text, name
-        assert "ListSearch.noMatchLine(" in text, name
+def test_agents_is_searched_from_the_search_tab():
+    for name in ("FleetView.swift", "TerminalsView.swift"):
+        assert "ListSearch" not in _read(name), name
     search = _read("BoardSearch.swift")
     assert 'hasPrefix("#")' in search and "hasPrefix(prefix.lowercased())" in search
     assert "id: $0.id" in _read("BoardView.swift")

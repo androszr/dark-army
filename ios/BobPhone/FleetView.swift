@@ -158,26 +158,41 @@ enum MacPower {
     }
 }
 
-/// Fleet, drawn as the Mac's process table.
+/// Agents: the one roster in four groups, *Waiting for you* first
+/// (`AgentsRules`, `docs/phone-contract.md`, *Agents*). The agent that has
+/// waited longest is on top, whatever else is running; the leads that do not
+/// ask have rows of their own at the foot.
 ///
-/// One merged table rather than three hardcoded sections. Order is `started_at`
-/// descending, undated rows last, session id breaking ties — the panel's
-/// `byStart` rule, and the reason "a waiter is never moved to the top" is
-/// structural here rather than promised: status is not a term in the sort, so a
-/// row that starts waiting goes red in its own slot and stays there.
+/// Rows are keyed by session id, never by bucket, and no row moves while its
+/// menu, its question or its Undo is open.
 struct FleetView: View {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @EnvironmentObject private var choice: PhoneProjectChoice
     @ObservedObject var client: PhoneClient
-    /// The page's headline where this list is a tab's root.
-    var headline: String? = nil
-    /// Opens the leads' chat; `nil` where this list is not the way in.
-    var openLeads: (() -> Void)? = nil
-    var openDelivery: (() -> Void)? = nil
+    /// *Only with a terminal*: the page's own choice, never saved. A link
+    /// naming the old Terminals page turns it on.
+    @Binding var terminalsOnly: Bool
+    /// Opens a lead's chat on its tab (`""` is the main one).
+    var openLeads: (String) -> Void = { _ in }
+    var openDelivery: () -> Void = {}
+    var openBoard: () -> Void = {}
+    @ObservedObject private var presses = LookPresses.shared
+    @ObservedObject private var agentPresses = AgentPresses.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var ask: LookAsk?
+    @State private var startingTerminal = false
+    @State private var showingRecently = false
+    /// Why a row is held in place (`menu`, `ask`, `undo`), and where.
+    @State private var pins: [String: Pin] = [:]
+
+    private struct Pin: Equatable {
+        var at = Date().timeIntervalSince1970
+        let key: String
+        let anchor: AgentsRules.Anchor
+    }
+
     private var snapshot: Snapshot { client.snapshot }
-    /// The `>` line's words (`ListSearch`): a filter over the rows already
-    /// held, no request.
-    @State private var query = ""
 
     struct Row: Identifiable {
         let agent: Agent
@@ -186,177 +201,436 @@ struct FleetView: View {
     }
 
     var body: some View {
-        // The rows and every fold of them, once per body.
-        let fold = makeFold()
-        List {
-            if let headline {
-                Text(headline)
-                    .lookFont(.headline)
-                    .foregroundStyle(Look.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                    .listRowInsets(EdgeInsets(top: 0, leading: Look.Size.edge,
-                                              bottom: 6, trailing: Look.Size.edge))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
+        ClockReader(clock: client.clock) {
+            // The ages are time passing, which publishes nothing.
+            TimelineView(.periodic(from: .now, by: 10)) { context in
+                list(now: context.date.timeIntervalSince1970)
             }
-            if let openDelivery {
-                LookRow(symbol: DeliveryLead.symbol, title: DeliveryLead.title,
-                        detail: DeliveryLead.detail(client.snapshot.factory),
-                        opens: openDelivery)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if let openLeads {
-                LookRow(symbol: "person.2.wave.2", title: "Lead Agents",
-                        detail: "Talk to your leads", opens: openLeads)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
+        }
+        .safeAreaInset(edge: .bottom) { undoBar }
+        .lookAsk($ask)
+        .onChange(of: ask?.id) { _, id in if id == nil { pins["ask"] = nil } }
+        .onChange(of: presses.current?.id) { _, id in holdUndo(id) }
+        // Pushed, never a sheet: the phone keeps exactly one.
+        .navigationDestination(isPresented: $startingTerminal) {
+            NewTerminalSheet(client: client, sheets: sheets,
+                             activeProject: activeProject)
+                .toolbar(.visible, for: .navigationBar)
+        }
+        .navigationDestination(isPresented: $showingRecently) {
+            RecentlyPage(client: client)
+        }
+        // The one write-back that forgets a project that has gone lives on
+        // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
+        .task { await client.fetchLog(force: true) }
+    }
+
+    // MARK: - the list
+
+    private func list(now: Double) -> some View {
+        let roster = makeRoster()
+        let shown = AgentsRules.steady(
+            AgentsRules.filtered(roster, project: activeProject, terminals: terminalSessions),
+            anchors: anchors)
+        let asks = asks()
+        return List {
+            header
+                .agentsPageRow(bottom: 6)
+            filterLine(roster)
             if client.refreshing {
                 AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                  spoken: "Checking with the Mac")
                     .id("refresh")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
+                    .listRowBackground(Look.canvas.adaptive)
             }
-            // The historical episode list lives beside the fleet, not above
-            // the decisions: Needs you is what blocks you now, and a button
-            // over that list was one more thing between you and it.
-            DecryptButton(action: { sheets.show(.catchUp()) }) { Text("Catch up across projects") }
-            .buttonStyle(.plain)
-            // `ALL` must always be pressable while anything else is selected,
-            // or a stale choice with no projects listed would leave no route
-            // back to every agent.
-            if !projects.isEmpty || !activeProject.isEmpty {
-                projectStrip(fold)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            // The branch the picked project's own checkout is on — the Mac's
-            // project line says the same. Absent for ALL and an older Mac.
-            let branch = activeProject.isEmpty
-                ? "" : client.snapshot.agents.checkoutBranch(activeProject)
-            if !branch.isEmpty {
-                Text("branch \(branch)")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-                    .accessibilityLabel("On branch \(branch)")
-            }
-            ListSearchLine(query: $query, label: "Search the fleet",
-                           hint: "Narrows the agents to those whose name, project, card or state contain the words")
-                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 4, trailing: 0))
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-            PhoneProcessHeader()
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-            group("AUTOPILOT", rows: fold.pilot)
-            if fold.live.isEmpty && fold.pilot.isEmpty && fold.noRowsLine != nil {
-                CommentLine(text: fold.noRowsLine ?? "")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            ForEach(fold.live) { row in
-                DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
-                    PhoneProcessRow(agent: row.agent, category: row.category,
-                                    cardLine: cardLine(for: row.agent),
-                                    estimate: client.boardCard(forSession: row.agent.sessionId)?.runEstimate)
+            emptiness(roster: roster, shown: shown)
+            ForEach(AgentsRules.Group.allCases, id: \.self) { group in
+                let members = shown[group] ?? []
+                if !members.isEmpty {
+                    AgentsHeading(title: group.title)
+                        .agentsPageRow(top: 10, bottom: 4)
+                    ForEach(members, id: \.key) { member in
+                        row(member, in: members, shown: shown, asks: asks, now: now)
+                    }
                 }
-                .buttonStyle(.plain)
-                .agentRowActions(client: client, agent: row.agent, category: row.category,
-                                 card: client.boardCard(forSession: row.agent.sessionId))
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
             }
-            group("FINISHED", rows: fold.finished)
-            RecentlySection(client: client)
-            group("DEAD", rows: fold.abandoned)
+            AgentsFoot(catchUp: { sheets.show(.catchUp()) },
+                       recently: { showingRecently = true })
+                .agentsPageRow(top: 14, bottom: 8)
         }
         .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 1)
         .scrollContentBackground(.hidden)
-        .background(Theme.bg)
+        .background(Look.canvas)
         .tint(Theme.phosphor)
+        // A moved row slides; under Reduce Motion it is simply there.
+        .animation(Motion.animation(.easeInOut(duration: 0.3), reduced: reduceMotion),
+                   value: order(shown))
         .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
-        // The one write-back that forgets a project that has gone lives on
-        // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
-        // The diary is asked for the moment the tab is on screen, not on the
-        // next 30 s tick — this is the tab a person opens to catch up.
-        .task { await client.fetchLog(force: true) }
     }
 
-    /// The agent sheet's title line for this row's session.
-    private func cardLine(for agent: Agent) -> String {
-        AgentDetailView.cardLine(card: client.boardCard(forSession: agent.sessionId),
-                                 sessionId: agent.sessionId)
+    private var header: some View {
+        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
+            Text("Agents")
+                .lookFont(.headline)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            AgentsFilterButton(
+                projects: choice.names(board: snapshot.board), active: activeProject,
+                terminalsOnly: terminalsOnly, offersTerminal: offersTerminal,
+                choose: chooseProject, toggleTerminals: toggleTerminals,
+                newTerminal: { startingTerminal = true },
+                catchUp: { sheets.show(.catchUp()) })
+        }
+    }
+
+    /// What the filter hides, said while one is on.
+    @ViewBuilder
+    private func filterLine(_ roster: [AgentsRules.Group: [AgentsRules.Member]]) -> some View {
+        let project = activeProject
+        let line = AgentsRules.filterLine(project: project, terminals: terminalsOnly)
+        if !line.isEmpty {
+            let branch = project.isEmpty ? "" : snapshot.agents.checkoutBranch(project)
+            let outside = AgentsRules.outsideLine(
+                AgentsRules.waitingOutside(roster, project: project, terminals: terminalSessions),
+                project: project, terminals: terminalsOnly)
+            VStack(alignment: .leading, spacing: 4) {
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
+                    Text(line)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !project.isEmpty {
+                        DecryptButton(project) { choice.handle(.open(project), on: .fleet) }
+                            .buttonStyle(.look(.plain))
+                            .accessibilityHint("Opens this project's page")
+                    }
+                    if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                    DecryptButton("Clear", action: clearFilter)
+                        .buttonStyle(.look(.plain))
+                        .accessibilityHint("Shows every agent")
+                }
+                if !branch.isEmpty {
+                    Text("On branch \(branch)")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !outside.isEmpty {
+                    Text(outside)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.needsYou)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .agentsPageRow(bottom: 4)
+        }
     }
 
     @ViewBuilder
-    private func group(_ title: String, rows: [Row]) -> some View {
-        if !rows.isEmpty {
-            PhoneSectionHeader(title: title)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
-            ForEach(rows) { row in
-                DecryptButton(action: { sheets.show(.agent(row.agent, row.category)) }) {
-                    PhoneProcessRow(agent: row.agent, category: row.category,
-                                    cardLine: cardLine(for: row.agent),
-                                    estimate: client.boardCard(forSession: row.agent.sessionId)?.runEstimate)
+    private func emptiness(roster: [AgentsRules.Group: [AgentsRules.Member]],
+                           shown: [AgentsRules.Group: [AgentsRules.Member]]) -> some View {
+        let agents = roster.values.joined().contains { $0.leadTab == nil || $0.group == .waiting }
+        if snapshot.generatedAt == 0 {
+            LookEmptyPage(symbol: "antenna.radiowaves.left.and.right", title: "Connecting",
+                          detail: "Connecting to your Mac…")
+                .agentsPageRow(top: 24, bottom: 24)
+        } else if !activeProject.isEmpty || terminalsOnly, shown.values.allSatisfy(\.isEmpty) {
+            LookEmptyPage(symbol: "line.3.horizontal.decrease", title: "Nothing matches",
+                          detail: "The filter hides every agent.",
+                          verb: LookVerb(id: "clear", title: "Clear", role: .main,
+                                         action: clearFilter))
+                .agentsPageRow(top: 24, bottom: 24)
+        } else if !agents {
+            LookEmptyPage(symbol: "person.2", title: "No agents here",
+                          detail: "Start a card, or open a terminal on your Mac.",
+                          verb: LookVerb(id: "choose", title: "Choose a card", role: .main,
+                                         action: openBoard))
+                .agentsPageRow(top: 24, bottom: 24)
+        }
+    }
+
+    // MARK: - a row
+
+    @ViewBuilder
+    private func row(_ member: AgentsRules.Member, in members: [AgentsRules.Member],
+                     shown: [AgentsRules.Group: [AgentsRules.Member]],
+                     asks: [String: String], now: Double) -> some View {
+        let first = member.key == members.first?.key
+        let last = member.key == members.last?.key
+        let found = Self.found(member.sessionId, in: snapshot)
+        if let tab = member.leadTab {
+            slice(AgentRow(facts: leadFacts(member, tab: tab, agent: found?.agent, asks: asks,
+                                            now: now),
+                           opens: {
+                               tab == DeliveryLead.rowTab ? openDelivery() : openLeads(tab)
+                           }),
+                  first: first, last: last)
+        } else if let found {
+            agentRow(member, agent: found.agent, category: found.category, first: first,
+                     last: last, asks: asks, now: now)
+        }
+    }
+
+    /// One row's share of its group's card: the list row's own root, so the
+    /// swipe and the menu hang off it.
+    private func slice(_ row: AgentRow, first: Bool, last: Bool) -> some View {
+        VStack(spacing: 0) {
+            row
+            if !last { MacDivider() }
+        }
+        .agentsCardRow(first: first, last: last)
+    }
+
+    private func agentRow(_ member: AgentsRules.Member, agent: Agent, category: Category,
+                          first: Bool, last: Bool, asks: [String: String],
+                          now: Double) -> some View {
+        let card = client.boardCard(forSession: agent.sessionId)
+        let facts = agentFacts(member, agent: agent, category: category, card: card,
+                               asks: asks, now: now)
+        let session = agent.sessionId
+        let view = AgentRow(
+            facts: facts,
+            opens: {
+                pins["menu"] = nil
+                if terminalsOnly {
+                    TerminalSwitcher.open(session, client: client, sheets: sheets)
+                } else {
+                    sheets.show(.agent(agent, category))
                 }
-                .buttonStyle(.plain)
-                .agentRowActions(client: client, agent: row.agent, category: row.category,
-                                 card: client.boardCard(forSession: row.agent.sessionId))
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Theme.bg)
+            },
+            putAway: { agentPresses.putAway(session: session, client: client) },
+            noted: {
+                agentPresses.keep(session: session, client: client)
+                if let id = agentPresses.note(for: session, client: client)?.id, !id.isEmpty {
+                    client.receipts.read(id)
+                }
+            })
+        return slice(view, first: first, last: last).agentRowActions(
+            client: client, agent: agent, category: category, card: card, row: view,
+            name: facts.title,
+            ask: { question in
+                pin("ask", member.key)
+                ask = question
+            },
+            menuShown: { open in
+                if open {
+                    pin("menu", member.key)
+                } else {
+                    // An Undo takes the row over where the menu held it.
+                    holdUndo(presses.current?.id)
+                    pins["menu"] = nil
+                }
+            })
+    }
+
+    private func name(_ agent: Agent) -> String {
+        agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
+    }
+
+    private func agentFacts(_ member: AgentsRules.Member, agent: Agent, category: Category,
+                            card: BoardCard?, asks: [String: String],
+                            now: Double) -> AgentRowFacts {
+        let cardLine = AgentDetailView.cardLine(card: card, sessionId: agent.sessionId)
+        let title = !cardLine.isEmpty ? cardLine
+            : (!agent.cardTitle.isEmpty ? agent.cardTitle : agent.name)
+        let live = category == .waiting || category == .running || category == .sleeping
+        var marks: [String] = []
+        if agent.tabGone { marks.append("tab gone") }
+        if LocalMark.shown(agent) { marks.append(LocalMark.word(agent)) }
+        let estimate = card?.runEstimate
+        var end = AgentsRules.endWord(
+            group: member.group, bucket: category.rawValue, finishWord: agent.finishWord,
+            waited: AskRules.waited(since: member.waitingSince, now: now),
+            left: AgentsRules.timeLeft(remainingSeconds: estimate?.remainingSeconds,
+                                       over: estimate?.over ?? false),
+            running: AskRules.waited(since: agent.startedAt ?? 0, now: now))
+        // Until the Mac confirms a press, the row wears the queue's word.
+        if let mark = client.queueMark(for: agent.sessionId) {
+            end = AgentsRules.EndWord(words: Receipt.spoken(mark: mark))
+        }
+        let refusal = agentPresses.note(for: agent.sessionId, client: client)
+        return AgentRowFacts(
+            title: name(agent),
+            detail: AgentsRules.detail(
+                ask: asks[agent.sessionId] ?? "", summary: agent.lastSummary, card: title,
+                withWho: category == .sleeping ? agent.withWho : "",
+                helpers: live ? agent.liveHelpers : 0, marks: marks),
+            face: Cast.character(for: agent),
+            state: member.group == .waiting ? .needsYou
+                : (member.group == .working ? .working : .quiet),
+            end: end,
+            note: refusal?.text ?? "", noteID: refusal?.id ?? "")
+    }
+
+    private func leadFacts(_ member: AgentsRules.Member, tab: String, agent: Agent?,
+                           asks: [String: String], now: Double) -> AgentRowFacts {
+        if tab == DeliveryLead.rowTab {
+            return deliveryFacts(member, agent: agent, asks: asks, now: now)
+        }
+        let mission = snapshot.mission
+        let extra = tab.isEmpty ? nil : mission.tabs.first { $0.id == tab }
+        let found = Self.found(member.sessionId, in: snapshot)
+        let titles = MissionTabRules.titles(
+            mainSession: mission.sessionId, tabs: mission.tabs,
+            row: { Self.found($0, in: snapshot)?.agent.name })
+        let label = MissionTabRules.label(tab, tabs: mission.tabs,
+                                          mainName: mission.mainName, titles: titles)
+        let status = CommRules.status(
+            available: mission.available, alive: extra?.alive ?? mission.alive,
+            exited: extra == nil ? mission.exited : false,
+            sessionId: extra?.sessionId ?? mission.sessionId,
+            rowState: found?.category.rawValue ?? "")
+        let waiting = member.group == .waiting
+        return AgentRowFacts(
+            title: label,
+            detail: AgentsRules.leadDetail(
+                ask: waiting ? asks[member.sessionId] ?? "" : "",
+                topic: MissionTabRules.topic(agent?.name ?? ""), label: label,
+                status: status, helpers: agent?.liveHelpers ?? 0),
+            face: agent.map { Cast.character(for: $0) } ?? Cast.character(forNickname: label),
+            state: waiting ? .needsYou : (status == "thinking" ? .working : .quiet),
+            end: AgentsRules.EndWord(
+                words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
+                tone: .needsYou))
+    }
+
+    /// The Delivery Lead's row: how the factory is doing, unless it asks.
+    private func deliveryFacts(_ member: AgentsRules.Member, agent: Agent?,
+                               asks: [String: String], now: Double) -> AgentRowFacts {
+        let waiting = member.group == .waiting
+        let ask = waiting ? asks[member.sessionId] ?? "" : ""
+        return AgentRowFacts(
+            title: DeliveryLead.title,
+            detail: ask.isEmpty ? DeliveryLead.detail(snapshot.factory) : ask,
+            face: agent.map { Cast.character(for: $0) }
+                ?? Cast.character(forNickname: DeliveryLead.title),
+            state: waiting ? .needsYou : (member.bucket == "running" ? .working : .quiet),
+            end: AgentsRules.EndWord(
+                words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
+                tone: .needsYou))
+    }
+
+    // MARK: - the roster
+
+    /// Every agent row and every lead, grouped by `AgentsRules`.
+    private func makeRoster() -> [AgentsRules.Group: [AgentsRules.Member]] {
+        Self.roster(snapshot: snapshot, asking: Set(asks().keys))
+    }
+
+    static func roster(snapshot: Snapshot,
+                       asking: Set<String>) -> [AgentsRules.Group: [AgentsRules.Member]] {
+        let mission = snapshot.mission
+        var leads: [AgentsRules.Lead] = []
+        if mission.available {
+            leads.append(AgentsRules.Lead(tab: "", sessionId: mission.sessionId))
+            leads += mission.tabs.filter { !$0.delivery }.map {
+                AgentsRules.Lead(tab: $0.id, sessionId: $0.sessionId, chief: $0.chief)
+            }
+            // Always there and always last: its page is where it is started.
+            leads.append(AgentsRules.Lead(
+                tab: DeliveryLead.rowTab,
+                sessionId: mission.tabs.first { $0.delivery }?.sessionId ?? ""))
+        }
+        // A lead's own row is off `rows` while it waits or rests, so its facts
+        // are read off the buckets.
+        let leadRows = leads.compactMap { found($0.sessionId, in: snapshot) }
+        let members = (leadRows + rows(snapshot: snapshot)).map { row in
+            member(row, generatedAt: snapshot.generatedAt)
+        }
+        return AgentsRules.arrange(rows: members, leads: leads, asking: asking)
+    }
+
+    /// A session's row in any bucket. `Agents.row(session:)` leaves out the
+    /// abandoned, which Agents draws too.
+    static func found(_ session: String, in snapshot: Snapshot) -> Row? {
+        if let (agent, bucket) = snapshot.agents.row(session: session),
+           let category = Category(rawValue: bucket) {
+            return Row(agent: agent, category: category)
+        }
+        guard !session.isEmpty,
+              let agent = snapshot.agents.abandoned.first(where: { $0.sessionId == session })
+        else { return nil }
+        return Row(agent: agent, category: .abandoned)
+    }
+
+    private static func member(_ row: Row, generatedAt: Double) -> AgentsRules.Member {
+        let agent = row.agent
+        let since = AgentsRules.since(quietSince: agent.quietSince, generatedAt: generatedAt,
+                                      idleSeconds: agent.idleSeconds)
+        return AgentsRules.Member(
+            key: agent.sessionId, sessionId: agent.sessionId, bucket: row.category.rawValue,
+            project: agent.project, waitingSince: since, startedAt: agent.startedAt,
+            restedAt: agent.finishedAt > 0 ? agent.finishedAt
+                : (since > 0 ? since : agent.startedAt ?? 0))
+    }
+
+    /// What Needs you says of each session that has an entry there.
+    private func asks() -> [String: String] {
+        client.decisionItems.reduce(into: [:]) { out, item in
+            if !item.sessionId.isEmpty, out[item.sessionId] == nil {
+                out[item.sessionId] = item.detail
             }
         }
     }
 
-    /// The shared strip (`PhoneProjectStrip`, below), fed Fleet's own facts:
-    /// live rows per project, and every tab's live marks — the waiting
-    /// count with its `!` mark and the `▸` working mark (`ProjectChipFacts`).
-    private func projectStrip(_ fold: Fold) -> some View {
-        PhoneProjectStrip(names: projects, active: activeProject,
-                          total: fold.allLiveCount, counts: fold.liveCounts,
-                          live: snapshot.projectChipFacts,
-                          noun: (one: "agent", many: "agents"),
-                          addable: addable, onShow: onShow,
-                          onHide: PhoneProjectShow.onHide(board: snapshot.board, client: client,
-                                                          choice: choice,
-                                                          surface: PhoneTab.fleet.rawValue),
-                          surface: PhoneTab.fleet.rawValue,
-                          press: { choice.handle($0, on: .fleet) })
+    // MARK: - holding rows still
+
+    private var anchors: [String: AgentsRules.Anchor] {
+        let now = Date().timeIntervalSince1970
+        return Dictionary(
+            pins.filter { AgentsRules.pinHolds(reason: $0.key, since: $0.value.at, now: now) }
+                .map { ($0.value.key, $0.value.anchor) },
+            uniquingKeysWith: { a, _ in a })
     }
 
-    /// The + at the end of the strip: only where the Mac honours it.
-    private var addable: [BoardProject] {
-        PhoneProjectShow.addable(board: snapshot.board, choice: choice)
+    private func pin(_ reason: String, _ key: String) {
+        let shown = AgentsRules.steady(
+            AgentsRules.filtered(makeRoster(), project: activeProject,
+                                 terminals: terminalSessions),
+            anchors: anchors)
+        guard let anchor = AgentsRules.anchor(of: key, in: shown) else { return }
+        pins[reason] = Pin(key: key, anchor: anchor)
     }
 
-    private var onShow: ((BoardProject) -> Void)? {
-        PhoneProjectShow.onShow(board: snapshot.board, client: client, choice: choice,
-                                surface: PhoneTab.fleet.rawValue)
+    private func holdUndo(_ id: String?) {
+        guard let id, let session = AgentPresses.session(ofPressId: id) else {
+            pins["undo"] = nil
+            return
+        }
+        pin("undo", session)
     }
 
-    // MARK: - Rows
+    private func order(_ groups: [AgentsRules.Group: [AgentsRules.Member]]) -> [String] {
+        AgentsRules.Group.allCases.flatMap { group in
+            (groups[group] ?? []).map { "\(group.rawValue)/\($0.key)" }
+        }
+    }
+
+    @ViewBuilder
+    private var undoBar: some View {
+        if let press = presses.current, press.id.hasPrefix(AgentPresses.prefix) {
+            LookUndoBar(words: press.words, since: press.since) { agentPresses.undo() }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+                    .fill(Look.card))
+                .lookContrastEdge(RoundedRectangle(cornerRadius: Look.Radius.card,
+                                                   style: .continuous))
+                .padding(.horizontal, Look.Size.edge)
+                .padding(.bottom, 6)
+        }
+    }
+
+    // MARK: - rows other screens read
 
     /// Every bucket's rows, **less Lead Agents'**: its session lives
     /// in Dark Army's own checkout and would otherwise be listed as work on
-    /// that project; its home is the Comm tab (`CommRules.isMissionRow`).
-    private var allRows: [Row] { Self.rows(snapshot: snapshot) }
-
-    /// The same rows for the project screen's SESSIONS group.
+    /// that project (`CommRules.isMissionRow`). The Dashboard, Search and the
+    /// project page read these.
     static func rows(snapshot: Snapshot) -> [Row] {
         let a = snapshot.agents
         let mission = snapshot.mission.sessionId
@@ -376,78 +650,7 @@ struct FleetView: View {
         }
     }
 
-    /// Everything the list draws, folded once per body from one pass over the
-    /// rows: the live, finished and dead groups (filtered, searched, sorted),
-    /// the chips' live counts and the empty-list sentence.
-    struct Fold {
-        /// A running goal's pilot: live, but asleep until Dark Army wakes it,
-        /// so it has its own group above the working rows.
-        var pilot: [Row] = []
-        var live: [Row] = []
-        var finished: [Row] = []
-        var abandoned: [Row] = []
-        /// Live rows before the project filter - what the chips count.
-        var allLiveCount = 0
-        var liveCounts: [String: Int] = [:]
-        var noRowsLine: String?
-    }
-
-    private func makeFold() -> Fold {
-        let all = allRows
-        var allLive: [Row] = []
-        var finished: [Row] = []
-        var abandoned: [Row] = []
-        var counts: [String: Int] = [:]
-        for row in all {
-            switch row.category {
-            case .waiting, .running, .sleeping:
-                allLive.append(row)
-                counts[row.agent.project, default: 0] += 1
-            case .finished: finished.append(row)
-            case .abandoned: abandoned.append(row)
-            }
-        }
-        let searching = ListSearch.isSearching(query)
-        var lines: [String: String] = [:]
-        if searching {
-            for row in all { lines[row.agent.sessionId] = cardLine(for: row.agent) }
-        }
-        func shown(_ rows: [Row]) -> [Row] {
-            sorted(searched(filtered(rows), lines: lines))
-        }
-        var fold = Fold()
-        fold.live = shown(allLive)
-        // A running goal's pilot is drawn in its own AUTOPILOT group; it still
-        // counts on the chips as the live row it is.
-        fold.pilot = fold.live.filter { $0.agent.goalPilot }
-        fold.live.removeAll { $0.agent.goalPilot }
-        fold.finished = shown(finished)
-        fold.abandoned = shown(abandoned)
-        fold.allLiveCount = allLive.count
-        fold.liveCounts = counts
-        // The sentence for an empty live list: the no-match line only when
-        // the search left nothing in live, finished and dead together;
-        // nothing when the match sits in a lower group.
-        if !(searching && !all.isEmpty) {
-            fold.noRowsLine = "no agents here"
-        } else {
-            fold.noRowsLine = fold.finished.isEmpty && fold.abandoned.isEmpty
-                ? ListSearch.noMatchLine(query: query) : nil
-        }
-        return fold
-    }
-
-    /// The search line, over what the row shows: its name, project, card and
-    /// the state word (`wait` / `run` / … and the spoken one).
-    private func searched(_ rows: [Row], lines: [String: String]) -> [Row] {
-        ListSearch.filter(rows, query: query) { row in
-            [row.agent.nickname, String(row.agent.sessionId.prefix(6)), row.agent.name,
-             row.agent.cardTitle, row.agent.project, lines[row.agent.sessionId] ?? "",
-             Self.stateWords(row.category)]
-        }
-    }
-
-    /// The row's STATE column word and the sentence word, both findable.
+    /// The state word and the sentence word, both findable (Search).
     static func stateWords(_ category: Category) -> String {
         switch category {
         case .waiting: return "wait waiting needs you"
@@ -458,42 +661,47 @@ struct FleetView: View {
         }
     }
 
-    private func filtered(_ rows: [Row]) -> [Row] {
-        activeProject.isEmpty ? rows : rows.filter { $0.agent.project == activeProject }
-    }
+    // MARK: - the filter
 
-    /// Newest first, undated to the bottom, session id breaking ties — Swift's
-    /// sort promises no stability, so the tiebreak is not optional.
-    private func sorted(_ rows: [Row]) -> [Row] {
-        rows.sorted { lhs, rhs in
-            let l = lhs.agent.startedAt
-            let r = rhs.agent.startedAt
-            switch (l, r) {
-            case let (l?, r?) where l != r: return l > r
-            case (nil, _?): return false
-            case (_?, nil): return true
-            default: return lhs.agent.sessionId < rhs.agent.sessionId
-            }
-        }
-    }
-
-    /// The chips are the board's open projects, the same on every tab. A
-    /// session in a folder not on that list is drawn under ALL only, as on
-    /// the Mac.
-    private var projects: [String] {
-        choice.names(board: snapshot.board)
-    }
-
-    /// What is actually being shown — the one shared choice, resolved on
-    /// *read* because the first body evaluation after a relaunch happens
-    /// before any change is delivered.
+    /// The one shared choice, resolved on *read* because the first body
+    /// evaluation after a relaunch happens before any change is delivered.
     private var activeProject: String {
         choice.active(board: snapshot.board)
     }
+
+    /// The sessions with a hosted terminal, nil while the filter is off.
+    private var terminalSessions: Set<String>? {
+        terminalsOnly ? Set(TerminalSwitcher.entries(snapshot).map(\.sessionId)) : nil
+    }
+
+    /// Whether *New terminal…* is offered: absent, never inert.
+    private var offersTerminal: Bool {
+        PhoneAdhocTerminal.shouldOffer(
+            parityWritable: snapshot.board.parityVerbsWritable,
+            dispatchEnabled: snapshot.board.dispatchEnabled,
+            enrollmentAvailable: snapshot.enrollment.available,
+            enrolled: snapshot.enrollment.enrolled,
+            tools: snapshot.board.tools)
+    }
+
+    private func chooseProject(_ name: String) {
+        choice.handle(.choose(name), on: .fleet)
+        PhoneAnalytics.shared.agentsFilterChanged(kind: "project", on: !name.isEmpty)
+    }
+
+    private func toggleTerminals() {
+        terminalsOnly.toggle()
+        PhoneAnalytics.shared.agentsFilterChanged(kind: "terminal", on: terminalsOnly)
+    }
+
+    private func clearFilter() {
+        choice.handle(.choose(""), on: .fleet)
+        terminalsOnly = false
+        PhoneAnalytics.shared.agentsFilterChanged(kind: "cleared", on: false)
+    }
 }
 
-/// The project chip strip, shared by Fleet and Board so the two tabs filter
-/// the same way: `ALL` pinned outside the sideways scroll, one chip per name,
+/// The project chip strip, the Board's filter: `ALL` pinned outside the sideways scroll, one chip per name,
 /// the highlighted chip always the one resolved by `FleetProjects.resolve`.
 /// It owns no selection — the one shared `PhoneProjectChoice` holds it and
 /// passes the resolved name in as `active`; a press hands the facts back

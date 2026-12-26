@@ -784,6 +784,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `54785d73681c` | The phone does not clip prose | `docs/context-development.md` (same tightening, 6 Dec 2026) | 31 → 23 |
 | `ac1e783183f6` | `/review` reviews a commit (`/review <sh | `docs/context-development.md` (the review reads the main checkout's code map from a card folder, 16 Dec 2026) | 119 → 138 |
 | `57bdfa7e207c` | The detail sheet gains a first-class Plan | `docs/context-panel.md` (document readers select across paragraphs, 24 Dec 2026) | 57 → 57 |
+| `3b72522bd9ed` | A card leads with its summary | `docs/context-panel.md` (the summary is read in the card window, not on the tile, 26 Dec 2026) | 96 → 97 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|

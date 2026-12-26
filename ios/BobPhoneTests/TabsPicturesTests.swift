@@ -351,7 +351,6 @@ final class TabsPicturesTests: XCTestCase {
         let cases: [(menu: Bool, section: MenuSection?, needs: Bool, slot: PhoneTab)] = [
             (false, nil, false, .chief),      // Needs you from the Chief tab's label
             (true, nil, true, .menu),         // Needs you from the Menu's label
-            (true, .terminals, false, .menu), // Terminals' second chip press
         ]
         for one in cases {
             let choice = PhoneProjectChoice(defaults: UserDefaults(suiteName: "push-landing")!)
@@ -389,9 +388,9 @@ final class TabsPicturesTests: XCTestCase {
             wait(2.0)
             gate.unlocked = false
             wait(0.5)
-            PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://terminals")))
+            PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://designSystem")))
             wait(3.0)
-            XCTAssertEqual(titles(window).last, "terminals", "pressed \(pressed): \(titles(window))")
+            XCTAssertEqual(titles(window).last, "Design system", "pressed \(pressed): \(titles(window))")
         }
     }
 

@@ -441,24 +441,17 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
-**The board draws one line per card** (`BoardRowDensity`; the
-phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
-(DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
-(`change_risk`, a label only), NEEDS YOU, ENDED,
-REFUSED, ATTENTION, STARTING, REFINING,
-WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
-session where one is jumpable, and the column's one
-outlined verb (`CardActionWeight`, behind the tile's own gates and arms;
-"In progress" in its place while `being_worked`).
-A click opens that card in place as the tile (`Face.opened`) across the
-row's width, **one at a time**; a revealed card draws opened; a double
-click still reaches the card window. A compact row has no `rowTileCap` and
-no gap views — a release on a line lands before it. **One choice for the
-whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
-renamed, panel-only, off `PHONE_PREFERENCES`), carried to
-`BoardState.compactCards` by `PanelView`.
+**A compact row draws one line per card** (`BoardRowDensity`): face or
+symbol, title, project, the state in words (`CardStateRule`, the phone's
+rule), the one button, with the coral hand where the card waits for the
+person. A tile adds the title whole and a bar where there is an estimate. A
+click opens the card's window. A compact row has no `rowTileCap` and no gap views —
+a release on a line lands before it. **One choice for the whole board**,
+Settings ▸ Board ▸ Compact cards: `board_compact` (on, never renamed,
+panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
+by `PanelView`. The phone's is `BoardTile`, with no choice.
 
 **The phone chooses several cards on a page of its own** (Prep,
 Backlog, Done; `board_refine_batch`, `board_start_batch`,
@@ -474,7 +467,7 @@ search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
@@ -486,10 +479,10 @@ moves the column, never this view. Three releases are no dispatch: **no
 assistant named** refuses in words and does *not* move the card; **Dark Army's
 launcher switched off** and **a card that already has a session** move it
 plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
-dropped into In progress is **held** as `BoardState.pendingUnplanned` —
-nothing is sent — and a `.confirmationDialog` names what is being skipped;
-confirm replays with `skip_plan_gate`. The Start button's arm *is* that
-confirmation on its route: the inline pair asks **"Start without a plan?"**.
+dropped into In progress is **held** as the card's question
+(`BoardState.cardAsk`) — nothing is sent — and confirm replays with
+`skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
+Start button, and every board write goes through `BoardCardActions`.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
@@ -500,12 +493,12 @@ containment. A missing plan file is one orange line plus the path.
 **A card leads with its summary.** `summary` is its own field end to end
 (store column, API allow-list, channel tool argument), because every surface
 must show it **without** the instructions; the prompt preview is the fallback.
-The assistant is chosen **on the card** by the mark switcher
-(`ProviderSwitch`: one focusable group, ← / → / Space / Return / Escape,
-one VoiceOver group named Assistant), gone once a session is bound; no
-surface draws an assistant menu. `ProviderChoice` is the shared rule,
-byte-pinned to the phone (`test_provider_switcher.py`); the key monitor
-stands aside on `KeyRouter.controlFocused` (never `keys.editing`).
+The assistant is chosen from the card's list (*Assistant*) and in the card
+window by the mark switcher (`ProviderSwitch`: one focusable group, ← / → /
+Space / Return / Escape, one VoiceOver group named Assistant), gone once a
+session is bound. `ProviderChoice` is the shared rule, byte-pinned to the
+phone (`test_provider_switcher.py`); the key monitor stands aside on
+`KeyRouter.controlFocused` (never `keys.editing`).
 
 **Clearing Done is a bulk destruction, so it is confirmed against an exact
 set.** `BoardStore.clear_done(expected_count, expected_token)` is one `BEGIN

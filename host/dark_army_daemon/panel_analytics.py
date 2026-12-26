@@ -45,10 +45,12 @@ CARD_VERBS = (
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
-    "review_merge_all", "clear_done", "leave_batch",
+    "review_merge_all", "clear_done", "leave_batch", "move_prep", "move_up",
+    "move_down", "copy_title",
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
-            "library")
+            "library",
+            "context_menu")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -125,7 +127,8 @@ TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
-UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up", "other")
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
+                "plan", "move", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
