@@ -543,6 +543,8 @@ struct PicturePopup: View {
         .onAppear {
             PhoneAnalytics.shared.chatPictureOpened(from: pick.sent ? "person" : "agent")
         }
+        // A full-size picture stays dark on a light phone.
+        .environment(\.colorScheme, .dark)
     }
 }
 

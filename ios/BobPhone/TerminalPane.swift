@@ -200,6 +200,9 @@ struct PhoneTerminalPane: View {
             rows = 0
             feed = nil
         }
+        // A terminal stays dark on a light phone, its header and notices too:
+        // those words stand on the dark ground.
+        .environment(\.colorScheme, .dark)
     }
 
     /// Why the away terminal cannot be read, nil while it can or has ended.
