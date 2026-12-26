@@ -56,7 +56,8 @@ Roles live in `.codex`; `config.toml` is per-machine, from `config.example.toml`
 ## Tests
 
 Run them as `CLAUDE.md`, *Build and test*, writes them: the covering files
-while you fix, then the whole suite once, through the queue, on eight workers.
+while you fix, then the whole suite once, queued, on eight workers (a card:
+at its merge).
 
 The suite is expected green. If a test fails and you did not cause it, report
 it rather than working around it; inside a `/buildidea` run `gate.sh classify`

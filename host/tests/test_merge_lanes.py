@@ -194,6 +194,7 @@ async def test_two_unrelated_cards_are_reviewed_side_by_side(side):
     a, b = await _two(side)
     await side.press(a)
     assert "never run the whole host suite" in side.prompt()
+    assert "nor the whole panel or phone suite" in side.prompt()
     assert side.line(a) == ""
     await side.press(b)
     assert side.reviewing(a) and side.reviewing(b)

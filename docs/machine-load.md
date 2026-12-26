@@ -204,6 +204,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   read from that program's arguments (`id=` or `name=`) and from the phone's
   `device.plist`; an app is left out only when it is known to be on another
   phone, so arguments or a `device.plist` that cannot be read count every app.
+  The copies Xcode makes to test on several phones at once
+  (`XCTestDevices/`, *Clone 2 of iPhone Air*) count as the phone they copy.
   An app is only counted, never signalled or measured, and a widget is not one.
   A frozen run still ends 300 s after its last work; a hung test whose app
   keeps drawing ends by *Too long*.
@@ -646,6 +648,16 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
 
+**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
+`parallelizable` in the scheme, so Xcode makes about five copies of the named
+iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
+It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
+`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
+second: the copies make the Mac busy, so the merge check asks for three
+(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
+(`-parallel-testing-enabled NO`), so both ways stay proved; so does
+`phone-targeted`, whose few classes finish before copies would have started.
+
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only
 `../` hits are `@executable_path` run paths), the byte-identical cross-client
@@ -874,7 +886,9 @@ their own folder again and again.
 - **Keeping a failed run's files.** `DARK_ARMY_RUN_TMPDIR="$TMPDIR"` in front
   of the command makes no folder, which is also how a run "before" is measured.
 - **The caches stay shared and warm**: `DARK_ARMY_SHARED_TMPDIR` names the Mac's
-  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live.
+  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live. Once a day
+  the first host run starts `tools/pycache_prune.py` beside itself, which drops
+  the bytecode of folders that no longer exist and keeps the rest warm.
 - **So do Swift's lock files.** SwiftPM keeps them in `TMPDIR`, so for a command
   naming `swift`, `xcodebuild` or a `phone_` tool they are linked from the run's
   folder into the shared one. The names are SwiftPM's own, read under Swift
