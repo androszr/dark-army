@@ -32,8 +32,9 @@ every open because an older build makes it again.
 so each open folds an episode's gaps of one reason into the earliest, with
 the others counted in `folded` (`_fold_gaps`). No figure moves: the earliest
 gap alone decides whether a sample is partial, and `gap_count` adds `folded`
-(an older build shows the smaller count). Past 50,000 rows it VACUUMs, once
-on a real Mac: 804k rows to 355k, 190 MB to 84 MB, 7.5 seconds.
+(an older build shows the smaller count). A file holding over
+10,000 empty pages is then shrunk (`_give_back_pages`), on a connection of its
+own since a VACUUM is refused beside an open statement; once on a real Mac: 804k rows to 355k, 190 MB to 84 MB, 7.5 seconds.
 
 ## What is measured
 
