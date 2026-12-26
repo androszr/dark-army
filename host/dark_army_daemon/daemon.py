@@ -1876,6 +1876,9 @@ DISMISS_EVICTED_REFUSAL = (
     "Dark Army only lost sight of this agent and it may still be running, so it "
     "stays listed until it is known to have ended.")
 DISMISS_PROMPT_REFUSAL = "A permission prompt from this agent is still open."
+# `reopen_finished_session`'s.
+REOPEN_LIVE_REFUSAL = "This session is already running."
+REOPEN_UNKNOWN_REFUSAL = "Dark Army cannot open this session again."
 
 
 # How long a live session must be quiet before it reads as finished rather than
@@ -2397,6 +2400,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # re-reading the leftover would resurrect the row on the next tick.
         # Cleared once the file itself no longer lists the id.
         self._grok_ended: set[str] = set()
+        # Ended sessions a person opened again (`reopen_finished_session`),
+        # until each one's SessionStart: that start is a reload, not a turn.
+        self._reopened: set[str] = set()
         # Grok sessions whose own process environment has been read for
         # its origin stamp, keyed to the pid it was read from — once per
         # session and pid (`_probe_grok_origin`). A hook message from Grok
@@ -8087,7 +8093,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # compacting a session whose turn was over, must not read as open
         # (`being_worked`). Compaction in mid-turn stays open.
         source = getattr(step, "source", "")
-        if source == "resume" or (
+        reopened = session_id in self._reopened
+        self._reopened.discard(session_id)
+        if source == "resume" or reopened or (
                 source == "compact"
                 and board_queue.turn_closed(self._session_states.get(session_id))):
             fresh["turn_closed"] = True
@@ -10953,6 +10961,55 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and stub.get("alive") is False
                 and stub.get("end_reason") != "evicted")
 
+    def _finished_reopenable(self, stub: dict) -> bool:
+        """A finished row whose session Dark Army can open again in its own
+        terminal: a real tombstone of an assistant that resumes by id, with a
+        folder on record, while Dark Army may start sessions at all."""
+        return bool(self.board_dispatch_enabled
+                    and self._finished_dismissible(stub)
+                    and not self._live_hosted(str(stub.get("session_id") or ""))
+                    and stub.get("provider") in dispatch.REOPENABLE
+                    and stub.get("cwd"))
+
+    def _live_hosted(self, sid: str) -> bool:
+        """A terminal Dark Army hosts, still running, wears this id."""
+        handle = self._pty.for_session(sid)
+        return handle is not None and not self._pty_exited(handle)
+
+    def _reopen_refusal(self, sid: str) -> str:
+        """Why this ended session may not be opened again now, or ""."""
+        if self._tombstone_superseded(sid):
+            return REOPEN_LIVE_REFUSAL
+        if self._live_hosted(sid):
+            return REOPEN_LIVE_REFUSAL
+        tomb = self._finished.get(sid) or {}
+        stub = tomb.get("stub") or {}
+        if tomb.get("end_reason") == "evicted":
+            return DISMISS_EVICTED_REFUSAL
+        if stub.get("provider") not in dispatch.REOPENABLE or not stub.get("cwd"):
+            return REOPEN_UNKNOWN_REFUSAL
+        return ""
+
+    async def reopen_finished_session(self, session_id: str) -> tuple[bool, str]:
+        """Continue an ended session, under its own id, in a terminal Dark Army
+        hosts. Re-checked at the press: a session that is live anywhere is
+        refused, because a second process on one id would write the same
+        history twice. The tombstone stays until the session reports itself."""
+        sid = str(session_id or "")
+        refusal = self._reopen_refusal(sid)
+        if refusal:
+            return False, refusal
+        stub = self._finished[sid]["stub"]
+        provider = str(stub["provider"])
+        ok, detail = await self.open_adhoc_terminal(
+            str(stub["cwd"]), provider, resume=sid)
+        try:
+            self.analytics().track("finished_session_reopened", {
+                "provider": provider, "ok": bool(ok)})
+        except Exception:
+            logger.debug("finished_session_reopened not counted", exc_info=True)
+        return ok, detail
+
     def dismiss_finished_session(self, session_id: str,
                                  via: str = "panel") -> tuple[bool, str]:
         """Drop a finished row's tombstone at a person's request, re-checking
@@ -11279,6 +11336,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # Beside the capabilities, never inside them: their return value is
             # compared by exact dict equality in several tests.
             stub["can_dismiss"] = self._finished_dismissible(stub)
+            stub["can_reopen"] = self._finished_reopenable(stub)
             # The moment the row went quiet, as one absolute stamp beside the
             # age: `idle_seconds` is an age as of *this* build, and a client
             # that subtracts it from a later clock (the frame's `generated_at`,

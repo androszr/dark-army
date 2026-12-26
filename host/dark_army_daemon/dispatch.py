@@ -147,6 +147,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 from typing import Iterable, Optional
 
 from . import card_change_request
@@ -255,6 +256,16 @@ CODEX_CANDIDATES = (
 #: `--reasoning-effort`); empty means Default, no flag at all. The long form `--model` for all
 #: three (claude has no short form; codex and grok accept `-m` too, and one
 #: spelling is easier to audit than three).
+#:
+#: `--trust` (grok 1.0.116, measured 26 Dec 2026): while the person has any
+#: hook of their own, Grok asks "Do you trust the contents of this
+#: directory?" in every new folder, and holds back their own hooks too, so
+#: Dark Army never hears from the session. Dark Army launches only in enrolled
+#: projects, and enrolment is the person's decision that agents may run there
+#: (`trust_marks.trust_enrolled`, the same rule for Claude Code). Grok records
+#: the answer itself in `~/.grok/trusted_folders.toml`.
+GROK_TRUST_FLAG = "--trust"
+
 _ARGV = {
     "claude": lambda exe, prompt, model, effort="": (
         [exe] + (["--model", model] if model else [])
@@ -266,7 +277,7 @@ _ARGV = {
         + ["--", prompt]
     ),
     "grok": lambda exe, prompt, model, effort="": (
-        [exe] + (["--model", model] if model else [])
+        [exe, GROK_TRUST_FLAG] + (["--model", model] if model else [])
         + (["--reasoning-effort", effort] if effort else []) + ["--", prompt]
     ),
 }
@@ -601,10 +612,11 @@ _SUBCOMMANDS = {
         "unarchive", "fork", "cloud", "exec-server", "features", "help",
     }),
     "grok": frozenset({
-        "agent", "completions", "dashboard", "doctor", "du", "disk-usage",
+        "agent", "clone", "completions", "dashboard", "doctor", "du",
+        "disk-usage",
         "export", "help", "inspect", "leader", "login", "logout", "mcp",
         "memory", "models", "plugin", "sessions", "setup", "trace", "update",
-        "version", "v", "worktree", "wrap",
+        "usage", "version", "v", "worker", "worktree", "wrap",
     }),
 }
 
@@ -1019,7 +1031,8 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
 
 def adhoc_argv(tool: str, executable: str) -> list:
-    """The argv of a terminal nobody wrote a card for: `[executable]`.
+    """The argv of a terminal nobody wrote a card for: `[executable]`, and
+    for Grok the fixed `GROK_TRUST_FLAG` after it.
 
     One element, and the property that buys is the whole reason this is a
     function rather than `argv_for(tool, exe, "")`. This module's fifth bound
@@ -1030,13 +1043,60 @@ def adhoc_argv(tool: str, executable: str) -> list:
     `prompt_refusal`, `_SUBCOMMANDS` or `MODELS` to judge — the only thing on
     the command line is a path `resolve_executable` chose from the allowlist.
 
-    `tool` is taken so the signature reads like `argv_for`'s and so a future
-    CLI needing a bare-launch flag has somewhere to put it; it is deliberately
-    unused today, and `adhoc_guard` has already refused a tool that is not in
-    `_EXECUTABLES` before this is reached.
+    `tool` picks the bare-launch flag; `adhoc_guard` has already refused a
+    tool that is not in `_EXECUTABLES` before this is reached.
     """
-    del tool  # named for the signature's sake; see the docstring
+    if tool == "grok":
+        return [str(executable), GROK_TRUST_FLAG]
     return [str(executable)]
+
+
+#: The assistants whose ended session Dark Army can open again in a terminal.
+REOPENABLE = frozenset({"grok"})
+
+
+def same_checkout(folder: str, root: str) -> bool:
+    """Whether `folder` belongs to `root`'s own git repository: no `.git` of
+    its own between the two, or a worktree of `root`'s. A clone nested inside
+    a project is somebody else's code, which enrolling the project did not
+    trust. Blocking file reads; anything unreadable answers False."""
+    here, top = os.path.realpath(folder), os.path.realpath(root)
+    try:
+        while here != top:
+            if not here.startswith(top.rstrip(os.sep) + os.sep):
+                return False
+            mark = os.path.join(here, ".git")
+            if os.path.isfile(mark):
+                with open(mark, encoding="utf-8") as fh:
+                    target = fh.read(4096).partition("gitdir:")[2].strip()
+                own = os.path.join(top, ".git", "worktrees") + os.sep
+                return os.path.realpath(
+                    os.path.join(here, target)).startswith(own)
+            if os.path.lexists(mark):
+                return False
+            here = os.path.dirname(here)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def reopen_argv(tool: str, executable: str, session_id: str,
+                trusted: bool = False) -> Optional[list]:
+    """The argv that continues an ended session under its own id, or None.
+
+    The id must be a canonical UUID: it is the one element here that came off
+    a row, and the shape is what stops it being read as a flag or a title."""
+    if tool not in REOPENABLE:
+        return None
+    try:
+        sid = str(uuid.UUID(str(session_id or "")))
+    except ValueError:
+        return None
+    if sid != session_id:
+        return None
+    # Not this project's own checkout: Grok asks its trust question itself.
+    head = adhoc_argv(tool, executable) if trusted else [str(executable)]
+    return [*head, "--resume", sid]
 
 
 def handoff_argv(argv, session_id: str) -> list:
