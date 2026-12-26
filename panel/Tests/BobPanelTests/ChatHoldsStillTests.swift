@@ -596,6 +596,145 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
     }
 
+    // MARK: - At the end, whatever was heard on the way there
+
+    /// Scrolled up a little, the button on screen.
+    private func openScrolledUpALittle(file: StaticString = #filePath,
+                                       line: UInt = #line) -> Chat {
+        let chat = open()
+        scrollUp(chat, 80)
+        let left = gap(chat.scroll)
+        XCTAssertGreaterThan(left, 40, "not far enough up", file: file, line: line)
+        XCTAssertLessThanOrEqual(left, 110, "too far up", file: file, line: line)
+        XCTAssertTrue(PumpWait.until { self.button(chat) != nil }, "no button to hide",
+                      file: file, line: line)
+        return chat
+    }
+
+    /// The reader reaches the end in this very turn of the run loop, so what
+    /// the test changes next is reported together with the move.
+    private func toEndNow(_ chat: Chat) {
+        let clip = chat.scroll.contentView
+        let y = (chat.scroll.documentView?.frame.height ?? 0) - clip.bounds.height
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        chat.scroll.reflectScrolledClipView(clip)
+    }
+
+    private func assertButtonHides(_ chat: Chat, _ what: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        settle(chat.host, 40)
+        XCTAssertTrue(PumpWait.until { self.button(chat) == nil },
+                      "\(what): the button stayed, \"\(label(chat))\", \(gap(chat.scroll)) pt from the end",
+                      file: file, line: line)
+    }
+
+    private func oneMore(_ text: String) -> [CommChat.Turn] {
+        turns(45) + [CommChat.Turn(seq: 45, kind: "agent", ts: now, text: text)]
+    }
+
+    private func assertALandingHides(_ text: String, file: StaticString = #filePath,
+                                     line: UInt = #line) {
+        let chat = openScrolledUpALittle(file: file, line: line)
+        toEndNow(chat)
+        adopt(oneMore(text))
+        assertButtonHides(chat, "a message landing", file: file, line: line)
+        atNewest(chat.scroll, "a message landing", file: file, line: line)
+        scrollUp(chat, 200)
+        XCTAssertTrue(PumpWait.until { self.label(chat) == "Go to the newest messages" },
+                      "the count was not cleared: \(label(chat))", file: file, line: line)
+    }
+
+    func testALineLandingAsTheyReachTheEndHidesTheButton() {
+        assertALandingHides("M45. Done.")
+    }
+
+    func testALongMessageLandingAsTheyReachTheEndHidesTheButton() {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        assertALandingHides("M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n"))
+    }
+
+    func testTheFieldGrowingAsTheyReachTheEndHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        toEndNow(chat)
+        chat.above.below = 20
+        assertButtonHides(chat, "the field growing")
+    }
+
+    func testTheFieldGrowingALotAsTheyReachTheEndHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        toEndNow(chat)
+        chat.above.below = 100
+        assertButtonHides(chat, "the field growing a lot")
+        atNewest(chat.scroll, "the field growing a lot")
+    }
+
+    func testTheWindowShrinkingAsTheyReachTheEndHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        toEndNow(chat)
+        chat.window.setContentSize(NSSize(width: 860, height: 600))
+        assertButtonHides(chat, "a smaller window")
+    }
+
+    func testTheWayDownWithTheWheelHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        wheel(chat, -400)
+        assertButtonHides(chat, "the wheel")
+    }
+
+    func testTheWorkingLineAppearingOnArrivalLeavesNoButton() {
+        let chat = openScrolledUpALittle()
+        toEndNow(chat)
+        feed(chat.client, running: true)
+        assertButtonHides(chat, "the working line")
+    }
+
+    func testThePressWhileAReplyGrowsHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        var list = turns(45)
+        XCTAssertTrue(PumpWait.until { self.button(chat)?.accessibilityPerformPress?() == true })
+        for _ in 0..<4 {
+            list = grown(list)
+            adopt(list)
+            settle(chat.host, 3)
+        }
+        assertButtonHides(chat, "a press as a reply grows")
+        atNewest(chat.scroll, "a press as a reply grows")
+    }
+
+    func testTheWayDownWhileAReplyGrowsHidesTheButton() {
+        let chat = openScrolledUpALittle()
+        var list = turns(45)
+        for _ in 0..<4 {
+            list = grown(list)
+            adopt(list)
+            wheel(chat, -600)
+            settle(chat.host, 3)
+        }
+        wheel(chat, -600)
+        assertButtonHides(chat, "the wheel as a reply grows")
+    }
+
+    func testScrollingUpAgainBringsTheButtonBack() {
+        let chat = openScrolledUpALittle()
+        toEndNow(chat)
+        adopt(oneMore("M45. Done."))
+        wheel(chat, -600)
+        assertButtonHides(chat, "at the end")
+        scrollUp(chat, 80)
+        XCTAssertTrue(PumpWait.until { self.button(chat) != nil }, "the button never came back")
+        assertHolds(chat, "a message after scrolling up again") { adopt(plus(turns(45), 2)) }
+    }
+
+    /// What the resting check runs holds the view that holds the keeper, so
+    /// it is dropped with the view.
+    func testLeavingTheChatLetsTheRestingCheckGo() throws {
+        let chat = open()
+        let keeper = try XCTUnwrap(all(CommPlaceProbe.View.self, in: chat.host).first?.keeper)
+        XCTAssertNotNil(keeper.rested, "the resting check was never set")
+        chat.window.contentView = nil
+        XCTAssertTrue(PumpWait.until { keeper.rested == nil }, "the check was kept")
+    }
+
     // MARK: - The person's own acts
 
     func testTheirOwnMessageSentWhileScrolledUpGoesToIt() {

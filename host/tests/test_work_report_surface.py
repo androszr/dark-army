@@ -127,7 +127,9 @@ def test_both_models_decode_the_parts_tolerantly(root):
 def test_neither_row_puts_the_headline_before_the_title(root):
     # The headline in front pushed the title off the row's lines, so the row
     # read "Changed: …" over a detail titled something else (25 Sep 2026).
-    table = (root / "ProcessTable.swift").read_text(encoding="utf-8")
+    # The phone's agent row is drawn by Agents, not by a table of its own.
+    name = "FleetView.swift" if root == PHONE else "ProcessTable.swift"
+    table = (root / name).read_text(encoding="utf-8")
     assert "WorkReport.rowLead(" not in table
     assert "cardLine" in table
 

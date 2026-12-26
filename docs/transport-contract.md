@@ -1311,6 +1311,12 @@ is the Mac panel's own loopback verb (desk token and Origin through
 
 `mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Agents, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
 
+`delivery_open` opens the Delivery Lead's one conversation or finds it alive.
+It reads no field, is on `LAN_ACTIONS` and `REMOTE_ACTIONS`, and is refused to
+the paired bot. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
+both sealed `state` reads: words, counts and fix ids, **no path, commit or
+session id**.
+
 `model = local:<tag>` is accepted on the existing `board_update` / `board_create` `model` field of both sealed doors (shape-checked in the store; Start re-checks the tag against Ollama's live list). `step_model` is **loopback-only**: `_door_payload` drops it from **every** sealed action (not a named list: `board_reset`, `board_reorder` and any verb added later that reads `_board_fields` are covered) on both doors and for the paired bot, dropped rather than refused so the rest of the write lands.
 
 ## An answer may be the person's own words (21 Dec 2026)

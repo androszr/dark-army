@@ -8,7 +8,7 @@ anything.
 
 Cipher is chief of staff; the other nineteen faces lead product areas. The
 steps under a lead keep their canonical agent names. A portrait changes neither
-a helper's job nor what it may touch. See [Delivery leads and areas](delivery-leads.md).
+a helper's job nor what it may touch. See [Area leads and areas](area-leads.md).
 
 ## The seven
 
@@ -146,7 +146,7 @@ verifier runs `check`, re-runs the tests itself and reports one line,
 `Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE`, that never fails
 the run. A finished card lists its tests first.
 
-## Delivery leads and banners
+## Area leads and banners
 
 Area selection belongs to the card. Its usual lead is offered in the Area
 picker; Start names the session from the area's available pool. Refine

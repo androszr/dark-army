@@ -81,7 +81,9 @@ def test_the_dashboard_keeps_no_jump_list():
     # Comm left the grid: the leads are a row on Agents.
     menu = _enum(_read(MENU), "MenuSection")
     assert "comm" in set(re.findall(r"\$0 != \.(\w+)", menu))
-    assert 'title: "Lead Agents"' in _read(PHONE / "FleetView.swift")
+    agents = _read(PHONE / "FleetView.swift")
+    assert 'title: "Lead Agents"' not in agents
+    assert "AgentsRules.Lead(" in agents and "openLeads" in agents
 
 
 def test_every_row_has_an_icon_a_name_and_a_line():
