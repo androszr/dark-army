@@ -44,6 +44,11 @@ enum AgentsPageRules {
     static func namesProjects(_ groups: [Group]) -> Bool {
         Set(groups.flatMap { $0.rows.map(\.agent.project) }).count > 1
     }
+
+    /// What VoiceOver says for a finished row's button.
+    static func openLabel(_ nickname: String) -> String {
+        "Open \(nickname) in a terminal"
+    }
 }
 
 /// Every session of the projects shown, by group. The rows are the panel's
@@ -118,7 +123,7 @@ struct AgentsPage<Row: View>: View {
                 LookVerbButton(
                     verb: LookVerb(id: "reopen", title: opening ? "Opening\u{2026}" : "Open in terminal",
                                    role: .outlined,
-                                   spoken: "Open \(agent.nickname) in a terminal",
+                                   spoken: AgentsPageRules.openLabel(agent.nickname),
                                    action: { actions.reopen(agent, client: client) }),
                     size: .small)
                     .disabled(actions.reopening != nil)
