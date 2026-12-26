@@ -170,81 +170,7 @@ anchor the menu bar sends on `show` picks the *screen*, nothing more.
 
 ## Settings is a window with a sidebar, built from one descriptor tree
 
-**Lead Agents' proposals** draw as `SettingProposalBar`, one strip above
-the page whose row each concerns: the daemon's sentence verbatim, **Apply**
-(which calls `SettingsActions.sendToggle`, the row's own call, only when
-`SettingProposalRules.command` finds a live toggle row on the panel's own twin
-of `setting_asks.PROPOSABLE`) and **Dismiss**. `SettingsLocator` finds a row's
-page for the entry's press and for Lead Agents' open request, and
-flattens the inventory `SettingsInventoryPublisher` posts: a projection of
-`SettingsMenuModel.rows`, never a second inventory. `SettingsOpenWatcher`
-records the first frame's serial and acts on nothing, and acts later only on
-a higher serial stamped within 30 s.
-
-`SettingsMenuModel.rows` is the only inventory; the ⋯ button, **Settings…**
-and ⌘, open `SettingsWindowController` (`SettingsWindow.swift`; `show` never
-re-presents it). `SettingsSearch.groups` heads each submenu and files loose
-rows under `looseSection`'s headings (**Sessions**, **Board**, **This app** —
-headings, never rows); `filter` matches every token against title, tooltip,
-block and heading. The toggle overlay clears **only** on a `$context` publish.
-A **key is never renamed** — `preferences.json` is written in keys, so a
-rename reads as *absent* and silently resets that switch. `session_timeout`
-lives in `preferences.DEFAULTS`.
-
-**`SettingsSections.placement` is the second heading table**, beside
-`looseSection` (`SettingsSections.swift`, Foundation only): it places every
-*group* on one of nine sidebar sections — **General** (Notifications, Panel
-size, Hosted terminal, Dictation), **Sessions**, **Board** (the loose board switches, then
-Pipeline), **Models**, **Projects**, **Devices**, **Security**, **Pilot lessons** (the shared lessons
-pilots keep about running a goal, `docs/pilot-lessons.md`), **Advanced**
-(Advanced, then Design system) — or in the sidebar's **foot** (the kill
-switch, Restart, Quit, on every section). It names groups, never rows, and a
-group it does not know has no placement at all: there is no fallback section,
-and `SettingsSectionsTests` fails on it. The tree is not reordered to match —
-the kill switch is still the inventory's first row
-(`testKillSwitchLeadsTheInventory`), *drawn* in the foot.
-
-**Every row shows its explanation.** One row shape (`SettingsRows.swift`):
-the label, the tooltip drawn as a second line under it (the hover stays),
-the control on the right — a switch, a segmented control for a pick run of
-up to four, a pop-up above that, a bordered button for a verb (never the
-unchosen-option look), facts in a fixed-width selectable face.
-**`SettingsSections.dependents`** names the rows that only matter while a
-master switch is on (*Dark Army may start sessions* → Pipeline; *Phone
-access* → the away rows): drawn indented and dimmed on the master's *drawn*
-(optimistic) state, and **never `.disabled`** — the phone's two switches are
-independent by design. A phone's away lengths stay `.custom` rows ticked from
-`SettingsRow.checked`, never `.pick`, whose channel knows nothing of
-`relay.json`.
-
-**Models is a table**: `SettingsModelsTable` regroups the Agent models pick
-runs into roles down and assistants across, one pop-up per cell, sending
-only a changed choice. **Projects is a list and a detail**
-(`SettingsProjectsPage`): the enrolled folders keyed by the root off
-`submenu:project:<root>`, never the label; the chosen one's agent pack,
-Knowledge and Checks beside the list, then its own model table (Inherit
-first) and Un-enrol under both panes at full width — beside the list three
-columns do not fit. `SettingsModelsGridMetrics.minimumWidth` fits the page
-at 720 and at 860, and cells anchor and flash, never a `GridRow`.
-
-**Search spans every section.** `SettingsSearch.hits` runs the unchanged
-`filter` page by page, the foot last, and each hit carries a **crumb**: the
-section's title, then the group's unless it repeats the section or the
-section holds one group, then the entry's block (*Board › Pipeline*,
-*Projects › proj*; the foot is *Sidebar*). Pressing a hit opens its section
-(and project), scrolls to the row and flashes it — an outline instead under
-Reduce Motion — and the row clears the mark when the flash ends;
-`jump(to:)` clears it itself after `markSeconds`, so a target that draws no
-flash never strands it.
-
-**Keys.** ⌘1…⌘9 pick a section through zero-size buttons on this window only
-(never the main menu, which would make them app-wide); ↑ / ↓ move the
-sidebar's selection, wrapping, once it holds the keyboard; Escape clears the
-query first and closes the window second. The section, the project and the
-frame are remembered for the life of the process and never persisted.
-`SettingsWindowMetrics`: opens at **860 × 620**, floors at **720 × 520**, a
-210pt sidebar; the frame is clamped back on screen on every present. The
-window is **unscaled**.
+In full: `docs/settings-window.md`.
 
 ## The keyboard is one reader, and the verbs are one object
 
@@ -689,8 +615,7 @@ SwiftUI into a canvas `1 / factor` as many points across, so every
 `PanelMetrics` constant, every `Theme.mono` size, every literal frame and
 every padding grows together. Neither `PanelMetrics` nor `Theme.mono` is
 edited; they stay in logical points. The four named steps (100/125/150/175)
-are `PanelScale.steps`; the settings window's **Panel size** row, gone on
-20 Sep 2026, came back on 25 Sep 2026 as one pick per step (ticked through
+are `PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through
 `PanelScale.resolved`), because the dial was otherwise unreachable — the key
 is never renamed and `set_panel_scale` still rides the stdin/stdout channel
 and no daemon action table.

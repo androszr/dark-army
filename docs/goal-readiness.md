@@ -157,7 +157,7 @@ schedules and Start when planned all run whatever the count says.
 - **Where it shows**: Settings, Projects, a project, *Hard rules · N rules
   are only asked for · ...* (a press opens the window); the goal card's
   tile and card window under the readiness line; the card window's and the
-  composer's Start when planned tick; Settings, Board, Maintenance for Dark
+  composer's Start when planned tick; Settings, This Mac, Night maintenance for Dark
   Army's own checkout. Every sentence is the daemon's `line`; the panel
   counts nothing and chooses amber from `prose_only` only. The window is
   `HardRulesWindow.swift`, an auxiliary window of the panel.

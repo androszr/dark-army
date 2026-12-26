@@ -159,7 +159,7 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    <file> --ref <branch>`) when it has `workflow_dispatch`, since a workflow
    may refuse a re-run (stockHODL's TestFlight build number refuses
    `run_attempt` above 1), else `gh run rerun --failed` — at most
-   `deploy_ci_reruns` times — the preference behind Settings → Pipeline →
+   `deploy_ci_reruns` times — the preference behind Settings → Board →
    *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
    `deploys.CI_RERUNS`, 2; clamped by
    `DeployVerbsMixin.set_deploy_ci_reruns`). A repository that re-runs such a
