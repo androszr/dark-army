@@ -187,7 +187,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   **Keep going for a week** press opened) and five-hour budget and by its
   card cap (a loop's: its open-card cap, `docs/standing-loops.md`);
   Dark Army presses Review & merge on a running (or pilot-closed, finishing)
-  goal's finished cards itself (a STOP, conflict or failed check is the
+  goal's finished cards itself (a STOP or unrepaired conflict or check is the
   person's) and closes the waiting cards a merged goal card's plan
   `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals

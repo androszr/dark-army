@@ -57,6 +57,7 @@ _SKIPPED_MAX = 500
 _FAILED_CHECK = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b",
                            re.MULTILINE)
 _LOG_TAIL_BYTES = 256_000
+_CARRIED = (b"merge check: skipped ", b"merge check: carried ")
 _RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
                            re.MULTILINE)
 _RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
@@ -788,6 +789,18 @@ class MergeLanesMixin:
         return tuple(
             list(dict.fromkeys(found.findall(text)))[:_RERUNS_MOST]
             for found in (_RERUN_PASSED, _RERUN_CARD))
+
+    @staticmethod
+    def _lane_carried_sync(log_path: str) -> int:
+        """How many suites a check did not run whole, because they had passed
+        on this branch before. **Executor.**"""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                return min(9, sum(1 for line in handle
+                                  if line.startswith(_CARRIED)))
+        except OSError:
+            return 0
 
     async def _lane_note_reruns(self, card: dict, passed: list,
                                 needs_card: list) -> None:

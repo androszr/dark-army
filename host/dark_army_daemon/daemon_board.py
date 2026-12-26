@@ -12658,6 +12658,8 @@ class BoardVerbsMixin:
             if entry.get("ended"):
                 continue  # marked; the loop settles it
             if sid:
+                if sid in live and entry.get("continued"):
+                    entry["seen"] = True
                 if sid not in live:
                     if now - float(entry.get("restored_at") or 0.0) \
                             < self._RESTORED_CONSULT_GRACE:
@@ -12789,6 +12791,16 @@ class BoardVerbsMixin:
                 self._fast_verdict(cid, entry, text)
                 return {"id": cid, "title": "a Delivery Lead fix",
                         "project": entry.get("project") or ""}, "answered"
+            if entry.get("purpose") == "review_merge":
+                tries = int(entry.get("form_tries") or 0)
+                again = merges.answer_unusable(text)
+                if again and tries < merges.REVIEW_FORM_TRIES:
+                    # The reviewer is still here: it completes its own
+                    # answer rather than the card starting over.
+                    entry["form_tries"] = tries + 1
+                    logger.info("card %s: its review was asked to answer "
+                                "again", cid[:8])
+                    return None, again
             # An answer under way: the settle step leaves the entry alone.
             entry["answering"] = True
             msg = None
@@ -20167,11 +20179,10 @@ class BoardVerbsMixin:
 
     async def _review_merge_after_merge(self, card_id: str) -> None:
         """A merge that a Review & merge SHIP fired has ended. When the main
-        line overtook it — another card landed between the review and the
-        merge, so it stopped on a conflict or `TRUNK_MOVED` — Dark Army
-        starts the next round itself instead of leaving the person a Fix, a
-        new review and another press: the next helper brings the main line
-        in, re-checks only that and answers again. Bounded by
+        line overtook it (a conflict or `TRUNK_MOVED`) or its checks failed,
+        Dark Army starts the next round itself instead of leaving the person
+        a Fix, a new review and another press: the same reviewer, opened
+        again where it can be, repairs that alone and answers again. Bounded by
         `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands."""
         auto = getattr(self, "_review_merge_auto", None) or {}
         cid = str(card_id or "")
@@ -20197,7 +20208,8 @@ class BoardVerbsMixin:
             return
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
-        overtaken = state == "conflict" or (
+        red = state == "checks_failed"
+        overtaken = red or state == "conflict" or (
             state == "blocked" and merges.trunk_moved(note))
         if not overtaken:
             if state == "merged":
@@ -20212,10 +20224,13 @@ class BoardVerbsMixin:
             logger.info("review+merge: card %s overtaken %d times; the stop "
                         "stands", cid[:8], next_round)
             return
-        logger.info("review+merge: card %s was overtaken by the main line; "
-                    "starting round %d", cid[:8], next_round + 1)
+        logger.info("review+merge: card %s %s; starting round %d", cid[:8],
+                    "failed its checks" if red
+                    else "was overtaken by the main line", next_round + 1)
         # This round's words are the recorded stop, not an earlier landing's.
-        self._lane_meta_set(cid, again="", note="", red="")
+        self._lane_meta_set(
+            cid, again="", note="",
+            red=merges.CHECKS_RED_NOTE.format(note) if red else "")
         task = asyncio.ensure_future(self._review_merge_next_round(
             cid, next_round))
         self._merge_tasks.add(task)
@@ -20467,7 +20482,10 @@ class BoardVerbsMixin:
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
-                duration_seconds=seconds, rerun_tests=len(reruns))
+                duration_seconds=seconds, rerun_tests=len(reruns),
+                carried_suites=await loop.run_in_executor(
+                    None, self._lane_carried_sync, log)
+                if check_landing and log else 0)
             await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
@@ -21904,12 +21922,18 @@ class BoardVerbsMixin:
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
             resumed = bool(meta.get("resumed"))
+            # A repair is the work of the reviewer that said SHIP.
+            again_sid, again_account = "", None
+            if round_ > 0 and not resumed:
+                again_sid, again_account = \
+                    await self._reviewer_to_continue(cid, path)
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
                 retry_note=retry_note, plan_rubric=plan_rubric,
                 landing_runs_all=side, red_note=red_note,
-                resumed_note=(merges.REVIEW_RESUMED_ORDERS
-                              if resumed else ""))
+                resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed
+                              else merges.REVIEW_CONTINUED_ORDERS
+                              if again_sid else ""))
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -21935,7 +21959,9 @@ class BoardVerbsMixin:
                 model=m_model, effort=m_effort, fallback=m_fallback,
                 picked=m_picked, launch_name=name)
             argv = dispatch.with_session_name("claude", argv, name)
-            argv = await self._review_account_wrap(argv)
+            if again_sid:
+                argv = dispatch.continue_argv(argv, again_sid) or argv
+            argv = await self._review_account_wrap(argv, again_account)
             if argv is None:
                 return False, merges.REVIEW_NO_ROOM_REFUSAL
             baseline = self._live_session_ids()
@@ -21980,6 +22006,11 @@ class BoardVerbsMixin:
                 "title": str(card.get("title") or ""),
                 "line_since": line_since,
             }
+            if again_sid:
+                # Known by its id, so never bound by elimination. The grace
+                # is the time it has to appear.
+                self._consults[cid].update(
+                    session_id=again_sid, continued=True, restored_at=now)
             if resumed:
                 self._lane_meta_set(cid, resumed=False)
             if side:
@@ -22101,6 +22132,11 @@ class BoardVerbsMixin:
             pending[card_id].update(lanes=True,
                                     title=str(card.get("title") or ""))
         self._review_merge_pending = pending
+        # Who to open again should the merge need a repair.
+        self._lane_meta_set(card_id, reviewer={
+            "session_id": session_id,
+            "account": self._session_account(session_id)}
+            if session_id else None)
         # Every complete SHIP closes the reviewer's terminal.
         if session_id:
             try:
@@ -22138,7 +22174,7 @@ class BoardVerbsMixin:
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
             if entry.get("purpose") == "review_merge":
-                for key in ("line_since", "ended"):
+                for key in ("line_since", "ended", "continued"):
                     if entry.get(key) is not None:
                         consults[str(cid)][key] = entry[key]
                 stop = stops.get(str(entry.get("session_id") or ""))
@@ -22255,6 +22291,8 @@ class BoardVerbsMixin:
                             entry["line_since"])
                     if entry.get("ended"):
                         self._consults[str(cid)]["ended"] = str(entry["ended"])
+                    if entry.get("continued"):
+                        self._consults[str(cid)]["continued"] = True
                     self._restore_review_limit_stop(
                         str(entry.get("session_id") or ""),
                         entry.get("limit_stop"))

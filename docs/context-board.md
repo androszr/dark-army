@@ -248,7 +248,7 @@ every gate included; a SHIP merges, one-way or two-way — the Review & merge
 press is the go-ahead, whoever pressed it (13 Dec 2026, at the person's word:
 a one-way SHIP used to arm nothing and wait for a second MERGE press). A
 stored one-way SHIP left unmerged is merged at its reviewed tip, without a
-second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
+second review, by the next Review & merge press or by `merge_card` here. A STOP, or a conflict or failed check its rounds did not repair, sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
 session itself still never merges. A press that only waited on the card's

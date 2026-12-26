@@ -29,6 +29,10 @@ A failing test is run again only when the Mac was overloaded (`second_chance`):
 at most `RERUN_MOST` of them, none whose own file or subject the card changed,
 each three times alone, and all green. It is said in the output and written
 down (`docs/machine-load.md`, *A test that failed on an overloaded Mac*).
+A suite that passed whole on an earlier merge commit of the same branch is not
+run whole again for a small change since (`carried`): an app the change does not
+touch is left out, and the host runs what `tools/touched_tests.py` picks beside
+the tests that were red. Any doubt runs the whole suite.
 Exit 0 is green; 75 means nothing was proved
 (the test queue gave up or ended a stuck run, or another run held the
 simulator) and only those locks can cause it; anything else is red, and red
@@ -77,6 +81,19 @@ RERUN_NAME = "overload-reruns.jsonl"
 RERUN_WEEK = 7 * 86400.0
 RERUN_CARD_AT = 3
 RERUN_KEEP = 500
+#: Which merge commits a suite ran whole on, beside the test queue's record. A
+#: later check of the same branch may build on one this long, over at most so
+#: many changed files.
+CARRY_NAME = "landing-passes.json"
+CARRY_SECONDS = 86400.0
+CARRY_FILES = 25
+CARRY_KEEP = 200
+#: Red tests a repair may be checked by name; more than this runs it all.
+CARRY_RED = 20
+#: A change to these decides what a check proves, so nothing is carried over.
+_CARRY_NEVER = ("tools/", ".claude/skills/buildidea/", "host/requirements",
+                "host/pyproject", "host/tests/conftest.py", "host/tests/guard_tier.py",
+                "host/tests/slow_tier.py")
 #: Files that no test's subject is.
 _NOT_CODE = (".md", ".json", ".txt", ".jsonl", ".png", ".html")
 _ID = re.compile(r"^[A-Za-z0-9_./-]+$")
@@ -184,6 +201,117 @@ def touched_args(root: Path) -> list:
         return words[1:]
     except (OSError, ValueError, subprocess.SubprocessError):
         return whole
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _git_out(root: Path, *args: str) -> str:
+    """Git's answer, or an error for the caller's one `except`."""
+    done = subprocess.run(["git", "-C", str(root), *args], check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          timeout=120)
+    return done.stdout.decode("utf-8", "surrogateescape").strip()
+
+
+def _carry_rows() -> list:
+    """The whole runs on record, oldest first; `[]` when unreadable."""
+    try:
+        rows = json.loads((suite_lock.lock_path().parent / CARRY_NAME)
+                          .read_text(encoding="utf-8"))["rows"]
+        now = time.time()
+        return [row for row in rows if isinstance(row, dict)
+                and isinstance(row.get("commit"), str)
+                and re.match(r"^[0-9a-f]{40,64}$", row["commit"])
+                and isinstance(row.get("branch"), str)
+                and isinstance(row.get("red"), list)
+                and all(isinstance(n, str) for n in row["red"])
+                and 0 <= now - float(row["at"]) <= CARRY_SECONDS]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def note_whole(root: Path, key: str, branch: str, red: "list | None") -> None:
+    """This merge commit of `branch` ran `key` whole, and only `red` failed.
+    With None, what failed is not known, and no earlier run of the branch may
+    speak for the suite any more. Never the reason a check fails."""
+    if not branch:
+        return
+    try:
+        commit = _git_out(root, "rev-parse", "--verify", "HEAD")
+        _git_out(root, "rev-parse", "--verify", "HEAD^2")
+        rows = [r for r in _carry_rows()
+                if (r["branch"], r.get("suite")) != (branch, key)]
+        if red is not None:
+            rows.append({"commit": commit, "suite": key, "branch": branch,
+                         "red": list(red), "at": time.time()})
+        path = suite_lock.lock_path().parent / CARRY_NAME
+        spare = path.with_name("%s.%d.tmp" % (CARRY_NAME, os.getpid()))
+        out = os.open(str(spare), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(out, "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "rows": rows[-CARRY_KEEP:]}, handle)
+        os.replace(str(spare), str(path))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+
+
+def carried(root: Path, key: str, branch: str) -> "list | None":
+    """What is left to run of a suite that ran whole on an earlier merge commit
+    of this branch: `[]` nothing, pytest arguments, or None for all of it. Only
+    a whole run is built on, never a carried one, so doubts do not add up."""
+    if not branch:
+        return None
+    try:
+        parents = [_git_out(root, "rev-parse", "--verify", one)
+                   for one in ("HEAD^1", "HEAD^2")]
+        for row in reversed(_carry_rows()):
+            if (row["branch"], row.get("suite")) != (branch, key):
+                continue
+            before = row["commit"]
+            try:
+                # The same branch, further on, over the same main line.
+                for parent, now in zip(("^1", "^2"), parents):
+                    _git_out(root, "merge-base", "--is-ancestor", before + parent, now)
+            except subprocess.CalledProcessError:
+                continue
+            try:
+                # Landed already: this is new work under an old name.
+                _git_out(root, "merge-base", "--is-ancestor", before + "^2",
+                         parents[0])
+                return None
+            except subprocess.CalledProcessError:
+                pass
+            return _left_since(root, key, before, row["red"])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _left_since(root: Path, key: str, before: str, red: list) -> "list | None":
+    changed = [p for p in _git_out(root, "diff", "--name-only", "--no-renames",
+                                   "-z", before, "HEAD").split("\0") if p]
+    if len(changed) > CARRY_FILES or any(
+            p.startswith(_CARRY_NEVER) for p in changed):
+        return None
+    if key != "host_tests":
+        apps = ("panel/", "ios/") if key == "panel_tests" else ("ios/",)
+        return None if red or any(p.startswith(apps) for p in changed) else []
+    if not changed and not red:
+        return []
+    scratch = tempfile.mkdtemp(prefix="dark-army-landing-carry-")
+    try:
+        import touched_tests
+
+        Path(scratch, "pre-ship-head.txt").write_text(before + "\n", encoding="utf-8")
+        first, why, command = touched_tests.pick(root, Path(scratch))
+        words = shlex.split(command)
+        # The picker's "unsure" leans on a whole run later; there is none here.
+        if first.startswith("TOUCHED: full") or len(words) < 2 \
+                or any(line.startswith("unsure:") for line in why):
+            return None
+        # A red test that is gone, or renamed, cannot be run by name.
+        if any(not (root / "host" / n.split("::", 1)[0]).is_file() for n in red):
+            return None
+        return words[1:] + red
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -531,8 +659,9 @@ def iphone(env: dict, root: "Path | None" = None) -> str:
 
 def check(key: str, root: Path, main_root: str, env: dict,
           runner, left: "tuple[float, float]", fast: bool = False,
-          names: "list | None" = None) -> tuple:
-    """One gate: `run`'s answer. With `names`, those tests alone."""
+          names: "list | None" = None, args: "list | None" = None) -> tuple:
+    """One gate: `run`'s answer. With `names`, those tests alone; with `args`,
+    the host's tests by those arguments."""
     if key == "ruff":
         venv = venv_of(root, main_root)
         if venv is None or not (venv / "bin/ruff").is_file():
@@ -545,6 +674,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
             print("merge check: no host/.venv here or in the main checkout")
             return EXIT_RED, False, 0.0, 0.0
         args = ["-q", "-p", "no:cacheprovider", *names] if names \
+            else args if args \
             else touched_args(root) if fast \
             else ["-q", "-n", "8", "-p", "no:cacheprovider"]
         return runner(queued(root, "", [str(venv / "bin/pytest"), *args],
@@ -590,6 +720,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     env = os.environ if env is None else env
     root = Path(root or env.get("DARK_ARMY_WORKTREE") or os.getcwd())
     main_root = env.get("DARK_ARMY_ROOT", "")
+    branch = str(env.get("DARK_ARMY_BRANCH") or "")
     child = environment(env)
     fast = env.get("DARK_ARMY_CHECK_SCOPE") == "fast"
     child.pop("DARK_ARMY_CHECK_SCOPE", None)
@@ -599,7 +730,15 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     wait_limit = wait_budget(env)
     waited = tested = 0.0
     for key in keys:
+        left = None if fast else carried(root, key, branch)
+        if left == []:
+            print("merge check: skipped %s (passed on this branch's last check, "
+                  "and nothing it covers changed since)" % key, flush=True)
+            continue
         print("merge check: %s" % key, flush=True)
+        if left:
+            print("merge check: carried %s (only what changed since its last "
+                  "whole run)" % key, flush=True)
 
         def again(names: list, key=key) -> bool:
             nonlocal waited, tested
@@ -617,10 +756,13 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
 
         code, queue_ended, waiting, testing, *proof = check(
             key, root, main_root, child, runner,
-            (wait_limit - waited, TEST_SECONDS - tested), fast)
+            (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
         waited += waiting
         tested += testing
+        whole = not fast and not left
         if code == 0:
+            if whole:
+                note_whole(root, key, branch, [])
             continue
         # Ended with the testing budget spent: the tests ran too long.
         too_long = queue_ended and code == EXIT_STUCK and tested >= TEST_SECONDS
@@ -630,9 +772,16 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                   "lock did not let it finish" % key, flush=True)
         elif not queue_ended and second_chance(
                 key, root, proof[0] if proof else None, again):
+            if whole:
+                note_whole(root, key, branch, [])
             continue
         else:
             red = True
+            if whole:
+                names = failed_tests(key, proof[0]) if proof \
+                    and not queue_ended and key == "host_tests" else None
+                note_whole(root, key, branch, names if names
+                           and len(names) <= CARRY_RED else None)
             print("merge check: %s failed (exit %d)" % (key, code), flush=True)
             if too_long:
                 print("merge check: the tests ran past %d minutes"

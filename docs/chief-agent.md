@@ -1054,7 +1054,7 @@ starts `Hold the merge:`, and he tells the person why in one line, never as a
 question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
-helper could not repair, and a card they asked to see first. A Lead does not
+helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
