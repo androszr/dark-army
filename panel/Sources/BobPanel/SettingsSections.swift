@@ -3,47 +3,59 @@ import Foundation
 /// The settings window's nine sidebar sections, in the order the sidebar
 /// lists them and ⌘1…⌘9 reach them.
 enum SettingsSectionID: String, CaseIterable, Identifiable {
-    case general, sessions, board, models, projects, devices, security, pilotLessons, advanced
+    case general, board, accounts, models, projects, devices, security, thisMac, advanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: return "General"
-        case .sessions: return "Sessions"
         case .board: return "Board"
+        case .accounts: return "Accounts"
         case .models: return "Models"
         case .projects: return "Projects"
         case .devices: return "Devices"
         case .security: return "Security"
-        case .pilotLessons: return "Pilot lessons"
+        case .thisMac: return "This Mac"
         case .advanced: return "Advanced"
         }
     }
 
-    /// The page's one-line lede, from the approved mockup.
+    /// The page's one line under its title.
     var subtitle: String {
         switch self {
         case .general:
-            return "How Dark Army gets your attention, how big the panel draws, dictation, and talking to the Chief Agent."
-        case .sessions:
-            return "What Dark Army does inside a running session."
+            return "The look, notifications, chats, voice and privacy."
         case .board:
-            return "Starting, queueing and finishing work from the board."
+            return "Starting, working, finishing and the look of the board."
+        case .accounts:
+            return "Which Claude account the sessions Dark Army opens sign in as."
         case .models:
-            return "Which model each assistant runs on, machine-wide. A project can "
-                + "override any one choice under Projects."
+            return "Which model runs what. A project can choose its own under Projects."
         case .projects:
-            return "Enrolled folders, their agent pack, knowledge, checks and model overrides."
+            return "The folders Dark Army watches, and what each one has."
         case .devices:
-            return "Your paired phone and how it reaches this Mac."
+            return "Your paired phones and how they reach this Mac."
         case .security:
-            return "Refused attempts to reach Dark Army over the phone doors."
-        case .pilotLessons:
-            return "What goal pilots have learnt about planning, shared by every goal. "
-                + "Earlier versions are kept, and Restore brings one back."
+            return "Refused tries to reach Dark Army from a phone's way in."
+        case .thisMac:
+            return "Dark Army itself on this Mac: rebuilding, night chores and stopping."
         case .advanced:
-            return "Repairs, diagnostics and development tools. You should rarely need these."
+            return "Repairs, temporary folders and tools. You should rarely need these."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .board: return "square.grid.3x2"
+        case .accounts: return "person.crop.circle"
+        case .models: return "cpu"
+        case .projects: return "folder"
+        case .devices: return "iphone"
+        case .security: return "lock.shield"
+        case .thisMac: return "laptopcomputer"
+        case .advanced: return "wrench.and.screwdriver"
         }
     }
 
@@ -53,7 +65,7 @@ enum SettingsSectionID: String, CaseIterable, Identifiable {
     }
 }
 
-/// One section's page: its groups, in the section table's member order.
+/// One section's page: its headings, in the homes table's order.
 struct SettingsPage: Equatable, Identifiable {
     var id: SettingsSectionID
     var groups: [SettingsGroup]
@@ -61,52 +73,43 @@ struct SettingsPage: Equatable, Identifiable {
     var title: String { id.title }
 }
 
-/// Where each `SettingsGroup` is drawn. **The second heading table**, beside
-/// `SettingsSearch.looseSection`: it names sections for *groups*, never rows,
-/// so `SettingsMenuModel.rows` stays the only inventory. A group this table
-/// does not know has no placement at all — there is no fallback section, and
-/// `SettingsSectionsTests` fails on it rather than drawing it somewhere made up.
+/// What the daemon is told about where a row stands, and what moves with a
+/// master switch.
 enum SettingsSections {
-    enum Placement: Equatable {
-        case page(SettingsSectionID)
-        /// The sidebar's foot: Restart, Quit and the kill switch, on every section.
-        case footer
-    }
-
-    /// Each section's groups, in drawing order. Advanced lists its own group
-    /// before the design system's; Board lists the loose board switches before
-    /// Pipeline, whose rows the page splices under the master switch.
-    static let members: [(SettingsSectionID, [String])] = [
-        (.general, ["submenu:notifications", "submenu:panel-size", "loose:Look", "submenu:terminal", "submenu:analytics", "submenu:dictation", "submenu:talk"]),
-        (.sessions, ["loose:Sessions"]),
-        (.board, ["loose:Board", "submenu:pipeline", "submenu:model-router", "submenu:local-split", "submenu:accounts", "submenu:maintenance"]),
-        (.models, [SettingsMenuModel.agentModelsRowId]),
-        (.projects, ["submenu:projects"]),
-        (.devices, ["submenu:devices"]),
-        (.security, ["submenu:security"]),
-        (.pilotLessons, ["submenu:pilot-lessons"]),
-        (.advanced, ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
+    /// **The words on the wire, and they are the old ones.** This is the
+    /// table of the window before the nine sections, copied unchanged: the
+    /// daemon guards rows by the section word the panel sends
+    /// (`daemon_handoff_verbs.GUARDED_SETTING_SECTIONS`: `security`,
+    /// `devices`, `advanced`) and drops a word it does not know, so sending a
+    /// drawn section's name would take the guard off some rows and lose
+    /// others. `SettingsHomes` says where a row is *drawn*; only this says
+    /// what is *sent*.
+    static let wireMembers: [(word: String, groups: [String])] = [
+        ("general", ["submenu:notifications", "submenu:panel-size", "loose:Look", "submenu:terminal", "submenu:analytics", "submenu:dictation", "submenu:talk"]),
+        ("sessions", ["loose:Sessions"]),
+        ("board", ["loose:Board", "submenu:pipeline", "submenu:model-router", "submenu:local-split", "submenu:accounts", "submenu:maintenance"]),
+        ("models", [SettingsMenuModel.agentModelsRowId]),
+        ("projects", ["submenu:projects"]),
+        ("devices", ["submenu:devices"]),
+        ("security", ["submenu:security"]),
+        ("pilotLessons", ["submenu:pilot-lessons"]),
+        ("advanced", ["submenu:advanced", "submenu:temporary-folders", "submenu:design-system"]),
+        ("footer", ["loose:Kill switch", "loose:This app"]),
     ]
 
-    /// The sidebar foot's groups, in order.
-    static let footerMembers = ["loose:Kill switch", "loose:This app"]
-
-    static func placement(groupId: String) -> Placement? {
-        if footerMembers.contains(groupId) { return .footer }
-        for (section, ids) in members where ids.contains(groupId) {
-            return .page(section)
-        }
-        return nil
-    }
-
-    /// Master row id → the ids that only matter while it is on: a group id
-    /// (drawn spliced under the master) or a row id. Dependents are drawn
-    /// indented and dimmed on the master's *drawn* state, and stay pressable —
-    /// dimmed, never disabled: the two phone switches are independent by design.
+    /// Master row id → the ids that only matter while it is on. Dependents are
+    /// drawn indented and dimmed on the master's *drawn* state, and stay
+    /// pressable — dimmed, never disabled: the two phone switches are
+    /// independent by design.
     static let dependents: [String: [String]] = [
-        "toggle:set_board_dispatch": ["submenu:pipeline"],
+        "toggle:set_board_dispatch": [
+            "submenu:agents-per-project", "toggle:set_board_autostart",
+            "submenu:board-launcher", "submenu:load-ceiling", "submenu:default-assistant",
+        ],
         "toggle:set_launch_accounts_enabled": [
-            "submenu:new-sessions-use", "submenu:account-list",
+            "submenu:new-sessions-use", "submenu:helpers-use", "submenu:account-limits",
+            "submenu:account-five-hour", "submenu:account-seven-day",
+            "toggle:set_account_handoff_enabled", "custom:accountHandoffNow",
         ],
         "toggle:set_lan_access": [
             "toggle:set_remote_access", "custom:relayAddress", "toggle:set_relay_ws",
@@ -119,33 +122,13 @@ enum SettingsSections {
         dependents.first { $0.value.contains(id) }?.key
     }
 
-    /// Always nine pages, in `SettingsSectionID.allCases` order. A page may
-    /// be empty where its groups are absent (Models against a menu bar that
-    /// sends no table).
-    static func pages(_ groups: [SettingsGroup]) -> [SettingsPage] {
-        SettingsSectionID.allCases.map { section in
-            let ids = members.first { $0.0 == section }?.1 ?? []
-            return SettingsPage(
-                id: section,
-                groups: ids.compactMap { id in groups.first { $0.id == id } })
-        }
-    }
-
-    /// The sidebar foot's entries — the kill switch, Restart, Quit — with the
-    /// dividers between them dropped: the foot draws its own spacing.
-    static func footer(_ groups: [SettingsGroup]) -> [SettingsEntry] {
-        footerMembers.flatMap { id in
-            (groups.first { $0.id == id }?.entries ?? []).filter { !$0.isDivider }
-        }
-    }
-
-    /// The count a sidebar row wears, or nil. Only Security has one: the open
-    /// alerts, the same `security.alerts.count` its page states in words, so
-    /// the two can never disagree. Nil at zero and while the log is unavailable.
-    static func badge(for section: SettingsSectionID, security: SecuritySection) -> String? {
-        guard section == .security, security.available, !security.alerts.isEmpty else {
-            return nil
-        }
-        return String(security.alerts.count)
+    /// The count a sidebar row wears, or nil: the proposals whose rows are on
+    /// that section, and on Security also the open alerts — the same
+    /// `security.alerts.count` its page states in words.
+    static func badge(for section: SettingsSectionID, security: SecuritySection,
+                      proposals: [SettingsSectionID] = []) -> String? {
+        var count = proposals.filter { $0 == section }.count
+        if section == .security, security.available { count += security.alerts.count }
+        return count > 0 ? String(count) : nil
     }
 }

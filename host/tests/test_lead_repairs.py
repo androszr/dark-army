@@ -161,6 +161,8 @@ async def test_w2_a_leads_answer_is_not_pushed_as_the_user(words, monkeypatch):
         return True
 
     monkeypatch.setattr(words.d, "push_channel_event", push)
+    monkeypatch.setattr(words.d, "_channel_for_session",
+                        lambda sid: {"port": 1})
     words.park()
     words.state["state"] = "idle"
     ok, detail = await words.press("answer", text="blue")
@@ -587,6 +589,8 @@ async def test_the_persons_answer_just_after_a_leads_word_is_their_turn(
         words, monkeypatch):
     monkeypatch.setattr(words.d, "push_channel_event",
                         AsyncMock(return_value=True))
+    monkeypatch.setattr(words.d, "_channel_for_session",
+                        lambda sid: {"port": 1})
     words.park()
     words.d._lead_acts["s-card"] = time.time()
     words.d._lead_own_typed("s-card")

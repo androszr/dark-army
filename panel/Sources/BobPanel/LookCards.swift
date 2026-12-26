@@ -69,6 +69,8 @@ struct LookOptionButton: View {
     let number: Int
     var marked = false
     var checked = false
+    /// False on a card that takes no keyboard: no number cap.
+    var keyed = true
     let action: () -> Void
 
     /// The first recommended option is filled; a second is drawn plain. Once
@@ -93,7 +95,9 @@ struct LookOptionButton: View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
         DecryptButton(action: action) {
             HStack(alignment: .top, spacing: 9) {
-                LookKeys("\(number)", onFill: look == .filled)
+                if keyed {
+                    LookKeys("\(number)", onFill: look == .filled)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     if look == .filled {
                         Text(LookWords.recommended)
@@ -140,9 +144,136 @@ struct LookOptionButton: View {
     }
 }
 
+private struct LookKeysSinceKey: EnvironmentKey {
+    static let defaultValue = Date.distantPast
+}
+
+extension EnvironmentValues {
+    /// A card that stayed mounted while the window was away starts its guard
+    /// again from here.
+    var lookKeysSince: Date {
+        get { self[LookKeysSinceKey.self] }
+        set { self[LookKeysSinceKey.self] = newValue }
+    }
+}
+
+/// How a card that answers takes the keyboard: fresh presses only, and none
+/// in the first `guardSeconds` on screen, so a key already going down when the
+/// card appeared decides nothing.
+struct LookCardKeys: ViewModifier {
+    /// False: no keyboard stop and no ring at all.
+    var keyboard: Bool
+    /// The keyboard is given to the card while this is true.
+    var wantsKeys: Bool
+    var guardSeconds: Double
+    var onHold: ((Bool) -> Void)?
+    var press: (KeyPress) -> KeyPress.Result
+
+    @FocusState private var holdsKeys: Bool
+    @State private var shownAt = Date()
+    @Environment(\.lookKeysSince) private var keysSince
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        if keyboard {
+            content
+                // The card's own keyboard stop sits behind it, not round it:
+                // round it, every button inside would read as focused.
+                .background {
+                    Color.clear
+                        .focusable()
+                        .focused($holdsKeys)
+                        .focusEffectDisabled()
+                        .onKeyPress(phases: .down) { key($0) }
+                        .accessibilityHidden(true)
+                }
+                .lookFocusRing(shape, on: holdsKeys)
+                .simultaneousGesture(TapGesture().onEnded { holdsKeys = true })
+                .onAppear {
+                    shownAt = Date()
+                    if wantsKeys { holdsKeys = true }
+                }
+                .onChange(of: wantsKeys) { _, now in if now { holdsKeys = true } }
+                .onChange(of: holdsKeys) { _, now in onHold?(now) }
+                .onDisappear { if holdsKeys { onHold?(false) } }
+        } else {
+            content
+        }
+    }
+
+    private func key(_ pressed: KeyPress) -> KeyPress.Result {
+        guard pressed.modifiers.intersection([.command, .control, .option]).isEmpty
+        else { return .ignored }
+        let early = Date().timeIntervalSince(max(shownAt, keysSince)) < guardSeconds
+        let result = early ? .ignored : press(pressed)
+        // Escape lets go of the keyboard where the card has no use of its own
+        // for it.
+        if result == .ignored && pressed.key == .escape {
+            holdsKeys = false
+            return .handled
+        }
+        return result
+    }
+}
+
+/// "pocket-weather · <card title> · waiting 4 min", the age a leaf of its own.
+struct LookPlaceLine: View {
+    let place: String
+    /// 0 unknown: no age.
+    var since: Double = 0
+    /// Off while the window cannot be seen: no clock runs behind it.
+    @Environment(\.agentChatterRunning) private var running
+
+    var body: some View {
+        if since > 0, !running {
+            line(AskRules.waited(since: since, now: Date().timeIntervalSince1970))
+        } else if since > 0 {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                line(AskRules.waited(since: since,
+                                     now: context.date.timeIntervalSince1970))
+            }
+        } else {
+            line("")
+        }
+    }
+
+    private func line(_ age: String) -> some View {
+        Text([place, age.isEmpty ? "" : "waiting \(age)"]
+            .filter { !$0.isEmpty }.joined(separator: " · "))
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The face, who asks and where, with what stands in the corner.
+struct LookAskHead: View {
+    let face: String
+    let who: String
+    let place: String
+    var since: Double = 0
+    var corner: AnyView?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            LookFace(slug: face, state: .needsYou)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(who)
+                    .lookFont(.body, .semibold)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                LookPlaceLine(place: place, since: since)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            if let corner { corner }
+        }
+    }
+}
+
 /// The one question card. While it holds the keyboard, 1 to 9 mark, Return
-/// sends the mark or else the recommendation, and O opens *Something else…*;
-/// a click answers at once.
+/// sends the mark or else the recommendation, O opens *Something else…* and
+/// Escape lets go; a click answers at once.
 struct LookQuestionCard: View {
     private let face: String
     private let who: String
@@ -156,15 +287,38 @@ struct LookQuestionCard: View {
     private let pick: (LookOption) -> Void
     private let writeOwn: (() -> Void)?
     private let snooze: (() -> Void)?
+    private let framed: Bool
+    private let keyboard: Bool
+    private let wantsKeys: Bool
+    private let guardSeconds: Double
+    private let onHold: ((Bool) -> Void)?
+    private let pickByKey: ((LookOption) -> Void)?
+    private let since: Double
+    private let about: String
+    private let corner: AnyView?
+    private let below: AnyView?
     @State private var marked: Int?
-    @FocusState private var holdsKeys: Bool
 
     init(face: String, who: String, place: String, question: String,
          options: [LookOption], risk: String? = nil,
          other: String = LookWords.somethingElse, chosen: String? = nil,
          focusOnAppear: Bool = false,
          pick: @escaping (LookOption) -> Void,
-         writeOwn: (() -> Void)? = nil, snooze: (() -> Void)? = nil) {
+         writeOwn: (() -> Void)? = nil, snooze: (() -> Void)? = nil,
+         framed: Bool = true, keyboard: Bool = true, wantsKeys: Bool = false,
+         guardSeconds: Double = 0, onHold: ((Bool) -> Void)? = nil,
+         pickByKey: ((LookOption) -> Void)? = nil, since: Double = 0,
+         about: String = "", corner: AnyView? = nil, below: AnyView? = nil) {
+        self.framed = framed
+        self.keyboard = keyboard
+        self.wantsKeys = wantsKeys
+        self.guardSeconds = guardSeconds
+        self.onHold = onHold
+        self.pickByKey = pickByKey
+        self.since = since
+        self.about = about
+        self.corner = corner
+        self.below = below
         self.face = face
         self.who = who
         self.place = place
@@ -180,58 +334,51 @@ struct LookQuestionCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
-        LookCard(needsYou: true) {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    LookFace(slug: face, state: .needsYou)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(who)
-                            .lookFont(.body, .semibold)
-                            .foregroundStyle(Look.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(place)
-                            .lookFont(.detail)
-                            .foregroundStyle(Look.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                Text(question)
-                    .lookFont(.strong)
-                    .foregroundStyle(Look.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if let risk {
-                    LookTag(words: risk, symbol: "exclamationmark.triangle.fill", tone: .warning)
-                }
-                VStack(spacing: 6) {
-                    ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                        LookOptionButton(option: option,
-                                         look: LookOptionButton.look(of: option, in: options,
-                                                                     chosen: chosen),
-                                         number: index + 1,
-                                         marked: chosen == nil && marked == index,
-                                         checked: chosen == option.id) { pick(option) }
-                    }
-                }
-                foot
+        Group {
+            if framed {
+                LookCard(needsYou: true) { content }
+            } else {
+                content.frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        // The card's own keyboard stop sits behind it, not round it: round
-        // it, every button inside would read as focused and draw a ring.
-        .background {
-            Color.clear
-                .focusable()
-                .focused($holdsKeys)
-                .focusEffectDisabled()
-                .onKeyPress(phases: .down) { key($0) }
-                .accessibilityHidden(true)
-        }
-        .lookFocusRing(shape, on: holdsKeys)
-        .simultaneousGesture(TapGesture().onEnded { holdsKeys = true })
-        .onAppear { if focusOnAppear { holdsKeys = true } }
+        .modifier(LookCardKeys(keyboard: keyboard,
+                               wantsKeys: wantsKeys || focusOnAppear,
+                               guardSeconds: guardSeconds, onHold: onHold,
+                               press: key))
         .onChange(of: chosen) { _, now in if now == nil { marked = nil } }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            LookAskHead(face: face, who: who, place: place, since: since, corner: corner)
+            if !about.isEmpty {
+                Text(about)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text(question)
+                .lookFont(.strong)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if let risk {
+                LookTag(words: risk, symbol: "exclamationmark.triangle.fill", tone: .warning)
+            }
+            VStack(spacing: 6) {
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                    LookOptionButton(option: option,
+                                     look: LookOptionButton.look(of: option, in: options,
+                                                                 chosen: chosen),
+                                     number: index + 1,
+                                     marked: chosen == nil && marked == index,
+                                     checked: chosen == option.id,
+                                     keyed: keyboard) { pick(option) }
+                }
+            }
+            if let below { below }
+            foot
+        }
     }
 
     private var foot: some View {
@@ -246,9 +393,11 @@ struct LookQuestionCard: View {
                                               action: snooze))
             }
             Spacer(minLength: 0)
-            Text(LookWords.keysHint(options.count))
-                .lookFont(.fine)
-                .foregroundStyle(Look.muted)
+            if keyboard {
+                Text(LookWords.keysHint(options.count))
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+            }
         }
     }
 
@@ -260,7 +409,7 @@ struct LookQuestionCard: View {
                   let index = LookDesk.toSend(marked: marked,
                                               recommended: options.firstIndex { $0.recommended }),
                   options.indices.contains(index) else { return .ignored }
-            pick(options[index])
+            (pickByKey ?? pick)(options[index])
             return .handled
         }
         if press.characters.lowercased() == "o", let writeOwn {

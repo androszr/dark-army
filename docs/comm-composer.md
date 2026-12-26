@@ -204,7 +204,7 @@ opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. With
 *Read the Chief Agent's replies aloud* on, his answer in the bubble is also
 read (*His replies read aloud*, below).
 
-**The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
+**The target (21 Dec 2026).** Settings ▸ General ▸ *Voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
 as `is not False`, set by the panel action `set_talk_to_chief`). On, a hold
 reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
@@ -218,7 +218,7 @@ ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent*
 (`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
 
-**The switch and the key.** Settings ▸ General ▸ *Talk by voice*
+**The switch and the key.** Settings ▸ General ▸ *Voice*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
 and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
 Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
@@ -369,7 +369,7 @@ several-question answer draw none). Daemon side and refusals:
 Behind a switch, **off by default**, the Chief Agent's next reply after a line
 the person *spoke* is read aloud by the system's on-device voice
 (`AVSpeechSynthesizer`, default voice for the device language, no network). A
-typed line never makes him speak. Settings ▸ General ▸ *Talk by voice* ▸ *Read
+typed line never makes him speak. Settings ▸ General ▸ *Voice* ▸ *Read
 the Chief Agent's replies aloud*, preference `speak_replies` (new key, read as
 `is True`, carried in the context push, set by the panel action
 `set_speak_replies`; not proposable). The phone does not read aloud for now:

@@ -515,6 +515,20 @@ enum PhoneCardAck {
          "expected_decision_question": card.decisionQuestion]
     }
 
+    /// Send again, on a card whose answer the Mac says did not arrive. The
+    /// sentence is the Mac's: nothing here works out whether it arrived.
+    static func showsDecisionResend(card: BoardCard, board: Board) -> Bool {
+        board.decisionAnswerWritable && !card.decisionUndelivered.isEmpty
+    }
+
+    /// The stored answer again, marked `resend` so that a replay of the first
+    /// press is never read as this one.
+    static func decisionResendFields(_ card: BoardCard) -> [String: String] {
+        var fields = decisionAnswerFields(card, answer: card.decisionAnswer)
+        fields["resend"] = "1"
+        return fields
+    }
+
     static func manualClearFields(_ card: BoardCard) -> [String: String] {
         ["card_id": card.id, "expected_manual_steps": card.manualSteps]
     }
