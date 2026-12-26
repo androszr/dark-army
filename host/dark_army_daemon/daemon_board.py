@@ -9640,7 +9640,8 @@ class BoardVerbsMixin:
 
     async def open_adhoc_terminal(self, root: str, tool: str, *,
                                   prompt: str = "",
-                                  local_model: str = "") -> tuple:
+                                  local_model: str = "",
+                                  resume: str = "") -> tuple:
         """Start `tool` in `root` on a terminal Dark Army owns, with **no card**.
         `(ok, detail)`.
 
@@ -9679,8 +9680,15 @@ class BoardVerbsMixin:
         `local_model` is an Ollama tag (`docs/local-model.md`): the terminal
         opens Claude Code on the local model. Claude only, the tag's shape and
         its membership in Ollama's own list re-checked here under the lock.
+
+        `resume` is internal-only too: `reopen_finished_session` passes the id
+        of an ended session, `root` is then that session's own folder, which
+        may sit inside an enrolled project (a card's worktree) and is judged
+        by the project that holds it. It always opens in Dark Army's own
+        terminal, whatever the launcher: the press asks to see it here.
         """
         prompt = str(prompt or "")
+        resume = str(resume or "")
         local_model = str(local_model or "")
         router = ""
         if local_model.startswith(dispatch.ROUTER_PREFIX):
@@ -9718,8 +9726,20 @@ class BoardVerbsMixin:
 
             all_cards = await self._board_call("cards") or []
             in_flight = self._launch_inflight(all_cards)
+            guarded = canonical
+            if resume:
+                # Again under the lock: the session may have come back while
+                # another launch held it.
+                refusal = self._reopen_refusal(resume)
+                if refusal:
+                    return False, refusal
+                guarded = await loop.run_in_executor(
+                    None, enrollment.enrolled_owner, canonical)
+                if guarded and not await loop.run_in_executor(
+                        None, os.path.isdir, canonical):
+                    return False, "that session's folder is not there any more"
             ok, detail = dispatch.adhoc_guard(
-                root=canonical, project=label, roots=roots,
+                root=guarded, project=label, roots=roots,
                 in_flight=in_flight, tool=str(tool or ""), now=time.time(),
                 last_attempt=self._adhoc_attempt or None)
             if not ok:
@@ -9732,6 +9752,13 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
+            if resume:
+                trusted = await loop.run_in_executor(
+                    None, dispatch.same_checkout, canonical, guarded)
+                argv = dispatch.reopen_argv(str(tool), executable, resume,
+                                            trusted=trusted)
+                if argv is None:
+                    return False, "Dark Army cannot open that session again"
             if router:
                 name = dispatch.router_name(router)
                 if not name or name not in self._router_choices_if_answering():
@@ -9765,7 +9792,8 @@ class BoardVerbsMixin:
             # person who closed every editor can still start an assistant in
             # any enrolled project. Every other launcher keeps Dark Army's own
             # terminal: + TERMINAL never needed an editor window.
-            in_terminal_app = self._machine_launcher() == "terminal"
+            in_terminal_app = (self._machine_launcher() == "terminal"
+                               and not resume)
             spawn = (dispatch.spawn_terminal_app if in_terminal_app
                      else dispatch.spawn_local)
             spawned, spawn_detail, pid = await spawn(
@@ -9794,6 +9822,16 @@ class BoardVerbsMixin:
             if in_terminal_app and pid:
                 entry["pid"] = int(pid)
             self._adhoc_launches[secrets.token_hex(4)] = entry
+            if resume:
+                # The id is known, so the terminal is named now instead of by
+                # elimination: the row shows it at once, a second press finds
+                # it (`_reopen_refusal`), and a lost SessionStart hook cannot
+                # hide the session.
+                self._reopened.add(resume)
+                self._grok_ended.discard(resume)
+                if handle:
+                    self._pty.rename_to(handle, resume)
+                self._schedule_agents_push()
             logger.info("opened an ad-hoc %s terminal in %s", tool, root)
             return True, spawn_detail
 
