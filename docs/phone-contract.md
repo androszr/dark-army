@@ -1502,7 +1502,7 @@ one press of the same `mission_open`; a refusal is drawn under it rather than
 under a second Try again. An extra terminal that ended says so.
 
 **Lead Agents is not fleet work.** Its session lives in Dark Army's
-own checkout, so without a rule the Fleet tab listed it under that
+own checkout, so without a rule Agents would list it under that
 project. `FleetView.rows(snapshot:)` drops every row `CommRules.staysOffFleet`
 names — a row `CommRules.isMissionRow` matches (the snapshot's
 `mission.session_id`, or the `mission` origin stamp) **unless it has

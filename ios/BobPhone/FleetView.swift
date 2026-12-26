@@ -415,7 +415,13 @@ struct FleetView: View {
                 ask = question
             },
             menuShown: { open in
-                if open { pin("menu", member.key) } else { pins["menu"] = nil }
+                if open {
+                    pin("menu", member.key)
+                } else {
+                    // An Undo takes the row over where the menu held it.
+                    holdUndo(presses.current?.id)
+                    pins["menu"] = nil
+                }
             })
     }
 

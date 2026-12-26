@@ -166,3 +166,11 @@ def test_the_menus_chat_opens_the_row_it_hangs_off():
     tools = _code(TOOLS)
     assert "TerminalSwitcher.open(agent, category: category, sheets: sheets)" in tools
 
+
+
+def test_an_undo_takes_the_row_over_before_the_menu_lets_go():
+    """Pinned after the menu's hold is dropped, the row would be held where it
+    jumped to, not where it stood."""
+    fleet = _code(FLEET)
+    shut = fleet[fleet.index("menuShown: {"):]
+    assert shut.index("holdUndo(presses.current?.id)") < shut.index('pins["menu"] = nil')

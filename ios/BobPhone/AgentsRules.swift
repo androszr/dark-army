@@ -112,7 +112,6 @@ enum AgentsRules {
 
     // MARK: - nothing moves under an open menu, question or Undo
 
-    /// Where a row stood when its menu, question or Undo opened.
     /// How long a menu may hold its row. SwiftUI may never say the menu
     /// closed, and a waiting agent must not stay in its old group.
     static let menuHold: Double = 60
@@ -127,6 +126,7 @@ enum AgentsRules {
         !taken && extra.contains(tab) ? tab : nil
     }
 
+    /// Where a row stood when its menu, question or Undo opened.
     struct Anchor: Equatable {
         var group: Group
         var index: Int
