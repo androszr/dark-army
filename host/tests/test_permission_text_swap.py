@@ -368,6 +368,48 @@ def test_grok_takes_a_new_request_s_words(grok):
     assert [r["description"] for r in rows] == ["second"]
 
 
+def test_grok_keeps_the_words_when_the_newest_line_is_unreadable(grok):
+    daemon, log = grok
+    _grok_log(log)
+    _grok_ask(daemon, "rm -rf .build", TEXT)
+    before = daemon._permission_snapshot()
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write('{"type": "permission_requested", "tool_na')
+    assert grok_events.permission_pending(str(log)) is True
+    _grok_ask(daemon, "ls", OTHER)
+    assert daemon._permission_snapshot() == before
+    daemon._forget_session("g1")
+    _grok_ask(daemon, "ls", OTHER)
+    assert daemon._permission_snapshot() == []
+
+
+@pytest.mark.parametrize("moved_on", [False, True])
+def test_grok_allow_presses_only_for_the_request_that_was_read(
+        grok, monkeypatch, moved_on):
+    """The next request can be open before its own hook has arrived."""
+    daemon, log = grok
+    _grok_log(log, command="ls")
+    _grok_ask(daemon, "ls")
+    (rid, row), = daemon._permission_requests.items()
+    if moved_on:
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write('{"type": "permission_resolved"}\n')
+        _grok_log(log, command="rm -rf .build", ts="2026-12-25T10:01:00Z")
+    looked = []
+
+    class Pty:
+        def screen(self, handle):
+            looked.append(handle)
+
+    monkeypatch.setattr(daemon, "_pty", Pty())
+    monkeypatch.setattr(daemon, "_pty_exited", lambda handle: False)
+    ok, detail = asyncio.run(daemon._grok_permission_key_now(
+        rid, row, "allow", "g1", "h1"))
+    assert not ok
+    assert looked == ([] if moved_on else ["h1"])
+    assert ("already been answered" in detail) is moved_on
+
+
 def test_grok_s_own_record_is_shown_before_the_message(grok):
     daemon, log = grok
     _grok_log(log, command="rm -rf .build")
