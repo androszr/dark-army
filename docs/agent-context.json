@@ -528,6 +528,7 @@
       "host/tests/test_skill_lint_reference_files.py",
       "host/tests/test_skill_lint_shouting.py",
       "host/tests/test_slow_tier.py",
+      "host/tests/test_source_conventions.py",
       "host/tests/test_state_dir_isolation.py",
       "host/tests/test_state_dir_permissions.py",
       "host/tests/test_state_fence.py",
