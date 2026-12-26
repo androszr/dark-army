@@ -1,10 +1,11 @@
 """The Mac's light groundwork (`docs/design-system.md`, *The Mac's new look*):
 no dark-only colour slips in unseen.
 
-Four rules over `panel/Sources/BobPanel`, each with a made-up bad line it must
+Five rules over `panel/Sources/BobPanel`, each with a made-up bad line it must
 catch:
 
 - no colour typed in by hand outside `TYPED`;
+- no `SignalTokens` colour read past `Theme` and `Glass`: it has no light partner;
 - no colour frozen outside a drawing: no `Theme.` / `Look.` value read as
   `.cgColor`, and every `ImageRenderer(` names a `colorScheme`;
 - `.environment(\\.colorScheme, .dark)` only where `FIXED_DARK` says;
@@ -77,8 +78,7 @@ def _typed(text: str) -> list[str]:
 
 
 def _renderers(text: str) -> list[str]:
-    """Each `ImageRenderer(…)` call, to its matching bracket, plus the
-    statements after it that may state the environment."""
+    """Each `ImageRenderer(…)` call, to its matching bracket."""
     calls = []
     for match in re.finditer(r"\bImageRenderer\(", text):
         depth, i = 0, match.end() - 1
@@ -116,6 +116,21 @@ def test_the_typed_scan_catches_each_spelling():
                  "Color.clear", "x.blackness", _code('Text("Color.black")'),
                  _code("// Color.white")):
         assert not _typed(fine), fine
+
+
+def _bare_tokens(text: str) -> list[str]:
+    """Generated colours read by name; sizes, radii and glass figures sit in
+    nested enums (`SignalTokens.Size`), so a lower-case member is a colour."""
+    return re.findall(r"\bSignalTokens\.[a-z]\w*", text)
+
+
+def test_no_dark_only_token_is_read_past_the_theme():
+    home = {"Theme.swift", "Glass.swift", "SignalTokens.generated.swift"}
+    found = [f"{name}: {hits}" for name, text in _sources().items()
+             if name not in home and (hits := _bare_tokens(text))]
+    assert found == [], "a raw token stays dark in light; use `Theme`:\n" + "\n".join(found)
+    assert _bare_tokens(".background(SignalTokens.raised)")
+    assert not _bare_tokens("SignalTokens.Size.control")
 
 
 def test_no_theme_or_look_colour_is_frozen():
