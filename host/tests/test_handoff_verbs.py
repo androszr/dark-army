@@ -659,3 +659,138 @@ async def test_a_leads_attach_of_a_big_plan_carries_the_split_orders(
     ok, detail = await d._handoff_attach(
         card, {"path": str(plan)}, report=False, still=lambda: "")
     assert ok and detail.startswith("plan attached. This plan is too big")
+
+
+# -- order_merges: the person's order for the merge line --
+
+def _waiting(d, store, *titles, root="/r"):
+    ids = []
+    for n, title in enumerate(titles):
+        card, detail = store.create({
+            "title": title, "project": "bob", "prompt": "go", "root": root,
+            "tool": "claude", "column_name": "done"})
+        assert card is not None, detail
+        ids.append(card["id"])
+        d._card_press_waiting = {
+            **d._card_press_waiting,
+            card["id"]: {"verb": "review_merge", "why": "queued",
+                         "root": root, "since": 1.0e10 + n + len(
+                             d._card_press_waiting)}}
+    return ids
+
+
+async def _order(d, ids, sid="lead-main"):
+    return await d.handoff_action(sid, "order_merges", {"card_ids": ids})
+
+
+@pytest.mark.asyncio
+async def test_order_merges_needs_a_live_hand_off(daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    ids = _waiting(d, store, "A", "B")
+    for sid in ("lead-tab-without-handoff", "bob", ""):
+        ok, detail, _ = await _order(d, ids[::-1], sid)
+        assert not ok and detail == hv.HANDOFF_REFUSAL
+    assert d._review_merge_line() == ids
+
+
+@pytest.mark.asyncio
+async def test_order_merges_sets_the_line_and_an_empty_list_goes_back(
+        daemon, monkeypatch):
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    a, b, c = _waiting(d, store, "A", "B", "C")
+    ok, detail, _ = await _order(d, [c, a, b])
+    assert ok, detail
+    assert d._review_merge_line() == [c, a, b]
+    assert "1. C; 2. A; 3. B" in detail
+    assert ("merge_line_ordered", {"cards": 3, "cleared": False}) in events
+    assert ("handoff_action_used", {"action": "order_merges",
+                                    "outcome": "done", "via": "live"}) in events
+    ok, detail, _ = await _order(d, [])
+    assert ok and d._review_merge_line() == [a, b, c]
+    assert ("merge_line_ordered", {"cards": 0, "cleared": True}) in events
+
+
+@pytest.mark.asyncio
+async def test_order_merges_refuses_a_card_not_waiting(daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    a, b = _waiting(d, store, "A", "B")
+    for bad in ([b, "nope"], [b, a, "nope"]):
+        ok, detail, _ = await _order(d, bad)
+        assert not ok and "not waiting" in detail
+    d._consults[a] = {"purpose": "review_merge"}
+    d._card_press_waiting = {k: v for k, v in d._card_press_waiting.items()
+                             if k != a}
+    ok, detail, _ = await _order(d, [b, a])
+    assert not ok and "being reviewed" in detail and "A" in detail
+    d._consults.pop(a)
+    d._review_merge_pending = {a: {"since": 1.0}}
+    ok, detail, _ = await _order(d, [b, a])
+    assert not ok and "landing" in detail
+    assert d._merge_hand_order == {}
+
+
+@pytest.mark.asyncio
+async def test_order_merges_refuses_a_repeated_id_and_a_missing_list(
+        daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    a, b = _waiting(d, store, "A", "B")
+    ok, detail, _ = await _order(d, [b, b])
+    assert not ok and "twice" in detail
+    for bad in (None, "x", [1]):
+        ok, detail, _ = await _order(d, bad)
+        assert not ok and "card_ids" in detail
+    assert d._merge_hand_order == {}
+
+
+@pytest.mark.asyncio
+async def test_order_merges_refuses_cards_of_two_projects(daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    a = _waiting(d, store, "A")[0]
+    b = _waiting(d, store, "B", root="/s")[0]
+    ok, detail, _ = await _order(d, [b, a])
+    assert not ok and "two projects" in detail
+    assert d._merge_hand_order == {}
+
+
+@pytest.mark.asyncio
+async def test_order_merges_says_who_stays_behind(daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    a, b = _waiting(d, store, "A", "B")
+    store.update(b, {"blocked_by": a}, bump=False)
+    ok, detail, _ = await _order(d, [b, a])
+    assert ok, detail
+    assert d._review_merge_line() == [a, b]
+    assert "B stays behind A" in detail
+
+
+def test_order_merges_is_on_the_tool_schema():
+    props = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert "order_merges" in props["action"]["enum"]
+    assert props["card_ids"]["maxItems"] == 50
+    assert props["card_ids"]["items"]["maxLength"] == 64
+    assert "order_merges" in channel_server.HANDOFF_TOOL["description"]
+
+
+@pytest.mark.asyncio
+async def test_order_merges_refuses_a_card_that_left_while_it_was_checked(
+        daemon, monkeypatch):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    a, b = _waiting(d, store, "A", "B")
+    real = d._board_call
+
+    async def leaves(verb, *args, **kw):
+        if verb == "get" and args == (a,):
+            d._drop_card_press_waiting(b)  # B starts while A is read
+        return await real(verb, *args, **kw)
+
+    monkeypatch.setattr(d, "_board_call", leaves)
+    ok, detail, _ = await _order(d, [b, a])
+    assert not ok and "left the merge line" in detail
+    assert d._merge_hand_order == {}

@@ -26,6 +26,10 @@ under the person's standing word of 22 Dec 2026
 (`daemon_rebuild.request_standing_rebuild`, *He decides on Rebuild &
 restart*). The mark is never a quote and opens nothing else.
 
+`order_merges` puts the cards waiting to merge in an order somebody asked for
+(`MergeLanesMixin.set_merge_order`); it names no card of its own and starts
+nothing.
+
 Two actions clear finished cards for **one** enrolled project, both needing
 `root` and `persons_word`: `delete_done` deletes its Done cards for good and
 is refused without the true `expected_count` and `expected_token` (the refusal
@@ -69,8 +73,9 @@ DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
 CLEAR_ACTIONS = ("delete_done", "hide_live")
+MERGE_ACTIONS = ("order_merges",)
 ACTIONS = (CARD_ACTIONS + DEPLOY_ACTIONS + PROJECT_ACTIONS + SETTING_ACTIONS
-           + CLEAR_ACTIONS)
+           + CLEAR_ACTIONS + MERGE_ACTIONS)
 
 #: The card fields `edit` may write: what the card sheet's Save writes.
 EDIT_FIELDS = ("title", "summary", "prompt")
@@ -234,6 +239,9 @@ class HandoffVerbsMixin:
             ok, detail, title = await self._handoff_deploy(action, args)
             if ok:
                 self._lead_pressed(session_id)
+        elif action in MERGE_ACTIONS:
+            ok, detail = await self.set_merge_order(args.get("card_ids"))
+            title = ""
         elif action in PROJECT_ACTIONS:
             ok, detail, title = await self._handoff_project(action, args)
         elif action in CLEAR_ACTIONS:
