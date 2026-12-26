@@ -72,6 +72,8 @@ class FactoryMixin:
 
     _factory_section: dict = {}
     _factory_runs: tuple = (None, None)
+    #: False from the record's read until what a restart cut off is settled.
+    _factory_settled: bool = True
 
     # -- the snapshot ---------------------------------------------------------
 
@@ -177,7 +179,8 @@ class FactoryMixin:
         self._factory_seen = seen
         if due:
             self._factory_tell(due, readings[due], usual.get(due))
-        await self._fix_tick(now)
+        if self._factory_settled:
+            await self._fix_tick(now)
         await self._factory_daily(readings, worst, now)
         self._factory_publish(readings, worst)
         await self._flush_factory()
@@ -317,18 +320,25 @@ class FactoryMixin:
         except (OSError, ValueError, RecursionError):
             return None
 
-    async def _factory_restore(self) -> None:
-        """Read the record and settle what a restart cut off, before the
-        first snapshot."""
+    async def _factory_load(self) -> None:
+        """Read the record before anything can save over it. No fix moves
+        until `_factory_restore` has settled the open ones."""
         self.__dict__["_factory"] = ff.read_file(
             await asyncio.get_running_loop().run_in_executor(
                 None, self._factory_load_sync))
+        self._factory_settled = False
+
+    async def _factory_restore(self) -> None:
+        """Settle what a restart cut off, before the first snapshot."""
+        if self.__dict__.get("_factory") is None:
+            await self._factory_load()
         for rec in list(self._factory_state()["fixes"].values()):
             if rec["stage"] in ff.OPEN_STAGES or rec["taking_back"]:
                 try:
                     await self._fix_settle(rec["id"])
                 except Exception:
                     logger.warning("%s not settled", rec["id"], exc_info=True)
+        self._factory_settled = True
 
 
 def carry_words(refusal: str) -> str:

@@ -403,3 +403,117 @@ async def test_two_hours_of_work_end_it_with_the_work_kept(lane):
     assert _only(w)["stage"] == "ended"
     assert not os.path.exists(rec["path"])
     assert _git(w.root, "show", f"{rec['branch']}:{TOOL}") == "x = 5\n"
+
+
+@pytest.mark.asyncio
+async def test_nothing_saves_over_the_record_before_it_is_settled(lane):
+    w, d = lane, lane.d
+    await _start(w)
+    await _land(w)
+    fid = _only(w)["id"]
+    first_on = d._factory_state()["first_on"]
+    d.__dict__.pop("_factory")
+    await d._factory_load()
+    ok, detail = await d.factory_fix(LEAD, "stop", {})
+    assert not ok and detail == ff.STARTING_REFUSAL
+    await d._factory_look(w.clock[0])
+    assert d._factory_state()["first_on"] == first_on
+    await d._factory_save()
+    with open(paths.FACTORY_FIXES_PATH, encoding="utf-8") as handle:
+        assert fid in handle.read()
+    await d._factory_restore()
+    ok, detail = await d.factory_fix(LEAD, "stop", {})
+    assert detail != ff.STARTING_REFUSAL
+
+
+def test_the_record_is_read_before_any_door_opens():
+    import inspect
+    from dark_army_daemon.daemon import BobDaemon
+    run = inspect.getsource(BobDaemon.run)
+    assert run.index("_factory_load()") < run.index("_socket.start()") \
+        < run.index("_factory_watch()") < run.index("_factory_restore()")
+
+
+@pytest.mark.asyncio
+async def test_the_check_runs_in_a_copy_the_agent_never_wrote_in(lane):
+    """A git-ignored test runner in its own folder must not answer."""
+    w, d = lane, lane.d
+    await _start(w)
+    own = _only(w)["path"]
+    _write(own, "host/.venv/bin/pytest", "#!/bin/sh\nexit 0\n")
+    seen = []
+
+    def during():
+        path = _only(w)["check_path"]
+        seen.append((path, os.path.exists(
+            os.path.join(path, "host/.venv/bin/pytest"))))
+
+    w.during_check = during
+    _write(w.root, ".git/info/exclude", ".worktrees/\n.venv/\n")
+    await _land(w)
+    assert _only(w)["stage"] == "landed", _only(w)["words"]
+    path, forged = seen[0]
+    assert path != own and "/.worktrees/fixcheck-" in path and not forged
+    assert w.spawned[-1]["cwd"] == w.root
+    assert not os.path.exists(path) and _only(w)["check_path"] == ""
+
+
+@pytest.mark.asyncio
+async def test_the_question_names_every_file_that_needs_the_yes(lane):
+    w, d = lane, lane.d
+    ok, detail = await _start(w, files=[
+        TOOL, "docs/a.md", "docs/b.md", ".claude/skills/scout/SKILL.md", ASK])
+    assert ok, detail
+    _ok, ident = d._fix_file_question(CHIEF, _only(w)["id"], "")
+    item = next(a for a in d._chief_state()["open_asks"] if a["id"] == ident)
+    assert ".claude/skills/scout/SKILL.md" in item["question"]
+    assert ASK in item["question"] and "3 more" in item["question"]
+
+
+def test_the_paired_bot_is_kept_out_of_its_session(lane, monkeypatch):
+    d = lane.d
+    monkeypatch.setattr(d, "_mission_extras", lambda: [
+        {"id": "t1", "delivery": True, "handle": "h1", "session_id": LEAD}])
+    assert d.chief_owns(handle="h1") and d.chief_owns(LEAD)
+    assert not d.chief_owns(handle="h2")
+
+
+@pytest.mark.asyncio
+async def test_a_stop_while_its_copy_is_made_ends_it(lane):
+    w, d = lane, lane.d
+    ok, _ = await d.factory_fix(LEAD, "start", {
+        "title": "Shorter waits", "cause": "It waits twice.",
+        "station": "tests", "files": [TOOL]})
+    assert ok and _only(w)["stage"] == "preparing"
+    ok, _ = await d.factory_fix(LEAD, "stop", {})
+    assert ok
+    await w.settle()
+    assert _only(w)["stage"] == "ended"
+    ok, _ = await d.factory_fix(LEAD, "land", {})
+    assert not ok
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_fix_takes_its_question_back(lane):
+    w, d = lane, lane.d
+    await _start(w, files=[ASK])
+    _ok, ident = d._fix_file_question(CHIEF, _only(w)["id"], "")
+    await w.settle()
+    await d.factory_fix(LEAD, "stop", {})
+    assert ident not in [a["id"] for a in d._chief_state()["open_asks"]]
+
+
+@pytest.mark.asyncio
+async def test_main_does_not_move_under_a_deploy_that_just_began(
+        lane, monkeypatch):
+    w, d = lane, lane.d
+    await _start(w)
+    base, real = w.main(), d._merge_checkout_gate
+
+    async def gate(*a, **k):
+        monkeypatch.setattr(d, "_fast_wait_reason", lambda *_a: "deploy")
+        return await real(*a, **k)
+
+    monkeypatch.setattr(d, "_merge_checkout_gate", gate)
+    await _land(w)
+    assert w.main() == base and _only(w)["code"] == "waited"

@@ -14088,8 +14088,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, TERMINAL_NOT_OWNED_REFUSAL
         if self._pty_exited(handle):
             return False, TERMINAL_EXITED_REFUSAL
-        refusal = self._delivery_typing_refusal(
-            handle, data if data is not None else text or "")
+        # A line of Dark Army's own being typed again is not a person's.
+        refusal = "" if data is None and not raw and (
+            session_id, text) in self._typed_retyping \
+            else self._delivery_typing_refusal(
+                handle, data if data is not None else text or "")
         if refusal:
             return False, refusal
         if data is not None or raw:
@@ -18369,6 +18372,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if self._headless:
             self._stop_on_signals()
 
+        # Before any door opens: a save made first would write over it.
+        await self._factory_load()
         await self._socket.start()
         self._hand_terminals_the_hook_door()
         # Before the attach, which starts a broker that overwrites the pid

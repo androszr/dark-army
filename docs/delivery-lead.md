@@ -71,7 +71,7 @@ run either. It also needs session starting to be allowed.
 |---|---|
 | `start` | A title, the cause, the step whose wait should fall, one to ten files. The step's figures are written down before anything changes. A file a running card is changing refuses it. |
 | copy | `.worktrees/factory-<id>` on `factory/<id>-<title>` from main, set up like a card's folder. |
-| `land` | Dark Army commits, judges the whole diff, builds a two-parent merge commit in the object store, and runs the complete landing check on exactly that commit beside a fresh reader. |
+| `land` | Dark Army commits, judges the whole diff, builds a two-parent merge commit in the object store, and runs the complete landing check on exactly that commit beside a fresh reader, both in a new copy (`.worktrees/fixcheck-*`) the agent never wrote in, so nothing git ignores in its own folder answers for the check. |
 | main moves | Through the fast track's own gate: only forward, never over unsaved edits, never while a merge, deploy or restart runs. When main moved first the commit is built and checked again; the third time the merge slot is held first. |
 | live | When the app changed, the merged work joins what waits for a restart, and the Chief Agent decides that as always (`docs/chief-agent.md`, *He decides on Rebuild & restart*). |
 | measured | After at least 12 hours and enough work: better or worse past 15%, else no real difference; more failed test turns is worse whatever the wait did. "Cannot tell" after three days is an answer. |
@@ -85,7 +85,12 @@ ten files, 600 lines, two hours of work. After two in a row that failed, were
 taken back or got worse it only watches, until the Chief Agent sets it going
 with `resume` and the person's words.
 
-**What it never touches** is code (`factory_fix._NEVER`), whatever a map, a
+**What it may touch** is code too (`factory_fix._AREAS`): the tools, docs,
+host tests, skills and briefs, and product files named one by one. Everything
+else is refused, a new module included, and so is a file `start` did not name
+(its plain tests aside).
+
+**What it never touches** even there (`factory_fix._NEVER`), whatever a map, a
 brief or an answer says: its own rules, how a landing is judged, the guard
 tests, doors, keys, pairing, permissions, saved shapes, the terminal keeper,
 building and releasing. A removed or skipped test, and any changed line about
@@ -101,7 +106,8 @@ lost record is not. After two weeks he answers with `allow` or `refuse`.
 
 **What this does not promise.** It runs tests it wrote itself, so what its
 test code does is limited by the Mac's own permissions, not by the list above.
-The list decides what reaches main.
+The list decides what this lane puts on main. The grant to run tests and to
+write in its own copies stands while the switch is off as well.
 
 The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
 reads as empty: the two weeks start again and nothing more lands from it.

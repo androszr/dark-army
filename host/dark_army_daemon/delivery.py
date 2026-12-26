@@ -66,8 +66,9 @@ ONLY_REFUSAL = "only the Delivery Lead may do that"
 def allowed_tools(root, _projects=()) -> tuple:
     """Reading Dark Army's own checkout, logs, test-line record and loopback
     API, its own repair tool, and writing only in its own copies of the code
-    (`.worktrees/factory-*`). No commit and no wider shell: Dark Army makes
-    every commit. `git log` and `git diff` stay out: both take `--output`,
+    (`.worktrees/factory-*`). No commit: Dark Army makes
+    every one. `pytest` runs code it wrote, so this grant is no sandbox: only
+    this Mac's own permissions bound what it can do. `git log` and `git diff` stay out: both take `--output`,
     which writes any file."""
     root = str(root or "").rstrip("/")
     own = f"//{root.lstrip('/')}/.worktrees/{FIX_FOLDER_PREFIX}*/**"

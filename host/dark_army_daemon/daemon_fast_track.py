@@ -53,8 +53,10 @@ class FastTrackMixin:
 
     def _fast_rec(self, card_id) -> dict:
         if factory_fix.is_fix(card_id):
-            # The Delivery Lead's lane shares the reader (`_fast_run_reader`).
-            return self._fix_rec(card_id)
+            # The Delivery Lead's lane shares the reader (`_fast_run_reader`),
+            # which reads in the fresh copy, never the agent's own.
+            rec = self._fix_rec(card_id)
+            return {**rec, "path": rec.get("check_path") or ""} if rec else {}
         return dict(self._fast_all().get(str(card_id or "")) or {})
 
     def fast_running_ids(self) -> frozenset:

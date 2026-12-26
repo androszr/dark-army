@@ -767,7 +767,8 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
-BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
+                     "Delivery Lead's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 

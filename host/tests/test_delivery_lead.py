@@ -78,6 +78,11 @@ async def test_it_opens_once_with_its_own_brief_and_grant(
                 == delivery.READ_ONLY_REFUSAL, keys
         for keys in (b"\x03", b"\x1b", b"\x1b[A", b"\x1bOB"):
             assert d._delivery_typing_refusal(handle, keys) == "", keys
+        # Dark Army's own line, typed again after a reload, is not a person's.
+        d._typed_retyping.add((sid, "report"))
+        _ok, detail = await d.terminal_input(sid, "report")
+        assert detail != delivery.READ_ONLY_REFUSAL
+        d._typed_retyping.clear()
         ok, detail = await d.terminal_input(sid, "do this")
         assert not ok and detail == delivery.READ_ONLY_REFUSAL
         ok, detail = d.terminal_stream_input(handle, b"do this\r")

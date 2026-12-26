@@ -54,14 +54,44 @@ def test_ask_first_files_need_a_yes_and_the_rest_do_not():
 
 
 def test_the_whole_diff_is_judged():
-    assert ff.judge([Change(OK, added=("x = 1",))]).ok
+    assert ff.judge([Change(OK, added=("x = 1",))], [OK]).ok
     assert not ff.judge(None).ok and not ff.judge([]).ok
     assert ff.judge([Change("tools/suite_lock.py")]).code == "area"
     assert ff.judge([Change("tools/suite_lock.py")],
                     ["tools/suite_lock.py"]).ok
-    assert ff.judge([Change(OK, added=("x",) * 601)]).code == "size"
-    assert ff.judge([Change(f"host/dark_army_daemon/m{i}.py")
-                     for i in range(11)]).code == "size"
+    assert ff.judge([Change(OK, added=("x",) * 601)], [OK]).code == "size"
+    many = [f"docs/m{i}.md" for i in range(11)]
+    assert ff.judge([Change(m) for m in many], many).code == "size"
+    assert ff.judge([Change(OK, added=("x = 1",))]).code == "area", "not named"
+
+
+def test_every_file_that_holds_its_switch_is_protected():
+    """Else a fix could make the person's own switch anybody's."""
+    holders = [p for folder in ("host/dark_army_daemon", "host/dark_army_menubar",
+                                "panel/Sources/BobPanel", "ios/BobPhone")
+               for p in (REPO / folder).rglob("*")
+               if p.suffix in (".py", ".swift")
+               and "factory_fixes" in p.read_text(encoding="utf-8")]
+    assert len(holders) > 5
+    assert [p.name for p in holders
+            if not ff.never(str(p.relative_to(REPO)))] == []
+
+
+@pytest.mark.parametrize("path", [
+    "host/dark_army_daemon/srp.py", "host/dark_army_daemon/session_store.py",
+    "host/dark_army_daemon/a_new_module.py", "ios/BobPhone/SRP.swift",
+    "host/dark_army_daemon/subprocess_env.py", "host/requirements.txt",
+    "tools/phone_test_guard.py", "docs/caf\u00e9.md"])
+def test_product_code_is_protected_unless_it_is_named(path):
+    assert ff.never(path)
+
+
+def test_a_fix_that_did_not_land_says_a_fixed_sentence():
+    rec = _rec(stage="ended", code="tests", words="the log is /Users/x/y.log",
+               title="Fix /Users/x/tools/a.py from 4f2a9c1d8")
+    row = ff.shown([rec])[0]
+    assert row["line"] == "Not landed: the tests failed"
+    assert "/" not in row["title"] and "4f2a9c1d8" not in row["title"]
 
 
 def test_a_guard_test_is_never_edited():
@@ -95,6 +125,8 @@ def test_two_misses_in_a_row_stop_it_until_it_is_set_going():
                  attempts=1, ended_at=old + i) for i in range(2)]
     assert ff.start_refusal(miss, NOW, landing=True) == ff.MISSED_REFUSAL
     assert ff.start_refusal(miss, NOW, landing=True, resumed_at=NOW) == ""
+    off = [{**m, "stage": "ended", "code": "person"} for m in miss]
+    assert ff.start_refusal(off, NOW, landing=True) == "", "a stop is no failure"
     good = _rec(stage="landed", tried=old, attempts=1, ended_at=old + 9)
     assert ff.start_refusal([*miss, good], NOW, landing=True) == ""
 

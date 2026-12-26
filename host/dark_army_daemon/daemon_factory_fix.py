@@ -2,7 +2,8 @@
 
 The rules are `factory_fix.py`; this module runs git, the checks and the
 reader. It has no card and no place in the start queue: every fix has its own
-id (`fix-<id8>`), its own copy of the code (`.worktrees/factory-<id8>`) and one
+id (`fix-<id8>`), its own copy of the code (`.worktrees/factory-<id8>`), a
+second copy it is checked in (`.worktrees/fixcheck-*`, *a fresh copy*) and one
 row in `factory-fixes.json`. The git steps, the reader and the last move onto
 main are the fast track's own helpers, called with that id
 (`daemon_fast_track.py`), so there is one way main moves.
@@ -36,6 +37,9 @@ WAIT_SECONDS = 30 * 60.0
 #: Times the commit is built again because main moved; the last one holds the
 #: merge slot first, so main cannot move under it.
 ROUNDS = 3
+BUSY_WORDS = "a merge, deploy or restart began just before it could land"
+#: Its folder is not one the agent's grant names (`delivery.allowed_tools`).
+CHECK_PREFIX = "fixcheck-"
 
 
 class FactoryFixMixin:
@@ -104,6 +108,8 @@ class FactoryFixMixin:
                           args: dict) -> tuple:
         """`dark_army_factory_fix`: the Delivery Lead's verbs, and the Chief
         Agent's `allow`, `refuse` and `resume`. `(ok, detail)`."""
+        if not self._factory_settled:
+            return False, ff.STARTING_REFUSAL
         fid = str(args.get("fix") or "").strip()[:16]
         if action in ("allow", "refuse", "resume"):
             if not self._is_chief_session(session_id):
@@ -234,10 +240,11 @@ class FactoryFixMixin:
                                  for a in state.get("open_asks") or []):
             return False, "that question is already waiting for the person"
         extra = " ".join(str(words or "").split())[:200]
-        question = (f"The Delivery Lead asks to change "
-                    f"{', '.join(rec['files'][:3])}"
-                    + (f" and {len(rec['files']) - 3} more"
-                       if len(rec["files"]) > 3 else "")
+        # Every file that needs the yes is named, first.
+        asks = [f for f in rec["files"] if ff.ask_first(f)]
+        rest = len(rec["files"]) - len(asks)
+        question = (f"The Delivery Lead asks to change {', '.join(asks)}"
+                    + (f" and {rest} more that need no yes" if rest else "")
                     + f": {rec['title']}. {extra}").strip()
         item = {"id": secrets.token_hex(4), "session_id": session_id,
                 "target": "", "who": "the Chief Agent", "question": question,
@@ -291,6 +298,10 @@ class FactoryFixMixin:
     async def _fix_resume(self, word: str) -> tuple:
         if not word:
             return False, "quote the person's words in persons_word"
+        logger.warning("the Delivery Lead was set going again on: %s",
+                       word[:200])
+        self._fix_tell("You may put fixes on main again. The person said: "
+                       + word[:200])
         self._factory_state()["resumed_at"] = self._fix_now()
         await self._factory_save()
         return True, "the Delivery Lead may put fixes on main again"
@@ -303,7 +314,9 @@ class FactoryFixMixin:
         except Exception:
             logger.warning("%s could not be prepared", fid, exc_info=True)
             words = "its copy of the code could not be made"
-        if words:
+        if fid in (self.__dict__.get("_fix_stops") or ()):
+            await self._fix_end(fid, "person", "it was stopped")
+        elif words:
             await self._fix_end(fid, "none", words)
 
     async def _fix_make_folder(self, fid: str) -> str:
@@ -336,6 +349,9 @@ class FactoryFixMixin:
             return f"its copy could not be set up ({refusal or failure})"
         rec = self._fix_rec(fid)
         if rec.get("stage") != "preparing":
+            return ""
+        if fid in (self.__dict__.get("_fix_stops") or ()):
+            await self._fix_put({**rec, "path": path, "branch": branch})
             return ""
         rec.update(path=path, branch=branch, stage="working",
                    since=self._fix_now())
@@ -408,11 +424,59 @@ class FactoryFixMixin:
                      ["commit", "--quiet", "-m", rec["title"], "-m",
                       f"Factory-Fix: {rec['id']}"]):
             ok, _o, why = await self._run_git(
-                work_record._git(path) + argv, path, env=merges.merge_env(),
+                work_record._git(path) + [
+                    "-c", "core.hooksPath=/dev/null",
+                    "-c", "core.fsmonitor=false"] + argv, path,
+                env=merges.merge_env(),
                 timeout=merges.MERGE_TIMEOUT_SECONDS)
             if not ok:
                 return f"git could not save its work ({why})"
         return ""
+
+    # -- a fresh copy -------------------------------------------------------------------------
+
+    async def _fix_fresh_copy(self, fid: str, commit: str) -> str:
+        """A copy of exactly `commit` that the agent never wrote in: its own
+        folder can hold git-ignored files (a test runner, settings, compiled
+        code) that would answer for the check. `""`, else why not."""
+        await self._fix_drop_fresh(fid)
+        rec = self._fix_rec(fid)
+        root = rec["root"]
+        path = os.path.join(
+            root, worktrees.WORKTREES_DIR,
+            f"{CHECK_PREFIX}{fid[4:]}-{secrets.token_hex(4)}")
+        rec["check_path"] = path
+        await self._fix_put(rec)
+        ok, _o, why = await self._run_git(
+            work_record._git(root) + [
+                "-c", "core.hooksPath=/dev/null",
+                "worktree", "add", "--detach", path, commit], root,
+            timeout=worktrees.WORKTREE_ADD_TIMEOUT_SECONDS)
+        if not ok:
+            return f"git could not make a copy to check ({why})"
+        refusal, failure, _log = await asyncio.get_running_loop(
+            ).run_in_executor(None, functools.partial(
+                self._exec_setup_script, root, path, fid, rec["branch"],
+                log_path=os.path.join(root, worktrees.WORKTREES_DIR,
+                                      f"{CHECK_PREFIX}{fid[4:]}.setup.log")))
+        if refusal or failure:
+            return f"the copy to check could not be set up ({refusal or failure})"
+        return await self._fast_unproved(path, commit)
+
+    async def _fix_drop_fresh(self, fid: str) -> None:
+        rec = self._fix_rec(fid)
+        path = rec.get("check_path") or ""
+        if not path:
+            return
+        if await asyncio.get_running_loop().run_in_executor(
+                None, os.path.isdir, path):
+            ok, _o, why = await self._run_git(
+                worktrees.argv_worktree_remove(rec["root"], path), rec["root"])
+            if not ok:
+                logger.info("kept %s (%s)", path, why)
+        rec = self._fix_rec(fid)
+        rec["check_path"] = ""
+        await self._fix_put(rec)
 
     async def _fix_check_and_land(self, fid: str) -> None:
         try:
@@ -424,6 +488,7 @@ class FactoryFixMixin:
             code, words = "none", "Dark Army could not finish the check"
         finally:
             self._fix_free_slot(fid)
+        await self._fix_drop_fresh(fid)
         if words:
             await self._fix_back(fid, code, words)
 
@@ -451,7 +516,7 @@ class FactoryFixMixin:
     async def _fix_check_run(self, fid: str) -> tuple:
         """`("", "")` once main holds it, else `(code, words)`."""
         rec = self._fix_rec(fid)
-        root, path, branch = rec["root"], rec["path"], rec["branch"]
+        root, branch = rec["root"], rec["branch"]
         words = await self._fix_save_work(rec)
         if words:
             return "none", words
@@ -493,15 +558,15 @@ class FactoryFixMixin:
             _changes, verdict = await self._fix_judge(rec, main, commit)
             if not verdict.ok:
                 return verdict.code, verdict.words
-            words = await self._fast_detach(path, commit) \
-                or await self._fast_unproved(path, commit)
+            words = await self._fix_fresh_copy(fid, commit)
             if words:
                 return "none", words
             code, words = await self._fix_checks(fid, rec, main, commit)
             words = words or self._fix_abort_reason(fid)
             if words:
                 return code or "person", words
-            words = await self._fast_unproved(path, commit)
+            words = await self._fast_unproved(
+                self._fix_rec(fid)["check_path"], commit)
             if words:
                 return "untested", words
             if await self._merge_tip(root, f"refs/heads/{branch}") != tip:
@@ -547,7 +612,8 @@ class FactoryFixMixin:
             delivery.FIX_FOLDER_PREFIX + rec["id"][4:] + ".merge.log")
         refusal, failure, log = await loop.run_in_executor(
             None, functools.partial(
-                self._exec_setup_script, root, rec["path"], rec["id"],
+                self._exec_setup_script, root,
+                self._fix_rec(rec["id"])["check_path"], rec["id"],
                 rec["branch"], rel=merges.MERGE_CHECK_SCRIPT,
                 log_path=log_path, timeout=limit,
                 extra_env={"DARK_ARMY_CHECK_SECONDS": str(int(limit))}))
@@ -567,12 +633,12 @@ class FactoryFixMixin:
             why = self._fix_abort_reason(fid)
             if why:
                 return why
-            if fid in (getattr(self, "_merging", None) or {}):
-                return ""
             busy = self._fast_wait_reason(fid, root) \
                 or await self._merge_markers(root, merges.ROOT_BUSY_MARKERS)
             # No await between this look and the entry below.
             if not busy and not self._fast_wait_reason(fid, root):
+                if fid in (getattr(self, "_merging", None) or {}):
+                    return ""
                 self._merging = {
                     **(getattr(self, "_merging", None) or {}),
                     fid: {"root": root, "since": time.time(),
@@ -597,9 +663,12 @@ class FactoryFixMixin:
         await self._fix_put(rec)
         refusal = await self._merge_checkout_gate(
             root, trunk, main, commit, carry=False,
-            last_look=lambda: self._fix_abort_reason(fid))
+            last_look=lambda: self._fix_abort_reason(fid) or (
+                BUSY_WORDS if self._fast_wait_reason(fid, root) else ""))
         if not refusal:
             return "", ""
+        if BUSY_WORDS in refusal:
+            return "waited", BUSY_WORDS
         if refusal == merges.TRUNK_MOVED_REFUSAL.format(trunk):
             return "moved", ""
         return carry_words(refusal), refusal
@@ -641,7 +710,10 @@ class FactoryFixMixin:
         if rec.get("stage") not in ("checking", "landing"):
             return
         state = self._factory_state()
-        if self._fix_abort_reason(fid) or ff.tries(
+        if self._fix_abort_reason(fid):
+            # The person's doing, whatever the interrupted check said.
+            code = "person"
+        if code == "person" or ff.tries(
                 list(state["fixes"].values()), self._fix_now()) \
                 >= ff.MAX_PER_DAY:
             await self._fix_end(fid, code, words)
@@ -671,20 +743,34 @@ class FactoryFixMixin:
         if rec.get("stage") not in ff.OPEN_STAGES:
             return
         path = rec["path"]
+        # Ended first, so no hand-in passes while its folder is put away.
+        rec.update(stage="ended", words=words, code=code,
+                   ended_at=self._fix_now())
+        self.__dict__.setdefault("_fix_stops", set()).discard(fid)
+        await self._fix_put(rec)
+        if rec["ask_id"]:
+            self._fix_withdraw(rec["ask_id"])
         if path and await asyncio.get_running_loop().run_in_executor(
                 None, os.path.isdir, path):
             await self._merge_back_to_branch(path, rec["branch"])
             await self._fix_save_work(rec)
             await self._fix_detach_and_drop(rec, "", "")
-        rec.update(stage="ended", words=words, code=code,
-                   ended_at=self._fix_now())
-        self.__dict__.setdefault("_fix_stops", set()).discard(fid)
-        await self._fix_put(rec)
         self._fix_ended(rec, "ended")
         self._fix_tell(f"{fid} ended without landing: {words}.")
         if rec["tried"]:
             self._fix_chief(f"\u2934 The Delivery Lead's fix did not land: "
                             f"{rec['title']}. {words}.")
+
+    def _fix_withdraw(self, ask_id: str) -> None:
+        """Take its question out of the person's queue: no answer to it can
+        do anything now."""
+        state = self._chief_state()
+        asks = state.get("open_asks") or []
+        if any(a.get("id") == ask_id for a in asks):
+            state["open_asks"] = [a for a in asks if a.get("id") != ask_id]
+            state.setdefault("snoozed", {}).pop(ask_id, None)
+            self._queue_save()
+            self._notify_board()
 
     def _fix_ended(self, rec: dict, outcome: str) -> None:
         try:
@@ -765,8 +851,8 @@ class FactoryFixMixin:
             logger.warning("taking back %s failed", fid, exc_info=True)
         finally:
             self._fix_free_slot(fid)
+        await self._fix_drop_fresh(fid)
         rec = self._fix_rec(fid)
-        await self._fix_detach_and_drop({**rec, "branch": ""}, "", "")
         if words:
             rec.update(taking_back=0, reversal="")
             await self._fix_put(rec)
@@ -774,7 +860,7 @@ class FactoryFixMixin:
 
     async def _fix_take_back_steps(self, fid: str) -> str:
         rec = self._fix_rec(fid)
-        root, commit, path = rec["root"], rec["commit"], rec["path"]
+        root, commit = rec["root"], rec["commit"]
         trunk = await self._merge_trunk(root)
         for _turn in range(ROUNDS):
             words = await self._fix_take_slot(fid, root)
@@ -796,21 +882,14 @@ class FactoryFixMixin:
             # Main exactly as it was before the fix was proved then, so it
             # goes back even when the test line itself is what broke.
             if tree != await self._fast_tree(root, f"{commit}^1"):
-                if not await asyncio.get_running_loop().run_in_executor(
-                        None, os.path.isdir, path):
-                    ok, _o, why = await self._run_git(
-                        work_record._git(root) + [
-                            "worktree", "add", "--detach", path, back], root,
-                        timeout=worktrees.WORKTREE_ADD_TIMEOUT_SECONDS)
-                    if not ok:
-                        return f"git could not make a copy to test ({why})"
-                words = await self._fast_detach(path, back)
+                words = await self._fix_fresh_copy(fid, back)
                 if words:
                     return words
                 kind, words = await self._fix_run_tests(rec, back)
                 if kind != "green":
                     return words
-                words = await self._fast_unproved(path, back)
+                words = await self._fast_unproved(
+                    self._fix_rec(fid)["check_path"], back)
                 if words:
                     return words
             code, words = await self._fix_move_main(
@@ -840,6 +919,7 @@ class FactoryFixMixin:
 
     async def _fix_settle(self, fid: str) -> None:
         """One open record after a restart: what main holds decides."""
+        await self._fix_drop_fresh(fid)
         rec = self._fix_rec(fid)
         root = rec["root"]
         if rec["taking_back"]:

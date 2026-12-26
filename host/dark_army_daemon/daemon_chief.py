@@ -187,20 +187,22 @@ class ChiefMixin:
         return bool(session_id) and session_id in self._chief_session_ids()
 
     def chief_owns(self, session_id: str = "", handle: str = "") -> bool:
-        """Whether a terminal handle, or a session, is the Chief Agent's.
+        """Whether a terminal handle, or a session, is the Chief Agent's or
+        the Delivery Lead's, whom the paired bot may not type into either.
         A session is also placed by its process, the way the typing verbs
         place it (`ptyhost.owns`): one he spawned runs under his terminal,
         and words sent to it land on his input line. A chat being opened to
         replace one, or a replaced one not yet closed (`_rules_spawned`),
         counts too: it is not on the record, and may be his."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
-                if e.get("chief")} - {""}
+                if e.get("chief") or e.get("delivery")} - {""}
         held |= self.__dict__.get("_rules_spawned") or set()
         if handle:
             return handle in held
         if not session_id:
             return False
         if (self._is_chief_session(session_id)
+                or self._is_delivery_session(session_id)
                 or self._pty_handle_for(session_id) in held):
             return True
         state = self._session_states.get(session_id)

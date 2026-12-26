@@ -58,6 +58,24 @@ RESULTS = ("better", "same", "worse", "unknown")
 
 # -- what it may touch -------------------------------------------------------
 
+#: The only areas this lane knows at all; any other path is never touched.
+#: Product code is named file by file, so a new module starts protected.
+_AREAS = ("tools/", "docs/", "host/tests/", ".claude/skills/",
+          ".claude/agents/", ".agents/", ".codex/", ".grok/",
+          "host/dark_army_daemon/board_queue.py",
+          "host/dark_army_daemon/run_health.py",
+          "host/dark_army_daemon/run_estimate.py",
+          "host/dark_army_daemon/readiness.py",
+          "host/dark_army_daemon/merge_overlap.py",
+          "host/dark_army_daemon/merge_trip.py",
+          "host/dark_army_daemon/card_size.py",
+          "host/dark_army_daemon/review_run.py",
+          "host/dark_army_daemon/procedure_check.py",
+          "host/dark_army_daemon/crew_check.py",
+          "host/dark_army_daemon/tests_first.py",
+          "host/dark_army_daemon/scratch_sweep.py",
+          "host/dark_army_daemon/samples.py")
+
 #: Never, whoever says yes. Lower case, whole paths or folders ending in `/`.
 _NEVER = (
     # The lane's own rules, limits, brief and measuring.
@@ -103,7 +121,7 @@ _NEVER = (
 _NEVER_WORDS = ("ptyhost", "pty_broker", "ptybroker", "pairing", "sealed",
                 "secret", "token", "relay", "launchd", "self_restart", "signing", "release", "semgrep",
                 "entitlements", ".xcodeproj", "conftest", "factory_fix",
-                "factory_flow", "delivery_lead", "test_guard", "guard_tier",
+                "factory_flow", "delivery_lead", "guard", "hook",
                 "landing_check", "enrol", "crypto", "kill_switch")
 
 #: Allowed with a recorded yes: a mistake here slows or misleads every agent.
@@ -123,12 +141,14 @@ def _under(path: str, rules: Sequence[str]) -> bool:
 def never(path) -> bool:
     """Whether no answer may allow this path. Judged without case: the Mac's
     filesystem does not tell `Claude.md` from `CLAUDE.md`."""
-    low = str(path or "").lower()
+    low = str(path or "").casefold()
+    if not low.isascii():
+        return True
     parts = low.split("/")
     if not low or low.startswith(("/", "~")) or "\\" in low \
             or any(p in ("", ".", "..") for p in parts):
         return True
-    if _under(low, _NEVER) or any(w in low for w in _NEVER_WORDS):
+    if not _under(low, _AREAS) or _under(low, _NEVER) or any(w in low for w in _NEVER_WORDS):
         return True
     # The names no fast track may touch either (lock files, project files,
     # test configuration); its folders are judged above, not here.
@@ -136,13 +156,14 @@ def never(path) -> bool:
 
 
 def ask_first(path) -> bool:
-    return _under(str(path or "").lower(), _ASK_FIRST)
+    return _under(str(path or "").casefold(), _ASK_FIRST)
 
 
 NEVER_REFUSAL = ("{} guards how work is checked, kept or let in, so this lane "
                  "never changes it. File a card instead.")
 OFF_REFUSAL = ("Putting fixes on main is switched off. Only the person turns "
                "it on. Report what you would do instead.")
+STARTING_REFUSAL = "Dark Army is still starting. Try again in a minute."
 OPEN_REFUSAL = "One fix at a time: {} is still open."
 DAY_REFUSAL = ("Three hand-ins were already made in the last 24 hours. Report "
                "the next fix instead.")
@@ -192,10 +213,11 @@ def declared(files) -> tuple:
     return names, "", any(ask_first(n) for n in names)
 
 
-def judge(changes, allowed_first: Sequence[str] = (),
+def judge(changes, named: Sequence[str] = (),
           guarded: Optional[frozenset] = frozenset()) -> ft.Verdict:
-    """The whole diff. `allowed_first` are the ask-first files somebody said
-    yes to; another ask-first file refuses. `guarded` are the guard tests,
+    """The whole diff. `named` are the files the fix said it would change,
+    ask-first ones with their yes; only a plain test may come beside them.
+    `guarded` are the guard tests,
     which this lane never edits."""
     if changes is None:
         return ft.Verdict(False, "area",
@@ -211,9 +233,10 @@ def judge(changes, allowed_first: Sequence[str] = (),
     for change in changes:
         if never(change.path):
             return no("area", NEVER_REFUSAL.format(change.path))
-        if ask_first(change.path) and change.path not in allowed_first:
-            return no("area", f"{change.path} needs a yes of its own; start "
-                      "the fix again and name it.")
+        if change.path not in named and (
+                ask_first(change.path) or not ft.is_test(change.path)):
+            return no("area", f"{change.path} was not named when the fix was "
+                      "started; start it again and name it.")
         if ft.is_test(change.path) and (
                 guarded is None or change.path.split("/")[-1] in guarded):
             return no("area", NEVER_REFUSAL.format(change.path))
@@ -246,7 +269,10 @@ def misses(records: Sequence[dict], since: float = 0.0) -> int:
     count = 0
     for rec in sorted(records, key=lambda r: -r.get("ended_at", 0)):
         if rec.get("stage") in OPEN_STAGES or not rec.get("tried") \
-                or rec.get("ended_at", 0) <= since:
+                or rec.get("ended_at", 0) <= since \
+                or (rec.get("stage") == "ended"
+                    and rec.get("code") in ("person", "waited")):
+            # Stopped, switched off or kept out: not the fix's failure.
             continue
         if rec.get("stage") == "landed" and rec.get("result") != "worse":
             break
@@ -319,12 +345,39 @@ RESULT_WORDS = {"better": "It helped", "same": "No real difference",
                 "worse": "It got worse", "unknown": "Cannot tell"}
 
 
+#: Why a fix did not land, as the clients say it: one fixed sentence per code,
+#: because the full words hold paths, commits and the reader's own text.
+ENDED_WORDS = {
+    "person": "it was stopped or switched off",
+    "time": "its two hours were up",
+    "tests": "the tests failed", "reader": "the second reader stopped it",
+    "untested": "the check could not finish",
+    "waited": "main was busy for too long",
+    "conflict": "it no longer fitted what is on main",
+    "unsaved": "somebody has unsaved edits in the same files",
+    "area": "it changed a file it may not", "size": "it grew too big",
+    "words": "it touched a line about access",
+    "file_kind": "it changed a kind of file it may not",
+    "tests_weakened": "it weakened a test"}
+
+
+def ended_words(rec: dict) -> str:
+    return ENDED_WORDS.get(rec.get("code"), "it could not be finished")
+
+
+def _plain_title(rec: dict) -> str:
+    """The agent's title with anything that reads as a path or a commit taken
+    out: it goes to the phone."""
+    text = re.sub(r"\S*(?:~|/)\S*/\S*", "a file", str(rec.get("title") or ""))
+    return re.sub(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", "a commit", text)
+
+
 def result_line(rec: dict) -> str:
     """`Helped: 24 min to 15 min` for a measured fix, else where it stands."""
     if rec.get("stage") == "taken_back":
         return "Taken back"
     if rec.get("stage") == "ended":
-        return "Not landed: " + (rec.get("words") or "it was stopped")
+        return "Not landed: " + ended_words(rec)
     if rec.get("stage") == "landed":
         said = rec.get("result") or ""
         if not said:
@@ -343,7 +396,7 @@ def result_line(rec: dict) -> str:
 def shown(records: Sequence[dict]) -> list:
     """The newest fixes as the clients draw them."""
     rows = sorted(records, key=lambda r: -r.get("created", 0))[:SHOWN]
-    return [{"id": r["id"], "title": r.get("title", ""),
+    return [{"id": r["id"], "title": _plain_title(r),
              "station": flow.LABELS.get(r.get("station"), ""),
              "line": result_line(r)} for r in rows]
 
@@ -352,7 +405,7 @@ def shown(records: Sequence[dict]) -> list:
 
 _TEXT = ("id", "title", "cause", "station", "root", "path", "branch", "stage",
          "base", "commit", "tip", "reversal", "words", "code", "result",
-         "ask_id", "allowed_by")
+         "ask_id", "allowed_by", "check_path")
 _NUMBERS = ("created", "tried", "landed_at", "ended_at", "wait_before",
             "wait_after", "red_before", "n_before", "change_pct", "on_main",
             "taking_back", "attempts", "since")
