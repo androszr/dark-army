@@ -57,15 +57,18 @@ CREATE TABLE IF NOT EXISTS lifecycle_spans (
  utc_start REAL NOT NULL, utc_end REAL NOT NULL,
  category TEXT NOT NULL, cause TEXT NOT NULL DEFAULT '',
  attempt_id INTEGER, coverage TEXT NOT NULL DEFAULT 'complete',
- process_generation TEXT NOT NULL DEFAULT ''
+ process_generation TEXT NOT NULL DEFAULT '',
+ folded INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS lifecycle_span_card ON lifecycle_spans(card_id, category, utc_start);
 CREATE INDEX IF NOT EXISTS lifecycle_span_episode ON lifecycle_spans(episode_id, utc_start);
--- `_confirm_spans`' join and `run_figures`' execution total, each its own
--- partial index: through `lifecycle_span_card` alone the join walked every
--- span of the card's category and the total scanned the table, on every
--- pass (`docs/lifecycle-timing.md`, *An idle card's clock gap is not kept*).
-CREATE INDEX IF NOT EXISTS lifecycle_span_join ON lifecycle_spans(card_id, category, cause, utc_end) WHERE coverage='complete';
+-- `lifecycle_span_join` held `utc_end`, which every pass moves on every open
+-- span: one page of it per open card, 94% of what the daemon wrote to disk.
+-- `_confirm_spans` reads through `lifecycle_span_card` instead, whose columns
+-- never move. Dropped on every open, since an older build puts it back
+-- (`docs/lifecycle-timing.md`, *A span's end is in no index*).
+DROP INDEX IF EXISTS lifecycle_span_join;
+-- `run_figures`' execution total: without it that read scanned the table.
 CREATE INDEX IF NOT EXISTS lifecycle_span_execution ON lifecycle_spans(card_id, utc_start, utc_end) WHERE category='execution' AND coverage='complete';
 CREATE TABLE IF NOT EXISTS lifecycle_checkpoints (
  card_id TEXT PRIMARY KEY, utc REAL NOT NULL, memberships TEXT NOT NULL,
@@ -83,6 +86,9 @@ CREATE TABLE IF NOT EXISTS lifecycle_meta (
 """
 
 PRUNE_BATCH = 1000
+#: `_fold_gaps` gives the freed pages back with a VACUUM only past this many
+#: rows: an ordinary start folds a few hundred and must not rewrite the file.
+FOLD_VACUUM_ROWS = 50_000
 TITLE_CHARS = 200
 #: How far apart, in seconds, one confirmed span's end and the next one's
 #: start may be and still be one span. A span ends at `previous_utc +
@@ -133,6 +139,10 @@ def _memberships_of(facts):
 class LifecycleStoreMixin:
     def _connect_lifecycle(self):
         self._conn.executescript(SCHEMA)
+        if "folded" not in {r["name"] for r in self._conn.execute(
+                "PRAGMA table_info(lifecycle_spans)")}:
+            self._conn.execute("ALTER TABLE lifecycle_spans"
+                               " ADD COLUMN folded INTEGER NOT NULL DEFAULT 0")
         self._lifecycle_samples = {}
         self._lifecycle_process = secrets.token_hex(8)
         self._lifecycle_pending_sample = {}
@@ -147,6 +157,7 @@ class LifecycleStoreMixin:
         self._lifecycle_pending_written = {}
         self._coalesce_spans_once()
         self._drop_idle_gaps_once()
+        self._fold_gaps()
         with self._conn:
             found = self._conn.execute(
                 "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
@@ -659,6 +670,49 @@ class LifecycleStoreMixin:
         except sqlite3.Error:
             logger.warning("board.db: VACUUM after dropping gaps failed", exc_info=True)
 
+    def _fold_gaps(self):
+        """Keep one gap row per episode and reason, on every open: the
+        earliest, with the number of others in `folded`. `lifecycle_prune`
+        never takes a gap row, and one episode of a real Mac held thousands
+        of them (445k of 804k rows). No figure moves: a gap makes a sample
+        partial at any cutoff after the *earliest* one
+        (`board_lifecycle.coverage_at_cutoff`), and the timeline's
+        `gap_count` adds `folded`. Card-level rows (`episode_id` NULL) are
+        read against a window each, so they stay. A failure is a log line;
+        the next open tries again."""
+        try:
+            with self._conn:
+                groups = self._conn.execute(
+                    "SELECT episode_id, cause, MIN(utc_start) AS first, "
+                    "COUNT(*) + SUM(folded) - 1 AS others FROM lifecycle_spans "
+                    "WHERE coverage='gap' AND episode_id IS NOT NULL "
+                    "GROUP BY episode_id, cause HAVING COUNT(*) > 1").fetchall()
+                dropped = 0
+                for row in groups:
+                    key = (row["episode_id"], row["cause"])
+                    keep = self._conn.execute(
+                        "SELECT id FROM lifecycle_spans WHERE episode_id=? AND cause=? "
+                        "AND coverage='gap' AND utc_start=? ORDER BY id LIMIT 1",
+                        (*key, row["first"])).fetchone()["id"]
+                    dropped += self._conn.execute(
+                        "DELETE FROM lifecycle_spans WHERE episode_id=? AND cause=? "
+                        "AND coverage='gap' AND id != ?", (*key, keep)).rowcount
+                    self._conn.execute(
+                        "UPDATE lifecycle_spans SET folded=? WHERE id=?",
+                        (row["others"], keep))
+        except sqlite3.Error:
+            logger.warning("board.db: gap rows not folded", exc_info=True)
+            return
+        if not dropped:
+            return
+        logger.info("board.db: folded %d repeated gap rows", dropped)
+        if dropped < FOLD_VACUUM_ROWS:
+            return
+        try:
+            self._conn.execute("VACUUM")
+        except sqlite3.Error:
+            logger.warning("board.db: VACUUM after folding gaps failed", exc_info=True)
+
     def _confirm_spans(self, card_id, utc_start, utc_end, memberships, attempt):
         attempt_id = None if attempt is None else attempt["id"]
         for category, cause, att in memberships:
@@ -669,18 +723,18 @@ class LifecycleStoreMixin:
                 ep = self._open_row(card_id, "manual_check")
             eid = None if ep is None else ep["id"]
             use_attempt = att if att is not None else attempt_id
-            # The newest complete span of this key ending where this one
-            # starts, within `SPAN_JOIN_TOLERANCE`: extended, never duplicated.
+            # The newest complete span of this key, when it ends where this
+            # one starts, within `SPAN_JOIN_TOLERANCE`: extended, never
+            # duplicated. Found by its start, walking `lifecycle_span_card`
+            # backwards: the end moves every pass and is in no index here.
             row = self._conn.execute(
                 "SELECT id, utc_end FROM lifecycle_spans WHERE card_id=? AND category=? "
                 "AND cause=? AND coverage='complete' "
                 "AND IFNULL(attempt_id,-1)=IFNULL(?, -1) "
                 "AND IFNULL(episode_id,-1)=IFNULL(?, -1) "
-                "AND utc_end BETWEEN ? AND ? ORDER BY utc_end DESC LIMIT 1",
-                (card_id, category, cause, use_attempt, eid,
-                 utc_start - SPAN_JOIN_TOLERANCE,
-                 utc_start + SPAN_JOIN_TOLERANCE)).fetchone()
-            if row:
+                "ORDER BY utc_start DESC LIMIT 1",
+                (card_id, category, cause, use_attempt, eid)).fetchone()
+            if row and abs(float(row["utc_end"]) - utc_start) <= SPAN_JOIN_TOLERANCE:
                 self._conn.execute(
                     "UPDATE lifecycle_spans SET utc_end=? WHERE id=?",
                     (max(utc_end, float(row["utc_end"])), row["id"]))
