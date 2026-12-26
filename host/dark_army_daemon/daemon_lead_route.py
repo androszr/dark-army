@@ -524,9 +524,10 @@ class LeadRouteMixin:
             return
         pending = [str(c.get("decision_question") or "") for c in cards
                    if board_queue.decision_pending(c)]
+        before = (state.get("open_ask"), state.get("asked_since"))
+        self._lead_stops[session_id] = (state.get("turn_no"), before, pending)
         if self._lead_read_stop(state, pending):
             return
-        before = (state.get("open_ask"), state.get("asked_since"))
         state["open_ask"], state["asked_since"] = True, True
         try:
             loop = asyncio.get_running_loop()
@@ -534,6 +535,19 @@ class LeadRouteMixin:
             return
         loop.call_later(STOP_REREAD_SECONDS, self._lead_reread_stop,
                         session_id, state.get("turn_no"), before, pending)
+
+    @property
+    def _lead_stops(self) -> dict:
+        """`{session id: (turn, what was open before it, parked questions)}`
+        for the last stop read. Memory only."""
+        return self.__dict__.setdefault("_lead_stop_map", {})
+
+    def _lead_stop_was_parked(self, session_id: str) -> None:
+        """The grace re-check found the last stop parked after all: its words
+        were read as an ended turn's, so read them again as a parked one's."""
+        stop = self._lead_stops.get(session_id)
+        if stop is not None:
+            self._lead_reread_stop(session_id, *stop)
 
     def _lead_read_stop(self, state: dict, pending: list) -> bool:
         words = standing_closing(str(state.get("transcript_path") or ""))
@@ -1203,6 +1217,7 @@ class LeadRouteMixin:
         self.__dict__.get("_lead_route_rounds", {}).pop(session_id, None)
         self._lead_dialogs.pop(session_id, None)
         self._lead_acts.pop(session_id, None)
+        self._lead_stops.pop(session_id, None)
         self._lead_own_untyped(session_id)
 
     # --- the briefing's pass ---------------------------------------------------

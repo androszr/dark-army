@@ -584,6 +584,29 @@ async def test_parked_note_after_a_stop_hook(words):
     assert ok, detail
 
 
+async def _late_park(w, monkeypatch, text, before=False):
+    """A stop read as an ended turn, then found parked by the grace re-check."""
+    w.d._lead_note_started("s-card", "launch")
+    w.state["open_ask"] = before
+    w.says(text)
+    w.d._lead_note_stop("s-card")
+    monkeypatch.setattr(w.d, "_card_verdict", lambda sid, msg: ("1 task", False))
+    await w.d._grace_recheck("s-card", {"hook": "Stop"}, "working")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text,before,open_ask", [
+    ("The security check is running.", False, False),
+    ("The security check is running.", True, True),
+    ("Shall I delete the old table?", False, True)])
+async def test_parked_note_when_the_grace_recheck_finds_it_parked(
+        words, monkeypatch, text, before, open_ask):
+    await _late_park(words, monkeypatch, text, before)
+    assert words.state["open_ask"] is open_ask
+    ok, _ = await words.send()
+    assert ok is not open_ask
+
+
 @pytest.mark.asyncio
 async def test_parked_note_refusal_is_logged_and_counted(words, caplog):
     _waiting(words, "Shall I delete the old table?")

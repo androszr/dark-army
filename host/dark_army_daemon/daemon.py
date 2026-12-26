@@ -4120,6 +4120,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if prior_snag:
                     entry["tool_snag"] = True
             entry["turn_parked_at"] = time.time()
+            self._lead_stop_was_parked(session_id)
             self._keep_parked_turn(session_id, msg, parked)
         elif quiet:
             logger.info("No %s card for %s — the turn ended on a work report "
