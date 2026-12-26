@@ -277,6 +277,9 @@ or an idea's key (`docs/scouting.md`).
 | `scouting_plans_created` | Create plans is confirmed, an idea's own **Write the plan** is pressed, or Scout orders one | `ideas`, `refine_ok`, `surface` (`desk` / `phone` / `scout`) | How many scouted ideas become planned work? | live |
 | `scouting_ideas_deleted` | Delete is confirmed, or an idea's **Not for us** is pressed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
 | `scout_brief_written` | Scout files his day's brief, once a day (`daemon_scout.py`) | `items` (new pieces handed over), `read` (read in full), `must`, `nice` | Does the daily reading find anything, and how much is a must-steal? | live |
+| `scout_find_planned` | an idea of a daily brief becomes a card to plan | `bar` (`must` / `nice`), `by` (`person` on the list / `scout`, his own order or one asked for in his chat) | Do his must-steals and nice ones become plans? | live |
+| `scout_find_dismissed` | an idea of a daily brief is dropped with **Not for us** or Delete | `bar` (`must` / `nice`) | How often is he wrong? | live |
+| `scout_plan_start_pressed` | the person presses Start on cards Scout ordered | `count` | Do his plans get built? | live |
 | `scout_source_failed` | a source could not be read on a day | `kind` (`feed` / `page`), `days` (in a row) | Do sources go silent? | live |
 | `scout_source_changed` | Scout adds or drops a source at the person's word | `change` (`added` / `dropped`), `kind` (`feed` / `page`) | Is the source list kept alive? | live |
 | `scout_setting_changed` | the daily reading or ordering plans is switched on his page | `setting` (`on` / `orders`), `on` (bool) | Is Scout trusted to order plans? | live |

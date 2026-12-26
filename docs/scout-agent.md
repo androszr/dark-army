@@ -20,7 +20,7 @@ no verb that acts on the person's word is his. He wears an ordinary cast name.
 Lead's. The Chief Agent reaches him with `dark_army_delegate`, `target:
 "scout"` (one tab, never cleared, no cards). His daily brief goes back to the
 Chief Agent as any delegate's answer, and a question he asks is the Chief
-Agent's to settle (`_question_owner`), never filed with the person at once.
+Agent's to settle (`_question_owner`).
 
 ## The web is kept away from everything that acts
 
@@ -33,17 +33,27 @@ Agent's to settle (`_question_owner`), never filed with the person at once.
   project's allow list.
 - **The collector** takes https on port 443, refuses a host with any address
   that is not public, connects to the address it checked, checks again after
-  each redirect, stops at 4 MiB and 25 seconds, and parses no feed that declares
+  each redirect, stops at 4 MiB and is cut at 25 seconds, and parses no feed that declares
   an entity. What reaches him is short plain text marked untrusted.
 - **A card he ordered is started by the person alone.** It carries `filed_by`
   `scout`; `scout_start_refusal` is asked inside `_dispatch_card_locked` and by
   the fast track, so the Chief Agent, a Lead, a speed-up, the queue and
-  autopilot are all refused. The person's own Start (one card, a batch or an
-  epic, on the Mac or the paired phone, never the bot) or their Approve on the
-  plan lifts it. The stamp is on the card, so a lost record holds the card.
+  autopilot are all refused. The person's own Start (one card, a batch, an
+  epic or a project's Backlog, on the Mac or the paired phone, never the bot) or their Approve lets go
+  **that version of the plan**: one written or changed since holds again
+  (`scout_person_start`, `scout_plan_approved`). The stamp is on the card, so a
+  lost record holds the card, and a card filed by a reading or planning run he
+  caused carries it too (`scout_stamp_for`). The stages of a card split after
+  a Start are new plans, so each waits for its own press.
+- **His words reach the Chief Agent marked** as from the web (`FROM_THE_WEB`),
+  and a question of his that names spending, deleting or publishing is the
+  person's (`chief.names_risk`).
 
-What is left: words a page plants can still reach a planning run, which reads
-them marked as data. Nothing is built from it before the person has seen it.
+What is left. A `read` and a planning run are ordinary card sessions that read
+the page themselves, with more tools than the reader has; nothing is built from
+either before the person has seen it. And a page that steers him could have the
+reader fetch an address carrying words from this checkout: his brief forbids it
+and the reader takes one link at a time, but no wall stops it.
 
 ## His day
 
@@ -58,7 +68,9 @@ page with no feed is compared with the links it held before, so its first look
 only sets the baseline. **Nothing new wakes nobody.** Otherwise
 `scout/<day>-scouting-daily/` gets `items.json` and `board.md` (the open cards'
 titles), and one line is typed to him once he is free; he is opened if he is
-closed. Waiting lines survive a restart.
+closed, unless the person closed him while the line waited. Waiting lines
+survive a restart, a day half collected is collected again, and an item counts as
+seen only once it is on disk for him.
 
 A source that fails says why on his page, and one silent for three days is
 named in the day's line.
@@ -71,7 +83,7 @@ His alone, resolved from the channel port and its secret; one call at a time.
 |---|---|
 | `brief` | Checks the day's `findings.json` (`daily_problems`: up to six ideas, each with its link and a `path:line`, at most one must-steal with its five answers), records the day's line and orders a must-steal's plan when he may |
 | `read` | One link read in depth by its own scouting run (`scouting_add`); at most ten a day. He is told when it is finished |
-| `plan` | Plans for ideas the person asked for in his chat; at most five a day |
+| `plan` | Plans for ideas the person asked for in his chat, refused in a turn Dark Army's own line opened; at most five a day |
 | `sources`, `add_source`, `drop_source` | His list. A pasted repository becomes its releases, a page the feed it names, else the page itself |
 
 **He orders a plan himself** only while the person's switch is on
@@ -81,8 +93,8 @@ page's own **Create plans** (`scouting_plan`): a Prep card and a planning run.
 
 ## His record
 
-`~/.dark-army/scout-agent.json` (0600, `_PRIVATE_FILES`): `on` (null until he is
-first opened, which turns the daily reading on), `orders`, `hour`, `sources`,
+`~/.dark-army/scout-agent.json` (0600, `_PRIVATE_FILES`): `on` (null until the person
+first opens him, which turns the daily reading on), `orders`, `hour`, `sources`,
 `seen`, `health`, `days`, `ordered`, `reads`, `lines`. Unknown keys are kept.
 
 ## Where he is seen
@@ -96,7 +108,8 @@ open tab stands with the other conversations, named Scout, and his ideas are in
 
 ## Counted
 
-`scout_brief_written {items, read, must, nice}`, `scout_source_failed {kind,
+`scout_brief_written {items, read, must, nice}`, `scout_find_planned {bar, by}`,
+`scout_find_dismissed {bar}`, `scout_plan_start_pressed {count}`, `scout_source_failed {kind,
 days}`, `scout_source_changed {change, kind}`, `scout_setting_changed {setting,
 on}`; `scouting_plans_created` and `scouting_page_added` gain the `surface`
 `scout`. Never a link, a title or a word he wrote.

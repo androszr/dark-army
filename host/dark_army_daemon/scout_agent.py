@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 from . import card_prepare, channel_server, mission
 from . import scout_sources as sources_mod
@@ -128,9 +129,19 @@ def daily_text(folder: str, new: int, looked: int, orders: bool) -> str:
             "short brief itself.")
 
 
+def is_daily(text: str) -> bool:
+    return str(text).startswith(HEAD + ": today's reading.")
+
+
+def read_empty_text(url: str) -> str:
+    return (f"{HEAD}: the reading of {url[:300]} ended without a list of "
+            "ideas. Tell the person in one line that it brought nothing, and "
+            "that its card on the board says why.")
+
+
 def read_done_text(url: str, report: str) -> str:
     where = f" Its report is {report}." if report else ""
-    return (f"{HEAD}: the reading of {url} is finished and its ideas are on "
+    return (f"{HEAD}: the reading of {url[:300]} is finished and its ideas are on "
             f"the list.{where} Tell the person in a few lines what is worth "
             "borrowing and which one you would plan first.")
 
@@ -180,7 +191,7 @@ def read_state(raw) -> dict:
                  for k, v in seen.items() if isinstance(v, list)},
         "health": _dicts(raw.get("health")),
         "days": [d for d in raw.get("days") or [] if isinstance(d, dict)
-                 ][-MAX_DAYS:] if isinstance(raw.get("days"), list) else [],
+                 and not d.get("collecting")][-MAX_DAYS:] if isinstance(raw.get("days"), list) else [],
         "ordered": _dicts(raw.get("ordered")),
         "reads": _dicts(raw.get("reads")),
         # Lines waiting to be typed to him, kept over a restart.
@@ -336,7 +347,11 @@ def view(state: dict, open_: bool, today: str) -> dict:
     for src in state["sources"]:
         health = state["health"].get(src["id"]) or {}
         rows.append({"id": src["id"], "title": src["title"],
-                     "url": src["url"],
+                     # Without its query: a private feed's can hold a key.
+                     "url": src["url"].split("?", 1)[0],
+                     "read": time.strftime("%Y-%m-%d", time.localtime(
+                         _num(health.get("ok_at"))))
+                     if _num(health.get("ok_at")) else "",
                      "trouble": str(health.get("trouble") or "")})
     if state["on"] is None:
         line = "Open Scout once and he starts reading every day."

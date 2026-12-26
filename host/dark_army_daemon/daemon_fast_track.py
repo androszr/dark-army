@@ -323,7 +323,7 @@ class FastTrackMixin:
         card = await self._board_call("get", cid)
         if not card:
             return False, ft.NO_CARD_REFUSAL
-        held = self.scout_start_refusal(card)
+        held = await self.scout_start_refusal(card)
         if held:
             return False, held
         who = self._fast_who(session_id, card, word)

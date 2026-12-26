@@ -118,7 +118,9 @@ struct ScoutDayStrip: View {
                         Text(source.title)
                             .font(Theme.Text.body.prose())
                             .foregroundStyle(Theme.text)
-                        Text(source.trouble.isEmpty ? source.url : "Not read: " + source.trouble)
+                        Text(source.trouble.isEmpty
+                             ? source.url + (source.read.isEmpty ? "" : " · read \(source.read)")
+                             : "Not read: " + source.trouble)
                             .font(Theme.mono(10))
                             .foregroundStyle(source.trouble.isEmpty ? Theme.faint : Theme.amber)
                             .lineLimit(1)

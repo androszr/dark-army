@@ -27,7 +27,7 @@ coral label lists it, `docs/panel-window-contract.md`). His question shows once,
 dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). No
 agents table: agents open from the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
-⌃Tab walks the seven views (`Tab` stays, always `.agents`).
+⌃Tab walks the six views (`Tab` stays, always `.agents`).
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first

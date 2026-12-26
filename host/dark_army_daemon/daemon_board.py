@@ -6736,7 +6736,7 @@ class BoardVerbsMixin:
         # A plan Scout ordered starts on the person's own press alone, a
         # batch's other members included (`docs/scout-agent.md`).
         for one in [card, *(batch or ())]:
-            held = self.scout_start_refusal(one)
+            held = await self.scout_start_refusal(one)
             if held:
                 return await self._queue_hard_refusal(
                     card, held, queued_replay)
@@ -13028,6 +13028,9 @@ class BoardVerbsMixin:
             if maintenance_refusal:
                 return {"ok": False, "detail": maintenance_refusal}
         card, detail = await self.create_card({
+            # A reading or a planning run Scout caused reads the same web
+            # pages: what it files is the person's to start, as his own is.
+            "filed_by": await self.scout_stamp_for(session_id),
             "title": str(msg.get("title") or ""),
             # The plain-language line, if the caller wrote one. It is the half of
             # the card a person actually reads, so an agent that can describe its

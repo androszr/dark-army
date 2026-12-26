@@ -177,7 +177,7 @@ In full: `docs/settings-window.md`.
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
 terminal, the window's chords (*The window's frame*), ⌃Tab / ⌃⇧Tab walk
-the seven views, and
+the six views, and
 Escape climbs `RailLayout.escapeRung` (*The window's frame* states the
 ladder).
 
@@ -275,7 +275,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   palette rung, **above** the sheet guard, takes ↑ / ↓
   (wrapping), Return and Escape (`CommandPalette.key`); every other key
   types. It floats over the frame rather than being a sheet. Before
-  anything is typed it lists the seven views and what was lately chosen
+  anything is typed it lists the six views and what was lately chosen
   (memory only); an empty result names the words typed.
 - **The shortcut sheet** (`ShortcutSheet`) replaced the one-line legend
   under the bar: `TriageLegend.groups` — **Places, Projects, Agents, Going,

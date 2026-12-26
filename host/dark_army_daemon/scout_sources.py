@@ -19,9 +19,11 @@ import hashlib
 import html
 import http.client
 import ipaddress
+import itertools
 import re
 import socket
 import ssl
+import threading
 import time
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -83,7 +85,13 @@ _ID_RE = re.compile(r"[^a-z0-9]+")
 _CHANNEL_RE = re.compile(r"\bchannel/(UC[A-Za-z0-9_-]{22})\b"
                          r"|channel_id=(UC[A-Za-z0-9_-]{22})\b")
 _OWN_CHANNEL_RE = re.compile(r'"externalId":"(UC[A-Za-z0-9_-]{22})()"')
-_TAG_RE = re.compile(r"<[^>]*>")
+#: `[^<>]`, never `[^>]`: a text of nothing but `<` is then read once, not
+#: once per character, and a regex holds every other thread of the daemon.
+_TAG_RE = re.compile(r"<[^<>]*>")
+#: The most of one untrusted text looked at, before any pattern runs on it.
+MAX_RAW = 8000
+MAX_PARTS = 200
+MAX_ENTRIES = 3000
 
 
 class Unreadable(Exception):
@@ -95,7 +103,8 @@ class Unreadable(Exception):
 def plain(value, limit: int) -> str:
     """Untrusted text as one short plain line: no tags, no control or
     direction characters."""
-    text = html.unescape(_TAG_RE.sub(" ", html.unescape(str(value or ""))))
+    text = html.unescape(_TAG_RE.sub(" ", html.unescape(
+        str(value or "")[:MAX_RAW])))
     text = "".join(ch if ch.isprintable() else " " for ch in text)
     return " ".join(text.split())[:limit].rstrip()
 
@@ -144,6 +153,10 @@ def clean_sources(raw) -> list:
 
 # --- the fetch -------------------------------------------------------------
 
+#: IPv6 forms that carry an IPv4 address, and count as public themselves.
+_MAPPED = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("::/96"))
+
+
 def public_address(host: str) -> tuple:
     """`(family, address)` of `host`, refused when **any** address it has is
     not a public one."""
@@ -159,7 +172,8 @@ def public_address(host: str) -> tuple:
         except ValueError:
             raise Unreadable("its address is not a public one") from None
         ip = getattr(ip, "ipv4_mapped", None) or ip
-        if not ip.is_global or ip.is_multicast:
+        if not ip.is_global or ip.is_multicast or any(
+                ip in net for net in _MAPPED if net.version == ip.version):
             raise Unreadable("its address is not a public one")
     return found[0][0], str(found[0][4][0])
 
@@ -171,12 +185,23 @@ class _Pinned(http.client.HTTPSConnection):
         super().__init__(host, 443, timeout=CONNECT_SECONDS,
                          context=ssl.create_default_context())
         self._address = address
+        self.held = None
+
+    def cut(self) -> None:
+        """End the connection from another thread: whatever waits returns."""
+        if self.held is not None:
+            try:
+                socket.socket.shutdown(self.held, socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def connect(self) -> None:
         raw = socket.create_connection((self._address, 443), self.timeout)
         try:
-            self.sock = self._context.wrap_socket(
-                raw, server_hostname=self.host)
+            self.sock = self.held = self._context.wrap_socket(
+                raw, server_hostname=self.host,
+                do_handshake_on_connect=False)
+            self.sock.do_handshake()
         except BaseException:
             raw.close()
             raise
@@ -194,6 +219,12 @@ def fetch(url: str) -> tuple:
         _family, address = public_address(parts.hostname or "")
         path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         conn = _Pinned(parts.hostname or "", address)
+        # A socket's own timeout starts again with every byte, so a server
+        # that drips is ended from outside.
+        timer = threading.Timer(max(0.1, deadline - time.monotonic()),
+                                conn.cut)
+        timer.daemon = True
+        timer.start()
         try:
             conn.request("GET", path, headers={
                 "User-Agent": USER_AGENT, "Accept-Encoding": "identity",
@@ -206,16 +237,19 @@ def fetch(url: str) -> tuple:
             if reply.status != 200:
                 raise Unreadable(f"it answered {reply.status}")
             data = bytearray()
-            while chunk := reply.read(65536):
+            while chunk := reply.read1(65536):
                 data += chunk
                 if len(data) > MAX_BYTES:
                     raise Unreadable("it is too large")
                 if time.monotonic() > deadline:
                     raise Unreadable("it was too slow")
+            if time.monotonic() > deadline:
+                raise Unreadable("it was too slow")
             return bytes(data), url
         except (OSError, http.client.HTTPException, ValueError):
             raise Unreadable("it did not answer") from None
         finally:
+            timer.cancel()
             conn.close()
     raise Unreadable("it redirects too often")
 
@@ -248,6 +282,11 @@ def looks_like_feed(data: bytes) -> bool:
     return any(mark in head for mark in (b"<rss", b"<feed", b"<rdf:rdf"))
 
 
+def _text(node, limit: int) -> str:
+    """A node's words, from a bounded number of its parts."""
+    return plain("".join(itertools.islice(node.itertext(), MAX_PARTS)), limit)
+
+
 def parse_feed(data: bytes, base: str = "") -> list:
     """The items of an RSS, RDF or Atom feed, newest first."""
     if b"\x00" in data or b"<!ENTITY" in data:
@@ -257,14 +296,15 @@ def parse_feed(data: bytes, base: str = "") -> list:
     except (ET.ParseError, ValueError, LookupError, RecursionError):
         raise Unreadable("its feed is broken") from None
     out = []
-    for node in root.iter():
-        if _local(node.tag) not in ("item", "entry"):
-            continue
+    for node in itertools.islice(
+            (n for n in root.iter() if _local(n.tag) in ("item", "entry")),
+            MAX_ENTRIES):
         got = {"title": "", "url": "", "at": 0.0, "summary": ""}
-        for child in node.iter():
+        # Its own children only: a nested item is never read twice.
+        for child in itertools.islice(node, MAX_PARTS):
             name = _local(child.tag)
             if name == "title" and not got["title"]:
-                got["title"] = plain("".join(child.itertext()), MAX_TITLE)
+                got["title"] = _text(child, MAX_TITLE)
             elif name == "link" and (
                     not got["url"] or child.get("rel") == "alternate"):
                 if child.get("rel") in (None, "alternate"):
@@ -276,7 +316,7 @@ def parse_feed(data: bytes, base: str = "") -> list:
                 got["at"] = _when(child.text)
             elif name in ("description", "summary", "content") \
                     and not got["summary"]:
-                got["summary"] = plain("".join(child.itertext()), MAX_SUMMARY)
+                got["summary"] = _text(child, MAX_SUMMARY)
         if got["title"] and got["url"]:
             out.append(got)
     out.sort(key=lambda i: i["at"], reverse=True)

@@ -192,6 +192,10 @@ class ScoutingVerbsMixin:
                 logger.warning("scouting record not written", exc_info=True)
                 return 409, {"ok": False, "detail":
                              "Dark Army could not save that just now"}
+        for key in keys:
+            bar = _found[key][1].get("bar")
+            if bar:
+                self.track_event("scout_find_dismissed", {"bar": bar})
         self.analytics().track("scouting_ideas_deleted", {
             "ideas": len(keys), "surface": surface})
         return 200, {"ok": True, "deleted": len(keys)}
@@ -256,6 +260,11 @@ class ScoutingVerbsMixin:
                     await self._board_call("update", card_id,
                                            {"dispatch_error": why})
                 await self._publish_board()
+        for key in keys[:len(card_ids)]:
+            bar = found[key][1].get("bar")
+            if bar:
+                self.track_event("scout_find_planned", {
+                    "bar": bar, "by": "scout" if filed_by else "person"})
         self.analytics().track("scouting_plans_created", {
             "ideas": len(card_ids), "refine_ok": bool(ok),
             "surface": surface})

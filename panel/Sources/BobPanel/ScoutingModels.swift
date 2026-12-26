@@ -75,8 +75,10 @@ struct ScoutSource: Decodable, Equatable, Identifiable {
     var title = ""
     var url = ""
     var trouble = ""
+    /// The day it was last read well, "" when never.
+    var read = ""
 
-    enum CodingKeys: String, CodingKey { case id, title, url, trouble }
+    enum CodingKeys: String, CodingKey { case id, title, url, trouble, read }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -84,6 +86,7 @@ struct ScoutSource: Decodable, Equatable, Identifiable {
         title = c.value(.title, "")
         url = c.value(.url, "")
         trouble = c.value(.trouble, "")
+        read = c.value(.read, "")
     }
 }
 

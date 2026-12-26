@@ -1390,7 +1390,7 @@ class ChiefMixin:
                 ok, detail = await self.open_mission_tab()
                 new_tab = str(detail or "")
             elif target == "scout":
-                ok, detail = await self.scout_open()
+                ok, detail = await self.open_mission_tab(scout=True)
                 new_tab = str(detail or "")
             else:
                 ok, detail = await self.open_mission_tab(
@@ -2700,7 +2700,7 @@ class ChiefMixin:
             ok, detail = await self.open_mission_tab()
             new_tab = str(detail or "")
         elif target == "scout":
-            ok, detail = await self.scout_open()
+            ok, detail = await self.open_mission_tab(scout=True)
             new_tab = str(detail or "")
         else:
             ok, detail = await self.open_mission_tab(support=True,
@@ -4967,10 +4967,10 @@ class ChiefMixin:
     def _question_owner(self, sid: str, words: str) -> str:
         """`chief.question_owner` with what Dark Army itself knows: whether it
         refused this tab for want of permission since its last hand-off.
-        Everything Scout asks is the Chief Agent's: he settles it, or asks the
-        person himself."""
+        What Scout asks is the Chief Agent's, who settles it or asks the
+        person himself, but for spending, deleting and publishing."""
         if self._is_scout_session(sid):
-            return "chief"
+            return "person" if chief.names_risk(words) else "chief"
         lead = self._lead_of(sid)
         refused = bool(lead) and lead[0] in (
             self._chief_state().get("lead_refused") or ())

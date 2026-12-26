@@ -36,7 +36,7 @@ def _resolves(monkeypatch, *addresses):
 
 @pytest.mark.parametrize("addresses", [
     ("127.0.0.1",), ("10.0.0.4",), ("169.254.169.254",), ("::1",),
-    ("::ffff:127.0.0.1",), ("100.64.0.1",), ("1.1.1.1", "192.168.1.1")])
+    ("::ffff:127.0.0.1",), ("64:ff9b::7f00:1",), ("::7f00:1",), ("100.64.0.1",), ("1.1.1.1", "192.168.1.1")])
 def test_a_host_with_any_private_address_is_refused(monkeypatch, addresses):
     _resolves(monkeypatch, *addresses)
     monkeypatch.setattr(socket, "create_connection",
@@ -62,7 +62,7 @@ class _Reply:
     def getheader(self, _name):
         return self._location
 
-    def read(self, n):
+    def read1(self, n):
         out, self._body = self._body[:n], self._body[n:]
         return out
 
@@ -81,6 +81,9 @@ def _serve(monkeypatch, *replies):
             return left.pop(0)
 
         def close(self):
+            pass
+
+        def cut(self):
             pass
 
     monkeypatch.setattr(scout_sources, "_Pinned", Conn)
@@ -507,6 +510,12 @@ async def test_a_bad_file_is_sent_back(scout):
 async def test_plans_from_his_chat_are_bounded_and_stamped(scout):
     _api, d, store, root, _spawns, _said = scout
     folder = _file_day(d, root, _idea(1), _idea(2))
+    got = await _ask(d, "plan", ideas=[folder + "/i2"])
+    assert not got["ok"] and store.cards() == [], "nobody asked"
+    d._scout_turn = ("scout-sid", 1)
+    d._prompt_submits["scout-sid"] = 1
+    assert not (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
+    d._prompt_submits["scout-sid"] = 2
     assert (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
     assert [c["filed_by"] for c in store.cards()] == ["scout"]
     d._scout_state()["ordered"].update(
@@ -538,25 +547,61 @@ async def test_a_card_he_ordered_starts_on_the_persons_press_alone(
     assert not ok and scout_agent.START_REFUSAL in detail and spawns == []
     await api._board_action("board_dispatch", {"card_id": card["id"]},
                             by="bot")
-    assert spawns == [] and d.scout_start_refusal(store.get(card["id"]))
+    assert spawns == []
+    assert await d.scout_start_refusal(store.get(card["id"]))
     got = await api._board_action("board_dispatch", {"card_id": card["id"]})
     assert got[0] == 200, got
-    assert not d.scout_start_refusal(store.get(card["id"]))
+    assert not await d.scout_start_refusal(store.get(card["id"]))
     assert len(spawns) == 1
+    with open(card["plan_path"], "a") as handle:
+        handle.write("A new step nobody read.\n")
+    assert await d.scout_start_refusal(store.get(card["id"])), "a new version"
 
 
 @pytest.mark.asyncio
-async def test_an_approval_counts_only_from_the_person(scout):
+async def test_a_press_on_an_unplanned_card_lets_no_later_plan_go(
+        scout, monkeypatch):
+    api, d, store, root, spawns, _said = scout
+    card, _why = store.create({
+        "title": "His", "root": root, "project": "proj", "tool": "claude",
+        "column_name": "prep", "filed_by": "scout", "prompt": "Do it."})
+    got = await api._board_action("board_dispatch", {"card_id": card["id"]})
+    assert got[0] == 409 and spawns == []
+    path = os.path.join(root, "plans", "p.md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as handle:
+        handle.write("# Plan\n")
+    card, _why = store.attach_plan(card["id"], path, "")
+    assert await d.scout_start_refusal(card)
+
+
+@pytest.mark.asyncio
+async def test_a_run_he_caused_files_cards_with_his_stamp(scout, monkeypatch):
     _api, d, *_ = scout
-    card = {"id": "c", "filed_by": "scout", "plan_approved": "digest"}
-    assert d.scout_start_refusal(card), "an approval nobody recorded"
+    d._scout_state()["reads"]["r"] = {"at": NOW}
+
+    async def cards(name, *args):
+        return [{"id": "r", "session_id": "reading"},
+                {"id": "p", "refine_session_id": "planning",
+                 "filed_by": "scout"},
+                {"id": "o", "session_id": "other"}]
+    monkeypatch.setattr(d, "_board_call", cards)
+    for sid, stamp in (("reading", "scout"), ("planning", "scout"),
+                       ("scout-sid", "scout"), ("other", ""), ("", "")):
+        assert await d.scout_stamp_for(sid) == stamp, sid
+
+
+@pytest.mark.asyncio
+async def test_an_approval_counts_only_from_the_person(scout, monkeypatch):
+    _api, d, store, root, _spawns, _said = scout
+    card = _planned(d, store, root, monkeypatch)
+    card["plan_approved"] = "digest"
+    assert await d.scout_start_refusal(card), "an approval nobody recorded"
     await d.scout_plan_approved(card)
-    assert d.scout_start_refusal(card) == ""
-    assert d.scout_start_refusal(dict(card, plan_approved=""))
-    assert d.scout_start_refusal(dict(card, plan_approved="other"))
+    assert await d.scout_start_refusal(card) == ""
     d.__dict__["_scout_record"] = scout_agent.read_state(None)
-    assert d.scout_start_refusal(card), "a lost record holds the card"
-    assert d.scout_start_refusal({"id": "x", "filed_by": ""}) == ""
+    assert await d.scout_start_refusal(card), "a lost record holds the card"
+    assert await d.scout_start_refusal({"id": "x", "filed_by": ""}) == ""
 
 
 @pytest.mark.slow
@@ -569,7 +614,7 @@ async def test_a_link_is_read_by_its_own_run_and_told_when_done(
     cid = next(iter(d._scout_state()["reads"]))
     monkeypatch.setattr(scouting, "scan", lambda *a: [
         {"source": {"url": "https://a.example/post"},
-         "report_path": "scout/x/report.md"}])
+         "written": time.time() + 5, "report_path": "scout/x/report.md"}])
     await d._scout_reads_done()
     assert d._scout_state()["lines"] == []
     monkeypatch.setattr(d, "_board_call", _cards_as(d, cid, "done"))
@@ -603,3 +648,120 @@ def test_his_settings_are_the_desks_alone():
         assert action not in ApiServer.REMOTE_ACTIONS
     assert paths.SCOUT_AGENT_PATH.name in paths._PRIVATE_FILES
     assert daemon_board.scout_mod is scout_agent
+
+
+# --- a hostile feed, and what a stranger's words may do ---------------------------------------
+
+
+def test_hostile_text_is_read_in_no_time():
+    began = time.monotonic()
+    scout_sources.plain("<" * 4_000_000, 200)
+    scout_sources.parse_feed(
+        b"<rss><item><title>" + b"&lt;" * 400_000
+        + b"</title></item></rss>")
+    scout_sources.parse_feed(
+        b"<rss>" + b"<item><title>x</title>" * 20_000
+        + b"</item>" * 20_000 + b"</rss>")
+    assert time.monotonic() - began < 5
+
+
+def test_a_dripping_server_is_cut_at_the_deadline(monkeypatch):
+    import threading
+    here, there = socket.socketpair()
+    stop = threading.Event()
+
+    def drip():
+        there.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n")
+        while not stop.wait(0.1):
+            try:
+                there.sendall(b"x")
+            except OSError:
+                return
+
+    def connect(self):
+        self.sock = self.held = here
+    monkeypatch.setattr(scout_sources._Pinned, "connect", connect)
+    monkeypatch.setattr(scout_sources, "TOTAL_SECONDS", 0.5)
+    _resolves(monkeypatch, "1.1.1.1")
+    threading.Thread(target=drip, daemon=True).start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(scout_sources.Unreadable):
+            scout_sources.fetch("https://a.example/")
+    finally:
+        stop.set()
+        there.close()
+    assert time.monotonic() - began < 4
+
+
+def test_his_risky_questions_are_the_persons_and_his_words_are_marked(
+        scout, monkeypatch):
+    _api, d, *_ = scout
+    ask = "Read it.\n\n**Question for the Chief Agent:** "
+    assert d._question_owner("scout-sid", ask + "May I follow a feed?") == \
+        "chief"
+    assert d._question_owner(
+        "scout-sid", ask + "Should a Lead publish the repository?") == "person"
+    assert chief.FROM_THE_WEB in chief.answer_line("scout", "x")
+    assert chief.FROM_THE_WEB not in chief.answer_line("mission", "x")
+
+
+@pytest.mark.asyncio
+async def test_closing_him_or_switching_off_keeps_him_closed(
+        scout, monkeypatch):
+    _api, d, *_ = scout
+    opened = []
+
+    async def tab(**kw):
+        opened.append(kw)
+        return True, "t"
+    monkeypatch.setattr(d, "open_mission_tab", tab)
+    monkeypatch.setattr(d, "_delegate_free", lambda *a, **k: False)
+    _look(monkeypatch, [ITEM])
+    await d._scout_look(NOW)
+    assert len(d._scout_state()["lines"]) == 1
+    monkeypatch.setattr(d, "_delegate_pool", lambda target: [])
+    await d._scout_flush()
+    assert opened == [], "he was open when it was handed over"
+    d._scout_state()["days"][-1]["open"] = False
+    await d._scout_flush()
+    assert opened == [{"scout": True}]
+    await d.scout_set("on", False)
+    await d._scout_flush()
+    assert d._scout_state()["lines"] == [] and len(opened) == 1
+
+
+def test_a_half_collected_day_is_collected_again():
+    state = scout_agent.read_state(
+        {"on": True, "days": [{"date": "d", "collecting": True}]})
+    assert scout_agent.due(state, "d", 9)
+
+
+@pytest.mark.asyncio
+async def test_a_refused_planning_run_is_said_and_an_empty_reading_too(
+        scout, monkeypatch):
+    _api, d, store, root, _spawns, _said = scout
+    folder = _file_day(d, root, _idea(1, "must"))
+    d._scout_state()["orders"] = True
+
+    async def no(card_id):
+        return False, "no room"
+    monkeypatch.setattr(d, "refine_card", no)
+    got = await _ask(d, "brief", summary="x")
+    assert got["ok"] and "no room" in got["detail"], folder
+    d._scout_state()["reads"]["gone"] = {"at": NOW, "url": "https://a.example"}
+    await d._scout_reads_done()
+    assert "ended without" in d._scout_state()["lines"][0]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_nobody_waits_for_never_keeps_him_busy(
+        scout, monkeypatch):
+    _api, d, *_, said = scout
+    held = d._chief_state()["delegations"]
+    held["scout-sid"] = {"target": "scout"}
+    monkeypatch.setattr(d, "_delegate_free",
+                        lambda e, **k: e["session_id"] not in held)
+    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900))
+    await d._scout_flush()
+    assert len(said) == 1 and len(said[0]) < 700

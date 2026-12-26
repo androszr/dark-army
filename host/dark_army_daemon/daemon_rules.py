@@ -51,6 +51,9 @@ class RulesMixin:
         change."""
         if kind in ("chief", "scout"):
             who = chief if kind == "chief" else scout_agent
+            if kind == "scout":
+                # His closed tool list and his reader are rules too.
+                brief_digest += scout_agent.agents_json("")
             return mission.rules_digest(
                 brief_digest, who.AGENT_NAME, who.AGENT_DESCRIPTION,
                 who.allowed_tools(root, ()), who.DISALLOWED_TOOLS)
