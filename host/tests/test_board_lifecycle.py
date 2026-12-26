@@ -923,3 +923,33 @@ def test_repeated_gaps_fold_into_one_row_and_no_figure_moves(tmp_path, clock):
     assert s._conn.execute("SELECT folded FROM lifecycle_spans WHERE episode_id=? AND "
                            "cause='utc_disagreement'", (ep["id"],)).fetchone()[0] == 3
     s.close()
+
+
+def test_empty_pages_are_given_back_beside_an_open_statement(store, tmp_path, monkeypatch):
+    from dark_army_daemon import board_lifecycle_store as ls
+    for i in range(3):
+        card(store, title=f"Card {i}")
+    with store._conn:
+        store._conn.execute("CREATE TABLE filler(b BLOB)")
+        store._conn.executemany("INSERT INTO filler VALUES(zeroblob(4000))", [()] * 400)
+    with store._conn:
+        store._conn.execute("DROP TABLE filler")
+
+    def spare():
+        return store._conn.execute("PRAGMA freelist_count").fetchone()[0]
+
+    held = spare()
+    assert held > 300
+    store._give_back_pages()
+    assert spare() == held, "an ordinary open never rewrites the file"
+    monkeypatch.setattr(ls, "SPARE_PAGES", 300)
+    # The first real fold met this: the store's own VACUUM is refused.
+    pending = store._conn.execute("SELECT id FROM cards")
+    pending.fetchone()
+    with pytest.raises(sqlite3.OperationalError):
+        store._conn.execute("VACUUM")
+    store._give_back_pages()
+    pending.close()
+    assert spare() == 0
+    assert (tmp_path / "board.db").stat().st_size < held * 4096
+    card(store, title="Still writes")

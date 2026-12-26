@@ -86,9 +86,9 @@ CREATE TABLE IF NOT EXISTS lifecycle_meta (
 """
 
 PRUNE_BATCH = 1000
-#: `_fold_gaps` gives the freed pages back with a VACUUM only past this many
-#: rows: an ordinary start folds a few hundred and must not rewrite the file.
-FOLD_VACUUM_ROWS = 50_000
+#: `_give_back_pages` shrinks the file only past this many empty pages (40 MB
+#: at 4 KB each): a VACUUM writes the whole file again.
+SPARE_PAGES = 10_000
 TITLE_CHARS = 200
 #: How far apart, in seconds, one confirmed span's end and the next one's
 #: start may be and still be one span. A span ends at `previous_utc +
@@ -158,6 +158,7 @@ class LifecycleStoreMixin:
         self._coalesce_spans_once()
         self._drop_idle_gaps_once()
         self._fold_gaps()
+        self._give_back_pages()
         with self._conn:
             found = self._conn.execute(
                 "SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
@@ -706,12 +707,25 @@ class LifecycleStoreMixin:
         if not dropped:
             return
         logger.info("board.db: folded %d repeated gap rows", dropped)
-        if dropped < FOLD_VACUUM_ROWS:
-            return
+
+    def _give_back_pages(self):
+        """Shrink the file when it is holding many empty pages, on every open,
+        so one that failed is tried again. On a connection of its own: SQLite
+        refuses a VACUUM on one with any statement still open, and the first
+        real fold met exactly that (26 Dec 2026). A failure is a log line."""
         try:
-            self._conn.execute("VACUUM")
+            spare = self._conn.execute("PRAGMA freelist_count").fetchone()[0]
+            if spare < SPARE_PAGES:
+                return
+            own = sqlite3.connect(str(self._path), timeout=5, isolation_level=None)
+            try:
+                own.execute("VACUUM")
+                own.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                own.close()
+            logger.info("board.db: gave back %d empty pages", spare)
         except sqlite3.Error:
-            logger.warning("board.db: VACUUM after folding gaps failed", exc_info=True)
+            logger.warning("board.db: empty pages not given back", exc_info=True)
 
     def _confirm_spans(self, card_id, utc_start, utc_end, memberships, attempt):
         attempt_id = None if attempt is None else attempt["id"]
