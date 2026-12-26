@@ -323,6 +323,33 @@ final class SettingsWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testAClosedWindowDrawsNothingAndTheNextOpenDrawsItAgain() throws {
+        let controller = makeController()
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        func fields(_ view: NSView) -> Int {
+            ((view as? NSTextField)?.isEditable == true ? 1 : 0)
+                + view.subviews.reduce(0) { $0 + fields($1) }
+        }
+        controller.present()
+        let content = try XCTUnwrap(controller.windowForTesting?.contentView)
+        settle()
+        XCTAssertGreaterThan(fields(content), 0, "the search field is drawn")
+        controller.forceClose()
+        settle()
+        XCTAssertFalse(controller.state.isOpen)
+        XCTAssertEqual(fields(content), 0, "a closed window follows no live update")
+        controller.present()
+        settle()
+        XCTAssertGreaterThan(fields(content), 0)
+        // Closed and opened in one breath: the page stays.
+        controller.forceClose()
+        controller.present()
+        settle()
+        XCTAssertTrue(controller.state.isOpen)
+        controller.forceClose()
+    }
+
+    @MainActor
     func testPresentingStepsTheFocusRequestSoTheFieldTakesTheCaretAgain() {
         let controller = makeController()
         let before = controller.state.focusRequest

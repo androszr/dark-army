@@ -214,6 +214,8 @@ final class RowActions: ObservableObject {
     /// session. Its own slot for the same reason as the three above.
     @Published private(set) var armedLowPriority: String?
     @Published private(set) var armedSwitchLocal: String?
+    /// The row whose ended session is being opened again, if any.
+    @Published private(set) var reopening: String?
     /// The daemon's own words for the last refusal, per row. Held until the next
     /// press on that row rather than flashed: on a refusal nothing else on the
     /// row moves, so the message is the only evidence the press was received.
@@ -251,6 +253,35 @@ final class RowActions: ObservableObject {
             if await run("reveal_session", agent, client) {
                 NotificationCenter.default.post(name: .panelDidJump, object: nil)
             }
+        }
+    }
+
+    /// Continue an ended session in a terminal Dark Army hosts
+    /// (`reopen_session`), then show that terminal. The session keeps its id,
+    /// and the daemon names the new terminal after it at the press, so the
+    /// row can show it at once. A refusal is drawn in the daemon's own words.
+    func reopen(_ agent: Agent, client: DaemonClient) {
+        guard reopening == nil else { return }
+        reopening = agent.id
+        Task {
+            defer { reopening = nil }
+            guard await run("reopen_session", agent, client) else { return }
+            for _ in 0..<6 {
+                await client.refresh()
+                let agents = client.snapshot.agents
+                // `canReopen` drops the moment its new terminal is running.
+                if (agents.waiting + agents.running + agents.sleeping
+                    + agents.finished).contains(where: {
+                    $0.sessionId == agent.sessionId && $0.ownTerminal && !$0.canReopen
+                }) {
+                    NotificationCenter.default.post(
+                        name: .panelShowSession, object: agent.sessionId,
+                        userInfo: ["terminal": true])
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            note(agent, "Opened, but its terminal is not showing yet. Look under Terminals.")
         }
     }
 
