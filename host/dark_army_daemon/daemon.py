@@ -18204,6 +18204,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
+        # Phone presses still running, after the lanes (a press waiting on
+        # one hears the lane's own answer first) and before any store closes.
+        if self._api is not None:
+            try:
+                await self._api.finish_presses()
+            except Exception:
+                logger.debug("running presses not finished at shutdown",
+                             exc_info=True)
 
         if self._leader is not None:
             await self._leader.close()
