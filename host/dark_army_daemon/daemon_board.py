@@ -4905,6 +4905,63 @@ class BoardVerbsMixin:
         return {"available": True, "path": resolved, "text": text,
                 "files": files, "reason": ""}
 
+    async def _add_plan_waits(self, card: dict, refs: list,
+                              resolved: str) -> dict:
+        """The waits a plan's `Depends on:` header names, added to the card,
+        with one note from Dark Army on its thread where waits joined an
+        existing list or none could be added. Returns the card as it stands."""
+        loop = asyncio.get_running_loop()
+        card_id = str(card.get("id") or "")
+        ids, refusal = await loop.run_in_executor(
+            None, functools.partial(
+                self._resolve_dependency_refs, refs,
+                str(card.get("root") or ""), card_id))
+        added: list = []
+        detail = "nothing to add"
+        if not refusal and ids:
+            seeded, detail, added = await self._board_call(
+                "add_plan_dependencies", card_id, ids)
+            if seeded is not None:
+                card = seeded
+            else:
+                refusal = detail
+        if refusal:
+            logger.info("plan %s: dependencies not seeded on card %s: %s",
+                        os.path.basename(str(resolved or "")),
+                        card_id[:8], refusal)
+        elif detail == "already started":
+            logger.info("plan %s: card %s has already started, its waits "
+                        "are left alone",
+                        os.path.basename(str(resolved or "")), card_id[:8])
+        # Neither the note nor the count may fail an attach.
+        try:
+            note = ""
+            if refusal:
+                note = f"The plan's waits were not added: {refusal}."
+            elif detail == "added":
+                named = await self._board_call("cards_by_id", added)
+                titles = ", ".join(
+                    f'"{str((named.get(i) or {}).get("title") or i).strip()}"'
+                    for i in added)
+                note = (f"Added to Waits on from the plan: {titles}. If "
+                        "this card should not wait for one, take it off here "
+                        "and off the plan's Depends on line.")
+            if note:
+                made, why = await self._board_call(
+                    "add_message", card_id, "bob", note, "note", "")
+                if made is None:
+                    logger.info("card %s: waits note not written: %s",
+                                card_id[:8], why)
+            outcome = ("refused" if refusal else
+                       {"nothing to add": "unchanged",
+                        "already started": "started"}.get(detail, detail))
+            self.track_event("plan_waits_added",
+                             {"outcome": outcome, "count": len(added)})
+        except Exception:
+            logger.warning("card %s: waits note or count failed",
+                           card_id[:8], exc_info=True)
+        return card
+
     async def _seed_from_plan(self, card: dict, resolved: str, *,
                               links: bool = True) -> dict:
         """Fill the area and objective a just-attached plan names, where
@@ -4932,35 +4989,18 @@ class BoardVerbsMixin:
                 card = seeded
         # And the cards it waits on, from the plan's `Depends on:` header —
         # by title or id, resolved against this card's own project at the
-        # moment of the attach, and written only into an empty list so a
-        # person's links always win. A header naming a card that is missing
-        # or ambiguous seeds nothing (a partial list would let the card
-        # start early) and says why in the log; the card is attached either
-        # way, since the attach is the refinement's success, not this line's.
+        # moment of the attach, and added to what the card already waits on;
+        # no link is ever removed. A header naming a card that is missing or
+        # ambiguous adds nothing (a partial list would let the card start
+        # early) and says why on the card; the card is attached either way,
+        # since the attach is the refinement's success, not this line's.
         # A route step (`links=False`) takes its links from the route its
         # pilot filed, never from its plan's header.
         refs = (await loop.run_in_executor(
             None, board_workflow.read_plan_depends_on, resolved)
             if links else [])
         if refs:
-            ids, refusal = await loop.run_in_executor(
-                None, functools.partial(
-                    self._resolve_dependency_refs, refs,
-                    str(card.get("root") or ""), str(card.get("id") or "")))
-            if refusal:
-                logger.info("plan %s: dependencies not seeded on card %s: %s",
-                            os.path.basename(str(resolved or "")),
-                            str(card.get("id") or "")[:8], refusal)
-            elif ids:
-                seeded, detail = await self._board_call(
-                    "fill_dependencies_if_empty", card["id"], ids)
-                if seeded is not None:
-                    card = seeded
-                else:
-                    logger.info("plan %s: dependencies not seeded on card "
-                                "%s: %s",
-                                os.path.basename(str(resolved or "")),
-                                str(card.get("id") or "")[:8], detail)
+            card = await self._add_plan_waits(card, refs, resolved)
         # The interview the plan recorded, copied onto the card
         # (`card_decisions`): replaced, never added to, when the card is
         # planned again. A refusal is logged like the dependencies' and never
