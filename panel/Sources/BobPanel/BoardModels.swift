@@ -777,6 +777,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// unscored, which is the required direction.
     var priority = ""
     var area = ""
+    /// The Lead Agent following the card, by the name the daemon gives it
+    /// (`lead_label`); `""` where none does.
+    var leadLabel = ""
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the daemon (`card_source.py`, `BoardFacets`). `""` from an older
     /// daemon, which draws no badge and matches no chosen source.
@@ -1327,6 +1330,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case startWhenPlanned = "start_when_planned"
         case withPartner = "with_partner"
         case priority, area, kind, source
+        case leadLabel = "lead_label"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -1460,6 +1464,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        leadLabel = c.value(.leadLabel, "")
         source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")

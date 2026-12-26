@@ -125,6 +125,11 @@ enum TriageLegend {
                 guard let key = row.keys.first else { continue }
                 keys.append(Key(glyph: key.glyph, word: row.title))
             }
+            if group == .going {
+                keys += WindowCommands.questionKeys.map {
+                    Key(glyph: $0.glyph, word: "\($0.word), while a question has the keyboard")
+                }
+            }
             if group == .projects {
                 keys.insert(Key(glyph: "⌃1–⌃9", word: "One project"), at: 0)
             }

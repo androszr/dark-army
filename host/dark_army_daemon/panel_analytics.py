@@ -160,6 +160,13 @@ PANEL_EVENTS: dict = {
                              "verb": _set(BANNER_VERBS)},
     "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
+    # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
+    # *Answering in place*).
+    "ask_answered_in_place": {
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "kind": _set(("question", "permission", "choices", "queue")),
+        "via": _set(("key", "click")),
+        "outcome": _set(("sent", "refused", "gone"))},
     "account_handoff_switched": {"on": bool},
     # A person picked the local model somewhere (`docs/local-model.md`).
     "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",

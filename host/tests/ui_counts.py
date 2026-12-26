@@ -57,6 +57,8 @@ FOLDERS = {
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
+    # The answer card's one icon button, "Open this agent".
+    "AskCards.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
