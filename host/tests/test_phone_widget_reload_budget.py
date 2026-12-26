@@ -209,7 +209,8 @@ def test_the_summary_write_reports_its_outcome_and_the_client_keeps_it():
 def test_the_profile_screen_draws_the_widget_diagnostics():
     profile = PROFILE.read_text()
     assert "enum WidgetDiagnostics" in profile
-    assert "WidgetDiagnostics.rows(client: client)" in profile
+    assert "WidgetDiagnostics.rows(client: client)" in (
+        PROFILE.parent / "SettingsPages.swift").read_text()
     for label in ("note on disk", "last write", "last reload asked",
                   "counted reloads (2h)"):
         assert f'"{label}"' in profile

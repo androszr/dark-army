@@ -1275,8 +1275,8 @@ def test_the_outbox_treats_the_queue_dedupe_as_transport_shaped():
 
 def test_the_profile_screen_draws_the_queue_oldest_first():
     profile = _text("ProfileView.swift")
-    assert profile.count("QUEUE (") == 1
-    assert "PENDING (" in profile
+    # Since step 10b the queue stands in the not-sent sheet alone.
+    assert "PressQueueRows(" in _text("PhoneTopBar.swift")
     assert "receipts.queueRows" in profile
     assert "receipt.statusWord" in profile
     # RETRY on a press that has not gone yet, or is going out right now, is

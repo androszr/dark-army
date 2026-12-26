@@ -194,6 +194,7 @@ struct AdvancedPage: View {
     @ObservedObject var client: PhoneClient
     @Environment(\.dismiss) private var dismiss
     @State private var showingLog = false
+    @State private var showingConnection = false
 
     var body: some View {
         ScrollView {
@@ -204,12 +205,19 @@ struct AdvancedPage: View {
                     MacHeading(words: "Accounts")
                     AccountDials(client: client)
                 }
-                if client.snapshot.board.accessLogSupported {
-                    MacHeading(words: "Diagnostics")
-                    LookCard {
-                        LookRow(symbol: "checkmark.shield", title: "Access log",
-                                detail: "Refused knocks and link timing",
-                                opens: { showingLog = true })
+                MacHeading(words: "Diagnostics")
+                LookCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        LookRow(symbol: "antenna.radiowaves.left.and.right",
+                                title: "Connection details",
+                                detail: "Address, route and link timing",
+                                opens: { showingConnection = true })
+                        if client.snapshot.board.accessLogSupported {
+                            MacDivider()
+                            LookRow(symbol: "checkmark.shield", title: "Access log",
+                                    detail: "Attempts your Mac refused",
+                                    opens: { showingLog = true })
+                        }
                     }
                 }
             }
@@ -224,8 +232,11 @@ struct AdvancedPage: View {
         .toolbar(.hidden, for: .navigationBar)
         .background(SwipeBackKeeper())
         .navigationDestination(isPresented: $showingLog) {
-            AccessLogView(client: client, timing: client.linkTiming)
-                .toolbar(.visible, for: .navigationBar)
+            AccessLogView(client: client)
+        }
+        .navigationDestination(isPresented: $showingConnection) {
+            ConnectionDetailsPage(client: client,
+                                  facts: client.connectionFacts)
         }
     }
 }

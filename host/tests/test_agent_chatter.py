@@ -295,7 +295,7 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "PlansView.swift", "ProjectGitView.swift",
                          "ProjectScreen.swift", "ScoutReportReaderView.swift",
                          "ScoutReportsView.swift", "ScoutingScreen.swift",
-                         "YourMacView.swift"):
+                         "YourMacView.swift", "AccessLogView.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"

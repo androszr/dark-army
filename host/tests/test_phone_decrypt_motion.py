@@ -116,7 +116,9 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "AutopilotView.swift": 2,
                 # 16 Dec 2026: the Scouting ideas list pulls like its siblings;
                 # 23 Dec 2026: an article's own page too, and Results.
-                "ScoutingScreen.swift": 2, "OutcomeScreens.swift": 1}
+                "ScoutingScreen.swift": 2, "OutcomeScreens.swift": 1,
+                # 26 Dec 2026: the access log pulls for its alerts.
+                "AccessLogView.swift": 1}
     actual = {}
     begins = 0
     for path in PHONE.glob("*.swift"):
@@ -135,17 +137,17 @@ def test_explicit_refresh_inventory_and_automatic_silence():
 
 
 def test_destinations_and_control_bindings_inventory():
-    for name in ["BobPhoneApp", "AgentDetailView", "CardDetailView", "ComposerView", "ProfileView",
+    for name in ["BobPhoneApp", "AgentDetailView", "CardDetailView", "ComposerView",
                  "WorkRecordView", "CatchUpView", "Pairing",
                  "AgentReportView", "LifecycleReportView", "KnowledgeView",
-                 "AccessLogView", "MenuView"]:
+                 "MenuView"]:
         assert ".decryptSurface(" in (PHONE / f"{name}.swift").read_text(), name
     app = (PHONE / "BobPhoneApp.swift").read_text()
     # One page builder serves the four roots and the Menu pushed on one;
     # Search has its own stack.
     for tab in ["tab", ".search"]:
         assert f"selectedTab == {tab} && sheets.top == nil" in app
-    for name in ["CatchUpView", "OutcomeScreens", "ProfileView",
+    for name in ["CatchUpView", "OutcomeScreens", "SettingsPages",
                  "AgentReportView", "LifecycleReportView", "KnowledgeView"]:
         text = (PHONE / f"{name}.swift").read_text()
         for line in text.splitlines():
@@ -247,13 +249,9 @@ def test_decoration_has_no_sensitive_input_or_rendering_engine():
 
 
 def test_every_navigation_link_has_an_inventoried_destination():
-    # ProfileView: the composer's "Add a key under Profile" link.
-    # MenuSectionScreen: Profile's ABOUT row, the bundled Design system,
-    # moved off the Menu grid (UI audit Q11) — the same screen the Menu's
-    # own navigation destination pushes, inventoried with `MenuView`.
+    # KeyPage: the composer's "Add a key" link.
     allowed = {"PhoneAgentReport", "PhoneLifecycleReport",
-               "KnowledgeView", "AccessLogView", "ProfileView",
-               "MenuSectionScreen"}
+               "KnowledgeView", "KeyPage"}
     count = 0
     for path in PHONE.glob("*.swift"):
         code = _code(path.read_text())
@@ -262,7 +260,7 @@ def test_every_navigation_link_has_an_inventoried_destination():
         for link in links:
             assert link.group(1) in allowed, (path.name, link.group(1))
             count += 1
-    assert count == 5
+    assert count == 3
 
 
 def test_native_picker_launch_and_cancel_return_are_explicit():

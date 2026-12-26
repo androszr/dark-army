@@ -538,6 +538,10 @@ final class PhoneClient: ObservableObject {
     private let catchUpRequests = CatchUpRequests()
     private var historyGeneration = 0
     private var record: PairingRecord?
+
+    /// The pairing's addresses and identity for `ConnectionDetailsPage`; no
+    /// token or key leaves the client.
+    var connectionFacts: ConnectionFacts? { ConnectionFacts(record: record) }
     /// The write currently out, per scope — key: the scope `post` resolved
     /// (the session being written to, else the card, else `verb:<action>`),
     /// value: the action name. Published so a view can dim every acting
@@ -4575,6 +4579,7 @@ final class PhoneClient: ObservableObject {
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
         // A press held for this pairing is never sent to the next.
         LookPresses.shared.undo()
+        VerdictHold.answers.drop(prefix: SettingsRules.alertScope(""))
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil

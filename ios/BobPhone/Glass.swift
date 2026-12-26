@@ -13,7 +13,7 @@ import SwiftUI
 //
 // Glass is drawn only when all three hold: the system has it (iOS 26),
 // Reduce Transparency is off, and the person has not switched on Classic
-// look (`look.classic`, the phone's own switch under Menu). Otherwise every
+// look (`look.classic`, the phone's *Solid bars* switch under Settings, Look). Otherwise every
 // call draws the fallback fill it was given — today's opaque look,
 // unchanged.
 // The Mac's twin is panel/Sources/BobPanel/Glass.swift; keep them in step.

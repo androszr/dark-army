@@ -160,8 +160,7 @@ struct PhoneTopBar: ViewModifier {
 
     private var composerSheet: some View {
         NavigationStack {
-            ComposerView(client: client, outbox: outbox, tab: tab,
-                         pairing: pairing, onForget: onForget)
+            ComposerView(client: client, outbox: outbox, tab: tab)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

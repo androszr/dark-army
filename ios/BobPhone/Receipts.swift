@@ -117,6 +117,9 @@ enum ReceiptEffect: Codable, Equatable {
     /// (`ReceiptLedger.magpieBaseline`), which is also what lets a lost
     /// reply be sent again. An older build reads it as `.none`.
     case magpieSent(sendId: String)
+    /// The alert should shortly be off the Mac's open list
+    /// (`access_alert_ack`). An older build reads it as `.none`.
+    case alertGone(alertId: String)
     /// Nothing on the board or the fleet says whether this landed
     /// (`register_push_token`, `prepare_card`). Settles on acceptance.
     case none
@@ -283,6 +286,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.boardReset: return "Unlink a card"
         case PhoneActions.boardDelete: return "Delete a card"
         case PhoneActions.setBotAccess: return "Change the bot's access"
+        case PhoneActions.accessAlertAck: return "Answer an access alert"
         case PhoneActions.boardClearDone:
             return (fields["root"] ?? "").isEmpty
                 ? "Clear done in every project" : "Clear done in one project"
@@ -336,7 +340,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         let id = fields["card_id"] ?? fields["session_id"] ?? scope
         guard !id.isEmpty, !id.hasPrefix("verb:"),
               !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:"),
-              !id.hasPrefix("magpie:")
+              !id.hasPrefix("magpie:"), !id.hasPrefix("alert:")
         else { return "" }
         return String(id.prefix(8))
     }
@@ -1139,7 +1143,8 @@ final class ReceiptLedger: ObservableObject {
         for index in receipts.indices {
             if Self.queueAlreadyGone(receipts[index], in: snapshot)
                 || Self.queueGroupOver(receipts[index], in: snapshot)
-                || Self.magpieSettled(receipts[index], in: snapshot, now: now) {
+                || Self.magpieSettled(receipts[index], in: snapshot, now: now)
+                || Self.alertAlreadyGone(receipts[index], in: snapshot) {
                 receipts[index].state = .done
                 receipts[index].lastError = ""
                 changed = true
@@ -1171,6 +1176,14 @@ final class ReceiptLedger: ObservableObject {
             trim()
             persist()
         }
+    }
+
+    /// A stopped or refused alert answer closes once the Mac has dropped
+    /// that alert: there is nothing left to send. Pure.
+    static func alertAlreadyGone(_ receipt: Receipt, in snapshot: Snapshot) -> Bool {
+        guard case .alertGone = receipt.effect,
+              receipt.state == .stuck || receipt.state == .refused else { return false }
+        return landed(receipt.effect, in: snapshot)
     }
 
     /// A reply's hold has run its course: the Mac accepted it
@@ -1229,6 +1242,10 @@ final class ReceiptLedger: ObservableObject {
             // Never dropped unsent: a held picture may be older than the
             // question, and a Mac still routing hides it too. A resend of a
             // gone question is refused and then closes done.
+            return false
+        case .alertGone:
+            // The Mac publishes only the newest open alerts, so one missing
+            // before the send proves nothing; a repeat is refused, harmlessly.
             return false
         case .botAccess:
             // Dropped, landed or not: see the case's own comment.
@@ -1355,6 +1372,10 @@ final class ReceiptLedger: ObservableObject {
             case "awake": return item.snoozedUntil <= 0
             default: return false
             }
+        case .alertGone(let alertId):
+            // A picture without the section proves nothing.
+            return snapshot.security.available
+                && !snapshot.security.alerts.contains { $0.id == alertId }
         case .botAccess(let deviceId, let side, let mode):
             guard let access = snapshot.devices.devices
                 .first(where: { $0.id == deviceId })?.botAccess else { return false }
@@ -1462,6 +1483,9 @@ final class ReceiptLedger: ObservableObject {
             let root = fields["root"] ?? ""
             return .preference(key: PhoneClient.parallelSettlingKey(root),
                                want: fields["limit"] ?? "")
+        case PhoneActions.accessAlertAck:
+            let alert = fields["id"] ?? ""
+            return alert.isEmpty ? .none : .alertGone(alertId: alert)
         case PhoneActions.setBotAccess:
             let device = fields["device_id"] ?? ""
             guard !device.isEmpty else { return .none }
