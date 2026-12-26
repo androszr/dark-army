@@ -13,8 +13,6 @@ extension SettingsMenuModel {
                                    lanAccess: Bool,
                                    remoteAccess: Bool,
                                    relayWS: Bool = false,
-                                   unpairArmed: String?,
-                                   awayOffArmed: String? = nil,
                                    batteryBuzzPercent: Int = 0,
                                    magpieEnabled: Bool = true,
                                    magpieInstalled: Bool? = nil) -> [SettingsRow] {
@@ -122,13 +120,12 @@ extension SettingsMenuModel {
                      selected: batteryBuzzPercent == option.value)
             }))
         if !devices.available {
-            rows.append(info("This daemon does not report paired devices",
+            rows.append(info("Dark Army has not sent the list of paired devices yet.",
                              id: "info:devices"))
         } else if devices.devices.isEmpty {
             rows.append(info("No device is paired", id: "info:devices"))
         } else {
             for device in devices.devices {
-                let armed = unpairArmed == device.id
                 var deviceEntries = [
                     info(device.id, id: "info:device-id:\(device.id)"),
                 ]
@@ -191,13 +188,11 @@ extension SettingsMenuModel {
                                 checked: days == device.leaseDays))
                         }
                         if device.leaseDays > 0 {
-                            let ending = awayOffArmed == device.id
                             deviceEntries.append(SettingsRow(
                                 id: "custom:away-off:\(device.id)",
-                                title: ending
-                                    ? "End away access now — really?"
-                                    : "End away access now",
-                                kind: .custom(.awayOff(deviceId: device.id))))
+                                title: "End away access now",
+                                kind: .custom(.awayOff(deviceId: device.id)),
+                                danger: true))
                         }
                     }
                 }
@@ -219,8 +214,9 @@ extension SettingsMenuModel {
                 deviceEntries.append(divider("unpair:\(device.id)"))
                 deviceEntries.append(SettingsRow(
                     id: "custom:unpair:\(device.id)",
-                    title: armed ? "Un-pair — really?" : "Un-pair",
-                    kind: .custom(.unpair(deviceId: device.id))))
+                    title: "Un-pair",
+                    kind: .custom(.unpair(deviceId: device.id)),
+                    danger: true))
                 rows.append(submenu(
                     device.name.isEmpty ? device.id : device.name,
                     id: "submenu:device:\(device.id)",

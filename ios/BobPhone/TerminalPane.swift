@@ -48,6 +48,11 @@ struct PhoneTerminalPane: View {
     /// the line to it, so a stream that cannot open says so rather than
     /// drawing a black rectangle labelled `live`.
     @State private var linked = false
+    /// The away feed's honest standing (`AwayTerminalFeed`), nil at home
+    /// and once the session has ended.
+    @State private var feed: AwayTerminalFeed.State?
+    /// Stepped by Try again; the coordinator asks once more when it grows.
+    @State private var retries = 0
     /// Keys typed away and not yet on the Mac, as the coordinator reads
     /// them back (`showPending`). Empty at home and once they have gone.
     @State private var pending = ""
@@ -93,13 +98,19 @@ struct PhoneTerminalPane: View {
                     // The spoken screen is recomposed only after bytes
                     // landed, so its first call is the first paint.
                     onSpoken: { spoken = $0; painted = true },
-                    onPending: { pending = $0 })
+                    onPending: { pending = $0 },
+                    retries: retries,
+                    onFeed: { feed = $0 },
+                    onCleared: {
+                        painted = false
+                        spoken = "Terminal, empty."
+                    })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(PhoneTerminalLook.background)
                 .overlay {
                     // Centred over an empty grid only, so it never covers
                     // a row that holds text.
-                    if !painted, !exited {
+                    if !painted, !exited, lostReason == nil {
                         AgentChatterView(.line, wait: .connecting, seed: agent.sessionId,
                                          spoken: "Loading the terminal from the Mac")
                             .id(agent.sessionId)
@@ -109,6 +120,31 @@ struct PhoneTerminalPane: View {
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
+                // After the grid's one element, or VoiceOver cannot reach
+                // the button.
+                .overlay {
+                    if let reason = lostReason, !painted {
+                        centredTrouble(reason)
+                    }
+                }
+                // With words on screen they stay; the reason goes under them.
+                if let reason = lostReason, painted {
+                    troubleNotice(reason)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity)
+                        .background(PhoneTerminalLook.background)
+                }
+                if feed == .connecting, client.knowsItIsAway, !exited {
+                    Text("Connecting to your Mac. Away from home this can take half a minute.")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PhoneTerminalLook.background)
+                }
                 // The away hint and the Mac's note sit **under** the
                 // grid, in the stack, never over it: as a bottom overlay
                 // they covered the last rows — which, with the keyboard
@@ -126,7 +162,7 @@ struct PhoneTerminalPane: View {
                         .background(PhoneTerminalLook.background)
                         .accessibilityLabel("Not yet sent: \(pending)")
                 }
-                if note.isEmpty, pending.isEmpty, client.knowsItIsAway, !exited {
+                if note.isEmpty, pending.isEmpty, client.knowsItIsAway, linked, !exited {
                     Text(AwayKeys.hint)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.faint)
@@ -162,14 +198,59 @@ struct PhoneTerminalPane: View {
             painted = false
             cols = 0
             rows = 0
+            feed = nil
         }
+    }
+
+    /// Why the away terminal cannot be read, nil while it can or has ended.
+    private var lostReason: String? {
+        guard !exited, client.knowsItIsAway, case .lost(let reason) = feed else { return nil }
+        return ReadTrouble.plain(reason)
+    }
+
+    /// Centred over a grid with no words on it, scrolling at large sizes.
+    private func centredTrouble(_ reason: String) -> some View {
+        ViewThatFits(in: .vertical) {
+            troubleNotice(reason, title: true)
+            ScrollView { troubleNotice(reason, title: true) }
+        }
+        .padding(.horizontal, 24)
+    }
+
+    private func troubleNotice(_ reason: String, title: Bool = false) -> some View {
+        VStack(spacing: 8) {
+            if title {
+                Text(FetchedRule.failedTitle("The terminal"))
+                    .font(Theme.mono(13))
+                    .foregroundStyle(Theme.phosphorBright)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Text(reason)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.attention)
+            DecryptButton("Try again") {
+                PhoneAnalytics.shared.retryPressed()
+                retries += 1
+            }
+            .buttonStyle(AlarmOutline(color: Theme.phosphor))
+            .frame(minHeight: 44)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     /// What the line is doing, in the header's third slot: the agent's
     /// own ending first, then whether there is a feed at all.
     private var state: String {
         if exited { return "ended" }
+        if connecting { return "connecting" }
         return linked ? "live" : "offline"
+    }
+
+    /// Away, waiting for the first piece of the screen.
+    private var connecting: Bool {
+        client.knowsItIsAway && client.snapshot.board.terminalStreamSupported
+            && !linked && (feed == .connecting || feed == nil)
     }
 
     private var header: some View {
@@ -187,7 +268,7 @@ struct PhoneTerminalPane: View {
             Text("·")
                 .foregroundStyle(Theme.faint)
             Text(state)
-                .foregroundStyle(exited ? Theme.dim
+                .foregroundStyle(exited || connecting ? Theme.dim
                                         : (linked ? Theme.phosphor : Theme.alarm))
             Spacer(minLength: 4)
             if cols > 0 {
@@ -336,12 +417,21 @@ struct PhoneTerminalHost: UIViewRepresentable {
     var onLink: (Bool) -> Void
     var onSpoken: (String) -> Void
     var onPending: (String) -> Void = { _ in }
+    /// The pane's count of Try again presses.
+    var retries = 0
+    /// The away feed's standing; nil at home and once ended.
+    var onFeed: (AwayTerminalFeed.State?) -> Void = { _ in }
+    /// The away emulator was reset: nothing is drawn any more.
+    var onCleared: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         let coordinator = Coordinator(client: client, onSize: onSize, onTitle: onTitle,
                                       onNote: onNote, onExit: onExit, onLink: onLink,
                                       onSpoken: onSpoken)
         coordinator.onPending = onPending
+        coordinator.onFeed = onFeed
+        coordinator.onCleared = onCleared
+        coordinator.retries = retries
         return coordinator
     }
 
@@ -371,6 +461,8 @@ struct PhoneTerminalHost: UIViewRepresentable {
         coordinator.onLink = onLink
         coordinator.onSpoken = onSpoken
         coordinator.onPending = onPending
+        coordinator.onFeed = onFeed
+        coordinator.onCleared = onCleared
         coordinator.keyboardOnOpen = keyboardOnOpen
         if coordinator.fontSize != fontSize {
             coordinator.fontSize = fontSize
@@ -387,6 +479,10 @@ struct PhoneTerminalHost: UIViewRepresentable {
             coordinator.claimKeyboard()
         }
         coordinator.setActive(active)
+        if retries > coordinator.retries {
+            coordinator.retries = retries
+            coordinator.askAgain()
+        }
     }
 
     static func dismantleUIView(_ view: TerminalView, coordinator: Coordinator) {
@@ -456,6 +552,13 @@ struct PhoneTerminalHost: UIViewRepresentable {
         /// loud, rather than typing one agent's line into another.
         private var pendingFor = ""
         var onPending: (String) -> Void = { _ in }
+        var onFeed: (AwayTerminalFeed.State?) -> Void = { _ in }
+        var onCleared: () -> Void = {}
+        var retries = 0
+        /// The away feed's standing, and the clock that looks at it again
+        /// when nothing has arrived.
+        private var feed: AwayTerminalFeed?
+        private var stallClock: DispatchWorkItem?
 
         /// How long a closed stream waits before it is opened again, and
         /// how long a refusal (the session not hosted *yet*, or a stale
@@ -532,6 +635,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.session == session else { return }
                 self.onLink(false)
+                if self.away { self.onCleared() }
                 self.open()
             }
         }
@@ -632,6 +736,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         /// `attach` opens afresh. Never leave a stream open across
         /// backgrounding hoping it survives — iOS suspends it.
         private func pause() {
+            stallClock?.cancel()
             reconnect?.cancel()
             keyboardClaim?.cancel()
             stream?.cancel()
@@ -648,6 +753,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
         private func releaseSink() {
             if client.terminalSink.release(sinkToken) {
                 client.onTerminalBytes = nil
+                client.onTerminalTrouble = nil
                 client.terminalPhoneSize = nil
             }
         }
@@ -668,6 +774,7 @@ struct PhoneTerminalHost: UIViewRepresentable {
                 MainActor.assumeIsolated { releaseSink() }
                 polled = false
             }
+            stopFeed()
             guard let conn = MainActor.assumeIsolated({ client.terminalStream(session: session) }) else {
                 onNote("Dark Army is not paired here.")
                 return
@@ -817,13 +924,53 @@ struct PhoneTerminalHost: UIViewRepresentable {
             }
         }
 
+        /// Try again, away only: claim the sink again, ask for a whole paint
+        /// and read now. The emulator is never reset here, so the words stay
+        /// until the paint lands. Deferred a tick, being called from inside a
+        /// view update (see `attach`).
+        func askAgain() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.polled, !self.exited, !self.closed else { return }
+                let session = self.session
+                let client = self.client
+                self.openPolled(self.generation)
+                Task { @MainActor in await client.askTerminalAgain(session) }
+            }
+        }
+
+        /// Say the feed's standing and set the clock for its next change.
+        private func publishFeed() {
+            stallClock?.cancel()
+            stallClock = nil
+            guard let feed else { return }
+            let now = Date()
+            let state = feed.state(at: now)
+            onFeed(state)
+            onLink(state == .live)
+            guard let next = feed.nextLook(at: now) else { return }
+            let item = DispatchWorkItem { [weak self] in self?.publishFeed() }
+            stallClock = item
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + next.timeIntervalSince(now) + 0.05, execute: item)
+        }
+
+        /// No away standing to speak of: at home, or the session ended.
+        private func stopFeed() {
+            stallClock?.cancel()
+            stallClock = nil
+            feed = nil
+            onFeed(nil)
+        }
+
         /// Away: no socket. The poll leg feeds this sink; a `painted`
         /// frame resets the emulator first, `exited` ends it. The cursor
         /// was reset to `-1` by `watchTerminal`, so the first frame is a
         /// whole paint; a re-attach asks for one again.
         private func openPolled(_ gen: Int) {
             polled = true
-            onLink(true)
+            // Nothing has arrived yet, so nothing is called live.
+            feed = AwayTerminalFeed(now: Date())
+            publishFeed()
             let client = self.client
             // The grid as laid out so far, so the very first check-in
             // already carries it; `sizeChanged` keeps it current.
@@ -836,7 +983,9 @@ struct PhoneTerminalHost: UIViewRepresentable {
                 client.onTerminalBytes = { [weak self] frame in
                     guard let self, gen == self.generation, let view = self.view else { return }
                     guard frame.available else {
-                        self.onNote(frame.reason)
+                        self.feed?.refused(frame.reason.isEmpty ? Self.notHostedNote
+                                                                : frame.reason, at: Date())
+                        self.publishFeed()
                         return
                     }
                     if frame.painted {
@@ -849,13 +998,21 @@ struct PhoneTerminalHost: UIViewRepresentable {
                         self.scheduleSpoken()
                     }
                     if frame.cols > 0 { self.onSize(frame.cols, frame.rows) }
+                    self.feed?.landed(at: Date())
+                    self.publishFeed()
                     if frame.exited, !self.exited {
                         self.exited = true
+                        self.stopFeed()
                         self.onExit()
                     }
                 }
+                client.onTerminalTrouble = { [weak self] reason in
+                    guard let self, gen == self.generation, !self.exited else { return }
+                    self.feed?.failed(reason, at: Date())
+                    self.publishFeed()
+                }
             }
-            onNote("Away from home: the terminal updates on every check-in.")
+            onNote("")
         }
 
         /// A closed stream is opened again after a wait that doubles, and

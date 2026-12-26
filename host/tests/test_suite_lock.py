@@ -1496,7 +1496,7 @@ CARD = "0a1b2c3d"
 GATE = REPO / ".claude/skills/buildidea/gate.sh"
 PLAYBACK = REPO / "host/tests/fixtures/suite_lock/card_runs_2026_12_24.jsonl"
 HOST_SUITE = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+PANEL_SUITE = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 PHONE_SCRIPT = ('cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
                 '-destination "platform=iOS Simulator,name=iPhone Air" '
                 '-skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"')

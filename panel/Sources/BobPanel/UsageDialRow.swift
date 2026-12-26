@@ -177,7 +177,7 @@ struct UsageDialView: View {
             .frame(width: Self.width)
             .background(
                 RoundedRectangle(cornerRadius: 8)
-                    .fill(lit ? SignalTokens.raised : Color.clear))
+                    .fill(lit ? Theme.raised : Color.clear))
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1))
@@ -323,7 +323,7 @@ struct UsageDialDetails: View {
         }
         .padding(14)
         .frame(width: 300)
-        .background(SignalTokens.raised)
+        .background(Theme.raised)
     }
 
     @ViewBuilder

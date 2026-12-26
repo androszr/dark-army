@@ -473,10 +473,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ) { [weak self] note in
             // The ⌘K palette names a section (`SettingsSectionID`'s raw
             // value); the ⋯ button names none and keeps the last one.
-            let section = (note.object as? String).flatMap(SettingsSectionID.init(rawValue:))
+            let word = note.object as? String ?? ""
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if let section { self.settingsWindow?.state.section = section }
+                if let section = SettingsHomes.landing(word) {
+                    self.settingsWindow?.state.section = section
+                    self.settingsWindow?.state.page = SettingsHomes.landingPage(word)
+                }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
             }
@@ -492,6 +495,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             forName: .panelOpenSettingsRow, object: nil, queue: .main
         ) { [weak self] note in
             let rowId = note.object as? String ?? ""
+            // Only the menus' *Stop Everything…* asks; Lead Agents' own open
+            // request never carries it.
+            let ask = note.userInfo?["ask"] as? Bool ?? false
             MainActor.assumeIsolated {
                 guard let self, let window = self.settingsWindow else { return }
                 if let hit = SettingsLocator.hit(rowId: rowId,
@@ -499,6 +505,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     window.state.jump(to: hit)
                 }
                 window.present()
+                if ask, rowId == SettingsMenuModel.killRowId {
+                    // A turn later, so the row is there for the question.
+                    DispatchQueue.main.async {
+                        window.actions.handleCustom(.killSwitch)
+                    }
+                }
                 Trace.log("settings shown at a row")
             }
         }

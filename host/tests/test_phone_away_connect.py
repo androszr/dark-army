@@ -104,6 +104,68 @@ static func main() {
     show("open_at_limit", opening.gaveUp(now: at(70)))
     let left = opening.end(.left, route: "none", now: at(900), lineHeld: false)!
     show("open_clamped", "\(left.outcome),\(Int(left.seconds))")
+
+    show("stalls", "\(Int(AwayRules.terminalStall)),\(Int(AwayRules.terminalLiveStall))")
+    func words(_ failure: String, _ status: Int, _ detail: String, _ readable: Bool) -> String {
+        ReadTrouble.words(failure: failure, status: status, detail: detail, readable: readable)
+    }
+    show("words_landed", words("", 200, "ignored", true))
+    show("words_failure", words("no road", 0, "detail", false))
+    show("words_detail", words("", 500, "the Mac said", false))
+    show("words_silent", words("", 0, "", false))
+    show("words_refused", words("", 500, "", false))
+    show("words_unreadable", words("", 200, "", false))
+    show("notYet", ReadTrouble.notYet)
+    show("plain_rate", ReadTrouble.plain("The relay refused the request (rate-limited)."))
+    show("plain_storage", ReadTrouble.plain("The relay's storage is unavailable."))
+    show("plain_envelope", ReadTrouble.plain("An envelope failed verification."))
+    show("plain_seal", ReadTrouble.plain("Could not seal the request."))
+    show("plain_other", ReadTrouble.plain("Anything else."))
+
+    var feed = AwayTerminalFeed(now: at(0))
+    func feedState(_ s: Double) -> String { "\(feed.state(at: at(s)))" }
+    func look(_ s: Double) -> String {
+        feed.nextLook(at: at(s)).map { "\(Int($0.timeIntervalSince(t0)))" } ?? "none"
+    }
+    show("feed_opening", feedState(0))
+    show("feed_opening_look", look(0))
+    show("feed_19", feedState(19))
+    show("feed_20", feedState(20))
+    feed.failed("first", at: at(1))
+    show("feed_one_failure", feedState(1))
+    feed = AwayTerminalFeed(now: at(0))
+    feed.landed(at: at(2))
+    show("feed_live", feedState(2))
+    show("feed_live_look", look(2))
+    feed.failed("one", at: at(6))
+    show("feed_live_one", feedState(6))
+    feed.failed("two", at: at(10))
+    show("feed_live_two", feedState(10))
+    feed.landed(at: at(14))
+    show("feed_recovers", feedState(14))
+    show("feed_44", feedState(58))
+    show("feed_45", feedState(59))
+    show("feed_45_look", look(59))
+    feed.refused("not hosted", at: at(60))
+    show("feed_refused", feedState(60))
+    show("feed_refused_look", look(60))
+    feed.landed(at: at(64))
+    show("feed_after_refused", feedState(64))
+    feed.failed("one", at: at(68))
+    feed.landed(at: at(72))
+    feed.failed("again one", at: at(76))
+    show("feed_failures_reset", feedState(76))
+
+    var miss: ReadMiss? = nil
+    miss = ReadMiss.next(after: miss, reason: "a")
+    show("miss_first", miss!.again)
+    miss = ReadMiss.next(after: miss, reason: "b")
+    show("miss_second", "\(miss!.again),\(miss!.reason)")
+
+    show("silence_slow", "\(MacSilence.of(unreachable: false, lastError: "old words"))")
+    show("silence_slow_words", MacSilence.of(unreachable: false, lastError: "old words").sentence)
+    show("silence_failed", MacSilence.of(unreachable: true, lastError: "The relay's storage is unavailable.").sentence)
+    show("silence_bare", MacSilence.of(unreachable: true, lastError: "").sentence)
 }
 }
 '''
@@ -192,3 +254,72 @@ def test_an_opening_is_recorded_once_from_its_first_start(rules):
 def test_an_opening_is_given_up_after_a_minute_and_clamped(rules):
     assert (rules["open_before_limit"], rules["open_at_limit"]) == ("false", "true")
     assert rules["open_clamped"] == "left,600"
+
+
+def test_read_trouble_says_why_and_says_nothing_for_a_landed_read(rules):
+    assert rules["words_landed"] == ""
+    assert rules["words_failure"] == "no road"
+    assert rules["words_detail"] == "the Mac said"
+    assert rules["words_silent"] == "Your Mac did not answer."
+    assert rules["words_refused"] == "The Mac refused (HTTP 500)."
+    assert rules["words_unreadable"] == "The Mac sent something this app could not read."
+    assert rules["notYet"] == "Your Mac has not answered yet."
+
+
+def test_read_trouble_rewords_only_the_sentences_a_person_cannot_read(rules):
+    assert rules["plain_rate"] == ("Too many requests in a short time. "
+                                   "It works again within a minute.")
+    assert rules["plain_storage"] == "The away connection has a fault of its own right now."
+    assert rules["plain_envelope"] == "An answer arrived that this phone could not open."
+    assert rules["plain_seal"] == "This phone could not prepare the request."
+    assert rules["plain_other"] == "Anything else."
+
+
+def test_read_trouble_rewords_sentences_the_transport_still_says():
+    said = (RULES.with_name("RelayTransport.swift").read_text()
+            + RULES.with_name("MailboxLine.swift").read_text())
+    for sentence in ("The relay refused the request (rate-limited).",
+                     "The relay's storage is unavailable.",
+                     "An envelope failed verification.",
+                     "Could not seal the request."):
+        assert f'"{sentence}"' in said, sentence
+
+
+def test_read_trouble_counts_a_second_miss_as_in_a_row(rules):
+    assert rules["miss_first"] == "false"
+    assert rules["miss_second"] == "true,b"
+
+
+def test_terminal_feed_is_connecting_until_something_arrives_or_20_seconds(rules):
+    assert rules["stalls"] == "20,45"
+    assert rules["feed_opening"] == "connecting"
+    assert rules["feed_opening_look"] == "20"
+    assert rules["feed_19"] == "connecting"
+    assert rules["feed_20"] == 'lost(reason: "Your Mac has not answered yet.")'
+    assert rules["feed_one_failure"] == 'lost(reason: "first")'
+
+
+def test_terminal_feed_once_live_takes_two_failures_or_45_seconds(rules):
+    assert rules["feed_live"] == "live"
+    assert rules["feed_live_look"] == "47"
+    assert rules["feed_live_one"] == "live"
+    assert rules["feed_live_two"] == 'lost(reason: "two")'
+    assert rules["feed_recovers"] == "live"
+    assert rules["feed_44"] == "live"
+    assert rules["feed_45"] == 'lost(reason: "Your Mac has not answered yet.")'
+    assert rules["feed_45_look"] == "none"
+    assert rules["feed_failures_reset"] == "live"
+
+
+def test_terminal_feed_a_refusal_is_lost_at_once_and_a_frame_recovers(rules):
+    assert rules["feed_refused"] == 'lost(reason: "not hosted")'
+    assert rules["feed_refused_look"] == "none"
+    assert rules["feed_after_refused"] == "live"
+
+
+def test_mac_silence_is_slow_unless_a_try_really_failed(rules):
+    assert rules["silence_slow"] == "slow"
+    assert rules["silence_slow_words"] == (
+        "The answer is taking longer than usual. Nothing has failed so far.")
+    assert rules["silence_failed"] == "The away connection has a fault of its own right now."
+    assert rules["silence_bare"] == "Your Mac did not answer."

@@ -145,6 +145,39 @@ The generator refuses, in every set:
 hovered or selected row uses `text` and `muted`, and coral words sit on
 `needsSoft`.
 
+### The old names in light, on the Mac
+
+Screens that have not moved to `Look` still use `Theme`'s names. Each of them
+is its `SignalTokens` value in dark, more contrast included, and the look's own
+colour in light (`Color.inLight`, `Theme.swift`). **Dark is untouched.** Every
+window is still forced dark, so the light column is not seen yet.
+
+| Old name (and its aliases) | Light |
+|---|---|
+| `canvas` (`bg`, `nsBg`) | `Look.canvas` |
+| `surface` (`bar`) | `Look.card` |
+| `card` | `Look.card` (`raised` in dark) |
+| `raised`, `field` (`well`) | `Look.raised` |
+| `text` (`phosphorBright`), `muted` (`dim`), `subtle` (`faint`) | `Look.text`, `Look.muted`, `Look.subtle` |
+| `accent` (`phosphor`), `accentInk` | `Look.accent`, `Look.accentInk` |
+| `line` (`hair`, `rule`) | `Look.line` |
+| `control` | `Look.subtle` |
+| `attention` (`amber`) | `Look.warning` |
+| `danger` (`alarm`) | `Look.danger` |
+| `needsYou`, `onNeedsYou` | `Look.needsYou`, `Look.needsFillInk` |
+
+The older glass takes `glassSmoke`, `glassFill`, `accentSoft` and `needsSoft`
+in light; the chat's green is `Look.accent` and its "your turn" blue
+`Look.text`. `Theme.screen`, the helper monitor's ground, stays a dark screen,
+and `Theme.page(tint)` is the name under it: the tint in dark, `Look.text` in
+light. Terminals, the full-size picture and every face on its square stay dark
+(`.environment(\.colorScheme, .dark)`).
+
+**A new colour uses `Look`, never a typed value.** `test_mac_light.py` holds
+it: no typed colour outside its list, no colour frozen outside a drawing (no
+`.cgColor` off `Theme` or `Look`; every `ImageRenderer` names a colour
+scheme), and only the listed files fix a part to dark.
+
 **The window's frame** (`panel-window-contract.md`, *The window's frame*) is
 built from the Mac's parts: the sidebar is one glass surface, its count badges
 and the toolbar's label the only coral, and a `LookBanner` is a solid raised

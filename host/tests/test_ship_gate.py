@@ -1199,7 +1199,7 @@ def test_the_verifier_runs_its_suites_through_the_helper():
     # the run both yield to the person's foreground.
     lock = "low-priority.sh python3 ../tools/suite_lock.py --"
     assert f"{lock} .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
-    assert f"{lock} sh -c 'swift build --build-tests && swift test --skip-build'" in text
+    assert f"{lock} sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'" in text
 
 
 def test_ci_runs_at_normal_priority():
@@ -1230,7 +1230,7 @@ def test_the_allow_list_names_the_helper_no_wider():
 # either accepts the log (`REUSE`) or runs the suite again (`RERUN <reason>`).
 
 PYTEST_CANON = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-SWIFT_CANON = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+SWIFT_CANON = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 STUB_PYTEST = (
     "#!/bin/sh\n"
     'printf "%s\\n" "${STUB_SUMMARY:-5 passed in 0.10s}"\n'
@@ -1240,8 +1240,13 @@ STUB_PYTEST = (
 STUB_SWIFT = (
     "#!/bin/sh\n"
     '[ "$1" = "--version" ] && { echo "stub swift 1.0"; exit 0; }\n'
-    '[ "$1" = "test" ] && echo "${STUB_SWIFT_SUMMARY:-Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds}"\n'
     "exit 0\n"
+)
+#: Stands in for `tools/panel_tests.py`, which prints this one line last.
+STUB_PANEL_TESTS = (
+    "import os\n"
+    "print(os.environ.get('STUB_SWIFT_SUMMARY')\n"
+    "      or 'Executed 12 tests, with 0 tests skipped and 0 failures in 1.0 seconds')\n"
 )
 
 
@@ -1261,6 +1266,8 @@ def reuse_env(run, tmp_path):
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     (repo / "panel").mkdir()
     (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools/panel_tests.py").write_text(STUB_PANEL_TESTS, encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "stubs")
     env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}

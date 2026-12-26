@@ -1314,6 +1314,41 @@ bringing the main line in and re-checking that), at most
 `REVIEW_MERGE_MAX_ROUNDS` (3) rounds a press; past it the stop stands and Fix
 is offered. A person's press starts the count afresh.
 
+**A review never opens with no room, and one stopped by a limit keeps its
+place** (25 Dec 2026, `daemon_review_limits.py`). Before a review opens,
+under `_dispatch_lock` and again at the launch, the account is chosen among
+the unspent ones (`docs/launch-accounts.md`, *The three choices*). With none,
+the press waits in the line (`merges.REVIEW_NO_ROOM_NOTE`) and the merge line
+says it waits for an account with room, its place and, when known, about when.
+A room wait is never a stop and is not counted below; a held press runs no git
+gate until there is room, and a stored one-way SHIP, which needs no review, is
+not held. A Review & merge whose reviewer leaves the fleet, or never appears,
+is marked ended and settled on the next agents push. With a usage limit on
+record for that reviewer, the press goes back to its old place (`line_since`)
+in the same round, with a note on the card; the next review is told to look at
+uncommitted edits first. A reviewer still open on a limit is left to the
+automatic resume when that is at most twenty minutes away; otherwise, a minute
+after the stop, it is closed by the identity-checked close (never as a person,
+never over an open permission prompt) and requeued once the close is
+confirmed. The fourth limit stop after one press, or three refused closes,
+records `blocked` with `merges.REVIEW_LIMIT_STOPPED_NOTE`. A press that
+waited for room stops saying so as soon as an account has it, whatever the
+gate says next. A blocked card whose review ended with no verdict publishes
+`merge_unjudged` (`usage limit` or `no verdict`, never the note), which the
+Chief Agent's briefing and the Lead's line name. An end with no
+limit on record, an answer with no `VERDICT:` line included, records
+`blocked` with `merges.REVIEW_UNJUDGED_NOTE` and is not repeated; the card of
+a running (or finishing) goal instead keeps `merge_state` empty, so
+autopilot's own retries go on. A verdict that arrives wins over the repeat.
+After an answer with no verdict Dark Army's own waiting repeat (`repeat` on
+the press) is dropped; a press a person made stays in line, with no stop
+mark over it. Run review and card asks keep their old note.
+`review-merge.json` carries three optional keys on a consult (`line_since`,
+`limit_stop`, `ended`) and three on a waiting press (`room`, `room_until`,
+`repeat`), which an older build ignores, and an optional top-level
+`limit_stops`: the reviewers' limit stops not yet expired, so a restart while
+a repeat waits does not open a review on the spent account.
+
 **The review carries the pull-request rubric** (7 Dec 2026). Both review
 prompts end with `dispatch.RUBRIC_ORDERS`: directly under the `VERDICT:`
 line, `Intent:`, `Door: two-way|one-way`, `Cleanup: none|needed|done`,
@@ -1359,8 +1394,8 @@ answer one-way), `[]` unless the verdict is current and the stored rubric
 loads for its tip; both clients draw them verbatim above the ahead/behind
 line. `review_rubric` is never on `/api/state`, SSE or the phone's poll;
 the raw card read carries the stored JSON, as it carries `review_tip`.
-`review-merge.json` gains no
-key but the consult's optional `plan_door`.
+The rubric adds no
+key to `review-merge.json` but the consult's optional `plan_door`.
 
 **A merge that leaves something to delete files one Prep card** (22 Dec
 2026, `merge_cleanup.py`). When a merge lands (the built merge, or a branch
@@ -1467,8 +1502,14 @@ first-come line per project in `_card_press_waiting` (`why: "queued"`, its
 has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
 under way, or an earlier press waiting; a transient `helper_guard` refusal
 and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
-presses the line in `since` order on every agents push, so the next card
-starts the push after the one before has merged, stopped or failed. **No
+presses the line in `since` order on an agents push, so the next card
+starts the push after the one before has merged, stopped or failed. A press
+the line held is **not repeated while nothing moved**: `_press_line_mark_sync`
+(the line, the reviews, pending and running merges, the card, the project's
+git refs) is equal to the last held press's, for at most
+`PRESS_RETRY_SECONDS` (30 s, for what the mark cannot see). A repeat that
+changes nothing publishes no board: each one used to run some twenty git
+processes and rebuild every card (26 Dec 2026). **No
 time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
 terminal; a queued press leaves by starting, by its card leaving Done, by a
 lasting refusal, or by `board_unqueue` (*Take out of the line* on the Mac

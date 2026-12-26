@@ -1578,6 +1578,16 @@
    "home": ".claude/skills/buildidea/references/common.md",
    "anchor": "2. **Snapshot the tree as a baseline patch, not as a path list.** This tree is habitually dirty",
    "why": "The paragraph stays in place; only its dated count of changed files left it, because any count goes stale."
+  },
+  "3e86d693f71b": {
+   "home": ".agents/skills/buildidea/SKILL.md",
+   "anchor": "Nothing here repeats a rule the references state; where this file and a reference disagree, the reference wins and this file is the bug.",
+   "why": "The paragraph stays in place; its sentence on the plan check now names the one shared script beside the Claude checklist."
+  },
+  "9b79e347413a": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "swift build --build-tests && python3 ../tools/panel_tests.py",
+   "why": "the panel suite runs through tools/panel_tests.py, eight processes for one (26 Dec 2026)"
   }
  }
 }

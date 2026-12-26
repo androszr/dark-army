@@ -3518,7 +3518,7 @@ struct PanelView: View {
             openMissionComm()
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
-                                            object: SettingsSectionID.board.rawValue)
+                                            object: SettingsSectionID.models.rawValue)
         case "show_cards":
             history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
         default:

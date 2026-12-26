@@ -214,6 +214,15 @@ def test_session_error():
         == "Hex hit an API error in bob"
 
 
+def test_session_error_on_a_usage_limit():
+    assert sentence("session_error", nickname="Hex", project="bob",
+                    detail={"reason": "usage_limit"}) \
+        == "Hex stopped on its usage limit in bob"
+    assert sentence("session_error", nickname="Hex", project="bob",
+                    detail={"reason": "api_error"}) \
+        == "Hex hit an API error in bob"
+
+
 def test_permission_ask_clips_the_description():
     assert sentence("permission_ask", nickname="Hex",
                     detail={"tool": "Bash", "description": ""}) \

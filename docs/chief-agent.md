@@ -468,7 +468,7 @@ has been handed work. The ask grants nothing.
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
 | `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
-| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
 `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need
@@ -550,7 +550,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -1055,6 +1055,12 @@ question.
 helper could not repair, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
+**A review that ended without a verdict** and will not repeat reaches him
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
+review with no verdict (`merges.unjudged_cause`, position 10 of
+`chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
+that is requeued or waiting for room sends no stop line.
+
 **Whose question it is.** A Lead's closing block that only asks whether to
 merge is his (`chief.merge_owned`, asked first by `chief.question_owner`;
 counted as `why: merge`): an urgent settle line, no queue item. Two readings:
@@ -1312,10 +1318,8 @@ prompt keeps its name.
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
-  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
-  switch, off by default, his next reply after a *spoken* line is read aloud
-  on the Mac; the phone does not read aloud for now (Swift 6.4.2 crashes
-  compiling that code; `docs/comm-composer.md`, *His replies read aloud*).
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
+  are words only: nothing is read aloud on either device.
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -1365,7 +1369,6 @@ prompt keeps its name.
   `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
   (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
-- `reply_spoken` (`ended`, `cut`, `code`, `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

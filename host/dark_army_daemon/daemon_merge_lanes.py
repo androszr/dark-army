@@ -24,8 +24,8 @@ import shutil
 import subprocess
 import time
 
-from . import (dispatch, enrollment, merge_overlap, merges, project_scripts,
-               subprocess_env)
+from . import (dispatch, enrollment, git_fingerprint, merge_overlap, merges,
+               project_scripts, subprocess_env)
 
 logger = logging.getLogger("dark-army.merge-lanes")
 
@@ -56,6 +56,8 @@ class MergeLanesMixin:
         self._lane_relations: dict = {}
         #: (tip, tip, main tip) -> (related, reason).
         self._lane_cache: dict = {}
+        #: root -> (its refs' fingerprint, {ref: tip}). Loop only.
+        self._lane_tips: dict = {}
         self._lane_titles: dict = {}
         #: card -> why its press was just held (`_queue_review_merge`).
         self._lane_held: dict = {}
@@ -208,14 +210,19 @@ class MergeLanesMixin:
         others = self._lane_others(cid)
         found: dict = {}
         titles = dict(self._lane_titles)
+        # Taken before any tip is read, so a branch that moves later is
+        # read again at the next look (`_lane_tip`).
+        refs = await loop.run_in_executor(
+            None, git_fingerprint.fingerprint, root)
         main_tip = mine = ""
         if others:
             trunk = await self._merge_trunk(root)
             if trunk:
-                main_tip = await self._merge_tip(root, f"refs/heads/{trunk}")
-            mine = await self._lane_card_tip(cid, root, titles)
+                main_tip = await self._lane_tip(
+                    root, f"refs/heads/{trunk}", refs)
+            mine = await self._lane_card_tip(cid, root, titles, refs)
         for other in others:
-            tip = await self._lane_card_tip(other, root, titles)
+            tip = await self._lane_card_tip(other, root, titles, refs)
             if tip is None:
                 continue  # another project's card
             found[(cid, other)] = await loop.run_in_executor(
@@ -226,7 +233,24 @@ class MergeLanesMixin:
             **found}
         return True
 
-    async def _lane_card_tip(self, cid: str, root: str, titles: dict):
+    async def _lane_tip(self, root: str, ref: str, refs) -> str:
+        """`_merge_tip`, remembered while the repository's refs stand still
+        (`refs`, the caller's `git_fingerprint`): each card in the line asks
+        for every other card's tip. For the relation only; a merge reads its
+        tips fresh."""
+        held = self._lane_tips.get(root)
+        if refs is None or held is None or held[0] != refs:
+            held = (refs, {})
+            if refs is not None:
+                self._lane_tips = {**self._lane_tips, root: held}
+        tip = held[1].get(ref)
+        if not tip:
+            tip = await self._merge_tip(root, ref)
+            if tip:
+                held[1][ref] = tip
+        return tip
+
+    async def _lane_card_tip(self, cid: str, root: str, titles: dict, refs):
         """The card's branch tip, `""` when unreadable, None for a card of
         another project. Notes its title on the way."""
         card = await self._board_call("get", cid) or {}
@@ -235,7 +259,7 @@ class MergeLanesMixin:
             return None
         titles[cid] = str(card.get("title") or "")
         branch = str(card.get("worktree_branch") or "")
-        return await self._merge_tip(root, f"refs/heads/{branch}") \
+        return await self._lane_tip(root, f"refs/heads/{branch}", refs) \
             if branch else ""
 
     # -- who may start --

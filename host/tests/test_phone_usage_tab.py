@@ -302,7 +302,7 @@ def test_both_surfaces_define_and_draw_the_age_note():
     """`ageNote` is pinned identical between the two enums by
     `test_short_names_match_the_panel_enum`; this pins that each surface also
     *uses* it, which textual parity of the definition cannot see."""
-    for path in (USAGE_VIEW, PANEL_SETTINGS):
+    for path in (USAGE_VIEW, PANEL_SETTINGS.with_name("UsageChip.swift")):
         text = _read(path)
         assert text.count("ageNote") >= 2, (
             f"{path.name}: ageNote is defined but never drawn")

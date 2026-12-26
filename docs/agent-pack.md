@@ -176,6 +176,17 @@ after a confirmed press per project.
   `test_ship_context.py` pin that every rendered profile carries all four
   files and that the resolved text still names every stage.
 
+- **The plan check is one script, the same file everywhere**:
+  `template/.claude/skills/buildidea/preflight.sh` and Dark Army's own
+  `.claude/skills/buildidea/preflight.sh` are byte-identical
+  (`test_agent_pack_render.py`). Both are pre-approved, so the command takes one
+  `.md` plan file (no link) and nothing else, and runs only the lists in its
+  own folder. For each check that says something it prints the heading, the
+  matched text indented, and the `BLOCK:` / `WARN:` lines. A BLOCK stops the
+  plan, and so do a missing, linked or unclosed list, a check that does not
+  parse and a main list with no check. It needs no temporary file, so a
+  refused write cannot lose a finding. A test that needs its own list copies the
+  script beside it.
 - **The shunt skill ships with the pack** (20 Sep 2026,
   the *shunt delegation layer* plan): six placeholder-free
   files under `template/.claude/skills/shunt/` — `SKILL.md`, `bulk_read.py`,

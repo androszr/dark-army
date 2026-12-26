@@ -1,17 +1,16 @@
 import Foundation
 
-/// Finds a Settings row by its id, for the two ways Dark Army opens Settings at
-/// a row (a Needs you proposal, Lead Agents' open request), and flattens
-/// the inventory the daemon is given. **A projection of the one tree**
-/// (`SettingsMenuModel.rows` through `SettingsSearch.groups` and
-/// `SettingsSections.pages`); no second inventory lives here.
+/// Finds a Settings row by its id, for the ways Dark Army opens Settings at a
+/// row (a Needs you proposal, Lead Agents' open request, *Stop Everything…*),
+/// and flattens the inventory the daemon is given. **A projection of the one
+/// tree** (`SettingsMenuModel.rows`); no second inventory lives here.
 enum SettingsLocator {
     /// One flattened row, as the daemon's `clean_inventory` reads it.
     struct Entry: Equatable {
         var id: String
         var title: String
         var crumb: String
-        /// A `SettingsSectionID` raw value, or `footer`.
+        /// The wire's section word (`SettingsSections.wireMembers`).
         var section: String
         var kind: String
         var on: Bool?
@@ -24,51 +23,30 @@ enum SettingsLocator {
         }
     }
 
-    /// The hit for a row id, or nil. The sidebar foot's rows (the kill switch,
-    /// Restart, Quit) give `section == nil`.
+    /// The hit for a row id, or nil.
     static func hit(rowId: String, rows: [SettingsRow]) -> SettingsSearch.Hit? {
-        let groups = SettingsSearch.groups(rows)
-        for page in SettingsSections.pages(groups) {
-            for group in page.groups {
-                guard let entry = group.entries.first(where: { $0.id == rowId })
-                else { continue }
-                return SettingsSearch.Hit(
-                    section: page.id,
-                    crumb: SettingsSearch.crumb(section: page, group: group,
-                                                entry: entry),
-                    entry: entry,
-                    projectRoot: SettingsSearch.projectRoots(group.entries)[entry.id])
-            }
-        }
-        if let entry = SettingsSections.footer(groups).first(where: { $0.id == rowId }) {
-            return SettingsSearch.Hit(section: nil, crumb: SettingsSearch.footerCrumb,
-                                      entry: entry, projectRoot: nil)
-        }
-        return nil
+        SettingsSearch.all(SettingsHomes.pages(rows)).first { $0.entry.id == rowId }
     }
 
-    /// Every row a person can reach, flattened in page order and then the
-    /// foot: no divider and no info line, kinds named, `on` where the row is
-    /// a switch or a chosen pick.
+    /// Every row a person can reach, in the wire's order: no divider and no
+    /// info line, kinds named, `on` where the row is a switch or a chosen
+    /// pick. The order and the section words are the old window's; the title
+    /// and the place in words are today's.
     static func entries(rows: [SettingsRow]) -> [Entry] {
+        let places = Dictionary(
+            SettingsSearch.all(SettingsHomes.pages(rows)).map { ($0.entry.id, $0.crumb) },
+            uniquingKeysWith: { first, _ in first })
         let groups = SettingsSearch.groups(rows)
         var out: [Entry] = []
-        for page in SettingsSections.pages(groups) {
-            for group in page.groups {
+        for (word, ids) in SettingsSections.wireMembers {
+            for id in ids {
+                guard let group = groups.first(where: { $0.id == id }) else { continue }
                 for entry in group.entries {
-                    if let flat = flatten(entry, section: page.id.rawValue,
-                                          crumb: SettingsSearch.crumb(
-                                            section: page, group: group,
-                                            entry: entry)) {
+                    if let flat = flatten(entry, section: word,
+                                          crumb: places[entry.id] ?? "") {
                         out.append(flat)
                     }
                 }
-            }
-        }
-        for entry in SettingsSections.footer(groups) {
-            if let flat = flatten(entry, section: "footer",
-                                  crumb: SettingsSearch.footerCrumb) {
-                out.append(flat)
             }
         }
         return out
