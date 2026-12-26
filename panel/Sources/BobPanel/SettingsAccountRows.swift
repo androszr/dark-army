@@ -1,6 +1,6 @@
 import Foundation
 
-// Settings ▸ Board ▸ Accounts: which Claude account the sessions Dark Army
+// Settings ▸ Accounts: which Claude account the sessions Dark Army
 // opens use (`docs/launch-accounts.md`). The master switch, the "Sessions start
 // on" choice and the list. Every press goes out on `Panel.send` to the menu
 // bar, never the loopback API: the folders live in `preferences.json` alone.

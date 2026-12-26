@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings ▸ Board ▸ Accounts, under the lines card: one rounded tile per
+/// Settings ▸ Accounts, under the lines card: one rounded tile per
 /// account — name, an outlined badge, the five-hour and seven-day bars, and
 /// the sessions line. The words (`state_word`, `reading_line`,
 /// `sessions_line`) are the daemon's, drawn verbatim, so this window and the

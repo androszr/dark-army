@@ -615,8 +615,7 @@ SwiftUI into a canvas `1 / factor` as many points across, so every
 `PanelMetrics` constant, every `Theme.mono` size, every literal frame and
 every padding grows together. Neither `PanelMetrics` nor `Theme.mono` is
 edited; they stay in logical points. The four named steps (100/125/150/175)
-are `PanelScale.steps`; the settings window's **Panel size** row, gone on
-20 Sep 2026, came back on 25 Sep 2026 as one pick per step (ticked through
+are `PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through
 `PanelScale.resolved`), because the dial was otherwise unreachable — the key
 is never renamed and `set_panel_scale` still rides the stdin/stdout channel
 and no daemon action table.

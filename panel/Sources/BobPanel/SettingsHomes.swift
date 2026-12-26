@@ -183,26 +183,37 @@ enum SettingsHomes {
         pattern.hasSuffix(":") ? id.hasPrefix(pattern) : id == pattern
     }
 
-    /// The row's own match: the longest pattern, with its place in the table.
-    private static func own(_ id: String) -> (home: SettingsHome, rank: Int)? {
-        var best: (home: SettingsHome, rank: Int, length: Int)?
-        for home in table {
-            for (rank, pattern) in home.patterns.enumerated()
-            where matches(pattern, id) && pattern.count > (best?.length ?? 0) {
-                best = (home, rank, pattern.count)
-            }
+    /// Pattern to its home's place in `table`. The whole inventory is placed
+    /// on every snapshot (`SettingsInventoryPublisher`), window open or not,
+    /// so a row is looked up, never compared with every pattern.
+    private static let homeByPattern: [String: Int] = Dictionary(
+        table.enumerated().flatMap { index, home in home.patterns.map { ($0, index) } },
+        uniquingKeysWith: { first, _ in first })
+
+    /// The row's own match, the longest pattern: its id, then each prefix of
+    /// it that ends in ":", longest first.
+    private static func own(_ id: String) -> Int? {
+        if let exact = homeByPattern[id] { return exact }
+        var rest = Substring(id)
+        while let cut = rest.lastIndex(of: ":") {
+            if let found = homeByPattern[String(rest[...cut])] { return found }
+            rest = rest[..<cut]
         }
-        return best.map { ($0.home, $0.rank) }
+        return nil
     }
 
     /// `parents` are the ids of the rows it is nested in, outermost first.
     static func home(rowId: String, parents: [String] = []) -> SettingsHome? {
+        homeIndex(rowId: rowId, parents: parents).map { table[$0] }
+    }
+
+    private static func homeIndex(rowId: String, parents: [String]) -> Int? {
         if let project = parents.first(where: { $0.hasPrefix(projectPrefix) }) {
-            return own(project)?.home
+            return own(project)
         }
-        if let found = own(rowId) { return found.home }
+        if let found = own(rowId) { return found }
         for parent in parents.reversed() {
-            if let found = own(parent) { return found.home }
+            if let found = own(parent) { return found }
         }
         return nil
     }
@@ -237,14 +248,15 @@ enum SettingsHomes {
             for row in rows {
                 if case .divider = row.kind { continue }
                 let ids = parents.map(\.id)
-                if let home = home(rowId: row.id, parents: ids),
-                   let index = table.firstIndex(of: home) {
+                if let index = homeIndex(rowId: row.id, parents: ids) {
+                    let home = table[index]
                     var entry = SettingsEntry(row: row, block: block, foldedUnder: fold)
                     entry.words = parents.filter { undrawn.contains($0.id) }
                         .flatMap { [$0.title, $0.tooltip] }
                         .filter { !$0.isEmpty }
                     order += 1
-                    let rank = home.patterns.firstIndex { matches($0, row.id) } ?? Int.max
+                    let rank = home.ordered
+                        ? home.patterns.firstIndex { matches($0, row.id) } ?? Int.max : 0
                     buckets[index].append(Placed(entry: entry, rank: rank, order: order))
                 }
                 if case .submenu(let title, let nested) = row.kind {

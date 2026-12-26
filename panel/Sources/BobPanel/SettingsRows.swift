@@ -149,7 +149,7 @@ enum SettingsControls {
         return out
     }
 
-    /// A heading drawn for a whole group (Panel size's own title and hover
+    /// A heading drawn for a whole group (Window size's own title and hover
     /// text over its pick run, or Pipeline's sub-heading inside Board's card).
     /// A drawing aid carrying the group's own id and words — not a row.
     static func groupHeading(_ group: SettingsGroup) -> SettingsEntry {

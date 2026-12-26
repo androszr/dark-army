@@ -85,7 +85,7 @@ struct SettingsRow: Equatable, Identifiable {
         case hardRules(root: String, via: String = "settings")
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
-        /// Settings ▸ Board ▸ Model router ▸ Model names…: a text prompt for
+        /// Settings ▸ Models ▸ Model router ▸ Model names…: a text prompt for
         /// the names to offer when the router lists none, sent as
         /// `set_model_router_models` (`current` is the stored list, comma
         /// separated).
@@ -116,7 +116,7 @@ struct SettingsRow: Equatable, Identifiable {
         /// back: armed, then confirmed. `stamp` is the copy's identity the
         /// row was drawn from; the menu bar re-checks it when it fires.
         case restoreSettings(stamp: String)
-        /// Settings ▸ Board ▸ Accounts: the add dialog, then
+        /// Settings ▸ Accounts: the add dialog, then
         /// `add_launch_account` (`docs/launch-accounts.md`).
         case addAccount
         /// Remove an account, armed then confirmed.
@@ -244,7 +244,7 @@ enum SettingsMenuModel {
         ("Background turns and helpers", "helpers"),
     ]
 
-    /// Settings ▸ Board ▸ Local model (`docs/local-model.md`, *Split
+    /// Settings ▸ Models ▸ Local models (`docs/local-model.md`, *Split
     /// traffic*): "Send some work to the local model" (the mode) and "Local
     /// model for that work" (the Ollama tag, `""` the default), with the
     /// daemon's own headline drawn verbatim. The main conversation always
@@ -295,7 +295,7 @@ enum SettingsMenuModel {
                        rows: rows)
     }
 
-    /// Settings ▸ Board ▸ Model router (`docs/local-model.md`, *The model
+    /// Settings ▸ Models ▸ Model router (`docs/local-model.md`, *The model
     /// router*): the switch, the daemon's own status line and set-up words,
     /// and the two verbs. The words come from the `model_router` section and
     /// are drawn verbatim.

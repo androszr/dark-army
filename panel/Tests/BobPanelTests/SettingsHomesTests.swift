@@ -78,6 +78,28 @@ final class SettingsHomesTests: XCTestCase {
         }
     }
 
+    /// Rows are looked up, not compared with every pattern (the inventory is
+    /// placed on every snapshot), and the answer is still the longest match.
+    func testALookedUpHomeIsTheLongestPatternInTheTable() {
+        func scanned(_ id: String) -> SettingsHome? {
+            var best: (home: SettingsHome, length: Int)?
+            for home in SettingsHomes.table {
+                for pattern in home.patterns
+                where SettingsHomes.matches(pattern, id) && pattern.count > (best?.length ?? 0) {
+                    best = (home, pattern.count)
+                }
+            }
+            return best?.home
+        }
+        let patterns = SettingsHomes.table.flatMap(\.patterns)
+        XCTAssertEqual(Set(patterns).count, patterns.count, "a pattern with two homes")
+        let ids = SettingsInventories.all().flatMap { SettingsMenuModel.structureIds($0.1) }
+            + patterns + ["info:account:a:b:c", "submenu:project:", "nothing", ":", ""]
+        for id in ids where !id.hasPrefix("submenu:project:") {
+            XCTAssertEqual(SettingsHomes.home(rowId: id), scanned(id), id)
+        }
+    }
+
     func testAProjectsOwnModelRowsStayWithTheProject() {
         XCTAssertEqual(SettingsHomes.home(
             rowId: "submenu:agent-models:/x",

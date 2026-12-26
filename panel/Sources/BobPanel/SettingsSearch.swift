@@ -32,7 +32,7 @@ struct SettingsGroup: Equatable, Identifiable {
     var id: String
     var title: String
     var entries: [SettingsEntry]
-    /// The submenu row's own hover text (Panel size's, Agent models'), drawn
+    /// The submenu row's own hover text (Window size's, Agent models'), drawn
     /// as the group's description. A loose group has none.
     var tooltip: String = ""
 }
