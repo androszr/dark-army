@@ -45,10 +45,15 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = make("File")
         add(.newCard, to: menu)
         add(.newTerminal, to: menu)
+        add(.closeTerminal, to: menu)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Close",
-                                action: #selector(NSWindow.performClose(_:)),
-                                keyEquivalent: "w"))
+        // Aimed here, not at the first responder: a hosted terminal's view
+        // answers menu checks itself, and ⌘W there asks about its tab.
+        let close = NSMenuItem(title: "Close", action: #selector(pressClose(_:)),
+                               keyEquivalent: "w")
+        close.target = self
+        close.tag = -1
+        menu.addItem(close)
         return menu
     }
 
@@ -111,7 +116,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         if key.shift { mask.insert(.shift) }
         if key.option { mask.insert(.option) }
         if key.control { mask.insert(.control) }
-        item.keyEquivalent = key.character.lowercased()
+        // A capital is Shift to AppKit: lowercase "w" with a Shift mask also
+        // answers a plain ⌘W, which is Close's.
+        item.keyEquivalent = key.shift && key.character == "w"
+            ? "W" : key.character.lowercased()
         item.keyEquivalentModifierMask = mask
     }
 
@@ -157,6 +165,21 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard items.indices.contains(item.tag) else { return true }
         return enabled(items[item.tag].command)
+    }
+
+    /// ⌘W: with the main window key, the caret in a hosted terminal and a
+    /// tab that can be closed, it asks about that tab; while a question is
+    /// open it does nothing; otherwise the window that has the keys closes,
+    /// as it always did.
+    @objc private func pressClose(_ sender: NSMenuItem) {
+        if keys.tabQuestionOpen { return }
+        if let main = window(), keyWindow() === main, main.attachedSheet == nil,
+           keys.terminalFocused, nav.commandState.closableTab {
+            nav.noteAsked()
+            keys.send(.window(.closeTerminal), fromMenu: true)
+            return
+        }
+        keyWindow()?.performClose(sender)
     }
 
     @objc private func press(_ sender: NSMenuItem) {

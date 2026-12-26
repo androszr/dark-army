@@ -140,6 +140,25 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    /// The names a person gave the terminal tabs on this Mac, keyed by
+    /// session id (`TerminalTabNames`). A missing or wrong value reads as
+    /// empty, and an older build ignores the key.
+    static func terminalTabNames() -> [String: String] {
+        TerminalTabNames.decode(readBody()["terminal_tab_names"])
+    }
+
+    /// Merge the names in, removing the key when empty; every other key
+    /// survives.
+    static func saveTerminalTabNames(_ names: [String: String]) {
+        var body = readBody()
+        if names.isEmpty {
+            body.removeValue(forKey: "terminal_tab_names")
+        } else {
+            body["terminal_tab_names"] = names
+        }
+        writeBody(body)
+    }
+
     /// The project root the last successfully filed composer card used, or
     /// nil when none has been saved (or the stored value is garbage).
     static func composerRoot() -> String? {

@@ -16,6 +16,7 @@ enum WindowCommand: Hashable {
     case back, forward, nextWaiting, needsList, find, searchView
     case column, sidebar, bigger, smaller, actualSize, fullScreen
     case shortcuts, flags, settings, newCard, newTerminal, closeWindow
+    case closeTerminal
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
     case refresh, mainPress, copyPath
@@ -219,6 +220,9 @@ enum WindowCommands {
             menu: .file, group: .window, analytics: "new_card"),
         Row(command: .newTerminal, title: "New Terminal", keys: [.command("t")],
             menu: .file, group: .window, analytics: "new_terminal"),
+        Row(command: .closeTerminal, title: "Close Terminal\u{2026}",
+            keys: [.command("w", shift: true)], menu: .file, group: .window,
+            analytics: "wrap_up"),
         Row(command: .closeWindow, title: "Close", keys: [.command("w")],
             menu: .file, group: .window, analytics: "close_window"),
         Row(command: .minimise, title: "Minimise", keys: [.command("m")],
@@ -273,6 +277,8 @@ struct WindowCommandState: Equatable {
     var pageKeys = false
     /// Something is drawn over the page, so its main button waits.
     var pageCovered = false
+    /// The Terminals view shows a tab a close or a stop can be asked of.
+    var closableTab = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -284,6 +290,7 @@ struct WindowCommandState: Equatable {
         case .newTerminal: return canNewTerminal
         case .refresh, .copyPath: return pageKeys
         case .mainPress: return pageKeys && !pageCovered
+        case .closeTerminal: return closableTab
         default: return true
         }
     }

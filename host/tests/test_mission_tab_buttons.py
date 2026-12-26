@@ -1,26 +1,50 @@
-"""The Comm column's tab verbs on the Mac: + sits on the right beside Close,
-in Close's outline, and neither may be pressed again while either is in
-flight — until the snapshot shows the tab arrived or left."""
+"""Lead Agents' tab verbs on the Mac: the tabs are the agents' own
+(`TerminalTabRow`), the + stands at the end, one question closes, and neither
+verb may be pressed again while either is in flight."""
 
 from pathlib import Path
 
 RAIL = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel" / "CommRail.swift"
 
 
+TAB = RAIL.parent / "TerminalTabView.swift"
+
+
 def _strip() -> str:
     code = RAIL.read_text()
     start = code.index("private var tabStrip: some View")
-    return code[start:code.index("private func addTab()", start)]
+    return code[start:code.index("private func show(chat: Bool)", start)]
 
 
-def test_plus_sits_right_of_the_spacer_in_an_outline():
-    strip = _strip()
-    spacer = strip.index("Spacer(minLength: 4)")
-    plus = strip.index("MissionTabRules.addLabel")
-    assert spacer < plus, "+ is on the right"
-    plus_block = strip[plus:]
-    assert "AlarmOutline(" in plus_block, "+ wears the outline"
-    assert ".buttonStyle(.plain)" not in plus_block
+def _column() -> str:
+    code = RAIL.read_text()
+    return code[code.index("struct MissionTerminalColumn"):]
+
+
+def _func(start: str, end: str) -> str:
+    code = _column()
+    at = code.index(start)
+    return code[at:code.index(end, at)]
+
+
+def test_both_rows_draw_the_same_tab():
+    assert "TerminalTabRow(" in _strip()
+    pane = (RAIL.parent / "TerminalsPane.swift").read_text()
+    assert "TerminalTabRow(" in pane
+    column = _column()
+    for gone in ("closeConfirm", "ArmedVerbStrip", "AlarmOutline", "viewFlip"):
+        assert gone not in column, gone
+
+
+def test_the_plus_stands_at_the_end_and_is_gone_where_it_cannot_open():
+    new = _func("private var newTab: TerminalTabNewTab?", "private func addTab()")
+    assert "guard !chiefShowing" in new
+    assert "ProjectRailRules.maxSupportTabs" in new
+    assert "MissionLocalChoice.asks(mission.localOffer)" in new
+    assert '"New conversation on"' in new
+    assert '"local_model_chosen"' in new
+    view = TAB.read_text()
+    assert view.index("scroller\n") < view.index("plus(newTab)")
 
 
 def test_no_strip_level_close_under_the_panes_way_back():
@@ -37,73 +61,54 @@ def test_no_strip_level_close_under_the_panes_way_back():
     assert 'Button("\\u{2039} board", action: onClose)' in pane
 
 
-def test_chat_and_terminal_is_a_switch_with_both_sides_drawn():
-    """13 Dec 2026: one button naming the *other* view hid which was on —
-    the terminals | git lesson. Both sides are drawn, the shown one lit."""
+def test_chat_and_terminal_is_a_switch_in_the_toolbar():
+    """13 Dec 2026: one button naming the *other* view hid which was on. Both
+    sides are drawn, the shown one lit; the switch is the toolbar's segments."""
     code = RAIL.read_text()
     assert 'Button(showsChat ? "terminal" : "chat")' not in code
-    assert 'viewSegment("chat", on: showsChat' in code
-    assert 'viewSegment("terminal", on: !showsChat' in code
-    assert ".accessibilityAddTraits(on ? .isSelected : [])" in code
+    panel = (RAIL.parent / "PanelView.swift").read_text()
+    assert 'bar.segments = [("chat", "Chat"), ("terminal", "Terminal")]' in panel
+    assert "flipped: leadFlipped" in panel
 
 
 def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     code = RAIL.read_text()
     assert "private var busy: Bool { adding || closing != nil }" in code
-    # +, each extra tab's × and its right-click Close terminal.
-    assert _strip().count(".disabled(busy)") == 3
-    add = code[code.index("private func addTab()"):code.index("private func closeTab()")]
+    new = _func("private var newTab: TerminalTabNewTab?", "private func addTab()")
+    assert new.count("busy: busy") == 2, "+ waits, button or menu"
+    view = TAB.read_text()
+    assert ".disabled(item.busy)" in view and ".disabled(busy)" in view
+    add = code[code.index("private func openTab(model: String)"):
+               code.index("private func openSupportTab()")]
     assert "await settle { mission.tabs.contains" in add
     assert add.index("await settle") < add.index("adding = false"), \
         "adding clears only after the tab is on the snapshot"
-    at = code.index("private func closeTab()")
-    close = code[at:code.index("var body: some View", at)]
+    close = _func("private func closeTab(", "var body: some View")
     assert "guard !busy" in close
     assert "await settle { !mission.tabs.contains" in close
     assert close.index("await settle") < close.index("closing = nil")
 
 
-def test_mission_tabs_are_drawn_like_the_agents_terminal_tabs():
-    """30 Nov 2026: Lead Agents' terminals wore a smaller strip under
-    an extra header line. They now match an agent's terminal tab in the
-    Terminals view: state mark, name over state word, outlined card, 40pt."""
-    strip = _strip()
-    assert "TerminalsPane<EmptyView, EmptyView>.colour(state)" in strip
-    # The name is drawn by `tabName` (it also carries the LOCAL mark).
-    assert "tabName(id, on: on)" in strip
-    code = RAIL.read_text()
-    at = code.index("private func tabName(_ id: String, on: Bool)")
-    name = code[at:code.index("\n    }\n", at)]
-    assert "Theme.mono(11, weight: on ? .semibold : .regular)" in name
-    assert ".frame(height: 40)" in strip
-    assert "PanelMetrics.terminalHeader" not in strip
-    body = RAIL.read_text()
-    body = body[body.index("struct MissionTerminalColumn"):]
-    assert '"# lead agents · ' not in body
-
-
-def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():
-    """UI audit B2 (6 Dec 2026): End and an extra tab's Close cannot be
-    undone, so each arms on its press and the confirm is `[Cancel] [Verb]`
-    on its own leading line (`ArmedVerbStrip`, `StopBar`'s strip) — never a
-    second press on the same button ("Really end?", "close? yes"). The
-    tab's × and right-click arm it (`armClose`)."""
+def test_close_asks_one_question_and_end_keeps_its_inline_pair():
+    """UI audit B2: neither can be undone. An extra tab's × and its menu put
+    the one question at the tab (`armClose`), and `closeTab` runs only from
+    its answer. End keeps the rail's inline pair."""
     code = RAIL.read_text()
     assert "Really end?" not in code and "close? yes" not in code
     assert '"close"' not in code
     strip = _strip()
-    assert "closeTab()" not in strip
-    confirm = code[code.index("private var closeConfirm: some View {"):
-                   code.index("private func closeTab()")]
-    assert "ArmedVerbStrip(prompt: MissionTabRules.closeQuestion, armed: true" in confirm
-    assert "cancel: { closeArmed = false }" in confirm
-    assert 'Button("Close") { closeTab() }' in confirm
-    assert "AlarmOutline(variant: .danger, size: 10)" in confirm
-    close = code[code.index("private func closeTab()"):]
-    assert "guard !busy, closeArmed, let extra else { return }" in close
-    body = code[code.index("struct MissionTerminalColumn"):]
-    assert body.index("tabStrip\n") < body.index("closeConfirm\n") < body.index(
-        "Rectangle().fill(Theme.hair).frame(height: 1)", body.index("closeConfirm\n"))
+    assert "onConfirm: { closeTab($0) }" in strip
+    assert "case .close: armClose(id, byKey: false)" in strip
+    assert _column().count("closeTab(") == 2, "the answer and the definition"
+    arm = _func("private func armClose(", "private func closeTab(")
+    assert "guard !busy, !id.isEmpty" in arm
+    assert "!$0.chief" in arm
+    assert "tabChoice.selected = id" in arm
+    assert "MissionTabRules.closeQuestion" in arm
+    assert "Its conversation ends. This cannot be undone." in arm
+    assert "missionTabClose" not in arm, "asking never closes on its own"
+    close = _func("private func closeTab(", "var body: some View")
+    assert "mission.tabs.first(where: { $0.id == question.tabId })" in close
     # End: the trailing button arms, the pair below confirms.
     rail = code[code.index("struct CommRail: View"):code.index("struct MissionTerminalColumn")]
     controls = rail[rail.index("private var controls: some View"):rail.index("private var endConfirm")]
@@ -123,19 +128,8 @@ def test_end_and_close_confirm_with_an_inline_pair_away_from_the_arming_spot():
     assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars
 
 
-def test_every_extra_tab_closes_from_the_tab_itself():
-    """6 Dec 2026: Close showed only on the chosen extra tab, so with main
-    chosen nothing on screen closed a terminal. Each extra tab now carries
-    its own × and a right-click Close terminal; both arm the same inline
-    confirm through `armClose`, and main gets neither."""
-    code = RAIL.read_text()
-    strip = _strip()
-    assert strip.count("armClose(id)") == 2, "the × and the menu item"
-    assert strip.count("if !id.isEmpty {") >= 2, "main has no ×, no menu close"
-    assert "Button(MissionTabRules.closeVerb) { armClose(id) }" in strip
-    at = code.index("private func armClose(_ id: String)")
-    arm = code[at:code.index("private func closeTab()", at)]
-    assert "guard !busy, !id.isEmpty" in arm
-    assert "tabChoice.selected = id" in arm
-    assert "closeArmed = true" in arm
-    assert "missionTabClose" not in arm, "arming never closes on its own"
+def test_only_an_extra_tab_has_a_cross():
+    item = _func("private func tabItem(_ id: String)", "private var newTab")
+    assert "closable: !id.isEmpty && !chief" in item
+    view = TAB.read_text()
+    assert "if item.closable { cross(item, on: on) }" in view
