@@ -151,6 +151,26 @@ def test_a_replaced_script_is_reloaded_keeping_port_and_secret(rig):
     assert pushed["params"]["content"] == "hello"
 
 
+def test_after_a_reload_an_ask_still_carries_the_kept_secret(rig):
+    proc, script, daemon = rig
+    _handshake(proc)
+    assert _wait(lambda: len(daemon.attaches()) >= 2)
+    first = daemon.attaches()[0]
+    script.write_text(_fast(SOURCE) + "\n# a newer build\n", encoding="utf-8")
+    assert _read(proc, timeout=30.0)["method"] == (
+        "notifications/tools/list_changed")
+
+    _send(proc, {"jsonrpc": "2.0",
+                 "method": "notifications/claude/channel/permission_request",
+                 "params": {"request_id": "abcde", "tool_name": "Bash",
+                            "description": "d", "input_preview": "p"}})
+    asks = lambda: [m for m in daemon.lines
+                    if m.get("type") == "channel_permission_request"]
+    assert _wait(asks)
+    assert asks()[0]["secret"] == first["secret"]
+    assert daemon.attaches()[-1]["proves_asks"] is True
+
+
 def test_a_broken_replacement_is_not_reloaded(rig):
     proc, script, daemon = rig
     _handshake(proc)

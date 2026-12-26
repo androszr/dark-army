@@ -2607,6 +2607,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
 
     `secret` is this process's inbound password (see `ChannelServer.listen`).
     It travels only over the loopback hook socket and is never written down.
+    `"proves_asks"` says this copy sends it with every permission ask.
 
     `"channel"` is the name this process was registered under, which the
     daemon keeps so a question it pushes names the tool this session has.
@@ -2615,6 +2616,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
             "cwd": cwd, "channel": _known_name(name),
             "session_id": session_id, "is_channel": bool(channel),
             "secret": secret,
+            "proves_asks": host == HOST_CLAUDE,
             # The enrolment key of the project this session is in. A different
             # secret from `secret` above and pointing the other way: `secret`
             # guards *our* inbound port, this says the daemon may listen to us
@@ -4351,6 +4353,9 @@ class ChannelServer:
                     "tool_name": str(params.get("tool_name") or ""),
                     "description": str(params.get("description") or ""),
                     "input_preview": str(params.get("input_preview") or ""),
+                    # Proof that these words are this channel's. After the
+                    # long texts: the daemon logs the head of a bad line.
+                    "secret": self.secret,
                 })
         elif method == "tools/list":
             tools = tools_for_host(self.host, self.name) if self.active else []

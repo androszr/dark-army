@@ -11,6 +11,7 @@ Same incremental cache as ``grok_usage.UsageCache``. Nothing here writes to
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -181,3 +182,24 @@ def permission_request_detail(path: str) -> dict:
                 ("tool_name", "command", "description", "tool_input")
                 if key in obj}
     return {}
+
+
+def permission_request_mark(path: str) -> str:
+    """A fingerprint of the newest unresolved ``permission_requested`` line,
+    or "" when there is none. Two hooks about one dialog read one mark."""
+    chunk = _permission_tail(path, PERMISSION_TAIL_BYTES)
+    if chunk is None:
+        return ""
+    for raw in reversed(chunk.split(b"\n")):
+        if b'"permission_resolved"' in raw:
+            return ""
+        if b'"permission_requested"' not in raw:
+            continue
+        try:
+            obj = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return ""
+        if not isinstance(obj, dict) or obj.get("type") != "permission_requested":
+            return ""
+        return hashlib.sha256(raw.strip()).hexdigest()
+    return ""
