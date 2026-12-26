@@ -137,3 +137,19 @@ def test_a_map_press_never_borrows_the_rail_toggle():
     assert "openMissionTab(" in body
     assert "pressMission()" not in body
     assert "func openMissionTab(_ id: String)" in view
+
+
+def test_a_press_is_aimed_by_its_target_not_by_the_live_mission_rows():
+    """A finished Lead is on the Map but not in `missionLiveRows`, so
+    `isMission` asks `FleetMapPress.target`; the "needs you" set and the
+    working count keep reading the live rows alone."""
+    view = _code("PanelView.swift")
+    body = view[view.index("private func isMission("):]
+    body = body[:body.index("private func trackMapPress")]
+    assert "FleetMapPress.target(" in body
+    assert "missionLiveRows" not in body
+    assert "Set((liveRows + missionLiveRows).filter(inAttention)" in view
+    assert "missions: missionLiveRows," in view
+    live = view[view.index("private var missionLiveRows"):][:700]
+    assert "Category.live" in live
+    assert "finished" not in live

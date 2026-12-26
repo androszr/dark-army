@@ -309,6 +309,21 @@ struct VitalsHistory: Decodable, Equatable {
 /// The dashboard's rules, Foundation-only so a test can table them. The
 /// view draws these and decides none of them.
 enum DashboardRules {
+    /// The dashboard Map's rows: the project's live agents, then Lead Agents'
+    /// live rows and every finished one, sorted together by start so a Lead
+    /// keeps its place when it finishes. `FleetMap.mapRows` keeps a finished
+    /// row only while its tab is open.
+    static func mapRows(project: [SectionRow], missions: [SectionRow],
+                        finished: [Agent], mission: MissionSection) -> [SectionRow] {
+        let upper = FleetFold.byStart(
+            missions + finished.map { SectionRow(agent: $0, category: .finished) })
+        return FleetMap.mapRows(project + upper,
+                                sessionId: { $0.agent.sessionId },
+                                originBy: { $0.agent.originBy },
+                                category: { $0.category },
+                                mission: mission)
+    }
+
     /// One meter on the machine strip.
     struct Gauge: Equatable {
         let label: String

@@ -791,7 +791,7 @@ pill and the green dot).
 `waiting` row (Mac and phone), the red dot beside a project tab's `!` and on
 the Terminals project tab, and the amber ring round a waiting agent on the
 fleet map. That ring came back on 2026-12-21 as the Map's four-state
-`FleetRing` (working, waiting on you, failing, asleep), worn by every face
+`FleetRing` (working, waiting on you, failing, resting), worn by every face
 with the state mark kept beside the name; it no longer only repeats the
 mark. The detail header's state word takes the shared colour.
 

@@ -12,11 +12,25 @@ the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
 `FleetMap.groups`: the board's card (`card(forSession:)`), else `originCard`;
-rows with none form the last group, `no card`. A closed Chief or Lead tier shows
-a dashed placeholder.
+rows with none form the last group, `no card`.
+
+**Whoever is open is on the Map.** `FleetMap.openTabs(role, mission:)` is the
+one reading of "open": the tier's tabs that are `alive`, and for the Lead tier
+the main tab while `mission.alive` and not `mission.exited` (an exited main tab
+keeps its session id). Any Map, on either client, **must** take its rows through
+`FleetMap.mapRows(…, category:, mission:)` with every live bucket and
+`finished`: a finished Chief, Lead or Support Agent stays while its tab is open,
+a finished card agent and an abandoned row never do. It must take the words of
+an empty tier from `FleetMap.emptyTierWords`: the Chief reads `not open` only
+with no open tab (`open` when his tab has no row yet), the Lead row `none open`
+only with no open Lead or Support tab, else `N open`. The Chief's dashed circle stays wherever his
+face is not drawn. Under a finished face the note reads `finished`
+(`tierNote`) and the spoken word is `stateWord`'s. The four-argument `mapRows`
+keeps every bucket it is given and is for `FleetTiles` alone. The "needs you"
+set and the working count read live rows only.
 
 **One portrait per session, one Lead per tab.** Both maps pass their rows
-through `FleetMap.mapRows` first: a row stamped `mission` that is no longer
+through `FleetMap.mapRows` (the `category:` form, which ends in this one): a row stamped `mission` that is no longer
 the main tab's or a tab's current session (a `/clear`, a hand-off clearing
 the tab or a restart leaves the predecessor's row behind) draws nothing, and a
 session listed twice (a Lead Agents tab with live helpers is a Fleet row too)
@@ -85,10 +99,12 @@ its width (`DashboardView.mapPanel`), never a fixed height.
 the phone and registered in its project). `FleetMap.ringState(category:errors:)`
 picks the state: waiting first (the person's turn), then a standing error
 count (`fleet_activity`'s `errors`, cleared on the agent's next prompt), then
-running, else asleep. `ringFill` is context used, a full ring where none is
+running, else asleep, the calm ring a finished face wears too (the legend
+calls it `resting`; `stateWord` says `finished` or `asleep`). `ringFill` is context used, a full ring where none is
 reported and always full while asleep. `FleetRing.colour` is the one place a
 Map ring's colour is chosen (accent working, attention waiting, danger
-failing with a ✕ badge, a dashed subtle ring asleep); the stroke is
+failing with a ✕ badge, a dashed subtle ring
+resting); the stroke is
 `UsageDialRings.innerWidth`'s weight and has no time tick and no figure, so
 it is never mistaken for a usage ring. `FleetRingLegend` above the map names
 the four colours and `ring fill = context used`. The state mark stays beside
@@ -117,7 +133,8 @@ under the note.
 main tab's included), the Chief and a Support Agent open their own tab
 through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
 `""` for main); a press never closes the view. Only the rail's Lead Agents
-tile toggles (`pressMission()`). Counted as `fleet_map_portrait_pressed`
+tile toggles (`pressMission()`). A finished face presses like a busy one:
+`PanelView.isMission` asks `FleetMapPress.target`, never the live rows. Counted as `fleet_map_portrait_pressed`
 (`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
 `dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
 The dashboard sets `fleetRailWidth` to its width + 24 (the panel's whole
