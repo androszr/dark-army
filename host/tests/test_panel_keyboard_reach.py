@@ -272,11 +272,11 @@ def test_the_spokenlabel_reads_the_drawn_fields_in_order(tmp_path):
 
 def test_a_card_tile_opens_for_a_screen_reader():
     card = _code(_read(CARD_VIEW))
-    body = card[card.index(".onTapGesture { pressTile() }"):]
-    body = body[:body.index("private var ")]
-    assert ".accessibilityAddTraits(.isButton)" in body
-    assert '.accessibilityAction(named: "Open card") { openDetail() }' in body
-    assert ".accessibilityAction { openDetail() }" in body
+    spoken = _block(card, "private struct CardSpoken: ViewModifier {")
+    assert ".accessibilityAddTraits(.isButton)" in spoken
+    assert ".accessibilityAction { open() }" in spoken
+    assert ".accessibilityActions {" in spoken
+    assert "BoardCardMenuItems(" in spoken
 
 
 def test_a_flagged_project_tab_says_needs_you_and_draws_a_mark():
@@ -288,22 +288,15 @@ def test_a_flagged_project_tab_says_needs_you_and_draws_a_mark():
     assert "Circle()" not in chip
 
 
-def test_dim_verbs_carry_a_focus_affordance():
-    card = _read(CARD_VIEW)
-    weighted = card[card.index("private func weighted<Content: View>("):]
-    weighted = weighted[:weighted.index("\n    }\n") + 6]
-    assert ".underline(hovered || focused" in weighted
-    assert "Theme.dim" in weighted
-    assert "Theme.faint" not in weighted
-    assert "DimVerbFocus {" in weighted
-    focus = _block(_code(card), "private struct DimVerbFocus<Content: View>: View {")
-    assert "@FocusState private var focused: Bool" in focus
-    assert ".focused($focused)" in focus
-    assert ".onHover { hovered = $0 }" in focus
-    chip = card[card.index("private func jumpChip("):]
-    chip = chip[:chip.index("\n    }\n")]
-    assert "jumpHover || jumpFocus == key" in chip
-    assert ".focused($jumpFocus, equals: key)" in chip
+def test_the_cards_controls_carry_a_focus_affordance():
+    """The button claims the keyboard, and the slot holding Jump and the
+    three dots is drawn while the keyboard is on either."""
+    card = _code(_read(CARD_VIEW))
+    button = _block(card, "private var verbButton: some View {")
+    assert "LookVerbButton(" in button and ".reportsKeyboardFocus()" in button
+    slot = _block(card, "private var hoverControls: some View {")
+    assert slot.count(".focused($slotFocus)") == 2
+    assert ".opacity(hovered || slotFocus ? 1 : 0)" in slot
 
 
 # --- a focused control takes Return and Space ---------------------------------
@@ -383,10 +376,6 @@ def test_one_writer_claims_focus_and_every_claim_withdraws():
     # PanelView drew the rail's tab buttons; the Chief column has none.
     for path in (CARD_VIEW, ROW_BARS, PROJECT_TABS, PROCESS_TABLE):
         assert ".reportsKeyboardFocus(" in panel_sources[path.name], path.name
-    card = panel_sources["BoardCardView.swift"]
-    dim = _block(card, "private struct DimVerbFocus<Content: View>: View {")
-    assert ".modifier(ClaimsKeyboardFocus(focused: focused))" in dim
-    assert ".modifier(ClaimsKeyboardFocus(focused: jumpFocus == key))" in card
     # The entry and the tile press on Return only through the claim, which
     # acts for the focused view itself (a child's Return never bubbles up).
     for name in ("BoardCardView.swift",):
@@ -410,12 +399,12 @@ def test_the_remaining_drawn_verbs_report_focus():
 
 def test_a_focused_tile_opens_on_return():
     card = _code(_read(CARD_VIEW))
-    tile = card[card.index(".onTapGesture { pressTile() }"):]
+    tile = card[card.index(".onTapGesture { pressCard() }"):]
     tile = tile[:tile.index("private var ")]
     assert ".focusable(!keyboardSuppressed, interactions: .activate)" in tile
     assert ".reportsKeyboardFocus(keys: [.return, .space]," in tile
     # A card already being deleted takes no press.
-    assert "onPress: isDeleting ? nil : { openDetail() })" in tile
+    assert "onPress: isDeleting ? nil : { open() })" in tile
 
 
 @pytest.mark.slow

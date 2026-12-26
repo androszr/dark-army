@@ -170,9 +170,9 @@ def test_the_phone_composer_menu_helper_is_gone():
 def test_the_chip_only_gate_replaced_falls_back_to_chip():
     for path in PANEL.glob("*.swift"):
         assert "fallsBackToChip" not in path.read_text(), path.name
-    face = _read(CARD_FACE)
-    assert "ProviderChoice.wordChipOnly(" in face
-    assert "names one it no longer offers" in face
+    # The board's chooser is the card's list, which offers none where the
+    # card names an assistant no longer offered.
+    assert "ProviderChoice.wordChipOnly(" in _read(PANEL / "BoardCardMenu.swift")
 
 
 # --- what a screen reader hears ---------------------------------------------
@@ -261,9 +261,6 @@ def test_the_focus_fact_rides_board_state_to_the_router():
     assert "keys.controlFocused = holder != nil" in panel_view
     assert panel_view.count("keys.controlFocused = false") >= 1
     assert "board.switcherFocused = false" not in panel_view
-    card_face = _read(CARD_FACE)
-    assert "state.noteSwitcherFocus(card: card.id," in card_face
-    assert "state.switcherFocused = $0" not in card_face
 
 
 def test_a_hide_releases_the_focus_and_not_only_the_flag():

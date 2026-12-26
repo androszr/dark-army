@@ -1569,6 +1569,28 @@ struct BoardCardSheet: View {
                     .foregroundStyle(Theme.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // The daemon's words about the card's folder, and about the goal
+            // it belongs to. The tile says one state, so these are read here.
+            if !live.worktreeNote.isEmpty {
+                Text(live.worktreeNote)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !live.goalLine.isEmpty {
+                Text(live.goalLine)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !live.goalMark.isEmpty {
+                Text(live.goalMark)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(live.goalMarkTone == "warn" ? Theme.amber
+                                     : live.goalMarkTone == "quiet" ? Theme.muted
+                                     : Theme.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // In Done but not done: the root cause, first thing under the
             // state, so the journey's NOT DONE stop is never the only word.
             notDoneCallout(live)
@@ -3036,21 +3058,10 @@ struct BoardCardSheet: View {
     /// card's own refusal line, where the board draws them once the sheet is
     /// dismissed — the same channel every other card verb uses.
     private func review(_ live: BoardCard) {
-        PanelUsage.shared.cardVerb(.reviewed, via: .cardWindow, column: live.column, source: live.source)
-        // Clear the slot before the press, like the card face does: a refusal
-        // left over from an earlier failed press would otherwise outlive a
-        // later success, since only a failure writes this slot.
-        state.refusals[live.id] = ""
-        // No verb un-reviews a card: held 5 seconds client-side, Undo
-        // cancels it (UI audit B2; the board tile draws the Undo).
-        let id = live.id
-        state.hold(id, words: "Marked reviewed") { [state, client] in
-            Task { @MainActor in
-                let result = await client.boardReview(id)
-                if !result.ok { state.refusals[id] = result.detail }
-                await client.refresh()
-            }
-        }
+        // No verb un-reviews a card: held 5 seconds with Undo, the same held
+        // press the board's tile makes.
+        BoardCardActions(state: state, client: client)
+            .press(.markRead, live, via: .cardWindow)
     }
 
     // MARK: - The attached plan
@@ -3181,13 +3192,8 @@ struct BoardCardSheet: View {
             if doneClears {
                 state.armDone(live.id)
             } else {
-                state.disarm()
-                PanelUsage.shared.cardVerb(.done, via: .cardWindow, column: live.column, source: live.source,
-                                           working: live.beingWorked)
-                state.moveCard(live, to: .done, client: client)
-                state.offerUndo(live.id, words: "Moved to Done") { [state, client] in
-                    state.moveCard(live, to: .inProgress, client: client)
-                }
+                BoardCardActions(state: state, client: client)
+                    .press(.done, live, via: .cardWindow)
             }
         }
         .buttonStyle(AlarmOutline(variant: primary ? .primary : .quiet))

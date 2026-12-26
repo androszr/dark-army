@@ -967,7 +967,6 @@ def test_log_permission_names_none_of_the_counters():
 
 
 @pytest.mark.parametrize("rel", [
-    "panel/Sources/BobPanel/BoardCardView.swift",
     "panel/Sources/BobPanel/BoardCardSheet.swift",
     "ios/BobPhone/CardDetailsPage.swift",
 ])

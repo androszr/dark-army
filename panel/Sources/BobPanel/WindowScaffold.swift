@@ -156,7 +156,7 @@ enum FullScreenToolbar {
 }
 
 /// The one held press with Undo (`LookPresses.shared`), over the frame.
-private struct WindowToast: View {
+struct WindowToast: View {
     @ObservedObject private var presses = LookPresses.shared
 
     var body: some View {

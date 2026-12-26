@@ -94,6 +94,8 @@ struct BoardView: View {
     /// publisher, observed here because the client no longer is.
     @ObservedObject var doneArchive: DoneArchive
     @ObservedObject var state: BoardState
+    /// The held press (`LookPresses`): its card draws the word and seconds.
+    @ObservedObject var presses = LookPresses.shared
     /// START PROJECT on the Backlog heading. **Nil is how the press stays
     /// absent** — launching switched off — and it is drawn only while the
     /// project picker names exactly one project, so there is a folder to
@@ -198,6 +200,11 @@ struct BoardView: View {
         .onChange(of: board) { _, new in
             noteReviewMergeAllBusy(new.cards.filter(ReviewMergeAll.busy).map(\.id))
             state.reconcile(with: new)
+            // A card that left the board takes its question with it.
+            if let question = state.cardAsk,
+               !new.cards.contains(where: { $0.id == question.cardId }) {
+                state.cardAsk = nil
+            }
         }
         // The panel's own presses — the band's ⌗, the detail header's chip,
         // a banner — arrive here. Resolved against the *current* snapshot:
@@ -229,46 +236,82 @@ struct BoardView: View {
         // `windowShouldClose`. Nothing in *this* file names that window: the
         // reveal above aims the board and opens nothing, and a grep for the
         // type here is the acceptance check that says so.
-        // The plan gate's confirmation. On `BoardView`, deliberately not on
-        // the card view: the board redraws on every frame and a card
-        // vanishing mid-flap would dismiss its own dialog. `presenting:`
-        // hands the held move to the buttons so the action never has to read
-        // a slot the dismissal may already have cleared. A dialog is a sheet
-        // on macOS, and `PanelExit.requested` already ends attached sheets
-        // before quitting — nothing new to do there.
-        .confirmationDialog(
-            // Two rungs, two questions. A card whose *approved* plan has been
-            // edited since is not an unplanned card, and a dialog that said so
-            // would be asking somebody to agree to something that is not true.
-            (state.pendingUnplanned?.planChanged ?? false)
-                ? "Start with a changed plan?" : "Start without a plan?",
-            isPresented: unplannedDialogShown,
-            titleVisibility: .visible,
-            presenting: state.pendingUnplanned
-        ) { pending in
-            Button(pending.planChanged
-                   ? (pending.dispatches ? "Start with the changed plan"
-                                         : "Move with the changed plan")
-                   : (pending.dispatches ? "Start without a plan"
-                                         : "Move without a plan")) {
-                confirmUnplanned(pending)
-            }
-            .cursorAffordances(true)
-            Button("Cancel", role: .cancel) { state.pendingUnplanned = nil }
-                .cursorAffordances(true)
-        } message: { pending in
-            // What is being *skipped*, in words — the gesture cannot see the
-            // gate, so the dialog is where the discard is said out loud.
-            if pending.planChanged {
-                Text("The plan file has been edited since somebody approved "
-                     + "it, so what runs is not the wording that was read.")
-            } else {
-                Text(pending.dispatches
-                     ? "No interview, no written plan, no acceptance checklist — "
-                       + "the assistant starts from the card text alone."
-                     : "No interview, no written plan, no acceptance checklist — "
-                       + "the card moves with nothing behind it.")
-            }
+        // A card's question is drawn at its button; where that card is folded
+        // away or the card window is over the board (its own Start), at the
+        // board's top edge (`CardAskPopover`).
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .modifier(CardAskPopover(question: askAtEdge ? state.cardAsk : nil,
+                                         actions: actions))
+                .allowsHitTesting(false)
+        }
+        .onChange(of: state.cardAsk) { _, question in
+            guard let question, !askAtEdge else { return }
+            // A question needs a drawn tile: bring it into view.
+            pendingScrollCard = question.cardId
+        }
+        // Changing what the board shows, or filtering the card away, takes
+        // its question with it.
+        .onChange(of: state.query) { _, _ in dropHiddenAsk() }
+        .onChange(of: state.projectFilter) { _, _ in dropHiddenAsk() }
+        .onChange(of: state.facets) { _, _ in dropHiddenAsk() }
+        .onDisappear { state.cardAsk = nil }
+    }
+
+    private var actions: BoardCardActions {
+        BoardCardActions(state: state, client: client, presses: presses)
+    }
+
+    /// Whether the card asking has no tile on screen to ask at.
+    private var askAtEdge: Bool {
+        guard let question = state.cardAsk,
+              let card = board.cards.first(where: { $0.id == question.cardId })
+        else { return false }
+        if state.editing != nil { return true }
+        let row = holding(card)
+        if state.rowFolded(row) { return true }
+        let shown = BoardVisible.shown(
+            visible.cards(row), column: row,
+            expanded: state.rowCompact(row) || state.expandedRows.contains(row),
+            searching: !state.query.isEmpty)
+        if !shown.cards.contains(where: { $0.id == card.id }) { return true }
+        return row != .queue && Self.foldedAway(
+            card, row: row, cards: shown.cards, epicIds: Set(board.epics.map(\.id)),
+            folds: state.epicFolds, searching: !state.query.isEmpty)
+    }
+
+    /// Whether a card's epic, autopilot band or "No epic" section is folded in
+    /// its row, so no tile of its own is drawn. `rowTiles`' own sectioning.
+    static func foldedAway(_ card: BoardCard, row: BoardColumn, cards: [BoardCard],
+                           epicIds: Set<String>, folds: Set<String>,
+                           searching: Bool) -> Bool {
+        func goal(_ c: BoardCard) -> String {
+            BoardAutopilot.goal(of: BoardAutopilot.Member(id: c.id, kind: c.kind,
+                                                          goalId: c.goalId))
+        }
+        let known = BoardEpics.groups(row.rawValue) ? epicIds : []
+        let key: String
+        if !goal(card).isEmpty {
+            key = BoardAutopilot.foldKey(goal: goal(card), row: row.rawValue)
+        } else if known.contains(card.epicId) {
+            key = card.epicId
+        } else if cards.contains(where: { !goal($0).isEmpty || known.contains($0.epicId) }) {
+            key = BoardEpics.looseKey(row.rawValue)
+        } else {
+            return false
+        }
+        return BoardEpics.drawnFolded(key, folds: folds, searching: searching)
+    }
+
+    private func dropHiddenAsk() {
+        guard let question = state.cardAsk else { return }
+        guard let card = board.cards.first(where: { $0.id == question.cardId }),
+              state.showsProject(card.project), state.matches(card),
+              state.keepsFacets(card)
+        else {
+            state.cardAsk = nil
+            return
         }
     }
 
@@ -334,10 +377,6 @@ struct BoardView: View {
         searchFieldFocused = false
         state.query = CardToken.query(for: card)
         state.revealedCard = card.id
-        // In a compact row the revealed card stays open after the glow
-        // fades: a card that shut again 2.5s later moved everything under
-        // it, and its close chevron opened it instead.
-        state.openedLine = card.id
         // A fresh layout for the narrowed board (`revealEpoch`).
         revealEpoch &+= 1
         let id = card.id
@@ -364,6 +403,9 @@ struct BoardView: View {
     private func revealLanded(_ id: String, _ frame: CGRect) {
         guard pendingScrollCard == id else { return }
         pendingScrollCard = nil
+        // A card asking a question is left where it is while it is in view.
+        if state.revealedCard != id, let height = scroller?.contentView.bounds.height,
+           frame.minY >= 0, frame.maxY <= height { return }
         scrollRevealed(to: frame)
     }
 
@@ -401,7 +443,7 @@ struct BoardView: View {
     /// (6 Dec 2026).
     @ViewBuilder
     private func revealProbe(_ card: BoardCard) -> some View {
-        if state.revealedCard == card.id {
+        if state.revealedCard == card.id || state.cardAsk?.cardId == card.id {
             GeometryReader { geo in
                 let frame = geo.frame(in: .named(Self.scrollSpace))
                 Color.clear
@@ -484,58 +526,6 @@ struct BoardView: View {
         }
     }
 
-    /// Read-only in the getter and clearing in the setter, `sheetTarget`'s
-    /// shape: dismissing the dialog by any route lands in one place.
-    private var unplannedDialogShown: Binding<Bool> {
-        Binding(
-            get: { state.pendingUnplanned != nil },
-            set: { if !$0 { state.pendingUnplanned = nil } })
-    }
-
-    /// Replay the held move with the skip flag set — through the same verbs
-    /// the unheld gesture would have used, resolved against the *current*
-    /// snapshot: the card can have moved or died while the dialog was up.
-    private func confirmUnplanned(_ pending: PendingMove) {
-        state.pendingUnplanned = nil
-        guard let card = board.cards.first(where: { $0.id == pending.cardId })
-        else { return }
-        if !pending.dispatches {
-            // Launcher off: a plain move, confirmed. Reorder when the drop
-            // named a slot, update otherwise.
-            Task { @MainActor in
-                let result: ActionResult
-                if let beforeId = pending.beforeId {
-                    result = await client.boardReorder(
-                        card.id, column: pending.column, beforeId: beforeId,
-                        skipPlanGate: true)
-                } else {
-                    result = await client.boardUpdate(
-                        card.id, fields: ["column_name": pending.column],
-                        skipPlanGate: true)
-                }
-                state.refusals[card.id] = result.ok ? "" : result.detail
-                await client.refresh()
-            }
-            return
-        }
-        Task { @MainActor in
-            let result = await state.dispatchStart(
-                card.id, client: client, skipPlanGate: true,
-                ownTerminal: pending.ownTerminal)
-            if !result.ok {
-                state.refusals[card.id] = result.detail
-                await client.refresh()
-                return
-            }
-            if let beforeId = pending.beforeId {
-                let placed = await client.boardReorder(
-                    card.id, column: pending.column, beforeId: beforeId,
-                    skipPlanGate: true)
-                if !placed.ok { state.refusals[card.id] = placed.detail }
-            }
-            await client.refresh()
-        }
-    }
 
     /// The one empty state (Q9, `Blankslate`), with the log one press away:
     /// the log is where the reason is.
@@ -1304,18 +1294,12 @@ struct BoardView: View {
                                       facts: item.facts,
                                       card: card,
                                       chrome: item.chrome,
-                                      agent: agent(for: card),
-                                      authorAgent: authorAgent(for: card),
-                                      refinerAgent: refinerAgent(for: card),
-                                      reviewerAgent: reviewerAgent(for: card),
                                       face: item.face)
                             .equatable()
-                            // A line takes the row's width, and so does
-                            // the card opened among them: a tile capped at
-                            // a column's width left most of the row empty
+                            // A line takes the row's width: a tile capped
+                            // at a column's width left most of the row empty
                             // beside it.
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, item.face == .opened ? 6 : 0)
                             // The payload is the card id, not the card: a
                             // drop is resolved against the *current*
                             // snapshot on the way in, so a card that moved
@@ -1330,53 +1314,11 @@ struct BoardView: View {
                             } isTargeted: { hovering in
                                 state.noteHover(.card(card.id), row: column, hovering: hovering)
                             }
-                            .contextMenu { epicMenu(card, column: column) }
+                            .contextMenu {
+                                BoardCardMenuItems(card: card, actions: actions,
+                                                   via: .contextMenu)
+                            }
                     }
-    }
-
-    /// The right-click verbs that place a card in an epic, in Prep and
-    /// Backlog only. Each is a person's placement: the daemon pins the card
-    /// so a later regroup never undoes it.
-    @ViewBuilder
-    private func epicMenu(_ card: BoardCard, column: BoardColumn) -> some View {
-        if BoardEpics.groups(column.rawValue) {
-            let mine = board.epics.filter {
-                $0.id != card.epicId && ($0.root == card.root || $0.project == card.project)
-            }
-            if !mine.isEmpty {
-                Menu("Move to epic") {
-                    ForEach(mine) { epic in
-                        Button(epic.title.isEmpty ? "Epic" : epic.title) {
-                            state.moveCardToEpic(card.id, epicId: epic.id, client: client)
-                        }
-                    }
-                }
-            }
-            Button("New epic from this card") { state.createEpic(from: card, client: client) }
-            if !card.epicId.isEmpty {
-                Button("Take out of epic") {
-                    state.moveCardToEpic(card.id, epicId: "", client: client)
-                }
-                let order = epicOrder(card.epicId)
-                if let at = order.firstIndex(of: card.id) {
-                    if at > 0 {
-                        Button("Move earlier in epic") {
-                            state.moveCardToEpic(card.id, epicId: card.epicId,
-                                                 before: order[at - 1], client: client)
-                        }
-                    }
-                    if at < order.count - 1 {
-                        Button("Move later in epic") {
-                            // Inserted before the card two places on, or last.
-                            state.moveCardToEpic(
-                                card.id, epicId: card.epicId,
-                                before: at + 2 < order.count ? order[at + 2] : "",
-                                client: client)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /// The Queue row's cards (`BoardQueueRow`): lines, never trays, with a
@@ -1399,8 +1341,10 @@ struct BoardView: View {
                     state.disarm()
                     state.openEditor(card, client: client)
                 },
-                move: { card, move, via in queueMove(card, move, via: via) },
-                takeOut: { card, via in takeOut(card, via: via) },
+                actions: actions,
+                asking: askAtEdge ? nil : state.cardAsk,
+                move: { card, move, via in actions.queue(card, move, via: via) },
+                takeOut: { card, via in actions.takeOut(card, via: via) },
                 drop: { ids, card in handleDrop(ids, fallback: .card(card.id)) },
                 hover: { card, hovering in
                     state.noteHover(.card(card.id), row: .queue, hovering: hovering)
@@ -1422,36 +1366,6 @@ struct BoardView: View {
         }
     }
 
-    /// One move in the queue, from a button, a menu or a drag.
-    private func queueMove(_ card: BoardCard, _ move: BoardQueueMove, via: CardVia) {
-        let line = BoardQueueRow.line(card.project, in: board)
-        guard let before = move.beforeId(card.id, in: line) else { return }
-        sendQueueMove(card, before: before, verb: move.verb, via: via)
-    }
-
-    private func sendQueueMove(_ card: BoardCard, before: String,
-                               verb: CardVerb, via: CardVia) {
-        state.disarm()
-        PanelUsage.shared.cardVerb(verb, via: via, column: BoardColumn.queue.rawValue,
-                                   source: card.source)
-        Task { @MainActor in
-            let result = await client.boardQueueMove(card.id, beforeId: before)
-            state.refusals[card.id] = result.ok ? "" : result.detail
-            await client.refresh()
-        }
-    }
-
-    private func takeOut(_ card: BoardCard, via: CardVia) {
-        state.disarm()
-        PanelUsage.shared.cardVerb(.unqueue, via: via, column: BoardColumn.queue.rawValue,
-                                   source: card.source)
-        Task { @MainActor in
-            let result = await client.boardUnqueue(card.id)
-            state.refusals[card.id] = result.ok ? "" : result.detail
-            await client.refresh()
-        }
-    }
-
     /// A card released on Queue from Backlog or Prep: the same as pressing
     /// Start, with the same questions first. With a free place it starts at
     /// once; otherwise the daemon queues it at the back. With the launcher
@@ -1459,37 +1373,23 @@ struct BoardView: View {
     private func join(_ card: BoardCard) {
         state.disarm()
         if card.isRefining {
-            state.refusals[card.id] =
-                "this card is being refined — wait for the planner"
+            state.refuse(card.id, "this card is being refined — wait for the planner")
             return
         }
         if board.dispatchEnabled && card.tool.isEmpty {
-            state.refusals[card.id] =
-                "Choose an assistant on the card first — dropping it here starts one."
+            state.refuse(card.id,
+                         "Choose an assistant on the card first — dropping it here starts one.")
             return
         }
         if board.dispatchEnabled && card.planPath.isEmpty && !card.isScout {
-            state.pendingUnplanned = PendingMove(
-                cardId: card.id, column: BoardColumn.inProgress.rawValue,
-                beforeId: nil, dispatches: true)
+            state.askCard(BoardCardAsk(
+                cardId: card.id, verb: .startUnplanned, via: .drop,
+                move: PendingMove(cardId: card.id,
+                                  column: BoardColumn.inProgress.rawValue,
+                                  beforeId: nil, dispatches: true)))
             return
         }
-        start(card)
-    }
-
-    /// The epic's cards in its own order: rank, unranked last, then the
-    /// board's order.
-    private func epicOrder(_ epicId: String) -> [String] {
-        board.cards.enumerated()
-            .filter { $0.element.epicId == epicId }
-            .sorted { a, b in
-                let ra = BoardEpics.rank(a.element.epicRank)
-                let rb = BoardEpics.rank(b.element.epicRank)
-                let ka = ra == 0 ? Int.max : ra
-                let kb = rb == 0 ? Int.max : rb
-                return ka != kb ? ka < kb : a.offset < b.offset
-            }
-            .map { $0.element.id }
+        actions.heldStart(card, via: .drop)
     }
 
     /// The "No epic" section a row with epics ends in: its own foldable
@@ -1659,15 +1559,16 @@ struct BoardView: View {
         // skips content whose data is unchanged (`BoardTileItem`), and so
         // does `RowCardStack`, which is handed the same items for that
         // reason.
+        let atEdge = askAtEdge
         let items = cards.map { card in
             BoardTileItem(card: card,
-                          facts: BoardTileFacts(card: card, state: state,
-                                                chrome: feed.chrome),
+                          facts: BoardTileFacts(
+                              card: card, state: state, chrome: feed.chrome,
+                              board: board, row: { feed.rows[$0] },
+                              now: feed.frameTime, press: presses.current,
+                              askAtEdge: atEdge),
                           chrome: feed.chrome,
-                          face: BoardRowDensity.face(
-                              compact: compact, card: card.id,
-                              opened: state.openedLine,
-                              revealed: state.revealedCard))
+                          face: BoardRowDensity.face(compact: compact))
         }
         // Autopilot cards first, one band per goal (`BoardAutopilot`); the
         // person's own cards keep the row's usual layout below them.
@@ -2065,160 +1966,42 @@ struct BoardView: View {
             guard let before = BoardQueueLine.onto(card.id, target: onto, in: line),
                   let from = card.queuePlace, let to = under?.queuePlace
             else { return true }
-            sendQueueMove(card, before: before,
-                          verb: to < from ? .queueSooner : .queueLater, via: .drop)
+            actions.queueSend(card, before: before,
+                              verb: to < from ? .queueSooner : .queueLater, via: .drop)
         case .unqueue:
-            takeOut(card, via: .drop)
+            actions.takeOut(card, via: .drop)
         case .join:
             join(card)
         case .refuse(let words):
             state.disarm()
-            state.refusals[card.id] = words
+            state.refuse(card.id, words)
         }
         return true
     }
 
-    /// Same-column gap is order only, never a dispatch. Cross-column into In
-    /// progress keeps today's three non-dispatch branches and the dispatch
-    /// branch, then places at the slot. Always `board_reorder` — Backlog
-    /// unlink is the daemon's job so this path never sends a raw float.
-    ///
-    /// The plan gate holds an *unplanned* drop (no plan, no session, not
-    /// dispatching) as a `PendingMove` carrying the slot, instead of sending
-    /// anything — the confirmation dialog replays it with the skip flag. A
-    /// card with a session (or a run in flight) is tracking, not admitting
-    /// unplanned work, and moves as before; the daemon applies the same
-    /// exemption.
+    /// Same-column gap is order only, never a dispatch. A release into
+    /// another row is that row's move with the slot, through
+    /// `BoardCardActions.move`, which holds the plan gate and the other
+    /// guards: a drop that starts is held with Undo like the Start button.
     private func place(_ card: BoardCard, into column: BoardColumn,
                        beforeId: String) {
         state.disarm()
         // A queued card is drawn in Queue, so it is never "already here".
         if holding(card) == column {
-            Task { @MainActor in
-                let result = await client.boardReorder(
-                    card.id, column: column.rawValue, beforeId: beforeId)
-                state.refusals[card.id] = result.ok ? "" : result.detail
-                await client.refresh()
-            }
+            actions.reorder(card, column: column, beforeId: beforeId)
             return
         }
-        if column == .inProgress {
-            let hasRun = !card.sessionId.isEmpty || card.isDispatching
-            if hasRun {
-                Task { @MainActor in
-                    let result = await client.boardReorder(
-                        card.id, column: column.rawValue, beforeId: beforeId)
-                    state.refusals[card.id] = result.ok ? "" : result.detail
-                    await client.refresh()
-                }
-                return
-            }
-            if card.isRefining {
-                // `canStart`'s `!card.isRefining`, mirrored on the drag path
-                // — and `dispatch.guard`'s own words, so the drag and the
-                // press refuse identically. Without this the drag confirmed
-                // an unplanned start beside a live planner, and the planner's
-                // eventual attach was refused because its card had left Prep.
-                state.refusals[card.id] =
-                    "this card is being refined — wait for the planner"
-                return
-            }
-            if board.dispatchEnabled && card.tool.isEmpty {
-                state.refusals[card.id] =
-                    "Choose an assistant on the card first — dropping it here starts one."
-                return
-            }
-            if card.planPath.isEmpty && !card.isScout {
-                state.pendingUnplanned = PendingMove(
-                    cardId: card.id, column: column.rawValue,
-                    beforeId: beforeId, dispatches: board.dispatchEnabled)
-                return
-            }
-            if !board.dispatchEnabled {
-                Task { @MainActor in
-                    let result = await client.boardReorder(
-                        card.id, column: column.rawValue, beforeId: beforeId)
-                    if !result.ok && result.isPlanConfirmable {
-                        // The daemon gated what `planPath` alone could not
-                        // see — the plan *file* is gone — so fall into the
-                        // same confirmation the empty-path branch above
-                        // raises: the refusal's own words offer it, and a
-                        // route that cannot produce the flag is a wall.
-                        state.pendingUnplanned = PendingMove(
-                            cardId: card.id, column: column.rawValue,
-                            beforeId: beforeId, dispatches: false,
-                            planChanged: result.isPlanChangedRefusal)
-                    } else {
-                        state.refusals[card.id] = result.ok ? "" : result.detail
-                    }
-                    await client.refresh()
-                }
-                return
-            }
-            Task { @MainActor in
-                let result = await state.dispatchStart(card.id, client: client)
-                if !result.ok {
-                    if result.isPlanConfirmable {
-                        // Same fallback as the launcher-off branch, on the
-                        // dispatch route.
-                        state.pendingUnplanned = PendingMove(
-                            cardId: card.id, column: column.rawValue,
-                            beforeId: beforeId, dispatches: true,
-                            planChanged: result.isPlanChangedRefusal)
-                    } else {
-                        state.refusals[card.id] = result.detail
-                    }
-                    await client.refresh()
-                    return
-                }
-                let placed = await client.boardReorder(
-                    card.id, column: column.rawValue, beforeId: beforeId)
-                if !placed.ok { state.refusals[card.id] = placed.detail }
-                await client.refresh()
-            }
-            return
-        }
-        Task { @MainActor in
-            let result = await client.boardReorder(
-                card.id, column: column.rawValue, beforeId: beforeId)
-            state.refusals[card.id] = result.ok ? "" : result.detail
-            await client.refresh()
-        }
+        actions.move(card, to: column, beforeId: beforeId, via: .drop)
     }
 
     /// A card released over a column. **This is the board's one dispatch
-    /// gesture**, and the whole reason `ready` could go away.
-    ///
-    /// A drag is picked up, carried across the window and released; it is not
-    /// something a slipped click does, which is why it stands in for the
-    /// arm-then-confirm that Start still uses (a single click is a cheaper
-    /// gesture and keeps the cheaper gate). Dropping into **In progress** is
-    /// therefore the confirmation: it starts the assistant the card names, and
-    /// the daemon — not this view — moves the column, so a refused spawn leaves
-    /// the card exactly where it was.
-    ///
-    /// Three things are *not* a dispatch and each is handled differently rather
-    /// than swept into one branch:
-    ///
-    /// * **No assistant named.** The drop is refused in words and the card does
-    ///   not move. Moving it would put a card in In progress that nothing is
-    ///   progressing, which is the board asserting a run that never happened.
-    /// * **Dark Army's launcher is switched off.** The card moves, plainly: the person
-    ///   is tracking work they started themselves, and the preference removes
-    ///   Dark Army's ability to launch, not their ability to use a board.
-    /// * **The card already has a session** (live, or a run that ended). Also a
-    ///   plain move — starting a second assistant on a card that has one is
-    ///   exactly what `dispatch.guard` refuses, and it is right to.
-    ///
-    /// And one thing that is a dispatch *pending a word*: an **unplanned**
-    /// card (no `planPath`, no session) is held behind the confirmation
-    /// dialog rather than sent — see `PendingMove`. This is not the
-    /// drag-does-not-arm rule broken: that rule says a drag is deliberate *as
-    /// a gesture*; the dialog is about **skipping a gate** the gesture cannot
-    /// see. Dispatching a planned card does exactly what the column caption
-    /// promises, while starting an unplanned one silently discards a whole
-    /// stage of the pipeline, and the dialog is where that discard is said
-    /// out loud.
+    /// gesture**: a drag is picked up, carried and released, not something a
+    /// slipped click does. Dropping into **In progress** starts the assistant
+    /// the card names — held with Undo — and the daemon, not this view, moves
+    /// the column, so a refused spawn leaves the card where it was. A card
+    /// with no assistant is refused in words; a card with a session, or a
+    /// board that may not launch, only moves; an unplanned card is asked about
+    /// first (`BoardCardActions.move`).
     private func drop(_ card: BoardCard, into column: BoardColumn) {
         state.disarm()
         // A release over the row the card is already in is an **append**:
@@ -2233,98 +2016,7 @@ struct BoardView: View {
             place(card, into: column, beforeId: "")
             return
         }
-        guard column == .inProgress else {
-            move(card, to: column)
-            return
-        }
-        let hasRun = !card.sessionId.isEmpty || card.isDispatching
-        if hasRun {
-            move(card, to: column)
-            return
-        }
-        if card.isRefining {
-            // `canStart`'s `!card.isRefining`, mirrored on the drag path —
-            // `place` states the argument, and `dispatch.guard` refuses in
-            // the same words so the daemon is never the only thing saying so.
-            state.refusals[card.id] =
-                "this card is being refined — wait for the planner"
-            return
-        }
-        if board.dispatchEnabled && card.tool.isEmpty {
-            state.refusals[card.id] =
-                "Choose an assistant on the card first — dropping it here starts one."
-            return
-        }
-        if card.planPath.isEmpty && !card.isScout {
-            // The plan gate: held, not sent. See `PendingMove` — the daemon
-            // has not been asked, so the card visibly stays put until the
-            // dialog answers. A scout has no plan to skip.
-            state.pendingUnplanned = PendingMove(
-                cardId: card.id, column: column.rawValue,
-                beforeId: nil, dispatches: board.dispatchEnabled)
-            return
-        }
-        if !board.dispatchEnabled {
-            move(card, to: column)
-            return
-        }
-        start(card)
-    }
-
-    private func move(_ card: BoardCard, to column: BoardColumn) {
-        switch column {
-        case .backlog: PanelUsage.shared.cardVerb(.moveBacklog, via: .drop, column: card.column, source: card.source)
-        case .inProgress: PanelUsage.shared.cardVerb(.moveInProgress, via: .drop, column: card.column, source: card.source)
-        case .done: PanelUsage.shared.cardVerb(.done, via: .drop, column: card.column, source: card.source,
-                                               working: card.beingWorked)
-        // Nothing moves a card to Queue: it is not a stored column.
-        case .prep, .queue: break
-        }
-        guard column != .queue else { return }
-        Task { @MainActor in
-            let fields = ["column_name": column.rawValue]
-            let result = column.clearsSessionLink
-                ? await client.boardReset(card.id, fields: fields)
-                : await client.boardUpdate(card.id, fields: fields)
-            if !result.ok && result.isPlanConfirmable
-                && column == .inProgress {
-                // The plan-gate fallback (`place` states it): the daemon
-                // gated a move `planPath` said was planned — the file is
-                // gone — so the confirmation must still be reachable here,
-                // which is `drop`'s launcher-off route into In progress.
-                state.pendingUnplanned = PendingMove(
-                    cardId: card.id, column: column.rawValue,
-                    beforeId: nil, dispatches: false,
-                    planChanged: result.isPlanChangedRefusal)
-            } else {
-                state.refusals[card.id] = result.ok ? "" : result.detail
-            }
-            await client.refresh()
-        }
-    }
-
-    /// Shared with the card's own Start button so there is one launch path.
-    /// Optimistic only about the *spinner*, never about the outcome.
-    private func start(_ card: BoardCard) {
-        PanelUsage.shared.cardVerb(.start, via: .drop, column: card.column, source: card.source)
-        Task { @MainActor in
-            let result = await state.dispatchStart(card.id, client: client)
-            if !result.ok {
-                if result.isPlanConfirmable {
-                    // The plan-gate fallback (`place` states it): this send
-                    // carried no flag, so the daemon's refusal is answered
-                    // with the confirmation that can carry one.
-                    state.pendingUnplanned = PendingMove(
-                        cardId: card.id,
-                        column: BoardColumn.inProgress.rawValue,
-                        beforeId: nil, dispatches: true,
-                        planChanged: result.isPlanChangedRefusal)
-                } else {
-                    state.refusals[card.id] = result.detail
-                }
-            }
-            await client.refresh()
-        }
+        actions.move(card, to: column, via: .drop)
     }
 
     /// The column's order — `BoardVisible.cardOrder`, where the one pass
@@ -2338,50 +2030,10 @@ struct BoardView: View {
     /// already decodes. **The board renders the fleet's answer and never derives
     /// its own** — that is what keeps it from disagreeing with the menu-bar strip
     /// about what an assistant is doing.
-    private func agent(for card: BoardCard) -> FleetRow? {
-        guard !card.sessionId.isEmpty else { return nil }
-        return agent(session: card.sessionId)
-    }
-
-    /// The session that *wrote* this card, if it is still in the fleet.
-    ///
-    /// Deliberately the author and not `sessionId`: the card names its author
-    /// on its face ("added by …") and Jump on that line acts on that session.
-    /// `isAgentAuthored` is the guard that makes a hand-typed card — whose
-    /// `author` is the literal string `user` — resolve to nothing.
-    private func authorAgent(for card: BoardCard) -> FleetRow? {
-        guard card.isAgentAuthored else { return nil }
-        return agent(session: card.author)
-    }
-
-    /// The session *refining* this card, if the refinement is live and the
-    /// fleet still lists it. `nil` during `dispatching` on purpose — the
-    /// refiner id is empty until the bind, and there is nothing to jump to
-    /// yet, which matches the "waiting for the session to appear" wording
-    /// already on the card.
-    private func refinerAgent(for card: BoardCard) -> FleetRow? {
-        guard card.refineState == "live", !card.refineSessionId.isEmpty
-        else { return nil }
-        return agent(session: card.refineSessionId)
-    }
-
-    /// The helper at work on this Done card — reviewing it (Run review,
-    /// Review & merge) or fixing its stopped merge (Fix) — once its session
-    /// has bound and while the fleet still lists it.
-    private func reviewerAgent(for card: BoardCard) -> FleetRow? {
-        if card.reviewRunning || card.reviewMergeRunning,
-           let row = agent(session: card.reviewSessionId) {
-            return row
-        }
-        guard card.mergeFixRunning else { return nil }
-        return agent(session: card.mergeFixSessionId)
-    }
-
     /// One dictionary lookup in the feed's card-named rows, which are
     /// `Agents.row(session:)`'s answers for exactly those ids.
-    private func agent(session: String) -> FleetRow? {
-        guard !session.isEmpty else { return nil }
-        return feed.rows[session]
+    private func agent(for card: BoardCard) -> FleetRow? {
+        card.sessionId.isEmpty ? nil : feed.rows[card.sessionId]
     }
 
     private var defaultProject: String {
@@ -2598,6 +2250,7 @@ private extension CGFloat {
 /// makes each row re-run its own content on any change to them.
 struct BoardRowRedraw<Content: View>: View {
     @ObservedObject var state: BoardState
+    @ObservedObject private var presses = LookPresses.shared
     @ObservedObject var feed: BoardFeed
     @ObservedObject var archive: DoneArchive
     /// This row's slice of the drag hover: a hover step re-runs the row it
