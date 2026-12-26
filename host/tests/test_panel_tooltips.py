@@ -53,8 +53,8 @@ def test_icon_only_controls_keep_a_spoken_label():
     assert 'accessibilityLabel("Clear the search")' in settings
 
     card = _read("BoardCardView.swift")
-    assert "accessibilityLabel(CrewBand.caption(" in card
-    assert "accessibilityLabel(help)" in card
+    for label in ("Jump to terminal", "More card actions", "Put the reason away"):
+        assert f'accessibilityLabel("{label}")' in card, label
 
     # History is the insights page (20 Dec 2026): each figure speaks one
     # sentence the daemon composed (`figure.spoken`), and the project picker
