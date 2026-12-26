@@ -27,10 +27,12 @@ struct BoardCardView: View {
     /// Draws the card as if the pointer were on it; for a picture only.
     var drawsHover = false
 
-    @State private var pointed = false
+    /// Whether the pointer is on the card. Held, **not observed**: only the
+    /// two pieces that show it (`CardHoverReveal`, `CardHoverFill`) redraw,
+    /// so a board scrolled under a still pointer rebuilds no tile.
+    @State private var pointer = CardPointer()
     /// The keyboard is on Jump or the three dots, so they are drawn.
     @FocusState private var slotFocus: Bool
-    private var hovered: Bool { pointed || drawsHover }
     /// Under an agent's detail the board is covered: its tile leaves the
     /// focus chain (`keyboardClaimsSuppressed`).
     @Environment(\.keyboardClaimsSuppressed) private var keyboardSuppressed
@@ -76,7 +78,7 @@ struct BoardCardView: View {
         return Group {
             if face == .line { lineFace } else { tileFace }
         }
-        .onHover { pointed = $0 }
+        .onHover { pointer.note($0) }
         .opacity(isDeleting ? 0.45 : 1)
         // Nothing on a card that is going anywhere is worth pressing.
         .allowsHitTesting(!isDeleting)
@@ -308,8 +310,8 @@ struct BoardCardView: View {
                     Rectangle().fill(Look.accentSoft)
                 } else if calling {
                     Rectangle().fill(Look.needsSoft)
-                } else if hovered {
-                    Rectangle().fill(Look.card)
+                } else {
+                    CardHoverFill(pointer: pointer, always: drawsHover)
                 }
             }
             .overlay(alignment: .top) {
@@ -433,8 +435,8 @@ struct BoardCardView: View {
             .accessibilityLabel("More card actions")
         }
         .frame(width: Self.hoverSlot, alignment: .trailing)
-        .opacity(hovered || slotFocus ? 1 : 0)
-        .allowsHitTesting(hovered)
+        .modifier(CardHoverReveal(pointer: pointer, always: drawsHover,
+                                  focused: slotFocus))
     }
 
     /// The card's one button, outlined, in `CardVerbWords`' words.
@@ -562,6 +564,40 @@ struct BoardCardView: View {
         }
         if !effort.isEmpty { label += " · " + effort }
         return label
+    }
+}
+
+/// Whether the pointer is on one card, as its own object so the card's body
+/// never reads it.
+@MainActor
+private final class CardPointer: ObservableObject {
+    @Published private(set) var on = false
+
+    func note(_ hovering: Bool) {
+        if on != hovering { on = hovering }
+    }
+}
+
+/// Jump and the three dots, shown under the pointer or the keyboard.
+private struct CardHoverReveal: ViewModifier {
+    @ObservedObject var pointer: CardPointer
+    let always: Bool
+    let focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(pointer.on || always || focused ? 1 : 0)
+            .allowsHitTesting(pointer.on || always)
+    }
+}
+
+/// A line's fill under the pointer.
+private struct CardHoverFill: View {
+    @ObservedObject var pointer: CardPointer
+    let always: Bool
+
+    var body: some View {
+        if pointer.on || always { Rectangle().fill(Look.card) }
     }
 }
 
