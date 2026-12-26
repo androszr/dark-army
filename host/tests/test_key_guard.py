@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from unittest import mock
@@ -21,7 +23,8 @@ from dark_army_menubar.hooks import SHUNT_SCRIPT
 
 FAKE = "MADE-UP-KEY-0123456789"
 STATE = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-         "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
+         "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env",
+         "router-settings.json", "analytics.json")
 
 
 class Box:
@@ -37,6 +40,10 @@ class Box:
         state.mkdir(parents=True)
         for name in STATE:
             (state / name).write_text(FAKE + "\n")
+        # A log and a subfolder: what stays searchable there.
+        (state / "events.jsonl").write_text("MADE a log line\n")
+        (state / "review-runs").mkdir()
+        (state / "review-runs" / "run.txt").write_text("MADE a finding\n")
         (self.home / ".bob-companion").symlink_to(state)
         (self.root / "docs").mkdir()
         (self.root / "docs" / "x.md").write_text("notes\n")
@@ -444,3 +451,242 @@ def test_the_forms_the_merge_review_found_are_refused(box, command):
 ])
 def test_ordinary_work_near_the_merge_reviews_forms_is_left_alone(box, command):
     assert box.refusal(box.payload(command)) is None, command
+
+
+# --- Dark Army's own folder, searched whole -----------------------------------
+#
+# The made-up key starts with `MADE`, so these search for that: a form that
+# runs for real and prints the whole key is one the guard must refuse.
+
+D = "~/.dark-army"
+
+OWN_REFUSED = [
+    f"grep -r MADE {D}",
+    f"command grep -r MADE {D}",
+    f"cd {D} && grep -r MADE .",
+    f"cd {D} && command grep -r MADE .",
+    "grep -r MADE ~/.bob-companion/",
+    f"rg MADE {D}",
+    f"cd {D} && git grep --no-index MADE",
+    f"cd {D} && grep -r MADE . --exclude-dir=.dark-army",
+    f"rg MADE {D} -g '!.dark-army'",
+    f"grep -r MADE {D} --exclude='{{relay,devices}}.json'",
+    f"grep -r MADE {D} --exclude='*' --include='*.json'",
+    f"rg MADE {D} -g '!relay.json' -g '*.json'",
+    "grep -r MADE ~",
+    "rg --hidden MADE ~",
+    "grep -r MADE ~/.dark-arm*",
+    "rg -L --hidden MADE ~ -g '!.dark-army'",
+    "grep -R MADE ~ --exclude-dir=.dark-army",
+    "grep -r MADE {tmp}",
+    f"grep -r --include='*.json' MADE {D}",
+    f"grep -rn MADE {D} --include='relay*'",
+    f"grep -r MADE {D} --include='[r]*.json'",
+    f"grep -r MADE {D} --exclude=relay.json",
+    f"grep -r MADE {D}/review-runs {D}",
+    f"rg -l --json MADE {D}",
+    "rg -uu MADE ~",
+    "rg -. MADE ~",
+    f"sh -c 'grep -r MADE {D}'",
+    f"echo $(grep -r MADE {D})",
+    f"timeout 5 grep -r MADE {D}",
+    "egrep -r MADE $HOME/.dark-army",
+    f"cd {D} && git grep --no-index MADE -- '*.json'",
+    f"cd {D} && git grep --no-index MADE -- ':!relay.json'",
+    "cd ~ && git grep --no-index MADE",
+    "git grep --no-index MADE ~",
+    # A wildcard adds to a plain path; it does not narrow it.
+    f"cd {D} && git grep --no-index MADE -- '*.json' review-runs",
+    "cd ~ && git grep --no-index MADE -- review-runs '*.json'",
+    # A glob with a path is read from the working folder, and every `--iglob`
+    # is applied after every `-g`.
+    "rg --hidden MADE ~ -g '!.dark-army/**'",
+    "rg --hidden MADE ~ --iglob '*.JSON' -g '!**/*.json'",
+    # The assistant's own `grep` reads a named folder's files without `-r`.
+    f"grep MADE {D}",
+    f"grep -n MADE {D}/",
+    f"cd {D} && grep MADE .",
+    "grep MADE ~/.bob-companion",
+    "grep MADE ~/.dark-arm*",
+    # More of the assistant's `grep`: depth without `-r`, extra file picks.
+    "grep -2 MADE ~",
+    "grep --depth=2 MADE ~",
+    "grep -d recurse MADE ~",
+    f"grep -r MADE {D} --include='*.jsonl' -g '*.json'",
+    f"grep MADE {D} --include='*.md' -O json",
+    f"grep MADE {D} --include='*.json'",
+    # An `rg` inclusion that matches the dot folder enters it.
+    "rg -g '*' MADE ~",
+    "rg -g '**/*' MADE ~",
+    "rg -g '.*' -g '*.json' MADE ~",
+    "rg -g '.dark-army' -g '*.json' MADE ~",
+    "rg -g '*' -g '!*.md' MADE ~",
+    # Leaving out the contents alone, a later inclusion takes files back.
+    "rg --hidden MADE ~ -g '!**/.dark-army/**' -g '*.json'",
+    "cd ~ && rg --hidden MADE -g '!.dark-army/**' -g '*.json'",
+    "rg --hidden MADE ~ -g '!**/.dark-army/*' -g '*.json'",
+    # Run from the folder itself, no `rg` glob matches the folder's own name.
+    f"cd {D} && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg -uu MADE ~ -g '!**/.dark-army/**'",
+    "cd ~/.bob-companion && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg -g '*' -g '!.d*' MADE ~",
+    # A folder exclusion is compared as typed.
+    "grep -r MADE ~ --exclude-dir=.DARK-ARMY",
+    "rg --hidden MADE ~ -g '!.Dark-Army'",
+    "cd ~ && git grep --no-index MADE -- ':!.Dark-Army'",
+    # A one-item brace is not written out.
+    f"rg MADE {D} -g '*.{{json}}'",
+    f"rg MADE {D} -g '{{relay}}.json'",
+    # Pathspec magic it does not know.
+    f"cd {D} && git grep --no-index MADE -- ':(glob)*.json'",
+    f"cd {D} && git grep --no-index MADE -- ':(icase)*.JSON'",
+    f"cd {D} && git grep --no-index MADE -- ':(exclude,icase)relay.json'",
+    f"cd {D} && git grep --no-index MADE -- ':/'",
+    f"cd {D} && git grep --no-index MADE -- ':(top)'",
+    f"cd {D} && git grep --no-index MADE -- :",
+    "cd ~ && git grep --no-index MADE -- ':(glob)**/*.json' .dark-army/review-runs",
+]
+
+OWN_ALLOWED = [
+    f"grep -r MADE {D}/review-runs",
+    f"cd {D}/review-runs && grep -r MADE .",
+    f"grep -r MADE {D} --include='*.jsonl'",
+    f"grep -r --include='*.jsonl' MADE {D}",
+    f"rg MADE {D} -g '*.jsonl'",
+    "rg -g '*.jsonl' MADE ~/.bob-companion",
+    f"grep -r MADE {D} --include='*.json' --exclude='*'",
+    f"grep -r MADE {D} --exclude='*.json' --exclude=api-token "
+    "--exclude='grok-bot*' --exclude=offsite.env",
+    f"rg MADE {D} -g '!*'",
+    f"rg MADE {D} -g '!{{relay,devices,router-settings,analytics}}.json' "
+    "-g '!grok-bot*' -g '!api-token' -g '!offsite.env'",
+    "grep -r MADE ~ --exclude-dir=.dark-army",
+    "rg MADE ~",
+    "rg --hidden MADE ~ -g '!.dark-army'",
+    "rg --hidden MADE ~ -g '!**/.dark-army/**'",
+    f"cd {D}/review-runs && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg --hidden MADE ~ -g '!.dark-army' -g '*.jsonl'",
+    "cd ~ && rg --hidden MADE . -g '!.dark-army/**'",
+    f"grep -rl MADE {D}",
+    f"grep -rc MADE {D}",
+    f"grep -rq MADE {D}",
+    f"grep -rL MADE {D}",
+    f"rg -l MADE {D}",
+    f"rg -c MADE {D}",
+    f"rg --files {D}",
+    f"grep MADE {D}/events.jsonl",
+    f"cat {D}/events.jsonl",
+    f"cd {D} && git grep --no-index MADE -- '*.jsonl'",
+    "grep -r MADE docs",
+    f"command grep MADE {D}",
+    f"/usr/bin/grep MADE {D}",
+    f"grep MADE {D}/review-runs",
+    "grep MADE ~",
+    f"grep -l MADE {D}",
+    f"grep MADE {D} --include='*.jsonl'",
+    "rg MADE ~ -g '*.py'",
+    "rg -g '*' -g '!.dark-army' MADE ~",
+    "rg --hidden MADE ~ -g '!.dark-army/'",
+    "rg --hidden MADE ~ -g '!**/.dark-army/**' -g '*.jsonl'",
+    "rg --hidden MADE ~ --iglob '!.Dark-Army'",
+    "cd ~ && git grep --no-index MADE -- ':!.dark-army'",
+]
+
+
+@pytest.mark.parametrize("command", OWN_REFUSED)
+def test_own_folder_a_search_that_prints_a_secret_is_refused(box, command):
+    command = command.replace("{tmp}", str(box.tmp))
+    reason = box.refusal(box.payload(command))
+    assert reason, command
+    assert FAKE not in reason
+
+
+@pytest.mark.parametrize("command", OWN_ALLOWED)
+def test_own_folder_a_safe_search_runs(box, command):
+    assert box.refusal(box.payload(command)) is None, command
+
+
+@pytest.mark.parametrize("extra", [
+    {"tool": "shell"}, {"turn_id": "turn-1"}, {"tool": "bash"},
+    {"cwd": "BARE"},
+])
+def test_own_folder_every_caller_and_a_card_folder_are_refused(box, extra):
+    if extra.get("cwd") == "BARE":
+        extra = {"cwd": box.bare}
+    assert box.refusal(box.payload(f"grep -r MADE {D}", **extra))
+
+
+@pytest.mark.parametrize("extra", [{"tool": "shell"}, {"turn_id": "turn-1"}])
+def test_own_folder_a_real_grep_without_r_reads_no_folder(box, extra):
+    assert box.refusal(box.payload(f"grep MADE {D}", **extra)) is None
+
+
+def test_own_folder_codex_argv_form_is_refused(box):
+    command = ["bash", "-lc", f"grep -r MADE {D}"]
+    assert box.refusal(box.payload(command, tool="shell"))
+
+
+def test_own_folder_the_forms_the_message_recommends_pass(box):
+    reason = box.refusal(box.payload(f"grep -r MADE {D}"))
+    (include,) = re.findall(r"--include='[^']+'", reason)
+    (glob,) = re.findall(r"rg -g '[^']+'", reason)
+    for command in (f"grep -r MADE {D} {include}", f"{glob} MADE {D}",
+                    f"grep -r MADE {D}/review-runs",
+                    f"grep MADE {D}/events.jsonl"):
+        assert box.refusal(box.payload(command)) is None, command
+
+
+def _only(box, names):
+    state = box.home / ".dark-army"
+    for name in STATE:
+        if name not in names:
+            (state / name).unlink()
+
+
+@pytest.mark.parametrize("name", STATE)
+def test_own_folder_each_secret_alone_is_enough(box, name):
+    _only(box, (name,))
+    assert box.refusal(box.payload(f"grep -r MADE {D}")), name
+
+
+def test_own_folder_holding_no_secret_is_searched_freely(box):
+    _only(box, ())
+    for command in (f"grep -r MADE {D}", "grep -r MADE ~", f"rg MADE {D}"):
+        assert box.refusal(box.payload(command)) is None, command
+
+
+def test_own_folder_a_captured_session_token_alone_passes(box):
+    _only(box, ("api-token",))
+    assert box.refusal(box.payload(f"echo $(grep -r MADE {D})")) is None
+    assert box.refusal(box.payload(f"grep -r MADE {D}"))
+
+
+def _real_forms():
+    have_rg = shutil.which("rg") is not None
+    forms = []
+    for command in OWN_REFUSED + OWN_ALLOWED:
+        words = command.split()
+        if "rg" in words and not have_rg:
+            continue
+        if any(w.endswith("grep") for w in words) or "rg" in words:
+            forms.append(command)
+    return forms
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("command", _real_forms())
+def test_own_folder_the_real_tool_agrees(box, command):
+    """Run the form for real in the fake home: whatever prints the made-up
+    key is a form the guard must refuse."""
+    assert str(box.home).startswith(str(box.tmp))
+    env = box.env()
+    env["PATH"] = "/usr/bin:/bin:" + os.environ.get("PATH", "")
+    env["GIT_CEILING_DIRECTORIES"] = str(box.tmp)
+    proc = subprocess.run(
+        ["/bin/bash", "--noprofile", "--norc", "-c",
+         command.replace("{tmp}", str(box.tmp))],
+        cwd=box.root, env=env, capture_output=True, timeout=60,
+        stdin=subprocess.DEVNULL)
+    if FAKE.encode() in proc.stdout:
+        assert box.refusal(box.payload(command.replace("{tmp}", str(box.tmp)))), \
+            command

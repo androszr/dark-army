@@ -81,11 +81,11 @@ says whose a red test is (`.claude/skills/buildidea/references/implement.md`).
 ## Where to search
 
 Never walk (`find`, `grep -r`, `rg`, `fd`, `ls -R`, `du`, `tree`, bare
-`mdfind`) from `/`, `~` or its Documents, Desktop, Downloads, Pictures,
-Music, Movies or Library: macOS charges it to Dark Army. Search this
-checkout, `~/.dark-army`, your scratch and `~/.dark-army/search-scope.json`'s
-folders; exact paths are fine. Plan and card files come from the board
-(`plan_path`).
+`mdfind`) from `/`, `~`, its Documents, Desktop, Downloads, Pictures,
+Music, Movies or Library (macOS blames Dark Army). Search checkout,
+scratch and `~/.dark-army/search-scope.json`'s folders; in `~/.dark-army`
+(keys) only a subfolder or `--include='*.jsonl'`. Exact paths are fine;
+plans: `plan_path`.
 
 <!-- gitnexus:start -->
 <!-- gitnexus:keep -->
