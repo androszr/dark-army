@@ -47,7 +47,8 @@ _WORD = re.compile(r"[A-Za-z0-9_]+")
 #: inside it. `question` and `finished` are words before they are functions.
 _CODE_NAME = re.compile(r"[a-z0-9_][A-Z]|[A-Za-z]_+[A-Za-z]|\d")
 
-_CALL = re.compile(r"([A-Za-z0-9_]+)\(")
+#: The look behind keeps one long unbroken word from being tried at each letter.
+_CALL = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z0-9_]+)\(")
 
 SAME_FILE = "same_file"
 USES = "uses"

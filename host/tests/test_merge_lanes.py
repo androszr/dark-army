@@ -945,3 +945,14 @@ async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
     filed = [c for c in side.store.cards()
              if c["title"].startswith("Test that fails when the Mac is busy")]
     assert len(filed) == 1 and filed[0]["column_name"] == "prep"
+
+
+@pytest.mark.parametrize("held_by", ["nothing", "hand", "waits"])
+def test_a_doubt_never_passes_a_card_placed_by_hand_or_waited_for(side, held_by):
+    d = side.d
+    d._lane_relations = {("c", "b"): (True, merge_overlap.TOO_BIG)}
+    d._card_press_waiting = {"b": {"since": time.time()}}
+    d._merge_hand_order = {"/r": ("b",)} if held_by == "hand" else {}
+    d._line_facts = {"c": (0, 0, ("b",))} if held_by == "waits" else {}
+    assert d._lane_ahead_holding("c", ["b"]) == (
+        [] if held_by == "nothing" else ["b"])

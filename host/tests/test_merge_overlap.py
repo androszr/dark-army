@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -355,3 +356,9 @@ def test_a_hanging_map_costs_one_call_a_pass(daemon, code, monkeypatch):
 def test_a_pair_with_no_tip_could_not_be_read(daemon):
     assert daemon[0]._lane_related_sync("/r", "a" * 40, "", "b" * 40) \
         == (True, merge_overlap.UNREAD)
+
+
+def test_one_long_word_is_read_at_once():
+    started = time.process_time()
+    assert merge_overlap._telling({("p", "finished")}, "a" * 200_000) == frozenset()
+    assert time.process_time() - started < 2.0
