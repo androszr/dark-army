@@ -361,7 +361,10 @@ def test_clickable_call_sites_stay_inside_the_budget():
     # 2026-12-24 another pass on a finished card (`BoardCardSheet.swift`):
     # the waiting words' Edit and Remove, and the box's Cancel and its one
     # button: 367 to 371.
-    assert 80 <= count <= 371, (
+    # 2026-12-25 reading aloud removed (the chat's Stop reading goes) and the
+    # talk bubble's two presses moved to the new look's shared press chrome
+    # (`TalkWindows.swift`): 371 to 368.
+    assert 80 <= count <= 368, (
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )

@@ -200,9 +200,8 @@ Hold a key in any app, speak, let go: the words are recognised on this Mac,
 typed into the **Chief Agent's chat** (default, `talk_to_chief`) or **Lead
 Agents' chat** as if the person had typed them, and its
 answer appears in a small bubble under the menu-bar strip, with no window
-opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. With
-*Read the Chief Agent's replies aloud* on, his answer in the bubble is also
-read (*His replies read aloud*, below).
+opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. The answer is
+words only: nothing is ever read aloud.
 
 **The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
@@ -214,9 +213,9 @@ typed (`TERMINAL_QUESTION_REFUSAL`): `CommChat.spokenPick` picks a matching
 option through `answer_question` (outcome `picked`), a line matching none of a
 single pick-one question's options answers it in the person's own words
 (`answerQuestionInOwnWords`, outcome `other`), and an ask voice cannot answer
-ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent**
-(`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
-`openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
+ends the hold refused in `TalkRules.askingLine(.chief)`. The bubble's button
+posts `.panelOpenComm` with object `"chief"`, routed by `PanelView` to
+`openChiefFromBanner(surface: "talk")`. Off, everything below is as before.
 
 **The switch and the key.** Settings ▸ General ▸ *Talk by voice*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
@@ -277,19 +276,40 @@ line into the **main** Lead Agents session (never an extra tab); a refusal
 Then it polls the journal every 1 s and the row's bucket every 2 s, at most
 300 s: the `agent` turns after our `user` turn, once the bucket is no longer
 `running`, are the reply; a `waiting` bucket with no reply is "Lead Agents
-is asking before it acts" (Open Comm; Dark Army never answers it); the timeout
-says "Still working — Open Comm to follow it."
+is asking before it acts" (Dark Army never answers it); the timeout
+says "Still working — Open the chat to follow it."
+
+**The pill** says what the hold is doing, on the new look's glass (solid
+where `LookRules.solid` says so). While listening, five green bars
+(`TalkLevelBars`) move with the voice beside the live words: the tap measures
+each buffer's root mean square (`TalkRules.level(rms:)`) and reports to
+`TalkLevel.shared` at most 12 times a second; they rest at silence and stand
+at middle height with Reduce Motion. Nothing heard reads "Didn't catch that.
+Hold and speak again." A refusal shows an amber mark and the reason in full.
+
+**Trying again.** When the opening was refused or ran out of time, and only
+then, the pill carries **Start him** (the Chief Agent) or **Open Lead
+Agents**. `TalkController.startAgain()` takes the same words from the decision
+on: the target is read again, opened at most once and written to once, a
+second press does nothing, a new hold, × or `closeWindows()` ends it, and it
+counts as one more hold for `talk_used`. A pill with that button pauses its
+clock under the pointer as the bubble does.
 
 **The bubble.** About 360 pt under the status item
-(`TalkRules.pillOrigin`, 6 pt below the bar, clamped to the screen), the first
-four lines or 320 characters cut at a word, **Open Comm** (`.panelOpenComm`,
-which shows the window and opens Lead Agents' chat; it never toggles) and
-×. It fades after `readingSeconds` (6 s plus 1 s per 40 characters, at most
-30), paused under the pointer. **Escape** is registered as a global hotkey
-**only while the bubble is up**, consumed once, and unregistered on every
-dismissal path (×, Open Comm, a new press, the timer, `closeWindows()`): a
-leaked registration would swallow Escape machine-wide. Pressing the talk key
-again dismisses it. A hover pauses the clock for 30 s at most. The 60 s listening cap ends the hold refused ("Held too long — nothing was sent"), never sent: a lost key-up must not type a minute of audio.
+(`TalkRules.pillOrigin`, 6 pt below the bar, clamped to the screen): the face
+and name of the one spoken to, ×, the first four lines or 320 characters cut
+at a word, and one button. It reads **Open the chat** (`.panelOpenComm`, which
+shows the window and opens his or Lead Agents' chat; it never toggles), or,
+when he is asking, **Answer the Chief Agent** / **Answer Lead Agents**,
+outlined. It fades after `readingSeconds` (6 s plus 1 s per 40 characters, at
+most 30), paused under the pointer. **Escape** is registered as a global
+hotkey **only while the bubble is up**, consumed once, and unregistered on
+every dismissal path (×, the button, a new press, the timer,
+`closeWindows()`): a leaked registration would swallow Escape machine-wide.
+Pressing the talk key again dismisses it. A hover pauses the clock for 30 s at
+most. The words follow the person's text size; the windows stay 360 pt wide.
+The 60 s listening cap ends the hold refused ("Held too long — nothing was
+sent"), never sent: a lost key-up must not type a minute of audio.
 
 **The SSE-gate exception.** The pill and bubble are panel windows, closed by
 `hide()` and the exit path (`TalkController.closeWindows()`), but they do
@@ -362,43 +382,6 @@ line because `conversation.fold_claude` turns a free-text
 several-question answer draw none). Daemon side and refusals:
 `docs/transport-contract.md`, *An answer may be the person's own words*. Event
 `question_answered_own_words`, never the words.
-
-## His replies read aloud (21 Dec 2026)
-
-`plans/2026-12-21-chief-replies-read-aloud.md`. **The Mac only for now.**
-Behind a switch, **off by default**, the Chief Agent's next reply after a line
-the person *spoke* is read aloud by the system's on-device voice
-(`AVSpeechSynthesizer`, default voice for the device language, no network). A
-typed line never makes him speak. Settings ▸ General ▸ *Talk by voice* ▸ *Read
-the Chief Agent's replies aloud*, preference `speak_replies` (new key, read as
-`is True`, carried in the context push, set by the panel action
-`set_speak_replies`; not proposable). The phone does not read aloud for now:
-Swift 6.4.2's optimiser crashes compiling that code (runs 51001987667 and
-51008985301), so it was removed from the phone app (`docs/phone-contract.md`).
-
-**The shared rule** is `CommChat`'s *Spoken replies* extension, byte-equal on
-both clients (the phone's copy stays unused, for the Mac's sake) and run under
-`swiftc` by `test_spoken_replies.py`. `speakable`
-drops HTML comments, fenced code (one "There is code in the chat."), tables,
-link targets, URLs ("a link"), paths and file names; `spokenReply` is his
-**last** agent turn after the line; `speechScript` cuts to four sentences or 400
-characters, at a sentence end, with "The rest is in the chat.", and, when he
-ends on a question, reads "He asks: ..." and "Option one: ..." to four options
-(the words `spokenPick` accepts); `speakDue` waits while his row is working,
-ignores the question a pick just answered and expires an arm after 300 s.
-
-**The arm.** One "speak the next reply" per spoken line: a spoken send or pick
-arms *after* its own send, a typed line disarms. **Surfaces.** The talk key's
-bubble (`TalkController.speakBubble`; the bubble's timer is held while he is
-read and a "reading aloud" mark shows; x, Escape or the key again stops it) and
-the Chief chat (`MissionChatPane.speakLoop`, **Stop reading** above the
-composer, the one added `.clickable()`). **Barge-in.** The voice stops before
-any microphone listens (`TalkController.pressed`, `ChiefTalkModel.begin`), so
-it never hears itself. One voice; a newer reply replaces an older. **Event.**
-`reply_spoken {surface:
-bubble | chat, ended: finished | stopped | barged | dismissed | replaced |
-expired | cancelled, cut, code, question, duration_seconds}`, never the words.
-What no test sees: sound out of the speakers and how fast it stops.
 
 ## The Chief Agent's quick commands open on "/" (22 Dec 2026)
 
