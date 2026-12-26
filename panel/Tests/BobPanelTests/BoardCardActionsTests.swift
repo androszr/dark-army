@@ -322,6 +322,36 @@ final class BoardCardActionsTests: XCTestCase {
                        [.update("c", fields: ["column_name": "done"], skipPlanGate: false)])
     }
 
+    func testAnotherNextStepReplacesTheHeldOneOnTheSameCard() async {
+        let planned = card()
+        let refined = desk([planned])
+        refined.actions.press(.start, planned, via: .tile)
+        refined.actions.press(.refine, planned, via: .contextMenu)
+        XCTAssertEqual(refined.presses.current?.id, "card:c:refine")
+        refined.presses.flush()
+        await settle()
+        XCTAssertEqual(refined.wire.sent, [.refine("c")])
+
+        let bare = card { $0.planPath = "" }
+        let started = desk([bare])
+        started.actions.press(.refine, bare, via: .tile)
+        started.actions.press(.start, bare, via: .contextMenu)
+        guard let question = started.state.cardAsk else { return XCTFail("no question") }
+        started.actions.confirm(question)
+        started.presses.flush()
+        await settle()
+        XCTAssertEqual(started.wire.sent,
+                       [.dispatch("c", skipPlanGate: true, ownTerminal: false)])
+
+        let finished = card("c", "done") { $0.reviewVerdict = "ship" }
+        let merged = desk([finished])
+        merged.actions.press(.reviewMerge, finished, via: .tile)
+        merged.actions.press(.merge, finished, via: .contextMenu)
+        merged.presses.flush()
+        await settle()
+        XCTAssertEqual(merged.wire.sent, [.merge("c")])
+    }
+
     func testCancellingRemoveLeavesTheHeldStartToGo() async {
         let card = card()
         let d = desk([card])

@@ -562,8 +562,8 @@ on the board tile, the card window and the phone alike.
   / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
 - **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
   five seconds with Undo (`LookPresses`, one at a time, the card read again when
-  the wait ends; moving or removing a card drops its held start unsent), **asked
-  about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
+  the wait ends; another next step, a move or a remove drops the card's held
+  press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
   while a session works, merge nobody reviewed, remove), or **sent** at once
   (Run review, Take out, Move up and down). Moves to Prep or Backlog and a
   starting drop are held. The question is drawn at the tile, or the board's top

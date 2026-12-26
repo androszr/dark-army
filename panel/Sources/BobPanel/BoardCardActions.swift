@@ -223,11 +223,14 @@ struct BoardCardActions {
         case .now:
             clearRefusal(card.id, verb)
             let id = card.id
+            if verb == .reviewRun { dropHeld(id) }
             LastSends.run { await fire(verb, id, via: via) }
         case .undo where verb == .done:
             heldDone(card, beforeId: nil, via: via)
         case .undo:
             let id = card.id
+            // Pressing Plan it over a held Start must not send the Start.
+            if Self.nextSteps.contains(verb) { dropHeld(id) }
             hold(id, verb.rawValue, verb: verb, words: CardVerbWords.held(verb),
                  counts: Self.undoAction(verb)) {
                 await fire(verb, id, via: via)
@@ -254,18 +257,19 @@ struct BoardCardActions {
         }
     }
 
-    /// This card's held press (a start, a refine, a done or a move) is dropped
-    /// unsent and uncounted, so the person's last press wins: the same id
-    /// pressed again drops the held one, and a wait that is already over runs
-    /// this empty send at once, holding nothing. Only for a press that is going
-    /// out: a question drops nothing until it is answered.
+    /// The verbs that say where a card goes next: only the last one pressed
+    /// is meant.
+    private static let nextSteps: Set<CardVerb> = [
+        .start, .startHere, .refine, .done, .reviewMerge, .merge, .fix]
+
+    /// This card's held next step or move is dropped unsent and uncounted, so
+    /// the person's last press wins. Only for a press that is going out: a
+    /// question drops nothing until it is answered.
     private func dropHeld(_ cardId: String) {
-        for name in [CardVerb.start.rawValue, CardVerb.startHere.rawValue,
-                     CardVerb.refine.rawValue, CardVerb.done.rawValue, "move"] {
-            let id = Self.pressID(cardId, name)
-            if presses.current?.id == id {
-                presses.press(id: id, words: "", counts: nil, expiresIn: 0, send: {})
-            }
+        guard let held = presses.current?.id else { return }
+        let names = Self.nextSteps.map(\.rawValue) + ["move"]
+        if names.contains(where: { Self.pressID(cardId, $0) == held }) {
+            presses.discard()
         }
     }
 
@@ -377,7 +381,7 @@ struct BoardCardActions {
     func confirm(_ question: BoardCardAsk) {
         guard state.answer(question) else { return }
         let id = question.cardId
-        if question.verb == .done || question.verb == .remove { dropHeld(id) }
+        dropHeld(id)
         clearRefusal(id, question.verb)
         LastSends.run { await answered(question, id) }
     }
@@ -847,6 +851,7 @@ struct BoardCardActions {
         // Start was asked for already; every other verb is held or asked
         // about as its first press was.
         if verb == .start || verb == .startHere {
+            dropHeld(id)
             LastSends.run { await fire(verb, id, via: .tile) }
         } else if let card = current(id) {
             press(verb, card, via: .tile)
