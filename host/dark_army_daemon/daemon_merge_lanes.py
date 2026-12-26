@@ -129,7 +129,8 @@ class MergeLanesMixin:
         if not ok:
             return None
         ok, diff, _why = self._git_blocking(
-            merges.argv_changed_lines(root, base, tip), root)
+            merges.argv_changed_lines(root, base, tip), root,
+            limit=merge_overlap.MAX_DIFF_BYTES)
         if not ok:
             return None
         return merge_overlap.work(merges.parse_paths_z(paths),
