@@ -316,7 +316,7 @@ enum PhoneInbox {
 
     /// One spoken sentence: the kind's word, title, fleet bucket, project,
     /// detail, then Dark Army's line where it has one. The fleet bucket uses the
-    /// same words `PhoneProcessRow` speaks (`stopped` for abandoned).
+    /// words a session row speaks (`stopped` for abandoned).
     static func spokenLabel(for item: PhoneInboxItem, card: BoardCard? = nil) -> String {
         let project = item.project.isEmpty ? "Other" : item.project
         var parts: [String] = [item.kind.word, item.title]

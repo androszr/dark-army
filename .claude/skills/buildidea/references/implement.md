@@ -8,7 +8,7 @@ verify → bug scan → conditional integration review → conditional security
 review → last check → handoff. The plan file is the whole brief, and the session that wrote
 it is gone.
 
-The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
+The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` says the next, advisory only. Where they disagree this file wins and `test_ship_step_map.py` fails.
 
 ## Phase 6: implement
 

@@ -78,6 +78,9 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "CyberField": (_T + "test_cyber_field.py",),
     "RunFigures": (_T + "test_run_figures.py",),
     "CardMerge": (_T + "test_card_merge_rule.py",),
+    "CardStateRule": (_T + "test_mac_board_cards.py",),
+    "CardCheckRule": (_T + "test_mac_board_cards.py",),
+    "CardVerbWords": (_T + "test_mac_board_cards.py",),
 }
 
 #: What a pin's text must contain to be said to name the rule, where the

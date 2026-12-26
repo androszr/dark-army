@@ -532,13 +532,12 @@ the chat exactly as from Finder. `TerminalDropTests`,
 The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross),
 on the board tile, the card window and the phone alike.
 
-- **Verbs are sentence case** (F6): Start, Done, Refine, Review & merge,
-  Merge, Fix, Leave batch, Start project, Start n together; section headers
-  may stay caps. HERE is the `Start ▾` split: Start, and a menu whose one
-  item is **Start in a new tab** (`.startHere`, Dark Army's own terminal,
-  never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
-  **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
-  both platforms; only labels moved (`test_card_action_weight.py`).
+- **A board card shows one button**, outlined, in `CardVerbWords`' words: the
+  next step by `CardActionWeight`, or nothing while it cannot be pressed
+  (`CardMainVerb`). The rest are **one list** (`BoardCardMenu`), behind a
+  right-click and the three dots in every row. **Every gate is written once**
+  (`CardOffers`); every board write leaves from `BoardCardActions`, and the
+  daemon re-checks it. Start in a new tab is in the list, never primary.
 - **No Done while a card is being worked on** (22 Dec 2026). The daemon
   publishes `being_worked` on every In progress card: the link is
   `dispatching`; or `live` and the session's turn is still open (registered,
@@ -547,8 +546,8 @@ on the board tile, the card window and the phone alike.
   mid-turn; or it is a running goal whose pilot is heard. Before the first
   agents snapshot it answers `run_active`. While it is true `CardActionWeight`
   outlines nothing there (Answer still leads a waiting decision): the tile
-  draws dim "In progress" before a dim Done, the line draws the words in the
-  verb's place, the card window keeps Done under its other actions. Once it
+  and line draw no button and Mark as done is in the list, the card window
+  keeps Done under its other actions. Once it
   is false Done is primary again, and in the window it leads the header above
   the message box, with the status line "The assistant has stopped — not
   marked done yet". An absent field (an older Mac) never hides Done and never
@@ -559,24 +558,25 @@ on the board tile, the card window and the phone alike.
   `CardActionWeight` (`answerOffered`) outlines
   Answer and `CardSections.nextAction` returns `.answer`, drawn like `.reply`
   in the body's DECISION section, never in the header. The tile and line
-  Answer opens the card window and writes nothing. Done, Start and Refine are dim words (the window's `startButton` / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
-- **One confirmation rule** (B2): a reversible, expected verb fires at once
-  — Refine, Start on a planned card, Done that clears nothing, Reviewed —
-  and Done and Reviewed leave a 5-second **Undo** on the tile
-  (`BoardState.offerUndo`; Done's Undo moves the card back to In progress;
-  Reviewed has no reversing verb, so `BoardState.hold` delays it 5 s
-  client-side and Undo cancels it). An irreversible verb — Delete, Done that
-  types `/clear`, Start unplanned, Merge, Fix, Review & merge, Clear all
-  done, a batch Start — arms, and an inline pair (the question, Cancel, then
-  the verb: `Delete card? [Cancel] [Delete]`) takes the verbs' place
-  (`BoardCardView.pendingConfirm`, `RowBatchControl`), never a second press
-  on the arming spot. Clear all done keeps its two confirmations against the
-  exact set, its final confirm one place further right. Off the card, Stop,
-  Delete and Close terminal arm in place: the question keeps its line and
-  the trailing pair becomes `[Verb] [Cancel]`, Cancel on the arming spot so
-  a double click cancels and nothing jumps across the pane (`RowBars.swift`); keys press twice. The phone's Inbox Dismiss fires at
-  once with a 5-second Undo, held client-side (`NeedsYouView`).
-  Every button verb is sentence case; in-flight marks stay caps.
+  Answer opens the card window and writes nothing (the window's `startButton`
+  / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
+- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
+  five seconds with Undo (`LookPresses`, one at a time, the card read again when
+  the wait ends; another next step, a move or a remove drops the card's held
+  press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
+  while a session works, merge nobody reviewed, remove), or **sent** at once
+  (Run review, Take out, Move up and down). Moves to Prep or Backlog and a
+  starting drop are held. The question is drawn at the tile, or the board's top
+  edge where no tile shows it; while it is up the key monitor hands it every
+  key; Return acts once, Escape nothing. A refusal stays under the card, with
+  Try again where `RefusalRecovery` offers it (never for a move), and ✕. **The
+  card window keeps its own inline pair** for its other verbs; its Done and
+  Reviewed are the tile's held press. Clear all done keeps its two confirmations
+  against the exact set, its final confirm one place further right. Off the
+  card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`,
+  Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
+  Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every
+  button verb is sentence case; in-flight marks stay caps.
 - **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
   (the composer) and a `⋯` holding Select…, Review & merge all and Clear
   done…, each only where it can act (the menu is absent when none can). The
@@ -594,6 +594,10 @@ on the board tile, the card window and the phone alike.
   waits-on, cost and time. Section titles are one style, prose and sentence
   case (`CardSectionTitle`), the shared `CardSections` words re-cased at the
   draw.
+
+## A card says one state
+
+In `docs/context-panel.md`, the board's drawing.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -783,8 +787,9 @@ shared word), and the board card: the live agent row, the compact line's
 order and the spoken sentence stay plain), the opened card and the card
 window, and the project rail's tile (`!` beside the waiting number, `▸` for
 work, on a `Theme.bar` notch in place of the red disc and the green dot).
-Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
-rows and ask cards (the face's own ring, `LookFace`), the agent sheet's status line, the board card line and the
+Phone: the Agents rows, Needs you's
+rows and ask cards (the face's own ring, `LookFace`, under a heading that says
+the state on Agents), the agent sheet's status line, the board card line and the
 project chip (`!` beside the waiting number, `▸` for work, in place of the red
 pill and the green dot).
 
@@ -986,7 +991,13 @@ the chat's own scroll just before the frame is committed. Where the end comes
 to them (room opening below), the scroll view may take its new size after the
 geometry has reported it, so the arrival waits for those sizes
 (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of
-reach at them, when they scroll, or on a release. A button over the
+reach at them, when they scroll, or on a release. That arrival is only the
+quick way: **where the chat rests decides**. After each settle a reader who
+rests within reach of the end, or whose own last move reached it
+(`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`),
+counts as at the bottom, so the button and its count go and, where the end has
+moved on since, the chat follows. macOS 14 keeps the foot row's signal.
+A button over the
 lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).

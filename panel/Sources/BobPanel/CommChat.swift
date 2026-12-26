@@ -382,6 +382,20 @@ enum CommChat {
         return .stay
     }
 
+    /// Whether the reader's own moves have brought them to the end. Only a
+    /// move counts: content that grows under them afterwards does not take
+    /// them away, and one that shrinks does not bring them there.
+    static func reachedEnd(_ before: Bool, gap: Double, from last: Double, resized: Bool) -> Bool {
+        guard gap <= bottomSlack else { return false }
+        return resized ? before : max(gap, 0) <= max(last, 0)
+    }
+
+    /// Where a chat that has come to rest counts: at the end, whatever was
+    /// heard, or missed, on the way there.
+    static func restsAtEnd(gap: Double, reachedEnd: Bool) -> Bool {
+        reachedEnd || gap <= bottomSlack
+    }
+
     /// The *Show earlier* button's words, empty while nothing is hidden.
     static func earlierLabel(hidden: Int) -> String {
         guard hidden > 0 else { return "" }

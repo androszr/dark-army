@@ -113,7 +113,7 @@ The bound and the open-card cap come from the agent-writable charter, within
 the hard limits (5 open, 10 a week); only the week cannot be extended by the
 charter.
 
-A loop is **exempt from the 40-card lifetime cap**: it is meant to run for
+A loop is **exempt from the goal's card limit** (40 unless raised): it is meant to run for
 months. It is bounded by its week, its open-card cap (at most 5), the weekly
 bound above, one start at a time and the budget share.
 
