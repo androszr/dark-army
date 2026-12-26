@@ -1220,6 +1220,11 @@
   }
  },
  "homes": {
+  "f3a3dea1c15b": {
+   "home": "AGENTS.md",
+   "anchor": "in `~/.dark-army` (keys) only a subfolder or `--include='*.jsonl'`",
+   "why": "Dark Army's own folder holds key files, so it is no longer named as free to search; the paragraph gives the safe form instead."
+  },
   "b262d7c259c3": {
    "home": "CLAUDE.md",
    "anchor": "cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider",

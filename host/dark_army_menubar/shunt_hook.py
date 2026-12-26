@@ -14,10 +14,12 @@ summary of a procedure drops the steps.
 It has a second job, done first: a command (or a `Read`) that would print
 one of Dark Army's protected key files is refused, in every project, for
 reviewers too. That half reads the command's text, so it is a partial
-guard, not a lock on the file. Anything it cannot parse is an allow. It
-never opens a protected file. No external dependencies.
+guard, not a lock on the file. It also refuses a recursive search that would
+print one of those files by sweeping up Dark Army's own folder, whole or
+from above. Anything it cannot parse is an allow. It never opens a protected
+file. No external dependencies.
 """
-# SHUNT_SCRIPT_VERSION: 2026-12-24-key-guard
+# SHUNT_SCRIPT_VERSION: 2026-12-25-own-folder
 
 import fnmatch
 import json
@@ -481,15 +483,18 @@ def _check_shell(tool_input, cwd, threshold, root=""):
 # under the home folder), or one of `STATE_SECRETS` in Dark Army's own.
 KEY_DIR_NAMES = (".dark-army", ".bob-companion")
 STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
+                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env",
+                 "router-settings.json", "analytics.json")
 # Let through inside `$(...)` alone: a probe recipe holds the session token in
 # a variable and never prints it.
 CAPTURABLE = "api-token"
 KEY_REASON = (
     "Refused by Dark Army: this command would print a protected key file. "
-    "Leave the key folder out of a search (--exclude-dir=.dark-army) or use "
-    "the built-in search tool. Do not try another spelling; if you truly "
-    "need the file, ask the person.")
+    "In a project, leave the key folder out of a search "
+    "(--exclude-dir=.dark-army) or use the built-in search tool. In "
+    "~/.dark-army that does not help: search one file, one subfolder, or "
+    "only the logs (--include='*.jsonl', rg -g '*.jsonl'). "
+    "Do not try another spelling; if you truly need the file, ask the person.")
 MAX_COMMAND_CHARS = 200000
 MAX_NESTING = 3
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
@@ -1167,7 +1172,275 @@ def _may_include_key(globs):
         for glob_text in globs for part in _braces(glob_text))
 
 
-def _search(family, words, command, cwd, real, captured):
+# --- Dark Army's own folder ---------------------------------------------------
+# Its secrets are known by name, so the question is whether a search could
+# read one: no folder is listed and no file is opened. Unsure means read.
+
+# Options that print file names or counts, never a line. `-L` is one only for
+# `grep` and `git grep`; `rg` follows links with it. `--json` prints lines.
+NAMES_ONLY_FLAGS = ("-l", "-c", "-q", "--files-with-matches",
+                    "--files-without-match", "--count", "--quiet")
+# The assistant's `grep` is `ugrep`: more ways to pick files, and `-2` or
+# `--depth` goes down folders with no `-r`.
+UGREP_FILTERS = frozenset((
+    "-g", "--glob", "--iglob", "-O", "--file-extension", "-t", "--file-type",
+    "-M", "--file-magic", "--include-from", "--exclude-from"))
+UGREP_DEPTH = frozenset(["--depth", "--max-depth"]
+                        + ["-%d" % n for n in range(1, 10)])
+
+
+def _unsure(pattern):
+    return "[" in pattern or "\\" in pattern
+
+
+def _includes(pattern, name):
+    """Whether an inclusion glob may take `name` in: by base name, any case."""
+    if _unsure(pattern) or "{" in pattern:
+        return True     # a one-item brace is not written out
+    return fnmatch.fnmatchcase(name, os.path.basename(pattern).lower())
+
+
+def _leaves_out(pattern, name):
+    """Whether an exclusion glob surely drops `name`."""
+    if "/" in pattern or _unsure(pattern):
+        return False
+    return fnmatch.fnmatchcase(name, pattern)
+
+
+def _rg_globs(values):
+    """`rg`'s globs as `(is_exclusion, glob, any_depth, fold_case)`, in the
+    order it applies them: every `-g` first, then every `--iglob`."""
+    found = []
+    for options, fold in ((("-g", "--glob"), False), (("--iglob",), True)):
+        for option, word in values:
+            if option not in options:
+                continue
+            excluded = word.value.startswith("!")
+            for part in _braces(word.value[1:] if excluded else word.value):
+                any_depth = part.startswith("**/")
+                while part.startswith("**/"):
+                    part = part[3:]
+                found.append((excluded, part.lower() if fold else part,
+                              any_depth, fold))
+    return found
+
+
+def _file_filters(family, flags, values, pathspecs):
+    """The search's file filters in order, each `(is_inclusion, glob)`."""
+    filters = []
+    if family == "grep":
+        if UGREP_FILTERS.intersection(flags):
+            return []       # they widen what is read: take it all as read
+        for name, word in values:
+            if name in ("--include", "--exclude"):
+                filters.append((name == "--include", word.value))
+    elif family == "rg":
+        filters = [(not excluded, part)
+                   for excluded, part, _, _ in _rg_globs(values)]
+    else:
+        filters = list(pathspecs)
+    return filters
+
+
+def _survives(family, filters, name):
+    """Whether the file filters leave `name` to be read: the last filter that
+    matches wins; with none, an inclusion elsewhere drops it."""
+    verdict = None
+    for included, pattern in filters:
+        if (_includes if included else _leaves_out)(pattern, name):
+            verdict = included
+    if verdict is not None:
+        return verdict
+    if family == "grep":
+        return not (filters and filters[0][0])
+    return not any(included for included, _ in filters)
+
+
+def _folder_left_out(family, values, left_out, folder, target, cwd):
+    """Whether a folder exclusion keeps a search from reading `folder`. Names
+    are compared as typed; only `--iglob` ignores letter case."""
+    name = os.path.basename(folder)
+    if family == "grep":
+        if any(option == "--include-dir" for option, _ in values):
+            return False
+        return any(option == "--exclude-dir" and _leaves_out(word.value, name)
+                   for option, word in values)
+    if family == "rg":
+        whole = contents = False
+        above = os.path.dirname(folder).lower()
+        for excluded, part, any_depth, fold in _rg_globs(values):
+            body = part.rstrip("/")
+            inside = body.endswith(("/**", "/*"))
+            while body.endswith(("/**", "/*")):
+                body = body.rsplit("/", 1)[0]
+            if not excluded:
+                contents = False    # a later inclusion takes files back
+            # A glob with a path in it is read from the working folder.
+            if (not any_depth and "/" in part.rstrip("/")
+                    and not above == target.lower() == cwd.lower()):
+                continue
+            if not _leaves_out(body, name.lower() if fold else name):
+                continue
+            if inside:
+                contents = contents or excluded
+            else:
+                whole = excluded
+        return whole or contents
+    # git's pathspecs are read from the working folder.
+    relative = os.path.relpath(folder, cwd or os.sep)
+    for pattern in left_out:
+        body = pattern.rstrip("/")
+        while body.endswith(("/**", "/*")):
+            body = body.rsplit("/", 1)[0]
+        if not _unsure(body) and body == relative:
+            return True
+    return False
+
+
+def _rg_enters(values, name):
+    """Whether an `rg` inclusion matches the dot folder `name`, which takes
+    the search into it without `--hidden`."""
+    entered = False
+    for excluded, part, _, _ in _rg_globs(values):
+        body = part.rstrip("/")
+        if excluded:
+            if _leaves_out(body, name):
+                entered = False
+        elif _includes(body, name.lower()):
+            entered = True
+    return entered
+
+
+def _own_positions():
+    """`(folder, is_link, names)` for each of Dark Army's own folders holding
+    a secret: where it sits under home and where it really is."""
+    found = []
+    home = _home()
+    if not home:
+        return found
+    for folder_name in KEY_DIR_NAMES:
+        folder = os.path.join(home, folder_name)
+        names = [n for n in STATE_SECRETS
+                 if os.path.lexists(os.path.join(folder, n))]
+        if not names:
+            continue
+        real = os.path.realpath(folder)
+        link = os.path.islink(folder)
+        found.append((folder, link, names, real))
+    return found
+
+
+def _reaches(family, flags, values, left_out, word, cwd, shallow=False):
+    """For each own folder a search of the target `word` goes into, the names
+    of the secrets it holds. `shallow` reads the named folder alone."""
+    follow = (family == "grep" and bool(
+        {"-R", "-S", "--dereference-recursive"}.intersection(flags))) or (
+        family == "rg" and bool({"-L", "--follow"}.intersection(flags)))
+    hidden = (family != "rg" or "--hidden" in flags or "-." in flags
+              or flags.count("-u") + flags.count("--unrestricted") > 1)
+    pattern = path = ""
+    if word.magic:
+        pattern = _absolute_pattern(word.glob, cwd)
+        if not pattern:
+            return
+    else:
+        path = _absolute(word.value, cwd)
+        if not path or not os.path.isdir(path):
+            return
+    for folder, link, names, real in _own_positions():
+        if pattern:
+            # The wildcard names the folder itself, or one above it.
+            if (_path_matches(pattern, folder)
+                    or _path_matches(pattern, real)):
+                yield names
+                continue
+        elif path.lower() == real.lower():
+            yield names
+            continue
+        if shallow:
+            continue
+        positions = [(folder, link)]
+        if real.lower() != folder.lower():
+            positions.append((real, False))
+        for position, is_link in positions:
+            if pattern:
+                parts = position.split("/")
+                above = [c for c in ("/".join(parts[:i]) or "/"
+                                     for i in range(1, len(parts)))
+                         if _path_matches(pattern, c)]
+            else:
+                stem = path.lower().rstrip(os.sep) + os.sep
+                above = [path] if position.lower().startswith(stem) else []
+            for target in above:
+                steps = os.path.relpath(position, target).split(os.sep)
+                if not hidden and any(
+                        s.startswith(".")
+                        and not (family == "rg" and _rg_enters(values, s))
+                        for s in steps):
+                    continue
+                if is_link and not follow:
+                    continue
+                if _folder_left_out(family, values, left_out, position,
+                                    target, cwd):
+                    continue
+                yield names
+
+
+def _own_folder(family, flags, values, targets, cwd, captured,
+                pathspecs=(), left_out=(), shallow=False):
+    """Whether a recursive search would print a secret of Dark Army's own."""
+    quiet = set(NAMES_ONLY_FLAGS)
+    if family != "rg":
+        quiet.add("-L")
+    if quiet.intersection(flags) and "--json" not in flags:
+        return False
+    filters = _file_filters(family, flags, values, pathspecs)
+    for word in targets:
+        for names in _reaches(family, flags, values, left_out, word, cwd,
+                              shallow):
+            for name in names:
+                if captured and name == CAPTURABLE:
+                    continue
+                if _survives(family, filters, name):
+                    return True
+    return False
+
+
+def _git_pathspecs(words, cwd):
+    """`(passes, left_out)` of `git grep`'s positionals. Each pass is
+    `(targets, pathspecs)`: the plain paths, and, apart from them, the quoted
+    wildcards, which add files under the working folder to what is read.
+    Pathspec magic this does not know reads that folder unfiltered."""
+    targets, wild, left_out = [], [], []
+    unknown = False
+    for word in words:
+        text = word.value
+        for magic in (":!", ":^", ":(exclude)"):
+            if text.startswith(magic):
+                left_out.append(text[len(magic):])
+                break
+        else:
+            if text.startswith(":"):
+                unknown = True
+            elif not word.magic and any(c in text for c in _META):
+                wild.append(text)
+            else:
+                targets.append(word)
+    # A literal name is left out only where it is read from; a `*...` pattern
+    # reaches every level.
+    at_folder = any(os.path.realpath(cwd or os.sep).lower() == real.lower()
+                    for _, _, _, real in _own_positions())
+    drops = [(False, text) for text in left_out
+             if at_folder or text.startswith("*")]
+    passes = [(targets, drops)] if targets else []
+    if wild:
+        passes.append(([_dot()], [(True, text) for text in wild] + drops))
+    if unknown:
+        passes.append(([_dot()], []))
+    return passes or [([_dot()], drops)], left_out
+
+
+def _search(family, words, command, cwd, real, captured, harness=False):
     """Whether a `grep`, `rg` or `git grep` would print a key: by naming one,
     or by sweeping up a key folder it would not skip."""
     shorts = {"grep": GREP_SHORT, "rg": RG_SHORT, "git": GIT_GREP_SHORT}[family]
@@ -1185,7 +1458,19 @@ def _search(family, words, command, cwd, real, captured):
     if family == "grep":
         if not {"-r", "-R", "--recursive",
                 "--dereference-recursive"}.intersection(flags):
-            return False
+            # The assistant's own `grep` reads the files of a named folder.
+            if not harness:
+                return False
+            deep = bool(UGREP_DEPTH.intersection(flags)) or any(
+                name in ("-d", "--directories") and "recurse" in word.value
+                for name, word in values)
+            return _own_folder(
+                family, flags, values,
+                positionals or ([_dot()] if deep else []), cwd, captured,
+                shallow=not deep)
+        if _own_folder(family, flags, values, positionals or [_dot()], cwd,
+                       captured):
+            return True
         if not _may_include_key([w.value for name, w in values
                                  if name == "--include"]):
             return False
@@ -1210,6 +1495,9 @@ def _search(family, words, command, cwd, real, captured):
             return False    # it reads the pipe
         globs = [w.value for name, w in values
                  if name in ("-g", "--glob", "--iglob")]
+        if _own_folder(family, flags, values, positionals or [_dot()], cwd,
+                       captured):
+            return True
         if not _may_include_key([g for g in globs if not g.startswith("!")]):
             return False
         excluded = _exclusions(g[1:] for g in globs if g.startswith("!"))
@@ -1228,6 +1516,11 @@ def _search(family, words, command, cwd, real, captured):
     else:
         if not {"--no-index", "--no-exclude-standard"}.intersection(flags):
             return False
+        passes, excludes = _git_pathspecs(positionals, cwd)
+        if any(_own_folder(family, flags, values, own_targets, cwd, captured,
+                           pathspecs, excludes)
+               for own_targets, pathspecs in passes):
+            return True
         targets, left_out = [], []
         for word in positionals:
             text = word.value
@@ -1348,7 +1641,8 @@ def _command_refused(command, words, cwd, depth, real, captured):
         if sub == "grep":
             return _search("git", args[at + 1:], command, cwd, real, captured)
     if name in GREPS:
-        return _search("grep", args, command, cwd, real, captured)
+        return _search("grep", args, command, cwd, real, captured,
+                       harness=name == "grep" and not real)
     if name == "rg":
         return _search("rg", args, command, cwd, real, captured)
     if name.rstrip("0123456789.") in INTERPRETERS:   # `python3.11` too
