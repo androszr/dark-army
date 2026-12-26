@@ -357,9 +357,11 @@ class World:
         cards = (self.d._board_state or {}).get("cards") or []
         return next(c for c in cards if c["id"] == card["id"])
 
+    def delivered(self):
+        return [p for e, p in self.tracked if e == "card_answer_delivered"]
+
     def outcomes(self):
-        return [p["outcome"] for e, p in self.tracked
-                if e == "card_answer_delivered"]
+        return [p["outcome"] for p in self.delivered()]
 
 
 @pytest.mark.asyncio
@@ -375,7 +377,8 @@ async def test_hosted_terminal_idle_agent_gets_the_line_and_starts(world):
     assert world.delivery(card) == ""
     assert "decision_undelivered" not in world.published(card)
     assert world.outcomes() == ["arrived"]
-    props = world.tracked[0][1]
+    # By name: typing into a terminal counts events of its own.
+    props = world.delivered()[0]
     assert props["by"] == "person" and props["again"] is False
     assert isinstance(props["seconds"], int)
 
@@ -600,7 +603,7 @@ async def test_a_leads_answer_is_typed_with_its_own_opening_words(
     assert world.d._session_states[SID].get("turn_by") != "person"
     assert seen["delivered"] == 1
     await world.settle()
-    assert world.tracked[-1][1]["by"] == "lead"
+    assert world.delivered()[-1]["by"] == "lead"
 
 
 @pytest.mark.asyncio
