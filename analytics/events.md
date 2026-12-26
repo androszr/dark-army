@@ -178,6 +178,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `phone_action_sent` | any press from the paired phone reaches the Mac | `action`, `ok`, `status`, `refusal_code` (the kind of a 409, `refusals.CODES`, else `none`) | Which phone verbs are used, at home or away, and do they work? | mapped |
+| `phone_unpaired` | the Mac removes a paired device and the removal is saved, once each | `terminals` (count of terminal streams cut), `uploads` (count of uploads cut), `bot` (bool) | Does removing a phone ever catch something it still has open? | live |
 | `phone_app_opened` | the phone app comes forward and unlocks | `entry`, `cold`, `ui_look` (`glass` \| `classic`) | How is the app opened: icon, widget, Lock Screen card, Control Centre, notification or link? | live |
 | `phone_screen_viewed` | a phone screen leaves the front | `screen`, `previous`, `via`, `duration_seconds` | Which tabs, menu pages and sheets are used, in what order and for how long? (`screen` includes `menu_your_mac`, the Your Mac page, `new_look`, Profile's sample page of the redesign's parts, `search`, the Search tab, `chief_questions`, the Chief Agent's Questions page, and the Board's `ship`, `epic` and `board_select` pages; `project`, a project's own page, and `library_reports` / `library_notes`, the Library's other two parts, the Library on Plans staying `menu_plans`) | live |
 | `phone_card_opened` | a card sheet opens on the phone | `column`, `via` | From which column are cards opened, and how? | live |

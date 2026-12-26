@@ -78,6 +78,20 @@ line or a snapshot; a card's not-delivered note carries an 80-character
 excerpt on that card's own thread. A store that cannot be written is logged
 once and the entry runs memory-only: typing is never refused for it.
 
+A press from a sealed door carries the paired device's id (`Caller.device`,
+`Entry.device`), stored as `device` inside the payload JSON (no schema change;
+an older build ignores it, and a missing key reads as `""`; the desk's entries
+carry none). **At its turn** an entry whose device is no longer paired types
+nothing: the row is resolved `refused` with `STEER_REMOVED_REFUSAL`, it is
+listed as not delivered, and a replayed one also gets the diary line and a
+card note. Raw keys waiting behind a busy lane are checked the same way. A
+press already being carried out when the device is removed finishes.
+
+That refusal runs neither the body nor a memory-only entry's `work`, and the
+caller may already have been told "queued". Whoever marked something as on its
+way passes `_steer(on_removed=)`: a card's answer goes to `not_sent` with
+**Send again**, and a review run's Continue goes back to `picks`.
+
 `Lanes._run_one` runs each body under its own entry's `source`: the worker
 keeps the context of the press that started it.
 
@@ -96,12 +110,14 @@ why, all strings, never the words) and for a card kind a `bob` note. Freshness
 is judged again at the moment of typing, so a 115-second entry plus the pause is
 dropped. A negative age is stale. A replay re-runs its verb's guards, and a
 replayed `card_ask` re-checks a live Claude channel and refuses otherwise: it
-**never** consults, so recovery is never a launcher. It is idempotent.
+**never** consults, so recovery is never a launcher. It is idempotent. A
+replayed entry from a device removed since is not typed (*The table*).
 
 ## The phone's mark and the Mac twin
 
 `ApiServer._sealed_run` tags the call `Caller("phone", dedupe_digest(device,
-token))`; the loopback door tags nothing (`mac`). The digest (32 hex of SHA-256,
+token))` with the device's id beside it; the loopback door tags nothing
+(`mac`). The home terminal stream's keys are tagged the same way. The digest (32 hex of SHA-256,
 never the token) is kept on the row, so a resend after a restart returns the
 recorded answer (or the interrupted refusal, or joins the entry still queued)
 and types nothing more. The lanes are asked first (`find_dedupe`), and again
@@ -198,7 +214,8 @@ press gets the same answer, and nothing is added to the not-delivered list or
 a card's thread. While the lanes are stopping it is refused.
 
 **Send again** (`can_resend`: not delivered, an `EXCERPT_KINDS` member,
-`from_door`, never `interrupted`, and never `touched`). `mark_touched()` is
+`from_door`, never `interrupted`, and never `touched`). The kept payload
+drops the phone's `device` mark, so what is sent again is the desk's press. `mark_touched()` is
 called before the first byte of a write towards a session (pty, typed line,
 channel after the connection opens, Grok leader, Codex server): from then on
 the words may have arrived, so a later refusal does not offer them again. A

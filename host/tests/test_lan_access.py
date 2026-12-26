@@ -2811,3 +2811,59 @@ async def test_the_sealed_door_refuses_the_partner_switch(server, monkeypatch, a
     assert status == 403, out
     assert "partner switch is set on the Mac" in json.dumps(out)
     assert seen == []
+
+
+# --- removing a phone: the failed save, and what is counted --------------------
+
+
+@pytest.mark.asyncio
+async def test_a_failed_removal_cuts_nothing_and_can_be_pressed_again(
+        server, monkeypatch, tmp_path):
+    from tests import test_terminal_socket as ts
+
+    srv, daemon, lan_port, paired = await ts._lan_ready(server)
+    device = paired["device_id"]
+    handle = await ts._cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    events = []
+    monkeypatch.setattr(daemon, "track_event",
+                        lambda name, props=None, **_kw: events.append(
+                            (name, props)))
+    try:
+        _reader, writer, phone, _frames = await ts._opened_stream(
+            lan_port, paired["key"], 1)
+        with monkeypatch.context() as broken:
+            broken.setattr(devices, "save", lambda data: False)
+            assert daemon.unpair_device(device) == (
+                False, "could not record the un-pairing")
+        assert devices.home_key(device) is not None
+        assert events == []
+        writer.write(phone.seal(b"I", b"still-here\r"))
+        await writer.drain()
+        assert await ts._wait_for(lambda: b"still-here" in term.ring)
+
+        assert daemon.unpair_device(device)[0] is True
+        assert events == [("phone_unpaired",
+                           {"terminals": 1, "uploads": 0, "bot": False})]
+        assert await ts._wait_for(lambda: term.subscribers == [])
+        writer.close()
+    finally:
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_is_counted_with_nothing_open(server,
+                                                            monkeypatch):
+    srv, daemon, (_loop_port, lan_port) = server
+    daemon.lan_access_enabled = True
+    await srv.start_lan()
+    paired = await _pair_plain(lan_port)
+    events = []
+    monkeypatch.setattr(daemon, "track_event",
+                        lambda name, props=None, **_kw: events.append(
+                            (name, props)))
+    assert daemon.unpair_device("nobody")[0] is False
+    assert events == []
+    assert daemon.unpair_device(paired["device_id"])[0] is True
+    assert events == [("phone_unpaired",
+                       {"terminals": 0, "uploads": 0, "bot": False})]

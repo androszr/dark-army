@@ -12,8 +12,8 @@ import time
 import pytest
 
 from dark_army_daemon import (board as board_mod, board_queue,
-                              decision_delivery as dd, dispatch, session_io,
-                              steering)
+                              decision_delivery as dd, devices, dispatch,
+                              paths, session_io, steering)
 from dark_army_daemon import daemon as dm
 from dark_army_daemon.board import (DECISION_CHANGED_REFUSAL,
                                     MAX_DECISION_CHARS, BoardStore)
@@ -732,3 +732,51 @@ def test_a_hand_over_mid_send_says_the_answer_is_unconfirmed(
         assert dd.undelivered(moved) == (after in dd.FAILED)
     finally:
         store.close()
+
+
+# --- an answer from a phone that is removed while it waits ---------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply_wait", [0.05, 30.0])
+async def test_a_removed_phone_waiting_answer_is_marked_not_sent(
+        world, monkeypatch, tmp_path, reply_wait):
+    """Both sides of the reply wait: the press that was told "queued" and the
+    one still waiting. Either way the card offers Send again, once counted."""
+    monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
+    monkeypatch.setattr(steering, "STEER_REPLY_WAIT_SECONDS", reply_wait)
+    devices.reset()
+    _token, phone, detail = devices.redeem(devices.begin(), "iPhone")
+    assert phone, detail
+    world.channel()
+    card = _parked(world.store)
+    gate = asyncio.Event()
+
+    async def hold():
+        await gate.wait()
+        return True, ""
+
+    assert world.d._steer_nowait("permission_key", SID, hold)
+
+    async def press():
+        with steering.calling(steering.Caller("phone", "", device=phone)):
+            return await world.answer(card)
+
+    pressing = asyncio.ensure_future(press())
+    for _ in range(500):
+        lanes = world.d._steering_lanes()
+        if world.delivery(card) == dd.SENDING and lanes.busy("pty:h1") \
+                and (reply_wait > 1 or pressing.done()):
+            break
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    assert devices.unpair(phone)[0]
+    gate.set()
+    assert await pressing == (True, "answered")
+    await world.d._steering_lanes().drained()
+
+    assert world.delivery(card) == dd.NOT_SENT
+    assert world.published(card)["decision_undelivered"]
+    assert world.outcomes() == ["not_sent"]
+    assert world.pushed == []
+    devices.reset()

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from dark_army_daemon import daemon as dm
-from dark_army_daemon import session_io, steering
+from dark_army_daemon import devices, paths, relay, session_io, steering
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
@@ -598,3 +598,72 @@ async def test_the_grok_confirmation_poll_does_not_hold_the_lane(world, monkeypa
     assert await asyncio.wait_for(answer, 30) == (True, "")
     assert "s1" not in d._answering
     assert "r1" not in d._permission_requests
+
+
+# --- a removed phone's waiting words and keys ----------------------------------
+
+
+def _paired_phone(name: str) -> str:
+    _token, device_id, detail = devices.redeem(devices.begin(), name)
+    assert device_id, detail
+    return device_id
+
+
+@pytest.fixture
+def phones(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "DEVICES_PATH", tmp_path / "devices.json")
+    monkeypatch.setattr(paths, "RELAY_PATH", tmp_path / "relay.json")
+    devices.reset()
+    relay.reset()
+    yield _paired_phone("gone"), _paired_phone("kept")
+    devices.reset()
+    relay.reset()
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_has_its_waiting_line_and_keys_dropped(
+        world, monkeypatch, phones):
+    gone, kept = phones
+    d = world.d
+    writes = _pty_daemon(world, monkeypatch)
+    gate = asyncio.Event()
+
+    async def hold():
+        await gate.wait()
+        return True, ""
+
+    assert d._steer_nowait("permission_key", "s1", hold)
+
+    async def press(device, text=None, key=None):
+        caller = (steering.Caller("phone", "", device=device, from_door=True)
+                  if device else steering.Caller("mac", ""))
+        with steering.calling(caller):
+            if key is None:
+                return await d.terminal_input("s1", text,
+                                              from_phone=bool(device))
+            return await d.terminal_input("s1", "", data=key)
+
+    lines = [asyncio.ensure_future(press(gone, "from-gone")),
+             asyncio.ensure_future(press("", "from-mac")),
+             asyncio.ensure_future(press(kept, "from-kept"))]
+    for _ in range(3000):
+        if len(world.store.steer_queued()) == 3:
+            break
+        await asyncio.sleep(0.01)
+    stored = {r["payload"]["text"]: r["payload"].get("device")
+              for r in world.store.steer_queued()}
+    assert stored == {"from-gone": gone, "from-mac": None, "from-kept": kept}
+    for device, key in ((gone, b"G"), (kept, b"K"), ("", b"M")):
+        assert await press(device, key=key) == (True, "")
+
+    ok, detail = d.unpair_device(gone)
+    assert ok, detail
+    gate.set()
+    results = await asyncio.gather(*lines)
+    await d._steering_lanes().drained()
+
+    assert results[0] == (False, steering.STEER_REMOVED_REFUSAL)
+    assert [r[0] for r in results[1:]] == [True, True]
+    assert writes == ["from-mac", "\r", "from-kept", "\r", b"K", b"M"]
+    assert world.store.steer_counts() == {"refused": 1, "typed": 2}
+    assert [r.kind for r in d._steer_undelivered["s1"]] == ["terminal_line"]

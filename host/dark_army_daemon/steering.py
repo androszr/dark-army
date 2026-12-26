@@ -55,6 +55,8 @@ STEER_INTERRUPTED_REFUSAL = ("Dark Army restarted while typing this — check "
 STEER_FAILED_REFUSAL = ("Dark Army could not type that — check the terminal "
                         "before sending it again.")
 STEER_SHUTDOWN_REFUSAL = "Dark Army is shutting down — nothing was typed."
+STEER_REMOVED_REFUSAL = ("The phone that sent this was removed — nothing was "
+                         "typed.")
 STEER_RESTARTING_NOTE = (
     "Dark Army is restarting — this will be typed after it comes back if it "
     "is still fresh, or reported as not delivered.")
@@ -191,11 +193,13 @@ class Caller:
     door), and for a phone press the digest of its one-time mark.
     `from_door` says the words are a person's own, sent through the app; the
     first entry made from them spends it. `bot` says the verified sender is
-    the paired bot, whose words are never a person's own."""
+    the paired bot, whose words are never a person's own. `device` is the
+    paired device a sealed press came from, `""` at the desk."""
     source: str = "mac"
     dedupe: str = ""
     from_door: bool = False
     bot: bool = False
+    device: str = ""
 
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
@@ -317,6 +321,14 @@ class Entry:
     handle: str = field(default_factory=lambda: secrets.token_hex(8))
     #: A person's own words, sent through the app.
     from_door: bool = False
+    #: The paired device that sent it, `""` from the desk and for Dark Army's
+    #: own lines. Nothing is typed once that device is removed.
+    device: str = ""
+    #: Memory only: told when the entry is refused because its device was
+    #: removed. That refusal runs neither `work` nor the body, so whoever
+    #: marked something as on its way undoes it here: the caller may have
+    #: stopped waiting with "queued".
+    on_removed: Optional[Callable[[], Awaitable]] = None
     #: Dark Army composed the words (`COMPOSED` when the entry was made).
     composed: bool = False
     #: A write towards the session has begun (`mark_touched`).
@@ -701,7 +713,8 @@ class Lanes:
                 # The body runs as its own press: the worker task keeps the
                 # context of whichever press started it, so a phone entry
                 # queued behind a Mac one (or replayed) would read "mac".
-                with calling(Caller(entry.source or "mac", entry.dedupe)):
+                with calling(Caller(entry.source or "mac", entry.dedupe,
+                                    device=entry.device)):
                     answer = await self.run(entry)
         except asyncio.CancelledError:
             if future is not None and not future.done():
