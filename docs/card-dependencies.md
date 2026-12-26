@@ -240,8 +240,13 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   …` where waits joined an existing list, and `The plan's waits were not
   added: …` with the reason. A wait somebody took off comes back when a later
   plan names it. **Start fills an empty list only**
-  (`fill_dependencies_if_empty`), so a removed wait stays off until a new plan
-  is attached.
+  (`fill_dependencies_if_empty`), so it never puts back one wait taken off a
+  longer list. The plan's header still counts there: while it names an
+  unfinished card the list lacks, Start refuses
+  (`UNLINKED_DEPENDENCY_REFUSAL`), and a list emptied by hand is filled again.
+  To drop a wait for good, take it off the card **and** the header, which is
+  what the first note says. The header itself is read up to eight names; a
+  ninth is not seen.
   A title matches a card's title **or the `# heading` of that card's plan**
   (`board_workflow.read_plan_heading`): a planner names a prerequisite the way
   its plan does, often unlike the card. And a person's Start on a card whose

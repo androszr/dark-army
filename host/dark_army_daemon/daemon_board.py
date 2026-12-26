@@ -4943,8 +4943,9 @@ class BoardVerbsMixin:
                 titles = ", ".join(
                     f'"{str((named.get(i) or {}).get("title") or i).strip()}"'
                     for i in added)
-                note = (f"Added to Waits on from the plan: {titles}. Take one "
-                        "off if this card should not wait for it.")
+                note = (f"Added to Waits on from the plan: {titles}. If "
+                        "this card should not wait for one, take it off here "
+                        "and off the plan's Depends on line.")
             if note:
                 made, why = await self._board_call(
                     "add_message", card_id, "bob", note, "note", "")

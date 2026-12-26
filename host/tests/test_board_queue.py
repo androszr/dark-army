@@ -2402,8 +2402,8 @@ async def test_attach_adds_the_second_wait_and_notes_only_the_new_one(
                   _waits_plan(project, "lane", "fences | gate"))
     assert _waits(store, card) == [fences["id"], gate["id"]]
     assert _notes(store, card) == [
-        'Added to Waits on from the plan: "gate". Take one off if this card '
-        'should not wait for it.']
+        'Added to Waits on from the plan: "gate". If this card should not '
+        "wait for one, take it off here and off the plan's Depends on line."]
     assert counted() == [{"outcome": "added", "count": 1}]
 
 
