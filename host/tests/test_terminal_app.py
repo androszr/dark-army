@@ -192,6 +192,7 @@ def _fake_ps(monkeypatch, outputs, calls=None):
         return out.encode()
     monkeypatch.setattr(terminal_app.subprocess, "check_output", check_output)
     monkeypatch.setattr(terminal_app, "_process_started", lambda pid: 1234.5)
+    monkeypatch.setattr(terminal_app, "_inherited_only", lambda pid: False)
 
 
 def test_is_terminal_app_reads_term_program_and_caches_by_start_time(monkeypatch):
