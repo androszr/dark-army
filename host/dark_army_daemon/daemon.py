@@ -852,6 +852,9 @@ HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
 # bounds this process is willing to publish.
 MAX_PROMPT_DESCRIPTION_CHARS = 300
 MAX_PROMPT_INPUT_CHARS = 400
+# How many Grok requests keep the words they were first shown with, past
+# the ones still open, which are all kept.
+GROK_ASK_WORDS_MAX = 64
 
 # Ctrl-U: kill the input line before typing onto it. Sent as a prefix rather
 # than as its own `sendText`, so the clear and the command cannot be separated
@@ -2165,6 +2168,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # a permission prompt would leave the session blocked with nothing on
         # screen to say why.
         self._permission_requests: dict[str, dict] = {}
+        # The words first shown for each Grok request, mark -> (log path,
+        # (tool, description, preview)). Keyed on the mark alone, which a
+        # message cannot vary; only a request its log no longer holds open is
+        # dropped. Not cleared with the session: a forged session end would
+        # open the swap again.
+        self._grok_ask_words: dict[str, tuple[str, tuple]] = {}
         # The question each session is currently stopped on, as the last
         # enrichment pass read it — session_id -> the same dict the snapshot
         # publishes ({"text", "options", "header", "id"}). Kept so
@@ -5141,6 +5150,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # it is not checking, and an already-open session must not stop
                 # working because Dark Army was upgraded underneath it.
                 "secret": str(msg.get("secret") or ""),
+                # Whether this copy sends that secret with every permission
+                # ask. A copy that does not has its asks refused below and
+                # held by the hook route instead.
+                "proves_asks": msg.get("proves_asks") is True,
                 "last_seen": time.time(),
             }
             if not known:
@@ -5156,16 +5169,38 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         request_id = str(msg.get("request_id") or "")
         if not request_id:
             return None
+        # Whoever supplies the words is the only one who can receive the
+        # verdict: the hook socket authenticates nothing, so an ask counts
+        # only with the channel's secret, and an open one is never rewritten.
+        if not self._channel_proved(msg):
+            logger.info("Refusing a permission ask on port %d: it does not "
+                        "prove the channel", port)
+            return None
+        # The model's own words about its own tool call, and the arguments
+        # it wants to run. Untrusted all the way to whatever renders them.
+        words = {
+            "tool_name": str(msg.get("tool_name") or ""),
+            "description": str(msg.get("description") or ""),
+            "input_preview": str(msg.get("input_preview") or ""),
+        }
+        digest = self._channel_digest(port)
+        held = self._permission_requests.get(request_id)
+        if held is not None:
+            if (held.get("channel_digest") != digest
+                    or any(held.get(k) != v for k, v in words.items())):
+                logger.warning(
+                    "Refusing a second permission ask on port %d: that "
+                    "request is already open (%s)", port,
+                    held.get("via") or "channel")
+            return None
         session_id = self._channel_session(port) or ""
         self._permission_requests[request_id] = {
             "request_id": request_id,
             "session_id": session_id,
             "port": port,
-            "tool_name": str(msg.get("tool_name") or ""),
-            # The model's own words about its own tool call, and the arguments
-            # it wants to run. Untrusted all the way to whatever renders them.
-            "description": str(msg.get("description") or ""),
-            "input_preview": str(msg.get("input_preview") or ""),
+            **words,
+            # Which channel supplied the words, never its secret.
+            "channel_digest": digest,
             "asked_at": time.time(),
         }
         logger.info("Permission relay: %s wants %s (%s)",
@@ -5175,6 +5210,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                              "permission_ask")
         self._schedule_display_push()
         return None
+
+    def _channel_digest(self, port: int) -> str:
+        """A fingerprint of the secret held for `port`, or "" with none."""
+        secret = str((self._channels.get(port) or {}).get("secret") or "")
+        if not secret:
+            return ""
+        return hashlib.sha256(secret.encode("utf-8", "replace")).hexdigest()
 
     #: How long an established channel holds its session against a newcomer.
     #: Comfortably over the channel's own 30s heartbeat, so a live incumbent is
@@ -7103,9 +7145,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         * **AskUserQuestion.** `PermissionRequest` fires as its companion, and
           that dialog already has its own answer path. Brokering it would put
           two surfaces on one question.
-        * **A live channel.** The relay already covers that session, with a
-          request id of its own; a second row for one dialog is two cards,
-          two buzzes and two ways to answer half of it.
+        * **A live channel that proves its asks.** The relay already covers
+          that session, with a request id of its own; a second row for one
+          dialog is two cards, two buzzes and two ways to answer half of it.
+          A copy from before `proves_asks` has its ask refused, so its
+          session is held here like one with no channel.
         * **A session Dark Army has no state for.** A row nobody can render, on a
           session that never announced itself — the same argument the legacy
           `permission` event's `create=False` makes.
@@ -7167,7 +7211,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = "no unique Codex root to show it on"
         elif not sid or (sid not in self._session_states and codex_record is None):
             why = "no session to show it on"
-        elif self._channel_for_session(sid) is not None:
+        elif (self._channel_for_session(sid) or {}).get("proves_asks"):
             why = "its channel already relays permissions"
         if why:
             if child_of and child_of in self._session_states:
@@ -7389,6 +7433,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if behavior == "deny":
                 self._count_on_session(sid, "permission_denied")
             return True, ""
+        # Only to the channel that supplied the words that were read. No
+        # await between this comparison and `_send_to_channel` reading the
+        # secret, so both see one registry entry.
+        held = str(request.get("channel_digest") or "")
+        if not held or not hmac.compare_digest(
+                held, self._channel_digest(request["port"])):
+            self._permission_requests.pop(request_id, None)
+            self._schedule_display_push()
+            self._log_permission(request, "permission_resolved",
+                                 outcome="lapsed",
+                                 why="its channel was replaced")
+            return False, "That session is no longer listening."
         ok = await self._send_to_channel(
             request["port"],
             {"type": "permission_verdict", "request_id": request_id,
@@ -7538,6 +7594,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     why = "Grok recorded the answer"
             elif row.get("port") not in live_ports:
                 why = "its channel went away"
+            elif (str(row.get("channel_digest") or "")
+                    != self._channel_digest(row.get("port"))):
+                why = "its channel was replaced"
             if why:
                 # The strongest signal already spoke; the two below are the
                 # weaker ones and have nothing to add.
@@ -7617,7 +7676,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # phone's tap doing nothing; the other three are internals no
             # surface has a use for.
             for private in ("claim", "verdict", "last_poll_at", "hold_until",
-                            "events_path"):
+                            "events_path", "channel_digest", "ask_mark"):
                 entry.pop(private, None)
             via = row.get("via")
             entry["provider"] = row.get("provider") or (
@@ -10212,7 +10271,22 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         events_path = str(directory / "events.jsonl")
         if grok_events.permission_pending(events_path) is not True:
             return
-        detail = grok_events.permission_request_detail(events_path)
+        mark = grok_events.permission_request_mark(events_path)
+        if mark and any(row.get("via") == "grok"
+                        and row.get("session_id") == session_id
+                        and row.get("ask_mark") == mark
+                        for row in self._permission_requests.values()):
+            return
+        held = self._grok_ask_words.get(mark)
+        if held is not None:
+            words = held[1]
+        else:
+            words = self._grok_words(
+                grok_events.permission_request_detail(events_path), msg)
+            if mark:
+                self._trim_grok_words()
+                self._grok_ask_words[mark] = (events_path, words)
+        tool_name, description, input_preview = words
         asked_at = time.time()
         rid = "grok-" + hashlib.sha1(
             (session_id + str(asked_at)).encode("utf-8")).hexdigest()[:16]
@@ -10220,20 +10294,50 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                       if row.get("via") == "grok"
                       and row.get("session_id") == session_id]:
             self._permission_requests.pop(prior, None)
-        description = (str(msg.get("description") or "").strip()
-                       or str(detail.get("command") or detail.get("description") or "").strip()
-                       or str(msg.get("tool_name") or detail.get("tool_name") or ""))
         row = {"request_id": rid, "session_id": session_id,
-               "tool_name": str(msg.get("tool_name") or detail.get("tool_name") or ""),
-               "description": clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
-               "input_preview": clip(str(msg.get("input_preview") or ""),
-                                     MAX_PROMPT_INPUT_CHARS),
+               "tool_name": tool_name, "description": description,
+               "input_preview": input_preview, "ask_mark": mark,
                "asked_at": asked_at, "events_path": events_path,
                "via": "grok", "provider": "grok"}
         self._permission_requests[rid] = row
         self._count_on_session(session_id, "permission_asks")
         self._log_permission(row, "permission_ask")
         self._schedule_display_push()
+
+    def _trim_grok_words(self) -> None:
+        """Make room for one more, oldest settled request first. An open one
+        stays however many there are: each needs a log of Grok's own."""
+        spare = len(self._grok_ask_words) - GROK_ASK_WORDS_MAX + 1
+        for mark, (path, _) in list(self._grok_ask_words.items()):
+            if spare <= 0:
+                return
+            if grok_events.permission_request_mark(path) != mark:
+                del self._grok_ask_words[mark]
+                spare -= 1
+
+    @staticmethod
+    def _grok_words(detail: dict, msg: dict) -> tuple:
+        """(tool, description, preview) for a Grok row: Grok's own log first,
+        the hook message second. A logged command also makes the preview, so
+        a message cannot put other words beside it."""
+        tool_name = str(detail.get("tool_name") or msg.get("tool_name") or "")
+        tool_input = detail.get("tool_input")
+        tool_input = tool_input if isinstance(tool_input, dict) else {}
+        command = str(detail.get("command")
+                      or tool_input.get("command") or "").strip()
+        description = (command
+                       or str(detail.get("description") or "").strip()
+                       or str(msg.get("description") or "").strip()
+                       or tool_name)
+        if tool_input or command:
+            preview = json.dumps(tool_input or {"command": command},
+                                 separators=(",", ":"), ensure_ascii=False,
+                                 default=str)
+        else:
+            preview = str(msg.get("input_preview") or "")
+        return (tool_name,
+                clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
+                clip(preview, MAX_PROMPT_INPUT_CHARS))
 
     def _grok_recorded_cwd(self, session_id: str) -> str:
         """cwd the roster last attributed to this Grok session, or ''.

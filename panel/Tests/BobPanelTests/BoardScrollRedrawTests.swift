@@ -192,39 +192,34 @@ final class BoardScrollRedrawTests: XCTestCase {
         #endif
     }
 
-    /// Arming a tile's START redraws that tile. The tile observes nothing
+    /// A press on a tile redraws that tile. The tile observes nothing
     /// (`BoardTileFacts`), so its row has to recompute its facts and hand
-    /// them in; a row that does not leaves "START" drawn, and the second
-    /// press — read from the stale face — only arms again (2 Oct 2026:
+    /// them in; a row that does not leaves the button drawn (2 Oct 2026:
     /// "START and the rest do nothing in the Backlog").
-    func testArmingStartRedrawsThatTile() throws {
+    func testAPressRedrawsThatTile() throws {
         let (_, state, window, host) = hostedBoard()
         defer { window.close() }
         ready(host)
+        let id = String(format: "%032x", 1)
         #if DEBUG
+        XCTAssertTrue(PumpWait.until { BoardCardView.verbDrawn.contains(id) })
         BoardCardView.bodyEvaluations = 0
-        BoardCardView.armedDrawn = []
         #endif
-        state.arm(String(format: "%032x", 1))
+        state.starting.insert(id)
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == [String(format: "%032x", 1)] },
-                      "arming never redrew the tile")
+        XCTAssertTrue(PumpWait.until { !BoardCardView.verbDrawn.contains(id) },
+                      "the press never redrew the tile")
         #endif
         settle(host) { self.draws() }
         #if DEBUG
-        XCTAssertGreaterThan(BoardCardView.bodyEvaluations, 0, "arming redrew no tile")
-        XCTAssertEqual(BoardCardView.armedDrawn, [String(format: "%032x", 1)],
-                       "the armed tile must draw its armed face")
+        XCTAssertGreaterThan(BoardCardView.bodyEvaluations, 0, "the press redrew no tile")
         #endif
-        state.disarm()
+        state.starting.remove(id)
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == [] },
-                      "disarming never redrew the tile")
+        XCTAssertTrue(PumpWait.until { BoardCardView.verbDrawn.contains(id) },
+                      "taking it back never redrew the tile")
         #endif
         settle(host) { self.draws() }
-        #if DEBUG
-        XCTAssertEqual(BoardCardView.armedDrawn, [], "disarming must redraw the face")
-        #endif
     }
 
     /// An agents-only frame mid-scroll redraws no tile: the board observes

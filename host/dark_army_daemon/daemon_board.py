@@ -13020,6 +13020,10 @@ class BoardVerbsMixin:
                     self._log_loop_event(goal, "loop_card_refused",
                                          {"reason": reason})
                     return {"ok": False, "detail": words}
+                capped = await loop.run_in_executor(
+                    None, self._goal_limit_refusal, goal, 1, "this card")
+                if capped:
+                    return {"ok": False, "detail": capped}
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -13407,11 +13411,10 @@ class BoardVerbsMixin:
                 "refused_cycle",
                 f"the steps wait on each other in a loop through "
                 f"\"{loop_key[:32]}\"")
-        if len(kids) + len(steps) > goals.MAX_GOAL_CARDS:
-            return await refuse(
-                "refused_cap",
-                f"this goal has {len(kids)} cards and the route adds "
-                f"{len(steps)}; one goal may file {goals.MAX_GOAL_CARDS}")
+        limit = goals.card_limit(goal)
+        capped = goals.limit_refusal(len(kids), len(steps), "the route", limit)
+        if capped:
+            return await refuse("refused_cap", capped)
         stray = sorted(keep - waiting)
         if stray:
             return await refuse(
@@ -13437,7 +13440,7 @@ class BoardVerbsMixin:
             result, detail = await self._board_call(
                 "file_route", gid, root, payload, retire_ids, session_id,
                 time.time(), tool=str(goal.get("tool") or ""),
-                max_children=goals.MAX_GOAL_CARDS,
+                max_children=limit,
                 note_author="bob",
                 model=dispatch.goal_step_model(
                     goal, str(goal.get("tool") or ""))
@@ -14895,7 +14898,8 @@ class BoardVerbsMixin:
         """Whether the goal's own bounds let one more card start: the goal
         card In progress, its charter readable and fit (fails closed — no
         charter, no deadline or budget to bound the standing START with), the
-        deadline not passed, the card cap not reached, and the five-hour
+        deadline not passed, no more cards than its card limit
+        (`goals.card_limit`), and the five-hour
         window under the charter's share. A standing loop's charter is judged
         by its week instead of the deadline and the card cap
         (`loops.stop_reason`, which needs `kids` and holds without them).
@@ -14909,7 +14913,8 @@ class BoardVerbsMixin:
         if loops.is_loop(charter):
             if loops.stop_reason(goal, charter, now, kids=kids):
                 return False
-        elif goals.stop_reason(charter, kid_count, now):
+        elif goals.stop_reason(charter, kid_count, now,
+                               goals.card_limit(goal)):
             return False
         share = goals.budget_share(str(charter.get("budget") or ""))
         return not goals.budget_hold(share, pct, resets_at, now)
@@ -14933,8 +14938,8 @@ class BoardVerbsMixin:
 
         **At most one card per goal at a time, and only while everything
         allows it**: the goal card In progress, `board_dispatch` and
-        `board_autostart` on, the deadline not passed, fewer than
-        `goals.MAX_GOAL_CARDS` cards, the five-hour window under the
+        `board_autostart` on, the deadline not passed, no more cards than its
+        card limit (`goals.card_limit`), the five-hour window under the
         charter's share (an unknown reading holds), and no other card of the
         goal starting, running or queued. The card picked is the first of
         the goal's Backlog cards with a plan, in the board's own order.

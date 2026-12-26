@@ -97,10 +97,10 @@ def test_the_phone_alone_decodes_the_marker():
 # --- the tick is drawn where a Refine could still happen ----------------------
 
 
-def test_the_panel_card_face_draws_the_tick_beside_refine():
-    text = _read(PANEL_CARD)
-    assert "if canRefine {" in text
-    assert "startWhenPlannedTick" in text
+def test_the_cards_list_draws_the_tick_beside_refine():
+    text = _read(PANEL_CARD.parent / "BoardCardMenu.swift")
+    offered = text[text.index("if offers.refine {\n            var tick"):]
+    assert '"Start when planned"' in offered[:200]
 
 
 def test_the_panel_sheet_draws_both_ticks():

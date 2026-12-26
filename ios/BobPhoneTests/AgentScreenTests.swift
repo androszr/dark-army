@@ -278,30 +278,30 @@ final class CardJourneyTests: XCTestCase {
     }
 }
 
-/// The Fleet row's fallback title: a session named by its whole first prompt
+/// The Agents row's fallback words: a session named by its whole first prompt
 /// is cut to a headline, because the row's line carries no cap.
-final class FleetRowHeadlineTests: XCTestCase {
+final class AgentRowHeadlineTests: XCTestCase {
     func testAShortNamePassesThroughUntouched() {
-        XCTAssertEqual(PhoneProcessRow.headline("Fix the usage ring"), "Fix the usage ring")
+        XCTAssertEqual(AgentsRules.headline("Fix the usage ring"), "Fix the usage ring")
     }
 
     func testAPromptIsCutToItsFirstSentence() {
         let prompt = "You are reviewing one Dark Army board card's branch, fixing what the "
             + "review finds, and handing it back ready to merge. You work only in the "
             + "card's folder. Answer only through dark_army_answer_card."
-        XCTAssertEqual(PhoneProcessRow.headline(prompt),
+        XCTAssertEqual(AgentsRules.headline(prompt),
                        "You are reviewing one Dark Army board card's branch, fixing what the "
                        + "review finds, and handing it back ready to merge.")
     }
 
     func testOnlyTheFirstLineIsKept() {
-        XCTAssertEqual(PhoneProcessRow.headline("Plan the board\nthen the rest"), "Plan the board")
+        XCTAssertEqual(AgentsRules.headline("Plan the board\nthen the rest"), "Plan the board")
     }
 
     func testAnOverlongSentenceEndsOnAWholeWordWithAnEllipsis() {
         let long = String(repeating: "word ", count: 60)
-        let cut = PhoneProcessRow.headline(long)
+        let cut = AgentsRules.headline(long)
         XCTAssertTrue(cut.hasSuffix("word…"), cut)
-        XCTAssertLessThanOrEqual(cut.count, PhoneProcessRow.headlineLimit + 1)
+        XCTAssertLessThanOrEqual(cut.count, AgentsRules.headlineLimit + 1)
     }
 }
