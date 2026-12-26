@@ -347,6 +347,27 @@ extension DaemonClient {
 }
 
 extension DaemonClient {
+    // The Library (`LibraryView.swift`).
+    /// The plans the daemon lists, newest first, no bodies; anything but a
+    /// 200 is nil. The text of a plan is read from its file.
+    func plansIndex() async -> PlanIndex? {
+        var req = request("/api/plans")
+        req.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            PanelUsage.shared.readFailed(.plans, code: 0)
+            return nil
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        noteAuthRefused(code)
+        guard code == 200 else {
+            PanelUsage.shared.readFailed(.plans, code: code)
+            return nil
+        }
+        return try? JSONDecoder().decode(PlanIndex.self, from: data)
+    }
+}
+
+extension DaemonClient {
     // Settings ▸ Advanced ▸ Temporary folders (`ScratchSpace.swift`).
     /// The readout. `manualChecks`' shape: the token rides `request(_:)`, a
     /// 403 is noted and anything but a 200 is `nil` (an older daemon's 404
@@ -388,7 +409,7 @@ extension DaemonClient {
 }
 
 extension DaemonClient {
-    // Settings ▸ Pilot lessons (`PilotLessonsPage.swift`).
+    // Settings ▸ Advanced ▸ Pilot lessons (`PilotLessonsPage.swift`).
     /// The page and its kept versions. `scratchSpaceReport`'s shape: the desk
     /// token rides `request(_:)`, a 403 is noted, anything but a 200 is nil.
     func pilotLessons() async -> PilotLessonsReport? {

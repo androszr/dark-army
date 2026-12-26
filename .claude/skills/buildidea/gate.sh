@@ -21,8 +21,9 @@
 #   gate.sh run pytest-full <dispatch> --closing -- <cmd…>   the coordinator's one full run: its own budget, spent by red runs only
 #                                          (without --closing it is refused: exit 2, nothing runs)
 #   gate.sh run phone-targeted <dispatch> [--on <iPhone>] -- <Class | Class/testName | Target/Class>…   just those phone tests
+#   gate.sh run swift-targeted <dispatch> -- <Class>…   just those panel test classes
 #   gate.sh baseline <id…> | --remove      replay failing ids at the pre-ship tree
-#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT / FLAKY per id
+#   gate.sh classify <id…>                 YOURS / PRE-EXISTING / IN-FLIGHT per id
 #   gate.sh lane                           fast (door: small | looks) or full, from the delta alone
 #   gate.sh digest                         the delta digest the ledger rows carry
 #   gate.sh fingerprint <gate>             the tree + toolchain fingerprint (pytest-full | swift | phone); `ios` is ios/ alone; writes nothing
@@ -30,7 +31,7 @@
 #   gate.sh reuse <gate>                   REUSE <log> or RERUN <reason>: may the last green pytest-full | pytest-touched | swift | phone run stand?
 #   gate.sh phone [--final]                run or skip the phone's simulator tests, from the delta; without --final also `later`
 #                                          (ios/ unchanged since the newest phone run, which was green: wait for the final run)
-#   gate.sh phone --ran                    has this run's newest phone run passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
+#   gate.sh phone --ran                    has this run's newest phone run, targeted or whole, passed? exit 0 `PHONE: skip` (no ios/ path) or `PHONE: ran`
 #                                          (green, or red only on excluded ids), else exit 1 `PHONE: not run` or `PHONE: red`
 #   gate.sh venv                           the venv the gates use, the path alone on stdout (notes on stderr); a card worktree with none borrows the main checkout's (exit 2: none)
 #   gate.sh simulator -- <cmd…>            run once the simulator the command names is free; needs no SCRATCH (`run` does this itself)
@@ -44,8 +45,8 @@
 # folder (never inside an `sh -c` string), logs the command as given plus a
 # `venv:` line, and nothing is copied, linked or installed.
 #
-# `run` goes into host/ by itself for the pytest gates and into panel/ for
-# swift; any other gate runs in the folder the caller is in.
+# `run` goes into host/ by itself for the pytest, compileall and bundle gates and
+# into panel/ for swift and swift-targeted (a leading `cd` there is dropped); any other gate runs in the folder the caller is in.
 #
 # Each gate row carries `cpu_s` and `wall_s` (the lock wait left out).
 # A red row's `failing_ids` are pytest's ids for a pytest gate; for any other
@@ -56,8 +57,8 @@
 # or a confirming run was red; 4 when the same ids failed twice running — stop,
 # report `STATUS: partial`. A stopped gate whose tree changed since its red run
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
-# and runs red only on PRE-EXISTING or FLAKY ids (two a gate) are not counted. `pytest-full`,
-# `pytest-fast`, `swift`, `phone` and `phone-targeted` queue on the machine-wide suite lock
+# and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
+# `pytest-fast`, `swift`, `swift-targeted`, `phone` and `phone-targeted` queue on the machine-wide suite lock
 # (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
 # Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
@@ -1111,16 +1112,7 @@ TOOLS_ROOT="$(cd "$SCRIPT_DIR/../../.." 2>/dev/null && pwd)"
 LOW_PRIORITY="$SCRIPT_DIR/low-priority.sh"
 PRE_EXISTING="$SCRATCH/pre-existing.txt"
 IN_FLIGHT="$SCRATCH/in-flight.txt"
-# `<tree key><TAB><id>`: an id is excused only for the tree it was judged on. The
-# key is `fingerprint flaky`: HEAD and every tracked or untracked path with its
-# mode and bytes, so a commit, a merge or a rename ends the excuse.
-FLAKY="$SCRATCH/flaky.txt"
-# More unowned reds at once than this are not chance: none is called FLAKY.
-FLAKY_MOST=20
-# Seconds all the flaky checks of one classify share, after the baseline
-# replays: under the 600 s an agent's own call may last.
-FLAKY_BUDGET_S=300
-# A pytest run red only on PRE-EXISTING or FLAKY ids is not counted, this many per gate per dispatch.
+# A pytest run red only on PRE-EXISTING ids is not counted, this many per gate per dispatch.
 FREE_RUNS=2
 FAST_LINES="${SHIP_FAST_LINES:-150}"
 # The short review's second door: a change that only redraws a screen.
@@ -1185,7 +1177,7 @@ PHONE_PATHS='^ios/'
 # quotes around `sh -c`'s script). The briefs name the same commands; the pin
 # test in host/tests/test_ship_gate.py fails the moment they drift apart.
 CANON_PYTEST_FULL='.venv/bin/pytest -q -n 8 -p no:cacheprovider'
-CANON_SWIFT="sh -c swift build --build-tests && swift test --skip-build"
+CANON_SWIFT="sh -c swift build --build-tests && python3 ../tools/panel_tests.py"
 # The phone's, run from the checkout's root; only the iPhone's name is free.
 CANON_PHONE='bash -c cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=iPhone" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'
 
@@ -1198,7 +1190,7 @@ delta_digest() {
 # path with its mode and content bytes (or its absence, or its link target) and
 # whether git tracks it, and the gate's toolchain. No HEAD for the four reusable
 # gates, so a commit of the same tracked files keeps it (`reuse` checks the
-# commit itself); `flaky` and any other name keep HEAD. Stronger than
+# commit itself); any other name keeps HEAD. Stronger than
 # delta_digest, which omits untracked names, modes and the toolchain. It writes nothing (no git add, no
 # write-tree), so a read-only sandbox can run it. A SCRATCH inside the repo that
 # is not git-ignored changes the fingerprint on every log write: always RERUN,
@@ -1280,7 +1272,7 @@ PY
 
 # ledger_field <gate> <dispatch> <what> [closing] [digest] [over]: `attempts`
 # (rows so far, names the log), `spent` (rows that count against the budget: a
-# green pytest-targeted, pytest-touched or phone-targeted row is free, and so is a pytest row red
+# green pytest-targeted, pytest-touched, swift-targeted or phone-targeted row is free, and so is a pytest row red
 # only on ids on pre-existing.txt as read now, the first FREE_RUNS per gate),
 # `confirm` (`ended` when a confirming run was red on more than those ids, `offer` when this gate is
 # stopped — `over` budget, or the same ids red twice — its last row is red and
@@ -1290,9 +1282,9 @@ PY
 # of run, the closing ones (`closing` non-empty) or the others, never both;
 # `spent` counts a closing run only when it was red.
 ledger_field() {
-    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" "$FLAKY" <<'PY'
+    python3 - "$LEDGER" "$1" "$2" "$3" "$PRE_EXISTING" "$IN_FLIGHT" "$FREE_RUNS" "${4:-}" "${5:-}" "${6:-}" <<'PY'
 import json, sys
-path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over, flaky_path = sys.argv[1:]
+path, gate, dispatch, what, pre_path, fly_path, free_cap, closing, digest, over = sys.argv[1:]
 def read_ids(p):
     try:
         with open(p, encoding="utf-8") as fh:
@@ -1319,21 +1311,17 @@ if what == "attempts":
     sys.exit(0)
 rows = [r for r in rows if bool(r.get("closing")) == bool(closing)]
 pre = read_ids(pre_path)
-flaky_lines = read_ids(flaky_path)
-def flaky(row, ident):
-    return bool(row.get("tree")) and "%s\t%s" % (row.get("tree"), ident) in flaky_lines
 def pre_only(row):
     ids = row.get("all_failing_ids")
     return (str(row.get("gate", "")).startswith("pytest") and row.get("exit") == 1
-            and isinstance(ids, list) and bool(ids)
-            and all(i in pre or flaky(row, i) for i in ids))
+            and isinstance(ids, list) and bool(ids) and all(i in pre for i in ids))
 def still_red(row, skip):
-    return [i for i in (row.get("failing_ids") or []) if i not in skip and not flaky(row, i)]
+    return [i for i in (row.get("failing_ids") or []) if i not in skip]
 if what == "confirm":
     if any(r.get("confirm") and r.get("exit") != 0 and not pre_only(r) for r in rows):
         print("ended")
         sys.exit(0)
-    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "phone", "phone-targeted")
+    if (gate not in ("pytest-targeted", "pytest-touched", "swift", "swift-targeted", "phone", "phone-targeted")
             or not rows or any(r.get("confirm") for r in rows)
             or rows[-1].get("exit") == 0 or rows[-1].get("delta_digest") == digest):
         sys.exit(0)
@@ -1342,7 +1330,7 @@ if what == "confirm":
     if over or (len(red) == 2 and red[0] and red[0] == red[1]):
         print("offer")
 elif what == "spent":
-    if closing or gate in ("pytest-targeted", "pytest-touched", "phone-targeted"):
+    if closing or gate in ("pytest-targeted", "pytest-touched", "swift-targeted", "phone-targeted"):
         rows = [r for r in rows if r.get("exit") != 0]
     free = 0
     for row in rows:
@@ -1379,8 +1367,6 @@ if os.environ.get("ROW_CLOSING"):
     row["closing"] = True
 if os.environ.get("ROW_CONFIRM"):
     row["confirm"] = True
-if os.environ.get("ROW_TREE"):
-    row["tree"] = os.environ["ROW_TREE"]
 if os.environ.get("ROW_IOS_DIGEST"):
     row["ios_digest"] = os.environ["ROW_IOS_DIGEST"]
 with open(path, "a", encoding="utf-8") as fh:
@@ -1562,6 +1548,7 @@ COMPILE = [re.compile(p) for p in (
     r"^(?:[\w.+-]+: )?(?:fatal )?error: ",
     r"\berror TS\d+:",
     r"^\s*\d+:\d+\s+error\s",
+    r"^[^:\s][^:]*:\d+:\d+: [A-Z]+\d+ ",  # a linter's row: `a.py:1:1: F401 …`
 )]
 # Says that something failed, not what.
 ONLY_FAILED = re.compile(
@@ -1569,7 +1556,8 @@ ONLY_FAILED = re.compile(
     r"|failed with a nonzero exit code|[Cc]ommand failed with exit code"
     r"|^npm (?:error|ERR!) "
     r"|^g?make(?:\[\d+\])?: \*\*\* .*\bError \d+"
-    r"|Process '.*' exited with|^error: fatalError$")
+    r"|Process '.*' exited with|^error: fatalError$"
+    r"|^\s*Found \d+ errors?\b")
 OWN_TOOLS = ("Command line invocation:", "Test Suite '", "Building for ")
 ERROR_WORD = re.compile(r"\b[Ee][Rr][Rr][Oo][Rr]\b|\b\w+Error\b")
 NOT_AN_ERROR = re.compile(
@@ -1603,18 +1591,11 @@ failed_tests() { read_failures tests "$1"; }
 error_lines() { read_failures errors "$1"; }
 # --- end failure reader ---
 
-# flaky_now <id> <tree key>: classed FLAKY on exactly this tree.
-flaky_now() {
-    [ -n "$2" ] && [ -f "$FLAKY" ] && grep -qxF -- "$2"$'\t'"$1" "$FLAKY"
-}
-
-# excluded <id> [tree key]: an id already classed PRE-EXISTING or IN-FLIGHT, or
-# FLAKY for this tree, never lands in `failing_ids`, so it cannot trip the
-# same-failure stop.
+# excluded <id>: an id already classed PRE-EXISTING or IN-FLIGHT never lands
+# in `failing_ids`, so it cannot trip the same-failure stop.
 excluded() {
     { [ -f "$PRE_EXISTING" ] && grep -qxF -- "$1" "$PRE_EXISTING"; } ||
-    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; } ||
-    flaky_now "$1" "${2:-}"
+    { [ -f "$IN_FLIGHT" ] && grep -qxF -- "$1" "$IN_FLIGHT"; }
 }
 
 # prune_stale_worktrees: forget git's registrations whose folders are gone
@@ -1785,6 +1766,7 @@ PY
 
 cmd_dispatch() {
     local n="${1:?dispatch ordinal}" reason="${2:?reason}"
+    [[ "$n" =~ ^[0-9]+$ ]] || { echo "gate.sh dispatch: <n> is the dispatch's number (1, 2, …), not '$n'" >&2; exit 2; }
     append_row dispatch null "" null "$n" "" "$reason"
     echo "dispatch $n ($reason) recorded in $LEDGER"
     # A repair round, said once for the card's journey rail: copy this line
@@ -1847,10 +1829,39 @@ targeted_command() {
     [ -n "$on" ] || on="$(simulator_pick)" || { echo "$nothing" >&2; exit 2; }
     [[ "$on" =~ $iphone ]] || { echo "gate.sh run phone-targeted: not an iPhone's name: $on" >&2; echo "$nothing" >&2; exit 2; }
     while IFS= read -r line; do only="$only '$line'"; done <<< "$lines"
-    TARGETED=(bash -c "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination \"platform=iOS Simulator,name=$on\" -skipPackagePluginValidation -derivedDataPath \"\$SCRATCH/build/phone\"$only")
+    # A few classes run on the phone that is on: starting copies takes longer.
+    TARGETED=(bash -c "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination \"platform=iOS Simulator,name=$on\" -skipPackagePluginValidation -derivedDataPath \"\$SCRATCH/build/phone\" -parallel-testing-enabled NO$only")
+}
+
+# targeted_panel <Class…>: the panel's build and just those test classes, into
+# TARGETED. Exit 2: nothing was built.
+targeted_panel() {
+    local name word='^[A-Za-z_][A-Za-z0-9_]*$'
+    [ $# -gt 0 ] || { echo "gate.sh run swift-targeted: name a test class; nothing was built, not an attempt" >&2; exit 2; }
+    for name in "$@"; do
+        if ! [[ "$name" =~ $word ]] || ! grep -rqE "class +$name\\b" "$REPO/panel/Tests" 2>/dev/null; then
+            echo "gate.sh run swift-targeted: no test class $name under panel/Tests; nothing was built, not an attempt" >&2
+            exit 2
+        fi
+    done
+    TARGETED=(sh -c "swift build --build-tests && python3 ../tools/panel_tests.py --only $*")
+}
+
+# at_home <folder> <words…>: the words into HOMED with a leading `cd <folder> &&`
+# of an `sh -c` script dropped: the gate already runs there. A `bash -c` of the
+# panel's own command becomes the `sh -c` that `reuse` compares with.
+at_home() {
+    local folder="$1"
+    shift
+    HOMED=("$@")
+    [ $# -eq 3 ] && [ "$2" = "-c" ] || return 0
+    case "$1" in sh|bash) ;; *) return 0 ;; esac
+    HOMED[2]="${3#"cd $folder && "}"
+    [ "sh -c ${HOMED[2]}" != "$CANON_SWIFT" ] || HOMED[0]=sh
 }
 
 cmd_run() {
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "gate.sh run: <dispatch> is the dispatch's number (1, 2, …), not '${2:-}'; nothing ran, not an attempt" >&2; exit 2; }
     local gate="${1:?gate}" dispatch="${2:?dispatch}" budget=""
     shift 2
     if [ "${1:-}" = "--budget" ]; then budget="$2"; shift 2; fi
@@ -1875,6 +1886,10 @@ cmd_run() {
     if [ "$gate" = phone-targeted ]; then
         local -a TARGETED=()
         targeted_command "$on" "$@"
+        set -- "${TARGETED[@]}"
+    elif [ "$gate" = swift-targeted ]; then
+        local -a TARGETED=()
+        targeted_panel "$@"
         set -- "${TARGETED[@]}"
     fi
     case "$gate" in
@@ -1933,24 +1948,28 @@ cmd_run() {
     local log="$SCRATCH/gate-$gate-d$dispatch-a$attempt.log"
     local venv_line=""
     echo "gate $gate · dispatch $dispatch · attempt $attempt · log $log"
-    # Pytest lives in host/.venv. A run from the repo root 127s on
-    # `.venv/bin/pytest`. cd here for pytest* gates when host/ exists.
-    if [[ "$gate" == pytest* ]] && [ -d "$REPO/host" ]; then
+    # Pytest, the interpreter and the bundle live in host/. A run from the repo
+    # root 127s on `.venv/bin/…`, so those gates cd here when host/ exists.
+    local -a HOMED=("$@")
+    if [[ "$gate" == pytest* || "$gate" == compileall || "$gate" == bundle ]] && [ -d "$REPO/host" ]; then
         cd "$REPO/host" || exit 2
+        at_home host "$@"
     fi
     # Its composed command says `cd ios`, from the checkout's root.
     if [ "$gate" = phone-targeted ]; then
         cd "$REPO" || exit 2
     fi
-    if [ "$gate" = swift ] && [ -d "$REPO/panel" ]; then
+    if [[ "$gate" == swift* ]] && [ -d "$REPO/panel" ]; then
         cd "$REPO/panel" || exit 2
+        at_home panel "$@"
     fi
+    set -- "${HOMED[@]}"
     # Whole-suite gates take their turn on the machine-wide suite lock. The
     # wrapper is found from this script's own path, not $REPO (a throwaway repo
     # in the tests has no tools/), and skipped when it is not there or the
     # argv already goes through it.
     case "$gate" in
-        pytest-full|pytest-fast|swift|phone|phone-targeted)
+        pytest-full|pytest-fast|swift|swift-targeted|phone|phone-targeted)
             local suite_lock w named=""
             suite_lock="$TOOLS_ROOT/tools/suite_lock.py"
             for w in "$@"; do case "$w" in *suite_lock.py*) named=1 ;; esac; done
@@ -1966,7 +1985,7 @@ cmd_run() {
     # it with the canonical text). Words inside an `sh -c` string are not
     # rewritten.
     local logged_argv="$*"
-    if [[ "$gate" == pytest* ]] && [ -n "$VENV_BORROWED" ] && [ ! -e .venv/bin/pytest ]; then
+    if [[ "$gate" == pytest* || "$gate" == compileall ]] && [ -n "$VENV_BORROWED" ] && [ ! -e .venv/bin/pytest ]; then
         local rewritten=() word
         for word in "$@"; do
             case "$word" in
@@ -2068,7 +2087,7 @@ cmd_run() {
     if [ -n "$ios0" ] && [ "$ios0" = "$(fingerprint ios)" ]; then ios_digest="$ios0"; fi
     # Exit 76: the test line ended the run, so it proved nothing. Asked before
     # any failing id or error line is read, since a phone log always holds one.
-    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
+    if [ "$code" = "76" ] && { [[ "$gate" == pytest* ]] || [[ "$gate" == swift* ]] || [[ "$gate" == phone* ]]; }; then
         local ended
         ended=$(( $(stuck_logs "$gate" "$dispatch") + 1 ))
         mv "$log" "${log%.log}.stuck$ended.log"
@@ -2089,15 +2108,14 @@ cmd_run() {
     if simulator_spoiled "$started" "$code" "$sim_device" "$log" "$gate" "$dispatch"; then
         exit 75
     fi
-    local ids="" id raw="" digest tree=""
+    local ids="" id raw="" digest
     digest="$(delta_digest)"
-    [[ "$gate" != pytest* ]] || tree="$(fingerprint flaky)"
     case "$gate" in
         pytest*)
             while IFS= read -r id; do
                 [ -n "$id" ] || continue
                 raw="${raw}${id}"$'\n'
-                excluded "$id" "$tree" && continue
+                excluded "$id" && continue
                 ids="${ids}${id}"$'\n'
             done < <(failing_ids "$log")
             ;;
@@ -2123,37 +2141,30 @@ cmd_run() {
         echo "OPERATOR: no failing ids parsed (exit $code) — cwd/argv, not a test failure; this run is not an attempt"
         exit "$code"
     fi
-    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [ "$gate" = "swift" ] || [[ "$gate" == phone* ]]; }; then
+    if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [[ "$gate" == swift* ]] || [[ "$gate" == phone* ]]; }; then
         echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; run it once more, never in a loop"
         exit 75
     fi
     local previous
     previous="$(ledger_field "$gate" "$dispatch" last "$closing")"
-    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" ROW_TREE="$tree" append_row "$gate" "$attempt" "$digest" "$code" "$dispatch" "$ids"
+    ROW_FINGERPRINT="$fp1" ROW_ALL_IDS="$raw" ROW_CPU_S="$cpu" ROW_WALL_S="$wall" ROW_CLOSING="$closing" ROW_CONFIRM="$confirm" ROW_IOS_DIGEST="$ios_digest" append_row "$gate" "$attempt" "$digest" "$code" "$dispatch" "$ids"
     echo "gate $gate · attempt $attempt · exit $code · $count failing id(s) counted · ledger $LEDGER"
-    local all_pre="" any_flaky=""
-    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ]; then
+    local all_pre=""
+    if [[ "$gate" == pytest* ]] && [ "$code" = "1" ] && [ -n "$raw" ] && [ -f "$PRE_EXISTING" ]; then
         all_pre=1
         while IFS= read -r id; do
             [ -n "$id" ] || continue
-            if [ -f "$PRE_EXISTING" ] && grep -qxF -- "$id" "$PRE_EXISTING"; then continue; fi
-            if flaky_now "$id" "$tree"; then any_flaky=1; else all_pre=""; fi
+            grep -qxF -- "$id" "$PRE_EXISTING" || all_pre=""
         done <<< "$raw"
         if [ -n "$all_pre" ]; then
-            local free=""
-            [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -gt "$spent" ] || free=1
-            if [ -z "$any_flaky" ] && [ -n "$free" ]; then
+            if [ "$(ledger_field "$gate" "$dispatch" spent "$closing")" -le "$spent" ]; then
                 echo "PRE-EXISTING ONLY: every red id was red at the baseline too — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); list them under PRE-EXISTING: and carry on"
-            elif [ -z "$any_flaky" ]; then
-                echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
-            elif [ -n "$free" ]; then
-                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY — this run is not counted (free run, at most $FREE_RUNS per gate per dispatch); name them in the report and carry on"
             else
-                echo "KNOWN REDS ONLY: every red id is PRE-EXISTING or FLAKY, but the $FREE_RUNS free runs are used — this run is counted"
+                echo "PRE-EXISTING ONLY: every red id was red at the baseline too, but the $FREE_RUNS free runs are used — this run is counted"
             fi
         fi
     fi
-    # A confirming run red only on PRE-EXISTING or FLAKY ids proved the fix.
+    # A confirming run red only on PRE-EXISTING ids proved the fix.
     if [ -n "$confirm" ] && [ "$code" != "0" ] && [ -z "$all_pre" ]; then
         echo "CONFIRMING RUN RED: $gate is still red after the fix — stop and report STATUS: partial"
         exit 3
@@ -2297,8 +2308,15 @@ elif gate == "phone":
     # Every bundle's line, not the last: a red one beside a green one is red.
     # The totals nest (class, bundle, "All tests"), so only the line under
     # "All tests" is counted, its skips left out.
-    ran, clean, top = 0, True, False
+    # On several copies of the phone at once Xcode prints no totals, only
+    # `Test case 'Class.name()' passed on 'Clone 1 of …'`: those are counted.
+    ran, clean, top, cases = 0, True, False, set()
     for line in lines:
+        m = re.match(r"Test case '(.+?)' (passed|failed|errored) on '", line)
+        if m and m.group(2) == "passed":
+            cases.add(m.group(1))
+        elif m:
+            clean = False
         if line.startswith("Test Suite '"):
             top = line.startswith("Test Suite 'All tests' passed")
         if re.search(r"Executed \d+ tests?\b", line):
@@ -2309,13 +2327,13 @@ elif gate == "phone":
                 ran += int(m.group(1)) - int(m.group(2) or 0)
     if clean and any("** TEST SUCCEEDED **" in l for l in lines) \
             and not any("** TEST FAILED **" in l for l in lines):
-        passed = ran
+        passed = ran or len(cases)
 else:
     total = None
     for line in lines:
-        m = re.search(r"Executed (\d+) tests?, with (\d+) failures?", line)
+        m = re.search(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?", line)
         if m:
-            total = (int(m.group(1)), int(m.group(2)))
+            total = (int(m.group(1)) - int(m.group(2) or 0), int(m.group(3)))
     if total and total[0] > 0 and total[1] == 0:
         passed = total[0]
 if not passed:
@@ -2496,33 +2514,6 @@ sys.exit(0 if needle in lines else 1)
 PY
 }
 
-# flaky_verdict <id>: the one line for an unowned id that is green at the
-# baseline. tools/flaky_tests.py may answer FLAKY, with proof; a missing tool,
-# a non-zero exit or a line that is not about this id is the YOURS it always
-# was.
-flaky_verdict() {
-    local id="$1" tool="$TOOLS_ROOT/tools/flaky_tests.py" tree answer="" left
-    [ -n "$FLAKY_DEADLINE" ] || FLAKY_DEADLINE=$(( $(date +%s) + FLAKY_BUDGET_S ))
-    left=$(( FLAKY_DEADLINE - $(date +%s) ))
-    if [ "$left" -le 0 ]; then
-        echo "YOURS $id (green at baseline) — the time for flaky checks in this classify is spent"
-        return 0
-    fi
-    tree="$(fingerprint flaky)"
-    if [ -n "$tree" ] && [ -f "$tool" ]; then
-        answer="$(python3 "$tool" check --root "$REPO" --scratch "$SCRATCH" --pytest "$PYTEST" \
-            --digest "$(delta_digest)" --within "$left" "$id" 2>/dev/null)" || answer=""
-    fi
-    case "$answer" in
-        *$'\n'*) echo "YOURS $id (green at baseline)" ;;
-        "FLAKY $id "*)
-            flaky_now "$id" "$tree" || printf '%s\t%s\n' "$tree" "$id" >> "$FLAKY"
-            printf '%s\n' "$answer" ;;
-        "YOURS $id "*) printf '%s\n' "$answer" ;;
-        *) echo "YOURS $id (green at baseline)" ;;
-    esac
-}
-
 # first_flight: a candidate dirty now, clean at baseline, absent from delta.
 # Candidates arrive on stdin; the Python program is a -c string so stdin
 # stays the pipe (a heredoc would swallow it).
@@ -2566,9 +2557,7 @@ sys.exit(1)
 # baseline is YOURS too (the rule fails toward fixing). The note goes after
 # the closing parenthesis. Before any of that, a candidate dirty now, clean
 # at baseline and absent from the delta is IN-FLIGHT (another run's work),
-# and an id with no owner at all is replayed and then checked the same way;
-# green at the baseline and not in flight, it may still be FLAKY
-# (`flaky_verdict`, at most $FLAKY_MOST such ids in a call).
+# and an id with no owner at all is replayed and then checked the same way.
 # A file dirty at baseline and changed again stays YOURS.
 cmd_classify() {
     [ $# -gt 0 ] || { echo "gate.sh classify: no test ids" >&2; exit 2; }
@@ -2622,7 +2611,6 @@ cmd_classify() {
     [ ${#pending[@]} -eq 0 ] || all+=("${pending[@]}")
     [ ${#replay[@]} -eq 0 ] || all+=("${replay[@]}")
     local verdicts line i
-    FLAKY_DEADLINE=""
     verdicts="$(cmd_baseline "${all[@]}")"
     if [ ${#replay[@]} -gt 0 ]; then
         for i in "${!replay[@]}"; do
@@ -2646,11 +2634,7 @@ cmd_classify() {
             echo "IN-FLIGHT $id ($flight changed by another run since this one's baseline — report it, never fix or count it)"
             grep -qxF -- "$id" "$IN_FLIGHT" 2>/dev/null || printf '%s\n' "$id" >> "$IN_FLIGHT"
         else
-            if [[ "$line" == "YOURS $id (green at baseline)"* ]] && [ "${#pending[@]}" -le "$FLAKY_MOST" ]; then
-                flaky_verdict "$id"
-            else
-                echo "YOURS $id ${line#*"$id" }"
-            fi
+            echo "YOURS $id ${line#*"$id" }"
         fi
     done
 }
@@ -2738,7 +2722,7 @@ print(int(last["dispatch"]))
 PY
 }
 
-# phone_newest: `ran` when this run's newest `phone` row is green, or red only
+# phone_newest: `ran` when this run's newest `phone` or `phone-targeted` row is green, or red only
 # on ids now on pre-existing.txt or in-flight.txt; else `red`, or `not run` when
 # there is no row (an unreadable ledger included).
 phone_newest() {
@@ -2752,7 +2736,7 @@ try:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row, dict) and row.get("gate") == "phone" and row.get("attempt") is not None:
+            if isinstance(row, dict) and row.get("gate") in ("phone", "phone-targeted") and row.get("attempt") is not None:
                 last = row
 except (OSError, ValueError):
     last = None

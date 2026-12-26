@@ -39,16 +39,47 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func addAppItems(to menu: NSMenu) {
         add(.shortcuts, to: menu)
         add(.flags, to: menu)
+        menu.addItem(stopItem())
+    }
+
+    static let stopTitle = "Stop Everything\u{2026}"
+
+    /// **A plain item, never a `WindowCommand`**: the commands grey while
+    /// another Dark Army window is key, and stopping must not. Tag -1, since
+    /// tag 0 is the first command's. It only opens Settings at the row with
+    /// its question showing; it never stops anything itself.
+    private func stopItem() -> NSMenuItem {
+        let item = NSMenuItem(title: Self.stopTitle,
+                              action: #selector(askToStop(_:)), keyEquivalent: "")
+        item.target = self
+        item.tag = -1
+        return item
+    }
+
+    @objc private func askToStop(_ sender: NSMenuItem) {
+        Self.postStopAsk()
+    }
+
+    /// The menus' and More's press.
+    static func postStopAsk() {
+        NotificationCenter.default.post(name: .panelOpenSettingsRow,
+                                        object: SettingsMenuModel.killRowId,
+                                        userInfo: ["ask": true])
     }
 
     func fileMenu() -> NSMenu {
         let menu = make("File")
         add(.newCard, to: menu)
         add(.newTerminal, to: menu)
+        add(.closeTerminal, to: menu)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Close",
-                                action: #selector(NSWindow.performClose(_:)),
-                                keyEquivalent: "w"))
+        // Aimed here, not at the first responder: a hosted terminal's view
+        // answers menu checks itself, and ⌘W there asks about its tab.
+        let close = NSMenuItem(title: "Close", action: #selector(pressClose(_:)),
+                               keyEquivalent: "w")
+        close.target = self
+        close.tag = -1
+        menu.addItem(close)
         return menu
     }
 
@@ -56,6 +87,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = make("View")
         for place in WindowPlace.views { add(.go(place), to: menu) }
         add(.map, to: menu)
+        add(.refresh, to: menu)
         menu.addItem(.separator())
         for command in [WindowCommand.sidebar, .column] { add(command, to: menu) }
         menu.addItem(.separator())
@@ -110,7 +142,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         if key.shift { mask.insert(.shift) }
         if key.option { mask.insert(.option) }
         if key.control { mask.insert(.control) }
-        item.keyEquivalent = key.character.lowercased()
+        // A capital is Shift to AppKit: lowercase "w" with a Shift mask also
+        // answers a plain ⌘W, which is Close's.
+        item.keyEquivalent = key.shift && key.character == "w"
+            ? "W" : key.character.lowercased()
         item.keyEquivalentModifierMask = mask
     }
 
@@ -132,7 +167,9 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// A greyed item gives its key up, so the press reaches whoever owns it.
     func refresh() {
         for (item, command, key) in items {
-            let terminalOwns = keys.terminalFocused && !(key.map(WindowCommands.passesTerminal) ?? true)
+            let terminalOwns = keys.terminalFocused
+                && (!(key.map(WindowCommands.passesTerminal) ?? true)
+                    || WindowCommands.pageKeys.contains(command))
             if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
                 item.keyEquivalent = ""
             } else {
@@ -154,6 +191,26 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard items.indices.contains(item.tag) else { return true }
         return enabled(items[item.tag].command)
+    }
+
+    /// ⌘W: with the main window key, the caret in a hosted terminal and a
+    /// tab that can be closed, it asks about that tab; while a question is
+    /// open it does nothing; otherwise the window that has the keys closes,
+    /// as it always did.
+    @objc private func pressClose(_ sender: NSMenuItem) {
+        let key = keyWindow()
+        // Only where the question is: Settings, opened over it, still closes.
+        if keys.tabQuestionOpen,
+           key == nil || key === window() || KeyRouter.popupKeepsKeys(key, main: window()) {
+            return
+        }
+        if let main = window(), key === main, main.attachedSheet == nil,
+           keys.terminalFocused, nav.commandState.closableTab {
+            nav.noteAsked()
+            keys.send(.window(.closeTerminal), fromMenu: true)
+            return
+        }
+        key?.performClose(sender)
     }
 
     @objc private func press(_ sender: NSMenuItem) {

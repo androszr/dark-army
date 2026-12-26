@@ -159,7 +159,7 @@ the terminal name. The record carries `mode: "deploy"`, `remote` and
    <file> --ref <branch>`) when it has `workflow_dispatch`, since a workflow
    may refuse a re-run (stockHODL's TestFlight build number refuses
    `run_attempt` above 1), else `gh run rerun --failed` — at most
-   `deploy_ci_reruns` times — the preference behind Settings → Pipeline →
+   `deploy_ci_reruns` times — the preference behind Settings → Board →
    *Re-run checks GitHub never started* (Off, 1, 2 or 3; default
    `deploys.CI_RERUNS`, 2; clamped by
    `DeployVerbsMixin.set_deploy_ci_reruns`). A repository that re-runs such a
@@ -220,8 +220,8 @@ block. **There is no picks pause.** The assistant writes `findings.md`, fixes
 every BLOCK and FIX finding itself (a FIX finding it judges wrong is
 `STEP fix: skipped — why`), leaves WARN and NOTE alone, runs the covering
 tests, then **runs every suite the project's CI runs, whole**
-(`deploys.FULL_SUITE`: in Dark Army the host pytest, `ruff check .`, the
-panel's `swift test` and the phone app's release build,
+(`deploys.FULL_SUITE`: in Dark Army `python3 tools/deploy_suites.py` (*The
+suites, in one command*, below), and the phone app's release build,
 `tools/phone_archive_check.py --since <remote>/<branch>` through
 `tools/suite_lock.py`, whose exit 1 or 2 is a BLOCK and whose `GAP:` line is
 repeated word for word in the `STEP push` line; *When GitHub goes red*) and
@@ -247,6 +247,39 @@ published in the snapshot's `review` section like any other, with `mode`.
 **The press is the permission.** DEPLOY is armed then confirmed on both
 clients, and the confirmation names what happens ("Review, commit and
 push?"). It authorises commit and push for that run and nothing else.
+
+### The suites, in one command
+
+`tools/deploy_suites.py [--suite lint|host|panel|all]` (default `all`, stdlib
+only) prints one result line per suite:
+
+- **lint**: `ruff check .`, always.
+- **host**: `gate.sh reuse pytest-full`. A readable `REUSE` of a run on this
+  commit prints `REUSED host — passed <time>, <n> tests, same code` and runs
+  the guard set alone (`gate.sh run pytest-guard`). Anything else, an error or
+  an unreadable answer included, runs the whole suite on eight workers in the
+  shared queue (`gate.sh run pytest-full <n> --closing`) and says how long it
+  waited.
+- **panel**: `gate.sh reuse swift` on the same terms, else the build and test
+  through `gate.sh run swift`.
+
+Exit 0 only when every suite asked for is green; 1 a red one (a BLOCK,
+whoever caused it: it never calls `classify`); 75 `WAITED OUT`, nothing ran;
+76 `STUCK`, the queue ended the run. After 75 run it again; after 76 once more,
+and a second `STUCK` is a BLOCK. One call can outlast a tool call, so run it in
+the background or one `--suite` at a time.
+
+**What is reused** is an earlier deploy's run on the same commit and files:
+`gate.sh`'s proof covers every file's bytes and mode, untracked files and the
+tools, and the script also requires the run's `head:` to be the current commit
+(`reuse` alone accepts an ancestor). A card's run is never reused, so a reuse
+helps a deploy pressed again on unchanged code (a stopped security step, a
+refused push, a run that died). The logs and `ship-attempts.json` live in
+`~/.dark-army/deploy-suites` (0700), shared by deploys; the logs of the newest
+10 calls are kept, and each gate's newest run.
+
+A deploy gets this command once the app is rebuilt; until then it runs the
+older, slower one.
 
 ## When GitHub goes red
 

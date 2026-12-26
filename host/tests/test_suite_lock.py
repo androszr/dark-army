@@ -1157,6 +1157,23 @@ def test_the_destination_is_read_from_the_programs_own_arguments():
                 " EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64") == ({"AB"}, set())
 
 
+@pytest.mark.parametrize("args, name, counted", [
+    (PHONE_DEST, "Clone 2 of iPhone Air", True),
+    (PHONE_DEST, "Clone 2 of iPhone 17", False),
+    ("-destination platform=iOS Simulator,id=AB", "Clone 1 of iPhone Air", True),
+])
+def test_a_copy_xcode_made_of_the_phone_counts_as_the_phone(tmp_path, args, name, counted):
+    tool = _load()
+    folder = tmp_path / "XCTestDevices/COPY"
+    folder.mkdir(parents=True)
+    (folder / "device.plist").write_bytes(plistlib.dumps({"name": name, "UDID": "COPY"}))
+    program = f"{folder}/data/Containers/Bundle/Application/CD/BobPhone.app/BobPhone"
+    found = tool.SIMULATOR_APP.match(program)
+    watch = tool.Watch(1, 300.0, 0.0, 0.0, 0.0)
+    assert watch._on(tool.phones_in(_TEST + args), found.group("udid"),
+                     found.group("phone")) is counted
+
+
 def test_the_table_names_the_program_of_every_row_spaces_and_all(monkeypatch):
     tool = _load()
     out = ("  7  1 Thu Dec 24 17:00:00 2026   1:02.50 /Applications/Dark Army.app/x/y\n"
@@ -1189,10 +1206,13 @@ def test_end_to_end_only_the_runs_own_phone_keeps_it_from_being_stuck(lock, tmp_
                                                                       udid, code):
     # The limit leaves a loaded Mac room: the app needs 1 s of processor time
     # in any 10 s. `xcodebuild` alone would be ended well before it finishes.
+    # The stuck case ends about 10 s in; its sleep is long because one look at
+    # the programs that comes back empty rightly starts the 10 s again.
     app = subprocess.Popen(_pretend(_app(tmp_path, udid), _SPIN % 60))
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 25"),
-                    timeout=90)
+        done = _run("--idle-limit", "10", "--",
+                    *_pretend_xcodebuild(tmp_path, "sleep %d" % (120 if code else 25)),
+                    timeout=180)
     finally:
         app.kill()
         app.wait()
@@ -1496,7 +1516,7 @@ CARD = "0a1b2c3d"
 GATE = REPO / ".claude/skills/buildidea/gate.sh"
 PLAYBACK = REPO / "host/tests/fixtures/suite_lock/card_runs_2026_12_24.jsonl"
 HOST_SUITE = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+PANEL_SUITE = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 PHONE_SCRIPT = ('cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
                 '-destination "platform=iOS Simulator,name=iPhone Air" '
                 '-skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"')

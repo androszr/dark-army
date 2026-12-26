@@ -1,17 +1,16 @@
 import Combine
 import Foundation
 
-/// The Reports page's own view state: the search line, the project row, the
-/// list, the text search's hits and the keyboard highlight. Held by
-/// `PanelView` in a plain `@State` — which does not observe it — and observed
-/// by the rail and the pane alone, so a keystroke or an arrow redraws the
-/// Reports page and not the whole window (`plans/2026-12-05-panel-redraw-speed.md`,
-/// item 1). The merged, sorted, mapped rows and the per-project counts are
-/// folded once per input change here, never per body.
+/// The Library's report list state: the search, the list, the text search's
+/// hits and the folds. Held by `LibraryState`; the merged, sorted, mapped rows
+/// and the per-project counts are folded once per input change here, never per
+/// body (`plans/2026-12-05-panel-redraw-speed.md`, item 1).
 @MainActor
 final class ReportsPageState: ObservableObject {
     @Published var search = ""
     @Published var project = ""
+    /// The sidebar's chosen projects; empty is all of them.
+    @Published var scope: Set<String> = []
     @Published var index = ScoutReportIndex() { didSet { indexRev &+= 1; highlight = nil } }
     /// The text search's reply, beside `index` so the rail's count and the
     /// pane's list read one merged list.
@@ -36,6 +35,7 @@ final class ReportsPageState: ObservableObject {
         var hitsRev: Int
         var search: String
         var project: String
+        var scope: Set<String>
     }
 
     struct RowsKey: Equatable {
@@ -63,7 +63,8 @@ final class ReportsPageState: ObservableObject {
     private(set) var countFolds = 0
 
     private var currentVisibleKey: VisibleKey {
-        VisibleKey(indexRev: indexRev, hitsRev: hitsRev, search: search, project: project)
+        VisibleKey(indexRev: indexRev, hitsRev: hitsRev, search: search, project: project,
+                   scope: scope)
     }
 
     /// The instant filter's rows and the text search's hits merged, narrowed
@@ -74,6 +75,7 @@ final class ReportsPageState: ObservableObject {
         visibleFolds += 1
         visibleRows = ScoutReportsPane.visible(index, search: search,
                                                project: project, hits: hits)
+            .filter { scope.isEmpty || scope.contains($0.project) }
         visibleKey = key
         return visibleRows
     }
@@ -85,11 +87,18 @@ final class ReportsPageState: ObservableObject {
         rowFolds += 1
         sortedRows = ScoutReportSort.named(sortRaw).sorted(rows)
         listRows = sortedRows.map { row in
-            ReportListRow(id: row.path, title: row.displayTitle,
-                          subtitle: row.verdict, dateLine: ScoutDateLines.line(row),
+            ReportListRow(id: row.path,
+                          title: LibraryRules.reportTitle(verdict: row.verdict),
+                          subtitle: row.question.isEmpty ? row.displayTitle : row.question,
+                          dateLine: ScoutDateLines.line(row),
                           projectLabel: row.project, snippet: row.snippet,
                           badges: ScoutReportBadges.items(row),
-                          badgesSpoken: ScoutReportBadges.spoken(row))
+                          badgesSpoken: ScoutReportBadges.spoken(row),
+                          unchecked: row.checked == false,
+                          amber: LibraryRules.amber(verdict: row.verdict,
+                                                    recommendation: row.recommendation),
+                          answer: LibraryRules.answerWord(
+                              recommendation: row.recommendation))
         }
         rowsKey = key
         return sortedRows

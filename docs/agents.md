@@ -20,7 +20,7 @@ In the order they take their turn.
 | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | Turns an idea into a written plan a person can read and approve. | First, before anything is built (`/buildidea` Phase 3), and again on `iterate` (Phase 5). | One new file under `plans/`, and nothing else |
 | `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/buildidea` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
 | `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/buildidea` Phase 6f). | No |
-| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | After the promises check passes (`/buildidea` Phase 6.7). | No |
+| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | Beside the promises check (`/buildidea` Phase 6.7). | No |
 | `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Before release (`/buildidea` Phase 6.8), when packaging, saved data or a press that ends or deletes something changed, and on demand via `/integration-pass`. | No |
 | `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/buildidea` Phase 6.9) when the change touches a door into the app, and on demand. | No |
 
@@ -87,16 +87,18 @@ its own project's rows), `card`, `plan`, `dispatches`
 (count per reason), `gate_attempts`, `gate_seconds`
 (`{gate: {cpu, wall, runs}}`), `pre_existing`, `in_flight`, `verify`,
 `audit`, `integration`, `security`, `closed`, `check_file`, `friction`
-(`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
+(`title`, `status`), `rules` (`finding`, `rule`, `ok`), `failed_tests`
+(`{gate: [ids]}`, every id seen red in the run's attempt ledger, at most 200
+a gate and 300 characters an id, with `failed_tests_dropped` when ids were
+cut; `{}` is a run with no red test) and `tests_added` (`{functions, files}`:
+test functions added minus removed and new test files since the run's
+baseline commit, as `loop.py tests-added` prints). A row without `failed_tests`
+or `tests_added` means not recorded, never none; `tools/suite_cost.py failing`
+lists the tests red on most cards, and a test that never fails is not thereby
+safe to delete. It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
 keeps only a day, so the retrospective's API-error figure is the last day,
 machine-wide.
-
-**`flaky-tests.jsonl`** sits beside it, 0600, one JSON line per `FLAKY` answer
-of `tools/flaky_tests.py`, trimmed from 5,000 to 4,000 lines: `v` (1), `at`,
-`test`, `card`, `root`, `head`, `digest`, `load`, `cores`, `failure` (at most
-300 characters), `log` (the red gate log, one row each). Readers ignore
-unknown keys, default missing ones and skip a broken line.
 
 ## The step map
 

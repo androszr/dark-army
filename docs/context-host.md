@@ -60,7 +60,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
 
 - **Action journal** — `docs/action-journal.md`.
 
-- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`.
+- **Steering queue** — everything typed into a session waits in that session's steering lane, journalled before it is typed and replayed after a restart only while fresh — `steering.py`, `board_steering_store.py`, `daemon_steering.py`; what waits and what was not delivered rides each row as `message_queue`, composed on the loop in `_collect_agent_stubs`; at the desk a person may cancel a waiting message of their own or send an undelivered one again (`cancel_waiting_message` / `resend_waiting_message`); `docs/steering-queue.md`. Nothing of Dark Army's is typed over a person's unsent draft (`input_draft.py`; `docs/pty-broker-contract.md`, *A draft keeps apart*).
 
 - **dark_army_daemon/** — Async Python daemon (asyncio): session state
   tracking with staleness eviction and subagent lifecycle tracking. The board
@@ -740,11 +740,13 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     every failure ends in silence and a log line. `title` is "<nickname>
     needs you", `subtitle` is `project · branch`, `body` is the card's
     question and **never empty**; `threadIdentifier` is the session. Taps
-    route through `_on_notification_action` to `reveal` / `dismiss` / `mute`,
-    plus `open` — **a click on the banner's body** opens Dark Army's panel on that
-    agent (`_open_panel_on` → `PanelProcess.show(..., focus=sid)` →
-    `FocusRouter`; `show` rather than `toggle`); the button is **Open in
-    Editor**. `Notification Settings…` deep-links to this app's row in
+    route through `_on_notification_action` to `answer` / `allow` / `deny` /
+    `undo` / `mute`, plus `open` — the **Open** button and **a click on the
+    banner's body** open Dark Army's panel on that agent (`_open_panel_on` →
+    `PanelProcess.show(..., focus=sid)` → `FocusRouter`; `show` rather than
+    `toggle`). Answering from a notification, the five-second hold and the lost
+    answer are `banner_answers.py` and `docs/session-state-contract.md`, *What
+    a notification offers*. `Notification Settings…` deep-links to this app's row in
     System Settings.
   - **`build_check.py`**, **`logsetup.py`**, **`dev_build.py`** — the build's
     decisions, the day-long log and the rebuild: `docs/menubar-app-contract.md`.
@@ -862,7 +864,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   a Claude session whose usage-limit card is still up once the reset the
   card or the statusline named has passed (plus `MARGIN_SECONDS`), at most
   `MAX_ATTEMPTS` times, and the row carries `limit_resume_at` until it does
-  (`set_limit_resume`, on by default; `test_limit_resume.py`).
+  (`set_limit_resume`, on by default; `test_limit_resume.py`). A Review &
+  merge reviewer it will not carry on in time is closed by its identity check
+  and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
+  *Review and merge*).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
   and autopilot*) is not an eighth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
@@ -902,8 +907,8 @@ catalogue is `analytics/events.md`.
   choices and a `router_model` row key; its contract is `docs/local-model.md`,
   *The model router*.
   **Split traffic** (`split_proxy.py`, `daemon_split.py`): a loopback proxy on
-  the constant port 19877, started the first time Settings → Board → Local model
-  → *Send some work to the local model* leaves Off and kept until shutdown; `dispatch.split_argv` leads
+  the constant port 19877, started the first time Settings → Models → Local model
+  → *Send some work to the local model* leaves Off, kept until shutdown; `dispatch.split_argv` leads
   a Claude start (after the account lead, never a local or router launch) with
   `ANTHROPIC_BASE_URL`, the Haiku (and helper) model variables and loopback
   added to `NO_PROXY`/`no_proxy`;

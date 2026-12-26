@@ -53,9 +53,7 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
                DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"),
                # Never the Mac's own crash reports.
                DARK_ARMY_CRASH_DIR=str(scratch / "crashes"),
-               DARK_ARMY_CRASH_WAIT="0",
-               # Never the Mac's own record of flaky tests.
-               DARK_ARMY_FLAKY_RECORD=str(scratch / "flaky-record.jsonl"))
+               DARK_ARMY_CRASH_WAIT="0")
     env.update(extra_env or {})
     return subprocess.run(["bash", str(script), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
@@ -796,9 +794,10 @@ def test_pytest_gates_run_from_host(run):
 
 
 @pytest.mark.parametrize("gate, ran_in", [
-    ("pytest-targeted", "host"), ("swift", "panel"), ("compileall", "ios"), ("bundle", "ios"),
+    ("pytest-targeted", "host"), ("swift", "panel"), ("compileall", "host"), ("bundle", "host"),
+    ("node", "ios"),
 ])
-def test_only_the_pytest_and_swift_gates_move_by_themselves(run, gate, ran_in):
+def test_the_gates_with_a_home_move_there_by_themselves(run, gate, ran_in):
     repo, scratch = run
     (repo / "ios").mkdir()
     (repo / "panel").mkdir()
@@ -809,20 +808,52 @@ def test_only_the_pytest_and_swift_gates_move_by_themselves(run, gate, ran_in):
     assert f"cwd: {repo / ran_in}\n" in log
 
 
+@pytest.mark.parametrize("gate, words, ran", [
+    ("compileall", ["sh", "-c", "cd host && echo ok"], "argv: sh -c echo ok"),
+    ("pytest-targeted", ["sh", "-c", "cd host && echo ok"], "argv: sh -c echo ok"),
+    ("swift", ["sh", "-c", "cd panel && echo ok"], "-- sh -c echo ok"),
+])
+def test_a_leading_cd_to_the_gates_own_folder_is_dropped(run, gate, words, ran):
+    repo, scratch = run
+    (repo / "panel").mkdir()
+    done = _gate(repo, scratch, "run", gate, "1", "--", *words)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _argv_line(scratch, f"gate-{gate}-d1-a0.log").endswith(ran)
+
+
+def test_a_dispatch_that_is_no_number_is_refused_before_anything_runs(run):
+    repo, scratch = run
+    for words in (("run", "pytest-targeted", "v1", "--", "sh", "-c", "touch ran"),
+                  ("dispatch", "v1", "initial")):
+        done = _gate(repo, scratch, *words)
+        assert done.returncode == 2 and "not 'v1'" in done.stderr
+    assert not (repo / "host/ran").exists()
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_two_different_lint_failures_are_not_the_same_one(run):
+    repo, scratch = run
+    for row, code in (("a.py:1:1: F401 unused", 1), ("b.py:9:1: E741 name", 1)):
+        done = _gate(repo, scratch, "run", "ruff", "1", "--", "sh", "-c",
+                     f"echo '{row}'; echo 'Found 1 error.'; exit 1")
+        assert done.returncode == code, done.stdout
+    assert [r["failing_ids"] for r in _ledger(scratch)] == [
+        ["a.py:1:1: F401 unused"], ["b.py:9:1: E741 name"]]
+
+
 def test_the_gates_table_adds_no_cd_where_the_helper_moves():
     text = IMPLEMENTER.read_text(encoding="utf-8")
     rows = {}
     for name in ("pytest-targeted", "pytest-full", "swift", "compileall", "bundle"):
         (rows[name],) = [line for line in text.splitlines()
                          if line.startswith("| ") and f"(`{name}`)" in line.split("|")[1]]
-    for name in ("pytest-targeted", "pytest-full", "swift"):
-        assert "`cd " not in rows[name], rows[name]
-    for name in ("compileall", "bundle"):
-        assert "`cd host && " in rows[name], rows[name]
+    for name, row in rows.items():
+        assert "`cd " not in row, name
     flat = _flat(IMPLEMENTER)
-    assert "the `pytest-*` gates in `host/`, the swift gate in `panel/`" in flat
+    assert ("the `pytest-*` gates, `compileall` and `bundle` in `host/`, the swift gates in "
+            "`panel/`") in flat
     assert "cwd you are in" not in flat
-    assert "give it those commands without their `cd`" in _flat(IMPLEMENT)
+    assert "Give `gate.sh run` those commands without their `cd`" in _flat(IMPLEMENT)
 
 
 def test_the_usage_text_says_where_a_gate_runs_and_ends_at_the_header(tmp_path):
@@ -978,13 +1009,10 @@ def test_the_briefs_name_the_helper_and_the_three_classes():
     assert "gate.sh snapshot" in _flat(IMPLEMENT)
     assert "gate.sh venv" in _flat(COMMON)
     assert "not counted" in _flat(IMPLEMENTER)
-    assert "one of four words" in _flat(IMPLEMENTER)
-    assert 'FLAKY: <ids or "none">' in _flat(IMPLEMENTER)
-    assert "FLAKY" in _flat(VERIFIER)
+    assert "one of three words" in _flat(IMPLEMENTER)
     assert "Never wave a bare red through" in _flat(VERIFIER)
-    for path in (IMPLEMENT, COMMON, ADAPTER):
-        assert "FLAKY" in _flat(path), path
-    assert "flaky.txt" in _flat(IMPLEMENT)
+    for path in (IMPLEMENTER, VERIFIER, IMPLEMENT, COMMON, ADAPTER):
+        assert "flaky" not in _flat(path).lower(), path
 
 
 def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
@@ -1003,7 +1031,7 @@ def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
 
 def test_the_fix_loop_names_the_touched_run():
     """The fast tier left the briefs: a fix is checked by the failing ids and
-    the touched run, and the one full run comes after the reviews."""
+    the touched run, and the last check comes after the reviews."""
     for path in (IMPLEMENTER, IMPLEMENT):
         text = _flat(path)
         assert "pytest-fast" not in text, path
@@ -1014,7 +1042,7 @@ def test_the_fix_loop_names_the_touched_run():
     assert "AT THE FULL RUN" in _flat(VERIFIER)
     assert "pass: closing" in _flat(VERIFIER) and "pass: closing" in _flat(IMPLEMENT)
     implement = _flat(IMPLEMENT)
-    assert "### Phase 6.10: the one full run" in implement
+    assert "### Phase 6.10: the last check" in implement
     assert "gate.sh reuse pytest-full" in implement
     assert "gate.sh run pytest-full" in implement
 
@@ -1204,7 +1232,7 @@ def test_the_verifier_runs_its_suites_through_the_helper():
     # the run both yield to the person's foreground.
     lock = "low-priority.sh python3 ../tools/suite_lock.py --"
     assert f"{lock} .venv/bin/pytest -q -n 8 -p no:cacheprovider" in text
-    assert f"{lock} sh -c 'swift build --build-tests && swift test --skip-build'" in text
+    assert f"{lock} sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'" in text
 
 
 def test_ci_runs_at_normal_priority():
@@ -1235,7 +1263,7 @@ def test_the_allow_list_names_the_helper_no_wider():
 # either accepts the log (`REUSE`) or runs the suite again (`RERUN <reason>`).
 
 PYTEST_CANON = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-SWIFT_CANON = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+SWIFT_CANON = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 STUB_PYTEST = (
     "#!/bin/sh\n"
     'printf "%s\\n" "${STUB_SUMMARY:-5 passed in 0.10s}"\n'
@@ -1245,8 +1273,13 @@ STUB_PYTEST = (
 STUB_SWIFT = (
     "#!/bin/sh\n"
     '[ "$1" = "--version" ] && { echo "stub swift 1.0"; exit 0; }\n'
-    '[ "$1" = "test" ] && echo "${STUB_SWIFT_SUMMARY:-Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds}"\n'
     "exit 0\n"
+)
+#: Stands in for `tools/panel_tests.py`, which prints this one line last.
+STUB_PANEL_TESTS = (
+    "import os\n"
+    "print(os.environ.get('STUB_SWIFT_SUMMARY')\n"
+    "      or 'Executed 12 tests, with 0 tests skipped and 0 failures in 1.0 seconds')\n"
 )
 
 
@@ -1266,6 +1299,8 @@ def reuse_env(run, tmp_path):
     (repo / ".gitignore").write_text(".venv/\n", encoding="utf-8")
     (repo / "panel").mkdir()
     (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools/panel_tests.py").write_text(STUB_PANEL_TESTS, encoding="utf-8")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "stubs")
     env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
@@ -1394,11 +1429,11 @@ def test_reuse_refuses_a_commit_that_is_no_descendant(reuse_env):
     assert _first(done) == "RERUN the run's commit is not in HEAD's history"
 
 
-def test_reuse_keeps_the_commit_in_the_flaky_fingerprint(reuse_env):
+def test_a_fingerprint_of_any_other_name_keeps_the_commit(reuse_env):
     repo, scratch, env = reuse_env
 
     def print_of():
-        return _gate(repo, scratch, "fingerprint", "flaky", extra_env=env).stdout.strip()
+        return _gate(repo, scratch, "fingerprint", "other", extra_env=env).stdout.strip()
 
     before = print_of()
     _commit_all(repo)
@@ -2112,7 +2147,7 @@ def test_only_the_full_suite_has_a_closing_run(run):
 
 def test_the_closing_run_is_named_in_the_full_run_phase():
     text = _flat(IMPLEMENT)
-    section = text[text.index("### Phase 6.10: the one full run"):text.index("## Gates")]
+    section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
     assert "gate.sh run pytest-full <last dispatch> --closing" in section
     assert "--closing" not in _flat(IMPLEMENTER)
 
@@ -2135,6 +2170,15 @@ PHONE_LOG = "\n".join((
     "\t Executed 12 tests, with 0 failures (0 unexpected) in 1.0 (1.0) seconds",
     "Test Suite 'All tests' passed at 2026-12-22.",
     "\t Executed 5 tests, with 1 test skipped and 0 failures (0 unexpected) in 1.0 (1.0) seconds",
+    "** TEST SUCCEEDED **",
+))
+
+# What it prints instead when it tests on several copies of the phone at once.
+PHONE_LOG_COPIES = "\n".join((
+    "Test suite 'ATests' started on 'Clone 1 of iPhone Air - BobPhone (101)'",
+    "Test case 'ATests.testOne()' passed on 'Clone 1 of iPhone Air - BobPhone (101)' (0.012 seconds)",
+    "Test case 'BTests.testTwo()' passed on 'Clone 2 of iPhone Air - BobPhone (102)' (0.200 seconds)",
+    "Test case 'BTests.testOff()' skipped on 'Clone 2 of iPhone Air - BobPhone (102)' (0.001 seconds)",
     "** TEST SUCCEEDED **",
 ))
 
@@ -2222,6 +2266,19 @@ def test_reuse_phone_accepts_an_unchanged_green_run_on_any_iphone(phone_env, nam
     assert done.returncode == 0, done.stdout + done.stderr
     assert _first(done).startswith("REUSE ") and _first(done).endswith("gate-phone-d1-a0.log")
     assert "passed: 16" in done.stdout.splitlines()
+
+
+@pytest.mark.parametrize("output, first", [
+    (PHONE_LOG_COPIES, "REUSE "),
+    (PHONE_LOG_COPIES.replace("** TEST SUCCEEDED **", ""), "RERUN no passing summary"),
+    (PHONE_LOG_COPIES.replace("testTwo()' passed", "testTwo()' failed"), "RERUN no passing summary"),
+], ids=["green", "cut-off", "red"])
+def test_reuse_phone_reads_a_run_on_several_copies_of_the_phone(phone_env, output, first):
+    repo, scratch, env = phone_env
+    _phone_run(repo, scratch, env, STUB_PHONE_LOG=output)
+    done = _phone_reuse(repo, scratch, env)
+    assert _first(done).startswith(first), done.stdout
+    assert ("passed: 2" in done.stdout.splitlines()) is (first == "REUSE ")
 
 
 def _ios_byte(repo):
@@ -3174,129 +3231,11 @@ def test_the_ledger_row_is_written_under_a_comma_decimal_locale(run):
     assert [row["gate"] for row in _ledger(scratch)] == ["lint"]
 
 
-# --- the fourth answer: FLAKY ---------------------------------------------
+# --- an unowned red is the change's own --------------------------------------
 
-_TEST_A = "tests/test_thing.py::test_a"
-_RED_A = ["sh", "-c", 'echo "FAILED tests/test_thing.py::test_a - boom"; exit 1']
-
-
-def _with_tool(tmp_path: Path, body: "str | None") -> Path:
-    """A copy of the helper in a tool root of its own, beside a stand-in
-    `tools/flaky_tests.py` (none when `body` is None). The stand-in records
-    each id it is asked about in `asked.txt`."""
-    root = tmp_path / "toolroot"
-    skill = root / ".claude/skills/buildidea"
-    skill.mkdir(parents=True, exist_ok=True)
-    for name in ("gate.sh", "low-priority.sh"):
-        shutil.copy2(GATE.with_name(name), skill / name)
-    if body is not None:
-        (root / "tools").mkdir(exist_ok=True)
-        (root / "tools/flaky_tests.py").write_text(
-            "import sys\nident = sys.argv[-1]\n"
-            f"open({str(tmp_path / 'asked.txt')!r}, 'a').write(ident + '\\n')\n"
-            + body, encoding="utf-8")
-    return skill / "gate.sh"
-
-
-_SAYS_FLAKY = "print('FLAKY ' + ident + ' (passes alone)')\n"
-
-
-def _asked(tmp_path: Path) -> list[str]:
-    path = tmp_path / "asked.txt"
-    return path.read_text(encoding="utf-8").split() if path.exists() else []
-
-
-def test_classify_says_flaky_only_through_the_tool(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.splitlines()[0].startswith(f"FLAKY {_TEST_A} "), done.stdout + done.stderr
-    digest = _gate(repo, scratch, "fingerprint", "flaky").stdout.strip()
-    assert (scratch / "flaky.txt").read_text(encoding="utf-8") == f"{digest}\t{_TEST_A}\n"
-
-    (scratch / "flaky.txt").unlink()
-    script = _with_tool(tmp_path, "print('YOURS ' + ident + ' (green at baseline) — a reason')\n")
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.splitlines()[0] == f"YOURS {_TEST_A} (green at baseline) — a reason"
-    assert not (scratch / "flaky.txt").exists()
-
-
-@pytest.mark.parametrize("body", [
-    None, "print('FLAKY ' + ident + ' (x)')\nsys.exit(1)\n", "print('nonsense')\n",
-    "print('FLAKY tests/other.py::test_q (x)')\n", "raise RuntimeError('boom')\n",
-], ids=["missing", "exit-1", "garbage", "another-id", "crash"])
-def test_a_missing_or_broken_flaky_tool_means_yours(run, tmp_path, body):
-    repo, scratch = run
-    done = _gate(repo, scratch, "classify", _TEST_A, script=_with_tool(tmp_path, body))
-    assert done.stdout.splitlines()[0] == f"YOURS {_TEST_A} (green at baseline)", done.stdout
-    assert not (scratch / "flaky.txt").exists()
-
-
-def test_an_owned_or_unreplayed_id_never_asks_the_tool(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    done = _gate(repo, scratch, "classify", "tests/test_thing.py::test_b",
-                 "tests/test_other.py::test_x", "tests/test_thing.py::test_missing",
-                 script=script)
-    assert "FLAKY" not in done.stdout, done.stdout
-    (repo / "host/tests/test_thing.py").write_text("def test_a():\n    assert True\n",
-                                                   encoding="utf-8")
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.startswith("IN-FLIGHT"), done.stdout
-    assert _asked(tmp_path) == []
-
-
-def test_a_flaky_red_is_free_and_does_not_stop_the_build(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-
-    def red():
-        return _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-
-    assert red().returncode == 1
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    second = red()
-    assert second.returncode == 1 and "SAME FAILURE TWICE" not in second.stdout
-    assert "KNOWN REDS ONLY:" in second.stdout, second.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == []
-    assert _ledger(scratch)[-1]["all_failing_ids"] == [_TEST_A]
-    # Two free runs, then they count: three counted make the budget.
-    codes = [red().returncode for _ in range(3)]
-    assert codes == [1, 1, 1]
-    assert red().returncode == 3
-
-
-def test_a_flaky_id_is_judged_again_after_an_edit(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    (repo / "new.txt").write_text("an edit\n", encoding="utf-8")
-    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    assert "KNOWN REDS ONLY" not in done.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == [_TEST_A]
-
-
-@pytest.mark.parametrize("move", ["untracked-rename", "commit"])
-def test_a_flaky_excuse_does_not_survive_a_change_the_delta_cannot_see(run, tmp_path, move):
-    """Both leave `git diff HEAD` plus the untracked bytes exactly as they were."""
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    (repo / "new.txt").write_text("new\n", encoding="utf-8")
-    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    before = _gate(repo, scratch, "digest").stdout
-    if move == "commit":
-        _git(repo, "commit", "-q", "--allow-empty", "-m", "moved")
-    else:
-        (repo / "new.txt").rename(repo / "renamed.txt")
-    assert _gate(repo, scratch, "digest").stdout == before
-    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    assert "KNOWN REDS ONLY" not in done.stdout, done.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == [_TEST_A]
-
-
-def test_flaky_checks_of_one_classify_share_one_time_budget(run, tmp_path):
+def test_an_unowned_id_green_at_the_baseline_is_yours_every_time(run):
+    """No answer excuses it: not a first look, and not an excuse an older run
+    left in the scratch folder."""
     repo, scratch = run
     (repo / "host/tests/test_two.py").write_text(
         "import pytest\n\n\n@pytest.mark.parametrize('n', range(2))\n"
@@ -3304,36 +3243,22 @@ def test_flaky_checks_of_one_classify_share_one_time_budget(run, tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "two")
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    # A stand-in clock: the first check takes 301 s of the 300, on any Mac.
-    clock = tmp_path / "bin" / "date"
-    clock.parent.mkdir()
-    clock.write_text(
-        "#!/bin/sh\n[ \"$1\" = +%s ] || exec /bin/date \"$@\"\n"
-        f"if [ -e '{tmp_path / 'asked.txt'}' ]; then echo 1301; else echo 1000; fi\n",
-        encoding="utf-8")
-    clock.chmod(0o755)
-    ids = [f"tests/test_two.py::test_n[{n}]" for n in range(2)]
-    done = _gate(repo, scratch, "classify", *ids, script=script,
-                 extra_env={"PATH": f"{clock.parent}{os.pathsep}{os.environ['PATH']}"})
-    first, second = done.stdout.splitlines()[:2]
-    assert first.startswith(f"FLAKY {ids[0]} "), done.stdout
-    assert second.startswith(f"YOURS {ids[1]} (green at baseline) — ") and "time" in second
-    assert _asked(tmp_path) == [ids[0]]
+    ids = ["tests/test_thing.py::test_a", "tests/test_two.py::test_n[0]",
+           "tests/test_two.py::test_n[1]"]
+    key = _gate(repo, scratch, "fingerprint", "flaky").stdout.strip()
+    (scratch / "flaky.txt").write_text("".join(f"{key}\t{i}\n" for i in ids), encoding="utf-8")
 
+    done = _gate(repo, scratch, "classify", *ids)
+    assert done.stdout.splitlines() == [f"YOURS {i} (green at baseline)" for i in ids], (
+        done.stdout + done.stderr)
 
-def test_more_than_twenty_unowned_reds_are_never_flaky(run, tmp_path):
-    repo, scratch = run
-    (repo / "host/tests/test_many.py").write_text(
-        "import pytest\n\n\n@pytest.mark.parametrize('n', range(21))\n"
-        "def test_n(n):\n    pass\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "many")
-    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
-    ids = [f"tests/test_many.py::test_n[{n}]" for n in range(21)]
-    done = _gate(repo, scratch, "classify", *ids, script=_with_tool(tmp_path, _SAYS_FLAKY))
-    assert done.stdout.count("YOURS ") == 21 and "FLAKY" not in done.stdout, done.stdout
-    assert _asked(tmp_path) == []
+    red = ["sh", "-c", 'echo "FAILED tests/test_thing.py::test_a - boom"; exit 1']
+    first = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *red)
+    second = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *red)
+    assert first.returncode == 1 and "not counted" not in first.stdout, first.stdout
+    assert second.returncode == 4 and "SAME FAILURE TWICE" in second.stdout, second.stdout
+    assert "not counted" not in second.stdout, second.stdout
+    assert [row["failing_ids"] for row in _ledger(scratch)] == [[ids[0]], [ids[0]]]
 
 
 # --- the short command for a few phone tests -------------------------------------
@@ -3370,6 +3295,7 @@ def test_phone_targeted_composes_queues_and_takes_the_iphones_lock(targeted):
     assert '-destination "platform=iOS Simulator,name=iPhone 18 Pro"' in argv
     assert '-derivedDataPath "$SCRATCH/build/phone"' in argv
     assert "-only-testing:BobPhoneTests/ActionReplyTests" in argv
+    assert "-parallel-testing-enabled NO" in argv
     log = (scratch / "gate-phone-targeted-d1-a0.log").read_text(encoding="utf-8")
     assert "simulator-lock: iPhone 18 Pro " in log
     (row,) = [r for r in _ledger(scratch) if r["gate"] == "phone-targeted"]
@@ -3414,6 +3340,90 @@ def test_a_77_of_the_tests_own_is_counted(targeted):
     assert len(_ledger(scratch)) == 1
 
 
+# --- the short command for a few panel test classes ---------------------------
+
+
+@pytest.fixture
+def panel_targeted(run):
+    repo, scratch = run
+    tests = repo / "panel/Tests/BobPanelTests"
+    tests.mkdir(parents=True)
+    (tests / "InboxTests.swift").write_text(
+        "final class InboxTests: XCTestCase {}\n", encoding="utf-8")
+    bin_dir = scratch / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "swift").write_text("#!/bin/sh\nexit ${STUB_EXIT:-0}\n", encoding="utf-8")
+    (bin_dir / "swift").chmod(0o755)
+    (repo / "tools").mkdir(exist_ok=True)
+    (repo / "tools/panel_tests.py").write_text(
+        "import sys\nprint('only', sys.argv[1:])\n", encoding="utf-8")
+    return repo, scratch, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}
+
+
+def _panel(repo, scratch, env, *words, **more):
+    return _gate(repo, scratch, "run", "swift-targeted", "1", "--", *words,
+                 extra_env={**env, **more})
+
+
+def test_swift_targeted_runs_the_named_classes_in_the_queue_and_green_is_free(panel_targeted):
+    repo, scratch, env = panel_targeted
+    for _ in range(4):
+        done = _panel(repo, scratch, env, "InboxTests")
+        assert done.returncode == 0, done.stdout + done.stderr
+    assert "only ['--only', 'InboxTests']" in done.stdout
+    assert "tools/suite_lock.py --label swift-targeted -- sh -c swift build" in _argv_line(
+        scratch, "gate-swift-targeted-d1-a0.log")
+
+
+@pytest.mark.parametrize("words", [(), ("InboxTest",), ("InboxTests; rm x",), ("--all",)])
+def test_swift_targeted_refuses_what_is_no_test_class_without_an_attempt(panel_targeted, words):
+    repo, scratch, env = panel_targeted
+    done = _panel(repo, scratch, env, *words)
+    assert done.returncode == 2 and "not an attempt" in done.stderr, done.stdout + done.stderr
+    assert not (scratch / "ship-attempts.json").exists()
+
+
+def test_swift_targeted_never_stands_in_for_the_whole_panel_suite(panel_targeted):
+    repo, scratch, env = panel_targeted
+    assert _panel(repo, scratch, env, "InboxTests").returncode == 0
+    done = _gate(repo, scratch, "reuse", "swift", extra_env=env)
+    assert done.returncode == 1 and _first(done) == "RERUN no run recorded"
+
+
+# --- whole suites once, affected tests until then, one repair for every finding ---
+
+
+def test_the_builder_never_runs_a_whole_app_suite_of_its_own():
+    rows = {line.split("|")[1].strip(): line for line in
+            IMPLEMENTER.read_text(encoding="utf-8").splitlines() if line.startswith("| P")}
+    for whole in ("Panel, whole (`swift`)", "Phone, whole (`phone`)"):
+        assert "**never of your own**" in rows[whole], whole
+    assert "gate.sh run swift-targeted" in rows["Panel, affected (`swift-targeted`)"]
+    assert "gate.sh run phone-targeted" in rows["Phone, affected (`phone-targeted`)"]
+
+
+def test_a_repair_after_the_full_run_starts_no_second_whole_suite():
+    text = _flat(IMPLEMENT)
+    section = text[text.index("### Phase 6.10: the last check"):text.index("## Gates")]
+    for words in ("**On a `card/` branch no whole suite runs**", "nothing lands without it",
+                  "gate.sh reuse pytest-touched", "each whole suite runs once", "run swift", "run phone",
+                  "**No whole suite runs twice**", "`repaired: yes`"):
+        assert words in section, words
+    assert "`repaired: yes`" in _flat(VERIFIER)
+    close = text[text.index("### Phase 7b"):]
+    assert ("on a `card/` branch `gate.sh reuse pytest-touched`, elsewhere "
+            "`gate.sh reuse pytest-full` still answers `REUSE`") in close
+
+
+def test_every_checker_answers_before_the_one_repair():
+    text = _flat(IMPLEMENT)
+    verify = text[text.index("### Phase 6f: blind verify"):text.index("### Phase 6.6")]
+    for words in ("**Every checker looks before anything is repaired.**",
+                  "Wait for all of them", "**one repair**", "the `gaps` of one dispatch"):
+        assert words in verify, words
+    assert "every checker's findings in one numbered list" in _flat(IMPLEMENTER)
+
+
 # --- phone tests before any checker ------------------------------------------
 
 def _phone_rows(scratch: Path, *rows: dict) -> None:
@@ -3439,12 +3449,13 @@ def test_phone_ran_skips_a_delta_with_no_ios_path(run):
 
 @pytest.mark.parametrize("rows, verdict", [
     ([], (1, "PHONE: not run")),
-    ([{"gate": "phone-targeted", **_PHONE_GREEN}], (1, "PHONE: not run")),
+    ([{"gate": "phone-targeted", **_PHONE_GREEN}], (0, "PHONE: ran")),
+    ([_PHONE_GREEN, {"gate": "phone-targeted", **_PHONE_RED}], (1, "PHONE: red")),
     ([_PHONE_GREEN], (0, "PHONE: ran")),
     ([_PHONE_GREEN, _PHONE_RED], (1, "PHONE: red")),
     ([_PHONE_RED, {**_PHONE_GREEN, "dispatch": 2}], (0, "PHONE: ran")),
     ([{"exit": 65, "failing_ids": []}], (1, "PHONE: red")),
-], ids=["no-run", "targeted-only", "green", "newest-red", "newest-green", "red-unread"])
+], ids=["no-run", "targeted-only", "targeted-red", "green", "newest-red", "newest-green", "red-unread"])
 def test_phone_ran_reads_the_newest_phone_row(run, rows, verdict):
     repo, scratch = run
     (scratch / "ship-delta-paths.txt").write_text("ios/BobPhone/X.swift\n", encoding="utf-8")

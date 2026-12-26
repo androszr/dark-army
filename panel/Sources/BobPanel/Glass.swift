@@ -54,9 +54,9 @@ enum GlassTint: Equatable {
     var color: Color? {
         switch self {
         case .none: return Glass.deepGreen
-        case .accent: return Theme.accent.opacity(Double(SignalTokens.Glass.tintAccent) / 100)
-        case .needsYou: return Theme.needsYou.opacity(Double(SignalTokens.Glass.tintNeedsYou) / 100)
-        case .well: return Color.black.opacity(Double(SignalTokens.Glass.tintWell) / 100)
+        case .accent: return Glass.accentTint
+        case .needsYou: return Glass.needsYouTint
+        case .well: return Glass.wellTint
         }
     }
 }
@@ -65,9 +65,18 @@ enum Glass {
     /// The smoke every glass surface lies on: Signal's canvas at 55%, so glass
     /// over a light menu bar or wallpaper reads as dark smoked glass, never
     /// milky (the Magpie rollout's lesson).
-    static let smoke = SignalTokens.canvas.opacity(0.55)
+    static let smoke = SignalTokens.canvas.opacity(0.55).inLight(Look.glassSmoke)
     /// Plain glass is not untinted: a deep Signal green at 55%.
     static let deepGreen = Color(red: 10 / 255, green: 46 / 255, blue: 28 / 255).opacity(0.55)
+        .inLight(Look.glassFill)
+    /// The tints. In light each is the look's soft fill: at its dark strength
+    /// the words on it would read under 4.5:1.
+    static let accentTint = Theme.accent.opacity(Double(SignalTokens.Glass.tintAccent) / 100)
+        .inLight(Look.accentSoft)
+    static let needsYouTint = Theme.needsYou.opacity(Double(SignalTokens.Glass.tintNeedsYou) / 100)
+        .inLight(Look.needsSoft)
+    static let wellTint = Color.black.opacity(Double(SignalTokens.Glass.tintWell) / 100)
+        .inLight(Look.glassFill)
 
     /// Corner radius of a tile or card when glass is on (10 → 14).
     static let cardRadius = SignalTokens.Glass.cardRadius

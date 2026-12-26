@@ -57,13 +57,14 @@ FOLDERS = {
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
+    # The answer card's one icon button, "Open this agent".
+    "AskCards.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way.
     "BoardQueueRow.swift": 1,
     "ChiefBanner.swift": 1,
-    "CommRail.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
     "DashboardStack.swift": 1,
@@ -77,9 +78,11 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
-    "SettingsSection.swift": 1,
-    "SettingsSidebar.swift": 1,
-    "TerminalsPane.swift": 1,
+    # A terminal tab's whole name on hover, and its × says which terminal it
+    # closes (25 Dec 2026: these two moved from `TerminalsPane` and
+    # `CommRail`).
+    "TerminalTabView.swift": 2,
+    "UsageChip.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).
     # 2026-12-23 the new look's quiet icon buttons say what they do.
@@ -137,6 +140,7 @@ CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
 #: absent from this table must carry none.
 PHONE_LINE_LIMIT_CEILING = {
+    "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
     "ProcessTable.swift": 1,
     "Theme.swift": 1,
@@ -144,6 +148,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "ComposerView.swift": 2,
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
+    "ChatHeader.swift": 2,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,

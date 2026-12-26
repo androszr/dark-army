@@ -167,11 +167,13 @@ struct LookOptionButton: View {
     /// The first recommended option is filled; a second is drawn plain. Once
     /// one is chosen it wears a check mark and the others step back.
     static func look(of option: LookOption, in options: [LookOption],
-                     chosen: String?) -> Drawn {
+                     chosen: String?, pickFirst: Bool = false) -> Drawn {
+        // Pick, then send: a fill would read as already picked.
+        if pickFirst, chosen == nil { return .plain }
         let filled = options.first { $0.recommended }?.id == option.id
         guard let chosen else { return filled ? .filled : .plain }
         if chosen != option.id { return .steppedBack }
-        return filled ? .filled : .chosen
+        return filled || pickFirst ? .filled : .chosen
     }
 
     private var ink: LookColor {

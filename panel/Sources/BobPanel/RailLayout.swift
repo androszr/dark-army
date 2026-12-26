@@ -70,6 +70,11 @@ enum RailLayout {
                  terminals: spot.place.isTerminalPlace)
     }
 
+    /// The board's search holds text and the board is what is drawn.
+    static func boardSearchOnShow(spot: WindowSpot, query: String) -> Bool {
+        spot.place == .board && spot.agent == nil && !query.isEmpty
+    }
+
     /// Escape's ladder, innermost first. It never hides the window.
     enum EscapeRung: Equatable {
         /// Stop typing, or clear a live filter.
@@ -78,8 +83,6 @@ enum RailLayout {
         case closeList
         /// Close the Chief Agent's column floating over a narrow window.
         case closeColumn
-        /// Close the report open in the Library.
-        case closeReport
         /// Close the open agent.
         case deselect
         /// Leave a project drill-in.
@@ -90,12 +93,11 @@ enum RailLayout {
 
     static func escapeRung(editing: Bool, filterActive: Bool,
                            listOpen: Bool = false, columnOpen: Bool = false,
-                           reportOpen: Bool = false, detailOpen: Bool = false,
+                           detailOpen: Bool = false,
                            drilledIn: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
         if listOpen { return .closeList }
         if columnOpen { return .closeColumn }
-        if reportOpen { return .closeReport }
         if detailOpen { return .deselect }
         if drilledIn { return .popDrill }
         return .back

@@ -403,15 +403,17 @@ def test_the_comm_view_writes_through_the_chosen_verbs_and_the_text_route():
     # ever takes the keystroke route.
     assert code.count('"bytes"') == 1
     press = code[code.index("private func press("):code.index("private func send(")]
-    assert '"bytes"' in press and "CommRules.isKey(question) else { send(question, ownWords: false)" in press
-    # The Mac's twin: a pressed line never answers his open question.
+    assert '"bytes"' in press and "CommRules.isKey(question) else { send(question)" in press
+    # A pressed line never answers his open question, on either app.
+    assert "let typed = pressed == nil" in code
+    assert "let own = typed && photos.isEmpty ? ownWordsQuestion : nil" in code
     mac = _code((REPO / "panel/Sources/BobPanel/MissionChatPane.swift").read_text())
     assert "else { _ = send(question, ownWords: false)" in mac
-    # Each page's chat talks to its own terminal; the dock sends to the page
+    # Each page's chat talks to its own terminal; the field sends to the page
     # showing: main, or an extra terminal tab.
-    assert "extraTab?.sessionId ?? mission.sessionId" in code
+    assert "extra: extraTab?.sessionId, main: mission.sessionId" in code
     assert "CommChatView(client: client, session: pageSession(id)" in code
-    assert 'MicButton(id: "comm.ask", text: $draft, compact: true)' in code
+    assert "MessageField(" in code
     assert "arm.confirm(.missionEnd)" in code
     assert "openedThisVisit" in code, "one open per appearance"
     assert "Timer" not in code and ".task(" not in code, "never retry on a timer"
@@ -461,11 +463,13 @@ def test_mission_control_may_read_the_attachments_folder_only():
 def test_the_phone_send_is_queued_and_keeps_a_refused_bubble():
     code = COMM_VIEW.read_text()
     send = code[code.index("private func send("):code.index("private func end(")]
-    assert "filter { $0.refusal.isEmpty }" not in send
-    assert "await previous?.value" in send
-    assert "refreshAfter: false" in send
-    assert "PhoneClient.stillSendingRefusal" in send
+    assert "client.enqueue(action: PhoneActions.terminalInput" in send
     assert 'fields["attachments"]' in send
+    # The field empties only after the line was taken.
+    assert send.index("guard refusal.isEmpty") < send.index("drafts.sent(key")
+    # The record is the bubble, with both ways on when it did not go.
+    assert "ChatOutgoing.bubbles(" in code
+    assert "client.retryReceipt(id)" in code and "drafts.restore(" in code
 
 
 def test_the_counter_shows_past_eighty_percent_and_over_the_cap_is_refused(probe):
@@ -553,14 +557,15 @@ def test_typing_narrows_the_phrases_by_the_start_of_a_word(probe, query, labels)
 def test_no_row_of_phrases_stands_above_either_box():
     """The row is gone from both apps; both offer the phrases on "/"."""
     mac = (REPO / "panel" / "Sources" / "BobPanel" / "MissionChatPane.swift").read_text()
-    phone = COMM_VIEW.read_text()
+    phone = (COMM_VIEW.parent / "MessageField.swift").read_text()
     for text in (mac, phone):
         assert "chiefRow" not in text
         assert "CommRules.chiefPhrases(matching:" in text
-        assert "CommRules.phraseQuery(in: draft)" in text
-    # The generic row stays for Lead Agents alone.
+    assert "CommRules.phraseQuery(in: draft)" in mac
+    assert "CommRules.phraseQuery(in: draft.text)" in phone
+    # The generic row stays for the Mac's Lead Agents alone.
     assert "messageCount: hasMessages ? 1 : 0), chips, !chief {" in mac
-    assert "if !chief, CommRules.showsChips(" in phone
+    assert "showsChips(" not in COMM_VIEW.read_text()
 
 
 def test_chip_label_relabels_only_exact_lines(probe):
@@ -598,13 +603,11 @@ def test_the_phrases_are_offered_only_in_the_chief_agents_chat():
     assert "CommRules.chipLabel(for:" in mac
     rail = (REPO / "panel" / "Sources" / "BobPanel" / "CommRail.swift").read_text()
     assert "chief: extra?.chief == true," in rail
-    phone = COMM_VIEW.read_text()
-    listed = phone[phone.index("private var offeredPhrases"):]
+    phone = (COMM_VIEW.parent / "MessageField.swift").read_text()
+    listed = phone[phone.index("private var slashList"):]
     listed = listed[:listed.index("\n    }\n")]
-    assert "guard chief, CommRules.canAsk(status: status)" in listed
-    pick = phone[phone.index("private func pickPhrase("):]
-    pick = pick[:pick.index("\n    }\n")]
-    assert pick.index('draft = ""') < pick.index("press(question)")
+    assert "if chief, CommRules.canAsk(status: status)" in listed
+    assert listed.index('drafts.setText("", for: key)') < listed.index("press(chip.question)")
     chat = (REPO / "ios" / "BobPhone" / "CommChatView.swift").read_text()
     assert "CommRules.chipLabel(for:" in chat
 
@@ -625,4 +628,8 @@ def test_a_question_taken_to_his_chat_lands_where_the_chat_is():
     assert opener.index("flippedForChat(") < opener.index("pressSupport(")
     phone = _code((REPO / "ios/BobPhone/CommView.swift").read_text())
     arm = phone.split("private func armTalkIfAsked()", 1)[1].split("private func ", 1)[0]
-    assert arm.index("takeTalk()") < arm.index("chiefPane = .chat") < arm.index(".start(")
+    assert arm.index("takeTalk()") < arm.index(".start(")
+    # The queue is a page pushed from the tab's bar; a talk link pops it.
+    bar = _code((REPO / "ios/BobPhone/PhoneTopBar.swift").read_text())
+    talk = bar.split(".onChange(of: router.talkSignal)", 1)[1].split(".onChange(", 1)[0]
+    assert "showingQuestions = false" in talk

@@ -373,10 +373,12 @@ class HandoffVerbsMixin:
                              and not record["dialog"])
                 return plain(False, NO_DIALOG_REFUSAL if no_dialog
                              else PERSONS_ONLY_REFUSAL, title, via)
-        if action == "start":
-            ok, detail = await self.dispatch_card(card_id)
-        elif action == "start_new_tab":
-            ok, detail = await self.dispatch_card(card_id, own_terminal=True)
+        if action in ("start", "start_new_tab"):
+            ok, detail = await self.dispatch_card(
+                card_id, **({"own_terminal": True}
+                            if action == "start_new_tab" else {}))
+            # A split is the start taken up, not a refusal.
+            ok = ok or dispatch.is_split_reply(detail)
         elif action == "refine":
             ok, detail = await self.refine_card(card_id)
         elif action in ("edit", "priority"):
@@ -396,7 +398,8 @@ class HandoffVerbsMixin:
                 self._permission_end(card_id, "removed")
         elif action == "attach_plan":
             ok, detail = await self._handoff_attach(
-                card, args, report=False, still=still)
+                card, args, report=False, still=still,
+                session_id=session_id)
         elif action == "attach_report":
             ok, detail = await self._handoff_attach(
                 card, args, report=True, still=still)
@@ -488,7 +491,8 @@ class HandoffVerbsMixin:
         return out
 
     async def _handoff_attach(self, card: dict, args: dict, *,
-                              report: bool, still) -> tuple:
+                              report: bool, still,
+                              session_id: str = "") -> tuple:
         """Attach a plan or a report to a named card: the session verbs'
         checks (`_plan_path_refusal`, and for a report the scout kind and
         `_report_shape_refusal`) and the same store writes."""
@@ -535,6 +539,8 @@ class HandoffVerbsMixin:
                              plan_path=os.path.basename(str(resolved or "")))
         self._schedule_auto_start(attached)
         note = await loop.run_in_executor(None, self._size_note, attached)
+        if note:
+            self._note_split_asked(attached["id"], session_id)
         return True, f"plan attached. {note}" if note else "plan attached"
 
     # --- deploys -----------------------------------------------------------

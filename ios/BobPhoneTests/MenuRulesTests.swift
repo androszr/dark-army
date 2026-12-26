@@ -35,7 +35,7 @@ final class MenuRulesTests: XCTestCase {
     func testTheOrderAndTheGroups() {
         XCTAssertEqual(ids(full()), [
             ["plans", "autopilot", "checks", "magpie"],
-            ["history", "scouting", "terminals", "map", "comm"],
+            ["history", "scouting", "terminals", "map"],
             ["yourMac", "settings"],
         ])
     }
@@ -84,9 +84,11 @@ final class MenuRulesTests: XCTestCase {
         XCTAssertEqual(line("magpie", f), "Last link sent 12 Jan")
     }
 
-    /// Terminals, Map and Comm go by their landing alone.
+    /// Terminals, Map and Comm go by their landing alone. Comm has gone: its
+    /// word opens the leads on Agents.
     func testARowGoesWhenItsWordStopsOpeningAMenuPage() {
         XCTAssertTrue(MenuRules.stillAPage("terminals", sections: sections))
+        XCTAssertFalse(MenuRules.stillAPage("comm", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("fleet", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("usage", sections: sections))
         XCTAssertFalse(MenuRules.stillAPage("accounts", sections: sections))

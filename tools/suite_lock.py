@@ -46,6 +46,9 @@ CARD`). Exit 76 means the run was ended: not a pass and not a failure. None of
 them is a test failure. A lock that cannot be opened at all runs the command
 unlocked.
 
+The command gets a temporary folder of its own as `TMPDIR`, removed once the
+turn is given up (`tools/run_tmp.py`).
+
 Stdlib only and Python 3.9-compatible: it runs under whatever ``python3`` the
 agent's shell has. The contract is ``docs/machine-load.md``, *One suite at a
 time*.
@@ -90,7 +93,7 @@ NOT_RUN = ("left", "gave_up", "refused")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
 #: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
 HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PANEL_SUITE = "swift build --build-tests && python3 ../tools/panel_tests.py"
 PHONE_SUITE = re.compile(
     r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
     r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
@@ -129,6 +132,11 @@ PICTURE_TOOL = "phone_look_pictures.py"
 MEMORY_LIMIT = 12.0
 END_GRACE = 15.0
 SIMCTL_TIMEOUT = 20.0
+#: Makes each run's temporary folder. Loaded by path; a copy of this tool
+#: without it beside it runs in the shared folder, saying nothing.
+RUN_TMP = Path(__file__).resolve().parent / "run_tmp.py"
+#: Words that name a Swift or Xcode build, whose lock files stay shared.
+SWIFT_WORDS = ("swift", "xcodebuild", "phone_")
 SIMULATOR_HELPER = (Path(__file__).resolve().parents[1]
                     / ".claude" / "skills" / "buildidea" / "gate.sh")
 
@@ -147,9 +155,11 @@ PHONE_DESTINATION = re.compile(
     re.escape(DESTINATION)
     + r"(.*?)(?= -| (?:test|test-without-building|build|build-for-testing|clean)(?: |$)"
     r"| \w+(?:\[[^\]]*\])?=|$)")
-#: An app's own program on a simulator. A widget (`PlugIns/…appex/`) is not one.
+#: What Xcode calls the copies it makes of a phone to test on several at once.
+CLONE_NAME = re.compile(r"^Clone \d+ of ")
+#: An app's own program on a simulator, or on such a copy. A widget (`PlugIns/…appex/`) is not one.
 SIMULATOR_APP = re.compile(
-    r"(?P<phone>.*/CoreSimulator/Devices/(?P<udid>[^/]+))"
+    r"(?P<phone>.*/(?:CoreSimulator/Devices|XCTestDevices)/(?P<udid>[^/]+))"
     r"/data/Containers/Bundle/Application/[^/]+/[^/]+\.app/[^/]+$")
 
 #: pid -> (ppid, start time, processor seconds, program)
@@ -557,10 +567,11 @@ class Watch:
         ids, names = phones
         if udid in ids or not (ids or names):
             return True
+        copy = "/XCTestDevices/" in folder
         if not names:
-            return False
+            return copy  # a copy has an id of its own: it may be this phone's
         name = self._phone_name(folder)
-        return name is None or name in names
+        return name is None or (CLONE_NAME.sub("", name) if copy else name) in names
 
     def app_work(self, table: Table, members: "Dict[int, str]") -> float:
         """What the app on the phone under test gained since the last look. A
@@ -1092,15 +1103,41 @@ def _already_held() -> bool:
     return raw.isdigit() and int(raw) > 0 and _alive(int(raw))
 
 
+def run_folder(command: "List[str]"):
+    """This run's own temporary folder (`tools/run_tmp.py`), or None: an outer
+    run already made one, the module is not there, or it could not be made."""
+    if not RUN_TMP.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("dark_army_run_tmp", str(RUN_TMP))
+    module = importlib.util.module_from_spec(spec)
+    wrote = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = wrote
+    if module.inherited():
+        return None
+    folder = module.make()
+    if folder is not None and any(w in word for word in command for w in SWIFT_WORDS):
+        folder.link_swift_locks(_cwd())
+    return folder
+
+
 def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
-              started: float = 0.0, label: str = ""):
+              started: float = 0.0, label: str = "", folder=None):
     """(exit code, why it was ended or None, the watch or None, was it
-    signalled). Without `limits` the child is only waited for."""
+    signalled). Without `limits` the child is only waited for. With a `folder`
+    the child gets it as its temporary folder and holds its helper's pipe."""
     env = dict(os.environ)
     if holder_pid is not None:
         env[HELD_ENV] = str(holder_pid)
+    pipes = ()
+    if folder is not None:
+        env.update(folder.env())
+        pipes = (folder.fd,)
     try:
-        proc = subprocess.Popen(child_argv(argv), env=env)
+        proc = subprocess.Popen(child_argv(argv), env=env, pass_fds=pipes)
     except OSError as err:
         print("suite lock: cannot run %s: %s" % (argv[0], err.strerror or err), file=sys.stderr)
         return 127, None, None, False
@@ -1139,7 +1176,8 @@ def run_limit_for(command: "List[str]") -> float:
 
 
 def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
-              path: Path, at: float, waited: float, locked: bool, build: str = "") -> int:
+              path: Path, at: float, waited: float, locked: bool, build: str = "",
+              folder=None) -> int:
     """Run the command under its turn: watched, tried once more when a phone
     test is stuck, and written down."""
     run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
@@ -1149,7 +1187,8 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
     tries, quiet, peak = 0, 0.0, 0.0
     while True:
         tries += 1
-        code, reason, watch, signalled = run_child(command, holder_pid, limits, started, label)
+        code, reason, watch, signalled = run_child(command, holder_pid, limits, started,
+                                                   label, folder)
         if watch is not None:
             quiet, peak = max(quiet, watch.quiet_s), max(peak, watch.peak_gb)
         out_of_time = limits[1] and time.monotonic() - started >= limits[1]
@@ -1268,7 +1307,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if fd is None:
         if not args.front and not admitted(path, command, label, at, 0.0, True):
             return EXIT_REFUSED
-        return take_turn(command, None, label, args, path, at, 0.0, False, build)
+        folder = run_folder(command)
+        try:
+            return take_turn(command, None, label, args, path, at, 0.0, False, build, folder)
+        finally:
+            if folder is not None:
+                folder.remove()
+    folder = None
     try:
         joined = time.monotonic()
         try:
@@ -1294,9 +1339,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_REFUSED
         if writable:
             write_holder(fd, label, args.front, short)
-        return take_turn(command, os.getpid(), label, args, path, at, waited, True, build)
+        folder = run_folder(command)
+        return take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
+                         folder)
     finally:
-        os.close(fd)
+        os.close(fd)  # first: the next run does not wait for the clearing
+        if folder is not None:
+            folder.remove()
 
 
 if __name__ == "__main__":

@@ -282,6 +282,46 @@ final class ChatHoldsStillTests: XCTestCase {
         assertHolds(chat, "a new message") { hold(chat.client, plus(turns(45), 1)) }
     }
 
+    /// The message field growing from one line to eight and to full height
+    /// takes room from below, and the bar folding into the strip gives some
+    /// back above. A reader above the newest keeps the same line.
+    func testAGrowingFieldAndAFoldingBarLeaveTheWordsWhereTheyAre() throws {
+        let chat = try open()
+        chat.around.above = 56
+        settle(chat.view, 40)
+        scrollUp(chat)
+        try quiet(chat.view)
+        assertHolds(chat, "the bar folds into the strip") { chat.around.above = 40 }
+        assertHolds(chat, "the strip gives way to the bar") { chat.around.above = 56 }
+        assertHolds(chat, "one line to eight") {
+            chat.around.above = 40
+            for line in 1...7 {
+                chat.around.keyboard = CGFloat(line) * 22
+                settle(chat.view, 2)
+            }
+        }
+        assertHolds(chat, "full height and back") {
+            chat.around.keyboard = 420
+            settle(chat.view, 8)
+            chat.around.keyboard = 154
+        }
+    }
+
+    /// A reader at the newest keeps its last line in view through the same
+    /// changes, the question standing in the field's place included.
+    func testAGrowingFieldKeepsAReaderAtTheNewest() throws {
+        let chat = try open()
+        chat.around.above = 56
+        settle(chat.view, 40)
+        atNewest(chat.scroll, "opening")
+        for above in [40, 56] {
+            assertFollows(chat, "bar \(above)") { chat.around.above = CGFloat(above) }
+        }
+        for height in [22, 154, 420, 154, 0, 300, 0] {
+            assertFollows(chat, "field \(height)") { chat.around.keyboard = CGFloat(height) }
+        }
+    }
+
     func testTenMessagesInARowLeaveTheWordsWhereTheyAre() throws {
         let chat = try open()
         scrollUp(chat)
@@ -699,10 +739,12 @@ final class ChatHoldsStillTests: XCTestCase {
     func testTheButtonCountsAndOnePressGoesToTheNewest() throws {
         let chat = try open()
         XCTAssertNil(button(chat), "no button at the bottom")
-        let height = chat.scroll.bounds.height
         scrollUp(chat)
         wait("no plain button: \(label(chat))") { self.label(chat) == "Go to the newest messages" }
-        XCTAssertEqual(chat.scroll.bounds.height, height, "the button took height")
+        // On its own line under the chat, so no word is behind it.
+        let mark = try XCTUnwrap(button(chat))
+        let words = chat.scroll.convert(chat.scroll.bounds, to: nil).insetBy(dx: 0, dy: 1)
+        XCTAssertFalse(mark.convert(mark.bounds, to: nil).intersects(words), "the button covers words")
         hold(chat.client, plus(turns(45), 2))
         wait("the count: \(label(chat))") { self.label(chat) == "2 new messages, go to them" }
         feed(chat.client, running: false, permissions: 1)

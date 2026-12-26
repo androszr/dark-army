@@ -21,7 +21,7 @@ description: >-
 
 Flow, plan mode: **interview → plan → deterministic preflight → file the card →
 close out**. Flow, implement mode: **implement → blind verify → bug scan →
-conditional integration review → conditional security review → one full run → handoff**. A brief's model comes from Dark
+conditional integration review → conditional security review → last check → handoff**. A brief's model comes from Dark
 Army's **Agent models** setting, written into the brief by the agent pack; a
 brief with no `model:` line inherits the session's default.
 
@@ -147,8 +147,8 @@ for that agent — the banner marks *a spawn*, not *a phase*.
   `manual-check/<YYYY-MM-DD>-<slug>/`, checked by `python3
   .claude/skills/buildidea/manual_check.py` (Phase 7b).
 - **The gates:** `bash .claude/skills/buildidea/gate.sh` — the dispatch row, a
-  gate run with its log and its budget, the baseline replay by id, the four
-  failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`, `FLAKY`) and the lane, one
+  gate run with its log and its budget, the baseline replay by id, the three
+  failure classes (`YOURS`, `PRE-EXISTING`, `IN-FLIGHT`) and the lane, one
   command each; `references/implement.md` says when.
 - **Closing out:** a planning run's last act is `close-out.sh --plan`,
   which closes its own tab; otherwise `close-out.sh` never closes unasked;

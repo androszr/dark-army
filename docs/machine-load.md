@@ -72,6 +72,33 @@ else is `other`). `compare` prints the signed change of each. It reads
 The readers drop `LC_ALL` and set `LC_NUMERIC=C`, so a comma-decimal Mac reads
 like CI (`8.91`, never `8,91`); `test_machine_load_probe.py` pins it.
 
+## Rules that keep Dark Army quick
+
+Each was a measured cost on 26 Dec 2026, and `host/tests/test_speed_rules.py`
+holds each, so a card cut earlier cannot bring one back in a clean merge. When
+taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
+
+- **Nothing endless is animated by SwiftUI.** `repeatForever` and a fast
+  `TimelineView` lay the whole window out on every frame, however small the
+  piece: 45% of a core with the window open, for a dot and a glow. A
+  decoration goes through `LayerLoop`, which the window server plays; a clock
+  ticks as often as what it draws changes, at most twice a second. The four
+  files with a faster clock are listed, with the reason, in the test.
+- **A far tray is empty space.** Every lazy stack costs something on every
+  scrolled frame, however far away, and the board has one per epic tray. A
+  tray of closed lines more than a screen away is `NearbyLines`' blank of
+  exactly its height. On a board of 796 cards and 105 epics, in instructions:
+  opening Backlog 56% cheaper, clearing a search 54%, a scroll step 36%.
+- **A custom layout answers for its alignment.** `BoardBeside` returns nil;
+  SwiftUI's default measured the whole Board to answer.
+- **A refused press waits for a change.** A held Review & merge press is tried
+  again when its project moved, or after 30 seconds, not on every pass.
+- **Git is asked once per change.** The merge lanes remember branch tips by the
+  repository's fingerprint: 1,150 git processes a minute became 26.
+- **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
+  at twice the cards; a smaller one rewrote its file 2,500 times a minute.
+- **The panel suite is split and its windows stay hidden**, below.
+
 ## One suite at a time
 
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
@@ -80,7 +107,7 @@ in line in when it ends.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
-cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'
+cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'
 ```
 
 - **Why eight workers.** Measured on 7 Dec 2026 with `-n auto` (18 workers on 18
@@ -91,6 +118,19 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `docs/ship-efficiency.md` measured the xdist speed-up at. It is one literal in
   the briefs, `gate.sh`'s callers and the docs; do not compute it. CI keeps
   `-n auto`: its runner is its own machine.
+- **The panel suite is eight processes, not one.** `tools/panel_tests.py` gives
+  each test of the built bundle to exactly one of eight `xctest` processes.
+  Measured on 26 Dec 2026: 305 s for 3072 tests one after another, 41 s so.
+  196 tests, the ones that open a window and wait for it to settle, were nearly
+  all of it, and waits can overlap. Nothing is skipped or retried: the run is
+  red unless every listed test reported exactly one result.
+  `panel/Tests/slow-tests.json` (seconds of the slow tests) only balances the
+  processes; `--write-times` renews it. CI keeps `swift test`, one process in
+  order, so both ways of running stay proved.
+- **Test windows never stand on the screen.** `panel/Tests/QuietWindows`,
+  linked into the test bundle alone, tells the window server to keep each test
+  window under the desktop picture, with no opening or closing fade.
+  `DARK_ARMY_SHOW_TEST_WINDOWS=1` shows them, to watch a test.
 - **The lock file and its holder line.** The holder writes one JSON line
   (`pid`, `label`, `since` in epoch seconds, `cwd`). The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
@@ -164,6 +204,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   read from that program's arguments (`id=` or `name=`) and from the phone's
   `device.plist`; an app is left out only when it is known to be on another
   phone, so arguments or a `device.plist` that cannot be read count every app.
+  The copies Xcode makes to test on several phones at once
+  (`XCTestDevices/`, *Clone 2 of iPhone Air*) count as the phone they copy.
   An app is only counted, never signalled or measured, and a widget is not one.
   A frozen run still ends 300 s after its last work; a hung test whose app
   keeps drawing ends by *Too long*.
@@ -227,6 +269,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.
+- **Deploys.** A deploy's host and panel suites take this queue too, through
+  `tools/deploy_suites.py` and `gate.sh run`, on eight workers; its reused host
+  run takes only the unlocked guard set (`docs/deploy.md`, *The suites, in one
+  command*). Its phone release build takes the queue under `phone-archive`.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.
@@ -242,6 +288,30 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
+
+## Sharing the long files
+
+`--dist loadfile` keeps one file on one worker, so the longest file set the
+length of the whole run. A file listed in `HEAVY` (`host/tests/balance.py`)
+goes in parts that different workers take at once, and the listed parts start
+first, heaviest first; the rest follow in collection order. `host/conftest.py`
+wires it in for `--dist loadfile` only; any other `--dist` is left alone.
+Every row of one function stays in one part, and no test moves or is renamed.
+
+**To add a file**: give it a line in `HEAVY` with its seconds of test time and
+a number of parts (1 names it for the order only), check
+`cd host && .venv/bin/python -m tests.balance plan --workers 8`, then run it
+three times on 4 workers through the queue. Tests that break when they run side
+by side go in one part by name in `PLACED`, or the file goes back to 1 part,
+with the reason written beside it. A file nobody lists runs as before.
+
+Whole host suite on one Mac, 25 Dec 2026, eight workers asked, other work going
+on; wall is pytest's own time, without the wait for the queue:
+
+| Run | Wall s | User s | System s | Tests |
+|---|---|---|---|---|
+| before sharing | 462.67 | 1220.13 | 1080.84 | 26807 |
+| after sharing | 343.55 | 992.85 | 939.33 | 26818 |
 
 ## A card's run allowance
 
@@ -514,7 +584,7 @@ take `after.json` after a minute, and `compare`.
    *Why:* Chrome at about 3.1 GB and six assistants at about 1.8 GB leave the
    Mac paging, which is what makes typing lag. *The step:* close finished
    sessions (press Close on the row), keep `board_parallel` at 1, trim Chrome
-   tabs. Settings ▸ Pipeline ▸ *Load ceiling* (default 50%) holds further card
+   tabs. Settings ▸ Board ▸ *Load ceiling* (default 50%) holds further card
    starts while Dark Army's agents use more than that share of the Mac
    (`docs/context-board.md`). Full test suites also queue one at a time (`tools/suite_lock.py`). *The check:* `swap:` used falls and `pageouts` stops rising between two
    `watch` readings.
@@ -577,6 +647,16 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 (`PHONE: run`, exit 0, or `PHONE: skip`, exit 1). Any other change leaves it to CI's `Phone (xcodebuild test)` job,
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
+
+**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
+`parallelizable` in the scheme, so Xcode makes about five copies of the named
+iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
+It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
+`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
+second: the copies make the Mac busy, so the merge check asks for three
+(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
+(`-parallel-testing-enabled NO`), so both ways stay proved; so does
+`phone-targeted`, whose few classes finish before copies would have started.
 
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only
@@ -789,3 +869,61 @@ that cannot be written, the run goes unlocked and says `unavailable`. A run
 that already holds a device does not wait on itself. One limit: the same
 device named once by `name=` and once by `id=` takes two locks. The
 machine-wide suite lock (*One suite at a time*) is unchanged.
+
+## A run's own temporary folder
+
+Every run started through the queue, and every pytest run started by hand, gets
+a short folder of its own, `/tmp/da-run-*`, as `TMPDIR`, and removes it when it
+ends (`tools/run_tmp.py`, 25 Dec 2026). The shared folder held 129,087 entries
+on 24 Dec, one listing of it took up to 393 ms, and many tests list a parent of
+their own folder again and again.
+
+- **One per outermost run.** `suite_lock.py` makes it once its turn is taken and
+  removes it after giving the turn up, so the next run does not wait for the
+  clearing; a repeat on another iPhone reuses it. `host/tests/conftest.py` does
+  the same for a pytest run outside the queue. Inside either, a nested run finds
+  `DARK_ARMY_RUN_TMPDIR` equal to `TMPDIR` and reuses the folder.
+- **Keeping a failed run's files.** `DARK_ARMY_RUN_TMPDIR="$TMPDIR"` in front
+  of the command makes no folder, which is also how a run "before" is measured.
+- **The caches stay shared and warm**: `DARK_ARMY_SHARED_TMPDIR` names the Mac's
+  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live. Once a day
+  the first host run starts `tools/pycache_prune.py` beside itself, which drops
+  the bytecode of folders that no longer exist and keeps the rest warm.
+- **So do Swift's lock files.** SwiftPM keeps them in `TMPDIR`, so for a command
+  naming `swift`, `xcodebuild` or a `phone_` tool they are linked from the run's
+  folder into the shared one. The names are SwiftPM's own, read under Swift
+  6.4.4. If a later version renames them, builds still work, but two in one
+  build folder stop waiting for each other.
+- **A run that is cut off.** A small helper waits on a pipe the run holds (and
+  the queued command with it) and removes the folder once every holder is gone.
+  Only the folder that was made is removed: not a link, this user's, the same
+  device and inode, the prefix. Not covered: the helper killed as well, a power
+  loss or a restart; macOS clears `/tmp` of entries unused for three days.
+- **Never in the way.** A folder that cannot be made is one line (`run folder:
+  ... using the shared one`); a copy of `suite_lock.py` without `run_tmp.py`
+  beside it says nothing.
+- **Not covered:** a bare `swift build` or `swift test` outside the queue, card
+  folders cut before this, and `ibtoold-*` entries of phone builds, which were
+  not tried here. The first Swift build in a new checkout still leaves three
+  empty lock files in the shared folder.
+
+**Measured 25 Dec 2026**, each pair in one session, "before" with
+`DARK_ARMY_RUN_TMPDIR="$TMPDIR"`. Wall is pytest's own last line, user and
+system come from `/usr/bin/time -p`. The shared folder held 55,718 entries at
+the first run and 57,093 at the first whole suite (129,087 the day before;
+macOS had cleared much of it). Other agents' runs shared the Mac throughout
+(load 6 to 16), so read one pair, not one figure.
+
+| Folder | Run | Wall s | User s | System s | Entries left behind |
+|---|---|---|---|---|---|
+| shared folder | `test_merge_lanes.py` (41 passed), before | 121.0 | 19.0 | 69.2 | up to 313 |
+| own folder | `test_merge_lanes.py` (41 passed), after | 65.8 | 16.1 | 26.9 | 0 |
+| shared folder | whole host suite (26,761 passed), before | 417.9 | 1110.2 | 923.9 | up to 471 |
+| own folder | whole host suite (26,761 passed), after | 389.0 | 1048.0 | 849.7 | 0 |
+
+"Left behind" counts new `tmp*`, `TemporaryDirectory.*`, `dark-army-tests-*`,
+`bobpty-*` and `bob-panel-tests-*` entries. "Up to" is what appeared in the
+shared folder while the run went, other runs' included. The 0 rows come from a
+run whose shared folder was an empty stand-in with the two caches pointed at the
+real one: nothing but a test cache appeared in it. Clearing the whole suite's
+folder took under half a minute, after the turn was given up.

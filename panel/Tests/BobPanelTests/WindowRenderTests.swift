@@ -145,7 +145,7 @@ final class WindowRenderTests: XCTestCase {
         let pieces: [(name: String, drawing: String, size: NSSize, view: () -> AnyView)] = [
             ("toolbar", "shell-top-bar", NSSize(width: 960, height: Look.Size.toolbar), {
                 AnyView(WindowToolbar(
-                    client: client, bar: bar, board: BoardState(), reports: ReportsPageState(),
+                    client: client, bar: bar, board: BoardState(),
                     needs: needs.count, folded: false, canBack: true, canForward: false,
                     columnOpen: true, columnWaiting: false,
                     columnHint: "Hide the Chief Agent column", searchRequest: 0,

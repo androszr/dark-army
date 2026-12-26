@@ -10,10 +10,61 @@ struct PlaceBar {
     var segments: [(id: String, title: String)] = []
     var segment: Binding<String>? = nil
     var buttons: [LookBarButton] = []
+    /// How old the page's read is, after the detail.
+    var freshness: (readAt: Date?, loading: Bool, failed: Bool)? = nil
+    /// A choice the page has no room for, in the bar.
+    var menu: PlaceMenu? = nil
 
-    /// What the search field writes: the board's query, the report search,
+    /// What the search field writes: the board's query, a page's own search,
     /// or nothing (the field then opens Find anything).
-    enum Search { case board, library, find }
+    enum Search { case board, page(PageSearch), find }
+}
+
+struct PlaceMenu {
+    let title: String
+    let symbol: String
+    var rows: [(id: String, title: String, on: Bool)]
+    var note = ""
+    let pick: (String) -> Void
+}
+
+/// The words after the detail; one leaf that ticks every 5 seconds.
+struct PlaceFreshness: View {
+    let readAt: Date?
+    let loading: Bool
+    let failed: Bool
+
+    static func words(readAt: Date?, loading: Bool, failed: Bool, now: Date) -> String {
+        if loading { return "reading" }
+        if failed { return "could not refresh" }
+        return PageFreshness.words(readAt: readAt, loading: false, now: now)
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            let words = Self.words(readAt: readAt, loading: loading, failed: failed,
+                                   now: context.date)
+            if !words.isEmpty {
+                Text("· " + words)
+                    .lookFont(.fine)
+                    .foregroundStyle(failed && !loading ? Look.warning : Look.muted)
+            }
+        }
+    }
+}
+
+/// The page's search field; observes its text.
+private struct PageSearchField: View {
+    @ObservedObject var page: PageSearch
+    let focusRequest: Int
+    let onFocus: (Bool) -> Void
+
+    var body: some View {
+        LookSearchField(prompt: page.prompt, text: $page.text,
+                        tokens: .constant([]),
+                        key: WindowCommands.glyph(.searchView),
+                        focusRequest: focusRequest, onFocus: onFocus)
+    }
 }
 
 /// The window's top row: back and forward, where you are, the one coral
@@ -23,7 +74,6 @@ struct WindowToolbar: View {
     @ObservedObject var client: DaemonClient
     let bar: PlaceBar
     @ObservedObject var board: BoardState
-    @ObservedObject var reports: ReportsPageState
     let needs: Int
     /// The sidebar is folded: the toolbar is narrow whatever its width.
     let folded: Bool
@@ -100,9 +150,14 @@ struct WindowToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             navButtons
-            LookToolbar(title: bar.title, detail: bar.detail.isEmpty ? nil : bar.detail) {
+            LookToolbar(title: bar.title, detail: bar.detail.isEmpty ? nil : bar.detail,
+                        after: bar.freshness.map {
+                            AnyView(PlaceFreshness(readAt: $0.readAt, loading: $0.loading,
+                                                   failed: $0.failed))
+                        }) {
                 label
                 rings
+                if let menu = bar.menu { placeMenu(menu) }
                 if !compact { search }
                 if !bar.segments.isEmpty, let segment = bar.segment {
                     LookSegments(items: bar.segments, choice: segment)
@@ -200,15 +255,39 @@ struct WindowToolbar: View {
                             key: WindowCommands.glyph(.searchView),
                             focusRequest: searchRequest, onFocus: onSearchFocus)
                 .frame(minWidth: Self.searchFloor, maxWidth: 240)
-        case .library:
-            LookSearchField(prompt: "Search reports", text: $reports.search,
-                            tokens: .constant(bar.tokens),
-                            key: WindowCommands.glyph(.searchView),
-                            focusRequest: searchRequest, onFocus: onSearchFocus)
+        case .page(let page):
+            PageSearchField(page: page, focusRequest: searchRequest, onFocus: onSearchFocus)
                 .frame(minWidth: Self.searchFloor, maxWidth: 240)
         case .find:
             findButton
         }
+    }
+
+    private func placeMenu(_ menu: PlaceMenu) -> some View {
+        let shape = Capsule(style: .continuous)
+        return Menu {
+            ForEach(menu.rows, id: \.id) { row in
+                Toggle(row.title, isOn: Binding(get: { row.on },
+                                                set: { _ in menu.pick(row.id) }))
+            }
+            if !menu.note.isEmpty { Text(menu.note) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: menu.symbol).accessibilityHidden(true)
+                Text(menu.title).lineLimit(1)
+                Image(systemName: "chevron.down").accessibilityHidden(true)
+            }
+            .lookFont(.body, .semibold)
+            .foregroundStyle(Look.text)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .padding(.horizontal, 12)
+        .frame(height: Look.Size.group)
+        .lookGlass(in: shape, interactive: true)
+        .clickable()
     }
 
     private var findButton: some View {
@@ -261,6 +340,7 @@ struct WindowToolbar: View {
             moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)
             moreRow("Flags", "", onFlags)
             moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
+            moreRow("Stop Everything…", "", WindowMenus.postStopAsk)
         }
         .padding(6)
         .frame(width: 240)

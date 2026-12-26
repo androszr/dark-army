@@ -816,6 +816,9 @@ against the tree on that date; the digests are the bound, the counts a reading.
 ```json
 {
  "exceptions": {
+  "602f3af9a2c4": {
+   "replacement": "docs/context-panel.md, '**What can be answered is answered where it is read, on both surfaces**'",
+   "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
    "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
    "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
@@ -955,7 +958,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "59180d68faf7": "docs/context-board.md",
   "5a2e75388331": "docs/context-board.md",
   "5ae52505c5ca": "docs/context-board.md",
-  "602f3af9a2c4": "docs/context-panel.md",
   "62d471b527bd": "docs/context-host.md",
   "64bda82b7bfb": "docs/context-panel.md",
   "6611c6b0b977": "docs/context-development.md",
@@ -1114,7 +1116,7 @@ What changed, and what it measured:
   error line, else nothing (the failure reader both helpers share,
   `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
-- **Four failure classes.** `YOURS` (the delta touches the test or its
+- **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,
   or the id is green at the baseline),
   `PRE-EXISTING` (red at the baseline too — never fixed in the run) and
@@ -1123,8 +1125,7 @@ What changed, and what it measured:
   `.claude/agents/`, `.codex/agents/`, `.grok/agents/` for tests that read
   them). Two cards building in one
   tree stop sorting each other's red tests. An unbuildable baseline still
-  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`. `FLAKY` is the
-  fourth, below (*24 Dec 2026*).
+  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
 - **The full suite runs once per clean run when the tree is unchanged** — the
   implementer's, which the verifier's own `gate.sh reuse` re-proves — and
   twice when it answers `RERUN`; after a fix only the failing ids and the
@@ -1172,24 +1173,15 @@ parenthesis). The test's own file and its module still own at once, with no
 replay. A `docs/` delta had made an inventory failure that predated the card
 `YOURS`.
 
-**24 Dec 2026 — the answer FLAKY, only with proof.** An id no file name owns,
-green at the baseline and not in flight, goes to `tools/flaky_tests.py check`
-(at most 20 such ids a call). It says `FLAKY` only when the whole change is
-known (the delta list, the tree against the baseline head and against the merge
-base with main), every changed path is a plain file that exists, no name leads
-from a changed path to the test, the test passes alone under `sandbox-exec`
-with every changed file, an added file's folder listing and git's folders
-killing whoever opens them, a control read in the same fence shows in the
-system log with nothing else beside it, changed test files do not break it in
-one process, and the row is written. Every doubt is `YOURS`. The excuse is kept
-in `$SCRATCH/flaky.txt` with `gate.sh fingerprint flaky` (HEAD, every path's
-mode and bytes), so an edit, a commit or a rename means judging again; the
-checks of one classify share 300 s, after which the answer is `YOURS`;
-a run red only on such ids is free like a pre-existing one. The merge check
-does not know the word. `conftest.py` imports the daemon, so over the last 120
-merged cards only 14 (12 %) left any test out of reach: an ordinary daemon card
-never gets this answer. `python3 tools/flaky_tests.py list` prints the tests
-named most often; one on three or more cards is a fault to file.
+**24 to 25 Dec 2026 — a fourth answer, tried and dropped.** An id green at the
+baseline and owned by nobody could be called flaky when it passed alone in a
+kernel sandbox that refused every changed file. The sandbox ended each process
+it refused, and macOS opened a crash window for each one, in every full suite.
+Without the kill the system log was the only proof against a test that hid the
+refusal, and 5 of 189 tries excused a guilty test: nothing was logged and no
+loss was reported. It had excused no test in real use. The person chose that
+such an id is always `YOURS`, so the answer must not come back; a test that
+fails by chance is fixed at its cause.
 
 **7 Dec 2026 — the fast tier in fix loops.** The fix loop after a red final
 run is the failing ids plus the targeted files (`pytest-targeted`), then the
@@ -1303,12 +1295,29 @@ runs of 153 to 273 s over about 20,680 tests.
 - A `full` pick (the picker failed) is recorded as `pytest-full`, with its
   command, lock and budget. A hand-run `gate.sh run pytest-full` without
   `--closing` is refused (exit 2, nothing runs).
+- **The apps' suites follow the same rule** (26 Dec 2026). While repairing, a
+  card runs the changed test classes alone (`gate.sh run swift-targeted <n> --
+  <Class…>`, `phone-targeted`).
+- **On a card branch no whole suite runs at all** (26 Dec 2026): the merge runs
+  every one the card reaches, on the merge commit, before main moves. Measured
+  over 43 merged cards: 2.06 h of a card's 6.7 h stood in the test line, and
+  whole runs inside cards were most of it. The price is that a failure outside
+  the touched tests shows at the merge, where its reviewer repairs it; judge it
+  by red landings (under one in ten) and test-line runs a card (from 6 to 2).
+  A run on another branch has no merge check, so it keeps its one full run.
+- **One repair for every finding** (26 Dec 2026). The verifier and the reviewers
+  all look before anything is repaired, and one builder gets every finding:
+  78 repair rounds were counted in one week. The order is in
+  `references/implement.md`, checked by `step_map.py`.
+- **A call that ran no test costs nothing** (26 Dec 2026). `gate.sh run` goes to
+  each gate's own folder, drops a leading `cd` to it and refuses a dispatch that
+  is no number; `tests_first.py red` refuses a run in which no test ran.
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree
   (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
   `REPO_WIDE` entries may leave to meet it. A safety-named file in neither list
   fails `test_guard_tier.py`.
-- **One full run**, on the finished code, after the lane or the reviewers
+- **One full run** (off a card branch), on the finished code, after the lane or the reviewers
   (`references/implement.md`, *Phase 6.10*). It is run with `--closing`, a
   budget of its own that only a red run spends (two a dispatch), so a builder
   that used both `pytest-full` attempts cannot leave it without one. `gate.sh reuse pytest-full` proves
@@ -1390,6 +1399,27 @@ as written (an abandoned or waited-out one too), so its run counts read higher
 than the finished runs above, and its lock wait is a floor. The orders reach a
 review once the app is rebuilt and restarted; one already running keeps the
 orders it opened with.
+
+*26 Dec 2026: the before figures, and one command.* `python3
+tools/suite_cost.py report` prints the test work per card on both sides; a card
+that ran `pytest-touched` is *after*, any other *before*. Read off this
+project's rows that day:
+
+| | before | after |
+|---|---|---|
+| Cards | 172 | 79 |
+| Full runs a card | 2.3 | 1.23 |
+| Small runs a card | 3.31 | 6.73 |
+| Phone runs per phone card | 1.96 (57 cards) | 4.18 (22 cards) |
+| Processor-minutes a card | 65.6, estimated | 70.95, measured |
+| Tests added a card | not recorded | not recorded |
+
+Before processor-minutes are each card's run counts times the median measured
+cost of one run, so read them as an estimate; the verifier's own runs are on
+neither side. Once 20 cards carry `tests_added` and `failed_tests`, run the
+command again and write its table here. The weekly retrospective carries the
+same four figures per card. A deploy's suites run through
+`tools/deploy_suites.py` (`docs/deploy.md`).
 
 ## Weekly retrospective
 

@@ -28,7 +28,9 @@ struct PanelView: View {
 
     @MainActor
     init(client: DaemonClient, keys: KeyRouter? = nil,
-         focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil) {
+         focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil,
+         library: LibraryState? = nil) {
+        if let library { _library = State(initialValue: library) }
         self.nav = nav ?? WindowNav()
         self.client = client
         self.keys = keys ?? KeyRouter()
@@ -62,9 +64,8 @@ struct PanelView: View {
         /// The desk-only report over `history.db`. Back on 20 Sep 2026 after
         /// a same-day removal; the phone never had it and still does not.
         case history = "History"
-        /// Every scout report Dark Army lists, newest first, and one opened
-        /// as a document — the wide pane (`ScoutReportsPane`); the rail
-        /// holds the search and the project rows (`ScoutReportsRail`).
+        /// The Library: plans and scout reports in the wide pane, the plans
+        /// that wait on top (`LibraryView`).
         case reports = "Reports"
         /// Every goal Autopilot ran or runs, and the chosen one's progress,
         /// its cards, what needs the person and what went wrong
@@ -153,15 +154,11 @@ struct PanelView: View {
     /// panel (`plans/2026-12-05-history-speed.md`, C). The Escape rungs follow
     /// `day` and `run` through `onReceive` below.
     @State private var history = HistoryPageState()
-    /// The Reports tab's search, project, list, hits, highlight and read
-    /// state: a plain `@State` reference this view does not observe — a
-    /// keystroke or an arrow redraws the Reports page, not the panel
-    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1). The open report
-    /// and Refresh stay here: they move rarely and `syncKeyFlags` reads them.
-    @State private var reports = ReportsPageState()
-    @State private var openReportPath = ""
-    /// Bumped by the rail's Refresh; part of the pane's load key.
-    @State private var reportsReload = 0
+    /// The Library's source, choices, search and reads: a plain `@State`
+    /// reference this view does not observe — a keystroke or an arrow redraws
+    /// the page and the toolbar's line, not the panel
+    /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1).
+    @State private var library = LibraryState()
     /// The Autopilot page's list, chosen goal and detail, and its Refresh.
     @State private var autopilot = AutopilotPageState()
     @State private var autopilotReload = 0
@@ -350,6 +347,17 @@ struct PanelView: View {
     /// The row verbs and their arm-then-confirm gate, shared by mouse and
     /// keyboard. See `RowActions` for why this is not row state.
     @StateObject private var actions = RowActions()
+    /// The terminal tabs' open question, rename and refusal: the agents' row
+    /// and Lead Agents' (`TerminalTabRow`).
+    @StateObject private var sessionDesk = TerminalTabDesk()
+    @StateObject private var leadDesk = TerminalTabDesk()
+    /// The names a person gave terminal tabs on this Mac.
+    @State private var tabNames = PanelPlacement.terminalTabNames()
+    /// `MissionTabChoice`, mirrored so the toolbar and ⌘W follow it.
+    @State private var leadSelected = ""
+    @State private var leadFlipped = false
+    /// Who holds the keyboard among the Dashboard's answer cards.
+    @StateObject private var askBand = AskBandState()
 
     private var snapshot: Snapshot { client.snapshot }
 
@@ -450,9 +458,9 @@ struct PanelView: View {
 
     /// Land the reader on the surface that can answer the entry.
     ///
-    /// The inbox routes and does not answer: a session entry goes to the
-    /// process table, where the permission bar and the question buttons
-    /// already know the burst rules, and a card entry goes to its agent's row
+    /// What can be answered in place is answered on its card (`AskCard`);
+    /// opening goes on: a session entry to the process table, where the
+    /// permission bar and the question buttons stand, and a card entry to its agent's row
     /// while that agent is live, else opens the card window. A target that no
     /// longer resolves is a log line and nothing else.
     private func open(item: InboxItem) {
@@ -742,13 +750,18 @@ struct PanelView: View {
                               : "") },
             content: { content(needs: needs) },
             column: { chiefColumn() })
+        .onChange(of: pageCovered) { _, _ in publishCommandState() }
         .onChange(of: boardMirror.searchFocused) { _, focused in
             keys.editing = focused || filterFocused || stripEditing
         }
         // The card face's assistant switcher holds the keyboard: the
         // monitor stands aside so the arrows reach the row.
         .onChange(of: boardMirror.switcherFocused) { _, holder in
-            keys.controlFocused = holder != nil
+            keys.controlFocused = holder != nil || askBand.holding
+        }
+        // A card being answered holds it the same way.
+        .onChange(of: askBand.holding) { _, holding in
+            keys.controlFocused = holding || boardMirror.switcherFocused != nil
         }
         // ⌘/'s sheet; a sheet, so the key monitor's sheet guard hands it
         // every key.
@@ -794,8 +807,9 @@ struct PanelView: View {
         let hint = columnWaiting && !columnShown
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
             : FleetRailLayout.tooltip(hidden: !columnShown)
-        return WindowToolbar(
-            client: client, bar: placeBar(for: place), board: board, reports: reports,
+        // The Library's line, menu and freshness move with its own state.
+        return LibraryWatch(state: library) { WindowToolbar(
+            client: client, bar: placeBar(for: place), board: board,
             needs: needs.count, folded: sidebarFolded,
             canBack: nav.canBack, canForward: nav.canForward,
             columnOpen: columnShown, columnWaiting: columnWaiting, columnHint: hint,
@@ -822,8 +836,9 @@ struct PanelView: View {
                         self.open(item: item)
                     },
                     close: { needsShown = false },
-                    dismiss: dismissals.controls(available: client.snapshot.inbox.available)))
-            })
+                    dismiss: dismissals.controls(available: client.snapshot.inbox.available),
+                    snapshot: client.snapshot))
+            }) }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
@@ -836,15 +851,59 @@ struct PanelView: View {
             shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
         switch place {
         case .board: bar.search = .board
-        case .library: bar.search = .library
+        case .library:
+            bar.search = .page(library.search)
+            bar.freshness = library.freshness
+            if library.sourcesInMenu {
+                bar.menu = PlaceMenu(
+                    title: library.source.title, symbol: library.source.symbol,
+                    rows: LibrarySource.allCases.map {
+                        (id: $0.rawValue, title: $0.title, on: $0 == library.source)
+                    },
+                    pick: { library.show(LibrarySource.named($0)) })
+            }
         default: bar.search = .find
+        }
+        if WindowPlace.agents.contains(place) {
+            bar.segments = [("chat", "Chat"), ("terminal", "Terminal")]
+            bar.segment = Binding(get: { leadShowsChat ? "chat" : "terminal" },
+                                  set: { showLeadChat($0 == "chat") })
         }
         if !shown.isEmpty {
             bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
                                          label: "Show all projects — \(WindowCommands.glyph(.allProjects))",
                                          action: { perform(.allProjects) })]
         }
+        if place == .library {
+            bar.buttons.insert(
+                LookBarButton(id: "refresh", symbol: "arrow.clockwise",
+                              label: "Refresh — \(WindowCommands.glyph(.refresh))",
+                              action: { refreshPage(place) }), at: 0)
+        }
         return bar
+    }
+
+    /// Refresh always reads again.
+    private func refreshPage(_ place: WindowPlace) {
+        if place == .library { library.refresh() }
+    }
+
+    /// The page's one marked button, what ⌘↩ presses.
+    private func mainPress(for place: WindowPlace) -> LookVerb? {
+        place == .library && !pageCovered ? LibraryActions(state: library, client: client).mainPress : nil
+    }
+
+    /// The Needs you list, Find anything or the floating Chief column is drawn
+    /// over the page: its button is not pressed from the keyboard.
+    private var pageCovered: Bool {
+        needsShown || paletteShown || (columnShown && bands.overlayColumn)
+    }
+
+    /// The path of what the Library has chosen.
+    private func copyChosenPath() {
+        guard page == .reports else { return }
+        let path = LibraryActions(state: library, client: client).chosenPath
+        if !path.isEmpty { LibraryFiles.copy(path) }
     }
 
     private func pressLabel() {
@@ -941,6 +1000,7 @@ struct PanelView: View {
         // panel opened onto a row that is already blocked must draw it in the
         // attention section, not five seconds later.
         .onAppear {
+            AskPresses.shared.attach(client: client, actions: actions)
             refreshAttentionHold()
             syncKeyFlags()
             selectTopAttentionIfNeeded()
@@ -952,7 +1012,13 @@ struct PanelView: View {
         .onReceive(navigationRequests, perform: receiveNavigation)
         .onAppear { prepareNav() }
         .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
+        .modifier(TerminalTabSync(
+            closable: closableTab,
+            asking: sessionDesk.question != nil || leadDesk.question != nil,
+            keys: keys, publish: { publishCommandState() }))
+        .onReceive(MissionTabChoice.shared.$flipped) { leadFlipped = $0 }
         .onReceive(MissionTabChoice.shared.$selected) { id in
+            leadSelected = id
             if missionPlace(for: id) == .leads { lastLeadTab = id }
             if terminalsMission { nav.follow(missionPlace(for: id)) }
         }
@@ -960,6 +1026,7 @@ struct PanelView: View {
             // Every frame, not only a changed list: a held Dismiss also
             // leaves on the first frame composed after it was accepted.
             dismissals.settle(published: snapshot.inbox.acks, at: at)
+            AskPresses.shared.prune()
             // After the settle, so a row it just let back keeps its words.
             if !dismissals.refusals.isEmpty { dismissals.keepRefusals(listed: needs.items) }
             publishCommandState()
@@ -1047,6 +1114,7 @@ struct PanelView: View {
                 // resigns the first responder so the row's own `onChange`
                 // clears this; the by-hand clear is the floor underneath.
                 board.switcherFocused = nil
+                askBand.reset()
                 keys.controlFocused = false
                 // Deliberately **not** the checklist's opening: this gate
                 // flips when a terminal covers the panel, which is the
@@ -1064,9 +1132,11 @@ struct PanelView: View {
             onboarding.reset()
             // The floor under `releaseSwitcherFocus`, as above.
             board.switcherFocused = nil
+            askBand.putAway()
             keys.controlFocused = false
         }
         .onChange(of: focus.shown) { _, _ in
+            askBand.comeBack()
             // The snapshot this aims against may be the one frozen at the
             // last hide; the next snapshot gets one more go.
             aimPendingSinceShown = true
@@ -1193,20 +1263,26 @@ struct PanelView: View {
             // the Chief column; there is no field for the key to focus.
             break
         case .clearFilter:
+            // The search of the page on show, and no other's.
+            if page == .reports { library.search.text = "" }
+            if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
+                board.query = ""
+            }
             filter = ""
             filterFocused = false
-            board.query = ""
             board.searchFocused = false
         case .endEditing:
             // Only the flags. The caret is released by the monitor resigning
             // first responder on the window — the reply field's `@FocusState`
             // lives inside `ReplyBar`, and reaching down into it from here is
             // exactly the two-copies-of-one-state mistake `RowActions` records.
+            filterFocused = false
+            board.searchFocused = false
             setStripEditing(false)
         case .up:
-            if !walkReports(step: -1) { move2D(dx: 0, dy: -1) }
+            if !walkLibrary(step: -1) { move2D(dx: 0, dy: -1) }
         case .down:
-            if !walkReports(step: 1) { move2D(dx: 0, dy: 1) }
+            if !walkLibrary(step: 1) { move2D(dx: 0, dy: 1) }
         case .left:
             move2D(dx: -1, dy: 0)
         case .right:
@@ -1225,9 +1301,6 @@ struct PanelView: View {
             deselect()
         case .closeList:
             needsShown = false
-        case .closeReport:
-            openReportPath = ""
-            syncKeyFlags()
         case .leavePlace:
             leavePlace()
         case .showSummary:
@@ -1237,7 +1310,8 @@ struct PanelView: View {
         case .showTerminal:
             if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
         case .open:
-            if openHighlightedReport() { break }
+            // Space scrolls the Library's reader.
+            if page == .reports { library.scrollRequest += 1; break }
             if let item = selectedItem {
                 if item.region == .band {
                     // Space unfolds the strip message. There is no in-place
@@ -1254,7 +1328,7 @@ struct PanelView: View {
                 }
             }
         case .jump:
-            if openHighlightedReport() { break }
+            if page == .reports { break }
             if let agent = selectedAgent { actions.jump(agent, client: client) }
         case .dismiss:
             if let agent = selectedAgent { actions.dismiss(agent, client: client) }
@@ -1274,31 +1348,12 @@ struct PanelView: View {
 
     private var selectedAgent: Agent? { selectedItem?.agent }
 
-    /// The Reports list in the order the pane draws it — what the keyboard
-    /// highlight indexes (R4).
-    private var shownReports: [ScoutReportRow] {
-        reports.shown(sortRaw: UserDefaults.standard.string(
-            forKey: ScoutReportsPane.sortKey) ?? "")
-    }
-
-    /// ↑/↓ on the Reports list (R4): with the list showing, the arrows move
-    /// the highlight and never reach the fleet rail. True when it took the key.
-    private func walkReports(step: Int) -> Bool {
-        guard page == .reports, openReportPath.isEmpty else { return false }
-        reports.highlight = ScoutReportListNav.next(index: reports.highlight,
-                                                    count: shownReports.count, step: step)
-        return true
-    }
-
-    /// Return or Space on the Reports list opens the highlighted report.
-    /// True when it took the key — on the list, even with nothing
-    /// highlighted, so the key never jumps to a fleet row behind the page.
-    private func openHighlightedReport() -> Bool {
-        guard page == .reports, openReportPath.isEmpty else { return false }
-        if let path = ScoutReportListNav.path(at: reports.highlight, in: shownReports) {
-            openReportPath = path
-            syncKeyFlags()
-        }
+    /// ↑/↓ in the Library choose in its list and never reach the fleet. True
+    /// when it took the key.
+    private func walkLibrary(step: Int) -> Bool {
+        guard page == .reports else { return false }
+        LibraryActions(state: library, client: client)
+            .walk(step: step, scope: boardMirror.projectFilter)
         return true
     }
 
@@ -1402,19 +1457,17 @@ struct PanelView: View {
         case .forward:
             nav.forward()
         case .nextWaiting:
-            guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
-            else { return }
-            lastJumped = item.id
-            PanelUsage.shared.stamp(.inbox)
-            // `self.`: the security scan reads a bare `open(` line as the access word.
-            self.open(item: item)
+            // On the Dashboard the keyboard moves on to the next card first.
+            if dashboardOpen && askBand.next() { return }
+            jumpNextWaiting()
         case .needsList:
             if needs.count > 0 { needsShown.toggle() }
         case .find:
             if paletteShown { closeFind() } else { openFind() }
         case .searchView:
-            if placeBar(for: nav.spot.place).search == .find
-                || nav.toolbarCompact {
+            var findsAnything = false
+            if case .find = placeBar(for: nav.spot.place).search { findsAnything = true }
+            if findsAnything || nav.toolbarCompact {
                 openFind()
             } else {
                 searchRequest += 1
@@ -1433,6 +1486,12 @@ struct PanelView: View {
             NotificationCenter.default.post(name: .panelOpenFlags, object: nil)
         case .settings:
             NotificationCenter.default.post(name: .panelOpenSettings, object: nil)
+        case .refresh:
+            refreshPage(nav.spot.place)
+        case .mainPress:
+            mainPress(for: nav.spot.place)?.action()
+        case .copyPath:
+            copyChosenPath()
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -1442,6 +1501,8 @@ struct PanelView: View {
             adhocRefusal = ""
             adhocSheetShown = true
             PanelAnalytics.track("new_terminal_opened", ["place": "top_bar"])
+        case .closeTerminal:
+            askToCloseShownTab()
         case .closeWindow:
             mainWindow?.performClose(nil)
         case .minimise:
@@ -1549,7 +1610,9 @@ struct PanelView: View {
                                               selected: [])
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
-            projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal)
+            projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
+            pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
+            closableTab: closableTab)
     }
 
     /// Everything that follows a move, however it was made.
@@ -1608,11 +1671,10 @@ struct PanelView: View {
     /// Escape reads these, not the view tree. Keep them in lockstep with
     /// what is actually on screen.
     private func syncKeyFlags() {
-        keys.filterActive = !filter.isEmpty
+        keys.filterActive = !filter.isEmpty || (page == .reports && !library.query.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
-        keys.reportOpen = page == .reports && !openReportPath.isEmpty
         keys.detailTabsShown = shownDetail() != nil
     }
 
@@ -1640,21 +1702,10 @@ struct PanelView: View {
         goBack()
     }
 
-    /// Leave the Library: the open report closes. The search and the list are
-    /// kept, so a return finds them where they were.
-    private func leaveReports() {
-        openReportPath = ""
-        reports.hits = ScoutReportIndex()
-        reports.searching = false
-        reports.highlight = nil
-        goBack()
-    }
-
     /// Escape's last rung: Back, after the page on show tidies itself.
     private func leavePlace() {
         switch page {
         case .history: leaveHistory()
-        case .reports: leaveReports()
         default: nav.escapeBack()
         }
     }
@@ -1669,12 +1720,21 @@ struct PanelView: View {
         return "\(scoutingReload)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
-    /// The key that reloads the report list: the tab shown, the board's set
-    /// of attached reports (a scout attaching one moves it) and Refresh.
-    private var reportsLoadKey: String {
-        let paths = Set(client.snapshot.board.cards.map(\.reportPath)
-            .filter { !$0.isEmpty })
-        return "\(reportsReload)\u{1}" + paths.sorted().joined(separator: "\u{1}")
+    /// The Library's page.
+    private func library(scope: Set<String>) -> some View {
+        LibraryView(
+            state: library, client: client, scope: scope,
+            onOpenCard: { card in board.openEditor(card, client: client) },
+            onShowOnBoard: { card in showCard(card: card) },
+            onOpenBoard: { goPlace(.board) },
+            onScout: { scoutAQuestion() },
+            onSearchChange: { syncKeyFlags() })
+    }
+
+    /// The composer with *Scout* chosen.
+    private func scoutAQuestion() {
+        perform(.newCard)
+        if board.editing == BoardState.newCard { board.editor.draft.kind = "scout" }
     }
 
     /// The board, covered by History or a detail and narrowed on Comm.
@@ -1724,27 +1784,7 @@ struct PanelView: View {
                     .background(Theme.bg)
             }
             if case .reports = workspacePane {
-                pageWithColumn {
-                    ScoutReportsRail(page: reports,
-                                     onEditing: setStripEditing,
-                                     onRefresh: { reportsReload += 1 },
-                                     onBoard: { leaveReports() },
-                                     boardTitle: backTitle)
-                } pane: {
-                    ScoutReportsPane(client: client, page: reports,
-                                     openPath: $openReportPath,
-                                     loadKey: reportsLoadKey,
-                                     onOpenCard: { id in
-                                         if let card = client.snapshot.board.cards
-                                             .first(where: { $0.id == id }) {
-                                             board.openEditor(card, client: client)
-                                         }
-                                     })
-                        // Here rather than on `watchOpening`'s chain, which
-                        // is at the type checker's limit: Escape's report
-                        // rung follows the open report.
-                        .onChange(of: openReportPath) { _, _ in syncKeyFlags() }
-                }
+                library(scope: boardMirror.projectFilter)
             }
             if case .autopilot = workspacePane {
                 pageWithStrip {
@@ -1811,6 +1851,17 @@ struct PanelView: View {
                                              : .terminals)
                                   }),
                               scope: boardMirror.projectFilter,
+                              tabDesk: sessionDesk,
+                              tabItem: { tabItem($0) },
+                              daemonRefusal: sessionRefusal,
+                              onNewTerminal: offersAdhocTerminal
+                                  ? { openNewTerminalFromTabs() } : nil,
+                              onTabAction: { tabAction($0, $1) },
+                              onTabRename: { renameTab($0, to: $1) },
+                              onTabConfirm: { confirmTabClose($0) },
+                              onTabRetry: { askClose($0, byKey: false) },
+                              onTabRenaming: { tabRenaming($0) },
+                              onTabKeyboard: { keys.tabRowFocused = $0 },
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
@@ -1825,7 +1876,10 @@ struct PanelView: View {
                                       onInputFocus: { setStripEditing($0) },
                                       onTerminalFocus: { keys.terminalFocused = $0 },
                                       answers: { missionAnswers($0) },
-                                      covered: dashboardOpen)
+                                      covered: dashboardOpen,
+                                      onRenaming: { keys.tabRenaming = $0 },
+                                      onKeyboard: { keys.tabRowFocused = $0 },
+                                      desk: leadDesk)
                                   .frame(maxWidth: .infinity, maxHeight: .infinity)
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
@@ -1872,12 +1926,6 @@ struct PanelView: View {
             let fits = WindowLayout.agentPlacement(place: .board, content: width) == .beside
             if fits != boardFits { boardFits = fits }
         }
-        // However Reports is left — the chip, ⌃Tab, Board, a rail row — the
-        // highlight goes with it: a list re-sorted meanwhile would otherwise
-        // put the bar on a different report.
-        .onChange(of: page) { _, now in
-            if now != .reports { reports.highlight = nil }
-        }
     }
 
     /// Every live hosted session as a Terminals tab. Lead Agents is not
@@ -1903,6 +1951,175 @@ struct PanelView: View {
     /// (`ProjectRailRules.terminalsInScope`).
     private var scopedTerminalEntries: [TerminalTabs.Entry] {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
+    }
+
+    // MARK: - Terminal tabs
+
+    private func tabName(_ sessionId: String) -> String { tabNames[sessionId] ?? "" }
+
+    private func tabWho(_ entry: TerminalTabs.Entry) -> String {
+        TerminalTabWords.who(custom: tabName(entry.sessionId), nickname: entry.nickname,
+                             title: entry.title)
+    }
+
+    /// One agent's tab, from the daemon's row and this Mac's name for it.
+    private func tabItem(_ entry: TerminalTabs.Entry) -> TerminalTabItem {
+        let sid = entry.sessionId
+        let agent = liveRows.first { $0.agent.sessionId == sid }?.agent
+        let custom = tabName(sid)
+        let busy = agent.map { actions.isWrappingUp($0) || actions.isStopping($0) } ?? false
+        let card = client.snapshot.board.card(forSession: sid)
+        return TerminalTabItem(
+            id: sid,
+            slug: agent.map(Cast.character(for:))
+                ?? Cast.character(forNickname: entry.nickname),
+            face: entry.state == .waiting ? .needsYou
+                : entry.state == .working ? .working : .quiet,
+            mark: entry.mark,
+            monogram: entry.project.isEmpty ? "" : ProjectRailRules.monogram(entry.project),
+            label: TerminalTabWords.label(custom: custom, nickname: entry.nickname,
+                                          title: entry.title),
+            who: tabWho(entry),
+            spoken: TerminalTabs.spoken(entry, selected: false),
+            busy: busy,
+            menu: TerminalTabMenu.items(hasCard: card != nil, renamed: !custom.isEmpty))
+    }
+
+    /// The row read again by session id: nil once it is gone.
+    private func closeFacts(_ sessionId: String) -> TerminalCloseFacts? {
+        guard let entry = terminalEntries.first(where: { $0.sessionId == sessionId }),
+              let row = liveRows.first(where: { $0.agent.sessionId == sessionId })
+        else { return nil }
+        return TerminalCloseFacts(
+            agent: row.agent,
+            card: client.snapshot.board.card(forSession: sessionId),
+            permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
+            name: tabWho(entry),
+            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent))
+    }
+
+    private func askClose(_ sessionId: String, byKey: Bool) {
+        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId))
+    }
+
+    private func confirmTabClose(_ question: TerminalTabQuestion) {
+        let name = closeFacts(question.tabId)?.name ?? question.name
+        sessionDesk.confirm(question, name: name,
+                            read: { closeFacts(question.tabId) }) { agent, ask in
+            if question.byKey { PanelUsage.shared.stamp(.key) }
+            if case .stop = ask {
+                actions.stopNow(agent, client: client)
+            } else {
+                actions.closeTerminal(agent, client: client)
+            }
+        }
+    }
+
+    private func tabAction(_ sessionId: String, _ action: TerminalTabMenu.Action) {
+        switch action {
+        case .openAgent:
+            guard let row = liveRows.first(where: { $0.agent.sessionId == sessionId }) else {
+                return
+            }
+            nav.openAgent(row.agent.id, on: .board)
+        case .openCard:
+            if let card = client.snapshot.board.card(forSession: sessionId) {
+                board.openEditor(card, client: client)
+            }
+        case .close:
+            askClose(sessionId, byKey: false)
+        default:
+            break
+        }
+    }
+
+    private func renameTab(_ sessionId: String, to typed: String) {
+        var names = tabNames
+        let usual = terminalEntries.first { $0.sessionId == sessionId }.map {
+            TerminalTabWords.who(custom: "", nickname: $0.nickname, title: $0.title)
+        } ?? ""
+        let name = TerminalTabNames.chosen(typed, default: usual)
+        if name.isEmpty {
+            names.removeValue(forKey: sessionId)
+        } else {
+            names[sessionId] = name
+        }
+        let link = client.link
+        var live = client.snapshot.generatedAt != 0 && link != .connecting
+        if case .silent = link { live = false }
+        names = TerminalTabNames.pruned(names, listed: Set(terminalEntries.map(\.sessionId)),
+                                        pictureLive: live)
+        tabNames = names
+        PanelPlacement.saveTerminalTabNames(names)
+    }
+
+    private func tabRenaming(_ on: Bool) {
+        keys.tabRenaming = on
+        setStripEditing(on)
+    }
+
+    /// The daemon's refusal of a close or stop this row asked for.
+    private var sessionRefusal: TerminalTabRefusal? {
+        for (id, name) in sessionDesk.closedHere.sorted(by: { $0.key < $1.key }) {
+            guard let words = actions.refusals[id] else { continue }
+            let move = RefusalRecovery.move(verb: "close_terminal",
+                                            refusal: actions.refusalCodes[id] ?? "",
+                                            attempt: 0)
+            return TerminalTabRefusal(id: id, words: "\(name): \(words)",
+                                      retry: move == .offerRetry)
+        }
+        return nil
+    }
+
+    /// The row's +: today's sheet. No `place`: the daemon knows the top
+    /// bar's alone.
+    private func openNewTerminalFromTabs() {
+        guard offersAdhocTerminal else { return }
+        adhocRefusal = ""
+        adhocSheetShown = true
+        PanelAnalytics.track("new_terminal_opened")
+    }
+
+    /// Whether the Terminals view shows a tab ⇧⌘W and ⌘W can ask about.
+    private var closableTab: Bool {
+        guard terminalsOpen, !terminalsShowGit else { return false }
+        if terminalsMission {
+            let mission = client.snapshot.mission
+            let id = MissionTabRules.selection(leadSelected, tabs: mission.tabs)
+            return !id.isEmpty && !mission.tabs.contains { $0.id == id && $0.chief }
+        }
+        guard let sid = shownTerminal, let facts = closeFacts(sid), !facts.busy else {
+            return false
+        }
+        if case .refuse = facts.ask { return false }
+        return true
+    }
+
+    private var shownTerminal: String? {
+        TerminalsScope.session(selected: terminalsSession, in: scopedTerminalEntries)
+    }
+
+    private func askToCloseShownTab() {
+        guard terminalsOpen, !terminalsShowGit,
+              sessionDesk.question == nil, leadDesk.question == nil,
+              // A question over a rename field would not show.
+              sessionDesk.renaming == nil, leadDesk.renaming == nil else { return }
+        if terminalsMission {
+            leadDesk.requestCloseByKey()
+        } else if let sid = shownTerminal {
+            askClose(sid, byKey: true)
+        }
+    }
+
+    private var leadShowsChat: Bool {
+        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                           flipped: leadFlipped)
+    }
+
+    private func showLeadChat(_ chat: Bool) {
+        guard chat != leadShowsChat else { return }
+        CommFocusGesture.arm()
+        MissionTabChoice.shared.flipped.toggle()
     }
 
     /// Show one of Lead, Support or Chief Agent's conversations when `tab`
@@ -2054,9 +2271,8 @@ struct PanelView: View {
         openMissionTab(MissionTabChoice.shared.selected)
     }
 
-    /// Turn Terminals, Reports and History to the rail's choice
-    /// (`ProjectRailRules.follow`). An open report from another project
-    /// closes, so the page shows the project the rail names.
+    /// Turn Terminals and History to the rail's choice
+    /// (`ProjectRailRules.follow`); the Library narrows itself by the choice.
     private func followRail(_ chosen: Set<String>) {
         let follow = ProjectRailRules.follow(
             selected: chosen,
@@ -2067,13 +2283,6 @@ struct PanelView: View {
         if terminalsMission { nav.go(.terminals) }
         if let name = follow.terminalsProject, name != terminalsProject {
             terminalsProject = name
-        }
-        if let name = follow.reportsProject, name != reports.project {
-            reports.project = name
-            if !name.isEmpty, !openReportPath.isEmpty,
-               reports.index.rows.first(where: { $0.path == openReportPath })?.project != name {
-                openReportPath = ""
-            }
         }
         if let root = follow.historyRoot, root != client.historyRoot {
             client.historyRoot = root
@@ -3515,7 +3724,7 @@ struct PanelView: View {
             openMissionComm()
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
-                                            object: SettingsSectionID.board.rawValue)
+                                            object: SettingsSectionID.models.rawValue)
         case "show_cards":
             history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
         default:
@@ -3566,7 +3775,10 @@ struct PanelView: View {
             onScope: { name in
                 if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
             },
-            mapAsked: $nav.mapAsked)
+            mapAsked: $nav.mapAsked,
+            band: askBand,
+            onNextWaiting: { jumpNextWaiting() },
+            onAllWaiting: { needsShown = true })
     }
 
     /// A card verb pressed on the dashboard: the card window opens with the
@@ -3600,6 +3812,17 @@ struct PanelView: View {
         case .scouting: goPlace(.scouting, via: .dashboard)
         default: break
         }
+    }
+
+    /// Opens the next thing waiting, every kind of it: the band's button, the
+    /// needs-you cell, and ⌘J past the band's last card.
+    private func jumpNextWaiting() {
+        guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
+        else { return }
+        lastJumped = item.id
+        PanelUsage.shared.stamp(.inbox)
+        // `self.`: the security scan reads a bare `open(` line as the access word.
+        self.open(item: item)
     }
 
     /// The dashboard's needs-you cell and the palette's "Needs you": open the
@@ -3718,5 +3941,20 @@ private final class CaretReturn {
         DispatchQueue.main.async {
             if let window, let responder { window.makeFirstResponder(responder) }
         }
+    }
+}
+
+/// What follows the terminal tabs: the menus' enabling of ⇧⌘W and ⌘W, and
+/// the key monitor's knowing that a question is open.
+private struct TerminalTabSync: ViewModifier {
+    let closable: Bool
+    let asking: Bool
+    let keys: KeyRouter
+    let publish: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: closable) { _, _ in publish() }
+            .onChange(of: asking) { _, now in keys.tabQuestionOpen = now }
     }
 }

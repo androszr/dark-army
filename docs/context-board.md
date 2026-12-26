@@ -385,7 +385,7 @@ project — `BoardView.projectControl`); `start_project_writable` is the
 phone's absent-never-inert marker.
 
 **A card naming no assistant is given the Default assistant** — the
-`default_tool` preference, default **claude** (Settings ▸ Pipeline ▸ *Default
+`default_tool` preference, default **claude** (Settings ▸ Board ▸ *Default
 assistant*; `set_default_tool`, normalised by `dispatch.normalise_default_tool`
 to a launchable tool). `create_card` fills it on every new card, and
 `_with_default_tool` writes it onto an older unnamed card before each
@@ -397,7 +397,7 @@ board snapshot publishes it as `default_tool`, the composer's starting pick.
 of the Mac** — machine-wide, beside the per-project slot rule below
 (`fleet_load.py`, the `board_load_ceiling` preference, default
 **50**%, 0 = off, clamped 10..95 by `set_board_load_ceiling`; the Settings ▸
-Pipeline ▸ *Load ceiling* picker). The reading is the process trees of every
+Board ▸ *Load ceiling* picker). The reading is the process trees of every
 session with a pid plus Dark Army's own, re-read on `_vitals_refresh`'s
 cadence: CPU as a share of every core, memory as summed resident size over
 physical memory. It is an **admission** gate, never a throttle: nothing
@@ -477,7 +477,9 @@ re-derives none of this — what a queued card waits on arrives as
 `queue_reason`, composed per frame and never a column.
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
-after the plan gate and *before* `dispatch.guard`. **A queued card keeps its
+after the plan gate and *before* `dispatch.guard`; after the place gate, the
+size rung splits a too-big card instead of building it (`docs/card-size.md`).
+**A queued card keeps its
 column.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
 (`_decide_queue_dispatches` on the executor, `_flush_queue_dispatches` on the
 loop) takes one card per project per pass: transient refusals **hold**,
@@ -641,7 +643,7 @@ real columns and to what the prompt builders send.
   | `closed_by`, `close_note` | `declare_done` alone | it could otherwise paint a hand-dragged card with a verifier's signature |
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
-  | `decision_question`, `decision_mark`, `decision_session_id` / `decision_answer` | `flag_decision` alone (a session, on its own card) / `answer_decision` alone (a person, or a Lead under `docs/chief-agent.md`, with the question echoed) | a surface that could set the question could park a card nobody asked about, and one that could set the answer could decide for the person |
+  | `decision_question`, `decision_mark`, `decision_session_id` / `decision_answer`, `decision_answer_by` / `decision_delivery` | `flag_decision` (a session, own card) / `answer_decision` (a person, or a Lead: `docs/chief-agent.md`; it re-stamps `decision_session_id` to the card's holder) / `mark_decision_delivery` or `hand_over_run` | a surface could park a card unasked, decide for the person or claim delivery |
   | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |

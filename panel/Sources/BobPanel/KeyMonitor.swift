@@ -39,6 +39,14 @@ extension AppDelegate {
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
                 return event
             }
+            // **A pop-up of the main window keeps its keys** — a tab's close
+            // question takes Return and Escape, and the triage rungs below
+            // must not jump to an agent in its place.
+            if KeyRouter.popupKeepsKeys(event.window, main: self.panel) {
+                return event
+            }
+            // A terminal tab's rename field keeps every key, Escape included.
+            if self.keys.tabRenaming { return event }
             // **And the card window owns every key it is sent**, for exactly
             // the reason above: it is that same form of text fields, moved out
             // of the sheet into its own window (`CardWindow.swift`), so both
@@ -208,8 +216,15 @@ extension AppDelegate {
                 option: chordFlags.contains(.option),
                 control: chordFlags.contains(.control),
                 shift: chordFlags.contains(.shift)) {
-                self.keys.send(.window(command))
-                return nil
+                // A page's keys stay with a field that has the caret, and
+                // with whoever owns them where the page has none.
+                if !WindowCommands.pageKeys.contains(command)
+                    || (!self.keys.editing
+                        && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
+                        && self.windowNav.commandState.enabled(command)) {
+                    self.keys.send(.window(command))
+                    return nil
+                }
             }
             // **A focused control owns every key it is sent** — the rung
             // below the terminal and above Escape and the verbs. Today that
@@ -218,6 +233,10 @@ extension AppDelegate {
             // here, the arrows would move the row selection and the switcher
             // would look focused and do nothing.
             if self.keys.controlFocused { return event }
+            // ← and → on a focused terminal tab show the next one.
+            if self.keys.tabRowFocused, event.keyCode == 123 || event.keyCode == 124 {
+                return event
+            }
             // **⌥⌘1 / ⌥⌘2 show the agent detail's Summary and Terminal
             // tabs**, while a detail with tabs is on show. Above the
             // modifier and caret guards on purpose: the chord types nothing,
@@ -274,28 +293,25 @@ extension AppDelegate {
                 // label, the floating Chief column, an open report, the open
                 // agent and the drill; then Back. It never hides the window.
                 switch RailLayout.escapeRung(editing: self.keys.editing,
-                                             filterActive: self.keys.filterActive,
+                                             filterActive: self.keys.filterActive
+                                                 || RailLayout.boardSearchOnShow(
+                                                    spot: self.windowNav.spot,
+                                                    query: self.boardState.query),
                                              listOpen: self.keys.listOpen,
                                              columnOpen: self.windowNav.column.overlayOpen,
-                                             reportOpen: self.keys.reportOpen,
                                              detailOpen: self.keys.detailOpen,
                                              drilledIn: self.keys.drilledIn) {
                 case .endEditing:
-                    // A filter is a thing you back out of even when the
-                    // field itself no longer has focus.
-                    self.keys.send(.clearFilter)
-                    // …and a focused reply field is a *second* thing Escape
-                    // has to be able to leave: resign first responder here,
-                    // because the field's focus lives inside `ReplyBar`; the
-                    // intent clears the flag that says letters are typed.
-                    self.keys.send(.endEditing)
+                    // Ends typing, or clears the search that is left: a
+                    // filter is a thing you back out of even when the field
+                    // no longer has focus. A focused reply field's caret
+                    // lives inside `ReplyBar`, so it is resigned here too.
+                    self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
                 case .closeList:
                     self.keys.send(.closeList)
                 case .closeColumn:
                     self.windowNav.column.overlayOpen = false
-                case .closeReport:
-                    self.keys.send(.closeReport)
                 case .deselect:
                     self.keys.send(.deselect)
                 case .popDrill:

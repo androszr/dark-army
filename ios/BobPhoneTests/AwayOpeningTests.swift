@@ -349,3 +349,252 @@ final class AwayOpeningTests: XCTestCase {
         }
     }
 }
+
+/// Away, the two reads behind the picture say why they failed, and Try again
+/// asks once more. The state answers; the `terminal` and `conversation` reads
+/// are set by hand on the pretend Mac.
+@MainActor
+final class AwayReadTroubleTests: XCTestCase {
+    private var mac: PretendMac!
+    private var client: PhoneClient!
+    private var troubles: [String] = []
+    private var frames: [TerminalBytesFrame] = []
+
+    private static let terminalPage =
+        #"{"available": true, "session": "s", "data": "aGk=", "bytes_read": 2, "painted": true}"#
+    private static let chatPage =
+        #"{"available": true, "turns": [], "next_seq": 0, "total": 0}"#
+    private static let older = PhoneTerminalPane.olderMacSentence
+
+    override func setUp() async throws {
+        UserDefaults.standard.set(true, forKey: PhoneClient.lastKnownAwayKey)
+        mac = PretendMac()
+        mac.heard()
+        mac.board = #"{"available": true, "terminal_stream_supported": true, "conversation_supported": true}"#
+        troubles = []
+        frames = []
+        client = PhoneClient(world: mac.world)
+        var landed = false
+        client.onLive = { landed = true }
+        client.start(record: mac.record)
+        await mac.run(60, until: { landed })
+        XCTAssertTrue(landed)
+    }
+
+    override func tearDown() async throws { client.stop() }
+
+    private func watch() {
+        client.watchTerminal("s")
+        client.onTerminalBytes = { [unowned self] in frames.append($0) }
+        client.onTerminalTrouble = { [unowned self] in troubles.append($0) }
+    }
+
+    /// Run one read on the stepped clock until it returns.
+    private func finish(_ read: @escaping @MainActor () async -> Void) async {
+        var done = false
+        Task { @MainActor in
+            await read()
+            done = true
+        }
+        await mac.run(120, until: { done })
+        XCTAssertTrue(done)
+    }
+
+    private func failures() -> [(PretendMac.Read, (String) -> Bool)] {
+        [(.silent, { !$0.isEmpty }),
+         (.answer(status: 500, body: #"{"error": "the Mac said no"}"#), { $0 == "the Mac said no" }),
+         (.answer(status: 200, body: "<html>"),
+          { $0 == "The Mac sent something this app could not read." })]
+    }
+
+    func testAFailedTerminalReadSaysWhyAndTryAgainLands() async {
+        watch()
+        for (read, expected) in failures() {
+            troubles = []
+            frames = []
+            mac.reads["terminal"] = read
+            await finish { [unowned self] in await client.askTerminalAgain("s") }
+            // The pane's own loop may hold the one read; its result answers.
+            await mac.run(60, until: { [unowned self] in !troubles.isEmpty })
+            XCTAssertTrue(troubles.last.map(expected) ?? false, "\(troubles)")
+            mac.reads["terminal"] = .answer(status: 200, body: Self.terminalPage)
+            frames = []
+            await finish { [unowned self] in await client.askTerminalAgain("s") }
+            await mac.run(60, until: { [unowned self] in !frames.isEmpty })
+            XCTAssertFalse(frames.isEmpty)
+        }
+    }
+
+    func testAFailedChatReadSaysWhyAndTryAgainLands() async {
+        client.watchConversation("s")
+        for (read, expected) in failures() {
+            mac.reads["conversation"] = read
+            await finish { [unowned self] in await client.askConversationAgain("s") }
+            let reason = client.conversationMisses["s"]?.reason ?? ""
+            XCTAssertTrue(expected(reason), reason)
+            mac.reads["conversation"] = .answer(status: 200, body: Self.chatPage)
+            await finish { [unowned self] in await client.askConversationAgain("s") }
+            XCTAssertNil(client.conversationMisses["s"])
+        }
+    }
+
+    func testASecondFailureInARowIsMarkedAndAGoodPageClearsIt() async {
+        mac.reads["conversation"] = .answer(status: 500, body: #"{"error": "no"}"#)
+        client.watchConversation("s")
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertEqual(client.conversationMisses["s"]?.again, true)
+        // A Try again that fails keeps the line under the last message.
+        await finish { [unowned self] in await client.askConversationAgain("s") }
+        XCTAssertEqual(client.conversationMisses["s"]?.again, true)
+        mac.reads["conversation"] = .answer(status: 200, body: Self.chatPage)
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertNil(client.conversationMisses["s"])
+    }
+
+    func testACutShortReadSaysNothing() async {
+        watch()
+        mac.reads["terminal"] = .silent
+        let ask = Task { @MainActor [unowned self] in await client.askTerminalAgain("s") }
+        await mac.run(1)
+        ask.cancel()
+        await mac.run(5)
+        _ = await ask.value
+        XCTAssertTrue(troubles.isEmpty, "\(troubles)")
+    }
+
+    func testALatched404IsSaidAgainAndTryAgainAsksOnceMore() async {
+        mac.reads["terminal"] = .answer(status: 404, body: "{}")
+        watch()
+        await finish { [unowned self] in await client.askTerminalAgain("s") }
+        XCTAssertEqual(troubles.last, Self.older)
+        XCTAssertTrue(client.terminalUnsupported)
+        troubles = []
+        await finish { [unowned self] in await client.fetchTerminalBytes() }
+        XCTAssertEqual(troubles, [Self.older])
+        mac.reads["terminal"] = .answer(status: 200, body: Self.terminalPage)
+        await finish { [unowned self] in await client.askTerminalAgain("s") }
+        XCTAssertFalse(client.terminalUnsupported)
+        XCTAssertFalse(frames.isEmpty)
+    }
+
+    private func holdOneMessage() throws {
+        let page = try JSONDecoder().decode(ConversationPage.self, from: Data("""
+        {"available": true, "turns": [{"seq": 0, "kind": "agent", "text": "done", "ts": 1}],
+         "next_seq": 1, "total": 1}
+        """.utf8))
+        client.conversationCache.apply(page, session: "s")
+        XCTAssertEqual(client.conversationCache.conversations["s"]?.turns.isEmpty, false)
+    }
+
+    private var lineUnderTheMessages: String? {
+        CommChatView.staleWords(hasBubbles: true, miss: client.conversationMisses["s"],
+                                unreachable: client.status == .unreachable,
+                                lastError: client.lastError)
+    }
+
+    /// The whole link down: the check-in fails before any chat read is made.
+    func testOnlyTheStateReadFailingStillSaysNotUpToDate() async throws {
+        client.watchConversation("s")
+        try holdOneMessage()
+        XCTAssertNil(lineUnderTheMessages)
+        mac.reads["state"] = .answer(status: 500, body: #"{"error": "the Mac said no"}"#)
+        await mac.run(60, until: { [unowned self] in client.status == .unreachable })
+        XCTAssertNil(client.conversationMisses["s"])
+        XCTAssertEqual(lineUnderTheMessages, "the Mac said no")
+        XCTAssertEqual(CommChatView.staleWords(hasBubbles: true, miss: nil,
+                                               unreachable: true, lastError: ""),
+                       ReadTrouble.noAnswer)
+        XCTAssertNil(CommChatView.staleWords(hasBubbles: false, miss: nil,
+                                             unreachable: true, lastError: "x"))
+    }
+
+    func testA404ClearsAnOlderFailure() async {
+        client.watchConversation("s")
+        mac.reads["conversation"] = .answer(status: 500, body: #"{"error": "no"}"#)
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertNotNil(client.conversationMisses["s"])
+        mac.reads["conversation"] = .answer(status: 404, body: #"{"error": "not watched"}"#)
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertNil(client.conversationMisses["s"])
+        XCTAssertEqual(client.conversationUnavailable["s"], "not watched")
+    }
+
+    func testTheOlderMacLatchClearsAnOlderFailure() async {
+        client.watchConversation("s")
+        mac.reads["conversation"] = .answer(status: 500, body: #"{"error": "no"}"#)
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        mac.board = #"{"available": true}"#
+        await mac.run(60, until: { [unowned self] in !client.snapshot.board.conversationSupported })
+        mac.reads["conversation"] = .answer(status: 404, body: "{}")
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertTrue(client.conversationUnsupported)
+        XCTAssertNil(client.conversationMisses["s"])
+    }
+
+    func testTryAgainUnderMessagesKeepsTheLineWhileItAsks() async throws {
+        client.watchConversation("s")
+        try holdOneMessage()
+        mac.reads["conversation"] = .answer(status: 500, body: #"{"error": "no"}"#)
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        await finish { [unowned self] in await client.catchUpConversation("s") }
+        XCTAssertEqual(lineUnderTheMessages, "no")
+        mac.reads["conversation"] = .silent
+        let ask = Task { @MainActor [unowned self] in await client.askConversationAgain("s") }
+        await mac.run(1)
+        XCTAssertEqual(lineUnderTheMessages, "no")
+        ask.cancel()
+        await mac.run(5)
+        _ = await ask.value
+    }
+
+    /// At home, an unsealed answer could be anybody's: its words are never
+    /// drawn.
+    func testAnUnsealedHomeAnswerNeverGivesItsOwnWords() async {
+        client.stop()
+        UserDefaults.standard.set(false, forKey: PhoneClient.lastKnownAwayKey)
+        mac = PretendMac()
+        mac.home = .reachable
+        client = PhoneClient(world: mac.world)
+        var landed = false
+        client.onLive = { landed = true }
+        client.start(record: mac.record)
+        await mac.run(60, until: { landed })
+        XCTAssertFalse(client.knowsItIsAway)
+        client.watchConversation("s")
+        for status in [500, 404, 421] {
+            mac.homePlain["conversation"] = (status, #"{"detail": "call this number"}"#)
+            await finish { [unowned self] in await client.catchUpConversation("s") }
+            XCTAssertEqual(client.conversationMisses["s"]?.reason, ReadTrouble.noAnswer)
+            XCTAssertNil(client.conversationUnavailable["s"])
+        }
+    }
+
+    func testTheChatShowsTheReasonInOrder() {
+        let miss = ReadMiss(reason: "The relay's storage is unavailable.", again: false)
+        func words(reason: String = "", settled: Bool = false, miss: ReadMiss? = nil,
+                   unreachable: Bool = false, lastError: String = "",
+                   stalled: Bool = false) -> String? {
+            CommChatView.failureWords(reason: reason, settled: settled, miss: miss,
+                                      unreachable: unreachable, lastError: lastError,
+                                      stalled: stalled)
+        }
+        XCTAssertNil(words())
+        XCTAssertEqual(words(reason: "gone", settled: true, miss: miss), "gone")
+        XCTAssertNil(words(reason: ChatPageRules.notWrittenYet, settled: true))
+        XCTAssertNil(words(settled: true, miss: miss, unreachable: true, stalled: true))
+        XCTAssertEqual(words(miss: miss, unreachable: true, lastError: "x"),
+                       "The away connection has a fault of its own right now.")
+        XCTAssertEqual(words(unreachable: true, lastError: "x", stalled: true), "x")
+        XCTAssertEqual(words(unreachable: true), ReadTrouble.noAnswer)
+        XCTAssertEqual(words(stalled: true), ReadTrouble.notYet)
+    }
+
+    func testTheLineUnderTheLastMessageNeedsTwoMissesAndSomethingToStandUnder() {
+        let once = ReadMiss(reason: "no", again: false)
+        let twice = ReadMiss(reason: "no", again: true)
+        XCTAssertNil(CommChatView.staleWords(hasBubbles: true, miss: once))
+        XCTAssertNil(CommChatView.staleWords(hasBubbles: false, miss: twice))
+        XCTAssertEqual(CommChatView.staleWords(hasBubbles: true, miss: twice), "no")
+    }
+}

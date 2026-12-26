@@ -91,6 +91,21 @@ async def test_refine_honours_the_dispatch_preference(daemon, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_refines_argv_is_unchanged_by_the_shared_planning_launch(
+        daemon, monkeypatch):
+    """The splitting run borrowed Refine's launch (`docs/card-size.md`);
+    Refine's own argv and tab name stay byte for byte."""
+    d, store = daemon
+    card = _make(store)
+    spawns: list = []
+    _arm_spawn(d, monkeypatch, spawns)
+    ok, detail = await d.refine_card(card["id"])
+    assert ok, detail
+    assert spawns == [{"root": "/tmp", "name": "refine: do the thing",
+                       "argv": _planning_argv(dispatch.refine_prompt(card))}]
+
+
+@pytest.mark.asyncio
 async def test_a_spawned_refine_leaves_the_card_in_prep(daemon, monkeypatch):
     """The whole difference from `dispatch_card`: no column move, no
     `session_id`, no `link_state` — the refinement has its own fields because

@@ -157,7 +157,7 @@ show("zero", zero)
                      "checks=2 open;magpie=Last link sent 07:59")
     assert second.startswith("history=23 cards this week;scouting=Ideas;")
     assert [r.split("=")[0] for r in second.split(";")][2:] == [
-        "terminals", "map", "comm"]
+        "terminals", "map"]
     assert third.startswith("yourMac=")
     assert lines["zero"].split("|")[0] == (
         "plans=Plans, reports and notes;autopilot=Long work, step by step;"

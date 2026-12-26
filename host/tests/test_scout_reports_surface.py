@@ -311,17 +311,13 @@ def test_the_menu_gates_scouting_on_the_macs_marker():
 def test_the_mac_has_a_reports_tab_and_pane():
     panel = _read(PANEL / "PanelView.swift")
     assert 'case reports = "Reports"' in panel
-    assert "ScoutReportsPane(" in panel and "ScoutReportsRail(" in panel
-    assert "keys.reportOpen = page == .reports && !openReportPath.isEmpty" in panel
+    assert "LibraryView(" in panel
     layout = _read(PANEL / "RailLayout.swift")
-    assert "case reports" in layout
-    assert "case closeReport" in layout and "case back" in layout
+    assert "case reports" in layout and "case back" in layout
     client = _read(PANEL / "BoardClient.swift")
     assert '"/api/scout-reports' in client and '"/api/scout-report?path=' in client
-    pane = _read(PANEL / "ScoutReportsPane.swift")
-    for name in ("struct ReportListView", "struct ReportReaderView"):
-        chunk = pane.split(name, 1)[1].split("\nstruct ", 1)[0]
-        assert "ScoutReport" not in chunk, f"{name} names a scout type"
+    view = _read(PANEL / "LibraryView.swift")
+    assert "ScoutReportsPane(" in view and "ScoutReportAnswerReader(" in view
 
 
 # ---- the text search over the bodies ----
@@ -372,19 +368,16 @@ def test_both_apps_debounce_and_merge_and_the_phone_gates_on_the_marker():
     assert "ScoutReportSearch.merge(" in _read(PHONE / "SearchRules.swift")
     assert ".task(id: bodyKey)" in phone
     pane = _read(PANEL / "ScoutReportsPane.swift")
-    assert "300_000_000" in pane
     assert "ScoutReportSearch.merge(" in pane
+    held = _read(PANEL / "LibraryState.swift")
+    assert "300_000_000" in held
     # A reload (Refresh, a newly attached report) re-asks a held search.
-    assert '.task(id: bodySearchKey + "\\u{1}" + loadKey)' in pane
-    assert "ReportsLoad.applyHits(" in pane and "ReportsLoad.applyHits(" in phone
-    rail = _read(PANEL / "ScoutReportsRail.swift")
-    # The rail counts the merged list, folded once per input change
-    # (`ReportsPageState.visible`, panel-redraw-speed item 1).
-    assert "page.visible().count" in rail, "the rail counts the merged list"
+    view = _read(PANEL / "LibraryView.swift")
+    assert "state.bodyKey" in view and "state.reload" in view
+    assert "ReportsLoad.applyHits(" in held and "ReportsLoad.applyHits(" in phone
     state = _read(PANEL / "ReportsPageState.swift")
     assert "ScoutReportsPane.visible(index, search: search," in state
-    # R3 (pages-usability): the column's one placeholder is "Search reports".
-    assert 'static let placeholder = "Search reports"' in rail
+    assert 'PageSearch(prompt: "Search the library")' in held
     models = _read(PHONE / "Models.swift")
     assert ("scoutReportsBodySearchSupported = "
             "c.value(.scoutReportsBodySearchSupported, false)") in models

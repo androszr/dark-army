@@ -477,6 +477,10 @@ IGNORE_SITES = {
         (1, "the CREW block on the card screen; a reading with no control "
             "inside it, spoken as `CrewBand.caption`'s one sentence rather "
             "than as one fragment per face"),
+    ("ChatHeader.swift", "FocusStrip"):
+        (1, "the strip over the message field, spoken as one sentence (name, "
+            "state, how many need you); it is not a Button, and each press on "
+            "it is offered again as a named accessibility action"),
     ("AgentChatter.swift", "AgentChatterView"):
         (1, "byte-pinned to the panel; a status line with no control inside "
             "it — the tap only finishes the typing, which the spoken sentence "

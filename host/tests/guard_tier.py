@@ -74,6 +74,7 @@ REPO_WIDE: frozenset[str] = frozenset({
     "test_build_output_rule.py",
     "test_stray_dependency.py",
     "test_manual_checks_off.py",
+    "test_source_conventions.py",
 })
 
 #: Never left out of a small run.
@@ -83,6 +84,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_lead_permission.py",
     "test_lead_permission_daemon.py",
     "test_hard_rules.py",
+    "test_preflight_script.py",
     "test_home_seal.py",
     "test_lan_access.py",
     "test_lan_door.py",

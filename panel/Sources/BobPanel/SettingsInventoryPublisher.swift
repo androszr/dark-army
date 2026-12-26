@@ -19,16 +19,25 @@ final class SettingsInventoryPublisher {
     private var lastPostedDigest = ""
     private var lastPostAt = Date.distantPast
     private var pending: Task<Void, Never>?
+    private var lookBooked = false
 
     init(client: DaemonClient, actions: SettingsActions) {
         self.client = client
         self.actions = actions
-        sinks.append(client.$context.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.consider() }
-        })
-        sinks.append(client.$snapshot.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.consider() }
-        })
+        // Every live update moves both, and walking the whole Settings list
+        // for each cost more main-thread time than any other update handler
+        // (26 Dec 2026): one look per `minInterval`, always after the last move.
+        sinks.append(client.$context.sink { [weak self] _ in self?.lookSoon() })
+        sinks.append(client.$snapshot.sink { [weak self] _ in self?.lookSoon() })
+    }
+
+    private func lookSoon() {
+        guard !lookBooked else { return }
+        lookBooked = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.minInterval) { [weak self] in
+            self?.lookBooked = false
+            self?.consider()
+        }
     }
 
     /// The digest of an entry list: SHA-256 over its canonical JSON, the
