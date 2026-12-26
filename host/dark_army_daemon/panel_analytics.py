@@ -329,13 +329,6 @@ PANEL_EVENTS: dict = {
                             "lead": _set(("text", "thinking", "none"))},
     # One hold of the Chief Agent's chat mic on the Mac.
     "comm_mic_used": {"outcome": _set(("sent", "picked", "other", "kept", "empty", "refused"))},
-    # The Chief Agent's reply read aloud after a spoken line, one per armed
-    # line when it ends (`plans/2026-12-21-chief-replies-read-aloud.md`).
-    "reply_spoken": {"surface": _set(("bubble", "chat")),
-                     "ended": _set(("finished", "stopped", "barged", "dismissed",
-                                    "replaced", "expired", "cancelled")),
-                     "cut": bool, "code": bool, "question": bool,
-                     "duration_seconds": (0, 600)},
     # The dashboard's usage dials and the top bar's rings: which account's
     # details were opened, where, by hover or a pinning click, and how full
     # its rings were.

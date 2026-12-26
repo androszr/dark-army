@@ -42,6 +42,9 @@ _TEST_DIRS = ("tests", "test", "__tests__", "spec", "specs")
 _TEST_NAMES = ("test_*.py", "*_test.py", "conftest.py", "*_test.go",
                "*Tests.swift", "*Test.swift")
 _JS_EXTS = ("js", "jsx", "ts", "tsx", "mjs", "cjs")
+#: A shell that stopped on the command itself: `bash: line 1: syntax error …`.
+_SHELL_ERROR = re.compile(
+    r"^\S*(?:sh|bash|zsh): .*(?:syntax error|parse error|command not found)", re.M)
 _NOT_PRODUCT = ("plans/", "manual-check/")
 
 
@@ -184,6 +187,10 @@ def cmd_red(args) -> int:
         code, output = done.returncode, (done.stdout or "") + (done.stderr or "")
         if "No module named pytest" in output:
             never = "the test runner is not installed"
+        elif code in (126, 127) or _SHELL_ERROR.search(output):
+            never = "the shell could not run the command"
+        elif code in (4, 5) and any("pytest" in word for word in argv):
+            never = "pytest found no test to run (a wrong path or folder)"
     except subprocess.TimeoutExpired:
         code, output = 124, "timed out after %s s\n" % timeout
         never = "the command timed out"

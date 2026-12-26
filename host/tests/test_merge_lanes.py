@@ -14,7 +14,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import enrollment, merges, project_scripts
+from dark_army_daemon import (daemon_merge_lanes, enrollment,
+                              merge_overlap, merges, project_scripts)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
     daemon, repo)
@@ -54,7 +55,8 @@ class Side:
         self.events: list = []
         _stub_spawn(d, monkeypatch, repo, self.opened)
         self.closed = _stub_close(d, monkeypatch)
-        monkeypatch.setattr(d, "_lane_map_sync", lambda root, query: [])
+        monkeypatch.setattr(d, "_lane_map_sync",
+                            lambda root, query, timeout=None: [])
         real = d._log_card_event
 
         def log(card, kind, session_id="", **detail):
@@ -161,6 +163,10 @@ def _edit_shared(card, line):
     _git(path, "commit", "-q", "-m", "shared")
 
 
+def _tip(side, card):
+    return _git(side.repo, "rev-parse", card["worktree_branch"]).strip()
+
+
 async def _two(side, *, related=False):
     a, b = await side.card("alpha"), await side.card("beta")
     if related:
@@ -194,6 +200,7 @@ async def test_two_unrelated_cards_are_reviewed_side_by_side(side):
     a, b = await _two(side)
     await side.press(a)
     assert "never run the whole host suite" in side.prompt()
+    assert "nor the whole panel or phone suite" in side.prompt()
     assert side.line(a) == ""
     await side.press(b)
     assert side.reviewing(a) and side.reviewing(b)
@@ -614,6 +621,131 @@ async def test_a_stored_one_way_ship_waits_its_turn_to_land(side):
     assert side.row(a)["merge_state"] == "merged"
 
 
+# -- big cards, the order, the reason and the quiet line --
+
+BIG = "".join(f"word_{n:06d} = {n}\n" for n in range(20000))
+
+
+@pytest.mark.asyncio
+async def test_a_big_card_beside_an_unrelated_one(side):
+    a = await side.card("alpha", "big.txt", text=BIG)
+    b = await side.card("beta")
+    await side.press(a)
+    await side.press(b)
+    assert side.reviewing(a) and side.reviewing(b)
+
+
+def _wait_on(side, card, count=1):
+    for n in range(count):
+        other = side.store.create({
+            "title": f"later {card['title']} {n}", "project": "bob",
+            "root": side.repo, "prompt": "go", "column_name": "backlog"})[0]
+        side.store.update(other["id"], {"blocked_by": card["id"]}, bump=False)
+
+
+def _places(side, *cards):
+    return [side.d._review_merge_place(side.row(c)) for c in cards]
+
+
+@pytest.mark.asyncio
+async def test_the_waited_for_order_is_the_line(side):
+    a, b = await _two(side)
+    c, d, e = [await side.card(n) for n in ("gamma", "delta", "epsilon")]
+    _wait_on(side, d, 1)
+    _wait_on(side, e, 2)
+    await side.press(a)
+    await side.press(b)
+    for card in (c, d, e):
+        await side.press(card)
+    assert _places(side, e, d, c) == [1, 2, 3]
+    await side.ship(a)
+    await side.flush()
+    await side.flush_line()
+    assert side.reviewing(e) and not side.reviewing(c)
+
+
+@pytest.mark.asyncio
+async def test_a_late_card_passes_a_waiting_one_only_when_it_ranks_ahead(side):
+    a = await side.card("alpha", "one.txt")
+    b = await side.card("beta", "one.txt", "two.txt")
+    low = await side.card("gamma", "two.txt")
+    high = await side.card("delta", "two.txt", "three.txt")
+    await side.press(a)
+    await side.press(b)
+    await side.press(low)
+    assert not side.reviewing(low)
+    side.store.update(high["id"], {"priority": "90"}, bump=False)
+    await side.press(high)
+    assert side.reviewing(high) and not side.reviewing(low)
+
+
+@pytest.mark.asyncio
+async def test_the_waited_for_order_is_the_landing_order(side):
+    a, b = await _two(side)
+    _wait_on(side, a, 1)
+    _wait_on(side, b, 2)
+    await side.press(a)
+    await side.press(b)
+    await side.ship(a)
+    await side.ship(b)
+    await side.flush()
+    assert side.landed() == [b["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_pair_that_could_not_be_compared_says_so(side, monkeypatch):
+    tracked: list = []
+    monkeypatch.setattr(side.d, "track_event",
+                        lambda e, p=None, **kw: tracked.append((e, p)))
+    monkeypatch.setattr(side.d, "_lane_map_sync", lambda *a, **k: None)
+    a = await side.card("alpha", "alpha.py",
+                        text="def alpha_function_name():\n    pass\n")
+    b = await side.card("beta", "beta.py",
+                        text="def beta_function_name():\n    pass\n")
+    await side.press(a)
+    await side.press(b)
+    await side.flush_line()
+    assert not side.reviewing(b)
+    assert side.line(b) == merges.REVIEW_WAITING_UNSURE_LINE.format(
+        "alpha", "the comparison did not answer")
+    assert [p for e, p in tracked if e == "merge_pair_unsure"] \
+        == [{"reason": "map_failed"}]
+
+
+@pytest.mark.asyncio
+async def test_a_quiet_line_starts_no_git_and_a_moved_branch_is_seen(side):
+    a, b = await _two(side, related=True)
+    await side.press(a)
+    await side.press(b)
+    await side.flush_line()
+    calls: list = []
+    real = side.d._git_blocking
+
+    def counted(argv, *args, **kw):
+        calls.append(argv)
+        return real(argv, *args, **kw)
+
+    side.monkeypatch.setattr(side.d, "_git_blocking", counted)
+    await side.flush_line()
+    assert calls == []
+    _git(b["worktree_path"], "commit", "-q", "--allow-empty", "-m", "moved")
+    await side.flush_line()
+    assert calls
+
+
+@pytest.mark.asyncio
+async def test_a_pair_not_compared_yet_says_so(side):
+    a, b = await _two(side)
+    await side.press(a)
+    side.d._lane_titles = {a["id"]: "alpha"}
+    held = side.d._lane_block(b["id"], side.d._consults[a["id"]]["root"])
+    assert held["why"] == "not_compared"
+    side.d._card_press_waiting = {b["id"]: {
+        "verb": "review_merge", "why": "queued", "held_by": held}}
+    assert side.d._lane_line(side.row(b)) \
+        == merges.REVIEW_WAITING_UNCOMPARED_LINE.format("alpha")
+
+
 # -- everywhere else, today's line --
 
 @pytest.mark.asyncio
@@ -765,3 +897,71 @@ async def test_a_wait_that_ended_is_not_counted_again(side, monkeypatch):
     await side.flush()
     assert "held_since" not in side.d._review_merge_pending[a["id"]]
     assert side.row(a)["merge_state"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_could_not_be_compared_is_passed_while_it_only_waits(side):
+    a, b = await _two(side, related=True)
+    c = await side.card("gamma")
+    await side.press(a)
+    await side.press(b)
+    real = side.d._lane_related_sync
+    side.monkeypatch.setattr(
+        side.d, "_lane_related_sync",
+        lambda root, main, one, two: (True, merge_overlap.NO_MAP)
+        if (one, two) == (_tip(side, c), _tip(side, b)) else real(root, main, one, two))
+    waiting = side.d._card_press_waiting
+    side.d._card_press_waiting = {
+        b["id"]: {**waiting[b["id"]], "since": 1.0}}
+    await side.press(c)
+    assert not side.reviewing(c)  # it has waited too long to be passed again
+    side.d._card_press_waiting = {
+        **side.d._card_press_waiting, b["id"]: waiting[b["id"]]}
+    await side.flush_line()
+    assert side.reviewing(c) and not side.reviewing(b)
+
+
+@pytest.mark.asyncio
+async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
+    a, _b = await _two(side)
+    said: list = []
+    real = side.d._board_call
+
+    async def spy(name, *args, **kw):
+        if name == "add_message":
+            said.append(args)
+        return await real(name, *args, **kw)
+
+    side.monkeypatch.setattr(side.d, "_board_call", spy)
+    log = os.path.join(side.repo, "check.log")
+    with open(log, "w") as handle:
+        handle.write("merge check: passed on rerun: tests/test_a.py::test_b\n"
+                     "merge check: needs its own card: tests/test_a.py::test_b\n")
+    passed, needs = side.d._lane_reruns_sync(log)
+    assert passed == needs == ["tests/test_a.py::test_b"]
+    for _ in range(2):
+        await side.d._lane_note_reruns(a, passed, needs)
+    assert "tests/test_a.py::test_b" in said[0][2]
+    filed = [c for c in side.store.cards()
+             if c["title"].startswith("Test that fails when the Mac is busy")]
+    assert len(filed) == 1 and filed[0]["column_name"] == "prep"
+
+
+@pytest.mark.parametrize("why, holds", [
+    (merge_overlap.TOO_BIG, False), (merge_overlap.TOO_MANY, False),
+    (merge_overlap.MAP_FAILED, False), (merge_overlap.UNREAD, False),
+    (merge_overlap.SAME_FILE, True), (merge_overlap.USES, True),
+    (merge_overlap.NAMES, True)])
+def test_a_waiting_card_that_was_only_not_compared_is_passed_for_a_time(
+        side, why, holds):
+    d = side.d
+    d._lane_relations = {("me", "other"): (True, why)}
+
+    def ahead(waited):
+        d._card_press_waiting = {"other": {
+            "verb": "review_merge", "why": "queued",
+            "since": time.time() - waited}}
+        return d._lane_ahead_holding("me", ["other"])
+
+    assert ahead(60) == (["other"] if holds else [])
+    assert ahead(daemon_merge_lanes.PASSED_SECONDS + 60) == ["other"]

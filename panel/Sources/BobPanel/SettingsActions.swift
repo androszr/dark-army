@@ -8,6 +8,9 @@ import SwiftUI
 /// reach another row's action.
 @MainActor
 final class SettingsWindowState: ObservableObject {
+    /// Whether the window is open. The window object outlives its close, so
+    /// `SettingsWindowDoor` draws nothing, and follows nothing, while it is not.
+    @Published var isOpen = false
     @Published var query = "" {
         didSet {
             if query != oldValue {

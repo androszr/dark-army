@@ -365,8 +365,9 @@ ANALYTICS_REVIEW_PATH = STATE_DIR / ANALYTICS_REVIEW_NAME
 # The per-folder signature of the session channel's registration in a second
 # account's folder (channel_install.install_in): folder paths, so the same ring.
 CHANNEL_ACCOUNTS_MARKER = STATE_DIR / "channel-install-accounts.json"
-# The folders an agent may search (search_scope.py): Dark Army's own checkout,
-# this state folder and every enrolled project, rewritten on every ledger write
+# The folders an agent may search (search_scope.py): Dark Army's own checkout
+# and every enrolled project (never this state folder, which holds key files),
+# rewritten on every ledger write
 # and once at launch, read by the notify script by exact path. Roots only,
 # never a digest or a key, but it names every enrolled project's full path,
 # so 0600 with enrollment.json.

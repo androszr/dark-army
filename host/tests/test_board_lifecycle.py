@@ -814,17 +814,112 @@ def test_connect_drops_only_the_gap_rows_no_episode_reads(tmp_path, clock):
     s2.close()
 
 
-def test_the_join_and_the_execution_total_use_their_partial_indexes(store):
+def test_the_join_and_the_execution_total_use_their_indexes(store):
     def plan(sql, *args):
         return " ".join(r[3] for r in store._conn.execute(
             "EXPLAIN QUERY PLAN " + sql, args))
-    assert "lifecycle_span_join" in plan(
-        "SELECT id, utc_end FROM lifecycle_spans WHERE card_id=? AND category=? "
-        "AND cause=? AND coverage='complete' "
-        "AND IFNULL(attempt_id,-1)=IFNULL(?, -1) "
-        "AND IFNULL(episode_id,-1)=IFNULL(?, -1) "
-        "AND utc_end BETWEEN ? AND ? ORDER BY utc_end DESC LIMIT 1",
-        "c", "review", "review", None, None, 0.0, 1.0)
+    seen = []
+    store._conn.set_trace_callback(seen.append)
+    store._conn.execute("SAVEPOINT t")
+    store._confirm_spans("c", 0.0, 1.0, (("review", "review", None),), None)
+    store._conn.execute("ROLLBACK TO t")
+    store._conn.execute("RELEASE t")
+    store._conn.set_trace_callback(None)
+    join = plan(next(s for s in seen if s.startswith("SELECT id, utc_end")))
+    assert "lifecycle_span_card" in join and "TEMP B-TREE" not in join
     assert "lifecycle_span_execution" in plan(
         "SELECT card_id, SUM(utc_end-utc_start) FROM lifecycle_spans "
         "WHERE category='execution' AND coverage='complete' GROUP BY card_id")
+
+
+def test_moving_a_spans_end_rewrites_no_index(store):
+    """An open span's end moves on every pass, for every open card. Held in an
+    index it dirtied one scattered page per card: 94% of what Dark Army wrote
+    to disk. Only the execution total may carry it."""
+    holding = [r["name"] for r in store._conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='index' "
+        "AND tbl_name='lifecycle_spans' AND sql LIKE '%utc_end%'")]
+    assert holding == ["lifecycle_span_execution"]
+
+
+def test_connect_drops_the_join_index_an_older_build_put_back(tmp_path):
+    s = BoardStore(tmp_path / "board.db")
+    s.connect()
+    s._conn.execute("CREATE INDEX lifecycle_span_join ON lifecycle_spans"
+                    "(card_id, category, cause, utc_end) WHERE coverage='complete'")
+    s.close()
+    s.connect()
+    assert s._conn.execute("SELECT 1 FROM sqlite_master WHERE name="
+                           "'lifecycle_span_join'").fetchone() is None
+    s.close()
+
+
+def test_a_span_joins_past_another_causes_newer_row_and_not_across_a_hole(store, clock):
+    c = card(store)
+    with store._conn:
+        for start, end, cause in ((0, 10, "review"), (5, 10, "manual_check")):
+            store._confirm_spans(c["id"], start, end, (("review", cause, None),), None)
+        store._confirm_spans(c["id"], 11, 20, (("review", "review", None),), None)
+        store._confirm_spans(c["id"], 30, 40, (("review", "review", None),), None)
+    assert [(r["utc_start"], r["utc_end"], r["cause"]) for r in store._conn.execute(
+        "SELECT * FROM lifecycle_spans WHERE card_id=? ORDER BY id", (c["id"],))] == [
+        (0, 20, "review"), (5, 10, "manual_check"), (30, 40, "review")]
+
+
+def test_repeated_gaps_fold_into_one_row_and_no_figure_moves(tmp_path, clock):
+    s = BoardStore(tmp_path / "board.db")
+    s._clock_utc = clock.now
+    s._clock_mono = clock.monotonic
+    s.connect()
+    c = card(s)
+    s.update(c["id"], {"column_name": "done"})
+    s.mark_ended(c["id"], when=clock.utc)
+    observe(s, c["id"], clock, review=True)
+    clock.advance(10)
+    observe(s, c["id"], clock, review=True)
+    ep = s._conn.execute("SELECT id, started_at FROM lifecycle_episodes WHERE card_id=? "
+                         "AND kind='review'", (c["id"],)).fetchone()
+    at = float(ep["started_at"])
+
+    def gap(eid, when, cause):
+        with s._conn:
+            s._conn.execute(
+                "INSERT INTO lifecycle_spans(card_id,episode_id,utc_start,utc_end,"
+                "category,cause,coverage) VALUES(?,?,?,?,'gap',?,'gap')",
+                (c["id"], eid, when, when, cause))
+
+    def reports():
+        out = []
+        for cid in ("", c["id"]):
+            for as_of in (at + 1, at + 3.5, at + 9, at + 100):
+                snap = s._snapshot_locked(c["root"], cid)
+                got = m.build_report(
+                    root=snap["root"], card_id=cid, start=at - 10, end=at + 200,
+                    as_of=as_of, now=at + 200, generation=0,
+                    **{k: snap[k] for k in ("cards", "episodes", "spans",
+                                            "boundaries", "attempts")})
+                out.append(got)
+        return out
+
+    for when in (4, 2, 6):
+        gap(ep["id"], at + when, "utc_disagreement")
+    gap(ep["id"], at + 5, "clock_gap")
+    gap(None, at + 5, "clock_gap")
+    gap(None, at + 6, "clock_gap")
+    before = reports()
+    s._fold_gaps()
+    rows = s._conn.execute(
+        "SELECT episode_id, cause, utc_start, folded FROM lifecycle_spans "
+        "WHERE coverage='gap' ORDER BY episode_id, cause, utc_start").fetchall()
+    assert [(r["episode_id"], r["cause"], r["utc_start"] - at, r["folded"]) for r in rows] == [
+        (None, "clock_gap", 5, 0), (None, "clock_gap", 6, 0),
+        (ep["id"], "clock_gap", 5, 0), (ep["id"], "utc_disagreement", 2, 2)]
+    assert reports() == before
+    # A later gap folds onto the same row, and the count carries on.
+    gap(ep["id"], at + 7, "utc_disagreement")
+    before = reports()
+    s._fold_gaps()
+    assert reports() == before
+    assert s._conn.execute("SELECT folded FROM lifecycle_spans WHERE episode_id=? AND "
+                           "cause='utc_disagreement'", (ep["id"],)).fetchone()[0] == 3
+    s.close()

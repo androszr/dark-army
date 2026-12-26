@@ -1435,7 +1435,7 @@ struct BoardView: View {
         let goal = board.cards.first { $0.id == goalId }
         let slot = Dictionary(uniqueKeysWithValues:
             BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
-        let stages = board.cards
+        let stages = board.cards.lazy
             .filter { $0.goalId == goalId && $0.id != goalId }
             .reduce(into: BoardEpics.stageRows.map { _ in 0 }) { acc, card in
                 if let at = slot[card.column] { acc[at] += 1 }
@@ -2098,7 +2098,12 @@ private struct RowCardStack<Content: View>: View {
 
     var body: some View {
         if compact {
-            LazyVStack(alignment: .leading, spacing: 0) { content() }
+            if items.contains(where: { $0.face != .line }) {
+                LazyVStack(alignment: .leading, spacing: 0) { content() }
+            } else {
+                NearbyLines(height: CGFloat(items.count) * BoardCardView.lineHeight,
+                            items: items, content: content)
+            }
         } else if items.count <= Self.eagerTileLimit {
             TileFlow(minimum: PanelMetrics.boardTileMin,
                      maximum: PanelMetrics.boardColumn,
@@ -2109,6 +2114,39 @@ private struct RowCardStack<Content: View>: View {
                                          spacing: 12, alignment: .top)],
                       alignment: .leading, spacing: 8) { content() }
         }
+    }
+}
+
+/// A stack of closed lines that exists only near the viewport.
+///
+/// The board is one eager stack of trays, a lazy stack of lines in each, and
+/// a lazy stack costs something on every frame of a scroll however far away
+/// it is: with 160 epic trays, two thirds of the board's time (26 Dec 2026).
+/// Every closed line is `BoardCardView.lineHeight` tall, so a tray more than
+/// a screen away can be an empty space of exactly its own height: nothing is
+/// guessed and nothing under the reader moves.
+private struct NearbyLines<Content: View>: View {
+    let height: CGFloat
+    /// Held for the same reason as `RowCardStack.items`.
+    let items: [BoardTileItem]
+    @ViewBuilder let content: () -> Content
+    @State private var near = false
+
+    var body: some View {
+        Group {
+            if near {
+                LazyVStack(alignment: .leading, spacing: 0) { content() }
+            } else {
+                Color.clear
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: height, alignment: .topLeading)
+        .onGeometryChange(for: Bool.self) { proxy in
+            guard let seen = proxy.bounds(of: .scrollView) else { return true }
+            return BoardVisible.near(top: 0, bottom: proxy.size.height,
+                                     seenTop: seen.minY, seenBottom: seen.maxY)
+        } action: { near = $0 }
     }
 }
 

@@ -438,7 +438,7 @@ the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
 connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
-`setting`, `delete_done`, `hide_live`) never read the records: they need a
+`setting`, `delete_done`, `hide_live`, `order_merges`) never read the records: they need a
 hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
 the guarded settings and the `send:restart` / `send:quit_app` rows the
 person's quoted word as well. `rebuild` alone also takes
@@ -458,6 +458,7 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
+| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
@@ -1318,10 +1319,8 @@ prompt keeps its name.
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
-  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
-  switch, off by default, his next reply after a *spoken* line is read aloud
-  on the Mac; the phone does not read aloud for now (Swift 6.4.2 crashes
-  compiling that code; `docs/comm-composer.md`, *His replies read aloud*).
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
+  are words only: nothing is read aloud on either device.
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -1371,7 +1370,6 @@ prompt keeps its name.
   `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
   (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
-- `reply_spoken` (`ended`, `cut`, `code`, `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

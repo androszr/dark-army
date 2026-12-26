@@ -80,6 +80,7 @@ from . import limits
 from . import live_cards
 from . import loops
 from . import maintenance
+from . import merge_order
 from . import manual_check
 from . import merge_cleanup
 from . import merges
@@ -9626,7 +9627,8 @@ class BoardVerbsMixin:
 
     async def open_adhoc_terminal(self, root: str, tool: str, *,
                                   prompt: str = "",
-                                  local_model: str = "") -> tuple:
+                                  local_model: str = "",
+                                  resume: str = "") -> tuple:
         """Start `tool` in `root` on a terminal Dark Army owns, with **no card**.
         `(ok, detail)`.
 
@@ -9665,8 +9667,15 @@ class BoardVerbsMixin:
         `local_model` is an Ollama tag (`docs/local-model.md`): the terminal
         opens Claude Code on the local model. Claude only, the tag's shape and
         its membership in Ollama's own list re-checked here under the lock.
+
+        `resume` is internal-only too: `reopen_finished_session` passes the id
+        of an ended session, `root` is then that session's own folder, which
+        may sit inside an enrolled project (a card's worktree) and is judged
+        by the project that holds it. It always opens in Dark Army's own
+        terminal, whatever the launcher: the press asks to see it here.
         """
         prompt = str(prompt or "")
+        resume = str(resume or "")
         local_model = str(local_model or "")
         router = ""
         if local_model.startswith(dispatch.ROUTER_PREFIX):
@@ -9704,8 +9713,20 @@ class BoardVerbsMixin:
 
             all_cards = await self._board_call("cards") or []
             in_flight = self._launch_inflight(all_cards)
+            guarded = canonical
+            if resume:
+                # Again under the lock: the session may have come back while
+                # another launch held it.
+                refusal = self._reopen_refusal(resume)
+                if refusal:
+                    return False, refusal
+                guarded = await loop.run_in_executor(
+                    None, enrollment.enrolled_owner, canonical)
+                if guarded and not await loop.run_in_executor(
+                        None, os.path.isdir, canonical):
+                    return False, "that session's folder is not there any more"
             ok, detail = dispatch.adhoc_guard(
-                root=canonical, project=label, roots=roots,
+                root=guarded, project=label, roots=roots,
                 in_flight=in_flight, tool=str(tool or ""), now=time.time(),
                 last_attempt=self._adhoc_attempt or None)
             if not ok:
@@ -9718,6 +9739,13 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
+            if resume:
+                trusted = await loop.run_in_executor(
+                    None, dispatch.same_checkout, canonical, guarded)
+                argv = dispatch.reopen_argv(str(tool), executable, resume,
+                                            trusted=trusted)
+                if argv is None:
+                    return False, "Dark Army cannot open that session again"
             if router:
                 name = dispatch.router_name(router)
                 if not name or name not in self._router_choices_if_answering():
@@ -9751,7 +9779,8 @@ class BoardVerbsMixin:
             # person who closed every editor can still start an assistant in
             # any enrolled project. Every other launcher keeps Dark Army's own
             # terminal: + TERMINAL never needed an editor window.
-            in_terminal_app = self._machine_launcher() == "terminal"
+            in_terminal_app = (self._machine_launcher() == "terminal"
+                               and not resume)
             spawn = (dispatch.spawn_terminal_app if in_terminal_app
                      else dispatch.spawn_local)
             spawned, spawn_detail, pid = await spawn(
@@ -9780,6 +9809,16 @@ class BoardVerbsMixin:
             if in_terminal_app and pid:
                 entry["pid"] = int(pid)
             self._adhoc_launches[secrets.token_hex(4)] = entry
+            if resume:
+                # The id is known, so the terminal is named now instead of by
+                # elimination: the row shows it at once, a second press finds
+                # it (`_reopen_refusal`), and a lost SessionStart hook cannot
+                # hide the session.
+                self._reopened.add(resume)
+                self._grok_ended.discard(resume)
+                if handle:
+                    self._pty.rename_to(handle, resume)
+                self._schedule_agents_push()
             logger.info("opened an ad-hoc %s terminal in %s", tool, root)
             return True, spawn_detail
 
@@ -11294,6 +11333,7 @@ class BoardVerbsMixin:
             logger.debug("board reconcile could not follow an enrolled rename",
                          exc_info=True)
 
+        self._priority_shop.make_room(len(cards))
         # The first reconcile after start only remembers the cards (epics).
         self._epic_live = self._epic_ran_once
         self._epic_ran_once = True
@@ -20391,10 +20431,14 @@ class BoardVerbsMixin:
             status = ("lock_wait" if busy else
                       "timed_out" if failure == "timed out" else
                       "failed" if failure else "passed")
+            reruns, needs_card = await loop.run_in_executor(
+                None, self._lane_reruns_sync, log) \
+                if check_landing and status == "passed" and log else ([], [])
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
-                duration_seconds=seconds)
+                duration_seconds=seconds, rerun_tests=len(reruns))
+            await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
                     self._lane_landing_set(cid, ("busy", "lock"))
@@ -21092,6 +21136,10 @@ class BoardVerbsMixin:
             rounds.pop(cid0, None)
         self._review_merge_rounds = rounds
         self._lane_note_press(cid0, round_)
+        # What the board already shows for this press, and whether a stale
+        # merged mark went: a held press that changes neither is no news.
+        before = (getattr(self, "_card_press_waiting", None) or {}).get(cid0)
+        lifted = False
         if str(card_id or "") in (getattr(self, "_review_merge_pending", None)
                                   or {}) \
                 or cid0 in (getattr(self, "_review_merge_landing", None) or {}):
@@ -21133,6 +21181,7 @@ class BoardVerbsMixin:
             # stops saying merged while the review runs.
             await self._board_call("record_merge", str(card_id), "")
             _card = {**_card, "merge_state": "", "merge_note": ""}
+            lifted = True
             logger.info("card %s: a stale merged mark was lifted; its branch "
                         "has commits main lacks", str(card_id)[:8])
         if _branch and _root and not str(
@@ -21182,17 +21231,21 @@ class BoardVerbsMixin:
                     str(card_id), expected_tip=reviewed,
                     close_finished=close_finished)
         # Read before the lock; the turn under it reads the remembered answer.
+        await self._line_facts_refresh()
         await self._lane_prepare(cid0, card_root)
         async with self._dispatch_lock:
-            # One review and merge per project at a time, first come first
-            # served (two unrelated ones where the project is side by side):
+            # One review and merge per project at a time, in the line's order
+            # (two unrelated ones where the project is side by side):
             # decided under the lock so two presses at once cannot both pass.
             # The spawn below still re-runs every gate and `helper_guard`.
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
                 _proj = str((_card or {}).get("project") or "")
-                self._log_busy(detail, [{"id": "review:merge-turn",
-                                         "project": _proj}], _proj)
+                self._press_turn_taken = self._press_turn_taken | {cid0}
+                if before is None:
+                    # The press that joins the line, not each look after it.
+                    self._log_busy(detail, [{"id": "review:merge-turn",
+                                             "project": _proj}], _proj)
             elif self._restart_hold():
                 # Pressed for a restart while the turn was being read.
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
@@ -21214,7 +21267,8 @@ class BoardVerbsMixin:
             # rather than refuse — for as long as the line takes.
             queued = self._queue_review_merge(str(card_id), detail, round_,
                                               root=card_root)
-            await self._publish_board()
+            if lifted or before != self._card_press_waiting.get(cid0):
+                await self._publish_board()
             return queued
         return ok, detail
 
@@ -21229,14 +21283,16 @@ class BoardVerbsMixin:
         except (TypeError, ValueError):
             return 0.0
 
-    def _review_merge_line(self, root: str = "") -> list:
-        """The card ids waiting their turn for Review & merge, first come
-        first: by the time each joined (`since`), then the id. With `root`,
-        that project's line only; an entry from before `root` was recorded
-        is counted in every line until the next pass fills it in."""
+    def _review_merge_line(self, root: str = "", joining: str = "") -> list:
+        """The card ids waiting their turn for Review & merge, in
+        `merge_order`'s order. With `root`, that project's line only; an entry
+        from before `root` was recorded is counted in every line until the
+        next pass fills it in. `joining` is a card not yet in the line, placed
+        as a press arriving now."""
         waiting = getattr(self, "_card_press_waiting", None) or {}
+        now = time.time()
         rows = []
-        for cid, entry in waiting.items():
+        for cid, entry in list(waiting.items()):
             if not isinstance(entry, dict) \
                     or entry.get("verb") != "review_merge" \
                     or entry.get("why") != "queued":
@@ -21244,8 +21300,13 @@ class BoardVerbsMixin:
             where = str(entry.get("root") or "")
             if root and where and where != root:
                 continue
-            rows.append((self._press_since(entry), str(cid)))
-        return [cid for _since, cid in sorted(rows)]
+            rows.append(self._line_row(str(cid), entry, root))
+        if joining and all(row.id != joining for row in rows):
+            round_ = (getattr(self, "_review_merge_rounds", None)
+                      or {}).get(joining)
+            rows.append(self._line_row(joining, {"round": round_}, root,
+                                       since=now))
+        return merge_order.order(rows, now)
 
     async def _review_merge_turn_taken(self, card_id: str, root: str) -> bool:
         """Whether this project's turn belongs to another card: another
@@ -21296,7 +21357,7 @@ class BoardVerbsMixin:
                             repeat: bool = False) -> tuple:
         """Put a Review & merge press in its project's line (or keep it
         there); the agents push presses it again
-        (`_flush_card_press_waiting`), first come first. No time limit: a
+        (`_flush_card_press_waiting`), in `merge_order`'s order. No time limit: a
         card leaves the line by starting, by leaving Done, by a lasting
         refusal or by `board_unqueue`. A press already held keeps its time,
         so its place; Dark Army's own next round after an overtaken merge
@@ -21475,6 +21536,12 @@ class BoardVerbsMixin:
         return True, merges.CLOSING_FINISHED_NOTE
 
     def _drop_card_press_waiting(self, card_id: str) -> None:
+        hand = getattr(self, "_merge_hand_order", None) or {}
+        if any(card_id in ids for ids in hand.values()):
+            # A card that leaves the line loses its place in a hand order.
+            left = {root: tuple(i for i in ids if i != card_id)
+                    for root, ids in hand.items()}
+            self._merge_hand_order = {r: ids for r, ids in left.items() if ids}
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if card_id in waiting:
             self._card_press_waiting = {
@@ -21491,6 +21558,49 @@ class BoardVerbsMixin:
             logger.debug("waiting press: could not record the note",
                          exc_info=True)
 
+    #: How long a held Review & merge press is left alone while its line and
+    #: its repository stand still. The mark below sees every cause it knows;
+    #: this bounds the ones it does not (uncommitted edits, a settings file).
+    PRESS_RETRY_SECONDS = 60.0
+
+    #: card -> (mark, when) of the last press the line held; replaced whole.
+    _press_held_marks: dict = {}
+    #: The line's order at the last pass of the flush.
+    _line_shown: tuple = ()
+    #: Cards whose last press was held because the turn was another card's.
+    _press_turn_taken: frozenset = frozenset()
+
+    def _press_line_mark_sync(self, cid: str, card: dict):
+        """What decides whether it is this queued card's turn, as one value:
+        the project's line, its reviews, pending and running merges, the card
+        and the repository's refs (`git_fingerprint`). Equal marks mean the
+        press would be held again, so the flush does not repeat it: every
+        repeat cost some twenty git processes and a whole board rebuild
+        (26 Dec 2026). None (never equal) when the refs cannot be read.
+        **Executor.**"""
+        root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        refs = git_fingerprint.fingerprint(root) if root else None
+        if refs is None:
+            return None
+
+        def rows(table) -> tuple:
+            return tuple(sorted(
+                (str(k), str((v or {}).get("purpose") or ""),
+                 str((v or {}).get("root") or ""),
+                 str((v or {}).get("tip") or ""),
+                 bool((v or {}).get("lanes")))
+                for k, v in list((table or {}).items())
+                if isinstance(v, dict) or v is None))
+        return (refs, tuple(self._review_merge_line(root)),
+                rows(self._consults),
+                rows(getattr(self, "_review_merge_pending", None)),
+                rows(getattr(self, "_merging", None)),
+                bool(self._restart_hold()),
+                (getattr(self, "_review_merge_rounds", None) or {}).get(cid),
+                (card or {}).get("revision"), (card or {}).get("updated_at"),
+                (card or {}).get("merge_state"),
+                (card or {}).get("worktree_branch"))
+
     async def _flush_card_press_waiting(self) -> None:
         """The presses that closed a finished assistant first, from the
         agents push (no thread of its own). Each runs once the hold has
@@ -21506,10 +21616,25 @@ class BoardVerbsMixin:
             return
         loop = asyncio.get_running_loop()
         changed = False
-        # First come first: the line's head is pressed before the cards
-        # behind it, so it takes the project's turn.
+        held_before = self._press_held_marks
+        self._press_held_marks = {
+            k: v for k, v in held_before.items() if k in waiting}
+        # First come first, except that the queued presses take their turns
+        # in the line's own order (`merge_order`), so its head is pressed
+        # before the cards behind it and takes the project's turn.
+        await self._line_facts_refresh()
         order = sorted(waiting.items(),
                        key=lambda kv: (self._press_since(kv[1]), str(kv[0])))
+        line = [cid for cid in self._review_merge_line() if cid in waiting]
+        queued_ids = iter(line)
+        places = set(line)
+        # A wait added or a priority changed moves the numbers: say so once.
+        if tuple(line) != self._line_shown:
+            self._line_shown = tuple(line)
+            changed = True
+        order = [(head, waiting[head]) if cid in places else (cid, entry)
+                 for cid, entry in order
+                 for head in [next(queued_ids) if cid in places else cid]]
         for cid, entry in order:
             if cid not in (getattr(self, "_card_press_waiting", None) or {}):
                 continue  # taken out meanwhile
@@ -21543,6 +21668,17 @@ class BoardVerbsMixin:
                 self._card_press_waiting = {
                     **self._card_press_waiting, cid: entry}
                 changed = True
+            mark = None
+            kept = self._press_held_marks.get(cid)
+            if queued and not entry.get("room") and kept is not None:
+                # Before the gate, which runs git: a line where nothing moved
+                # is left alone.
+                mark = await loop.run_in_executor(
+                    None, self._press_line_mark_sync, cid, card)
+                if mark is not None and kept[0] == mark \
+                        and time.monotonic() - kept[1] \
+                        < self.PRESS_RETRY_SECONDS:
+                    continue  # the same line, the same branches: still held
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         open_ok=(verb == "review_merge"),
@@ -21565,13 +21701,19 @@ class BoardVerbsMixin:
                         cid, merges.CLOSING_FINISHED_TIMEOUT_NOTE)
                     changed = True
                 continue
-            changed = True
+            if queued and not refusal:
+                if mark is None:
+                    mark = await loop.run_in_executor(
+                        None, self._press_line_mark_sync, cid, card)
+                self._press_turn_taken = self._press_turn_taken - {cid}
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 self._drop_card_press_waiting(cid)
+                changed = True
                 continue
             if refusal:
                 await self._card_press_stop(
                     cid, merges.CLOSING_FINISHED_REFUSED_NOTE.format(refusal))
+                changed = True
                 continue
             if verb == "review_merge":
                 ok, detail = await self.review_merge_card(
@@ -21579,9 +21721,17 @@ class BoardVerbsMixin:
                     round_=int(entry.get("round") or 0))
                 if ok and detail in (merges.REVIEW_MERGE_QUEUED_NOTE,
                                      merges.REVIEW_NO_ROOM_NOTE):
-                    continue  # still waiting its turn; held again
+                    # Still waiting its turn; held again. The press itself
+                    # published whatever moved.
+                    if mark is not None and cid in self._press_turn_taken:
+                        self._press_held_marks = {
+                            **self._press_held_marks,
+                            cid: (mark, time.monotonic())}
+                    continue
+                changed = True
                 self._drop_card_press_waiting(cid)
             else:
+                changed = True
                 self._drop_card_press_waiting(cid)
                 ok, detail = await self.merge_card(
                     cid, expected_tip=(str(entry.get("tip") or "") or None),
@@ -21979,6 +22129,10 @@ class BoardVerbsMixin:
                 and float(stop.get("until") or 0.0) > now},
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+            # The order a Lead set for the line (`set_merge_order`).
+            "hand_order": {
+                root: list(ids) for root, ids in (getattr(
+                    self, "_merge_hand_order", None) or {}).items()},
             # SHIPs whose merge is under way, and what each press remembers.
             "landing": dict(getattr(self, "_review_merge_landing", None)
                             or {}),
@@ -22090,6 +22244,13 @@ class BoardVerbsMixin:
                     merged[str(cid)] = dict(entry)
                     restored += 1
             setattr(self, attr, merged)
+        hand = raw.get("hand_order")
+        if isinstance(hand, dict):
+            self._merge_hand_order = {
+                **{str(root): tuple(ids) for root, ids in hand.items()
+                   if isinstance(ids, list) and ids
+                   and all(isinstance(i, str) for i in ids)},
+                **(getattr(self, "_merge_hand_order", None) or {})}
         # A landing cut in the middle is done again from the beginning.
         landing = raw.get("landing")
         if isinstance(landing, dict):
@@ -22423,8 +22584,13 @@ class BoardVerbsMixin:
                         (getattr(self, "_review_merge_pending", None) or {}))
         parts += sorted(
             f"h:{k}:{((v or {}).get('held_by') or {}).get('id') or ''}"
+            f":{((v or {}).get('held_by') or {}).get('why') or ''}"
             for k, v in (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("held_by"))
+        line = self._review_merge_line()
+        if line:
+            # The numbers on the waiting cards follow the order.
+            parts.append("o:" + ",".join(line))
         parts += sorted(f"r:{k}:{v.get('room_until')}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("room"))

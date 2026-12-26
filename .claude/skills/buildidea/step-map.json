@@ -426,7 +426,7 @@
     "bug scan",
     "conditional integration review",
     "conditional security review",
-    "one full run",
+    "last check",
     "handoff"
    ],
    "start": "phase0",
@@ -770,11 +770,11 @@
      "kind": "script",
      "phase": "Phase 6.10",
      "source": ".claude/skills/buildidea/references/implement.md",
-     "anchor": "Phase 6.10: the one full run",
+     "anchor": "Phase 6.10: the last check",
      "inputs": [
       "delta"
      ],
-     "pass": "gate.sh reuse pytest-full answers REUSE and the closing pass passes",
+     "pass": "on a card branch gate.sh reuse pytest-touched answers REUSE; elsewhere pytest-full does and the closing pass passes",
      "recorded": false,
      "outcomes": {
       "green": {
@@ -783,7 +783,7 @@
       },
       "red": {
        "next": "verify",
-       "cite": "The full run is red after the reviews (Phase 6.10)",
+       "cite": "The last check is red after the reviews (Phase 6.10)",
        "source": ".claude/skills/buildidea/references/common.md"
       }
      }

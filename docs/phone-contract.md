@@ -2834,14 +2834,9 @@ chat names him everywhere (header, placeholder, plus, Stop, Send) and draws one 
 Pinned by `test_chief_voice.py`. What no test sees: the microphone, Control
 Center and the system opening the app from a control: checked on a device.
 
-**His replies are not read aloud on the phone for now (22 Dec 2026).** Swift
-6.4.2's optimiser (GitHub's TestFlight runner) crashes compiling the phone's
-read-aloud code (`CopyPropagation` on `CommChat.SpeakArm`: runs 51001987667
-and 51008985301), so the switch, the **Stop reading** row, `ReplySpeaker` and
-the event `phone_reply_spoken` (retired) are removed, not hidden. A saved
-`voice.speakReplies` is ignored. The shared rule in `CommChat.swift` stays for
-the Mac, which still reads aloud (`docs/comm-composer.md`, *His replies read
-aloud*). `test_spoken_replies.py` fails if the phone's code comes back.
+**His replies are words only (25 Dec 2026).** Nothing is read aloud on the
+phone or the Mac. A saved `voice.speakReplies` is ignored.
+`test_no_reading_aloud.py` fails if reading code comes back.
 
 ## The Chief Agent tab's question queue (21 Dec 2026)
 

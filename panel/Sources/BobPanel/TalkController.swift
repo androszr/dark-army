@@ -58,6 +58,8 @@ extension TalkTransport {
 protocol TalkWindowsDriving: AnyObject {
     var onDismiss: (() -> Void)? { get set }
     var onOpenComm: (() -> Void)? { get set }
+    /// The refused pill's button: try the same words again.
+    var onStart: (() -> Void)? { get set }
     func update(_ state: TalkViewState, anchor: CGRect?)
     func close()
 }
@@ -72,14 +74,14 @@ struct TalkViewState: Equatable {
     var bubble: TalkRules.Bubble?
     /// Whom the hold talks to; the windows draw his name.
     var target: TalkRules.Target = .lead
-    /// The Chief Agent's reply is being read aloud (`speak_replies`): the
-    /// bubble stays open and shows the mark, and its timer is held.
-    var speaking = false
+    /// The refused pill carries its button: the opening was refused or ran
+    /// out of time and `words` still holds the line.
+    var offersStart = false
 }
 
 /// Drives `TalkRules` over a transport and a listener: hold → words → one
 /// line into the Chief Agent's chat (or Lead Agents') → its answer in a
-/// bubble, read aloud when the switch is on and the target is the Chief Agent.
+/// bubble.
 ///
 /// All state is main-actor. A new press, `closeWindows()` and every terminal
 /// phase end the old hold through `generation`: a stale flow notices after its
@@ -107,10 +109,6 @@ final class TalkController: ObservableObject {
     /// Lead Agents until a context push says otherwise (`talk_to_chief`).
     private(set) var target: TalkRules.Target = .lead
     private var picked = false
-    /// The id of the question this hold's spoken pick answered, still on his
-    /// row for a moment: never read as his next question.
-    private var pickedQuestionId = ""
-    private var speaker: ReplySpeaking?
 
     init(transport: TalkTransport? = nil,
          listener: TalkListening? = nil,
@@ -118,9 +116,7 @@ final class TalkController: ObservableObject {
          track: ((String, [String: Any]) -> Void)? = nil,
          sleep: @escaping (TimeInterval) async -> Void = { seconds in
              try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1e9))
-         },
-         speaker: ReplySpeaking? = nil) {
-        self.speaker = speaker
+         }) {
         self.transport = transport
         self.listener = listener
         self.windows = windows
@@ -134,7 +130,6 @@ final class TalkController: ObservableObject {
         guard transport == nil else { return }
         transport = client
         listener = TalkEngine()
-        if speaker == nil { speaker = ReplySpeaker.shared }
         windows = TalkWindows(client: client)
         wireWindows()
         TalkHotKey.shared.onPress = { [weak self] in self?.pressed() }
@@ -145,6 +140,7 @@ final class TalkController: ObservableObject {
     private func wireWindows() {
         windows?.onDismiss = { [weak self] in self?.dismiss() }
         windows?.onOpenComm = { [weak self] in self?.openComm() }
+        windows?.onStart = { [weak self] in self?.startAgain() }
     }
 
     // MARK: Settings
@@ -153,7 +149,6 @@ final class TalkController: ObservableObject {
     func apply(settings: DaemonClient.Settings, anchor: CGRect?) {
         if let anchor { self.anchor = anchor }
         target = settings.talkToChief ? .chief : .lead
-        speaker?.enabled = settings.speakReplies
         guard transport != nil else { return }
         if settings.talkEnabled {
             if lastCombo != settings.talkShortcut || TalkHotKey.shared.registeredCombo == nil {
@@ -173,9 +168,6 @@ final class TalkController: ObservableObject {
     func pressed() {
         guard state.phase != .listening else { return }
         guard let listener else { return }
-        // The voice stops before anything listens, so the microphone never
-        // hears him.
-        speaker?.stop(.barged)
         if TalkMic.chatBusy {
             // One microphone: the chat's mic is listening.
             endCurrent()
@@ -191,7 +183,6 @@ final class TalkController: ObservableObject {
         opened = false
         tracked = false
         picked = false
-        pickedQuestionId = ""
         state = TalkViewState(phase: TalkRules.next(state.phase, .pressed))
         state.target = target
         publish()
@@ -251,6 +242,35 @@ final class TalkController: ObservableObject {
         state.words = line
         publish()
 
+        await decideAndSend(line, mine: mine, transport: transport)
+    }
+
+    /// The refused pill's button: the same words, from the decision on, so
+    /// the target is read again, opened at most once and written to once.
+    /// Answers the run it started, nil when there is nothing to try (a second
+    /// press while it runs does nothing). A new hold, × or `closeWindows()`
+    /// ends it as they end a hold.
+    @discardableResult
+    func startAgain() -> Task<Void, Never>? {
+        guard state.phase == .refused, state.offersStart, let transport else { return nil }
+        let line = state.words
+        let whom = state.target
+        endCurrent()
+        generation += 1
+        let mine = generation
+        opened = false
+        tracked = false
+        picked = false
+        state = TalkViewState(phase: .sending, words: line, target: whom)
+        publish()
+        let run = Task { @MainActor [weak self] () -> Void in
+            await self?.decideAndSend(line, mine: mine, transport: transport)
+        }
+        flowTask = run
+        return run
+    }
+
+    private func decideAndSend(_ line: String, mine: Int, transport: TalkTransport) async {
         // Decide: read the target once, then send, open or wait.
         guard let first = await read(transport) else {
             if alive(mine) { finishRefused("Dark Army did not answer.", tracking: true) }
@@ -265,7 +285,7 @@ final class TalkController: ObservableObject {
 
         switch decision {
         case .unavailable:
-            finishRefused(target == .chief ? TalkRules.chiefUnavailableLine
+            finishRefused(state.target == .chief ? TalkRules.chiefUnavailableLine
                                            : TalkRules.unavailableLine, tracking: true)
             return
         case .send:
@@ -274,15 +294,16 @@ final class TalkController: ObservableObject {
             if decision == .open {
                 // One missionOpen() for this hold, never a second.
                 opened = true
-                let result = target == .chief ? await transport.chiefOpen()
+                let result = state.target == .chief ? await transport.chiefOpen()
                                               : await transport.missionOpen()
                 guard alive(mine) else { return }
                 if !result.ok {
                     state.phase = TalkRules.next(state.phase, .openRefused)
                     finishRefused(result.detail.isEmpty
-                                      ? (target == .chief ? "The Chief Agent did not open." : "Lead Agents did not open.")
+                                      ? (state.target == .chief ? "The Chief Agent did not open." : "Lead Agents did not open.")
                                       : result.detail,
-                                  tracking: true)
+                                  tracking: true,
+                                  offersStart: TalkRules.offersStart(after: .openRefused, words: line))
                     return
                 }
             }
@@ -308,7 +329,8 @@ final class TalkController: ObservableObject {
         }
         guard alive(mine) else { return nil }
         state.phase = TalkRules.next(state.phase, .startTimedOut)
-        finishRefused(TalkRules.startTimeoutLine(target), tracking: true)
+        finishRefused(TalkRules.startTimeoutLine(state.target), tracking: true,
+                      offersStart: TalkRules.offersStart(after: .startTimedOut, words: state.words))
         return nil
     }
 
@@ -318,7 +340,7 @@ final class TalkController: ObservableObject {
         // A spoken line while his question is open picks an option, or answers
         // it in the person's own words; it is never typed as a message
         // (`TERMINAL_QUESTION_REFUSAL`). An ask voice cannot answer is refused.
-        if target == .chief, let open = ChiefTalkPick.openQuestion(reading.questions) {
+        if state.target == .chief, let open = ChiefTalkPick.openQuestion(reading.questions) {
             guard let index = CommChat.spokenPick(words: line, options: open.options),
                   index >= 0, index < open.options.count else {
                 guard ChiefTalkPick.ownWordsQuestion(reading.questions) != nil else {
@@ -341,7 +363,6 @@ final class TalkController: ObservableObject {
                     return
                 }
                 picked = true
-                pickedQuestionId = open.id
                 state.phase = TalkRules.next(state.phase, .sent)
                 state.message = CommChat.ownWordsSentLine
                 publish()
@@ -364,7 +385,6 @@ final class TalkController: ObservableObject {
                 return
             }
             picked = true
-            pickedQuestionId = open.id
             state.phase = TalkRules.next(state.phase, .sent)
             publish()
             trackOnce(outcome: "picked")
@@ -383,7 +403,7 @@ final class TalkController: ObservableObject {
         if !result.ok {
             state.phase = TalkRules.next(state.phase, .sendRefused)
             finishRefused(result.detail.isEmpty
-                              ? (target == .chief ? "The Chief Agent did not take it." : "Lead Agents did not take it.")
+                              ? (state.target == .chief ? "The Chief Agent did not take it." : "Lead Agents did not take it.")
                               : result.detail,
                           tracking: true)
             return
@@ -403,8 +423,6 @@ final class TalkController: ObservableObject {
         var bucket = ""
         let every = max(1, Int((TalkRules.statePoll / TalkRules.conversationPoll).rounded()))
         var reply = ""
-        var turns: [CommChat.Turn] = []
-        var questions: [AgentQuestion] = []
         while elapsed < TalkRules.replyWaitSeconds {
             await sleep(TalkRules.conversationPoll)
             guard alive(mine) else { return }
@@ -412,14 +430,12 @@ final class TalkController: ObservableObject {
             if tick % every == 0, let r = await read(transport) {
                 guard alive(mine) else { return }
                 bucket = r.rowState
-                questions = r.questions
             }
             tick += 1
             var userSeen = false
             if let page = await transport.conversationPage(session: session,
                                                            since: baseline, key: "") {
                 guard alive(mine) else { return }
-                turns = page.turns
                 if picked {
                     // A pick types no user turn: his words after the baseline are the reply.
                     reply = page.turns.filter { $0.seq >= baseline && $0.kind == "agent" }
@@ -436,20 +452,13 @@ final class TalkController: ObservableObject {
                                                          userSeen: userSeen))
             if phase == .reply {
                 showBubble(phase: .reply, reply: reply)
-                speakBubble(turns: turns, baseline: baseline, questions: questions, mine: mine)
                 return
             }
             if phase == .asking {
                 state.phase = .asking
-                state.message = TalkRules.askingLine(target)
-                state.bubble = TalkRules.Bubble(text: TalkRules.askingLine(target), truncated: false)
+                state.message = TalkRules.askingLine(state.target)
+                state.bubble = TalkRules.Bubble(text: TalkRules.askingLine(state.target), truncated: false)
                 publish()
-                if questions.isEmpty, target == .chief, speaker?.enabled == true,
-                   let fresh = await read(transport) {
-                    guard alive(mine) else { return }
-                    questions = fresh.questions
-                }
-                speakBubble(turns: turns, baseline: baseline, questions: questions, mine: mine)
                 return
             }
         }
@@ -472,30 +481,6 @@ final class TalkController: ObservableObject {
         publish()
     }
 
-    /// Read his reply aloud, on the Chief Agent's target with the switch on.
-    /// The reply is his last turn after this hold's line; his open question
-    /// and its options follow, unless it is the one this hold just picked.
-    private func speakBubble(turns: [CommChat.Turn], baseline: Int,
-                             questions: [AgentQuestion], mine: Int) {
-        guard target == .chief, let speaker, speaker.enabled else { return }
-        let open = questions.first {
-            (!$0.text.isEmpty || !$0.options.isEmpty)
-                && !($0.id == pickedQuestionId && !pickedQuestionId.isEmpty)
-        }
-        let reply = CommChat.spokenReply(turns: turns, baseline: baseline, picked: picked)
-        guard let script = CommChat.speechScript(
-            reply: reply,
-            question: open.map { CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options) })
-        else { return }
-        state.speaking = true
-        publish()
-        speaker.speak(script, surface: "bubble") { [weak self] _ in
-            guard let self, self.generation == mine else { return }
-            self.state.speaking = false
-            self.publish()
-        }
-    }
-
     // MARK: Ends
 
     private func finishTerminal(outcome: String) {
@@ -503,8 +488,9 @@ final class TalkController: ObservableObject {
         publish()
     }
 
-    private func finishRefused(_ message: String, tracking: Bool) {
+    private func finishRefused(_ message: String, tracking: Bool, offersStart: Bool = false) {
         state.phase = .refused
+        state.offersStart = offersStart
         state.message = message
         state.bubble = nil
         if tracking { trackOnce(outcome: "refused") }
@@ -517,24 +503,23 @@ final class TalkController: ObservableObject {
         guard !tracked else { return }
         tracked = true
         track("talk_used", ["outcome": outcome, "opened": opened,
-                            "target": target == .chief ? "chief" : "lead"])
+                            "target": state.target == .chief ? "chief" : "lead"])
     }
 
     /// The bubble's × / Escape / reading timer, or the pill's hold running
     /// out. The window is the last thing to go.
     func dismiss() {
-        if let speaker, speaker.speaking, speaker.surface == "bubble" { speaker.stop(.dismissed) }
         endCurrent()
         generation += 1
         state = TalkViewState()
         windows?.close()
     }
 
-    /// The bubble's **Open Comm**: show the window on Lead Agents' chat
+    /// The bubble's button: show the window on Lead Agents' chat
     /// and put the bubble away.
     func openComm() {
         NotificationCenter.default.post(name: .panelOpenComm,
-                                        object: target == .chief ? "chief" : nil)
+                                        object: state.target == .chief ? "chief" : nil)
         dismiss()
     }
 
@@ -546,7 +531,7 @@ final class TalkController: ObservableObject {
 
     /// One reading of whoever this hold talks to.
     private func read(_ transport: TalkTransport) async -> TalkMissionReading? {
-        target == .chief ? await transport.fetchChief() : await transport.fetchMission()
+        state.target == .chief ? await transport.fetchChief() : await transport.fetchMission()
     }
 
     private func endCurrent() {

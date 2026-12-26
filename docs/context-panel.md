@@ -186,7 +186,7 @@ Autopilot, History and Scouting are segments of the top bar's view switch
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
 The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
-the **Lead Agents** tile at the foot of the project rail (below).
+the sidebar's **Lead Agents** row (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
@@ -707,12 +707,14 @@ waiting on picks is one Needs you entry that opens the run's terminal row
 (`docs/review-runs.md`).
 
 **The Terminals view and Lead Agents' tabs**: `docs/panel-window-contract.md`,
-*The Terminals view*.
+*The Terminals view*. Both draw one tab row (`TerminalTabRow`): waiting tabs
+first and held under the pointer (the agents' row only), a × and a right-click
+menu per tab, one close question, ⇧⌘W and ⌘W; Lead Agents' Chat | Terminal
+switch is the toolbar's segments.
 
 **Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
-inside the **Terminals view**, opened from the **Lead Agents** tile at
-the foot of the project rail (`ProjectRailRules.missionPress`; a second press
-closes the view, any project choice on the rail leaves it). It is no project
+inside the **Terminals view**, opened from the sidebar's **Lead Agents** row
+(or ⇧⌘L). It is no project
 tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
@@ -874,7 +876,7 @@ green in hue and lightness), ended `Theme.faint` with a hollow dot.
 Focus on mount, Escape reaching the composer before `RailLayout.escapeRung`,
 ↑ recall, the "…" menu once a chat has words, `/` and `@` completion and the
 picture tiles: `docs/comm-composer.md`. Event `comm_completion_used {kind}`.
-Question dock, Chief Agent chat mic, replies read aloud: `docs/comm-composer.md`.
+Question dock, Chief Agent chat mic: `docs/comm-composer.md`.
 A sent picture draws above its words and opens large over the
 panel: `SentPictures`, byte-pinned with the phone's from `enum SentPictures {`
 down (`test_sent_pictures.py`); `docs/comm-composer.md`, *A sent picture*.

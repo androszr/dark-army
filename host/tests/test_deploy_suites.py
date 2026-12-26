@@ -20,7 +20,7 @@ deploy_suites = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(deploy_suites)
 
 FULL = "run pytest-full 7 --closing -- .venv/bin/pytest -q -n 8 -p no:cacheprovider"
-SWIFT = "run swift 7 -- sh -c swift build --build-tests && swift test --skip-build"
+SWIFT = "run swift 7 -- sh -c swift build --build-tests && python3 ../tools/panel_tests.py"
 GUARD = "run pytest-guard 7"
 
 pytestmark = pytest.mark.slow  # a shell and git

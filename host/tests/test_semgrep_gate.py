@@ -194,6 +194,13 @@ def test_the_phone_tests_and_deleted_files_are_not_scanned(tree, capsys):
     assert "tools/semgrep/samples/bad.py" in argv
 
 
+def test_the_whole_scan_has_the_only_deadline(tree, capsys):
+    """A limit per file fails on a busy Mac, where the largest one starves."""
+    _scan(tree, capsys)
+    argv = tree.seen()["argv"]
+    assert argv[argv.index("--timeout") + 1] == "0"
+
+
 def test_a_new_finding_names_the_file_the_line_and_the_mistake(tree, capsys):
     _plant(tree)
     code, token, headline, err = _scan(tree, capsys)

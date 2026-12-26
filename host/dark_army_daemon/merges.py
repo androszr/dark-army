@@ -316,7 +316,7 @@ CLOSING_FINISHED_TIMEOUT_NOTE = ("Stopped: the card's finished assistant did "
 CLOSING_FINISHED_REFUSED_NOTE = "Stopped: {0}"
 #: Review & merge pressed on several cards of one project: one review and
 #: merge runs per project at a time — the helper, its SHIP's merge and the
-#: merge itself — and the others wait in a first-come line with no time
+#: merge itself — and the others wait in a line (`merge_order`) with no time
 #: limit (`_queue_review_merge`). A person takes one out with `board_unqueue`.
 REVIEW_MERGE_QUEUED_NOTE = ("Queued — Review & merge runs one card at a "
                             "time in this project; this one follows.")
@@ -391,12 +391,39 @@ REVIEW_BESIDE_LINE = ('Reviewing beside "{0}": they change different parts '
                       'of the code.')
 REVIEW_WAITING_RELATED_LINE = ('Waiting for "{0}": both change the same part '
                                'of the code.')
+#: `.format(title, REVIEW_UNSURE_WORDS[why])`.
+REVIEW_WAITING_UNSURE_LINE = ('Waiting for "{0}": Dark Army could not compare '
+                              'the two cards ({1}).')
+#: Why a pair could not be compared (`merge_overlap`'s reasons).
+REVIEW_UNSURE_WORDS = {
+    "too_big": "too big to read",
+    "too_many": "too many changed parts",
+    "map_failed": "the comparison did not answer",
+    "no_map": "the comparison did not answer",
+    "unread": "one could not be read",
+}
+#: A relation not worked out yet: nothing failed.
+REVIEW_WAITING_UNCOMPARED_LINE = ('Waiting for "{0}": Dark Army has not '
+                                  'compared the two cards yet.')
 REVIEW_WAITING_PLACE_LINE = "Waiting for a free place: two reviews are running."
 #: `.format(ordinal(place))`; the landing under way counts as 1st.
 LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
+#: What the card says of a landing whose failed tests passed when run again.
+RERUN_NOTE = (
+    "The Mac was overloaded during the merge check. What failed passed three "
+    "times when run again alone, so the merge went on: {0}")
+RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
+RERUN_CARD_SUMMARY = (
+    "It failed three times in a week in merge checks on a busy Mac and passed "
+    "alone each time. It may be fragile, or it may show a real bug.")
+RERUN_CARD_PROMPT = (
+    "The test {0} failed in merge checks three times in a week while the Mac "
+    "was overloaded, and passed alone each time. Find out why before changing "
+    "it: a cold start or a slow Mac can show a real bug in the app. Fix the "
+    "bug, or make the test wait for what it needs instead of a fixed time.")
 LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
                     "at {1}.")
 LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "

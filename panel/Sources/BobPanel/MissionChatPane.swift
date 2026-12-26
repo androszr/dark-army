@@ -378,15 +378,10 @@ struct CommCaret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / 1.1))
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(CommChatLook.cyber.opacity(pulse))
-                .frame(width: size * 0.55, height: size * 1.05)
-                .shadow(color: CommChatLook.cyber.opacity(0.7 * pulse), radius: 4)
-        }
-        .accessibilityHidden(true)
+        LayerLoop(kind: .breath(corner: 1.5, low: 0.45, seconds: 1.1, halo: true),
+                  tint: CommChatLook.cyber, moving: !reduceMotion)
+            .frame(width: size * 0.55, height: size * 1.05)
+            .accessibilityHidden(true)
     }
 }
 
@@ -599,17 +594,6 @@ struct MissionChatPane: View {
     /// published only when one of them moved.
     @ObservedObject private var facts: CommRowBox
     @ObservedObject private var feed = CommChatFeed.shared
-    /// The Chief Agent's reply read aloud after a line spoken into this chat's
-    /// mic (`speak_replies`): armed by a spoken send or pick, disarmed by a
-    /// typed line, spoken once by `speakLoop`.
-    @ObservedObject private var voice = ReplySpeaker.shared
-    @State private var speakArm: CommChat.SpeakArm?
-    /// The journal's next turn and the picked question, noted at release.
-    @State private var releaseBaseline = 0
-    @State private var releaseQuestion = ""
-    /// The last `send` went out (not refused over the cap or while he cannot
-    /// be asked): a spoken line arms only then.
-    @State private var lastSendWent = false
     @State private var openHelpers: Set<String> = []
     /// Folded lines of Dark Army's own the person opened (21 Dec 2026). View
     /// state only: never persisted, never sent.
@@ -766,9 +750,6 @@ struct MissionChatPane: View {
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
                 askDockContent
             }
-            if chief, voice.speaking, voice.surface == "chat" {
-                speakingRow
-            }
             CommComposerMac(session: session, name: name, canAsk: canAsk,
                             folder: row?.0.cwd ?? "",
                             busy: running,
@@ -781,8 +762,7 @@ struct MissionChatPane: View {
                             dictation: facts.facts.dictation,
                             onInputFocus: onInputFocus,
                             press: press, send: { send($0) }, complete: complete,
-                            chiefRelease: chief ? chiefRelease : nil,
-                            onSpoken: chief ? spoken : nil)
+                            chiefRelease: chief ? chiefRelease : nil)
                 .equatable()
         }
         .background(Theme.bg)
@@ -797,108 +777,13 @@ struct MissionChatPane: View {
             await follow()
         }
         .onChange(of: visible) { _, now in if now { pace.touch() } }
-        .task(id: speakArm) { await speakLoop() }
-        .onDisappear {
-            onInputFocus(false)
-            disarmSpeech(.dismissed)
-            if ReplySpeaker.shared.speaking, ReplySpeaker.shared.surface == "chat" {
-                ReplySpeaker.shared.stop(.dismissed)
-            }
-        }
-    }
-
-    // MARK: His reply, read aloud
-
-    /// One row above the composer while his reply is read in this chat.
-    private var speakingRow: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "speaker.wave.2")
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-                .accessibilityHidden(true)
-            Text(CommChat.speakingLine)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.muted)
-            Spacer(minLength: 0)
-            Button { ReplySpeaker.shared.stop(.stopped) } label: {
-                Text(CommChat.stopSpeakingLabel)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.accent)
-            }
-            .buttonStyle(.plain)
-            .clickable()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-    }
-
-    /// A spoken send or pick went out: arm one reading of his next reply.
-    /// Runs after the composer's `submit()`, so a typed line's disarm in
-    /// `send` never undoes it.
-    private func spoken(_ decision: ChiefTalkDecision) {
-        guard ReplySpeaker.shared.enabled else { return }
-        switch decision {
-        case .send, .pick, .other:
-            // An own-words answer settles his question like a pick does: the
-            // reading skips the question it answered.
-            var picked = false
-            if case .pick = decision { picked = true }
-            if case .other = decision {
-                guard lastSendWent else { return }
-                picked = true
-            }
-            // A refused send arms nothing; a second spoken line replaces the
-            // first arm, which is recorded as cancelled.
-            if !picked, !lastSendWent { return }
-            disarmSpeech(.cancelled)
-            speakArm = CommChat.SpeakArm(baseline: releaseBaseline,
-                                         armedAt: Date().timeIntervalSince1970,
-                                         picked: picked,
-                                         answeredQuestion: picked ? releaseQuestion : "")
-        case .keep, .empty:
-            break
-        }
-    }
-
-    /// Drop an armed reading; says why when nothing was ever said.
-    private func disarmSpeech(_ why: SpokenEnd) {
-        guard speakArm != nil else { return }
-        speakArm = nil
-        ReplySpeaker.shared.noteUnspoken(why, surface: "chat")
-    }
-
-    /// Wait for his reply to the armed line, then read it once.
-    private func speakLoop() async {
-        while !Task.isCancelled, let arm = speakArm {
-            let open = questions.first.map {
-                CommChat.SpeakQuestion(id: $0.id, text: $0.text, options: $0.options)
-            }
-            switch CommChat.speakDue(arm: arm, turns: log.turns, working: running,
-                                     question: open, now: Date().timeIntervalSince1970,
-                                     micOpen: TalkMic.chatBusy
-                                         || TalkController.shared.state.phase == .listening) {
-            case .speak(let script):
-                speakArm = nil
-                ReplySpeaker.shared.speak(script, surface: "chat") { _ in }
-                return
-            case .expire:
-                speakArm = nil
-                ReplySpeaker.shared.noteUnspoken(.expired, surface: "chat")
-                return
-            case .wait:
-                break
-            }
-            try? await Task.sleep(nanoseconds: UInt64(CommChat.speakPoll * 1_000_000_000))
-        }
+        .onDisappear { onInputFocus(false) }
     }
 
     /// A line spoken into the Chief Agent's mic: send, pick his open option
     /// (the same press the answer bars make) or keep the words.
     private func chiefRelease(_ words: String) -> ChiefTalkDecision {
         let decision = ChiefTalkDecision.after(words: words, canAsk: canAsk, questions: questions)
-        releaseBaseline = max(log.nextSeq, (log.turns.map(\.seq).max() ?? -1) + 1)
-        releaseQuestion = ChiefTalkPick.openQuestion(questions)?.id ?? ""
-        lastSendWent = false
         if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
             let sid = session
             AskPresses.shared.drop(session: sid)
@@ -1634,18 +1519,6 @@ struct MissionChatPane: View {
     /// Answers whether the line went out, so the composer clears its draft.
     @discardableResult
     private func send(_ text: String, ownWords: Bool = true) -> Bool {
-        let went = sendLine(text, ownWords: ownWords)
-        lastSendWent = went
-        return went
-    }
-
-    private func sendLine(_ text: String, ownWords: Bool) -> Bool {
-        // A typed line never makes him speak: it ends any armed reading. A
-        // spoken send arms after this, in `spoken(_:)`.
-        disarmSpeech(.cancelled)
-        if ReplySpeaker.shared.speaking, ReplySpeaker.shared.surface == "chat" {
-            ReplySpeaker.shared.stop(.stopped)
-        }
         // A picture's `[image-N]` goes out as its path (`CommImageRefs`).
         let expanded = CommImageRefs.expand(text, scope: session)
         let line = CommRules.message(from: expanded)
@@ -2060,9 +1933,6 @@ private struct CommComposerMac: View, Equatable {
     let complete: (String, String) async -> [CommCompletionItem]
     /// The Chief Agent's chat mic: what a spoken line does. Nil elsewhere.
     let chiefRelease: ((String) -> ChiefTalkDecision)?
-    /// After a spoken line's decision was acted on: the pane arms a reading.
-    /// Not compared by `==`, like the other closures.
-    let onSpoken: ((ChiefTalkDecision) -> Void)?
 
     /// Skipped (`.equatable()`) when none of its values moved: a frame for
     /// the session re-runs the pane, never the field. The closures are not
@@ -2096,10 +1966,8 @@ private struct CommComposerMac: View, Equatable {
          onInputFocus: @escaping (Bool) -> Void,
          press: @escaping (String) -> Void, send: @escaping (String) -> Bool,
          complete: @escaping (String, String) async -> [CommCompletionItem] = { _, _ in [] },
-         chiefRelease: ((String) -> ChiefTalkDecision)? = nil,
-         onSpoken: ((ChiefTalkDecision) -> Void)? = nil) {
+         chiefRelease: ((String) -> ChiefTalkDecision)? = nil) {
         self.chiefRelease = chiefRelease
-        self.onSpoken = onSpoken
         self.session = session
         self.name = name
         self.canAsk = canAsk
@@ -2196,8 +2064,7 @@ private struct CommComposerMac: View, Equatable {
                 }
                 if let chiefRelease {
                     ChiefTalkButton(draft: $draft, note: $voiceNote, canAsk: canAsk,
-                                    release: chiefRelease, submit: { submit() },
-                                    onSpoken: onSpoken)
+                                    release: chiefRelease, submit: { submit() })
                 }
                 if stopShown {
                     Button { press(CommRules.stopKey) } label: {

@@ -343,6 +343,43 @@ final class WindowFixRuleTests: XCTestCase {
         XCTAssertTrue(view.items.allSatisfy { $0.keyEquivalent.isEmpty })
     }
 
+    /// A pop-up of the main window gets its own keys: Return and Escape
+    /// answer the tab's question instead of jumping to an agent, and the
+    /// caret comes back where it was once it closes.
+    func testAPopUpKeepsItsKeysAndGivesTheCaretBack() throws {
+        _ = NSApplication.shared
+        let main = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 300, height: 200),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false
+        let field = NSTextField(frame: NSRect(x: 10, y: 10, width: 100, height: 22))
+        main.contentView?.addSubview(field)
+        main.orderBack(nil)
+        main.makeFirstResponder(field)
+        let caret = main.firstResponder
+        let popover = NSPopover()
+        popover.animates = false
+        let content = NSViewController()
+        content.view = NSView(frame: NSRect(x: 0, y: 0, width: 100, height: 60))
+        popover.contentViewController = content
+        popover.show(relativeTo: field.bounds, of: field, preferredEdge: .maxY)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let popup = try XCTUnwrap(content.view.window)
+        XCTAssertTrue(KeyRouter.popupKeepsKeys(popup, main: main))
+        XCTAssertFalse(KeyRouter.popupKeepsKeys(main, main: main))
+        XCTAssertFalse(KeyRouter.popupKeepsKeys(nil, main: main))
+        popover.close()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertTrue(main.firstResponder === caret)
+        main.close()
+        let source = try String(contentsOfFile: #filePath.replacingOccurrences(
+            of: "Tests/BobPanelTests/WindowFlowTests.swift",
+            with: "Sources/BobPanel/KeyMonitor.swift"), encoding: .utf8)
+        let rung = try XCTUnwrap(source.range(of: "popupKeepsKeys(event.window"))
+        let terminal = try XCTUnwrap(source.range(of: "self.keys.terminalFocused ||"))
+        XCTAssertLessThan(rung.lowerBound, terminal.lowerBound,
+                          "above the terminal and triage rungs")
+    }
+
     func testFullScreenPutsTheEmptyToolbarAway() {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 200, height: 200),

@@ -94,7 +94,6 @@ struct ChiefBanner: View {
     /// Lead Agents' terminals fill the window (the rail's `missionShown`).
     let missionShown: Bool
     let onOpen: () -> Void
-    @State private var pulse = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mood: ChiefBannerRules.Mood { ChiefBannerRules.mood(in: client.snapshot) }
@@ -126,9 +125,9 @@ struct ChiefBanner: View {
                         .fill(tint.opacity(0.12)))
                     .overlay(alignment: .topTrailing) {
                         if alert {
-                            Circle().fill(Theme.needsYou)
+                            LayerLoop(kind: .breath(corner: 4.5, low: 0.35, seconds: 1.8),
+                                      tint: Theme.needsYou, moving: !reduceMotion)
                                 .frame(width: 9, height: 9)
-                                .opacity(pulse ? 1 : 0.35)
                                 .offset(x: 2, y: -2)
                         }
                     }
@@ -146,8 +145,15 @@ struct ChiefBanner: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8)
-                .fill(alert ? Theme.needsYou.opacity(pulse ? 0.20 : 0.10) : Theme.card))
+            .background {
+                // Under Reduce Motion the alert holds still, fully lit.
+                if alert {
+                    LayerLoop(kind: .breath(corner: 8, low: 0.5, seconds: 1.8),
+                              tint: Theme.needsYou.opacity(0.20), moving: !reduceMotion)
+                } else {
+                    RoundedRectangle(cornerRadius: 8).fill(Theme.card)
+                }
+            }
             .overlay(RoundedRectangle(cornerRadius: 8)
                 .stroke(alert ? Theme.needsYou : Theme.rule, lineWidth: alert ? 1.5 : 1))
             .contentShape(Rectangle())
@@ -159,16 +165,5 @@ struct ChiefBanner: View {
         .help(ChiefAgent.openHint)
         .accessibilityLabel(ChiefBannerRules.line(mood))
         .accessibilityHint(ChiefAgent.openHint)
-        .onAppear { startPulse(alert) }
-        .onChange(of: alert) { startPulse($0) }
-    }
-
-    private func startPulse(_ on: Bool) {
-        guard on else { pulse = false; return }
-        // Under Reduce Motion the alert holds still, fully lit.
-        let beat = Animation.easeInOut(duration: 0.9).repeatForever(autoreverses: true)
-        Motion.animate(beat, reduced: reduceMotion) {
-            pulse = true
-        }
     }
 }

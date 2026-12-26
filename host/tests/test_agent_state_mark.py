@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
-MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
+MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView",
                 "FleetMapView", "AgentDetailPane", "BoardCardSheet",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
@@ -179,6 +179,8 @@ def test_one_colour_function_chooses_a_state_colour():
             assert chooser not in text, (path.name, chooser)
     terminals = _text(MAC / "TerminalsPane.swift")
     assert "StateMarkView.colour(state.mark)" in terminals
+    # The tabs themselves draw the mark, which chooses its own colour.
+    assert "StateMarkView(mark: item.mark" in _text(MAC / "TerminalTabView.swift")
 
 
 # --- what went, and what deliberately stayed ---------------------------------

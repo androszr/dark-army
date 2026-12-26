@@ -70,6 +70,8 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         _T + "test_phone_writes.py",
         _T + "test_terminal_socket.py",
         _T + "test_terminal_stream.py",
+        _T + "test_source_conventions.py::"
+        "test_the_panel_sends_x_bob_token_and_never_authorization",
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),

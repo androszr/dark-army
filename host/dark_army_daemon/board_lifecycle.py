@@ -498,7 +498,7 @@ def _card_timeline(card_id, episodes, spans, boundaries, attempts, cards,
             end_ts = episode.get("ended_at") if disp not in OPEN else as_of
             if end_ts is not None:
                 wall = max(0.0, float(end_ts) - float(episode["started_at"]))
-        gap_count = sum(1 for s in spans
+        gap_count = sum(1 + int(s.get("folded") or 0) for s in spans
                         if int(s.get("episode_id") or 0) == int(eid)
                         and str(s.get("coverage") or "") == "gap")
         attempt = None

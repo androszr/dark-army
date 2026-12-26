@@ -96,23 +96,9 @@ grep -n 'resources' setup.py
 Any runtime read of a repo-relative path that is not under `resources` in
 `setup.py` resolves differently inside `Contents/Resources`. Flag each.
 
-### 3. The hook handler's purity
+### 3. The hook handler under the system Python
 
 ```bash
-cd host && .venv/bin/python - <<'PY'
-import ast
-from dark_army_menubar.hooks import NOTIFY_SCRIPT
-allowed = {"json","os","socket","sys","time","subprocess","pathlib","re","uuid","hashlib","urllib","ctypes"}
-bad = set()
-for node in ast.walk(ast.parse(NOTIFY_SCRIPT)):
-    if isinstance(node, ast.Import):
-        bad |= {a.name.split(".")[0] for a in node.names}
-    elif isinstance(node, ast.ImportFrom) and node.module:
-        bad.add(node.module.split(".")[0])
-bad -= allowed
-print("UNEXPECTED IMPORTS:", sorted(bad) if bad else "none")
-PY
-
 # Must parse under the worst interpreter it can meet.
 cd host && .venv/bin/python -c "
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
@@ -120,8 +106,9 @@ open('/tmp/bc-notify-probe.py','w').write(NOTIFY_SCRIPT)"
 /usr/bin/python3 -c "import ast;ast.parse(open('/tmp/bc-notify-probe.py').read());print('parses under 3.9')"
 ```
 
-Any unexpected import, or a parse failure under `/usr/bin/python3`, is a `BLOCK`:
-the whole event path dies silently and the daemon simply sees nothing.
+A parse failure under `/usr/bin/python3` is a `BLOCK`: the whole event path
+dies silently and the daemon simply sees nothing. So is an import of a module
+outside the allowed list, which `host/tests/test_source_conventions.py` checks.
 
 ### 4. The loopback boundary and the token
 
@@ -180,7 +167,7 @@ and the daemon's backup worker call it, so two saves at once can lose a key,
 never damage the file. Report that as `NOTE (pre-existing)` unless the diff adds
 another thread or process that writes preferences.
 
-### 7. Platform and deleted layers
+### 7. Deleted layers
 
 **Scope to source, never to `host/`.** `host/dist/` holds the frozen bundle —
 numpy alone carries dozens of `sys.platform` hits — and `host/build/` its
@@ -195,8 +182,6 @@ stderr, and reports clean — a check that silently always passes. (Confirmed th
 hard way while writing this file.)
 
 ```bash
-grep -rn "sys\.platform\|platform\.system()" \
-  host/dark_army_daemon host/dark_army_menubar --include='*.py'
 grep -rniE "LVGL|SDL2|RGB565|ESP32|bluetooth" \
   host/dark_army_daemon host/dark_army_menubar panel/Sources \
   --include='*.py' --include='*.swift'
@@ -211,18 +196,8 @@ description. It is not a finding; if it is the only hit, the check passed.
 Anything else, or that string appearing in real code rather than a comment, is
 real.
 
-### 8. Cast parity
-
-```bash
-cd "$(git rev-parse --show-toplevel)" && python3 - <<'PY'
-import re, pathlib
-py = pathlib.Path("host/dark_army_daemon/identity.py").read_text()
-sw = pathlib.Path("panel/Sources/BobPanel/Cast.swift").read_text()
-pn = set(re.findall(r'"([A-Z][a-zA-Z]+)"', re.search(r'NAMES[^=]*=\s*\((.*?)\)', py, re.S).group(1)))
-sn = set(re.findall(r'"([A-Z][a-zA-Z]+)"', re.search(r'static let names\s*=\s*\[(.*?)\]', sw, re.S).group(1)))
-print("PYTHON ONLY:", sorted(pn - sn), "| SWIFT ONLY:", sorted(sn - pn)) if pn != sn else print("cast in step")
-PY
-```
+Platform code is not searched for here: `host/tests/test_source_conventions.py`
+checks it in every touched run.
 
 ### With `--build`: inspect the real bundle
 

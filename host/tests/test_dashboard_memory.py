@@ -213,5 +213,5 @@ def test_the_file_is_private():
 
 def test_shutdown_writes_it_before_anything_is_torn_down():
     import inspect
-    src = inspect.getsource(BobDaemon._shutdown)
+    src = inspect.getsource(BobDaemon._teardown)
     assert src.index("_save_dashboard_memory") < src.index("_BACKGROUND_TASKS")

@@ -191,6 +191,20 @@ final class DemoWindow {
         elements().map(Self.label).filter { !$0.isEmpty }.joined(separator: " | ")
     }
 
+    /// Every label and every value: a still line of text answers its words
+    /// as its value, not its label.
+    func words() -> String {
+        elements().map { element -> String in
+            let selector = NSSelectorFromString("accessibilityValue")
+            var value = ""
+            if element.responds(to: selector),
+               let answer = element.perform(selector)?.takeUnretainedValue() {
+                value = (answer as? NSAttributedString)?.string ?? (answer as? String) ?? ""
+            }
+            return [Self.label(element), value].filter { !$0.isEmpty }.joined(separator: " ")
+        }.filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
     /// Press the first element whose label matches, as VoiceOver would.
     func press(_ matches: (String) -> Bool) -> Bool {
         for element in elements() where matches(Self.label(element)) {

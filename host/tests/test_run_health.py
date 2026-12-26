@@ -490,10 +490,11 @@ def test_a_deny_counts_a_refusal_and_an_allow_does_not(tmp_path):
 def _channel_ask(daemon, request_id="ch-1", port=51000):
     daemon._handle_channel_message({
         "type": "channel_attach", "port": port, "pid": 4242, "cwd": "/tmp",
-        "session_id": "", "is_channel": True, "secret": "",
-        "host": cs.HOST_CLAUDE})
+        "session_id": "", "is_channel": True, "secret": "s3cret",
+        "proves_asks": True, "host": cs.HOST_CLAUDE})
     daemon._handle_channel_message({
         "type": "channel_permission_request", "port": port, "pid": 4242,
+        "secret": "s3cret",
         "request_id": request_id, "tool_name": "Bash",
         "description": "rm -rf .build", "input_preview": "{}"})
 

@@ -1608,7 +1608,7 @@ HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
                    "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
-                   "delete_done", "hide_live")
+                   "delete_done", "hide_live", "order_merges")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
@@ -1652,7 +1652,9 @@ HANDOFF_TOOL = {
         "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
-        "call without the true ones is refused with them. Never answers a "
+        "call without the true ones is refused with them. order_merges "
+        "takes card_ids: the cards waiting to merge, first to last; an "
+        "empty list clears the hand order in every project. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
@@ -1680,6 +1682,10 @@ HANDOFF_TOOL = {
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
+            "card_ids": {"type": "array", "maxItems": 50,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": "For order_merges: the cards "
+                                        "waiting to merge, first to last."},
             "expected_count": {"type": "integer", "minimum": 1,
                                "description": "For delete_done: how many "
                                               "finished cards."},
@@ -2607,6 +2613,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
 
     `secret` is this process's inbound password (see `ChannelServer.listen`).
     It travels only over the loopback hook socket and is never written down.
+    `"proves_asks"` says this copy sends it with every permission ask.
 
     `"channel"` is the name this process was registered under, which the
     daemon keeps so a question it pushes names the tool this session has.
@@ -2615,6 +2622,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
             "cwd": cwd, "channel": _known_name(name),
             "session_id": session_id, "is_channel": bool(channel),
             "secret": secret,
+            "proves_asks": host == HOST_CLAUDE,
             # The enrolment key of the project this session is in. A different
             # secret from `secret` above and pointing the other way: `secret`
             # guards *our* inbound port, this says the daemon may listen to us
@@ -3426,6 +3434,12 @@ class ChannelServer:
                 "question")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        ids = args.get("card_ids")
+        # Whole or not at all: a trimmed list is another order, and an empty
+        # one clears the order.
+        if isinstance(ids, list) and len(ids) <= 50 and all(
+                isinstance(i, str) and len(i) <= 64 for i in ids):
+            passed["card_ids"] = ids
         picks = args.get("picks")
         if isinstance(picks, list) and len(picks) <= 4:
             passed["picks"] = [
@@ -4351,6 +4365,9 @@ class ChannelServer:
                     "tool_name": str(params.get("tool_name") or ""),
                     "description": str(params.get("description") or ""),
                     "input_preview": str(params.get("input_preview") or ""),
+                    # Proof that these words are this channel's. After the
+                    # long texts: the daemon logs the head of a bad line.
+                    "secret": self.secret,
                 })
         elif method == "tools/list":
             tools = tools_for_host(self.host, self.name) if self.active else []

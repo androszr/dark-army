@@ -770,6 +770,18 @@ struct StdoutPane: View {
                     .font(Theme.mono(11))
                     .accessibilityHint("Hide this row until the session changes")
             }
+            if agent.canReopen {
+                Button { actions.reopen(agent, client: client) } label: {
+                    Text(actions.reopening == agent.id ? "Opening\u{2026}" : "Open in terminal")
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .reportsKeyboardFocus()
+                    .disabled(actions.reopening != nil)
+                    .font(Theme.mono(11))
+                    .accessibilityHint("Continue this session in a terminal inside Dark Army")
+            }
             if agent.canDismiss {
                 Button { actions.dismiss(agent, client: client) } label: {
                     Text(Verbs.dismiss.label)

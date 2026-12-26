@@ -20,7 +20,6 @@ PANEL = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
 FLOORED = {
     "ProcessTable.swift": 2,
     "AgentDetailPane.swift": 2,
-    "CommRail.swift": 1,
     "BoardCardSheet.swift": 1,
 }
 

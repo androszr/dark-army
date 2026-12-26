@@ -41,6 +41,9 @@ let package = Package(
                 ])
             ]
         ),
-        .testTarget(name: "BobPanelTests", dependencies: ["BobPanel"])
+        // Keeps the tests' windows under the desktop picture. Tests only:
+        // the app never links it.
+        .target(name: "QuietWindows", path: "Tests/QuietWindows"),
+        .testTarget(name: "BobPanelTests", dependencies: ["BobPanel", "QuietWindows"])
     ]
 )
