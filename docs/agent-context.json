@@ -481,6 +481,7 @@
       "host/tests/test_permission_broker.py",
       "host/tests/test_permission_hold_livefire.py",
       "host/tests/test_permission_prompts_providers.py",
+      "host/tests/test_permission_text_swap.py",
       "host/tests/test_phone_accessibility.py",
       "host/tests/test_phone_analytics.py",
       "host/tests/test_phone_local_rule.py",

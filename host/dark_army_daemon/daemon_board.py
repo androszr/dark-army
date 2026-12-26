@@ -55,7 +55,6 @@ from . import chief_chain
 from . import card_change_request
 from . import card_line_notes
 from . import decision_delivery
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import card_run_steps
 from . import card_size
 from . import card_source
@@ -77,6 +76,7 @@ from . import grok_roster
 from . import identity
 from . import inbox_ack
 from . import launch_accounts
+from . import lead_route
 from . import limits
 from . import live_cards
 from . import loops
@@ -4190,7 +4190,7 @@ class BoardVerbsMixin:
         why = self._lead_may_deliver(lead, card) if card else "changed"
         if why:
             await self._lead_words_dropped(lead, why)
-            return False, PERSONS_ONLY_REFUSAL
+            return False, lead_route.refusal_words(why)
         text = str(answer or "").strip()
         if not text and lead.get("row") != "word":
             return False, "say what the answer is"
@@ -4261,7 +4261,7 @@ class BoardVerbsMixin:
             why = judge() if judge is not None else ""
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, "Something changed after you pressed."
+                return False, lead_route.refusal_words(why)
             pushed = await self.push_channel_event(
                 session_id, content, {"kind": "fleet"})
             if not pushed:
@@ -4271,7 +4271,7 @@ class BoardVerbsMixin:
             session_id, content, judge)
         if why and lead is not None:
             await self._lead_words_dropped(lead, why, left=left)
-            return False, "Something changed after you pressed."
+            return False, lead_route.refusal_words(why)
         return ok, detail
 
     async def _handle_board_decision_request(self, msg: dict) -> dict:
@@ -9257,8 +9257,8 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is None:
             return False, "no such card"
-        sid = str(card.get("session_id") or "")
-        if not sid or card.get("link_state") != "live":
+        sid = self._message_card_session(card, lead)
+        if not sid:
             # Nothing is queued for a card with nobody to type at.
             return False, _D.CARD_MESSAGE_NO_SESSION_REFUSAL
         # In the session's steering lane, after anything already waiting for it.
@@ -9271,6 +9271,16 @@ class BoardVerbsMixin:
         if ok:
             self._lead_sent_to(sid)
         return ok, detail
+
+    def _message_card_session(self, card: dict, lead: Optional[dict]) -> str:
+        """The session a card message is typed into, `""` for none. A Lead's
+        record may name the card's review; the person's own message is always
+        for the live builder."""
+        if lead is not None and lead.get("target") == lead_route.RUN_REVIEW:
+            return self._lead_review_session(str(card.get("id") or ""))
+        if card.get("link_state") != "live":
+            return ""
+        return str(card.get("session_id") or "")
 
     async def send_line_notes(self, card_id: str, tip, notes) -> tuple:
         """Notes a person left on the changed lines of a card's own diff.
@@ -9375,7 +9385,7 @@ class BoardVerbsMixin:
 
         if not still_clear():
             if dropped:
-                return False, PERSONS_ONLY_REFUSAL, dropped[0], False, ""
+                return False, lead_route.refusal_words(dropped[0]), dropped[0], False, ""
             refusal = (_D.PROMPT_BLOCKED_REFUSAL
                        if sid in self._prompts_by_session()
                        else _D.CARD_MESSAGE_QUESTION_REFUSAL)
@@ -9393,7 +9403,7 @@ class BoardVerbsMixin:
                 cleared = await session_io.send_text(
                     pid, "", _D.INPUT_LINE_CLEAR, newline=False)
                 left = not (cleared and cleared.get("sent"))
-            return False, PERSONS_ONLY_REFUSAL, dropped[0], left, ""
+            return False, lead_route.refusal_words(dropped[0]), dropped[0], left, ""
         if not sent:
             return (False, _D._typed_nothing_refusal(result)
                     or _D.NO_TYPING_WINDOW_REFUSAL, "", False, "")
@@ -9426,8 +9436,13 @@ class BoardVerbsMixin:
         card = await self._board_call("get", card_id)
         if card is None:
             return False, "no such card"
-        sid = str(card.get("session_id") or "")
-        if not sid or card.get("link_state") != "live":
+        sid = self._message_card_session(card, lead)
+        if not sid:
+            # A review that ended since the press is told to the Lead.
+            if (lead is not None
+                    and lead.get("target") == lead_route.RUN_REVIEW):
+                await self._lead_words_dropped(lead, "changed")
+                return False, lead_route.refusal_words("changed")
             return False, _D.CARD_MESSAGE_NO_SESSION_REFUSAL
         if self._session_provider(sid) == "codex":
             return False, _D.CARD_MESSAGE_CODEX_REFUSAL
@@ -9466,7 +9481,7 @@ class BoardVerbsMixin:
             why = self._lead_may_deliver(lead, card)
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
             typed = self._lead_act_line(lead, text)
             if any(ord(c) < 32 or ord(c) == 127 for c in typed):
                 return False, _D.CARD_MESSAGE_ONE_LINE_REFUSAL
@@ -9478,7 +9493,7 @@ class BoardVerbsMixin:
                 sid, typed, lambda: self._lead_may_deliver(lead, card))
             if why:
                 await self._lead_words_dropped(lead, why, left=left)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
             if not ok:
                 return False, detail
         else:
@@ -9660,7 +9675,8 @@ class BoardVerbsMixin:
 
     async def open_adhoc_terminal(self, root: str, tool: str, *,
                                   prompt: str = "",
-                                  local_model: str = "") -> tuple:
+                                  local_model: str = "",
+                                  resume: str = "") -> tuple:
         """Start `tool` in `root` on a terminal Dark Army owns, with **no card**.
         `(ok, detail)`.
 
@@ -9699,8 +9715,15 @@ class BoardVerbsMixin:
         `local_model` is an Ollama tag (`docs/local-model.md`): the terminal
         opens Claude Code on the local model. Claude only, the tag's shape and
         its membership in Ollama's own list re-checked here under the lock.
+
+        `resume` is internal-only too: `reopen_finished_session` passes the id
+        of an ended session, `root` is then that session's own folder, which
+        may sit inside an enrolled project (a card's worktree) and is judged
+        by the project that holds it. It always opens in Dark Army's own
+        terminal, whatever the launcher: the press asks to see it here.
         """
         prompt = str(prompt or "")
+        resume = str(resume or "")
         local_model = str(local_model or "")
         router = ""
         if local_model.startswith(dispatch.ROUTER_PREFIX):
@@ -9738,8 +9761,20 @@ class BoardVerbsMixin:
 
             all_cards = await self._board_call("cards") or []
             in_flight = self._launch_inflight(all_cards)
+            guarded = canonical
+            if resume:
+                # Again under the lock: the session may have come back while
+                # another launch held it.
+                refusal = self._reopen_refusal(resume)
+                if refusal:
+                    return False, refusal
+                guarded = await loop.run_in_executor(
+                    None, enrollment.enrolled_owner, canonical)
+                if guarded and not await loop.run_in_executor(
+                        None, os.path.isdir, canonical):
+                    return False, "that session's folder is not there any more"
             ok, detail = dispatch.adhoc_guard(
-                root=canonical, project=label, roots=roots,
+                root=guarded, project=label, roots=roots,
                 in_flight=in_flight, tool=str(tool or ""), now=time.time(),
                 last_attempt=self._adhoc_attempt or None)
             if not ok:
@@ -9752,6 +9787,13 @@ class BoardVerbsMixin:
                 return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
+            if resume:
+                trusted = await loop.run_in_executor(
+                    None, dispatch.same_checkout, canonical, guarded)
+                argv = dispatch.reopen_argv(str(tool), executable, resume,
+                                            trusted=trusted)
+                if argv is None:
+                    return False, "Dark Army cannot open that session again"
             if router:
                 name = dispatch.router_name(router)
                 if not name or name not in self._router_choices_if_answering():
@@ -9785,7 +9827,8 @@ class BoardVerbsMixin:
             # person who closed every editor can still start an assistant in
             # any enrolled project. Every other launcher keeps Dark Army's own
             # terminal: + TERMINAL never needed an editor window.
-            in_terminal_app = self._machine_launcher() == "terminal"
+            in_terminal_app = (self._machine_launcher() == "terminal"
+                               and not resume)
             spawn = (dispatch.spawn_terminal_app if in_terminal_app
                      else dispatch.spawn_local)
             spawned, spawn_detail, pid = await spawn(
@@ -9814,6 +9857,16 @@ class BoardVerbsMixin:
             if in_terminal_app and pid:
                 entry["pid"] = int(pid)
             self._adhoc_launches[secrets.token_hex(4)] = entry
+            if resume:
+                # The id is known, so the terminal is named now instead of by
+                # elimination: the row shows it at once, a second press finds
+                # it (`_reopen_refusal`), and a lost SessionStart hook cannot
+                # hide the session.
+                self._reopened.add(resume)
+                self._grok_ended.discard(resume)
+                if handle:
+                    self._pty.rename_to(handle, resume)
+                self._schedule_agents_push()
             logger.info("opened an ad-hoc %s terminal in %s", tool, root)
             return True, spawn_detail
 

@@ -112,3 +112,40 @@ def test_own_words_row_two_rows_or_none_is_none():
 def test_own_words_header_line_is_skipped():
     assert claude_own_words_row(["# claude 2.1.352 Type something else",
                                  "  1. A"]) is None
+
+
+GROK_1_0_116 = """\
+  ┃
+  ┃  ›  Remove the named scratchpad probe file
+  ┃  │ rm /tmp/grok-probe-file
+  ┃  e edit pattern
+  ┃
+  ┃  1 (○) Always allow: rm /tmp/grok-probe-file
+  ┃  3 (●) Yes, proceed
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃  5 (○) Never allow: rm /tmp/grok-probe-file
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+  1/5:select  │  Tab:next option  │  e:edit pattern  │  Ctrl+c:cancel
+"""
+
+
+def test_the_live_1_0_116_dialog_reads_its_once_only_rows():
+    """Recorded from a real session on 26 Dec 2026 (path shortened)."""
+    assert grok_choice(GROK_1_0_116, "allow") == "3"
+    assert grok_choice(GROK_1_0_116, "deny") == "4"
+
+
+def test_a_command_that_spells_the_allow_row_is_refused():
+    spoofed = GROK_1_0_116.replace(
+        "  ┃  e edit pattern", "  ┃  5 (○) Yes, proceed\n  ┃  e edit pattern")
+    assert grok_choice(spoofed, "allow") is None
+
+
+def test_words_elsewhere_on_a_changed_layout_never_make_a_choice():
+    said = "2. Yes, proceed\n"
+    reworded = said + GROK_1_0_116.replace("Yes, proceed", "Yes, make this edit")
+    rebarred = "1. Yes, proceed\n" + GROK_1_0_116.replace("\u2503", "\u2502")
+    for screen in (reworded, rebarred):
+        assert grok_choice(screen, "allow") is None
+        assert grok_choice(screen, "deny") is None

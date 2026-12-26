@@ -129,7 +129,8 @@ _NO_NAME = object()
 
 
 def _attach(daemon, port=51000, pid=4242, is_channel=True, session_id="",
-            secret="", host=cs.HOST_CLAUDE, cwd="/tmp", channel=_NO_NAME):
+            secret="s3cret", host=cs.HOST_CLAUDE, cwd="/tmp",
+            channel=_NO_NAME):
     """`channel` is the registered name the attach carries; left out, the
     message has no `channel` key at all, like a copy from before the window."""
     msg = {"type": "channel_attach", "port": port, "pid": pid, "cwd": cwd,
@@ -184,6 +185,7 @@ def _relay(daemon, request_id="abcde", port=51000):
     return daemon._handle_channel_message({
         "type": "channel_permission_request", "port": port,
         "pid": 4242, "request_id": request_id, "tool_name": "Bash",
+        "secret": (daemon._channels.get(port) or {}).get("secret", ""),
         "description": "Delete the build directory",
         "input_preview": '{"command": "rm -rf .build"}'})
 
@@ -731,7 +733,9 @@ def test_the_secret_never_reaches_the_read_surface():
     daemon._session_states["s1"] = {"pid": 4242, "last_event": 0, "state": "idle"}
     daemon._handle_channel_message(
         {"type": "channel_permission_request", "port": 51000, "request_id": "r1",
-         "tool_name": "Bash", "description": "d", "input_preview": "p"})
+         "tool_name": "Bash", "description": "d", "input_preview": "p",
+         "secret": "TOPSECRET"})
+    assert daemon._permission_snapshot()
 
     published = json.dumps(daemon.detailed_snapshot(), default=str)
     published += json.dumps(daemon._permission_snapshot(), default=str)

@@ -2,7 +2,8 @@
 *What a hand-off may do*; `plans/2026-12-20-handoff-verbs.md`).
 
 `dark_army_handoff_action` names one action and its target. The daemon
-answers only a Lead Agents conversation on Claude. A card action asks
+answers a Lead Agents conversation on Claude, and the Chief Agent for
+`message` alone (below). A card action asks
 whether the tab may press **that card** (`LeadPermissionMixin._lead_may`: the
 cards it was handed, until each is finished or taken back); an action naming
 no card needs a hand-off being worked on now
@@ -36,6 +37,11 @@ is refused without the true `expected_count` and `expected_token` (the refusal
 gives them); `hide_live` only hides its Live rows. There is no every-project
 form.
 
+The Chief Agent has one card action of his own: `message`, with
+`persons_word` and never `question`, to a card's agent or its review. It
+needs no hand-off and makes nobody a coordinator; the board's dispatch switch
+stops it as it stops a Lead's.
+
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
 
@@ -58,7 +64,6 @@ import logging
 import os
 import time
 
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import (board, dispatch, enrollment, lead_permission, lead_route,
                scout_report, setting_asks, rebuild_state)
 
@@ -119,6 +124,17 @@ PLANNING_PICK_ONLY_REFUSAL = (
     "pop-up it marked routine or with the person's quoted answer; any other "
     "question is the person's, so tell them it is waiting")
 NO_DIALOG_REFUSAL = "that card's session is not stopped on a question"
+NO_REVIEW_REFUSAL = ("nobody is reviewing that card now, so there is no "
+                     "review to reach")
+REVIEW_AT_WORK = ('; its review is at work, and target "review" reaches it')
+CHIEF_NOTE_ONLY_REFUSAL = (
+    "the Chief Agent's message answers no question: leave out question, and "
+    "quote the person in persons_word")
+TARGET_REFUSAL = ('target is for message alone, and is "building" or '
+                  '"review"')
+LONG_QUOTE_REFUSAL = (
+    f"that quote is longer than {MAX_WORD_CHARS} characters; quote less of "
+    "what the person said")
 PICKS_REFUSAL = ("give picks: one list of 1-based option numbers per "
                  "question, in the dialog's order")
 #: The actions a Lead Agents tab on Claude may also take when the person
@@ -172,9 +188,12 @@ class HandoffVerbsMixin:
             return False, ROUTE_ONLY_REFUSAL, ""
         on_handoff = self._carries_chief_handoff(session_id)
         lead = self._lead_of(session_id)
+        # The Chief Agent's one card action: a note, on the person's word.
+        by_chief = action == "message" and self._is_chief_session(session_id)
         if action in CARD_ACTIONS:
-            if lead is None and not (action in DIRECT_ACTIONS
-                                     and self._may_start_directly(session_id)):
+            if lead is None and not by_chief and not (
+                    action in DIRECT_ACTIONS
+                    and self._may_start_directly(session_id)):
                 return False, HANDOFF_REFUSAL, ""
         elif not on_handoff:
             if lead is None:
@@ -189,6 +208,10 @@ class HandoffVerbsMixin:
         # wins: then it is their press.
         standing = (action == "rebuild" and not word
                     and args.get("standing_decision") is True)
+        if by_chief and not word:
+            return False, WORD_REFUSAL, ""
+        if by_chief and str(args.get("question") or "").strip():
+            return False, CHIEF_NOTE_ONLY_REFUSAL, ""
         if action in CARD_ACTIONS:
             # Read before the press: only machine wakes since the last line
             # Dark Army typed here keep this start the hand-off's.
@@ -196,7 +219,8 @@ class HandoffVerbsMixin:
             # A Lead's answer to a routed question is recorded before the
             # press, so the turn it starts reads as the Lead's.
             act = (self._lead_act(
-                session_id, str(args.get("card_id") or "").strip())
+                session_id, str(args.get("card_id") or "").strip(),
+                str(args.get("target") or ""))
                 if action in ROUTE_ACTIONS else None)
             ok, detail, title, via, refused = await self._handoff_card(
                 action, args, session_id, routed=scope if narrow else "")
@@ -256,7 +280,9 @@ class HandoffVerbsMixin:
                                         "handed", "turn", "milestone",
                                         "live"),
                                     "persons_word": word,
-                                    "standing_decision": standing})
+                                    "standing_decision": standing,
+                                    "by": "chief" if self._is_chief_session(
+                                        session_id) else "lead"})
         except Exception:
             logger.debug("could not log a hand-off action", exc_info=True)
         self._track_handoff(action, outcome_for(ok), via)
@@ -318,10 +344,16 @@ class HandoffVerbsMixin:
         ok, detail, title = await self.handoff_action(
             session_id, str(msg.get("action") or ""),
             args if isinstance(args, dict) else {})
+        by_chief = self._is_chief_session(session_id)
         if ok:
-            logger.info("Lead Agents did %s on the Chief Agent's hand-off",
-                        str(msg.get("action") or ""))
-        return {"ok": bool(ok), "detail": detail, "title": title}
+            if by_chief:
+                logger.info("the Chief Agent sent a card's agent a message")
+            else:
+                logger.info(
+                    "Lead Agents did %s on the Chief Agent's hand-off",
+                    str(msg.get("action") or ""))
+        return {"ok": bool(ok), "detail": detail, "title": title,
+                **({"chief": True} if by_chief else {})}
 
     # --- cards -------------------------------------------------------------
 
@@ -343,8 +375,17 @@ class HandoffVerbsMixin:
             return plain(False, NO_CARD_REFUSAL, "")
         title = str(card.get("title") or "")
         # After the last read before the press: a take-back cannot slip in.
-        may, via = self._lead_may(session_id, card)
-        if routed and routed == card_id:
+        by_chief = action == "message" and self._is_chief_session(session_id)
+        if by_chief and not self.board_dispatch_enabled:
+            return (False, lead_permission.refusal("switched_off", title,
+                                                   card_id),
+                    title, "none", True)
+        may, via = ((True, "chief") if by_chief
+                    else self._lead_may(session_id, card))
+        # A turn holding one card's question answers its builder only: the
+        # review takes a Lead that holds the card.
+        if (routed and routed == card_id
+                and str(args.get("target") or "") != lead_route.RUN_REVIEW):
             may, via = True, "milestone"
         if not may:
             if (action in DIRECT_ACTIONS
@@ -367,20 +408,46 @@ class HandoffVerbsMixin:
         # is never answered by a Lead. The record goes with the words and is
         # judged again where they are typed.
         record = None
+        target = str(args.get("target") or "")
+        if target and (action != "message"
+                       or target not in lead_route.TARGETS):
+            return plain(False, TARGET_REFUSAL, title, via)
+        target = target or lead_route.TARGETS[0]
+        if action == "message" and len(str(args.get("persons_word")
+                                           or "").strip()) > MAX_WORD_CHARS:
+            return plain(False, LONG_QUOTE_REFUSAL, title, via)
         if action in ROUTE_ACTIONS or action == "close":
-            on_card, run = lead_route.card_session(card)
-            if not on_card:
-                return plain(False, NO_SESSION_REFUSAL, title, via)
+            on_card, run = self._lead_target(card, target)
+            refusal = ""
+            if target == lead_route.RUN_REVIEW:
+                refusal = "" if on_card else NO_REVIEW_REFUSAL
+            elif not on_card or (action == "message"
+                                 and run == lead_route.RUN_BUILD
+                                 and card.get("link_state") != "live"):
+                refusal = NO_SESSION_REFUSAL
+                if (action == "message"
+                        and self._lead_review_session(card_id)):
+                    refusal += REVIEW_AT_WORK
+            if refusal:
+                if action == "message":
+                    self._lead_message_refused(
+                        {"act": action, "card_id": card_id, "target": target},
+                        "no_session", by_chief)
+                return plain(False, refusal, title, via)
             if run == lead_route.RUN_PLAN and action != "pick":
                 return plain(False, PLANNING_PICK_ONLY_REFUSAL, title, via)
         if action in ROUTE_ACTIONS:
             record = self._lead_act_record(session_id, action, card, args)
             why = self._lead_may_deliver(record, card)
             if why:
+                if action == "message":
+                    self._lead_message_refused(record, why, by_chief)
+                else:
+                    self._lead_log_refusal(record, why)
                 no_dialog = (action == "pick" and why == "changed"
                              and not record["dialog"])
                 return plain(False, NO_DIALOG_REFUSAL if no_dialog
-                             else PERSONS_ONLY_REFUSAL, title, via)
+                             else lead_route.refusal_words(why), title, via)
         if action in ("start", "start_new_tab"):
             ok, detail = await self.dispatch_card(
                 card_id, **({"own_terminal": True}
@@ -441,6 +508,15 @@ class HandoffVerbsMixin:
             ok = asked is not None
         return plain(bool(ok), str(detail or ("done" if ok else "refused")),
                      title, via)
+
+    def _lead_message_refused(self, record: dict, why: str,
+                              by_chief: bool) -> None:
+        """A message refused at the press: logged and counted, never its
+        words."""
+        self._lead_log_refusal(record, why)
+        self.track_event("lead_message_refused", {
+            "target": record.get("target") or lead_route.TARGETS[0],
+            "by": "chief" if by_chief else "lead", "why": why})
 
     async def _handoff_pick(self, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is
