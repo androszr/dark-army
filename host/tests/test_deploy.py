@@ -226,12 +226,23 @@ def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
     text = review_run.prompt(run)
     assert deploys.FULL_SUITE in text
     assert text.index(deploys.FULL_SUITE) < text.index("authorised steps")
-    for words in (".github/workflows", ".venv/bin/pytest -q", "ruff check .",
-                  "swift test", "BLOCK", "STEP push: skipped"):
+    for words in (".github/workflows", "python3 tools/deploy_suites.py",
+                  "BLOCK", "STEP push: skipped", "whole"):
         assert words in deploys.FULL_SUITE
     skill = (ROOT / ".claude/skills/review/SKILL.md").read_text()
     deploy_section = skill.split("### A deploy run", 1)[1].split("\n## ", 1)[0]
     assert "every suite the project" in deploy_section and "whole" in deploy_section
+
+
+def test_the_deploy_tests_go_through_the_one_command_and_never_one_core():
+    words = deploys.FULL_SUITE
+    assert "python3 tools/deploy_suites.py" in words
+    assert ".venv/bin/pytest -q," not in words
+    assert "a REUSED line counts as run" in words
+    assert "WAITED OUT" in words and "after any change to a file" in words
+    assert "tools/phone_archive_check.py" in words
+    assert "tools/semgrep_gate.py scan" in words
+    assert (ROOT / "tools/deploy_suites.py").is_file()
 
 
 def test_the_deploy_scans_for_security_mistakes_before_the_push():

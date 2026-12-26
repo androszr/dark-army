@@ -13,8 +13,9 @@ person; nothing here starts a card.
    never as zero. The API-error figure is the last day, machine-wide.
 2. Write `report.md` beside it in the scout shape (`scout.md` Phase S2). The
    Verdict is the top ranked trend in one line, or that nothing worsened; the
-   figures table from `figures.md` goes under `## Evidence`. Check it with
-   `scout_check.py` until it prints `ok`.
+   figures table from `figures.md` goes under `## Evidence`. Until both sides
+   of `python3 tools/suite_cost.py report` hold 20 cards, add its table there
+   too. Check it with `scout_check.py` until it prints `ok`.
 3. File cards for the top three ranked trends, at most three. For each, run
    `python3 .claude/skills/buildidea/loop.py dedup --title "<imperative fix title>"`.
    On `NEW`, call `dark_army_add_card` with that title, a one-line `summary`,

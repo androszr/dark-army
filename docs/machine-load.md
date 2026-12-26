@@ -227,6 +227,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.
+- **Deploys.** A deploy's host and panel suites take this queue too, through
+  `tools/deploy_suites.py` and `gate.sh run`, on eight workers; its reused host
+  run takes only the unlocked guard set (`docs/deploy.md`, *The suites, in one
+  command*). Its phone release build takes the queue under `phone-archive`.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
   else.

@@ -12,6 +12,10 @@ figures over the loopback `GET /api/outcomes` (ungated reads, no token), and
 the last day of `event-log.jsonl`. It compares them with the previous
 retrospective and ranks what got worse.
 
+The test work per card (full runs, phone runs per card that ran the phone,
+processor-minutes, tests added) folds from the same run record;
+`tools/suite_cost.py` compares it before and after.
+
 Every figure is a number with its `n`, or `{"unavailable": "<reason>"}`,
 never a zero standing for "could not read". Cost is the daemon's own
 per-run `amount`, summed by `phase` and carried with its `cost_coverage`
@@ -51,6 +55,11 @@ PAGE = 100
 MAX_RUN_PAGES = 5
 LOOP_ERRORS = 3
 VERDICT_FIELDS = ("verify", "audit", "integration", "security", "closed")
+FULL_GATES = ("pytest-full",)
+SMALL_GATES = ("pytest-targeted", "pytest-touched", "pytest-fast")
+PHONE_GATES = ("phone", "phone-targeted")
+TEST_WORK = ("full_runs_per_card", "phone_runs_per_card", "suite_cpu_per_card",
+             "tests_added_per_card")
 
 
 def unavailable(reason):
@@ -65,6 +74,37 @@ def is_unavailable(value):
 
 def _num(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def gate_runs(row, gates):
+    """How often the row ran any of `gates`; None when it counted none."""
+    attempts = row.get("gate_attempts")
+    if not isinstance(attempts, dict):
+        return None
+    return sum(attempts[g] for g in gates if _num(attempts.get(g)))
+
+
+def cpu_minutes(row):
+    """The row's measured processor-minutes; None when it measured nothing."""
+    seconds = row.get("gate_seconds")
+    if not isinstance(seconds, dict):
+        return None
+    cpu = [e["cpu"] for e in seconds.values()
+           if isinstance(e, dict) and _num(e.get("cpu"))]
+    return sum(cpu) / 60.0 if cpu else None
+
+
+def added_tests(row):
+    added = row.get("tests_added")
+    n = added.get("functions") if isinstance(added, dict) else None
+    return n if _num(n) else None
+
+
+def _per_card(values, reason):
+    values = [v for v in values if v is not None]
+    if not values:
+        return unavailable(reason)
+    return {"value": sum(values) / float(len(values)), "n": len(values)}
 
 
 def _in_window(row, window):
@@ -93,7 +133,7 @@ def figures(rows, outcomes, card_runs, events, window, readings=None,
     if is_unavailable(rows):
         reason = rows["unavailable"]
         for key in ("manual_check_rate", "verdict_mix", "repair_rounds",
-                    "friction", "rules"):
+                    "friction", "rules") + TEST_WORK:
             out[key] = unavailable(reason)
     else:
         mine = [r for r in (rows or []) if isinstance(r, dict)
@@ -141,6 +181,18 @@ def figures(rows, outcomes, card_runs, events, window, readings=None,
                     ok += 1 if rule.get("ok") is True else 0
         out["rules"] = {"value": ok / float(named), "n": named} if named else \
             unavailable("no rules named in the window")
+        out["full_runs_per_card"] = _per_card(
+            [gate_runs(r, FULL_GATES) for r in mine],
+            "no gate counts in the window")
+        out["phone_runs_per_card"] = _per_card(
+            [gate_runs(r, PHONE_GATES) or None for r in mine],
+            "no card ran the phone tests in the window")
+        out["suite_cpu_per_card"] = _per_card(
+            [cpu_minutes(r) for r in mine],
+            "no measured processor seconds in the window")
+        out["tests_added_per_card"] = _per_card(
+            [added_tests(r) for r in mine],
+            "no card recorded its added tests in the window")
 
     if is_unavailable(card_runs):
         out["cost_per_phase"] = unavailable(card_runs["unavailable"])
@@ -255,6 +307,10 @@ def _scalars(fig):
     p = fig.get("procedure")
     if isinstance(p, dict) and "value" in p and "missed" in p:
         s["procedure_missing_share"] = (1.0 - p["value"], p["n"])
+    for name in TEST_WORK:
+        t = fig.get(name)
+        if isinstance(t, dict) and "value" in t:
+            s[name] = (t["value"], t["n"])
     c = fig.get("cost_per_phase")
     if isinstance(c, dict) and isinstance(c.get("phases"), dict):
         for phase, curs in c["phases"].items():
@@ -331,7 +387,7 @@ def _cell(value):
 def markdown(now, previous, ranked):
     names = ("manual_check_rate", "verdict_mix", "repair_rounds", "cost_per_phase",
              "rework_rate", "failed_calls", "api_error_loops", "friction",
-             "rules", "procedure")
+             "rules", "procedure") + TEST_WORK
     lines = ["| Figure | This week | Previous |", "|---|---|---|"]
     for name in names:
         label = name

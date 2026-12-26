@@ -1381,6 +1381,27 @@ than the finished runs above, and its lock wait is a floor. The orders reach a
 review once the app is rebuilt and restarted; one already running keeps the
 orders it opened with.
 
+*26 Dec 2026: the before figures, and one command.* `python3
+tools/suite_cost.py report` prints the test work per card on both sides; a card
+that ran `pytest-touched` is *after*, any other *before*. Read off this
+project's rows that day:
+
+| | before | after |
+|---|---|---|
+| Cards | 172 | 79 |
+| Full runs a card | 2.3 | 1.23 |
+| Small runs a card | 3.31 | 6.73 |
+| Phone runs per phone card | 1.96 (57 cards) | 4.18 (22 cards) |
+| Processor-minutes a card | 65.6, estimated | 70.95, measured |
+| Tests added a card | not recorded | not recorded |
+
+Before processor-minutes are each card's run counts times the median measured
+cost of one run, so read them as an estimate; the verifier's own runs are on
+neither side. Once 20 cards carry `tests_added` and `failed_tests`, run the
+command again and write its table here. The weekly retrospective carries the
+same four figures per card. A deploy's suites run through
+`tools/deploy_suites.py` (`docs/deploy.md`).
+
 ## Weekly retrospective
 
 Observed crew figures are no longer kept by hand. `tools/retro.py` reads a

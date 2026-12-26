@@ -307,3 +307,27 @@ def test_failed_calls_a_risen_median_ranks_and_has_a_markdown_row():
     ranked = retro.trends(now, before)
     assert [t["metric"] for t in ranked] == ["failed_calls_median"]
     assert "failed_calls" in retro.markdown(now, before, ranked)
+
+
+def test_test_work_per_card_figures():
+    rows = [dict(_row(), gate_attempts={"pytest-full": 2, "phone": 3},
+                 gate_seconds={"pytest-full": {"cpu": 600, "runs": 2}},
+                 tests_added={"functions": 4, "files": 0}),
+            dict(_row(), gate_attempts={"pytest-touched": 1}),
+            dict(_row(at=5), gate_attempts={"pytest-full": 9})]
+    fig = _figs(rows)
+    assert fig["full_runs_per_card"] == {"value": 1.0, "n": 2}
+    assert fig["phone_runs_per_card"] == {"value": 3.0, "n": 1}
+    assert fig["suite_cpu_per_card"] == {"value": 10.0, "n": 1}
+    assert fig["tests_added_per_card"] == {"value": 4.0, "n": 1}
+    md = retro.markdown(fig, None, [])
+    assert "| full_runs_per_card | 1 (n=2) |" in md
+    assert "| tests_added_per_card | 4 (n=1) |" in md
+
+
+def test_test_work_figures_are_unavailable_never_zero():
+    names = ("full_runs_per_card", "phone_runs_per_card",
+             "suite_cpu_per_card", "tests_added_per_card")
+    for fig in (_figs([_row()]), _figs(retro.unavailable("ledger absent"))):
+        for name in names:
+            assert retro.is_unavailable(fig[name]), name
