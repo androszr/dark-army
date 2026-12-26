@@ -697,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cancelGrace()
         // A held press is sent, never dropped with the window.
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         // While `panel.screen` is still valid: a move followed within the
         // coalescing window by Escape would otherwise fire the save after
         // `orderOut`, find no screen, and silently lose the frame.
@@ -745,13 +746,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// makes the row's `@FocusState` really go false, and its one `onChange`
     /// route releases the slot; the by-hand clear stays as the floor.
     ///
-    /// Guarded on the switcher actually holding the slot, so the hosted
+    /// An answer card holding the keys is let go the same way, or it comes back
+    /// ringed while Return goes to the key monitor.
+    ///
+    /// Guarded on one of the two actually holding the keys, so the hosted
     /// terminal's caret (`TerminalFocus.holdsCaret`) and a text view
     /// dictation promoted (`DictationFocus`) survive a hide exactly as they
     /// did before — neither is ever the responder this resigns.
     private func releaseSwitcherFocus(reason: String) {
-        guard boardState.switcherFocused != nil else { return }
-        Trace.log("switcher released (\(reason))")
+        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld else { return }
+        Trace.log("keyboard released (\(reason))")
         panel?.makeFirstResponder(nil)
     }
 
@@ -782,6 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// for Undo goes first (`LastSends`).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         guard LastSends.count > 0 else { return .terminateNow }
         LastSends.settle { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -801,6 +806,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cancelGrace()             // a close is immediate, like `hide()`
         windowNav.noteAway()
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
@@ -1114,6 +1120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// dead pipe and relaunches on the next `show`/`toggle`.
     @objc private func quitFromMenu(_ sender: Any?) {
         LookPresses.shared.flush()
+        AskPresses.shared.flush()
         PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }

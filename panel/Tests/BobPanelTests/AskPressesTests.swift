@@ -1,0 +1,274 @@
+import SwiftUI
+import XCTest
+@testable import BobPanel
+
+/// The holding step, on short waits and a sender that only writes down.
+@MainActor
+final class AskPressesTests: XCTestCase {
+    private final class Desk {
+        var picture = Snapshot()
+        var sent: [AskWire] = []
+        var result = ActionResult(ok: true, detail: "")
+        var tracked: [[String: Any]] = []
+        var undone: [UndoAction] = []
+        var now = 1_000.0
+    }
+
+    private var desk = Desk()
+
+    private func presses(seconds: Double = 0.3) throws -> AskPresses {
+        desk = Desk()
+        desk.picture = try AskFixtures.snapshot()
+        let desk = desk
+        return AskPresses(
+            seconds: seconds,
+            send: { wire in
+                desk.sent.append(wire)
+                return desk.result
+            },
+            snapshot: { desk.picture }, now: { desk.now },
+            track: { _, props in desk.tracked.append(props) },
+            countUndo: { desk.undone.append($0) })
+    }
+
+    private var question: Ask {
+        AskModel.asks([AskFixtures.question], in: desk.picture)[0]
+    }
+
+    private var permission: Ask {
+        AskModel.asks([AskFixtures.permission], in: desk.picture)[0]
+    }
+
+    private func pass(_ seconds: Double) async throws {
+        try await Task.sleep(for: .seconds(seconds))
+    }
+
+    func testOnePressSendsOnceAfterTheWait() async throws {
+        let presses = try presses()
+        let ask = question
+        presses.answer(ask, option: 0, from: .band, byKey: true)
+        XCTAssertEqual(presses.held.map(\.words), ["You answered: Open-Meteo"])
+        XCTAssertEqual(desk.sent, [])
+        presses.answer(ask, option: 1, from: .band, byKey: true)
+        XCTAssertEqual(presses.held.map(\.words), ["You answered: Open-Meteo"],
+                       "a second press does nothing")
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [.option(session: "cipher-1", questionId: "q-forecast",
+                                           index: 0)])
+        XCTAssertEqual(presses.state(ask.id), .sending)
+        XCTAssertEqual(desk.tracked.first?["outcome"] as? String, "sent")
+        XCTAssertEqual(desk.tracked.first?["via"] as? String, "key")
+        XCTAssertEqual(desk.tracked.first?["where"] as? String, "band")
+    }
+
+    func testUndoTakesItBack() async throws {
+        let presses = try presses()
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        presses.undo()
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [])
+        XCTAssertEqual(desk.undone, [.answer])
+        XCTAssertEqual(presses.state(question.id), .open)
+    }
+
+    func testEachAskWaitsOnItsOwn() async throws {
+        let presses = try presses()
+        var queued = ChiefAsk(id: "a1", who: "Vex", question: "Ship it?")
+        queued.options = [.init(label: "Yes")]
+        desk.picture.mission.chiefAsks = [queued]
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        presses.permit(permission, allow: true, from: .band, byKey: false)
+        presses.answer(AskModel.ask(queue: queued), option: 0, from: .queue, byKey: false)
+        XCTAssertEqual(presses.held.count, 3)
+        let looks = LookPresses(seconds: 5, count: { _ in })
+        looks.press(id: "other", words: "Merged", counts: .merge) {}
+        XCTAssertEqual(presses.held.count, 3, "another press flushes none of them")
+        AskPresses.undoNewest(asks: presses, looks: looks)
+        XCTAssertNil(looks.current, "the newest of both is taken back first")
+        AskPresses.undoNewest(asks: presses, looks: looks)
+        XCTAssertEqual(presses.held.count, 2)
+        try await pass(0.6)
+        XCTAssertEqual(Set(desk.sent.map(\.verb)), ["answer_question", "permission_verdict"])
+    }
+
+    private func nextQuestion() throws -> Ask {
+        desk.picture = try AskFixtures.snapshot {
+            AskFixtures.editAgent(&$0, "cipher-1") { row in
+                var next = row["question"] as? [String: Any] ?? [:]
+                next["id"] = "q-next"
+                row["question"] = next
+            }
+        }
+        return question
+    }
+
+    func testAlreadyAnsweredNeverStandsUnderTheNextQuestion() async throws {
+        let presses = try presses()
+        let ask = question
+        presses.answer(ask, option: 0, from: .band, byKey: false)
+        _ = try nextQuestion()
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [])
+        let next = try nextQuestion()
+        presses.prune()
+        XCTAssertEqual(presses.state(of: next), .open)
+    }
+
+    func testAReplacedQuestionIsSaidBesideTheNewOne() async throws {
+        let presses = try presses()
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        let next = try nextQuestion()
+        try await pass(0.6)
+        presses.prune()
+        XCTAssertEqual(presses.note(for: next), AskPresses.movedOn)
+        XCTAssertEqual(presses.state(of: next), .open, "the new question is not answered")
+        presses.putAway(next.id)
+        XCTAssertNil(presses.note(for: next))
+    }
+
+    func testTheNoteGoesWhenTheNewQuestionIsAnsweredOrLeaves() async throws {
+        let presses = try presses()
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        let next = try nextQuestion()
+        try await pass(0.6)
+        presses.prune()
+        presses.answer(next, option: 1, from: .band, byKey: false)
+        XCTAssertNil(presses.note(for: next))
+        XCTAssertEqual(presses.held.map(\.words), ["You answered: WeatherKit"])
+
+        let other = try self.presses(seconds: 0.1)
+        other.answer(question, option: 0, from: .band, byKey: false)
+        _ = try nextQuestion()
+        try await pass(0.4)
+        other.prune()
+        desk.picture = try AskFixtures.snapshot {
+            AskFixtures.editAgent(&$0, "cipher-1") { $0["question"] = nil }
+        }
+        other.prune()
+        XCTAssertEqual(other.kept(besides: []), [], "no ghost of the old question returns")
+    }
+
+    func testAWaitOnTheQuestionBeforeNeverBlocksTheNextOne() async throws {
+        let presses = try presses(seconds: 30)
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        let next = try nextQuestion()
+        presses.answer(next, option: 1, from: .band, byKey: false)
+        XCTAssertEqual(presses.held.map(\.words), ["You answered: WeatherKit"])
+    }
+
+    func testCommandZLeavesAHeldAnswerAloneWhileTyping() throws {
+        let presses = try presses(seconds: 30)
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let looks = LookPresses()
+        let window = DemoWindow(size: NSSize(width: 300, height: 100)) {
+            VStack {
+                LookUndoChord(asks: presses, looks: looks)
+                TextField("words", text: .constant("abc"))
+            }
+        }
+        defer { window.window.close() }
+        window.settle(0.3)
+        func commandZ() throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.window.windowNumber, context: nil,
+                characters: "z", charactersIgnoringModifiers: "z",
+                isARepeat: false, keyCode: 6))
+            _ = window.window.performKeyEquivalent(with: event)
+            window.settle(0.1)
+        }
+        func field(_ view: NSView) -> NSTextField? {
+            (view as? NSTextField) ?? view.subviews.lazy.compactMap(field).first
+        }
+        window.window.makeFirstResponder(try XCTUnwrap(field(window.host)))
+        XCTAssertTrue(window.window.firstResponder is NSText)
+        try commandZ()
+        XCTAssertEqual(presses.held.count, 1)
+        window.window.makeFirstResponder(nil)
+        try commandZ()
+        XCTAssertEqual(presses.held.count, 0)
+    }
+
+    func testAChangedOrMissingQuestionSendsNothingAndSaysSo() async throws {
+        let presses = try presses()
+        let ask = question
+        presses.answer(ask, option: 0, from: .band, byKey: false)
+        desk.picture = try AskFixtures.snapshot {
+            AskFixtures.editAgent(&$0, "cipher-1") { $0["question"] = nil }
+        }
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [])
+        XCTAssertEqual(presses.state(ask.id), .refused(AskRules.answeredAlready))
+        XCTAssertEqual(desk.tracked.first?["outcome"] as? String, "gone")
+        XCTAssertFalse(presses.canRetry(ask.id))
+        presses.prune()
+        XCTAssertEqual(presses.state(ask.id), .refused(AskRules.answeredAlready))
+        presses.putAway(ask.id)
+        XCTAssertEqual(presses.state(ask.id), .open)
+    }
+
+    func testAQueueItemNearItsEndGoesAtOnce() async throws {
+        let presses = try presses()
+        var queued = ChiefAsk(id: "a1", who: "Vex", question: "Ship it?")
+        queued.options = [.init(label: "Yes")]
+        queued.expiresAt = desk.now + 4
+        desk.picture.mission.chiefAsks = [queued]
+        presses.answer(AskModel.ask(queue: queued), option: 0, from: .queue, byKey: false)
+        XCTAssertEqual(presses.held.count, 0)
+        try await pass(0.1)
+        XCTAssertEqual(desk.sent, [.queue(id: "a1", option: 1, text: "")])
+    }
+
+    func testADirectAnswerDropsTheHeldOne() async throws {
+        let presses = try presses()
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        presses.drop(session: "cipher-1")
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [])
+        XCTAssertEqual(desk.undone, [], "nobody pressed Undo")
+    }
+
+    func testFlushSendsEachOnceAndHoldsAQuit() async throws {
+        let presses = try presses(seconds: 30)
+        let before = LastSends.count
+        presses.answer(question, option: 0, from: .band, byKey: false)
+        presses.permit(permission, allow: false, from: .band, byKey: false)
+        presses.flush()
+        XCTAssertEqual(LastSends.count, before + 2)
+        presses.flush()
+        try await pass(0.2)
+        XCTAssertEqual(desk.sent.count, 2)
+        XCTAssertEqual(LastSends.count, before)
+    }
+
+    func testARefusalIsKeptRetriedAndPutAway() async throws {
+        let presses = try presses()
+        desk.result = ActionResult(ok: false, detail: "")
+        desk.result.refusalCode = "busy"
+        let ask = question
+        presses.answer(ask, option: 0, from: .band, byKey: false)
+        try await pass(0.6)
+        XCTAssertEqual(presses.state(ask.id), .refused(AskPresses.noReason))
+        XCTAssertTrue(presses.canRetry(ask.id))
+        desk.result = ActionResult(ok: false, detail: "The terminal is busy.")
+        presses.retry(ask.id)
+        XCTAssertEqual(presses.held.count, 1)
+        try await pass(0.6)
+        XCTAssertEqual(presses.state(ask.id), .refused("The terminal is busy."))
+        XCTAssertFalse(presses.canRetry(ask.id), "a lost or unnamed refusal is never resent")
+        presses.putAway(ask.id)
+        XCTAssertEqual(presses.state(ask.id), .open)
+        XCTAssertEqual(desk.sent.count, 2)
+    }
+
+    func testAQuestionWithoutAProofIsNeverHeld() throws {
+        let presses = try presses()
+        var ask = question
+        ask.proof = ""
+        presses.answer(ask, option: 0, from: .band, byKey: false)
+        XCTAssertEqual(presses.held.count, 0)
+    }
+}

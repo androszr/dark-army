@@ -20,6 +20,8 @@ enum PhoneLanding {
         var usage = false
         /// The new-card composer.
         var composer = false
+        /// The leads' chat, pushed over Agents.
+        var leads = false
         /// The top bar's connection panel.
         var connection = false
         /// The page of a section a link named: the Library's part, or a page
@@ -53,7 +55,8 @@ enum PhoneLanding {
         case "usage": return Spot(tab: "dashboard", usage: true)
         case "connection": return Spot(tab: "dashboard", connection: true)
         case "menu": return Spot(tab: "dashboard", menu: true)
-        case "comm": return Spot(tab: nil, menu: true, section: word)
+        // The leads are reached from Agents; `comm` still names them.
+        case "comm": return Spot(tab: "fleet", leads: true)
         // The buzz "Scout report ready": the reports, in the Library.
         case "scouting":
             guard sections.contains("plans") else { return nil }
@@ -75,12 +78,15 @@ enum PhoneLanding {
             return Spot(tab: hosts.contains(tab) ? tab : host, menu: true, settings: true)
         }
         switch tab {
-        case "dashboard", "chief", "board", "fleet", "search": return Spot(tab: tab)
+        case "fleet": return Spot(tab: tab, leads: section == "comm")
+        case "dashboard", "chief", "board", "search": return Spot(tab: tab)
         case "needs", "review": return Spot(tab: "dashboard")
         case "worktrees": return Spot(tab: "board")
-        case "comm": return Spot(tab: host, menu: true, section: "comm")
+        case "comm": return Spot(tab: "fleet", leads: true)
         default:
             guard tab == "menu" || sections.contains(tab) else { return Spot(tab: launch) }
+            // The Menu's old Comm page is the leads on Agents.
+            if section == "comm" { return Spot(tab: "fleet", leads: true) }
             // Agents left the Menu for a tab of its own.
             if section == "fleet" { return Spot(tab: "fleet") }
             if let home = moved(section) {

@@ -31,13 +31,13 @@ nothing selects itself on open, arrows walk agents only while one is open,
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first
-row draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
-**expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
-`map_full`) beside Needs you / Under way / Recently landed / limits, then machine
+row draws the answer band (`AskBand`, *Answering in place*), the five-cell
+strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
+`where` = `dashboard` / `map_full`) beside Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
-rail**: its headline picker (All, or one project) writes the rail's choice, which
-the strip, the Map and the lists keep (`DashboardRules.inScope`); the
+rail**: the rail's choice is what the band, the strip, the Map and the lists keep
+(`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
@@ -268,11 +268,11 @@ card's summary or steps — say what this is. `Inbox.sentence(for:refusal:
 queueReason:)` is **Dark Army's own words or nothing** (refusal, then queue
 reason), drawn only where non-empty.
 
-**The inbox routes; it does not answer, on both surfaces.** The whole row
-is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb, the answer box and the Mac's permission verdict live on the destination;
-only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
+**What can be answered is answered where it is read, on both surfaces**
+(the Mac: `docs/answering-in-place.md`; the phone:
+`docs/phone-contract.md`). The rest opens: a session entry calls `show(_
+row:)`, a card entry `showCard(card:)`; every board verb and the answer box
+live on the destination. **One verb,
 one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
@@ -293,7 +293,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
+*The phone comes back where you left it*). The phone's leads' chat (a row on Agents), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).

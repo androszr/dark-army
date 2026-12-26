@@ -39,6 +39,13 @@ enum ChiefQueueSend {
     /// A picture made before the one that showed the question gone.
     static let answeredLine = "answered"
 
+    /// What a chat card says once its held press has sent `label`: the tick
+    /// only when the Mac has confirmed, else the record's own word.
+    static func heldAnswerWords(_ label: String, state: State) -> String {
+        if case .sending(let word, _) = state { return "\(label) \u{00B7} \(word)" }
+        return "\u{2713} \(label)"
+    }
+
     /// One item: its own presses, and a group press that covers it, in play
     /// or failed (what is still listed after a failure was not answered).
     /// `pictureStamp` is the Mac's time on the picture being drawn: an answer
@@ -47,6 +54,21 @@ enum ChiefQueueSend {
                       pictureStamp: Double = .infinity) -> State {
         let (own, covering) = records(itemId: itemId, receipts: receipts)
         return state(own: own, covering: covering, pictureStamp: pictureStamp)
+    }
+
+    /// The held press's id for one question, and for a group's answer-all.
+    static func heldId(_ itemId: String) -> String { "queue:answer:\(itemId)" }
+    static func heldGroupId(_ key: String) -> String { "queue:group:\(key)" }
+
+    /// Whether this question is already being answered, from either place:
+    /// held for its five seconds (`held`, the press `LookPresses` shows), or
+    /// written down and not yet judged. Every caller passes the picture's time.
+    static func inPlay(id itemId: String, groupKey: String = "", held: String?,
+                       receipts: [Receipt], pictureStamp: Double) -> Bool {
+        if held == heldId(itemId) { return true }
+        if !groupKey.isEmpty, held == heldGroupId(groupKey) { return true }
+        return state(itemId: itemId, receipts: receipts,
+                     pictureStamp: pictureStamp).isSending
     }
 
     /// Whether the Chat card may still print what its own press answered:

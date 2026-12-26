@@ -702,7 +702,7 @@ def test_the_chats_show_pictures_as_thumbnails_both_sides():
     assert "client: client, sessionId: session)" in comm
     assert ".picturePopup($picture, client: client)" in chat
     # The person's message and its echo are one view: pictures above words.
-    assert chat.count("ChatPersonMessage(client: client, sessionId: session") == 2
+    assert chat.count("ChatPersonMessage(client: client, sessionId: session") == 3
     assert chat.count("thumbnails(bubble.text, trailing:") == 1
     tile = view[view.index("struct ChatThumbnail: View"):]
     assert "client.cachedImage(session: sessionId, path: path)" in tile
