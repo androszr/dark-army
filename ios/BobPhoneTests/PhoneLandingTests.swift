@@ -26,7 +26,7 @@ final class PhoneLandingTests: XCTestCase {
         XCTAssertEqual(link("fleet"), Spot(tab: "fleet"))
         XCTAssertEqual(link("usage"), Spot(tab: "dashboard", usage: true))
         XCTAssertEqual(link("menu"), Spot(tab: "dashboard", menu: true))
-        XCTAssertEqual(link("comm"), Spot(tab: "fleet", leads: true))
+        XCTAssertEqual(link("comm"), Spot(tab: "fleet", agents: "comm"))
         XCTAssertNil(link("nonsense"))
         XCTAssertNil(link(""))
     }
@@ -39,7 +39,9 @@ final class PhoneLandingTests: XCTestCase {
             XCTAssertNotNil(spot, section.rawValue)
             if section == .comm {
                 // The leads left the Menu for Agents.
-                XCTAssertEqual(spot, Spot(tab: "fleet", leads: true))
+                XCTAssertEqual(spot, Spot(tab: "fleet", agents: "comm"))
+            } else if section == .terminals {
+                XCTAssertEqual(spot, Spot(tab: "fleet", agents: "terminals"))
             } else if section != .fleet && section != .usage && section != .scouting
                 && PhoneLanding.moved(section.rawValue) == nil {
                 XCTAssertEqual(spot, Spot(tab: nil, menu: true, section: section.rawValue))
@@ -61,8 +63,8 @@ final class PhoneLandingTests: XCTestCase {
             .scouting: Spot(tab: nil, menu: true, section: "plans", part: "reports"),
             .designSystem: page("designSystem"),
             .fleet: Spot(tab: "fleet"), .usage: Spot(tab: "dashboard", usage: true),
-            .terminals: page("terminals"), .map: page("map"),
-            .comm: Spot(tab: "fleet", leads: true),
+            .terminals: Spot(tab: "fleet", agents: "terminals"), .map: page("map"),
+            .comm: Spot(tab: "fleet", agents: "comm"),
             .yourMac: page("yourMac"),
         ]
         for section in MenuSection.allCases {
@@ -116,9 +118,14 @@ final class PhoneLandingTests: XCTestCase {
         XCTAssertEqual(place("menu"), Spot(tab: "dashboard", menu: true))
         XCTAssertEqual(place("menu", "fleet", "", "board"), Spot(tab: "fleet"))
         XCTAssertEqual(place("menu", "usage"), Spot(tab: "dashboard", menu: true))
-        XCTAssertEqual(place("comm"), Spot(tab: "fleet", leads: true))
-        XCTAssertEqual(place("fleet", "comm"), Spot(tab: "fleet", leads: true))
-        XCTAssertEqual(place("menu", "comm", "", "board"), Spot(tab: "fleet", leads: true))
+        XCTAssertEqual(place("comm"), Spot(tab: "fleet", agents: "comm"))
+        XCTAssertEqual(place("fleet", "comm"), Spot(tab: "fleet", agents: "comm"))
+        XCTAssertEqual(place("menu", "comm", "", "board"), Spot(tab: "fleet", agents: "comm"))
+        XCTAssertEqual(link("terminals"), Spot(tab: "fleet", agents: "terminals"))
+        XCTAssertEqual(place("menu", "terminals", "", "board"),
+                       Spot(tab: "fleet", agents: "terminals"))
+        XCTAssertEqual(place("terminals"), Spot(tab: "fleet", agents: "terminals"))
+        XCTAssertEqual(place("fleet", "unknown"), Spot(tab: "fleet"))
         for tab in ["dashboard", "chief", "board", "fleet", "search"] {
             XCTAssertEqual(place(tab), Spot(tab: tab), tab)
         }

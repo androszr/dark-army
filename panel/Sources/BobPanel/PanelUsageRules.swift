@@ -68,7 +68,7 @@ enum WindowHiddenHow: String {
     case other = "other"
 }
 
-enum CardVerb: String {
+enum CardVerbEvent: String {
     case start = "start"
     case startHere = "start_here"
     case startUnplanned = "start_unplanned"
@@ -102,6 +102,10 @@ enum CardVerb: String {
     case reviewMergeAll = "review_merge_all"
     case clearDone = "clear_done"
     case leaveBatch = "leave_batch"
+    case movePrep = "move_prep"
+    case moveUp = "move_up"
+    case moveDown = "move_down"
+    case copyTitle = "copy_title"
 }
 
 enum CardVia: String {
@@ -112,6 +116,7 @@ enum CardVia: String {
     case batch = "batch"
     case row = "row"
     case library = "library"
+    case contextMenu = "context_menu"
 }
 
 enum SessionVerb: String {
@@ -157,6 +162,8 @@ enum UndoAction: String {
     case merge = "merge"
     case clear = "clear"
     case followUp = "follow_up"
+    case plan = "plan"
+    case move = "move"
     case other = "other"
 }
 

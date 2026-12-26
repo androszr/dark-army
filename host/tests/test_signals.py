@@ -74,8 +74,7 @@ def test_every_client_draws_the_daemons_context_line():
     line = int(sg.CTX_CRIT_PCT)
     assert run_health.CTX_WORRY_PCT == line
 
-    for rel in ("panel/Sources/BobPanel/ProcessTable.swift",
-                "ios/BobPhone/ProcessTable.swift"):
+    for rel in ("panel/Sources/BobPanel/ProcessTable.swift",):
         text = (root / rel).read_text()
         start = text.index("private var ctxColor: Color {")
         body = text[start:text.index("\n    }\n", start)]

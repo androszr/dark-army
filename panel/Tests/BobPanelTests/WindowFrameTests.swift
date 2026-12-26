@@ -73,10 +73,12 @@ final class WindowFrameTests: XCTestCase {
             client.snapshot.mission.tabs = [
                 MissionTab(id: "chief", alive: true, chief: true),
                 MissionTab(id: "support", alive: true, support: true),
+                MissionTab(id: "delivery", alive: true, delivery: true),
             ]
             let choice = MissionTabChoice.shared
             let chosen = choice.selected
-            choice.selected = place == .chief ? "chief" : place == .support ? "support" : ""
+            choice.selected = [.chief, .support, .delivery].contains(place)
+                ? place.rawValue : ""
             defer { choice.selected = chosen }
             let nav = WindowNav()
             nav.go(place)

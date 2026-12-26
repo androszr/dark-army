@@ -108,6 +108,7 @@ final class WindowPlaceTests: XCTestCase {
             Row(place: .history, page: .history),
             Row(place: .sessions),
             Row(place: .chief, terminals: true, mission: true),
+            Row(place: .delivery, terminals: true, mission: true),
             Row(place: .leads, terminals: true, mission: true),
             Row(place: .support, terminals: true, mission: true),
         ]

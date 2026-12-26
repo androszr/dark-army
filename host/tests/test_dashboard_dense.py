@@ -77,5 +77,5 @@ def test_the_compact_map_is_wired():
 
 
 def test_done_clears_has_one_copy():
-    for name in ("BoardCardView.swift", "BoardCardSheet.swift"):
+    for name in ("BoardCardActions.swift", "BoardCardSheet.swift"):
         assert "CardVerbRoute.doneClears" in _code(name), name

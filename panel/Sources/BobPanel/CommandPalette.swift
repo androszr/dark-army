@@ -77,7 +77,7 @@ enum CommandPalette {
     }
 
     /// The places, each with its own key, then the waiting list and the
-    /// three agent places.
+    /// four agent places.
     static var views: [(name: String, title: String, shortcut: String)] {
         WindowPlace.views.map {
             (name: $0.rawValue, title: $0.title, shortcut: WindowCommands.glyph(.go($0)))

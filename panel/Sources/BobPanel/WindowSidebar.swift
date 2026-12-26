@@ -31,6 +31,10 @@ struct WindowSidebar: View {
 
     @State private var chiefOpening = false
     @State private var supportOpening = false
+    @State private var deliveryOpening = false
+    /// Folded, the rows touch: at the window's floor every one of them fits
+    /// without scrolling (`WindowFrameTests`).
+    private var rowGap: CGFloat { folded ? 0 : 2 }
     @State private var pickerOpen = false
     @State private var unenrolAsk: LookAsk?
     @State private var unenrolNote = ""
@@ -88,7 +92,7 @@ struct WindowSidebar: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: max(topInset, 0))
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: rowGap) {
                     ForEach(WindowPlace.sidebarTop, id: \.self) {
                         placeRow($0)
                     }
@@ -101,7 +105,7 @@ struct WindowSidebar: View {
                 .padding(.horizontal, 6)
                 .padding(.bottom, 8)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: rowGap) {
                 heading("More")
                 ForEach([WindowPlace.autopilot, .scouting, .history], id: \.self) {
                     placeRow($0)
@@ -352,9 +356,11 @@ struct WindowSidebar: View {
         case .chief:
             return (waiting.chief > 0 || ChiefQueueRules.awakeCount(snap.mission.chiefAsks) > 0,
                     working.chief > 0, 0)
+        case .delivery:
+            return (waiting.delivery > 0, working.delivery > 0, 0)
         case .leads:
             return (waiting.mission > 0, working.mission > 0,
-                    tabs.filter { !$0.support && !$0.chief && $0.alive }.count)
+                    tabs.filter { !$0.support && !$0.chief && !$0.delivery && $0.alive }.count)
         default:
             return (waiting.support > 0, working.support > 0,
                     tabs.filter { $0.support && $0.alive }.count)
@@ -364,6 +370,7 @@ struct WindowSidebar: View {
     private func agentRow(_ target: WindowPlace) -> some View {
         let state = state(target)
         let opening = (target == .chief && chiefOpening) || (target == .support && supportOpening)
+            || (target == .delivery && deliveryOpening)
         let glyph = WindowCommands.glyph(.go(target))
         let note = notes[target] ?? ""
         var spoken = target.title
@@ -432,6 +439,7 @@ struct WindowSidebar: View {
             let chosen = MissionTabChoice.shared.selected
             let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
+                && !ProjectRailRules.isDelivery(chosen, mission: mission)
             onAgent(.leads, keeps ? chosen : "")
         case .chief:
             notes[.chief] = nil
@@ -441,6 +449,15 @@ struct WindowSidebar: View {
             }
             open(.chief, flag: $chiefOpening,
                  refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+        case .delivery:
+            notes[.delivery] = nil
+            if let tab = ProjectRailRules.deliveryTab(in: mission) {
+                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
+                onAgent(.delivery, tab.id)
+                return
+            }
+            open(.delivery, flag: $deliveryOpening,
+                 refused: DeliveryLead.refusedNote) { await client.deliveryOpen() }
         default:
             notes[.support] = nil
             if let tab = ProjectRailRules.supportTab(in: mission) {
@@ -469,6 +486,8 @@ struct WindowSidebar: View {
             await client.awaitMissionTab(id)
             if target == .chief {
                 PanelAnalytics.track("chief_opened", ["surface": "rail"])
+            } else if target == .delivery {
+                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
             }
             onAgent(target, id)
         }

@@ -12,8 +12,8 @@ same `dispatch_card` a press uses, every gate re-run — while:
 
 * the goal card is **In progress** (moving it back to Backlog pauses the goal;
   START again resumes it; Done ends it),
-* the deadline has not passed and the goal has fewer than `MAX_GOAL_CARDS`
-  cards, and
+* the deadline has not passed and the goal has no more cards than its card
+  limit (`card_limit`: `MAX_GOAL_CARDS` unless the person raised it), and
 * the account's **five-hour window** is under the charter's budget share
   (`BUDGET_SHARES`). An unknown reading holds too: the budget fails closed.
 
@@ -45,7 +45,10 @@ DEFAULT_BUDGET = "half"
 
 #: A goal files at most this many cards. Past it, nothing more starts and the
 #: goal line says so: a runaway pilot is bounded by the board, not by itself.
+#: The person may raise one goal's number (`card_limit`), never a session.
 MAX_GOAL_CARDS = 40
+#: The highest number a goal's limit may be raised to.
+GOAL_CARDS_CEILING = 100
 
 #: A pilot files at most this many steps in one route call
 #: (`BoardStore.file_route`); the channel script restates it, since it runs
@@ -323,7 +326,28 @@ def goal_merges_on(goal: Optional[Mapping], now: Optional[float] = None) -> bool
     return goal_running(goal) or goal_finishing(goal, now)
 
 
-def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
+def card_limit(goal: Optional[Mapping]) -> int:
+    """How many cards this goal may file: the goal card's `goal_card_limit`
+    when it is a number above `MAX_GOAL_CARDS` (held to the ceiling), else
+    `MAX_GOAL_CARDS`. The one reader of the column."""
+    text = str((goal or {}).get("goal_card_limit") or "")
+    if text.isascii() and text.isdigit() and int(text) > MAX_GOAL_CARDS:
+        return min(int(text), GOAL_CARDS_CEILING)
+    return MAX_GOAL_CARDS
+
+
+def limit_refusal(count: int, adds: int, what: str, limit: int) -> str:
+    """`""` when `adds` more cards stay within `limit`, else why not. The
+    route handler sorts refusals by the words `may file`."""
+    if count + adds <= limit:
+        return ""
+    return (f"that passes this goal's card limit: it has {count} cards, "
+            f"{what} adds {adds}, and it may file {limit}. Only the person "
+            "can raise the limit")
+
+
+def stop_reason(charter: Mapping, children_count: int, now: float,
+                limit: Optional[int] = None) -> str:
     """A reason no further card of this goal may start, `""` for none.
     A loop is exempt from the card cap and has no deadline: its week is
     judged by `loops.stop_reason`, which `_goal_allows` asks for it."""
@@ -332,9 +356,10 @@ def stop_reason(charter: Mapping, children_count: int, now: float) -> str:
     deadline = deadline_epoch(str((charter or {}).get("deadline") or ""))
     if deadline is not None and now > deadline:
         return "Autopilot stopped — the deadline has passed"
-    if children_count >= MAX_GOAL_CARDS:
-        return (f"Autopilot stopped — this goal has {MAX_GOAL_CARDS} cards, "
-                "the most one goal may file")
+    limit = MAX_GOAL_CARDS if limit is None else limit
+    if children_count > limit:
+        return (f"Autopilot stopped — this goal has {children_count} cards, "
+                f"more than the {limit} it may file")
     return ""
 
 
@@ -387,7 +412,7 @@ def goal_line(goal: Mapping, children: list, charter: Mapping,
         share = budget_share(str(charter.get("budget") or "")) or \
             BUDGET_SHARES[DEFAULT_BUDGET]
         stop = (CHARTER_UNFIT if check_charter(charter)
-                else stop_reason(charter, every, now))
+                else stop_reason(charter, every, now, card_limit(goal)))
         hold = stop or ("" if auto or held else
                         budget_hold(share, pct, resets_at, now))
         if hold:

@@ -22,7 +22,6 @@ PANEL_DOC = ROOT / "docs" / "context-panel.md"
 INTERVIEW = '"refining — answer the interview in the terminal"'
 WAITING = '"refining — waiting for the session to appear"'
 RULE = "static func refiningLine(state: String) -> String {"
-TILE_LIVE = "private var liveState: some View {"
 STATUS = "private var statusSection: some View {"
 FOOTER = "private var footer: some View {"
 
@@ -68,12 +67,11 @@ def test_the_phone_spells_them_the_same():
 
 
 def test_the_tile_reads_the_rule():
+    """The tile's words are the shared state rule's, never its own."""
     tile = _read(TILE)
-    block = _block(tile, TILE_LIVE)
-    call = "BoardCard.refiningLine(state: card.refineState)"
-    assert tile.count(call) == 1
-    assert block.count(call) == 1
-    assert 'card.refineState == "live"' not in block
+    assert "refiningLine(" not in tile
+    assert 'card.refineState == "live"' not in tile
+    assert 'card.refineState == "live"' in _read(PANEL / "CardStateRule.swift")
 
 
 def test_the_window_reads_the_rule_and_the_batch_line():

@@ -36,6 +36,10 @@ is refused without the true `expected_count` and `expected_token` (the refusal
 gives them); `hide_live` only hides its Live rows. There is no every-project
 form.
 
+`goal_limit` sets how many cards one goal may file (40 to 100, 40 puts it
+back), on a handed goal card, and needs `persons_word` too: no session,
+least of all the goal's own pilot, can raise it by itself.
+
 Still the person's, and on no action here: answering a permission prompt,
 merging by hand and killing the pty broker.
 
@@ -59,8 +63,8 @@ import os
 import time
 
 from .daemon_lead_route import PERSONS_ONLY_REFUSAL
-from . import (board, dispatch, enrollment, lead_permission, lead_route,
-               scout_report, setting_asks, rebuild_state)
+from . import (board, dispatch, enrollment, goals, lead_permission,
+               lead_route, loops, rebuild_state, scout_report, setting_asks)
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +72,7 @@ logger = logging.getLogger(__name__)
 CARD_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                 "remove", "attach_plan", "attach_report", "review_only",
                 "message", "answer", "pick", "close", "request_start",
-                "unqueue")
+                "unqueue", "goal_limit")
 DEPLOY_ACTIONS = ("deploy", "rebuild")
 PROJECT_ACTIONS = ("enroll", "unenroll")
 SETTING_ACTIONS = ("setting",)
@@ -86,10 +90,13 @@ GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 #: Rows no hand-off presses: the desk key opens every write on this Mac.
 PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
                               "toggle:set_chief_rebuilds",
-                              "toggle:set_fast_track"})
+                              "toggle:set_fast_track",
+                              "toggle:set_factory_fixes"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
+FACTORY_FIXES_REFUSAL = (
+    "only the person may turn the Delivery Lead's own fixes on or off")
 FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.
@@ -133,8 +140,18 @@ ROUTE_ONLY_REFUSAL = (
     "this turn holds one card's question only: pick, answer or message on "
     "that card")
 #: The card actions that do not make the tab the card's coordinator.
-UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue")
+UNCOORDINATED_ACTIONS = ("remove", "close", "request_start", "unqueue",
+                         "goal_limit")
 UNQUEUE_NOT_QUEUED_REFUSAL = "that card is not in the start queue"
+LIMIT_NOT_GOAL_REFUSAL = "only a goal card has a card limit"
+LIMIT_FINISHED_REFUSAL = "that goal is finished; its card limit stays"
+LIMIT_NUMBER_REFUSAL = (
+    f"give card_limit as a whole number from {goals.MAX_GOAL_CARDS} to "
+    f"{goals.GOAL_CARDS_CEILING}")
+LIMIT_CHARTER_REFUSAL = (
+    "that goal's charter cannot be read, so its card limit stays")
+LIMIT_LOOP_REFUSAL = (
+    "a standing loop has its own open-card limit, not a card limit")
 NO_ROOT_REFUSAL = "name the project's folder in root"
 NOT_PROJECT_REFUSAL = "that folder is not an enrolled project"
 DONE_UNREAD_REFUSAL = "Dark Army could not read Done; nothing was cleared"
@@ -145,7 +162,8 @@ SETTING_KIND_REFUSAL = (
 def needs_word(action: str, section: str = "") -> bool:
     """Whether `action` (on a Settings row in `section`) needs the
     person's quoted word."""
-    if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS:
+    if action in DEPLOY_ACTIONS or action in CLEAR_ACTIONS \
+            or action == "goal_limit":
         return True
     return action == "setting" and section in GUARDED_SETTING_SECTIONS
 
@@ -435,12 +453,51 @@ class HandoffVerbsMixin:
             if str(card.get("queue_state") or "") != "queued":
                 return plain(False, UNQUEUE_NOT_QUEUED_REFUSAL, title, via)
             ok, detail = await self.unqueue_card(card_id)
+        elif action == "goal_limit":
+            ok, detail = await self._handoff_goal_limit(card, args, still)
         else:  # request_start
             asked, detail = await self.ask_start(
                 self._mission_session_for_ask(), card_id)
             ok = asked is not None
         return plain(bool(ok), str(detail or ("done" if ok else "refused")),
                      title, via)
+
+    async def _handoff_goal_limit(self, card: dict, args: dict,
+                                  still) -> tuple:
+        """Set how many cards one goal may file, on the person's quoted word.
+        Touches the number only: not the pilot, its terminal or its column;
+        the next board pass reads it. A standing decision never stands in."""
+        if not str(args.get("persons_word") or "").strip():
+            return False, WORD_REFUSAL
+        if str(card.get("kind") or "") != goals.KIND_GOAL:
+            return False, LIMIT_NOT_GOAL_REFUSAL
+        if str(card.get("column_name") or "") == "done":
+            return False, LIMIT_FINISHED_REFUSAL
+        limit = args.get("card_limit")
+        if (isinstance(limit, bool) or not isinstance(limit, int)
+                or not goals.MAX_GOAL_CARDS <= limit
+                <= goals.GOAL_CARDS_CEILING):
+            return False, LIMIT_NUMBER_REFUSAL
+        loop = asyncio.get_running_loop()
+        charter = await loop.run_in_executor(
+            None, goals.read_charter, str(card.get("plan_path") or ""),
+            str(card.get("root") or ""))
+        if goals.check_charter(charter):
+            return False, LIMIT_CHARTER_REFUSAL
+        if loops.is_loop(charter):
+            return False, LIMIT_LOOP_REFUSAL
+        # The read awaited: the permission may have ended meanwhile.
+        ended = still()
+        if ended:
+            return False, ended
+        written, detail = await self._board_call(
+            "set_goal_card_limit", card["id"], limit)
+        if written is None:
+            return False, str(detail or "Dark Army could not set it")
+        cards = await self._board_call("cards") or []
+        await self._publish_board()
+        count = len(goals.goal_children(card["id"], cards))
+        return True, f"this goal may now file {limit} cards; it has {count}"
 
     async def _handoff_pick(self, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is
@@ -664,6 +721,7 @@ class HandoffVerbsMixin:
             refusal = {
                 "toggle:set_chief_rebuilds": CHIEF_REBUILDS_REFUSAL,
                 "toggle:set_fast_track": FAST_TRACK_REFUSAL,
+                "toggle:set_factory_fixes": FACTORY_FIXES_REFUSAL,
             }.get(row.get("id"), PERSON_ONLY_REFUSAL)
             return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")

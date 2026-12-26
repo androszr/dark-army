@@ -4,12 +4,12 @@ import Foundation
 // (`docs/panel-window-contract.md`, *The window's frame*). Foundation only:
 // no view, no client, no clock of its own.
 
-/// The window's places: the eight views, then the three agent places.
+/// The window's places: the eight views, then the four agent places.
 enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     case dashboard, board, terminals, library, autopilot, scouting, history
     /// The Agents page (`AgentsPage`): every session of the projects shown.
     case sessions
-    case chief, leads, support
+    case chief, delivery, leads, support
 
     /// The places the View menu and ⌘1 to ⌘8 name, in the keys' order. The
     /// Agents page came last, so the first seven kept the keys they had.
@@ -17,8 +17,8 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
                                        .autopilot, .scouting, .history, .sessions]
     /// The views above the projects in the sidebar, in its order.
     static let sidebarTop: [WindowPlace] = [.dashboard, .board, .sessions, .terminals, .library]
-    /// The three conversations under the projects.
-    static let agents: [WindowPlace] = [.chief, .leads, .support]
+    /// The four conversations under the projects.
+    static let agents: [WindowPlace] = [.chief, .delivery, .leads, .support]
 
     /// ⌘1 to ⌘8, nil for the agent places.
     var number: Int? {
@@ -36,6 +36,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .history: return "History"
         case .sessions: return "Agents"
         case .chief: return "Chief Agent"
+        case .delivery: return "Delivery Lead"
         case .leads: return "Lead Agents"
         case .support: return "Support Agents"
         }
@@ -52,6 +53,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .history: return "clock.arrow.circlepath"
         case .sessions: return "person.2"
         case .chief: return "briefcase"
+        case .delivery: return "gauge.with.needle"
         case .leads: return "antenna.radiowaves.left.and.right"
         case .support: return "lifepreserver"
         }
@@ -61,7 +63,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     /// the terminal aimed at rather than a detail over the page.
     var isTerminalPlace: Bool {
         switch self {
-        case .terminals, .chief, .leads, .support: return true
+        case .terminals, .chief, .delivery, .leads, .support: return true
         default: return false
         }
     }

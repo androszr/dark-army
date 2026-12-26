@@ -376,6 +376,7 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_chief_rebuilds",
         "set_fast_track",
+        "set_factory_fixes",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -541,6 +542,16 @@ enum SettingsMenuModel {
                 + "small, runs the tests and has a second agent read it first. "
                 + "Nothing is pushed. Only you can change this."))
 
+        out.append(toggle(
+            "Delivery Lead: puts its own fixes on main",
+            action: "set_factory_fixes", isOn: s.factoryFixes,
+            tooltip: "The Delivery Lead may build small repairs that shorten "
+                + "waits, with no card and no Review & merge: one at a time, "
+                + "three tries a day. Every test runs and a second agent reads "
+                + "it first. Nothing is pushed, and each one can be taken "
+                + "back. Off, it only watches and proposes, though it may "
+                + "still run tests on this Mac. Only you can change this."))
+
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",
             rows: [
@@ -685,10 +696,9 @@ enum SettingsMenuModel {
         out.append(toggle(
             "Compact cards",
             action: "set_board_compact", isOn: s.boardCompact,
-            tooltip: "On, every card on the board is one line: its importance, "
-                + "title, the start of its summary and its one button. Click a "
-                + "line to open the whole card in place. Off is the standard "
-                + "board, every card drawn in full."))
+            tooltip: "On, every card on the board is one line: its title, "
+                + "project, state and one button. Click a line to open the "
+                + "card's window. Off is the standard tiles."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
