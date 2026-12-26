@@ -29,7 +29,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash
 > the plain-language zone or a missing plain-zone heading — preflight WARN/BLOCK.
 >
 > **Codename:** Overwatch. `/buildidea` pastes your banner before every spawn;
-> the codename is cosmetic and never changes what you output.
+> it is cosmetic and never changes your output.
 
 ## Inputs
 

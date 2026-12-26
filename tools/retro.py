@@ -309,7 +309,8 @@ def _scalars(fig):
         s["procedure_missing_share"] = (1.0 - p["value"], p["n"])
     for name in TEST_WORK:
         t = fig.get(name)
-        if isinstance(t, dict) and "value" in t:
+        # A week that removed more tests than it added is no base for a rise.
+        if isinstance(t, dict) and t.get("value", -1) >= 0:
             s[name] = (t["value"], t["n"])
     c = fig.get("cost_per_phase")
     if isinstance(c, dict) and isinstance(c.get("phases"), dict):

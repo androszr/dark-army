@@ -331,3 +331,12 @@ def test_test_work_figures_are_unavailable_never_zero():
     for fig in (_figs([_row()]), _figs(retro.unavailable("ledger absent"))):
         for name in names:
             assert retro.is_unavailable(fig[name]), name
+
+
+def test_a_week_that_removed_tests_is_no_base_for_a_rise():
+    def week(added):
+        return _figs([dict(_row(), tests_added={"functions": added, "files": 0})
+                      for _ in range(retro.MIN_N)])
+    risen = [t["metric"] for t in retro.trends(week(9), week(3))]
+    assert risen == ["tests_added_per_card"]
+    assert retro.trends(week(2), week(-30)) == []

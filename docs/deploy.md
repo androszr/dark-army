@@ -265,8 +265,9 @@ only) prints one result line per suite:
 
 Exit 0 only when every suite asked for is green; 1 a red one (a BLOCK,
 whoever caused it: it never calls `classify`); 75 `WAITED OUT`, nothing ran;
-76 `STUCK`, the queue ended the run. 75 and 76 mean run it again. One call can
-outlast a tool call, so run it in the background or one `--suite` at a time.
+76 `STUCK`, the queue ended the run. After 75 run it again; after 76 once more,
+and a second `STUCK` is a BLOCK. One call can outlast a tool call, so run it in
+the background or one `--suite` at a time.
 
 **What is reused** is an earlier deploy's run on the same commit and files:
 `gate.sh`'s proof covers every file's bytes and mode, untracked files and the

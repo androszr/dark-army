@@ -240,6 +240,7 @@ def test_the_deploy_tests_go_through_the_one_command_and_never_one_core():
     assert ".venv/bin/pytest -q," not in words
     assert "a REUSED line counts as run" in words
     assert "WAITED OUT" in words and "after any change to a file" in words
+    assert "a second STUCK is a BLOCK" in words
     assert "tools/phone_archive_check.py" in words
     assert "tools/semgrep_gate.py scan" in words
     assert (ROOT / "tools/deploy_suites.py").is_file()
