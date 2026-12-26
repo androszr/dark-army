@@ -87,7 +87,7 @@ records its count under `/tmp/dark-army-test-slots-<uid>/`, takes what the
 other live runs left, at most half the cores and at least two, and frees it
 on exit; `-n N` is a ceiling, `DARK_ARMY_TEST_WORKERS=N` overrides.
 
-Every run across workers, and the panel's build-and-test, goes through `tools/suite_lock.py` — one at a time per Mac, eight workers (`docs/machine-load.md`, *One suite at a time*). CI keeps `-n auto`.
+Every run across workers, and the panel's build-and-test, goes through `tools/suite_lock.py` — two at most per Mac, eight workers (`docs/machine-load.md`, *Two test runs at most*). CI keeps `-n auto`.
 
 Before pushing a Swift change run `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider -m swift_pin`; a deliberate UI count is one line in `host/tests/ui_counts.py`. The marker is per test, `tools/swift_pin_audit.py report` measures the readers, and `host/tests/swift_pin_keep.py` is the protected list a batch never deletes from.
 

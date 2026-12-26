@@ -1018,8 +1018,8 @@ again.
 **Waiting and testing are two budgets**, each for the whole check, all suites
 together. A suite's turn begins at the queue's first `acquired` line; before it
 is waiting, after it testing (the simulator's own lock wait, at most 120 s,
-included: it holds the queue). Waiting may take `WAIT_SECONDS` (3600) and
-testing `TEST_SECONDS` (1800); each suite is given what is left as
+included: it holds the queue). Waiting may take `WAIT_SECONDS` (3000) and
+testing `TEST_SECONDS` (2400); each suite is given what is left as
 `--timeout` and, never above the queue's own limit for that command, as
 `--run-limit`. The long wait applies only where `DARK_ARMY_CHECK_SECONDS`, set
 by the app, is at least 5400; an app that does not set it kills the whole check
@@ -1030,7 +1030,7 @@ this check, `LANDING_CHECK_TIMEOUT_SECONDS` (6000), is a backstop above both.
 |---|---|---|
 | Every suite passed, however long the wait | 0 | the merge goes on |
 | A suite failed | 1 | `checks_failed`, with the log |
-| Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 30 minutes |
+| Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 40 minutes |
 | The waiting budget ran out, a stuck run was ended with testing time left, or another run held the simulator | 75 | nothing proved: back in the line up to three times (`LANDING_BUSY_NOTE`), a plain MERGE `blocked` (`CHECK_UNTESTED_NOTE`) |
 | The 6000 s backstop | (killed) | `blocked` (`LANDING_TIMED_OUT_NOTE`), never red, not retried; the diary line says `timed_out` |
 
@@ -1099,23 +1099,28 @@ phone; an older daemon publishes no key and reads as not offered.
 **The merge's place in the queue** (24 Dec 2026,
 `plans/2026-12-23-merging-card-tests-go-next.md`). The test queue
 (`tools/suite_lock.py`) is first come, first served, except that the landing
-check's suites pass `--front`. **Nobody else may use the flag**: no builder,
+check's suites pass `--front` and a run of another kind passes a waiter that
+may not start yet (`docs/machine-load.md`, *Two test runs at most*; two runs
+may go side by side there, never two phone runs). **Nobody else may use the flag**: no builder,
 reviewer, verifier, `gate.sh` run or release build. It never stops or signals
 the run in progress. The rule:
 
-1. If the last run to hold the lock was not a front run, or that is unknown, a
-   front ticket stands **first**.
-2. If it was a front run, still running or ended, a front ticket stands
-   **behind** the live ordinary ticket that joined first; with none it stands
-   first. So a merge run and a waiting build take turns.
+1. If the last run to start was a front run, still running or ended, or a
+   front run has gone ahead of the live ordinary ticket that joined first
+   (started since it joined, and since the last such ticket got its turn),
+   a front ticket stands **behind** that ticket. So a merge run and a waiting
+   build take turns.
+2. Otherwise, or with no ordinary ticket, it stands **first**. A run that
+   passes into the other place resets neither: the tool keeps the last front
+   and short start, and the last such turn, in `<lock>.last`.
 3. Front tickets go in the order they joined.
 
 **App builds, the short lane** (24 Dec 2026,
 `plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test
-action (`docs/machine-load.md`, *One suite at a time*) stands first after the
-front names, `00-short-<stamp>`. If the last run to hold the lock was a front or
-a short one, it stands behind the live ordinary ticket that joined first,
-whether that one joined before or after it
+action (`docs/machine-load.md`, *Two test runs at most*) stands first after the
+front names, `00-short-<stamp>`. If the last run to start was a front or
+a short one, or one has gone ahead of the live ordinary ticket that joined
+first in the same way, it stands behind that ticket
 (`<that ticket's name>-short-<stamp>`), so at most one build goes ahead of a
 waiting test run each time. A short ticket waits for every live front ticket,
 even one not yet moved to its new place. Short tickets keep the order they joined in, the front

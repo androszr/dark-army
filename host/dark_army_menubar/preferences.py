@@ -272,6 +272,11 @@ DEFAULTS = {
     # up (`deploys.rerun_rule`). 0 is off; clamped to 0..3 by the daemon's
     # setter. Additive and downgrade-safe: an older build never reads it.
     "deploy_ci_reruns": 2,
+    # How many big test runs may go side by side on this Mac, 1 or 2
+    # (Settings → Board; `tools/suite_lock.py` reads this file at every look,
+    # so a change counts for the next run). Anything else reads as 1. An
+    # older build never reads it. **Never renamed.**
+    "suite_parallel": 2,
     # Card isolation, per project (`docs/card-worktrees.md`): `{canonical
     # project root: false}`. On by default for every git project — a Start
     # works on its own branch in its own `.worktrees/` folder — so only the

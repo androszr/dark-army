@@ -534,9 +534,9 @@ def test_a_stuck_rule_turned_off_leaves_a_quiet_run_alone(lock):
 def test_the_stuck_and_over_time_limits_are_the_documented_ones():
     tool = _load()
     assert (tool.IDLE_LIMIT, tool.IDLE_CPU, tool.RUN_LIMIT, tool.PYTEST_RUN_LIMIT,
-            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 900.0, 1800.0, 12.0, 10.0)
+            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 1200.0, 1800.0, 12.0, 10.0)
     assert tool.run_limit_for(["python", "-m", "pytest", "-q"]) == 1800.0
-    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 900.0
+    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 1200.0
 
 
 def test_the_phone_release_build_outlasts_its_own_limit_before_it_is_over_time():
@@ -961,7 +961,7 @@ def test_front_checks_again_under_the_lock_and_gives_it_back(lock, monkeypatch):
     def holder(fd):
         reads.append(1)
         # Unknown while joining and looking; front once the lock is taken.
-        return {} if len(reads) <= 2 else {"front": True}
+        return {} if len(reads) <= 2 else {"front": True, "since": 1}
 
     monkeypatch.setattr(tool, "holder", holder)
     fd = os.open(str(lock), os.O_RDWR | os.O_CREAT, 0o600)
@@ -1126,7 +1126,7 @@ def test_an_app_left_open_and_still_ends_stuck(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("command, limit", [
-    (["xcodebuild", "test"], 900.0),
+    (["xcodebuild", "test"], 1200.0),
     (["python3", "tools/phone_look_pictures.py"], 1800.0),
 ], ids=["phone", "pictures"])
 def test_a_busy_app_never_holds_the_run_past_its_over_time_limit(monkeypatch, tmp_path,

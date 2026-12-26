@@ -659,6 +659,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "board_parallel_by_root",
     "board_load_ceiling",
     "deploy_ci_reruns",
+    "suite_parallel",
     "board_isolation_by_root",
     "alerts_quiet_by_root",
     "agent_issues_by_root",

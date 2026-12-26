@@ -56,8 +56,8 @@ EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
 #: The whole check's two budgets, all suites together: time in the queue, and
 #: time on a turn.
-WAIT_SECONDS = 3600
-TEST_SECONDS = 1800
+WAIT_SECONDS = 3000
+TEST_SECONDS = 2400
 #: The wait under an app that has not said it allows both (it kills the whole
 #: check at 1,800 s).
 OLD_DAEMON_WAIT_SECONDS = 900

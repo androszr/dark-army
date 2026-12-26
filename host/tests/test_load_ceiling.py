@@ -351,3 +351,17 @@ def test_set_board_load_ceiling_is_a_panel_action_and_stores(monkeypatch):
     assert applied == [70]
     assert A._load_ceiling("junk") == 50
     assert A._load_ceiling(0) == 0
+
+
+def test_set_suite_parallel_is_a_panel_action_and_stores_one_or_two(monkeypatch):
+    from dark_army_menubar import app as A
+    assert "set_suite_parallel" in A.BobCompanionApp.PANEL_ACTIONS
+    saved: list = []
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates=None: saved.append(updates))
+    instance = object.__new__(A.BobCompanionApp)
+    instance._settings = {}
+    for asked, kept in ((1, 1), (2, 2), (3, 1)):
+        A.BobCompanionApp.PANEL_ACTIONS["set_suite_parallel"](instance, asked)
+        assert instance._settings["suite_parallel"] == kept
+    assert saved == [{"suite_parallel": 1}, {"suite_parallel": 2}, {"suite_parallel": 1}]

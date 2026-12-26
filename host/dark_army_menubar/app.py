@@ -685,6 +685,12 @@ def _ci_reruns(value) -> int:
         return 2
 
 
+def _suite_parallel(value) -> int:
+    """How many big test runs may go side by side: exactly the number 1 or 2.
+    Anything else is 1, the same reading `tools/suite_lock.py` makes."""
+    return value if type(value) is int and value in (1, 2) else 1
+
+
 def _router_names(value) -> list:
     """The typed model router names out of a string (comma or newline
     separated) or a list: only well-formed, deduplicated, at most 50. Any
@@ -1030,6 +1036,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "local_split_model": _split_model(prefs.get("local_split_model")),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
+            # Big test runs at once; the tool reads the file itself.
+            "suite_parallel": _suite_parallel(prefs.get("suite_parallel", 2)),
             # And the projects that say otherwise. Unclamped here for
             # `board_parallel`'s reason: one bound, at the daemon.
             "board_parallel_by_root": (
@@ -3132,6 +3140,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon:
             self._daemon.set_deploy_ci_reruns(count)
 
+    def _set_suite_parallel(self, count: int) -> None:
+        """Settings → Board → Big test runs at once. Only stored: the test
+        line reads the file at every look, so nothing reaches the daemon."""
+        count = _suite_parallel(count)
+        self._settings["suite_parallel"] = count
+        save_preferences(updates={"suite_parallel": count})
+
     def _set_default_tool(self, tool: str) -> None:
         """Settings → Board → Default assistant: the assistant a card that
         names none is given, and the composer's starting pick. Stored as the
@@ -4920,6 +4935,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_local_split_model":      lambda app, v: app._set_local_split_model(v),
         "set_model_router_key":       lambda app, v: app._set_model_router_key(v),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
+        "set_suite_parallel":         lambda app, v: app._set_suite_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
