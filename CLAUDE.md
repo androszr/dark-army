@@ -237,7 +237,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; each pair's pinning test is in `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   the board tile's rule, byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
@@ -246,7 +246,7 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly seven places** — `autocompact`
-  (and `limit_resume`, by its rules), `alerts`, the question burst, the
+  (and `limit_resume` and its close), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
   goal's own card session) and the Chief Agent's briefing

@@ -36,6 +36,76 @@ def _acc(folder, acc_id=ACC_ID, label="Work", **kw):
     return entry
 
 
+# --- a review never opens on a spent account ---------------------------------
+
+_NOW = 1_800_000_000.0
+_WORK = {"id": ACC_ID, "label": "Work", "ready": True}
+
+
+def _used(pct, *, resets=_NOW + 3600, received=_NOW):
+    return {"five_hour_pct": pct, "five_hour_resets_at": resets,
+            "received_at": received}
+
+
+def _unspent(readings, *, enabled=True, choice="auto", spent=None, now=_NOW,
+             accounts=(_WORK,)):
+    acc, _reason, until = la.choose_unspent(
+        list(accounts), readings, enabled=enabled, choice=choice,
+        ceiling=90, seven_day_ceiling=97, spent=spent, now=now)
+    return (acc and acc["id"]), until
+
+
+@pytest.mark.parametrize("enabled,choice,target", [
+    (False, "auto", "main"), (True, "main", "main"), (True, ACC_ID, ACC_ID)])
+def test_unspent_off_main_and_pinned(enabled, choice, target):
+    def run(pct):
+        return _unspent({target: _used(pct)}, enabled=enabled, choice=choice)
+
+    assert run(10) == (target, None)
+    assert run(99) == (target, None)
+    assert run(100) == (None, _NOW + 3600)
+
+
+def test_unspent_pinned_not_ready_falls_to_main():
+    waiting = dict(_WORK, ready=False)
+    assert _unspent({}, choice=ACC_ID, accounts=(waiting,)) == ("main", None)
+    assert _unspent({"main": _used(100)}, choice=ACC_ID,
+                    accounts=(waiting,))[0] is None
+
+
+def test_unspent_automatic_takes_room_then_the_least_used():
+    assert _unspent({"main": _used(10), ACC_ID: _used(5)})[0] == "main"
+    assert _unspent({"main": _used(95), ACC_ID: _used(20)})[0] == ACC_ID
+    assert _unspent({"main": _used(100), ACC_ID: _used(98)})[0] == ACC_ID
+    assert _unspent({"main": _used(95), ACC_ID: _used(98)})[0] == "main"
+
+
+def test_unspent_no_reading_is_room():
+    assert _unspent({})[0] == "main"
+    assert _unspent({"main": _used(100)})[0] == ACC_ID
+
+
+def test_unspent_unknown_reset_expires():
+    full = {"main": _used(100, resets=None)}
+    assert _unspent(full, enabled=False) == (None, None)
+    assert _unspent(full, enabled=False, now=_NOW + 1801) == ("main", None)
+
+
+def test_unspent_a_remembered_stop_holds_at_99_percent():
+    spent = {"main": _NOW + 600}
+    readings = {"main": _used(99)}
+    assert _unspent(readings, enabled=False, spent=spent) == (
+        None, _NOW + 600)
+    assert _unspent(readings, enabled=False, spent=spent,
+                    now=_NOW + 601)[0] == "main"
+
+
+def test_unspent_until_is_the_earliest_room():
+    readings = {"main": _used(100, resets=_NOW + 7200),
+                ACC_ID: _used(100, resets=_NOW + 900)}
+    assert _unspent(readings) == (None, _NOW + 900)
+
+
 # --- names and folders -------------------------------------------------------
 
 

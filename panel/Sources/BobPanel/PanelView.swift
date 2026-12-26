@@ -347,6 +347,8 @@ struct PanelView: View {
     /// The row verbs and their arm-then-confirm gate, shared by mouse and
     /// keyboard. See `RowActions` for why this is not row state.
     @StateObject private var actions = RowActions()
+    /// Who holds the keyboard among the Dashboard's answer cards.
+    @StateObject private var askBand = AskBandState()
 
     private var snapshot: Snapshot { client.snapshot }
 
@@ -447,9 +449,9 @@ struct PanelView: View {
 
     /// Land the reader on the surface that can answer the entry.
     ///
-    /// The inbox routes and does not answer: a session entry goes to the
-    /// process table, where the permission bar and the question buttons
-    /// already know the burst rules, and a card entry goes to its agent's row
+    /// What can be answered in place is answered on its card (`AskCard`);
+    /// opening goes on: a session entry to the process table, where the
+    /// permission bar and the question buttons stand, and a card entry to its agent's row
     /// while that agent is live, else opens the card window. A target that no
     /// longer resolves is a log line and nothing else.
     private func open(item: InboxItem) {
@@ -746,7 +748,11 @@ struct PanelView: View {
         // The card face's assistant switcher holds the keyboard: the
         // monitor stands aside so the arrows reach the row.
         .onChange(of: boardMirror.switcherFocused) { _, holder in
-            keys.controlFocused = holder != nil
+            keys.controlFocused = holder != nil || askBand.holding
+        }
+        // A card being answered holds it the same way.
+        .onChange(of: askBand.holding) { _, holding in
+            keys.controlFocused = holding || boardMirror.switcherFocused != nil
         }
         // ⌘/'s sheet; a sheet, so the key monitor's sheet guard hands it
         // every key.
@@ -821,7 +827,8 @@ struct PanelView: View {
                         self.open(item: item)
                     },
                     close: { needsShown = false },
-                    dismiss: dismissals.controls(available: client.snapshot.inbox.available)))
+                    dismiss: dismissals.controls(available: client.snapshot.inbox.available),
+                    snapshot: client.snapshot))
             }) }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
@@ -979,6 +986,7 @@ struct PanelView: View {
         // panel opened onto a row that is already blocked must draw it in the
         // attention section, not five seconds later.
         .onAppear {
+            AskPresses.shared.attach(client: client, actions: actions)
             refreshAttentionHold()
             syncKeyFlags()
             selectTopAttentionIfNeeded()
@@ -998,6 +1006,7 @@ struct PanelView: View {
             // Every frame, not only a changed list: a held Dismiss also
             // leaves on the first frame composed after it was accepted.
             dismissals.settle(published: snapshot.inbox.acks, at: at)
+            AskPresses.shared.prune()
             // After the settle, so a row it just let back keeps its words.
             if !dismissals.refusals.isEmpty { dismissals.keepRefusals(listed: needs.items) }
             publishCommandState()
@@ -1085,6 +1094,7 @@ struct PanelView: View {
                 // resigns the first responder so the row's own `onChange`
                 // clears this; the by-hand clear is the floor underneath.
                 board.switcherFocused = nil
+                askBand.reset()
                 keys.controlFocused = false
                 // Deliberately **not** the checklist's opening: this gate
                 // flips when a terminal covers the panel, which is the
@@ -1102,9 +1112,11 @@ struct PanelView: View {
             onboarding.reset()
             // The floor under `releaseSwitcherFocus`, as above.
             board.switcherFocused = nil
+            askBand.putAway()
             keys.controlFocused = false
         }
         .onChange(of: focus.shown) { _, _ in
+            askBand.comeBack()
             // The snapshot this aims against may be the one frozen at the
             // last hide; the next snapshot gets one more go.
             aimPendingSinceShown = true
@@ -1425,12 +1437,9 @@ struct PanelView: View {
         case .forward:
             nav.forward()
         case .nextWaiting:
-            guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
-            else { return }
-            lastJumped = item.id
-            PanelUsage.shared.stamp(.inbox)
-            // `self.`: the security scan reads a bare `open(` line as the access word.
-            self.open(item: item)
+            // On the Dashboard the keyboard moves on to the next card first.
+            if dashboardOpen && askBand.next() { return }
+            jumpNextWaiting()
         case .needsList:
             if needs.count > 0 { needsShown.toggle() }
         case .find:
@@ -3509,7 +3518,7 @@ struct PanelView: View {
             openMissionComm()
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
-                                            object: SettingsSectionID.board.rawValue)
+                                            object: SettingsSectionID.models.rawValue)
         case "show_cards":
             history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
         default:
@@ -3560,7 +3569,10 @@ struct PanelView: View {
             onScope: { name in
                 if name.isEmpty { board.clearProjectFilter() } else { board.soloProjectFilter(name) }
             },
-            mapAsked: $nav.mapAsked)
+            mapAsked: $nav.mapAsked,
+            band: askBand,
+            onNextWaiting: { jumpNextWaiting() },
+            onAllWaiting: { needsShown = true })
     }
 
     /// A card verb pressed on the dashboard: the card window opens with the
@@ -3594,6 +3606,17 @@ struct PanelView: View {
         case .scouting: goPlace(.scouting, via: .dashboard)
         default: break
         }
+    }
+
+    /// Opens the next thing waiting, every kind of it: the band's button, the
+    /// needs-you cell, and ⌘J past the band's last card.
+    private func jumpNextWaiting() {
+        guard let item = needs.next(after: lastJumped.isEmpty ? nil : lastJumped)
+        else { return }
+        lastJumped = item.id
+        PanelUsage.shared.stamp(.inbox)
+        // `self.`: the security scan reads a bare `open(` line as the access word.
+        self.open(item: item)
     }
 
     /// The dashboard's needs-you cell and the palette's "Needs you": open the

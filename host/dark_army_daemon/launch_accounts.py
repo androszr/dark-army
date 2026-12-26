@@ -437,6 +437,94 @@ def choose(accounts: Iterable[Mapping], readings: Mapping, *, enabled: bool,
     return main, "every account is near its limit"
 
 
+#: A full window whose reset is unknown counts as spent only while the
+#: reading is this fresh, so a stale one never holds anything for ever.
+UNKNOWN_FULL_SECONDS = 30 * 60.0
+
+
+def _spent_ends(reading_: Optional[Mapping], now: float) -> list:
+    """The end of each full window that still counts, `None` for one whose
+    reset is unknown; empty when the reading is not at its limit."""
+    if not isinstance(reading_, Mapping):
+        return []
+    ends: list = []
+    for pct_key, reset_key in _WINDOWS:
+        pct = _num(reading_.get(pct_key))
+        if pct is None or pct < AT_LIMIT_PERCENT:
+            continue
+        reset = _num(reading_.get(reset_key))
+        if reset is not None:
+            if reset > now:
+                ends.append(reset)
+            continue
+        got = _num(reading_.get("received_at"))
+        if got is not None and now - got < UNKNOWN_FULL_SECONDS:
+            ends.append(None)
+    return ends
+
+
+def choose_unspent(accounts: Iterable[Mapping], readings: Mapping, *,
+                   enabled: bool, choice: str,
+                   ceiling: Optional[float] = None,
+                   seven_day_ceiling: Optional[float] = None,
+                   spent: Optional[Mapping] = None,
+                   now: Optional[float] = None) -> tuple:
+    """`(account | None, reason, until | None)` — `choose` for a launch that
+    must not land on an account with nothing left (a Review & merge).
+
+    An account is *spent* when a window of its reading is at
+    `AT_LIMIT_PERCENT` with its reset ahead (an unknown reset counts while
+    the reading is under `UNKNOWN_FULL_SECONDS` old), or when `spent`
+    (`{account_id: until}`, a remembered refusal) holds a time still ahead.
+    No reading means room. A pinned account is waited for, never switched.
+    With None, `until` is the earliest moment a candidate stops being spent,
+    None when unknown. Pure."""
+    now = time.time() if now is None else now
+    spent = spent or {}
+    main = main_account()
+
+    def ends(acc) -> list:
+        out = _spent_ends(readings.get(acc.get("id")), now)
+        remembered = _num(spent.get(acc.get("id")))
+        if remembered is not None and remembered > now:
+            out.append(remembered)
+        return out
+
+    accounts = [a for a in accounts if isinstance(a, Mapping)]
+    choice = normalise_choice(choice, accounts) if enabled else CHOICE_MAIN
+    if choice == CHOICE_AUTO:
+        first, reason = choose(
+            accounts, readings, enabled=True, choice=choice, ceiling=ceiling,
+            seven_day_ceiling=seven_day_ceiling, now=now)
+        if not ends(first):
+            return first, reason, None
+        candidates = [main] + [dict(a) for a in accounts if a.get("ready")]
+        open_ = [a for a in candidates if not ends(a)]
+        if open_:
+            best = min(open_, key=lambda a: usage_share(
+                readings.get(a.get("id")), now) or 0.0)
+            return best, "automatic, the one with room", None
+    else:
+        if choice == CHOICE_MAIN:
+            acc, reason = main, ("main chosen" if enabled else "off")
+        else:
+            acc = dict(next(a for a in accounts if a.get("id") == choice))
+            if not acc.get("ready"):
+                acc, reason = main, f"{acc.get('label')} is not ready"
+            elif near_limit(readings.get(choice), ceiling, now,
+                            seven_day_ceiling=seven_day_ceiling):
+                reason = "pinned, near its limit"
+            else:
+                reason = "pinned"
+        if not ends(acc):
+            return acc, reason, None
+        candidates = [acc]
+    # An account is free once the last of its causes has passed.
+    free = [max(e) for e in (ends(a) for a in candidates)
+            if e and None not in e]
+    return None, "no account has room", min(free) if free else None
+
+
 def choose_helper(accounts_ready: Iterable[Mapping], readings: Mapping, *,
                   enabled: bool, choice: str, ceiling: Optional[float] = None,
                   seven_day_ceiling: Optional[float] = None,

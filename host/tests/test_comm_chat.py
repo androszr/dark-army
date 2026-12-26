@@ -616,7 +616,10 @@ def test_the_sealed_door_hands_a_multiline_message_to_the_terminal_untouched():
 
 def test_the_phone_draws_the_welcome_only_once_caught_up():
     chat = (PHONE / "CommChatView.swift").read_text()
-    assert "if settled { empty } else { loadingRow }" in chat
+    # An agent's sheet: a failure says why first, then the empty page only
+    # once caught up.
+    assert "else if let reason = failure { loadingRow(reason) }" in chat
+    assert "else if settled { empty } else { waitingRow }" in chat
     assert "if !asksInField, settled, bubbles.isEmpty, nothingSent {" in chat
     # The Chief's and a lead's chat: quiet shapes until caught up, never the
     # empty page.
@@ -711,8 +714,16 @@ def test_both_chats_hold_the_small_fixes_of_the_repair_pass():
     # W1: a send during a burst restarts the window.
     assert ".task(id: burstToken)" in phone and "burstToken += 1" in phone
     assert phone.count("burst = true") == 1, "only startBurst sets it"
-    # W2: a first read that never lands says so, with Retry.
-    assert "Can't reach the Mac" in phone and "client.status == .unreachable" in phone
+    # W2: a first read that never lands says why, with Try again that asks
+    # again every time it is pressed.
+    assert "client.status == .unreachable" in phone and "ReadTrouble.notYet" in phone
+    assert "Can't reach the Mac" not in phone
+    assert 'DecryptButton("Try again") { tryAgain() }' in phone
+    assert "loadTry += 1" in phone and r'.task(id: "\(session)|\(settled)|\(loadTry)")' in phone
+    assert "client.askConversationAgain(own)" in phone
+    assert "Not up to date. " in phone
+    assert "unreachable: client.status == .unreachable" in phone.split(
+        "private var staleReason", 1)[1][:400]
     # W3: one page per scroll until the place-keeping scroll has settled.
     assert "!loadingEarlier" in phone and "loadingEarlier = false" in phone
     # W4: Copy on any bubble of a run copies the whole run.

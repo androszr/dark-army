@@ -42,7 +42,7 @@ anonymous `distinct_id`.
 | `terminal_group_set` | a hosted terminal opens through the terminal keeper (daemon) | `outcome` (`own` / `shared`), `reason` (`none` / `old_keeper` / `launchctl_failed` / `timed_out` / `bad_peer`) | Does every agent terminal really get its own macOS app group, and when does macOS refuse? | live |
 | `terminal_window_opened` | Dark Army opens a Terminal window for a sign-in (`open_account_login`) or a new terminal under the Terminal app launcher (`open_adhoc_terminal`) | `kind` (`sign_in` / `adhoc`), `receipt` (bool: the launch helper wrote its pid within `LAUNCH_RECEIPT_SECONDS`) | Does the agent in a Terminal window Dark Army opened actually start, or does the window die before it answers? | live |
 | `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
-| `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |
+| `session_errored` | a session reports an error | `provider`, `reason` (`usage_limit` / `api_error`) | Which assistant fails most? | mapped |
 | `session_wait_started` | an agent's published waiting reason first appears or changes (daemon) | `reason` (`failure` / `question` / `turn`), `provider` | How often does a wait start because a turn failed rather than because the agent asked? | live |
 | `permission_asked` | a permission prompt is raised | `tool`, `via`, `provider` | Which tools ask most often? Which deserve an allow rule? | mapped |
 | `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
@@ -62,11 +62,13 @@ anonymous `distinct_id`.
 | `card_finished` | a card closes to Done | `closed_by`, `status` | Do agents or people close cards? | mapped |
 | `card_friction_filed` | an agent files a card whose title starts `Friction: ` (the improvement loop) | `pack` (bool) | Do runs in other projects leave friction cards, and how many next to Dark Army's own? | live |
 | `card_plan_attached` | a planning run attaches its plan | — | How many plans are written? | mapped |
+| `plan_waits_added` | a plan whose `Depends on:` line names a card is attached | `outcome` (`filled` / `added` / `unchanged` / `refused` / `started`), `count` (waits added) | How often does a plan bring waits the card did not have, and how often can they not be added? | live |
 | `card_plan_approved` | a person approves a plan | — | How long do plans wait for approval? | mapped |
 | `card_nothing_to_plan` | a planning run reports a Prep card needs no work | — | How often does a refinement find nothing to plan? | mapped |
 | `card_split` | a too-big card is split into stages, or the split is refused | `status`, `count`, `own_project` | How often are too-big plans really split? | mapped |
 | `card_decision_requested` | a card parks a one-way question | `status` | How often is a person's call needed? | mapped |
 | `card_decision_answered` | the person answers it | `duration_seconds` | Are decisions answered or left? | mapped |
+| `card_answer_delivered` | a send of a card's answer to its agent settles, or the agent had ended (daemon) | `outcome` (`arrived` / `working` / `unconfirmed` / `not_sent` / `ended`), `by` (`person` / `lead`), `again`, `seconds` (from send to turn, absent otherwise) | Do answers reach the agent, and is Send again used? | live |
 | `manual_check_flagged` | a run hands back a manual check | — | How much is left for people to check by hand? | mapped |
 | `manual_check_recorded` | a person records Passed or Failed | `status` | How often do manual checks fail? | mapped |
 | `card_work_recorded` | a run's work record is collected | `files`, `added`, `removed`, `delegations`, `research`, `risk`, `procedure`, `procedure_missed` | How big is a typical card's change, and did its run keep the procedure? | mapped |
@@ -124,6 +126,7 @@ anonymous `distinct_id`.
 | `hard_rules_counted` | a root's hard-rule counts change from its last measurement (and once per root after a daemon start) | `prose_only`, `enforced`, `judgment`, `total`, `own_checkout` | Does the number of only-asked-for rules fall once people have seen it? | live |
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
+| `ask_answered_in_place` | A held answer from a Needs you card on the Mac ends: sent, refused, or the ask was already gone (panel) | `where` (`band` / `list` / `map` / `queue` / `agent` / `chat` / `menu`), `kind` (`question` / `permission` / `choices` / `queue`), `via` (`key` / `click`), `outcome` (`sent` / `refused` / `gone`) | Do people answer where they read, by key or by click, and how often is the ask gone first? | live |
 | `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? (`screen: library_plans` is the Library on its plans, `reports` on its scout reports; `via: inbox` = the top bar's waiting tally, since 21 Dec 2026) | live |
 | `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
@@ -143,6 +146,7 @@ anonymous `distinct_id`.
 | `panel_composer_closed` | the new-card composer ends | `outcome`, `prepared`, `resumed`, `failed_saves`, `duration_seconds` | Are new cards saved, kept as drafts or abandoned? | live |
 | `settings_section_viewed` | a Settings section is left or the window closes | `section`, `via`, `duration_seconds` | Which Settings sections are opened, and how long are they read? | live |
 | `setting_changed` | a Settings control is used | `setting`, `control`, `on` | Which switches and choices are changed? | live |
+| `settings_question_answered` | a question Settings asks before a press that cannot be taken back is answered (the act, or Keep, Escape or a click outside); a hand-off's press is not counted | `question` (`unpair`, `end_away`, `unenrol`, `install_pack`, `stop_pack`, `remove_account`, `hand_off`, `free_folders`, `restore_settings`, `copy_desk_key`, `stop_everything`, `delete_flag`), `answer` (`act`, `keep`) | Do the questions stop presses that were mistakes? | live |
 | `panel_request_failed` | a write is turned down or a named read fails (`kind: plans` is the Library's plan list) (once per kind, reason and refusal per 10 min); `reason: conflict` still means the Mac answered 409, `refusal` is the split into the kind of refusal (`refusals.CODES`, or `none`) | `kind`, `write`, `reason`, `refusal` | Where does the panel fail? | live |
 | `panel_retry_pressed` | Retry is pressed under a refusal on a card | `kind`, `refusal` | Do people retry a refusal, and which kinds? | live |
 | `card_save_merged` | a guarded Save met a concurrent change and the panel tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
@@ -182,11 +186,11 @@ anonymous `distinct_id`.
 | `phone_composer_closed` | the new-card composer closes | `outcome` (`saved`, `planned`, `kept_draft`, `discarded`, `left`), `step` (`idea`, `written`, `details`), `prepared`, `duration_seconds` | Now that a bare idea can be saved, does the person file ideas from the phone? | live |
 | `phone_refreshed` | a pull to refresh on the phone | `screen` | Which screens need a manual refresh? | live |
 | `phone_undo_pressed` | Undo stops a press still held on the phone | `action` (`allow` \| `deny` \| `answer` \| `dismiss` \| `merge`, or a card's verb including `pause` and `promote`, the Board's `merge_all`, `merge_batch`, `start_batch`, `plan_batch`, `start_epic`, or `follow_up`, `plan_ideas`, `hide_project`, `other` for an unknown one) | Do people answer from the first page, and how often do they take an answer back? | live |
-| `phone_retry_pressed` | Retry or Retry now on the phone | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
+| `phone_retry_pressed` | Retry or Retry now on the phone, and Try again on a terminal or a chat that did not load | `screen`, `refusal` (only a Retry under a refusal) | Where do people hit a failure and retry? | live |
 | `phone_opening_ended` | once per opening from a cold start or a return: at the first picture, on leaving without one, or after 60 s without one | `outcome`, `route`, `cold`, `seconds`, `attempts`, `last_step`, `trouble`, `network_changed`, `line_held` | How long does an opening take, by which way, and where does a slow one get stuck? | live |
 | `phone_connection_lost` | the Mac stops answering the phone | `door` | How often is the Mac out of reach, at home or away? | live |
 | `phone_connection_restored` | the Mac answers the phone again | `door`, `duration_seconds`, `attempts` | How long is the Mac out of reach? | live |
-| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
+| `phone_request_failed` | the Mac turned a phone request down or it came back empty (throttled), including a `terminal` or `conversation` read that never came back (`reason: no_answer`); `reason: conflict` still means the Mac answered 409, `refusal` is the split | `kind`, `door`, `reason`, `refusal` | Which phone requests fail, and why? | live |
 | `phone_save_merged` | a guarded Save met a concurrent change and the phone tried to merge it | `outcome` | Do automatic merges of a stale Save work? | live |
 | `phone_card_verb_pressed` | a card verb pressed on the phone's card screen or plan page | `verb`, `from` (bar, menu, refused, plan_page), `state` | Is the bar enough, or do people still look for the verb elsewhere? | live |
 | `phone_board_filter_changed` | a facet value is toggled in the Board tab's Filter beside its search, or the filters are cleared | `facet`, `value`, `on`, `active` | Is the phone's board filter used, and on which facet? | retired |
@@ -304,6 +308,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
+| `review_held_no_room` | a Review & merge press starts waiting for an account with room, once per hold (daemon) | `cause` (`before_start` / `limit_stop`), `reset_known` (bool) | How often do reviews wait for an account with room? | live |
+| `review_ended_unjudged` | a Review & merge ends with no verdict, once per end (daemon) | `cause` (`usage_limit` / `other`), `outcome` (`requeued` / `stopped` / `left_to_goal`), `repeats` | How often does a review lose its verdict to a limit, and does the second try finish the card? | live |
 | `settings_restore_pressed` | a person confirms Settings ▸ Advanced ▸ Restore settings from the last-good copy | `outcome` (restored / refused_busy / refused_missing / refused_unreadable / refused_empty / refused_same / refused_changed / failed), `keys_restored`, `consent_returned` | Do people need a one-press settings restore, and does it work when they press it? | live |
 | `card_run_step_recorded` | the daemon accepts a build run's own report of a finished step (`dark_army_report_step`) | `step`, `verdict`, `round`, `cause`, `reason`, `repairs`, `gate_attempts` | Which checks block most often, how often is a door review skipped, how many repair rounds does a build take, and do runs report at all? | live |
 | `merge_check_ran` | a merge's checks end on the merge commit, before main moves (diary `card_merge_check`) | `status` (`passed` / `failed` / `timed_out` / `lock_wait`), `mode` (`landing` in Dark Army's own checkout, else `project`), `duration_seconds` | Does a merge run a check, how long, how often does it fail, and how often was the test queue too busy to run it? | mapped |

@@ -4,6 +4,7 @@ that a file written by another build still opens."""
 
 import os
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -1563,6 +1564,100 @@ def test_fill_dependencies_if_empty_surfaces_the_stores_refusals(store):
     got, detail = store.fill_dependencies_if_empty(b["id"], [far["id"]])
     assert got is None
     assert detail == "a card can only wait on a card in its own project"
+
+
+def test_add_plan_dependencies_adds_after_a_persons_link_in_order(store):
+    a = _card(store, title="waiter")
+    mine, x, y = (_card(store, title=t) for t in ("mine", "x", "y"))
+    store.update(a["id"], {"blocked_by": mine["id"]})
+    before = store.get(a["id"])["revision"]
+    card, detail, added = store.add_plan_dependencies(
+        a["id"], [x["id"], mine["id"], y["id"]])
+    assert detail == "added" and added == [x["id"], y["id"]]
+    assert parse_ids(card["blocked_by"]) == [mine["id"], x["id"], y["id"]]
+    assert card["revision"] > before
+
+
+def test_add_plan_dependencies_repeat_writes_nothing(store):
+    a = _card(store, title="waiter")
+    b = _card(store, title="first")
+    store.add_plan_dependencies(a["id"], [b["id"]])
+    before = store.get(a["id"])["revision"]
+    card, detail, added = store.add_plan_dependencies(a["id"], [b["id"]])
+    assert (detail, added) == ("nothing to add", [])
+    assert store.get(a["id"])["revision"] == before
+    assert parse_ids(card["blocked_by"]) == [b["id"]]
+
+
+def test_add_plan_dependencies_on_an_empty_list_reads_filled(store):
+    a = _card(store, title="waiter")
+    b = _card(store, title="first")
+    card, detail, added = store.add_plan_dependencies(a["id"], [b["id"]])
+    assert (detail, added) == ("filled", [b["id"]])
+    assert parse_ids(card["blocked_by"]) == [b["id"]]
+    assert store.add_plan_dependencies("no-such", [b["id"]]) == (
+        None, "no such card", [])
+
+
+def test_add_plan_dependencies_fits_eight_and_writes_nothing_for_nine(store):
+    a = _card(store, title="waiter")
+    others = [_card(store, title=f"c{i}")["id"] for i in range(9)]
+    store.add_plan_dependencies(a["id"], others[:6])
+    card, detail, added = store.add_plan_dependencies(a["id"], others[6:8])
+    assert detail == "added" and len(parse_ids(card["blocked_by"])) == 8
+    before = store.get(a["id"])
+    card, detail, added = store.add_plan_dependencies(a["id"], others[8:])
+    assert card is None and added == []
+    assert detail == (f"that would make 9 cards, and a card waits on at most "
+                      f"{MAX_BLOCKERS}")
+    after = store.get(a["id"])
+    assert after["blocked_by"] == before["blocked_by"]
+    assert after["revision"] == before["revision"]
+
+
+def test_add_plan_dependencies_refuses_in_the_stores_words(store):
+    a = _card(store, title="a")
+    b = _card(store, title="b")
+    c = _card(store, title="c")
+    store.update(a["id"], {"blocked_by": b["id"]})
+    store.update(b["id"], {"blocked_by": c["id"]})
+    far = _card(store, title="far", root="/tmp/far")
+    for wanted, words in (
+            ([b["id"]], "a card cannot wait on itself"),
+            ([a["id"]], "those cards already wait on each other"),
+            ([far["id"]],
+             "a card can only wait on a card in its own project")):
+        got, detail, added = store.add_plan_dependencies(b["id"], wanted)
+        assert got is None and added == [] and detail == words
+        assert parse_ids(store.get(b["id"])["blocked_by"]) == [c["id"]]
+
+
+@pytest.mark.parametrize("fields", [
+    {"column_name": "done"},
+    {"column_name": "in_progress"},
+    {"link_state": "dispatching"},
+    {"link_state": "live"},
+])
+def test_add_plan_dependencies_leaves_a_started_card_alone(store, fields):
+    a = _card(store, title="waiter")
+    b = _card(store, title="first")
+    store.update(a["id"], fields)
+    card, detail, added = store.add_plan_dependencies(a["id"], [b["id"]])
+    assert (detail, added) == ("already started", [])
+    assert card["id"] == a["id"]
+    assert store.get(a["id"])["blocked_by"] == ""
+
+
+def test_add_plan_dependencies_keeps_both_of_two_threads(store):
+    a = _card(store, title="waiter")
+    ids = [_card(store, title=f"c{i}")["id"] for i in range(8)]
+    threads = [threading.Thread(target=store.add_plan_dependencies,
+                                args=(a["id"], [i])) for i in ids]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(parse_ids(store.get(a["id"])["blocked_by"])) == sorted(ids)
 
 
 def test_a_schema_28_file_has_its_leftover_dependencies_cleared_once(tmp_path):

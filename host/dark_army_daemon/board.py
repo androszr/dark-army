@@ -49,6 +49,7 @@ from typing import Iterable, Optional
 from . import (attachments, board_outcomes, board_queue, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
+from . import decision_delivery
 from . import procedure_check as _procedure_rules
 from .board_epic_store import EpicStoreMixin
 from .board_journal_store import JournalStoreMixin
@@ -733,6 +734,12 @@ CREATE TABLE IF NOT EXISTS cards (
     decision_answer TEXT NOT NULL DEFAULT '',
     decision_session_id TEXT NOT NULL DEFAULT '',
     decision_mark TEXT NOT NULL DEFAULT '',
+    -- Whether that answer reached the agent (no version of its own,
+    -- `no_work_note`'s precedent): `decision_delivery.py`'s states, and
+    -- `'lead'` where a Lead wrote the answer. Never `_WRITABLE`, never an
+    -- API field.
+    decision_delivery TEXT NOT NULL DEFAULT '',
+    decision_answer_by TEXT NOT NULL DEFAULT '',
     -- The refinement's "no work needed" reason (no version of its own): why a Prep card has
     -- nothing to plan (already fixed, a duplicate). `flag_no_work` writes it
     -- and nothing else moves; Refine or leaving Prep clears it. Never
@@ -1165,10 +1172,17 @@ SINGLE_WRITER = {
     # The needs-decision marker (v38): the question and its session are
     # `flag_decision`'s (a session on its own card), the answer is
     # `answer_decision`'s (a person alone) — no channel tool clears.
+    # `answer_decision` also re-stamps the session (to the card's holder), and
+    # `hand_over_run` is the second writer of the session and the delivery:
+    # it moves an answered question to the successor.
     "decision_question": "flag_decision",
     "decision_session_id": "flag_decision",
     "decision_mark": "flag_decision",
     "decision_answer": "answer_decision",
+    "decision_answer_by": "answer_decision",
+    # Whether that answer arrived: `mark_decision_delivery` after a send;
+    # `flag_decision` and `answer_decision` blank it in their own UPDATE.
+    "decision_delivery": "mark_decision_delivery",
     # The refinement's no-work reason: `flag_no_work` writes it, and the
     # store itself clears it when the card is Refined again or leaves Prep.
     "no_work_note": "flag_no_work",
@@ -1221,6 +1235,9 @@ REVISED_COLUMNS = frozenset({
     "manual_check_path",
     # The parked question and the person's answer, at v38: drawn on the card.
     "decision_question", "decision_answer",
+    # The line saying the answer did not arrive is drawn from this, so a
+    # phone holding a stale copy re-fetches.
+    "decision_delivery",
     # The no-work reason: drawn on the card, so a stale phone re-fetches.
     "no_work_note",
     # A loop's renewal date: drawn on the card's line, so a stale phone
@@ -1670,6 +1687,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # The agent's routine mark on that question (`board_queue
         # .routine_stamp`). Absent or `''` is the person's question.
         ("decision_mark", "TEXT NOT NULL DEFAULT ''"),
+        # Whether the answer arrived, and whose it is (no version of its
+        # own). Same spelling as `_SCHEMA` above.
+        ("decision_delivery", "TEXT NOT NULL DEFAULT ''"),
+        ("decision_answer_by", "TEXT NOT NULL DEFAULT ''"),
         # The agent's own proof, at v39. Same spelling as `_SCHEMA` above.
         ("evidence_path", "TEXT NOT NULL DEFAULT ''"),
         # Who filed the card, at v40. Same spelling as `_SCHEMA` above.
@@ -3733,6 +3754,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_question = ?, decision_answer = '',"
+                " decision_delivery = '',"
                 " decision_session_id = ?, decision_mark = ?,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND session_id = ? AND column_name = ?"
@@ -3745,7 +3767,7 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return self.get(card_id), "flagged"
 
     def answer_decision(self, card_id: str, answer: str,
-                        expected_question: str) -> tuple:
+                        expected_question: str, by: str = "") -> tuple:
         """A person answering the question parked on a card.
         `(card_or_None, detail)`.
 
@@ -3755,7 +3777,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         the UPDATE's own WHERE together with "a question, not yet answered",
         so a late replay against a replaced question writes nothing and is
         `DECISION_CHANGED_REFUSAL`. Answering moves nothing and starts
-        nothing.
+        nothing. It stamps `decision_session_id` with the session holding the
+        card now: a pending question survives a hand-over under the old one,
+        and the delivery is marked against the session that will be sent to.
         """
         current = self.get(card_id)
         if current is None:
@@ -3772,15 +3796,57 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE cards SET decision_answer = ?, decision_mark = '',"
+                " decision_delivery = '', decision_answer_by = ?,"
+                " decision_session_id = session_id,"
                 " updated_at = ?, revision = revision + 1"
                 " WHERE id = ? AND decision_question != ''"
                 " AND decision_answer = '' AND decision_question = ?",
-                (text, now, str(card_id), echo))
+                (text, str(by or ""), now, str(card_id), echo))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:
             return None, DECISION_CHANGED_REFUSAL
         return self.get(card_id), "answered"
+
+    def mark_decision_delivery(self, card_id: str, session_id: str,
+                               question: str, was: tuple, state: str) -> bool:
+        """What became of the answer's way to the agent. One UPDATE whose
+        WHERE pins the card, the session that asked and still holds it, the
+        question, an answer, and the state being left, so a new question, a
+        new run or a second press changes nothing. `revision` steps only when
+        what is drawn changes: into or out of `decision_delivery.FAILED`."""
+        was = tuple(str(w) for w in was)
+        if not was:
+            return False
+        state = str(state or "")
+        drawn = state in decision_delivery.FAILED
+        marks = ",".join("?" for _ in was)
+        failed = ",".join("?" for _ in decision_delivery.FAILED)
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_delivery = ?, updated_at = ?,"
+                " revision = revision + ((decision_delivery IN"
+                f" ({failed})) != ?)"
+                " WHERE id = ? AND session_id = ? AND decision_session_id = ?"
+                " AND decision_question = ? AND decision_answer != ''"
+                f" AND decision_delivery IN ({marks})",
+                (state, time.time(), *decision_delivery.FAILED, int(drawn),
+                 str(card_id), str(session_id), str(session_id),
+                 str(question), *was))
+            self._conn.commit()
+            return bool(cur.rowcount)
+
+    def settle_interrupted_deliveries(self) -> int:
+        """At startup: an answer still `sending` was cut off by the restart,
+        so whether it arrived is not known. Returns how many."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET decision_delivery = ?, updated_at = ?,"
+                " revision = revision + 1 WHERE decision_delivery = ?",
+                (decision_delivery.UNCONFIRMED, time.time(),
+                 decision_delivery.SENDING))
+            self._conn.commit()
+            return cur.rowcount
 
     def flag_no_work(self, card_id: str, session_id: str, note: str) -> tuple:
         """A refinement reporting that a Prep card needs no work.
@@ -4658,6 +4724,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 return None, detail
             return card, "filled"
 
+    def add_plan_dependencies(self, card_id: str, ids) -> tuple:
+        """Add the cards a newly attached plan names to what this one already
+        waits on. `(card_or_None, detail, added)`; nothing is ever removed.
+
+        `detail` is `"filled"` (the list was empty), `"added"`, `"nothing to
+        add"`, `"already started"` or, with `None` for the card, the refusal's
+        words. All under `_lock`, and written through `_update_locked` so the
+        self-wait, cycle and other-project refusals apply. A list that would
+        pass `MAX_BLOCKERS` is refused whole: `join_ids` would drop the ninth
+        without a word. The attach's alone — Start keeps
+        `fill_dependencies_if_empty`, or it would put a removed wait back.
+        """
+        with self._lock:
+            current = self.get(card_id)
+            if current is None:
+                return None, "no such card", []
+            if (current.get("column_name") not in ("prep", "backlog")
+                    or current.get("link_state") in ("dispatching", "live")):
+                return current, "already started", []
+            have = parse_ids(current.get("blocked_by"))
+            added = [i for i in parse_ids(ids) if i not in have]
+            if not added:
+                return current, "nothing to add", []
+            total = len(have) + len(added)
+            if total > MAX_BLOCKERS:
+                return None, (f"that would make {total} cards, and a card "
+                              f"waits on at most {MAX_BLOCKERS}"), []
+            card, detail = self._update_locked(
+                card_id, {"blocked_by": join_ids(have + added)})
+            if card is None:
+                return None, detail, []
+            return card, "added" if have else "filled", added
+
     def fill_workflow_if_empty(self, card_id: str, names) -> tuple:
         """Declare stages only while the card still has no workflow.
 
@@ -5184,18 +5283,35 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         session** and **not in Done** is moved; `rowcount == 0` means "that
         card moved" and nothing is written. Dark Army's own bookkeeping, so
         `revision` does not step (`bind_session`'s rule), and the column is
-        left exactly as it was — a hand-off never moves a card."""
+        left exactly as it was — a hand-off never moves a card. An **answered**
+        decision the old session parked moves with the run, or its delivery
+        could no longer be marked or sent again; a pending one stays, so its
+        routine mark ends with the session that parked it. A delivery still
+        `sending` becomes `unconfirmed`, the one change here that steps
+        `revision`: the old session's watch can no longer match it."""
         old = str(old_session_id or "")
         new = str(new_session_id or "")
         if not old or not new:
             return None, "a hand-over needs both sessions"
         with self._lock:
+            # Every SET expression reads the row as it was.
+            cut_off = ("decision_session_id = ? AND decision_answer != ''"
+                       " AND decision_delivery = ?")
             cur = self._conn.execute(
                 "UPDATE cards SET session_id = ?, run_account = ?,"
+                " decision_session_id = CASE WHEN decision_session_id = ?"
+                " AND decision_answer != '' THEN ?"
+                " ELSE decision_session_id END,"
+                f" decision_delivery = CASE WHEN {cut_off} THEN ?"
+                " ELSE decision_delivery END,"
+                f" revision = revision + ({cut_off}),"
                 " link_state = 'live', session_ended_at = NULL,"
                 " updated_at = ? WHERE id = ? AND session_id = ?"
                 " AND column_name <> 'done'",
-                (new, str(run_account or ""), time.time(), str(card_id), old))
+                (new, str(run_account or ""), old, new,
+                 old, decision_delivery.SENDING, decision_delivery.UNCONFIRMED,
+                 old, decision_delivery.SENDING,
+                 time.time(), str(card_id), old))
             self._conn.commit()
             changed = cur.rowcount
         if not changed:

@@ -12,10 +12,7 @@ extension SettingsMenuModel {
     ]
 
     static func projectRows(_ enrollment: Enrollment,
-                                    unenrolArmed: String?,
                                     pack: DaemonClient.AgentPack,
-                                    packArmed: String?,
-                                    stopSyncArmed: String?,
                                     agentModels: DaemonClient.AgentModels = DaemonClient.AgentModels(),
                                     deployRemotes: [String: DeployRemoteSetting] = [:],
                                     quietRoots: Set<String> = [],
@@ -24,19 +21,16 @@ extension SettingsMenuModel {
     ) -> [SettingsRow] {
         var rows: [SettingsRow] = []
         if !enrollment.available {
-            rows.append(info("This daemon does not report enrolment",
+            rows.append(info("Dark Army has not sent the list of projects yet.",
                              id: "info:enrollment"))
         } else if enrollment.enrolled.isEmpty {
             rows.append(info("No project is enrolled", id: "info:enrollment"))
         } else {
             for project in enrollment.enrolled {
-                let armed = unenrolArmed == project.root
                 var nested: [SettingsRow] = [
                     info(project.root, id: "info:project-root:\(project.root)"),
                 ]
-                nested.append(contentsOf: packRows(
-                    for: project.root, pack: pack,
-                    packArmed: packArmed, stopSyncArmed: stopSyncArmed))
+                nested.append(contentsOf: packRows(for: project.root, pack: pack))
                 nested.append(SettingsRow(
                     id: "custom:knowledge:\(project.root)",
                     title: "Knowledge",
@@ -85,8 +79,9 @@ extension SettingsMenuModel {
                 nested.append(divider("unenrol:\(project.root)"))
                 nested.append(SettingsRow(
                     id: "custom:unenrol:\(project.root)",
-                    title: armed ? "Un-enrol — really?" : "Un-enrol",
-                    kind: .custom(.unenrol(root: project.root))))
+                    title: "Un-enrol",
+                    kind: .custom(.unenrol(root: project.root)),
+                    danger: true))
                 rows.append(submenu(
                     project.label,
                     id: "submenu:project:\(project.root)",
@@ -201,12 +196,8 @@ extension SettingsMenuModel {
         ]
     }
 
-    static func packRows(
-        for root: String,
-        pack: DaemonClient.AgentPack,
-        packArmed: String?,
-        stopSyncArmed: String?
-    ) -> [SettingsRow] {
+    static func packRows(for root: String,
+                         pack: DaemonClient.AgentPack) -> [SettingsRow] {
         guard pack.available else { return [] }
         if pack.isSelf(root) {
             return [info(
@@ -230,21 +221,18 @@ extension SettingsMenuModel {
             submenuTitle,
             id: "submenu:pack:\(root)",
             rows: (pack.profiles.isEmpty ? packProfiles : pack.profiles).map { option in
-                let key = "\(root)|\(option.id)"
-                let title = packArmed == key
-                    ? "\(option.label) — overwrite files?" : option.label
-                return SettingsRow(
+                SettingsRow(
                     id: "custom:installPack:\(root):\(option.id)",
-                    title: title,
+                    title: option.label,
                     kind: .custom(.installPack(root: root, profile: option.id)),
                     checked: option.id == installed?.profile)
             }))
         if installed != nil {
-            let stopArmed = stopSyncArmed == root
             rows.append(SettingsRow(
                 id: "custom:stopPackSync:\(root)",
-                title: stopArmed ? "Stop syncing — really?" : "Stop syncing",
-                kind: .custom(.stopPackSync(root: root))))
+                title: "Stop syncing",
+                kind: .custom(.stopPackSync(root: root)),
+                danger: true))
         }
         return rows
     }

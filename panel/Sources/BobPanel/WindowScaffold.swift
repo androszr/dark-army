@@ -155,14 +155,49 @@ enum FullScreenToolbar {
     }
 }
 
-/// The one held press with Undo (`LookPresses.shared`), over the frame.
+/// The window's one Undo toast, over the frame: the held press
+/// (`LookPresses.shared`), or the newest held answer whose card is not on
+/// screen (`AskPresses`), whichever is newer. ⌘Z takes back the newest of
+/// both, drawn or not.
 struct WindowToast: View {
-    @ObservedObject private var presses = LookPresses.shared
+    @ObservedObject var presses: LookPresses = .shared
+    @ObservedObject var asks: AskPresses = .shared
 
     var body: some View {
-        if let press = presses.current {
-            LookUndoToast(press: press, seconds: presses.seconds) { presses.undo() }
+        Group {
+            if let away = asks.awayHeld,
+               presses.current.map({ $0.since <= away.since }) ?? true {
+                LookUndoToast(press: LookPresses.Press(id: "ask", words: away.words,
+                                                       since: away.since),
+                              seconds: asks.seconds, bindsKey: false) { asks.undo(away.key) }
+                    .padding(.bottom, 16)
+            } else if let press = presses.current {
+                LookUndoToast(press: press, seconds: presses.seconds, bindsKey: false) {
+                    presses.undo()
+                }
                 .padding(.bottom, 16)
+            }
+        }
+        .background {
+            if presses.current != nil || !asks.held.isEmpty {
+                LookUndoChord(asks: asks, looks: presses)
+            }
+        }
+    }
+}
+
+/// ⌘Z over every held press, unless the person is typing.
+struct LookUndoChord: View {
+    var asks: AskPresses = .shared
+    var looks: LookPresses = .shared
+
+    var body: some View {
+        LookChord(character: "z") { typing in
+            guard LookDesk.undoTakesCommandZ(typing: typing),
+                  asks.held.last != nil || looks.current != nil
+            else { return false }
+            AskPresses.undoNewest(asks: asks, looks: looks)
+            return true
         }
     }
 }

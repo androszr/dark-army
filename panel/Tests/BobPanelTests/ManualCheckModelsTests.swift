@@ -64,8 +64,7 @@ final class ManualCheckModelsTests: XCTestCase {
         enrollment.enrolled = [EnrolledProject(root: "/a/one", label: "one"),
                                EnrolledProject(root: "/a/two", label: "two")]
         let rows = SettingsMenuModel.flattened(SettingsMenuModel.projectRows(
-            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
-            packArmed: nil, stopSyncArmed: nil))
+            enrollment, pack: DaemonClient.AgentPack()))
         let roots: [String] = rows.compactMap {
             if case .custom(.manualChecks(let root)) = $0.kind { return root }
             return nil

@@ -164,4 +164,36 @@ final class PlacementTests: XCTestCase {
         let good = NSRect(x: 200, y: 150, width: 1000, height: 700)
         XCTAssertEqual(PanelPlacement.clamped(good, to: visible), good)
     }
+
+    // MARK: - The extra windows' frames
+
+    func testAnExtraWindowsFrameRoundTripsAndKeepsEveryOtherKey() throws {
+        let other = NSRect(x: 1, y: 2, width: 300, height: 400)
+        PanelPlacement.saveWindowFrame(other, name: "other")
+        XCTAssertNil(PanelPlacement.windowFrame("settings"))
+        let frame = NSRect(x: 40, y: 50, width: 960, height: 708)
+        PanelPlacement.saveWindowFrame(frame, name: "settings")
+        XCTAssertEqual(PanelPlacement.windowFrame("settings"), frame)
+        XCTAssertEqual(PanelPlacement.windowFrame("other"), other)
+    }
+
+    func testABrokenOrEmptyKeptFrameIsNil() throws {
+        for body in [#"{"window_frames": {"settings": [1, 2, 3]}}"#,
+                     #"{"window_frames": {"settings": [1, 2, 0, 5]}}"#,
+                     #"{"window_frames": "x"}"#, "not json"] {
+            try Data(body.utf8).write(
+                to: PanelPlacement.root.appendingPathComponent("panel-position.json"))
+            XCTAssertNil(PanelPlacement.windowFrame("settings"), body)
+        }
+    }
+
+    @MainActor
+    func testAKeptFrameOffScreenIsBroughtBackUnscaled() throws {
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let least = NSSize(width: 820, height: 560)
+        let off = LookWindowStyle.clamped(
+            NSRect(x: 5_000, y: -900, width: 960, height: 700), to: visible, least: least)
+        XCTAssertTrue(visible.contains(off))
+        XCTAssertEqual(off.size, NSSize(width: 960, height: 700))
+    }
 }

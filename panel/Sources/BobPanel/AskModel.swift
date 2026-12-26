@@ -1,0 +1,295 @@
+import Foundation
+
+// The one ask: what waits, read by one set of rules, for every surface that
+// answers in place (`docs/panel-window-contract.md`, *Answering in place*).
+// Foundation only; no view.
+
+/// The small Mac form of the iPhone's inbox entry, holding what the copied
+/// `AskRules` reads.
+struct PhoneInboxItem: Identifiable, Equatable {
+    var wire: InboxWireKind
+    var id: String
+    var requestId = ""
+    var answerable = true
+    var answerNote = ""
+    var since: Double = 0
+}
+
+/// Whether a permission ask may be answered here.
+enum PhoneInboxVerdict {
+    static func offered(_ item: PhoneInboxItem) -> Bool {
+        item.wire == .permission && !item.requestId.isEmpty && item.answerable
+    }
+}
+
+/// One thing that waits on a person, with everything a card draws of it.
+struct Ask: Identifiable, Equatable {
+    enum Key: Hashable {
+        case question(session: String), permission(request: String),
+             choices(session: String), queue(id: String), item(id: String)
+    }
+    var id: Key
+    /// Question id, request id, the choices joined, or queue id: what must
+    /// still be true when a held answer goes.
+    var proof: String
+    /// `""` for a queue item or a card.
+    var session: String
+    var who: String
+    var slug: String
+    /// "pocket-weather · <card title>".
+    var place: String
+    /// 0 unknown.
+    var since: Double
+    var question: String
+    /// A queue item's background, drawn quietly above the question, else `""`.
+    var about: String
+    var options: [LookOptionWords]
+    var permission: PermissionWords?
+    var shape: AskShape
+    /// The named choices at the end of a turn.
+    var isChoices: Bool
+    /// "Something else…".
+    var takesWords: Bool
+    var canSnooze: Bool
+    /// Ask once, then send; no Undo.
+    var risky: Bool
+    /// 0 never.
+    var expiresAt: Double
+    /// THE decision; false also when `proof` is empty.
+    var answerableHere: Bool
+    /// Why not, in the daemon's words.
+    var note: String
+    /// The tool a permission asks about, `""` for every other ask.
+    var tool = ""
+    /// The Needs you entry this was read from, `""` for a queue item.
+    var itemID = ""
+
+    /// The word on the held answer's analytics row.
+    var kindWord: String {
+        switch id {
+        case .permission: return "permission"
+        case .choices: return "choices"
+        case .queue: return "queue"
+        case .question, .item: return "question"
+        }
+    }
+}
+
+enum AskModel {
+    /// The cut sentence of a permission card here: the reader is at the Mac.
+    static let cutLine = "Shortened. Read all of it in the terminal before you allow it."
+    /// The separator of a choices ask's `proof`; a label is one line.
+    static let choiceSeparator = "\n"
+
+    /// Every Needs you entry as one `Ask`, order kept.
+    static func asks(_ items: [InboxItem], in snapshot: Snapshot) -> [Ask] {
+        var seen: Set<Ask.Key> = []
+        return items.map { item in
+            var ask = ask(item: item, in: snapshot)
+            // One session's two entries cannot both be its one ask.
+            if !seen.insert(ask.id).inserted {
+                ask = plain(item, in: snapshot)
+                ask.itemID = item.id
+            }
+            return ask
+        }
+    }
+
+    /// The ask a session is stopped on, the Chief Agent's and the Leads'
+    /// included (they are not on Needs you).
+    static func ask(session: String, in snapshot: Snapshot) -> Ask? {
+        guard let (agent, bucket) = snapshot.agents.row(session: session) else { return nil }
+        if let prompt = snapshot.permissions.first(where: { $0.sessionId == session }) {
+            return permissionAsk(prompt, session: session, in: snapshot)
+        }
+        if let question = agent.questionList.first(where: { !$0.text.isEmpty }) {
+            return questionAsk(agent, question: question, in: snapshot)
+        }
+        if let choices = choicesAsk(agent, bucket: bucket, in: snapshot) { return choices }
+        return nil
+    }
+
+    static func ask(queue: ChiefAsk) -> Ask {
+        let several = queue.questions.count > 1
+        let options = queue.options.enumerated().map { index, option in
+            LookOptionWords(label: CommChat.optionLabel(option.label),
+                            detail: CommChat.optionLabel(option.detail),
+                            recommended: index == 0)
+        }
+        let awake = queue.snoozedUntil <= 0 && !queue.id.isEmpty
+        return Ask(
+            id: .queue(id: queue.id), proof: queue.id, session: "", who: queue.who,
+            slug: Cast.character(forNickname: queue.who), place: queue.groupLabel,
+            since: queue.at, question: queue.question, about: queue.about,
+            options: options, permission: nil,
+            shape: several ? .openAgent(parts: queue.questions.count)
+                : options.isEmpty ? .row : .pickOne,
+            isChoices: false, takesWords: !several,
+            canSnooze: ChiefQueueRules.canSnooze(queue),
+            risky: queue.lane == "risky", expiresAt: queue.expiresAt,
+            answerableHere: awake && !several && !options.isEmpty, note: "")
+    }
+
+    /// The ask a key names as it stands now, nil where it is gone: the check
+    /// when a held answer's wait ends.
+    static func current(_ key: Ask.Key, in snapshot: Snapshot) -> Ask? {
+        switch key {
+        case .question(let session):
+            guard let (agent, _) = snapshot.agents.row(session: session),
+                  let question = agent.questionList.first(where: { !$0.text.isEmpty })
+            else { return nil }
+            return questionAsk(agent, question: question, in: snapshot)
+        case .permission(let request):
+            guard let prompt = snapshot.permissions.first(where: { $0.requestId == request })
+            else { return nil }
+            return permissionAsk(prompt, session: prompt.sessionId, in: snapshot)
+        case .choices(let session):
+            guard let (agent, bucket) = snapshot.agents.row(session: session),
+                  agent.questionList.allSatisfy({ $0.text.isEmpty }),
+                  !snapshot.permissions.contains(where: { $0.sessionId == session })
+            else { return nil }
+            return choicesAsk(agent, bucket: bucket, in: snapshot)
+        case .queue(let id):
+            guard let queued = snapshot.mission.chiefAsks.first(where: { $0.id == id }),
+                  queued.snoozedUntil <= 0 else { return nil }
+            return ask(queue: queued)
+        case .item:
+            return nil
+        }
+    }
+
+    // MARK: - one kind each
+
+    private static func ask(item: InboxItem, in snapshot: Snapshot) -> Ask {
+        var out: Ask?
+        let row = snapshot.agents.row(session: item.sessionId)
+        switch item.wire {
+        case .permission:
+            let mine = snapshot.permissions.filter { $0.sessionId == item.sessionId }
+            if let prompt = mine.first(where: { $0.summary == item.detail }) ?? mine.first {
+                out = permissionAsk(prompt, session: item.sessionId, in: snapshot)
+            }
+        case .question:
+            if let (agent, _) = row,
+               let question = agent.questionList.first(where: { !$0.text.isEmpty }) {
+                out = questionAsk(agent, question: question, in: snapshot)
+            }
+        case .waiting:
+            if let (agent, bucket) = row {
+                out = choicesAsk(agent, bucket: bucket, in: snapshot)
+            }
+        default:
+            break
+        }
+        var ask = out ?? plain(item, in: snapshot)
+        ask.itemID = item.id
+        ask.since = item.since
+        return ask
+    }
+
+    /// A row that is opened, never answered here.
+    private static func plain(_ item: InboxItem, in snapshot: Snapshot) -> Ask {
+        let agent = snapshot.agents.row(session: item.sessionId)?.0
+        let card = item.cardId.isEmpty ? nil
+            : snapshot.board.cards.first { $0.id == item.cardId }
+        let title = card?.title ?? ""
+        return Ask(
+            id: .item(id: item.id), proof: "", session: item.sessionId, who: item.title,
+            slug: agent.map { Cast.character(for: $0) } ?? "",
+            place: [item.project, title == item.title ? "" : title]
+                .filter { !$0.isEmpty }.joined(separator: " · "),
+            since: item.since, question: item.detail, about: "", options: [],
+            permission: nil, shape: .row, isChoices: false, takesWords: false,
+            canSnooze: false, risky: false, expiresAt: 0, answerableHere: false, note: "")
+    }
+
+    private struct Who {
+        var name: String
+        var slug: String
+        var place: String
+    }
+
+    private static func who(_ session: String, agent: Agent?, in snapshot: Snapshot) -> Who {
+        if let lead = LeadFacts.leads(in: snapshot).first(where: { $0.session == session }) {
+            return Who(name: lead.name, slug: lead.face,
+                       place: LeadFacts.projectsLine(LeadFacts.projects(of: lead, in: snapshot)))
+        }
+        guard let agent else { return Who(name: session, slug: "", place: "") }
+        let name = agent.nickname.isEmpty
+            ? (agent.name.isEmpty ? agent.sessionId : agent.name) : agent.nickname
+        let card = snapshot.board.card(forSession: session)?.title ?? agent.cardTitle
+        return Who(name: name, slug: Cast.character(for: agent),
+                   place: [agent.project, card].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+
+    private static func questionAsk(_ agent: Agent, question: AgentQuestion,
+                                    in snapshot: Snapshot) -> Ask {
+        let parts = agent.questionList.filter { !$0.text.isEmpty }.count
+        let session = agent.sessionId
+        let note = !agent.interactionNote.isEmpty ? agent.interactionNote : AskRules.cannotType
+        let shape = AskRules.shape(
+            PhoneInboxItem(wire: .question, id: session), question: question,
+            parts: parts, canType: agent.canType, note: note)
+        let who = who(session, agent: agent, in: snapshot)
+        var words = note
+        if case .readOnly(let said) = shape { words = said }
+        return Ask(
+            id: .question(session: session), proof: question.id, session: session,
+            who: who.name, slug: who.slug, place: who.place, since: 0,
+            question: question.header.isEmpty
+                ? question.text : "\(question.header): \(question.text)",
+            about: "", options: AskRules.options(question), permission: nil,
+            shape: shape, isChoices: false, takesWords: shape == .pickOne,
+            canSnooze: false, risky: false, expiresAt: 0,
+            answerableHere: shape == .pickOne && !question.id.isEmpty,
+            note: shape == .pickOne ? "" : words)
+    }
+
+    private static func permissionAsk(_ prompt: PermissionPrompt, session: String,
+                                      in snapshot: Snapshot) -> Ask {
+        let shape = AskRules.shape(
+            PhoneInboxItem(wire: .permission, id: session, requestId: prompt.requestId,
+                           answerable: prompt.answerable, answerNote: prompt.answerNote),
+            question: nil, parts: 0, canType: false)
+        var words = AskRules.permission(tool: prompt.toolName, detail: prompt.detail,
+                                        preview: prompt.inputPreview)
+        if !words.cut.isEmpty { words.cut = cutLine }
+        let who = who(session, agent: snapshot.agents.row(session: session)?.0, in: snapshot)
+        var ask = Ask(
+            id: .permission(request: prompt.requestId), proof: prompt.requestId,
+            session: session, who: who.name, slug: who.slug, place: who.place, since: 0,
+            question: words.question, about: "", options: [], permission: words,
+            shape: shape, isChoices: false, takesWords: false, canSnooze: false,
+            risky: false, expiresAt: 0,
+            answerableHere: shape == .permission && !prompt.requestId.isEmpty,
+            note: prompt.answerable ? "" : prompt.answerNote)
+        ask.tool = prompt.toolName
+        return ask
+    }
+
+    /// The named choices at the end of a turn, only for an idle agent Dark
+    /// Army can reach.
+    private static func choicesAsk(_ agent: Agent, bucket: String,
+                                   in snapshot: Snapshot) -> Ask? {
+        let raw = agent.replyOptions
+        guard !raw.isEmpty, agent.channel, bucket == "waiting" || bucket == "sleeping"
+        else { return nil }
+        let session = agent.sessionId
+        let who = who(session, agent: agent, in: snapshot)
+        let options = raw.map { option -> LookOptionWords in
+            let label = CommChat.optionLabel(option)
+            return LookOptionWords(
+                label: label, detail: "",
+                recommended: label != option.trimmingCharacters(in: .whitespaces))
+        }
+        let headline = agent.workReport?.headline ?? ""
+        return Ask(
+            id: .choices(session: session), proof: raw.joined(separator: choiceSeparator),
+            session: session, who: who.name, slug: who.slug, place: who.place, since: 0,
+            question: !agent.lastSummary.isEmpty ? agent.lastSummary
+                : !headline.isEmpty ? headline : "What next?",
+            about: "", options: options, permission: nil, shape: .pickOne,
+            isChoices: true, takesWords: false, canSnooze: false, risky: false,
+            expiresAt: 0, answerableHere: true, note: "")
+    }
+}

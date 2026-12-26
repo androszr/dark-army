@@ -409,7 +409,7 @@ extension DaemonClient {
 }
 
 extension DaemonClient {
-    // Settings ▸ Pilot lessons (`PilotLessonsPage.swift`).
+    // Settings ▸ Advanced ▸ Pilot lessons (`PilotLessonsPage.swift`).
     /// The page and its kept versions. `scratchSpaceReport`'s shape: the desk
     /// token rides `request(_:)`, a 403 is noted, anything but a 200 is nil.
     func pilotLessons() async -> PilotLessonsReport? {

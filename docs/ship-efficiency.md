@@ -817,6 +817,9 @@ against the tree on that date; the digests are the bound, the counts a reading.
 ```json
 {
  "exceptions": {
+  "602f3af9a2c4": {
+   "replacement": "docs/context-panel.md, '**What can be answered is answered where it is read, on both surfaces**'",
+   "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
    "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
    "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
@@ -956,7 +959,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "59180d68faf7": "docs/context-board.md",
   "5a2e75388331": "docs/context-board.md",
   "5ae52505c5ca": "docs/context-board.md",
-  "602f3af9a2c4": "docs/context-panel.md",
   "62d471b527bd": "docs/context-host.md",
   "64bda82b7bfb": "docs/context-panel.md",
   "6611c6b0b977": "docs/context-development.md",
@@ -1381,6 +1383,27 @@ as written (an abandoned or waited-out one too), so its run counts read higher
 than the finished runs above, and its lock wait is a floor. The orders reach a
 review once the app is rebuilt and restarted; one already running keeps the
 orders it opened with.
+
+*26 Dec 2026: the before figures, and one command.* `python3
+tools/suite_cost.py report` prints the test work per card on both sides; a card
+that ran `pytest-touched` is *after*, any other *before*. Read off this
+project's rows that day:
+
+| | before | after |
+|---|---|---|
+| Cards | 172 | 79 |
+| Full runs a card | 2.3 | 1.23 |
+| Small runs a card | 3.31 | 6.73 |
+| Phone runs per phone card | 1.96 (57 cards) | 4.18 (22 cards) |
+| Processor-minutes a card | 65.6, estimated | 70.95, measured |
+| Tests added a card | not recorded | not recorded |
+
+Before processor-minutes are each card's run counts times the median measured
+cost of one run, so read them as an estimate; the verifier's own runs are on
+neither side. Once 20 cards carry `tests_added` and `failed_tests`, run the
+command again and write its table here. The weekly retrospective carries the
+same four figures per card. A deploy's suites run through
+`tools/deploy_suites.py` (`docs/deploy.md`).
 
 ## Weekly retrospective
 

@@ -219,6 +219,9 @@ out["permissions"] = [
 }
 out["headlines"] = [(0, false), (1, false), (3, false), (3, true)].map {
     AskRules.headline(count: $0.0, offline: $0.1) }
+    + [AskRules.headline(count: 3, offline: true, slow: true),
+       AskRules.headline(count: 1, offline: false, slow: true),
+       AskRules.emptyPage(offline: true, working: 0, slow: true).title]
 out["held"] = [AskRules.heldPermission(behavior: "allow", tool: "Bash"),
                AskRules.heldPermission(behavior: "deny", tool: "Write"),
                AskRules.heldAnswer(label: "Open-Meteo")]
@@ -270,7 +273,8 @@ def test_permission_words(rules):
 def test_headlines_held_words_and_ids(rules):
     assert rules["headlines"] == [
         "Nothing needs you", "One thing needs you", "3 things need you",
-        "Your Mac is not answering"]
+        "Your Mac is not answering", "Your Mac is slow to answer",
+        "One thing needs you", "Your Mac is slow to answer"]
     assert rules["held"] == ["You allowed: run a command",
                              "You denied: change a file",
                              "You answered: Open-Meteo"]

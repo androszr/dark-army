@@ -8,17 +8,13 @@ import XCTest
 final class RelayDevicesMenuTests: XCTestCase {
 
     private func flatRows(settings: DaemonClient.Settings = .init(),
-                          devices: Devices,
-                          awayOffArmed: String? = nil) -> [SettingsRow] {
+                          devices: Devices) -> [SettingsRow] {
         SettingsMenuModel.flattened(SettingsMenuModel.rows(
             settings: settings,
             context: DaemonClient.PanelContext(),
             enrollment: Enrollment(),
             devices: devices,
-            recordingShortcut: false,
-            unenrolArmed: nil,
-            unpairArmed: nil,
-            awayOffArmed: awayOffArmed))
+            recordingShortcut: false))
     }
 
     private func statedDevices() -> Devices {
@@ -400,23 +396,11 @@ final class RelayDevicesMenuTests: XCTestCase {
             .contains { $0.id == "custom:away-off:abc" })
     }
 
-    func testTheEndRowArmsBeforeItFires() {
+    func testTheEndRowIsAPlainRedRow() {
         let plain = flatRows(devices: grantedDevices(7))
             .first { $0.id == "custom:away-off:abc" }
         XCTAssertEqual(plain?.title, "End away access now")
-        let armed = flatRows(devices: grantedDevices(7), awayOffArmed: "abc")
-            .first { $0.id == "custom:away-off:abc" }
-        XCTAssertEqual(armed?.title, "End away access now — really?")
-        // Arming one phone leaves another's row alone.
-        var two = grantedDevices(7)
-        var other = PairedDevice(id: "xyz", name: "Studio")
-        other.relay = true
-        other.leaseDays = 7
-        other.leaseExpiresAt = Date().timeIntervalSince1970 + 3600
-        two.devices.append(other)
-        XCTAssertEqual(flatRows(devices: two, awayOffArmed: "abc")
-            .first { $0.id == "custom:away-off:xyz" }?.title,
-            "End away access now")
+        XCTAssertEqual(plain?.danger, true)
     }
 
     func testTheGrantDecodesTolerantly() throws {

@@ -87,7 +87,15 @@ its own project's rows), `card`, `plan`, `dispatches`
 (count per reason), `gate_attempts`, `gate_seconds`
 (`{gate: {cpu, wall, runs}}`), `pre_existing`, `in_flight`, `verify`,
 `audit`, `integration`, `security`, `closed`, `check_file`, `friction`
-(`title`, `status`) and `rules` (`finding`, `rule`, `ok`). It is a persisted
+(`title`, `status`), `rules` (`finding`, `rule`, `ok`), `failed_tests`
+(`{gate: [ids]}`, every id seen red in the run's attempt ledger, at most 200
+a gate and 300 characters an id, with `failed_tests_dropped` when ids were
+cut; `{}` is a run with no red test) and `tests_added` (`{functions, files}`:
+test functions added minus removed and new test files since the run's
+baseline commit, as `loop.py tests-added` prints). A row without `failed_tests`
+or `tests_added` means not recorded, never none; `tools/suite_cost.py failing`
+lists the tests red on most cards, and a test that never fails is not thereby
+safe to delete. It is a persisted
 shape: readers ignore unknown keys and default missing ones. The event log
 keeps only a day, so the retrospective's API-error figure is the last day,
 machine-wide.

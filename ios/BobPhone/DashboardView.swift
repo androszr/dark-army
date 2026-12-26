@@ -149,6 +149,12 @@ enum MacSilent {
         if case .notAnswering = state { return true }
         return false
     }
+
+    /// Which silence it is: a try that failed, or an answer that is slow.
+    static func kind(_ client: PhoneClient) -> MacSilence {
+        MacSilence.of(unreachable: client.status == .unreachable,
+                      lastError: client.lastError)
+    }
 }
 
 /// What is being retried, what happens to a press meanwhile, and Try now.
@@ -167,7 +173,11 @@ struct MacSilentCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text("Usually your Mac is asleep or on another network. You can still read everything below. An answer you press waits up to 15 minutes, then asks you to send it again.")
+                Text(MacSilent.kind(client).sentence)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("You can still read everything below. An answer you press waits up to 15 minutes, then asks you to send it again.")
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -261,7 +271,8 @@ struct DashboardView: View {
         let increased = contrast == .increased || lookOptions.moreContrast
         let opacity = silent && !increased ? (scheme == .dark ? 0.8 : 0.9) : 1.0
         return VStack(alignment: .leading, spacing: Look.Size.gap) {
-            Text(AskRules.headline(count: count, offline: silent))
+            Text(AskRules.headline(count: count, offline: silent,
+                                   slow: MacSilent.kind(client) == .slow))
                 .lookFont(.headline)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
