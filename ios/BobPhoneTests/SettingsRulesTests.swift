@@ -180,6 +180,31 @@ final class SettingsRulesTests: XCTestCase {
         }
     }
 
+    func testAFullAlertListDoesNotCloseAStoppedAnswer() throws {
+        var snapshot = try DemoShotsTests.mainFrame()
+        let others = try (0..<ReceiptLedger.maxPublishedAlerts).map { try alert("n\($0)") }
+        snapshot.security = SecuritySection(available: true, alerts: others)
+        XCTAssertFalse(ReceiptLedger.alertAlreadyGone(stopped("no such thing"), in: snapshot))
+        snapshot.security = SecuritySection(available: true, alerts: Array(others.dropLast()))
+        XCTAssertTrue(ReceiptLedger.alertAlreadyGone(stopped("no such thing"), in: snapshot))
+    }
+
+    func testAnotherPairingsAnswerIsNeverClosedByThisMac() throws {
+        var snapshot = try DemoShotsTests.mainFrame()
+        snapshot.security = SecuritySection(available: true, alerts: [])
+        XCTAssertFalse(ReceiptLedger.alertAlreadyGone(
+            stopped(ReceiptLedger.otherPairingLine), in: snapshot))
+    }
+
+    private func stopped(_ why: String) -> Receipt {
+        var receipt = Receipt(id: "r", action: PhoneActions.accessAlertAck, scope: "alert:x1",
+                              fields: ["id": "x1"], effect: .alertGone(alertId: "x1"),
+                              pairingToken: "t")
+        receipt.state = .stuck
+        receipt.lastError = why
+        return receipt
+    }
+
     func testAHyphenatedWordIsNotBrokenWhereDrawn() {
         XCTAssertEqual(SettingsRules.unbroken("over Wi-Fi - 2-3"),
                        "over Wi\u{2011}Fi - 2-3")

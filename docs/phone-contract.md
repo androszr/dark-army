@@ -1134,7 +1134,9 @@ back). The card stays until the Mac drops the alert
 (`ReceiptEffect.alertGone`) and says what the press's record says, a refusal
 in the Mac's words. The Mac publishes only the newest open alerts, so an alert
 missing before the send never drops the press; a stopped or refused record
-closes done once the Mac has dropped the alert. The page builds as it is
+closes done once the Mac has dropped the alert, read only off a list that is
+not full (under `access_log.MAX_PUBLISHED_ALERTS`, 8) and never for a press
+made against another pairing. The page builds as it is
 scrolled, and no drawn word breaks at a hyphen. A read that fails, a log the Mac cannot open and an older
 Mac each say so on the page.
 
@@ -2012,7 +2014,7 @@ tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 **The phone switches the bot's access** (26 Sep 2026). Where the Mac
 publishes `bot_access` on a devices row (`PhoneDevices.bot`), Settings shows
 **Access for a bot** (`BotAccessPage`): for Reading and for Writing, the time
-left with its share (`BotAccessRules.timeLeft` / `share`), "On, no end time"
+left with its share (`BotAccessRules.timeLeft` / `share`), "On, no end time",
 "Ending" (a timer run out by the phone's clock that the Mac still publishes)
 or "Off", the five positions (Off / 1 hour / 6 hours / 24 hours / No timer)
 seeded and re-seeded from the published mode so a desk change wins, **Restart

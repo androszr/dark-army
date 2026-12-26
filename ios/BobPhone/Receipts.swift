@@ -1178,11 +1178,19 @@ final class ReceiptLedger: ObservableObject {
         }
     }
 
+    /// The Mac's `access_log.MAX_PUBLISHED_ALERTS`: how many open alerts a
+    /// frame carries at most.
+    nonisolated static let maxPublishedAlerts = 8
+
     /// A stopped or refused alert answer closes once the Mac has dropped
-    /// that alert: there is nothing left to send. Pure.
+    /// that alert: there is nothing left to send. A full list proves nothing,
+    /// an older alert being pushed out of it, and a press made against
+    /// another pairing is not this Mac's to close. Pure.
     static func alertAlreadyGone(_ receipt: Receipt, in snapshot: Snapshot) -> Bool {
         guard case .alertGone = receipt.effect,
-              receipt.state == .stuck || receipt.state == .refused else { return false }
+              receipt.state == .stuck || receipt.state == .refused,
+              receipt.lastError != otherPairingLine,
+              snapshot.security.alerts.count < maxPublishedAlerts else { return false }
         return landed(receipt.effect, in: snapshot)
     }
 
