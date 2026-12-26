@@ -247,8 +247,10 @@ class LeadRouteMixin:
 
     def _lead_review_session(self, card_id: str) -> str:
         """The session reviewing or merging this card now, `""` for none:
-        the map `review_session_id` is published from, never the board."""
-        entry = (getattr(self, "_consults", None) or {}).get(card_id) or {}
+        the map `review_session_id` is published from, never the board. A
+        joined card's reviewer is held under its group's first card."""
+        cid = self._batch_head_id(card_id)
+        entry = (getattr(self, "_consults", None) or {}).get(cid) or {}
         if (entry.get("purpose") not in ("review", "review_merge")
                 or entry.get("ended") or entry.get("answering")):
             return ""

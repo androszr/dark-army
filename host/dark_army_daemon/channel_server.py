@@ -1554,15 +1554,24 @@ REVIEW_MERGE_TOOL = {
         "card it follows or was handed, or that the person names in its tab, "
         "unless told to hold it. A STOP, a conflict or a failed check stays "
         "the person's. Each step reaches the Chief Agent in his briefings. "
-        "Give the card's id."
+        "Give the card's id — or, in Dark Army's own checkout, card_ids: two "
+        "to four finished cards of one project that are combined, reviewed "
+        "by one helper, tested once and merged in one move. Give one of the "
+        "two, never both."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card's id."},
+                        "description": "The card's id, to press one card."},
+            "card_ids": {"type": "array", "maxItems": 4,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": ("Two to four card ids, first to "
+                                         "last, to review and merge as one.")},
+            "reason": {"type": "string", "maxLength": 300,
+                       "description": ("Why these cards are joined; it is "
+                                       "written on each card.")},
         },
-        "required": ["card_id"],
     },
 }
 
@@ -3369,8 +3378,17 @@ class ChannelServer:
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
-        if not card_id:
-            return self._tool_result("name the card by its id", is_error=True)
+        raw = args.get("card_ids")
+        if raw is not None and not (
+                isinstance(raw, list) and 0 < len(raw) <= 4
+                and all(isinstance(i, str) and i.strip() for i in raw)):
+            return self._tool_result(
+                "give card_ids as two to four card ids", is_error=True)
+        card_ids = [i.strip()[:64] for i in raw or ()]
+        if bool(card_id) == bool(card_ids):
+            return self._tool_result(
+                "name one card by card_id, or several by card_ids — one of "
+                "the two", is_error=True)
         reply = self.call_daemon({
             "type": "chief_review_request",
             # Who is asking is resolved by the daemon from the port.
@@ -3378,6 +3396,8 @@ class ChannelServer:
             "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
+            "card_ids": card_ids,
+            "reason": str(args.get("reason") or "").strip()[:300],
         })
         if reply is None:
             return self._tool_result(

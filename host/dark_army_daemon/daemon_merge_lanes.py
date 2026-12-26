@@ -327,12 +327,25 @@ class MergeLanesMixin:
                 main_tip = await self._lane_tip(
                     root, f"refs/heads/{trunk}", refs)
             mine = await self._lane_card_tip(cid, root, titles, refs)
+        # A joined group is related to another card when any pair of their
+        # members is (`daemon_review_batch`).
+        group = getattr(self, "_batch_of", lambda _cid: None)
+        ours = [mine]
+        for member in (group(cid) or {}).get("cards", ())[1:] if others else ():
+            ours.append(await self._lane_card_tip(member, root, titles, refs))
         for other in others:
-            tip = await self._lane_card_tip(other, root, titles, refs)
-            if tip is None:
-                continue  # another project's card
-            found[(cid, other)] = await loop.run_in_executor(
-                None, self._lane_related_sync, root, main_tip, mine or "", tip)
+            theirs = (group(other) or {}).get("cards") or [other]
+            for one in theirs:
+                tip = await self._lane_card_tip(one, root, titles, refs)
+                if tip is None:
+                    continue  # another project's card
+                for own in ours:
+                    verdict = await loop.run_in_executor(
+                        None, self._lane_related_sync, root, main_tip,
+                        own or "", tip)
+                    held = found.get((cid, other))
+                    if held is None or not held[0]:
+                        found[(cid, other)] = verdict
         for (_cid, other), verdict in found.items():
             self._lane_count_unsure(cid, other, verdict[1])
         self._lane_titles = titles
@@ -576,8 +589,17 @@ class MergeLanesMixin:
             again = since == 0.0
         where = str(entry.get("root") or root)
         hand = (getattr(self, "_merge_hand_order", None) or {}).get(where) or ()
-        waiting, priority, behind = (
-            getattr(self, "_line_facts", None) or {}).get(cid) or (0, 0, ())
+        facts = getattr(self, "_line_facts", None) or {}
+        waiting, priority, behind = facts.get(cid) or (0, 0, ())
+        batch = getattr(self, "_batch_of", lambda _cid: None)(cid)
+        if batch:
+            # A group counts as its most urgent card, and waits for what any
+            # of its cards waits for outside it.
+            rows = [facts.get(c) or (0, 0, ()) for c in batch["cards"]]
+            waiting = max(r[0] for r in rows)
+            priority = max(r[1] for r in rows)
+            behind = tuple(dict.fromkeys(
+                i for r in rows for i in r[2] if i not in batch["cards"]))
         return merge_order.Row(
             str(cid), since=since, again=again,
             hand=hand.index(cid) if cid in hand else None,
