@@ -27,33 +27,72 @@ final class BoardTileFactsTests: XCTestCase {
         let chrome = BoardChrome(Board())
         let a = card("a"), b = card("b")
         let before = BoardTileFacts(card: b, state: state, chrome: chrome)
-        state.armed = "a"
+        state.askCard(BoardCardAsk(cardId: "a", verb: .remove))
         state.starting.insert("a")
         state.refusals["a"] = "no"
         state.drag.dropTarget = .card("a")
         XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
         let facts = BoardTileFacts(card: a, state: state, chrome: chrome)
-        XCTAssertTrue(facts.armed)
+        XCTAssertEqual(facts.ask?.verb, .remove)
         XCTAssertTrue(facts.starting)
         XCTAssertTrue(facts.dropTargeted)
         XCTAssertEqual(facts.refusal, "no")
+        XCTAssertNil(BoardTileFacts(card: a, state: state, chrome: chrome,
+                                    askAtEdge: true).ask)
     }
 
-    /// MERGE and Fix arm on the state and reach the face only through the
-    /// facts; a tile that held a stale copy would never show the confirm.
-    func testArmingMergeOrFixReachesOnlyThatTile() {
+    private func rows(_ id: String, idle: Double, bucket: String = "waiting") throws -> FleetRow {
+        let json = """
+        {"session_id": "\(id)", "idle_seconds": \(idle), "can_jump": true}
+        """
+        return FleetRow(agent: try JSONDecoder().decode(Agent.self, from: Data(json.utf8)),
+                        bucket: bucket)
+    }
+
+    /// A held row keeps the idle figure it came with, so the wait is counted
+    /// from when the rows were composed and grows with the clock, not frames.
+    func testAWaitIsCountedFromWhenItBegan() throws {
+        var a = card("a", .inProgress)
+        a.sessionId = "s"
+        let row = try rows("s", idle: 60)
+        let facts = BoardTileFacts(card: a, state: openState(), chrome: BoardChrome(Board()),
+                                   row: { _ in row }, now: 10_000, rowsAt: 1_000)
+        XCTAssertEqual(facts.waitingSince, 940)
+        XCTAssertEqual(facts.detail(a, at: Date(timeIntervalSince1970: 940 + 600)),
+                       "Waiting 10 minutes. The work is paused.")
+        XCTAssertEqual(facts.detail(a, at: Date(timeIntervalSince1970: 940 + 1200)),
+                       "Waiting 20 minutes. The work is paused.")
+    }
+
+    /// The jump mark is drawn only where the press goes somewhere: a reviewer
+    /// is reached from Done alone.
+    func testTheJumpMarkFollowsWhereThePressGoes() throws {
+        let row = try rows("r", idle: 0, bucket: "running")
+        func jumps(_ column: BoardColumn) -> Bool {
+            var one = card("a", column)
+            one.reviewSessionId = "r"
+            return BoardTileFacts(card: one, state: openState(), chrome: BoardChrome(Board()),
+                                  row: { $0 == "r" ? row : nil }).canJump
+        }
+        XCTAssertTrue(jumps(.done))
+        XCTAssertFalse(jumps(.backlog))
+    }
+
+    /// The newest question replaces the one before it, and it is answered once.
+    func testOneQuestionAtATime() {
         let state = openState()
         let chrome = BoardChrome(Board())
         let a = card("a", .done), b = card("b", .done)
-        let before = BoardTileFacts(card: b, state: state, chrome: chrome)
-        state.armMerge("a")
-        XCTAssertTrue(BoardTileFacts(card: a, state: state, chrome: chrome).mergeArmed)
-        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
-        state.armFix("a")
-        let fixed = BoardTileFacts(card: a, state: state, chrome: chrome)
-        XCTAssertTrue(fixed.fixArmed)
-        XCTAssertFalse(fixed.mergeArmed, "arming Fix disarms MERGE")
-        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
+        state.askCard(BoardCardAsk(cardId: "a", verb: .merge))
+        let first = state.cardAsk
+        state.askCard(BoardCardAsk(cardId: "b", verb: .remove))
+        XCTAssertNil(BoardTileFacts(card: a, state: state, chrome: chrome).ask)
+        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome).ask?.verb,
+                       .remove)
+        guard let second = state.cardAsk, let first else { return XCTFail("no question") }
+        XCTAssertTrue(state.answer(second))
+        XCTAssertFalse(state.answer(second))
+        XCTAssertFalse(state.answer(first))
     }
 
     func testSelectModeReachesOnlyItsOwnRow() {

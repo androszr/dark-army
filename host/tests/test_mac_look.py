@@ -52,7 +52,7 @@ def test_the_look_rules_are_byte_equal_from_their_marker():
 
 def test_the_undo_time_is_five_seconds_on_both():
     mac = _read(PANEL / "BoardState.swift")
-    offer = mac[mac.index("struct BoardUndoOffer"):]
+    offer = mac[mac.index("enum BoardUndoOffer"):]
     assert re.search(r"static let seconds: Double = 5\b", offer)
     phone = "".join(_read(p) for p in sorted(PHONE.glob("*.swift")))
     undo = phone[phone.index("enum PhoneUndo"):]
