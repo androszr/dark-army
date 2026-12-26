@@ -128,7 +128,8 @@ enum AskRules {
         return ("checkmark.circle.fill", "All clear", detail)
     }
 
-    /// `slow` is the silence with no failed try behind it (`MacSilence`).
+    /// `slow` is the silence with no failed try behind it (the phone's
+    /// `MacSilence`); the Mac app never passes it.
     static func headline(count: Int, offline: Bool, slow: Bool = false) -> String {
         if offline { return slow ? "Your Mac is slow to answer" : "Your Mac is not answering" }
         if count <= 0 { return "Nothing needs you" }
