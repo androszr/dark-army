@@ -234,7 +234,7 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/panel-window-contract.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
@@ -337,7 +337,7 @@ writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
-*Stop everything* under **This Mac**; `panel-window-contract.md`) and a
+*Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
 (`installKeyMonitor`) asking `KeyRouter.editing`, with Escape climbing
 `RailLayout.escapeRung` and arm-then-confirm in `RowActions` — **a focused
