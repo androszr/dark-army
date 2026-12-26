@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 import time
 
 import pytest
@@ -683,3 +684,24 @@ async def test_a_restart_behind_a_room_held_repeat_keeps_the_stop(
     assert d._review_limit_stops["rm-1"]["review"] is True
     await _flush(d)
     assert len(opened) == 1 and _waiting(d, card)["room"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limited", [True, False])
+async def test_the_settle_steps_note_is_written_off_the_loop(
+        daemon, repo, monkeypatch, limited):
+    d, store, card, _opened = await _setup(daemon, repo, monkeypatch)
+    await _press(d, card)
+    await _reviewing(d, card)
+    if limited:
+        _stop(d, "rm-1")
+    threads: list = []
+    write = store.add_message
+
+    def spy(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(store, "add_message", spy)
+    await _leaves(d)
+    assert threads and threading.current_thread() not in threads

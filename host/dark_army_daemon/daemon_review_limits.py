@@ -13,6 +13,7 @@ nothing left (`launch_accounts.choose_unspent`).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Optional
@@ -219,7 +220,7 @@ class ReviewLimitsMixin:
             if not self._review_entry_current(cid, entry):
                 return False
             self._pop_review(cid)
-            self._note_on_card(cid, note)
+            await self._note_review_end(cid, note)
             self._track_review_unjudged("other", "left_to_goal", repeats)
             logger.info("card %s: its review ended without a verdict; left "
                         "to its goal", cid[:8])
@@ -246,7 +247,7 @@ class ReviewLimitsMixin:
             return
         repeats = int(self._lane_meta(cid).get("limit_stops") or 0)
         to_goal = await self._left_to_its_goal(card)
-        self._note_on_card(cid, "the helper answered without a verdict")
+        await self._note_review_end(cid, "the helper answered without a verdict")
         if cid in (self._card_press_waiting or {}) or cid in self._consults:
             # Pressed again already: no stop to say over the new try.
             self._track_review_unjudged("other", "requeued", repeats)
@@ -268,7 +269,7 @@ class ReviewLimitsMixin:
         if not self._review_entry_current(cid, entry):
             return False  # an answer arrived; it clears the stop
         self._pop_review(cid)
-        self._note_on_card(cid, note)
+        await self._note_review_end(cid, note)
         self._track_review_unjudged(cause, "stopped", repeats)
         logger.info("card %s: its review stopped without a verdict (%s)",
                     cid[:8], cause)
@@ -299,7 +300,7 @@ class ReviewLimitsMixin:
             root=dispatch.normalise_root(str(entry.get("root") or "")),
             since=float(since or 0.0), room=account is None, room_until=until,
             repeat=True)
-        self._note_on_card(cid, merges.REVIEW_LIMIT_REQUEUED_NOTE)
+        await self._note_review_end(cid, merges.REVIEW_LIMIT_REQUEUED_NOTE)
         self._track_review_unjudged("usage_limit", "requeued", repeats)
         logger.info("card %s: its review stopped on a usage limit; back in "
                     "its place in the merge line", cid[:8])
@@ -364,6 +365,12 @@ class ReviewLimitsMixin:
             >= CLOSE_AFTER_SECONDS
 
     # -- saying it --
+
+    async def _note_review_end(self, cid: str, note: str) -> None:
+        """`_note_on_card` from the loop: the write goes to the executor. A
+        note that cannot be written never undoes the settle step."""
+        await asyncio.get_running_loop().run_in_executor(
+            None, self._note_on_card, cid, note)
 
     def _track_review_unjudged(self, cause: str, outcome: str,
                                repeats: int) -> None:
