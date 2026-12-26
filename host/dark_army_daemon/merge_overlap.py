@@ -28,6 +28,9 @@ REGISTRY_FILES = frozenset((
 NAME_MIN_CHARS = 8
 #: More names than this and the question is not asked: related.
 MAX_NAMES = 1000
+#: Changed lines read for one card. At git's ordinary 256 KB a big card was
+#: unread, and so related to every other.
+MAX_DIFF_BYTES = 4_000_000
 #: What may be put into the map's query.
 _QUERY_SAFE = re.compile(r"^[A-Za-z0-9_./+ -]+$")
 

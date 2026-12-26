@@ -1471,7 +1471,8 @@ still waits. These reviews run only what their change touches
 `analytics/events.md`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
-added lines, where a plain word (`finished`) counts only when it is called. No map, no node, a timeout, an unreadable answer or an odd path
+added lines, where a plain word (`finished`) counts only when it is called. Up to
+`MAX_DIFF_BYTES` (4 MB) of a card's changes are read; unread is related. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
 *Who lands next*: the SHIPs land one at a time, a card another unfinished card
 waits for first, then in SHIP order; one whose terminal will not close holds
