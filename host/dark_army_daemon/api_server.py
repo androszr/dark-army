@@ -1217,12 +1217,12 @@ class ApiServer:
             # `available` is stated; no secret and no moving clock ride here.
             "flags": self._daemon.flags_snapshot()
             if hasattr(self._daemon, "flags_snapshot") else {},
-            # The host Mac's power source for the phone's Fleet tab.
+            # The host Mac's power source for the phone's Your Mac.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
             if hasattr(self._daemon, "power_snapshot") else {},
             # The host Mac's CPU, memory and internet round trip, for the
-            # panel's dashboard and the phone's Fleet tab. Quantised; no
+            # panel's dashboard and the phone's Your Mac. Quantised; no
             # clock, no address and no process name ride here.
             "vitals": self._daemon.vitals_snapshot()
             if hasattr(self._daemon, "vitals_snapshot") else {},
@@ -3039,7 +3039,7 @@ class ApiServer:
         reason: a verb, not a board write. It is deliberately **not** in
         `BOARD_ACTIONS` (that list is writes to `board.db`, and this writes
         none). Since 3 Dec 2026 it is on both phone tuples — the phone's
-        Terminals screen has a + Terminal, armed then confirmed — and
+        Agents list has a New terminal…, armed then confirmed — and
         `_lan_run` hands it the same `open_adhoc_terminal`. Behind the existing `_authorised` — `X-Bob-Token` **and** the
         Origin allowlist, neither re-implemented here. Returning None sends
         the request back down `_route`, which is what answers 403/405/400.

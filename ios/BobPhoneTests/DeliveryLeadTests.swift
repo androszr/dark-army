@@ -29,4 +29,22 @@ final class DeliveryLeadTests: XCTestCase {
                                            from: Data(#"{"id":"t1","delivery":true}"#.utf8))
         XCTAssertTrue(new.delivery)
     }
+
+    func testItsRowIsLastAmongTheLeadsAndWaitsWhenItAsks() throws {
+        func roster(_ tabs: String, asking: Set<String> = []) throws
+            -> [AgentsRules.Group: [AgentsRules.Member]] {
+            FleetView.roster(snapshot: try JSONDecoder().decode(Snapshot.self, from: Data("""
+            {"generated_at": 1, "mission": {"available": true, "alive": true,
+             "session_id": "main", "tabs": [\(tabs)]}}
+            """.utf8)), asking: asking)
+        }
+        let row = "lead:" + DeliveryLead.rowTab
+        XCTAssertEqual(try roster("")[.leads]?.map(\.key), ["lead:", row])
+        let open = #"{"id":"t9","alive":true,"delivery":true,"session_id":"d1"},"#
+            + #"{"id":"t2","alive":true,"session_id":"s2"}"#
+        XCTAssertEqual(try roster(open)[.leads]?.map(\.key), ["lead:", "lead:t2", row])
+        let asks = try roster(open, asking: ["d1"])
+        XCTAssertEqual(asks[.waiting]?.map(\.leadTab), [DeliveryLead.rowTab])
+        XCTAssertEqual(asks[.leads]?.count, 2)
+    }
 }

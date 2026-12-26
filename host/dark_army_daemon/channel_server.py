@@ -1609,7 +1609,8 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
+                   "unqueue", "goal_limit", "deploy", "rebuild", "enroll",
+                   "unenroll", "setting",
                    "delete_done", "hide_live", "order_merges")
 
 HANDOFF_TOOL = {
@@ -1637,7 +1638,9 @@ HANDOFF_TOOL = {
         "add persons_word (their words) and question (the words of the "
         "question they answered). close "
         "(the card's terminal, finishing it), request_start, unqueue (take a "
-        "card out of the start queue; it waits in Backlog). deploy (root: "
+        "card out of the start queue; it waits in Backlog). goal_limit "
+        "(card_id of a goal, card_limit 40-100: how many cards that goal "
+        "may file) needs persons_word, and 40 puts it back. deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
         "the person's words quoted. rebuild alone also takes "
@@ -1668,6 +1671,9 @@ HANDOFF_TOOL = {
             "summary": {"type": "string", "maxLength": 400},
             "notes": {"type": "string", "maxLength": 4000},
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+            "card_limit": {"type": "integer", "minimum": 40, "maximum": 100,
+                           "description": "For goal_limit: how many cards "
+                                          "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
             "picks": {"type": "array", "maxItems": 4,
@@ -2658,6 +2664,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
 
     `secret` is this process's inbound password (see `ChannelServer.listen`).
     It travels only over the loopback hook socket and is never written down.
+    `"proves_asks"` says this copy sends it with every permission ask.
 
     `"channel"` is the name this process was registered under, which the
     daemon keeps so a question it pushes names the tool this session has.
@@ -2666,6 +2673,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
             "cwd": cwd, "channel": _known_name(name),
             "session_id": session_id, "is_channel": bool(channel),
             "secret": secret,
+            "proves_asks": host == HOST_CLAUDE,
             # The enrolment key of the project this session is in. A different
             # secret from `secret` above and pointing the other way: `secret`
             # guards *our* inbound port, this says the daemon may listen to us
@@ -3476,7 +3484,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question")
+                "question", "card_limit")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")
@@ -4445,6 +4453,9 @@ class ChannelServer:
                     "tool_name": str(params.get("tool_name") or ""),
                     "description": str(params.get("description") or ""),
                     "input_preview": str(params.get("input_preview") or ""),
+                    # Proof that these words are this channel's. After the
+                    # long texts: the daemon logs the head of a bad line.
+                    "secret": self.secret,
                 })
         elif method == "tools/list":
             tools = tools_for_host(self.host, self.name) if self.active else []

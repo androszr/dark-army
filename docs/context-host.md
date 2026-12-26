@@ -131,9 +131,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   hiding place**: `listen()` mints a `secrets.token_urlsafe(32)`,
   `channel_attach` carries it, the daemon replays it on every line down
   (`_send_to_channel`, read from the registry) and `_authentic` checks it
-  with `hmac.compare_digest`; **never written to a file**, never published
-  (a test asserts it absent from `detailed_snapshot()` and
-  `_permission_snapshot()`), and failing **closed** — a server that never
+  with `hmac.compare_digest`; **never in a file or a snapshot** (tested); an ask carries it too (`docs/hook-door-contract.md`, *Who may write an ask*); and failing **closed** — a server that never
   called `listen()` refuses everything. **`_attach_is_displaced` answers the
   claim itself**: `channel_attach` arrives on the hook socket, which
   authenticates nothing, so its port, pid and session id are merely

@@ -1462,8 +1462,10 @@ build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
 unrelated card may pass a waiting one and a related one never does. A doubt
 (`merge_overlap.CERTAIN` names the answers that are none) holds a card back
-only from one at work: a card that merely waits is passed, for its first
-`PASSED_SECONDS` (4 h). Another
+only from one at work: a card that merely waits is passed for its first
+`PASSED_SECONDS` (4 h), unless it was placed by hand or this one waits for it.
+After that only the order of the line can put a card ahead of it, for a day at
+most (`DAY_SECONDS`). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1491,7 +1493,7 @@ spent `MAP_BUDGET_SECONDS`, never a fast error), it is also asked about no
 other pair of that project for that long, and the pair it ran out on waits
 twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
 get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
-line stand. Every doubt still means related.
+line stand. Every doubt still means related, held as *Who may start* says.
 *By hand*: a Lead on a hand-off names the waiting cards of one project first to
 last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
 project's hand order. A card that starts, leaves Done or is taken out loses its

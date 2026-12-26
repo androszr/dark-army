@@ -400,7 +400,7 @@ class MergeLanesMixin:
         It waits while a card in flight came from a build without lanes, while
         `merges.REVIEW_LANES` helpers are reviewing, or while it is related to
         a card that is reviewing, waiting to land, landing or ahead of it in
-        the line."""
+        the line (`_lane_ahead_holding` says which of those ahead)."""
         def held(other: str, reason: str, why: str = "") -> dict:
             entry = (self._consults or {}).get(other) \
                 or (self._review_merge_pending or {}).get(other) \
@@ -444,25 +444,22 @@ class MergeLanesMixin:
                             else verdict[1])
         return None
 
-    def _lane_say(self, cid: str, other: str, why: str) -> None:
-        """One line per change of why a card waits. Short ids only."""
-        if self._lane_said.get(cid) == (other, why):
-            return
-        if len(self._lane_said) >= _CACHE_MAX:
-            self._lane_said = {}
-        self._lane_said[cid] = (other, why)
-        logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
-                    other[:8], why)
-
     def _lane_ahead_holding(self, cid: str, ahead: list) -> list:
         """The cards of `ahead` that hold this one although they only wait.
         One that could merely not be compared (`merge_overlap.CERTAIN`) holds
         nobody: whichever goes first, the other brings the main line in and is
-        compared with it before it lands. After `PASSED_SECONDS` of waiting it
-        is passed no more, so a big card always gets its turn."""
+        compared with it before it lands. Never passed: one placed by hand, one
+        this card waits for, and one that has waited `PASSED_SECONDS`. (The
+        line's order may still put a later card ahead of it, until
+        `merge_order.DAY_SECONDS`.)"""
         now = time.time()
+        by_hand = {i for ids in (self._merge_hand_order or {}).values()
+                   for i in ids}
+        waits_for = (self._line_facts.get(cid) or (0, 0, ()))[2]
 
         def holds(other: str) -> bool:
+            if other in by_hand or other in waits_for:
+                return True
             verdict = self._lane_relations.get((cid, other))
             if verdict is None or not verdict[0] \
                     or verdict[1] in merge_overlap.CERTAIN:
@@ -472,6 +469,16 @@ class MergeLanesMixin:
             return now - since >= PASSED_SECONDS
 
         return [other for other in ahead if holds(other)]
+
+    def _lane_say(self, cid: str, other: str, why: str) -> None:
+        """One line per change of why a card waits. Short ids only."""
+        if self._lane_said.get(cid) == (other, why):
+            return
+        if len(self._lane_said) >= _CACHE_MAX:
+            self._lane_said = {}
+        self._lane_said[cid] = (other, why)
+        logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
+                    other[:8], why)
 
     # -- what is remembered about a press --
 

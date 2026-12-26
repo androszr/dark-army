@@ -5,6 +5,8 @@ import SwiftUI
 /// Anything for it goes through the Chief Agent.
 enum DeliveryLead {
     static let title = "Delivery Lead"
+    /// What its row in Agents is known by, open or not: never a tab id.
+    static let rowTab = "delivery-lead"
     static let symbol = "gauge.with.needle"
     static let rowLine = "Watches how work flows"
     static let readOnly = "You only read here. The Chief Agent passes messages on, and brings you its questions."

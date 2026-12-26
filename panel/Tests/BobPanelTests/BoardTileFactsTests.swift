@@ -27,33 +27,35 @@ final class BoardTileFactsTests: XCTestCase {
         let chrome = BoardChrome(Board())
         let a = card("a"), b = card("b")
         let before = BoardTileFacts(card: b, state: state, chrome: chrome)
-        state.armed = "a"
+        state.askCard(BoardCardAsk(cardId: "a", verb: .remove))
         state.starting.insert("a")
         state.refusals["a"] = "no"
         state.drag.dropTarget = .card("a")
         XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
         let facts = BoardTileFacts(card: a, state: state, chrome: chrome)
-        XCTAssertTrue(facts.armed)
+        XCTAssertEqual(facts.ask?.verb, .remove)
         XCTAssertTrue(facts.starting)
         XCTAssertTrue(facts.dropTargeted)
         XCTAssertEqual(facts.refusal, "no")
+        XCTAssertNil(BoardTileFacts(card: a, state: state, chrome: chrome,
+                                    askAtEdge: true).ask)
     }
 
-    /// MERGE and Fix arm on the state and reach the face only through the
-    /// facts; a tile that held a stale copy would never show the confirm.
-    func testArmingMergeOrFixReachesOnlyThatTile() {
+    /// The newest question replaces the one before it, and it is answered once.
+    func testOneQuestionAtATime() {
         let state = openState()
         let chrome = BoardChrome(Board())
         let a = card("a", .done), b = card("b", .done)
-        let before = BoardTileFacts(card: b, state: state, chrome: chrome)
-        state.armMerge("a")
-        XCTAssertTrue(BoardTileFacts(card: a, state: state, chrome: chrome).mergeArmed)
-        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
-        state.armFix("a")
-        let fixed = BoardTileFacts(card: a, state: state, chrome: chrome)
-        XCTAssertTrue(fixed.fixArmed)
-        XCTAssertFalse(fixed.mergeArmed, "arming Fix disarms MERGE")
-        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome), before)
+        state.askCard(BoardCardAsk(cardId: "a", verb: .merge))
+        let first = state.cardAsk
+        state.askCard(BoardCardAsk(cardId: "b", verb: .remove))
+        XCTAssertNil(BoardTileFacts(card: a, state: state, chrome: chrome).ask)
+        XCTAssertEqual(BoardTileFacts(card: b, state: state, chrome: chrome).ask?.verb,
+                       .remove)
+        guard let second = state.cardAsk, let first else { return XCTFail("no question") }
+        XCTAssertTrue(state.answer(second))
+        XCTAssertFalse(state.answer(second))
+        XCTAssertFalse(state.answer(first))
     }
 
     func testSelectModeReachesOnlyItsOwnRow() {

@@ -651,3 +651,23 @@ async def test_an_automatic_start_that_starts_spends_the_tick(
     assert not ok and detail == dispatch.SPLITTING_NOTE
     assert len(world.opened) == 1
     assert world.get(cid)["start_when_planned"] == ""
+
+
+@pytest.mark.parametrize("stored, filed", [("60", True), ("", False)])
+@pytest.mark.asyncio
+async def test_card_limit_of_the_goal_admits_a_split(world, stored, filed):
+    goal = world.card("Goal: X", kind="goal", column_name="in_progress")
+    if stored:
+        world.store.set_goal_card_limit(goal["id"], int(stored))
+    for n in range(39):
+        world.store.create({"title": f"old {n}", "goal_id": goal["id"],
+                            "root": world.root})
+    card = world.planned()
+    with world.store._lock:
+        world.store._conn.execute(
+            "UPDATE cards SET goal_id=? WHERE id=?", (goal["id"], card["id"]))
+        world.store._conn.commit()
+    reply = await world.split(world.stages(2))
+    assert reply["ok"] is filed, reply
+    if not filed:
+        assert "may file 40" in reply["detail"]

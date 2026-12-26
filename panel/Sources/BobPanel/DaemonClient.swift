@@ -1021,6 +1021,9 @@ final class BoardFeed: ObservableObject {
     /// session id, `Agents.row(session:)`'s answer for each.
     @Published private(set) var rows: [String: FleetRow] = [:]
     @Published private(set) var chrome = BoardChrome(Board())
+    /// The clock of the frame the board was last published from, for
+    /// `CardStateRule`'s `now`: the words change only with a board that did.
+    private(set) var frameTime: Double = 0
 
     func take(_ snap: Snapshot) {
         let board = snap.board
@@ -1037,6 +1040,9 @@ final class BoardFeed: ObservableObject {
         let rows = named.isEmpty
             ? [:] : snap.agents.index().filter { named.contains($0.key) }
         let chrome = BoardChrome(board)
+        if board != self.board || rows != self.rows || chrome != self.chrome {
+            frameTime = snap.generatedAt
+        }
         if board != self.board { self.board = board }
         if rows != self.rows { self.rows = rows }
         if chrome != self.chrome { self.chrome = chrome }

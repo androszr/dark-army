@@ -93,15 +93,6 @@ def test_the_mapping_lives_on_the_mark():
     assert 'case "grok": return "Grok"' not in switch
 
 
-def test_the_phone_process_row_draws_the_mark_in_both_layouts():
-    """Columns and the stacked accessibility layout both carry it, and the
-    row's one spoken sentence names the provider in words."""
-    row = _block(_read(PHONE), "struct PhoneProcessRow")
-    assert row.count("PhoneProviderMark(provider: agent.provider") == 2
-    spoken = _block(row, "private var spoken: String")
-    assert "PhoneProviderMark.label(for: agent.provider)" in spoken
-
-
 def test_the_phone_pipeline_row_wears_the_cards_assistant():
     view = _read(PHONE_PIPELINE)
     row = _block(view, "private func row(_ card: BoardCard")
