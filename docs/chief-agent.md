@@ -728,6 +728,14 @@ from <Lead>, not from the person:* before a Lead's answer on the card. A
 Lead's answer is pushed as Dark Army's (`kind="fleet"`), never as the user's,
 and the next run's brief does not call it the person's. A handed-on quote, the picks and the Lead's name go on the card's thread.
 
+**A Lead's answer that did not arrive** is on the card all the same, so the
+Lead's reply stays a success but says so: it did not reach the agent, why, and
+that the person can send it again from the card (where the agent has ended,
+that the next start carries it). The tab is credited and the card's thread
+written only once the line was accepted. Sent again by the person it is still
+the Lead's words; no Lead has Send again
+(`docs/steering-queue.md`, *An answer on a card*).
+
 **Judged again as it is typed.** The act carries a `lead` record (the Lead,
 the row, the pop-up's id, the question's stamp, the turn stamp) in the
 steering payload. `_message_card_now`, `_answer_questions_now` and
