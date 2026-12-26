@@ -4658,6 +4658,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 return None, detail
             return card, "filled"
 
+    def add_plan_dependencies(self, card_id: str, ids) -> tuple:
+        """Add the cards a newly attached plan names to what this one already
+        waits on. `(card_or_None, detail, added)`; nothing is ever removed.
+
+        `detail` is `"filled"` (the list was empty), `"added"`, `"nothing to
+        add"`, `"already started"` or, with `None` for the card, the refusal's
+        words. All under `_lock`, and written through `_update_locked` so the
+        self-wait, cycle and other-project refusals apply. A list that would
+        pass `MAX_BLOCKERS` is refused whole: `join_ids` would drop the ninth
+        without a word. The attach's alone — Start keeps
+        `fill_dependencies_if_empty`, or it would put a removed wait back.
+        """
+        with self._lock:
+            current = self.get(card_id)
+            if current is None:
+                return None, "no such card", []
+            if (current.get("column_name") not in ("prep", "backlog")
+                    or current.get("link_state") in ("dispatching", "live")):
+                return current, "already started", []
+            have = parse_ids(current.get("blocked_by"))
+            added = [i for i in parse_ids(ids) if i not in have]
+            if not added:
+                return current, "nothing to add", []
+            total = len(have) + len(added)
+            if total > MAX_BLOCKERS:
+                return None, (f"that would make {total} cards, and a card "
+                              f"waits on at most {MAX_BLOCKERS}"), []
+            card, detail = self._update_locked(
+                card_id, {"blocked_by": join_ids(have + added)})
+            if card is None:
+                return None, detail, []
+            return card, "added" if have else "filled", added
+
     def fill_workflow_if_empty(self, card_id: str, names) -> tuple:
         """Declare stages only while the card still has no workflow.
 
