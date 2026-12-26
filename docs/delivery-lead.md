@@ -104,7 +104,8 @@ the files and the two answers into that question. Only a press on the first
 answer is a yes: a typed answer, an answer to several at once, silence or a
 lost record is not. The Chief Agent hears it again every hour; while he is
 closed Dark Army puts the question to the person itself, and a day without an
-answer ends the fix. After two weeks he answers with `allow` or `refuse`.
+answer ends the fix. A question it closes a turn on while he is closed waits
+in its own conversation until he is back. After two weeks he answers with `allow` or `refuse`.
 
 **What this does not promise.** It runs tests it wrote itself, so what its
 test code does is limited by the Mac's own permissions, not by the list above.

@@ -54,7 +54,8 @@ struct DeliveryLeadView: View {
             if let tab, !tab.sessionId.isEmpty {
                 DeliveryStrip(factory: factory)
                 CommChatView(client: client, session: tab.sessionId, selected: selected,
-                             status: status, echoes: [], name: DeliveryLead.title)
+                             status: status, echoes: [], name: DeliveryLead.title,
+                             followsLook: true)
                     .id(tab.sessionId)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -84,7 +85,7 @@ struct DeliveryLeadView: View {
             }
             if mission.available, !opening {
                 LookVerbButton(verb: LookVerb(id: "delivery.open", title: DeliveryLead.start,
-                                              role: .outlined) { open() })
+                                              role: .plain) { open() })
             }
         }
         .padding(.horizontal, Look.Size.edge)
@@ -94,7 +95,7 @@ struct DeliveryLeadView: View {
         VStack(alignment: .leading, spacing: 8) {
             words(DeliveryLead.readOnly, ink: Look.muted)
             LookVerbButton(verb: LookVerb(id: "delivery.ask", title: DeliveryLead.ask,
-                                          role: .outlined) {
+                                          role: .plain) {
                 dismiss()
                 askChief()
             }, wide: true)

@@ -1193,6 +1193,7 @@ def test_the_omittable_sections_are_state_s_own_sections():
     """The list is auditable in one place, and it is exactly `state()`'s
     top level minus the clock and the two scalars."""
     assert len(api_mod._OMITTABLE_SECTIONS) == 28
+    assert "factory" in api_mod._OMITTABLE_SECTIONS
     assert "flags" in api_mod._OMITTABLE_SECTIONS
     assert "accounts" in api_mod._OMITTABLE_SECTIONS
     assert "maintenance" in api_mod._OMITTABLE_SECTIONS

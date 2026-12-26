@@ -288,7 +288,7 @@ def misses(records: Sequence[dict], since: float = 0.0) -> int:
     for rec in sorted(records, key=lambda r: -r.get("ended_at", 0)):
         if rec.get("stage") in OPEN_STAGES or not rec.get("tried") \
                 or rec.get("ended_at", 0) <= since \
-                or (rec.get("stage") == "ended"
+                or (rec.get("stage") == "ended" and not rec.get("failed")
                     and rec.get("code") in ("person", "waited")):
             # Stopped, switched off or kept out: not the fix's failure.
             continue
@@ -429,7 +429,7 @@ _TEXT = ("id", "title", "cause", "station", "root", "path", "branch", "stage",
 _NUMBERS = ("created", "tried", "landed_at", "ended_at", "wait_before",
             "wait_after", "red_before", "n_before", "change_pct", "on_main",
             "taking_back", "attempts", "since", "live_at", "told_at",
-            "expect_pct")
+            "expect_pct", "failed")
 
 
 def read_record(raw) -> Optional[dict]:

@@ -534,6 +534,14 @@ async def test_with_the_chief_agent_closed_the_person_is_asked(
     await w.settle()
     ident = _only(w)["ask_id"]
     item = next(a for a in d._chief_state()["open_asks"] if a["id"] == ident)
+    ok, _ = await d._queue_answer_item(item, 0, ff.YES, "mac")
+    assert not ok and _only(w)["stage"] == "asking", "typed is not a press"
+    d._chief_state()["open_asks"] = []          # put aside
+    await d._fix_tick(w.clock[0] + 360)
+    assert not d._chief_state()["open_asks"], "not a minute later"
+    await d._fix_tick(w.clock[0] + 300 + 3700)
+    await w.settle()
+    item = d._chief_state()["open_asks"][0]
     ok, detail = await d._queue_answer_item(item, 1, "", "mac")
     await w.settle()
     assert ok, detail
@@ -580,3 +588,19 @@ async def test_an_app_fix_is_measured_from_the_restart_that_runs_it(lane):
 async def test_it_says_how_much_shorter_before_it_starts(lane, expect):
     ok, detail = await _start(lane, expect_percent=expect)
     assert not ok and "expect_percent" in detail
+
+
+@pytest.mark.asyncio
+async def test_giving_up_after_a_red_check_still_counts_as_a_failure(lane):
+    w, d = lane, lane.d
+    for _ in range(2):
+        w.results = ["exit 1"]
+        await _start(w)
+        await _land(w)
+        rec = _only(w)
+        assert rec["stage"] == "working" and rec["failed"]
+        # Stopped during the next check, which says `person`.
+        await d._fix_end(rec["id"], "person", "it was stopped")
+        w.clock[0] += 60
+    ok, detail = await _start(w)
+    assert not ok and detail == ff.MISSED_REFUSAL

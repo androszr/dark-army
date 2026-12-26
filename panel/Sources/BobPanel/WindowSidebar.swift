@@ -30,6 +30,9 @@ struct WindowSidebar: View {
     @State private var chiefOpening = false
     @State private var supportOpening = false
     @State private var deliveryOpening = false
+    /// Folded, the rows touch: at the window's floor every one of them fits
+    /// without scrolling (`WindowFrameTests`).
+    private var rowGap: CGFloat { folded ? 0 : 2 }
     @State private var pickerOpen = false
     @State private var unenrolAsk: LookAsk?
     @State private var unenrolNote = ""
@@ -86,7 +89,7 @@ struct WindowSidebar: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: max(topInset, 0))
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: rowGap) {
                     ForEach([WindowPlace.dashboard, .board, .terminals, .library], id: \.self) {
                         placeRow($0)
                     }
@@ -99,7 +102,7 @@ struct WindowSidebar: View {
                 .padding(.horizontal, 6)
                 .padding(.bottom, 8)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: rowGap) {
                 heading("More")
                 ForEach([WindowPlace.autopilot, .history], id: \.self) {
                     placeRow($0)
