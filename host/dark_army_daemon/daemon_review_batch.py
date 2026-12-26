@@ -71,6 +71,8 @@ class ReviewBatchMixin:
         self._batch_cleanup: dict = {}
         #: folder tokens being combined right now: the cleanup leaves them.
         self._batch_building: frozenset = frozenset()
+        #: the group being combined and given its reviewer right now, or "".
+        self._batch_starting = ""
         #: card -> tip of a SHIP a dropped group wrote, still to clear.
         self._batch_unwrite: dict = {}
         self._batch_cleanup_task = None
@@ -504,8 +506,12 @@ class ReviewBatchMixin:
                 await self._batch_stop_all(batch, "blocked",
                                            merges.LANDING_SCRIPT_NOTE)
                 return False, merges.LANDING_SCRIPT_NOTE
-            with self._standing_starting():
-                ok, detail = await self._batch_launch(batch, cards)
+            self._batch_starting = token
+            try:
+                with self._standing_starting():
+                    ok, detail = await self._batch_launch(batch, cards)
+            finally:
+                self._batch_starting = ""
         if ok:
             return True, detail
         batch = self._review_batches.get(token)
@@ -906,11 +912,25 @@ class ReviewBatchMixin:
         await self._save_review_merge_state()
         await self._publish_board()
 
-    async def _batch_take_out(self, card_id: str) -> None:
-        """The person takes one card of a waiting group out of the line."""
+    async def _batch_take_out(self, card_id: str, words: str = "") -> bool:
+        """Take one card out of a group that still waits, with a note when
+        there are `words`. False, with nothing changed, when the group is
+        being combined or has left the line: a card said to be out then would
+        be reviewed and merged all the same. Under the lock the start holds,
+        so neither ever works on the other's half."""
         batch = self._batch_of(card_id)
-        if batch:
+        if batch is None or batch["token"] == self._batch_starting:
+            return False
+        async with self._dispatch_lock:
+            batch = self._batch_of(card_id)
+            if batch is None or batch["head"] not in (
+                    self._card_press_waiting or {}):
+                return False
+            if words:
+                await self._batch_note(
+                    card_id, merges.REVIEW_BATCH_LEFT_NOTE.format(words))
             await self._batch_requeue(batch, [card_id])
+        return True
 
     # -- the line's own pass --
 
@@ -923,14 +943,13 @@ class ReviewBatchMixin:
                 **self._card_press_waiting,
                 cid: {k: v for k, v in entry.items() if k != "batch"}}
             return True
+        if batch["token"] == self._batch_starting:
+            return False  # a press is combining it right now
         for one in batch["cards"]:
             card = await self._board_call("get", one)
             if card is None or str(card.get("column_name") or "") != "done":
-                await self._batch_note(
-                    one, merges.REVIEW_BATCH_LEFT_NOTE.format(
-                        merges.NOT_DONE_REFUSAL))
-                await self._batch_requeue(batch, [one])
-                return True
+                return await self._batch_take_out(one,
+                                                  merges.NOT_DONE_REFUSAL)
         head_card = await self._board_call("get", cid)
         kept = self._press_held_marks.get(cid)
         loop = asyncio.get_running_loop()
@@ -948,11 +967,8 @@ class ReviewBatchMixin:
                     f"refs/heads/{card.get('worktree_branch') or ''}")
                 was = batch["tips"].get(one)
                 if now_tip and was and now_tip != was:
-                    await self._batch_note(
-                        one, merges.REVIEW_BATCH_LEFT_NOTE.format(
-                            merges.TIP_CHANGED_REFUSAL))
-                    await self._batch_requeue(batch, [one])
-                    return True
+                    return await self._batch_take_out(
+                        one, merges.TIP_CHANGED_REFUSAL)
         self._press_turn_taken = self._press_turn_taken - {cid}
         await self._batch_start(batch["token"])
         if mark is not None and cid in self._press_turn_taken:
@@ -1248,13 +1264,18 @@ class ReviewBatchMixin:
         self._review_merge_landing = {
             **(self._review_merge_landing or {}), cid: dict(entry)}
         await self._save_review_merge_state()
-        with self._standing_starting():
-            started = await self._merge_batch_start(batch)
-        if not started:
-            self._review_merge_landing = _without(self._review_merge_landing,
-                                                  cid)
-            self._review_merge_pending = {
-                **(self._review_merge_pending or {}), cid: entry}
+        started = False
+        try:
+            with self._standing_starting():
+                started = await self._merge_batch_start(batch)
+        finally:
+            if not started:
+                # Another merge got in first, or the board could not be
+                # written: the SHIP keeps its place and lands on a later pass.
+                self._review_merge_landing = _without(
+                    self._review_merge_landing, cid)
+                self._review_merge_pending = {
+                    **(self._review_merge_pending or {}), cid: entry}
         return True
 
     async def _merge_batch_start(self, batch: dict) -> bool:

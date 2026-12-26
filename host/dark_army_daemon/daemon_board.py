@@ -8085,7 +8085,8 @@ class BoardVerbsMixin:
                 and group["head"] in (
                     getattr(self, "_card_press_waiting", None) or {}):
             # One card of a waiting group: it alone leaves the line.
-            await self._batch_take_out(str(card_id))
+            if not await self._batch_take_out(str(card_id)):
+                return False, merges.REVIEW_BATCH_MEMBER_REFUSAL
             return True, merges.REVIEW_MERGE_UNQUEUED_NOTE
         if str(card.get("queue_state") or "") != "queued" \
                 and isinstance(press, dict) \

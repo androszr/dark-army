@@ -873,3 +873,80 @@ async def test_a_member_whose_branch_is_already_gone_reads_merged(side):
     _git(side.repo, "branch", "-D", card["worktree_branch"])
     await side.flush()
     assert [side.row(c)["merge_state"] for c in cards] == ["merged"] * 3
+
+
+async def _start_held_in_combine(side, monkeypatch, cards):
+    """The press, stopped while the group's folder is being made."""
+    d = side.d
+    go, inside = asyncio.Event(), asyncio.Event()
+    real = d._prepare_worktree
+
+    async def prepare(*args, **kwargs):
+        inside.set()
+        await go.wait()
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(d, "_prepare_worktree", prepare)
+    press = asyncio.ensure_future(
+        d.review_merge_batch([c["id"] for c in cards], "", "lead"))
+    await asyncio.wait_for(inside.wait(), 20)
+    return press, go
+
+
+@pytest.mark.asyncio
+async def test_a_card_is_never_said_to_be_out_while_it_is_being_joined(
+        side, monkeypatch):
+    cards = await _three(side)
+    press, go = await _start_held_in_combine(side, monkeypatch, cards)
+    ok, detail = await side.d.unqueue_card(cards[2]["id"])
+    assert (ok, detail) == (False, merges.REVIEW_BATCH_MEMBER_REFUSAL)
+    go.set()
+    assert (await press)[0]
+    assert len(side.d._review_batches) == 1
+    assert side.d._batch_of(cards[2]["id"])["cards"] == [
+        c["id"] for c in cards]
+
+
+@pytest.mark.asyncio
+async def test_the_line_leaves_a_group_alone_while_it_is_being_joined(
+        side, monkeypatch):
+    cards = await _three(side)
+    press, go = await _start_held_in_combine(side, monkeypatch, cards)
+    side.store.update(cards[2]["id"], {"column_name": "backlog"}, bump=False)
+    await asyncio.wait_for(side.flush_line(), 20)
+    go.set()
+    assert (await press)[0]
+    # One group, one reviewer: the card is judged out at the answer.
+    assert len(side.d._review_batches) == 1 and len(side.opened) == 1
+    await _answer_batch(side, cards[0], _answer(cards))
+    assert side.d._batch_of(cards[2]["id"]) is None
+    assert side.d._batch_of(cards[0]["id"])["cards"] == [
+        cards[0]["id"], cards[1]["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_landing_that_could_not_start_is_tried_again(
+        side, monkeypatch):
+    cards = await _three(side)
+    await _press(side, cards)
+    await _answer_batch(side, cards[0], _answer(cards))
+    real = side.d._merge_batch_start
+
+    async def fails(batch):
+        raise RuntimeError("the board is locked")
+
+    monkeypatch.setattr(side.d, "_merge_batch_start", fails)
+    with pytest.raises(RuntimeError):
+        await side.d._flush_review_merge_pending()
+    monkeypatch.setattr(side.d, "_merge_batch_start", real)
+    await side.flush()
+    assert [side.row(c)["merge_state"] for c in cards] == ["merged"] * 3
+
+
+@pytest.mark.asyncio
+async def test_a_message_for_any_joined_cards_review_finds_its_reviewer(side):
+    cards = await _three(side)
+    await _press(side, cards)
+    side.d._session_states["rm-batch"] = {"state": "working"}
+    assert [side.d._lead_review_session(c["id"]) for c in cards] \
+        == ["rm-batch"] * 3

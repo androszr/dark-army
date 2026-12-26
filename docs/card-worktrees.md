@@ -1897,7 +1897,8 @@ and counts as its most urgent card; two groups or cards are related when any
 pair of their cards is. The other cards read the first card's line "Reviewed
 together with …", and every other verb on them is refused
 (`merges.REVIEW_BATCH_MEMBER_REFUSAL`). Taking one card out of the line takes
-that card only; with one left it is an ordinary press again.
+that card only; with one left it is an ordinary press again. While the group
+is being combined, and once its reviewer is open, taking a card out is refused.
 
 **Combining.** At the reviewer's start a branch `review-batch/<token8>` is cut
 at main's tip with a folder `.worktrees/card-<token8>`, and each card's tip is
