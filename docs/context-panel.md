@@ -31,13 +31,13 @@ nothing selects itself on open, arrows walk agents only while one is open,
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first
-row draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
-**expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
-`map_full`) beside Needs you / Under way / Recently landed / limits, then machine
+row draws the answer band (`AskBand`, *Answering in place*), the five-cell
+strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
+`where` = `dashboard` / `map_full`) beside Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
-rail**: its headline picker (All, or one project) writes the rail's choice, which
-the strip, the Map and the lists keep (`DashboardRules.inScope`); the
+rail**: the rail's choice is what the band, the strip, the Map and the lists keep
+(`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
@@ -106,7 +106,7 @@ branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
 tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
-The Accounts tiles under Settings ▸ Board ▸ Accounts and a row's
+The Accounts tiles under Settings ▸ Accounts and a row's
 `handoff_line` are the daemon's words drawn verbatim
 (`docs/launch-accounts.md`). `origin_line` — composed once by `origin.sentence()`, drawn **verbatim**,
 **all three absent** where nobody stamped one. Four kinds (Start, Refine, a
@@ -200,7 +200,7 @@ previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
 next** (each line's one button: Review & merge all arms the Done heading's bulk
 button for the person's confirm, Lead Agents opens the chat, the model router
-opens Settings → Board, *Show the cards* unfolds the line's cards), an average card's time and tokens
+opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
 per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
 colours only). Then the lower panels (By project, By model,
 Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
@@ -226,7 +226,7 @@ there is more than one project**, and draws **three kinds, named by what
 you do**, which are also their rank: `answer` (a permission ask or a
 question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
-`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/panel-window-contract.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
+`InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
 burst of refused knocks the access-log window's. No tag, every edge red,
 and the count is the length of the list on every surface.
@@ -268,11 +268,11 @@ card's summary or steps — say what this is. `Inbox.sentence(for:refusal:
 queueReason:)` is **Dark Army's own words or nothing** (refusal, then queue
 reason), drawn only where non-empty.
 
-**The inbox routes; it does not answer, on both surfaces.** The whole row
-is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb, the answer box and the Mac's permission verdict live on the destination;
-only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
+**What can be answered is answered where it is read, on both surfaces**
+(the Mac: `docs/answering-in-place.md`; the phone:
+`docs/phone-contract.md`). The rest opens: a session entry calls `show(_
+row:)`, a card entry `showCard(card:)`; every board verb and the answer box
+live on the destination. **One verb,
 one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
@@ -293,7 +293,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
+*The phone comes back where you left it*). The phone's leads' chat (a row on Agents), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).
@@ -328,8 +328,8 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
-placed into nine sidebar sections by `SettingsSections` (Pilot lessons before **Advanced**; diagnostics under
-**Advanced**; Restart, Quit and the kill switch in the sidebar footer) and a
+placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
+*Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor
 (`installKeyMonitor`) asking `KeyRouter.editing`, with Escape climbing
 `RailLayout.escapeRung` and arm-then-confirm in `RowActions` — **a focused
@@ -733,7 +733,7 @@ a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
 that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
-phone's, `test_comm_chat.py`): Settings ▸ Hosted terminal ▸ *Terminals
+phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
 shape), for Lead Agents and every agent's Terminal tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
@@ -777,8 +777,8 @@ reads. The launch push usually beats the token's minting, so the daemon
 calls `on_desk_token_ready` the moment `ApiServer.start()` returns and the
 app pushes again (never respawning). A 403 sends `context_refresh`, at most
 once a second, and the app pushes the context again (`docs/transport-contract.md`, *The loopback door
-has two tokens*). Settings → Advanced → **Copy desk key** (armed, then
-confirmed, drawn only while a key is held) puts it on the clipboard for the
+has two tokens*). Settings → Advanced → **Copy desk key** (it asks
+first, drawn only while a key is held) puts it on the clipboard for the
 person's own tools.
 
 ### The chat composer's Stop, counter and cap (13 Dec 2026)

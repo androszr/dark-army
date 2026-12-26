@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -119,10 +120,17 @@ def _findings(tmp_path: Path, checklist: str, criterion: str) -> str:
     plan = tmp_path / "plan.md"
     plan.write_text(f"# Plan\n\n## Acceptance criteria\n\n{criterion}\n\n"
                     "## Out of scope\n", encoding="utf-8")
+    # The script reads only the lists beside itself, so it is copied there.
+    folder = tmp_path / "checklist"
+    folder.mkdir(exist_ok=True)
+    for name in CHECKLISTS[checklist].glob("PREFLIGHT-*.md"):
+        shutil.copy(name, folder)
+    script = shutil.copy(PREFLIGHT, folder)
     done = subprocess.run(
-        ["bash", str(PREFLIGHT), str(plan), str(CHECKLISTS[checklist])],
+        ["bash", script, str(plan)],
         cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert "PREFLIGHT:" in done.stdout, done.stdout + done.stderr
+    assert not done.stdout.rstrip().endswith("(0 checks)"), done.stdout
     return done.stdout
 
 

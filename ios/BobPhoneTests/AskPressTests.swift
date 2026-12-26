@@ -381,6 +381,75 @@ final class AskPressTests: XCTestCase {
         XCTAssertEqual(sent.first?.lastError, ReceiptLedger.faceNeededLine)
     }
 
+    func testAHoldMadeInTheChatIsTheOneNeedsYouShows() async throws {
+        try show()
+        let press = press()
+        let asked = try item("a")
+        let question = try question("a")
+        await press.answer(session: "a", question: question, index: 0, client: client)
+        guard case .held = press.state(asked, client: client) else {
+            return XCTFail("Needs you does not show the chat's hold")
+        }
+        await press.answer(asked, question: question, index: 1, client: client)
+        press.answers.flush()
+        XCTAssertEqual(written(PhoneActions.answerQuestion).map { $0.fields["option_index"] },
+                       ["0"])
+    }
+
+    func testAHoldMadeInNeedsYouIsTheOneTheChatShows() async throws {
+        try show()
+        let press = press()
+        let question = try question("a")
+        let id = PressID.answer(session: "a", question: question.id)
+        await press.answer(try item("a"), question: question, index: 0, client: client)
+        XCTAssertEqual(press.answers.behavior(for: id), "0")
+        await press.answer(session: "a", question: question, index: 1, client: client)
+        press.answers.flush()
+        XCTAssertEqual(written(PhoneActions.answerQuestion).map { $0.fields["option_index"] },
+                       ["0"])
+    }
+
+    func testUndoOnOneScreenThenTheOtherScreensAnswerGoes() async throws {
+        try show()
+        let press = press()
+        let question = try question("a")
+        await press.answer(session: "a", question: question, index: 0, client: client)
+        press.undo(try item("a"), client: client)
+        await press.answer(try item("a"), question: question, index: 1, client: client)
+        press.undoAnswer(session: "a", question: question.id)
+        await press.answer(session: "a", question: question, index: 1, client: client)
+        press.answers.flush()
+        XCTAssertEqual(written(PhoneActions.answerQuestion).map { $0.fields["option_index"] },
+                       ["1"])
+    }
+
+    func testTheChatsQuestionSaysWhyTheMacTurnedItsAnswerDown() async throws {
+        try show()
+        let press = press()
+        let question = try question("a")
+        await press.answer(session: "a", question: question, index: 0, client: client)
+        press.answers.flush()
+        let sent = try XCTUnwrap(written(PhoneActions.answerQuestion).first)
+        XCTAssertEqual(press.answerNote(session: "a", question: question.id, client: client), "")
+        client.receipts.refuse(sent.id, detail: "the terminal is busy")
+        XCTAssertEqual(press.answerNote(session: "a", question: question.id, client: client),
+                       "the terminal is busy")
+        XCTAssertEqual(press.answerNote(session: "a", question: "another", client: client), "")
+    }
+
+    /// The later press wins over a hold made in the chat.
+    func testASpokenPickDropsTheChatsHold() async throws {
+        try show()
+        let press = AskPress(answers: .answers, authorize: { true })
+        let question = try question("a")
+        await press.answer(session: "a", question: question, index: 0, client: client)
+        _ = await AnswerBox.pickByVoice(index: 1, question: question, session: "a",
+                                        client: client)
+        press.answers.flush()
+        XCTAssertEqual(written(PhoneActions.answerQuestion).map { $0.fields["option_index"] },
+                       ["1"])
+    }
+
     /// The chat and the agent screen send from a task their hold starts.
     func testATaskStartedByAFlushKeepsThePass() async throws {
         try show(permissions: ["r"])

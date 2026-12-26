@@ -92,15 +92,13 @@ the victims, `_kill_now` writes the stop's `kill_switch` entry
 (`docs/pty-broker-contract.md`, *When it stops*), so it is never read as
 something that happened to the person.
 
-## The two surfaces, both armed then confirmed
+## The two surfaces, both confirmed
 
-- **The settings window's sidebar footer** — pinned there beside Restart and
-  Quit, on every section. `SettingsMenuModel.killRowId`, first in the
-  inventory and the only row in it with `danger` set (alarm ink and an alarm
-  edge; the title already carries the meaning, so colour is additive).
-  `SettingsWindowState`
-  gives it its own arming slot for the reason every armed verb has one. The
-  confirmed press sends `kill_all` on the panel's stdout channel — the
+- **Settings ▸ This Mac ▸ Stop everything…** (`SettingsMenuModel.killRowId`,
+  first in the inventory, drawn as red words). The press asks *Stop everything
+  now?* with **Stop everything** and **Keep running**. *Stop Everything…* in
+  the app menu and in More opens the same page with that question showing,
+  and never fires by itself. The confirmed press sends `kill_all` on the panel's stdout channel — the
   menu-bar app owns every process here, this one included. Nothing is sent
   back: the surface a reply would land on is one of the things being stopped.
 - **The emergency menu's leading row** — it leads because that menu exists for

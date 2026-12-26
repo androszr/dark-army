@@ -10,6 +10,7 @@ goal's park and wake, and the cleanup card's "ready when".
 """
 import json
 import sqlite3
+import time
 
 import pytest
 
@@ -482,7 +483,8 @@ async def test_the_answer_verb_reaches_the_daemon_with_the_echo(daemon):
     card = _parked(store)
     got = {}
 
-    async def answer(card_id, text, expected):
+    async def answer(card_id, text, expected, resend=False):
+        assert resend is False
         got.update(card_id=card_id, text=text, expected=expected)
         return True, "answered"
 
@@ -513,6 +515,10 @@ async def test_answering_a_bound_card_pushes_one_user_event(daemon,
         return True
 
     monkeypatch.setattr(d, "push_channel_event", push)
+    # A session Dark Army holds, with a channel: the reply box's route.
+    d._session_states["s1"] = {"state": "working", "provider": "claude",
+                               "last_event": time.time()}
+    monkeypatch.setattr(d, "_channel_for_session", lambda sid: {"port": 1})
     ok, detail = await d.answer_card_decision(card["id"], "keep it", QUESTION)
     assert ok, detail
     assert len(pushed) == 1

@@ -468,7 +468,7 @@ has been handed work. The ask grants nothing.
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
 | `delete_done` | Clear done in one project: `clear_done_cards(count, token, root)`. Deletes for good; needs `root`, `persons_word`, `expected_count` and `expected_token`, and a call without the true ones is refused with the project, the count, the number under Live and the current token. No every-project form |
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
-| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; an arming row (the kill switch, a removal) arms on the first press and fires on a second; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
+| `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
 `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need
@@ -550,7 +550,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -727,6 +727,14 @@ person's answer, handed on by <Lead>:* and only the quote for theirs, *Answer
 from <Lead>, not from the person:* before a Lead's answer on the card. A
 Lead's answer is pushed as Dark Army's (`kind="fleet"`), never as the user's,
 and the next run's brief does not call it the person's. A handed-on quote, the picks and the Lead's name go on the card's thread.
+
+**A Lead's answer that did not arrive** is on the card all the same, so the
+Lead's reply stays a success but says so: it did not reach the agent, why, and
+that the person can send it again from the card (where the agent has ended,
+that the next start carries it). The tab is credited and the card's thread
+written only once the line was accepted. Sent again by the person it is still
+the Lead's words; no Lead has Send again
+(`docs/steering-queue.md`, *An answer on a card*).
 
 **Judged again as it is typed.** The act carries a `lead` record (the Lead,
 the row, the pop-up's id, the question's stamp, the turn stamp) in the
@@ -1047,6 +1055,12 @@ question.
 helper could not repair, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
+**A review that ended without a verdict** and will not repeat reaches him
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
+review with no verdict (`merges.unjudged_cause`, position 10 of
+`chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
+that is requeued or waiting for room sends no stop line.
+
 **Whose question it is.** A Lead's closing block that only asks whether to
 merge is his (`chief.merge_owned`, asked first by `chief.question_owner`;
 counted as `why: merge`): an urgent settle line, no queue item. Two readings:
@@ -1291,12 +1305,11 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`, and a **Queue · N | Chat** switch under
-  the header (`ChiefQueuePane`; Queue when anything waits at the visit's
-  start).
-  - Comm moved into the Menu (`MenuSection.comm`).
+  once per visit with `chief_open`; his waiting questions are counted on the
+  bar's label, which opens the **Questions** page.
+  - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
-    `comm` lands on the Menu's Comm (`PhoneLanding`).
+    `comm` lands there (`PhoneLanding`).
 - **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
@@ -1592,7 +1605,7 @@ waiting (`tileBadge`), the top bar shows a `queued` tally beside
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
+**The phone.** The Chief Agent tab's **Questions** page draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A question goes in `state["carrying"]`

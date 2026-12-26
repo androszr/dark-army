@@ -899,6 +899,7 @@ struct MissionChatPane: View {
         lastSendWent = false
         if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
             let sid = session
+            AskPresses.shared.drop(session: sid)
             Task { @MainActor in
                 _ = await client.answerQuestion(sid, questionId: open.id, index: index)
             }
@@ -1672,6 +1673,8 @@ struct MissionChatPane: View {
         // pressed line ("/clear", a chip), which is no answer.
         let own = ownWords && expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
         let words = CommRules.line(from: expanded)
+        // Words that answer his open question drop an answer still held here.
+        if own != nil, !words.isEmpty { AskPresses.shared.drop(session: sid) }
         Task { @MainActor in
             let result: ActionResult
             if let own, !words.isEmpty {

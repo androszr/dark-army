@@ -29,7 +29,9 @@ row is not drawn; a 28 px "…" (hairline, radius 8) left of the pill opens
 `CommRules.menuLines(mission:)` — Needs me (Lead Agents only), Continue —
 a divider and *Clear chat* (danger), which types `/clear` at once on the
 Mac — picking it from the menu is the confirmation (18 Dec 2026); the phone
-still confirms with `CommRules.clearQuestion`. Agent Terminal-tab chats get it
+still confirms with `CommRules.clearQuestion`. The phone has no chips and
+no "…": its phrases, pictures and *Clear chat…* are behind the plus of its
+message field (`docs/phone-contract.md`, *The Comm tab talks to Lead Agents*). Agent Terminal-tab chats get it
 too, without Needs me, which asks about the fleet. An empty chat keeps the
 chips. Stop is the send button.
 
@@ -202,7 +204,7 @@ opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. With
 *Read the Chief Agent's replies aloud* on, his answer in the bubble is also
 read (*His replies read aloud*, below).
 
-**The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
+**The target (21 Dec 2026).** Settings ▸ General ▸ *Voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
 as `is not False`, set by the panel action `set_talk_to_chief`). On, a hold
 reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
@@ -216,7 +218,7 @@ ends the hold refused in `TalkRules.askingLine(.chief)` with **Open Chief Agent*
 (`.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`). Off, everything below is as before.
 
-**The switch and the key.** Settings ▸ General ▸ *Talk by voice*
+**The switch and the key.** Settings ▸ General ▸ *Voice*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
 and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
 Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
@@ -348,7 +350,8 @@ Agent*.
 While one single pick-one question is open (`CommChat.answersInOwnWords`: one
 question, not multi-select, with options), a line typed in the composer, in the
 Chief Agent's chat or Lead Agents', on the Mac (`MissionChatPane.send`) and the
-phone (`CommView.send`), posts `answer_question` with `other_text` instead of
+phone (`CommView.send`; the phone also offers **Say something else…** under a
+question standing in the field's place, which brings the field back), posts `answer_question` with `other_text` instead of
 `terminal_input`; the placeholder reads `CommChat.ownWordsPlaceholder`. The
 echo, the settle and the restore-on-refusal are the typed route's own. A line
 with a pasted picture or staged photos keeps the typed route, which the daemon
@@ -366,7 +369,7 @@ several-question answer draw none). Daemon side and refusals:
 Behind a switch, **off by default**, the Chief Agent's next reply after a line
 the person *spoke* is read aloud by the system's on-device voice
 (`AVSpeechSynthesizer`, default voice for the device language, no network). A
-typed line never makes him speak. Settings ▸ General ▸ *Talk by voice* ▸ *Read
+typed line never makes him speak. Settings ▸ General ▸ *Voice* ▸ *Read
 the Chief Agent's replies aloud*, preference `speak_replies` (new key, read as
 `is True`, carried in the context push, set by the panel action
 `set_speak_replies`; not proposable). The phone does not read aloud for now:
@@ -475,8 +478,9 @@ The words an agent receives do not change.
   question the name its tab has in the queue, served as the shape's `who`;
   once the asker asks again, only the later card has buttons
   (`CommChat.openEntries`); two matches are none; a several-part item is answered on the queue).
-  A press is `chief_queue_answer` and nothing else, held three seconds with
-  Undo (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
+  A press is `chief_queue_answer` and nothing else, held with Undo (three
+  seconds on the Mac, five on the phone, which asks Face ID at the tap when away
+  and writes the answer down without a task) (`CommChat.AnswerHold`, one shared `ChatAnswerHold` per client, so
   hiding the panel or changing tabs cancels nothing; quitting inside the hold
   sends nothing, and the phone sends at once when it leaves the foreground).
   A button and a plain option draw the name over its explanation, whole; only
@@ -502,7 +506,9 @@ The words an agent receives do not change.
   several commits each comma part speaks for its own. SHIP and STOP come
   from a `VERDICT:` line alone, conflict and failed check from `Merge stopped
   on …`. The ticked checks end at the Verified list. A chip copies the
-  hash; no chip merges, pushes or starts.
+  hash; no chip merges, pushes or starts. The phone adds one verb under the
+  report: **Merge** when it names exactly one card the Mac offers Review &
+  merge for (held five seconds with Undo), else **Open card**.
 
 **Raw** on every card shows the verbatim words. A card chip is drawn when
 exactly one board card has that title and project, or the row names the card's

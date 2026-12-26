@@ -816,6 +816,9 @@ against the tree on that date; the digests are the bound, the counts a reading.
 ```json
 {
  "exceptions": {
+  "602f3af9a2c4": {
+   "replacement": "docs/context-panel.md, '**What can be answered is answered where it is read, on both surfaces**'",
+   "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
    "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
    "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
@@ -955,7 +958,6 @@ against the tree on that date; the digests are the bound, the counts a reading.
   "59180d68faf7": "docs/context-board.md",
   "5a2e75388331": "docs/context-board.md",
   "5ae52505c5ca": "docs/context-board.md",
-  "602f3af9a2c4": "docs/context-panel.md",
   "62d471b527bd": "docs/context-host.md",
   "64bda82b7bfb": "docs/context-panel.md",
   "6611c6b0b977": "docs/context-development.md",

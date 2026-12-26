@@ -41,20 +41,25 @@ struct DashboardView: View {
     /// Opens the Terminals view on Lead Agents' terminals.
     var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
-    /// is All. The rail is covered while the dashboard is up, so the
-    /// headline's picker writes it back through `onScope` — the one choice,
-    /// never a copy of its own.
+    /// is All. The band writes it back through `onScope`, never keeping a
+    /// copy of its own.
     var scope: Set<String> = []
     /// Every project the board knows, for `DashboardRules.scopeLabel`.
     var projectNames: [String] = []
-    /// The picker's choice: `""` is All, else that one project (the rail's
-    /// own Show only).
+    /// The band's "+2 elsewhere": `""` is All, the rail's own choice.
     var onScope: (String) -> Void = { _ in }
     /// Set by ⇧⌘M: the Map opens expanded, once.
     var mapAsked: Binding<Bool> = .constant(false)
     /// A box's laid-out width ("cell.working", "machine"), for the test that
     /// holds the page to a narrow pane.
     var onBoxWidth: (String, CGFloat) -> Void = { _, _ in }
+    /// Who holds the keyboard among the band's cards, shared with the window.
+    var band = AskBandState()
+    var presses: AskPresses = .shared
+    /// The needs cell and the band's "Next waiting": the window's own ⌘J.
+    var onNextWaiting: () -> Void = {}
+    /// "All 6": the coral count's list.
+    var onAllWaiting: () -> Void = {}
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -149,8 +154,7 @@ struct DashboardView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: DashboardDense.rowGap) {
-                    headline(f)
-                        .frame(height: DashboardDense.headlineHeight)
+                    askBand(f)
                     if mapExpanded {
                         mapPanel(f)
                     } else {
@@ -171,7 +175,8 @@ struct DashboardView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .background(Theme.bg)
+        // The band's own canvas, so its ink reads on it in either look.
+        .background(Look.canvas)
         // The dashboard is mounted only while it is open, so this runs only
         // then — and only while the window is visible; a hidden window
         // cancels the loop and a shown one restarts it.
@@ -192,78 +197,18 @@ struct DashboardView: View {
         .onChange(of: mapAsked.wrappedValue, initial: true) { _, _ in takeMapAsk() }
     }
 
-    // MARK: - headline: the live light
+    // MARK: - what needs you
 
-    private func headline(_ f: Figures) -> some View {
-        HStack(spacing: 14) {
-            LivePulse(state: DashboardRules.pulse(connected: client.connected,
-                                                  working: f.working))
-            Text(pulseWords(f))
-                .font(Theme.mono(12, weight: .semibold))
-                .foregroundStyle(client.connected ? Theme.phosphor : Theme.alarm)
-            // The scope is named in the top bar's prompt (`~/dashboard/` +
-            // `ProjectScopeLabel`) and chosen here, the board's rail being
-            // covered by this page.
-            scopePicker
-            Spacer(minLength: 8)
-            if client.connected {
-                lastChangeStamp(f.snapshot.generatedAt)
-            }
-        }
-    }
-
-    /// Which project the page is about: All, or one project — History's
-    /// picker's shape, writing the rail's choice (`onScope`).
-    private var scopePicker: some View {
-        let label = DashboardRules.scopeLabel(selected: scope, allNames: projectNames)
-        let all = label == "All projects"
-        return Menu {
-            Button("All projects") { onScope("") }
-            ForEach(projectNames, id: \.self) { name in
-                Button(projectFilterDisplayName(name)) { onScope(name) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(all ? "all projects" : label)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(all ? Theme.dim : Theme.phosphor)
-                    .lineLimit(1)
-                Text("▾").font(Theme.mono(9)).foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(all ? Theme.line : Theme.phosphor, lineWidth: 1))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .clickable()
-        .accessibilityLabel("Project")
-        .accessibilityValue(label)
-    }
-
-    /// When the picture last changed, its "ago" ticking whenever its words
-    /// change (`DashboardAgeClock`) — a leaf clock, drawn only while the
-    /// window can be seen.
-    @ViewBuilder
-    private func lastChangeStamp(_ stamp: Double) -> some View {
-        if client.visible {
-            TimelineView(DashboardAgeClock(since: stamp)) { context in
-                lastChangeText(stamp, now: context.date.timeIntervalSince1970)
-            }
-        } else {
-            lastChangeText(stamp, now: Date().timeIntervalSince1970)
-        }
-    }
-
-    @ViewBuilder
-    private func lastChangeText(_ stamp: Double, now: Double) -> some View {
-        if let words = DashboardRules.lastChange(generatedAt: stamp, now: now) {
-            Text(words)
-                .font(Theme.mono(10).monospacedDigit())
-                .foregroundStyle(Theme.dim)
-                .lineLimit(1)
-        }
+    private func askBand(_ f: Figures) -> some View {
+        AskBand(items: f.shownInbox,
+                elsewhere: max(0, inbox.count - f.shownInbox.count),
+                snapshot: f.snapshot, link: client.link,
+                working: max(0, f.tileWorking - f.tileHelpers),
+                nextFinish: AskBandRules.nextFinish(f.cards),
+                headOnly: mapExpanded, dismiss: dismiss, state: band, presses: presses,
+                onOpen: { open($0, place: "needs_you_row") },
+                onBoard: onBoard, onNext: onNextWaiting, onAll: onAllWaiting,
+                onEverywhere: { onScope("") })
     }
 
     // MARK: - machine: the last hour
@@ -473,17 +418,10 @@ struct DashboardView: View {
                             + "\(owner.processes) process\(owner.processes == 1 ? "" : "es")")
     }
 
-    private func pulseWords(_ f: Figures) -> String {
-        guard client.connected else { return "offline — Dark Army is not answering" }
-        let across = f.narrowed ? " across all projects" : ""
-        return f.withMission > 0 ? "live · \(f.withMission) working" + across : "live · quiet" + across
-    }
-
     // MARK: - the strip: five counts, each one press from what it counts
 
     private func strip(_ f: Figures, _ proxy: ScrollViewProxy) -> some View {
         let queue = DashboardDense.reviewQueue(f.cards)
-        let oldest = DashboardDense.oldestAsk(f.shownInbox)
         let cells = DashboardDense.cells(
             waiting: f.shownInbox.count,
             elsewhere: max(0, inbox.count - f.shownInbox.count),
@@ -508,21 +446,10 @@ struct DashboardView: View {
         func cellView(_ cell: DashboardDense.Cell) -> some View {
         switch cell.kind {
         case .needs:
-            DashStripCell(cell: cell, rows: f.shownInbox
-                .filter { $0.id != oldest?.id }
-                .map { item in
-                    DashListRow(id: item.id, title: item.title) {
-                        open(item, place: "list_row")
-                    }
-                }, onList: { countPress("needs_you_cell", "list") }, onMore: onBoard) {
-                if let oldest {
-                    open(oldest, place: "needs_you_cell")
-                } else {
-                    // Nothing in the scope: what waits elsewhere,
-                    // or the board.
-                    countPress("needs_you_cell", "open")
-                    onInbox()
-                }
+            DashStripCell(cell: cell) {
+                countPress("needs_you_cell", "open")
+                // With nothing waiting the press still goes to the board.
+                if inbox.isEmpty { onInbox() } else { onNextWaiting() }
             }
         case .working:
             DashStripCell(cell: cell) {
@@ -569,7 +496,7 @@ struct DashboardView: View {
     }
 
     private func open(_ item: InboxItem, place: String) {
-        countPress(place, DashboardDense.needsWord(for: item.wire) == "Answer" ? "answer" : "open")
+        countPress(place, AskRowVerb.word(for: item.wire) == "Answer" ? "answer" : "open")
         onOpenItem(item)
     }
 
@@ -608,22 +535,19 @@ struct DashboardView: View {
     private func stack(_ f: Figures) -> some View {
         let agents = f.snapshot.agents
         return DashboardStack(
-            needs: f.shownInbox,
             underWay: DashboardDense.underWay(f.cards),
             landed: DashboardDense.landed(f.cards),
             face: { session in
                 guard let (agent, bucket) = agents.row(session: session) else { return nil }
                 return (Cast.character(for: agent), Cast.state(forBucket: bucket))
             },
-            onOpenItem: { open($0, place: "needs_you_row") },
             onCardVerb: { card, verb in
                 press(card, verb,
                       place: card.column == "in_progress" ? "under_way_row" : "landed_row")
             },
             dispatchEnabled: f.snapshot.board.dispatchEnabled,
             limits: AnyView(UsageDialRow(client: client, place: .dashboard)),
-            limitsTag: f.narrowed ? "all projects" : nil,
-            dismiss: dismiss)
+            limitsTag: f.narrowed ? "all projects" : nil)
     }
 
     // MARK: - the bottom row: machine, using this Mac
@@ -843,46 +767,6 @@ struct DashboardAgeClock: TimelineSchedule {
                             : since + Double((s / 3600 + 1) * 3600)
         let early = Clocks.wholeSecond(after: Date(timeIntervalSince1970: edge - 2))
         return max(early, oneSecond)
-    }
-}
-
-/// The green light that says the picture is live: a dot whose ring breathes
-/// out while the fleet works, holds still while it is quiet, and turns red
-/// when the daemon stops answering. Honours Reduce Motion — the ring stays,
-/// the breathing stops.
-struct LivePulse: View {
-    let state: DashboardRules.Pulse
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var beat = false
-
-    private var ink: Color { state == .offline ? Theme.alarm : Theme.phosphor }
-    private var animates: Bool { state == .live && !reduceMotion }
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(ink.opacity(animates ? (beat ? 0 : 0.7) : 0.35), lineWidth: 2)
-                .frame(width: 18, height: 18)
-                .scaleEffect(animates ? (beat ? 1.6 : 0.7) : 1)
-            Circle()
-                .fill(ink)
-                .frame(width: 9, height: 9)
-                .shadow(color: ink.opacity(0.8), radius: animates ? 5 : 2)
-        }
-        .frame(width: 28, height: 28)
-        .onAppear { restart() }
-        .onChange(of: animates) { _, _ in restart() }
-        .accessibilityElement()
-        .accessibilityLabel(state == .offline ? "Offline" : state == .live ? "Live, working" : "Live, quiet")
-    }
-
-    private func restart() {
-        beat = false
-        guard animates else { return }
-        let beatForever = Animation.easeOut(duration: 1.4).repeatForever(autoreverses: false)
-        Motion.animate(beatForever, reduced: reduceMotion) {
-            beat = true
-        }
     }
 }
 

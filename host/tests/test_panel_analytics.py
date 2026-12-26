@@ -43,10 +43,12 @@ USAGE_EVENTS = (
     "page_link_shown", "page_copy_opened", "page_emails_copied",
     "panel_undo_pressed",
     "document_text_copied",
+    "settings_question_answered",
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
     "card_window_opened", "terminals_toggled", "permission_answer_pressed",
+    "ask_answered_in_place",
     "account_handoff_switched", "autopilot_fix_pressed",
     "hard_rules_opened",
 )
@@ -58,6 +60,8 @@ VALID = {
     "terminals_toggled": {"open": True},
     "project_selected": {"waiting": True, "working": False},
     "permission_answer_pressed": {"allow": False},
+    "ask_answered_in_place": {"where": "band", "kind": "question",
+                              "via": "key", "outcome": "sent"},
     "account_handoff_switched": {"on": True},
     "autopilot_fix_pressed": {"ok": True},
     "machine_processes_expanded": {"kind": "app", "sort": "ram"},
@@ -79,6 +83,7 @@ VALID = {
     "panel_composer_closed": {
         "outcome": "kept_draft", "prepared": True, "resumed": False,
         "failed_saves": 1, "duration_seconds": 40},
+    "settings_question_answered": {"question": "unpair", "answer": "keep"},
     "settings_section_viewed": {"section": "models", "via": "sidebar",
                                 "duration_seconds": 9},
     "setting_changed": {"setting": "set_board_compact", "control": "toggle",

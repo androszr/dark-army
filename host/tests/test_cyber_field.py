@@ -32,21 +32,27 @@ def test_the_mac_and_the_phone_share_one_file():
 
 
 def test_both_comm_composers_are_the_cyber_field():
-    comm = (PHONE / "CommView.swift").read_text()
-    assert "CyberTextField(text: $draft" in comm
-    assert "CyberDockRain(sentAt: sentAt" in comm
-    assert "CyberEdgeSweep(sentAt: sentAt)" in comm
+    # The phone's message field is the same UIKit field, plain: the system's
+    # caret and no letter effects, rain or edge sweep.
+    field = (PHONE / "MessageField.swift").read_text()
+    assert "CyberTextField(text: text" in field and "plain: true" in field
+    assert "CyberDockRain" not in field and "CyberEdgeSweep" not in field
+    composer = (PHONE / "CyberComposer.swift").read_text()
+    assert "var plain: Bool = false" in composer
+    assert "textView.hidesCaret = false" in composer
+    assert "if !view.plain { view.layer2.typed(old: old, new: text) }" in composer
     mac = (PANEL / "MissionChatPane.swift").read_text()
     assert "CyberTextFieldMac(text: $draft" in mac
     assert "CyberDockRainMac(sentAt: sentAt" in mac
     assert "CyberEdgeSweepMac(sentAt: sentAt)" in mac
-    # The pinned composer under an agent's chat on the phone, and only it.
+    # The pinned composer under an agent's chat on the phone keeps the effects.
     box = (PHONE / "AnswerBox.swift").read_text()
     assert "if part == .composer {\n            CyberTextField(" in box
 
 
 def test_a_send_stamps_the_episode_and_clears_it_after():
-    for path in (PHONE / "CommView.swift", PANEL / "MissionChatPane.swift"):
+    # The phone's plain message field plays no episode.
+    for path in (PANEL / "MissionChatPane.swift",):
         text = path.read_text()
         assert "sentAt = stamp" in text
         assert "CyberField.enterTime + 0.1" in text
@@ -115,21 +121,15 @@ def test_the_phone_composers_scale_with_dynamic_type():
     # Set only when the caller hands in a new font, so UIKit's own rescale
     # is never undone on the next update.
     assert "if coordinator.appliedFont != font {" in composer
-    for name in ("CommView.swift", "AnswerBox.swift"):
-        text = (PHONE / name).read_text()
-        assert "font: CyberTextField.scaledMono(13)," in text, name
-        assert "UIFont.monospacedSystemFont(ofSize: 13" not in text, name
+    box = (PHONE / "AnswerBox.swift").read_text()
+    assert "font: CyberTextField.scaledMono(13)," in box
+    assert "UIFont.monospacedSystemFont(ofSize: 13" not in box
+    # The message field uses the system face, scaled the same way.
+    field = (PHONE / "MessageField.swift").read_text()
+    assert "CyberTextField.scaledSystem(17)" in field
+    assert "UIFontMetrics(forTextStyle: .body).scaledFont(for: UIFont.systemFont(ofSize: size))" in composer
 
 
-def test_the_comm_dock_mic_and_photo_are_two_squares_in_a_row():
-    comm = (PHONE / "CommView.swift").read_text()
-    row = comm.split("HStack(spacing: 4) {\n                MicButton(id: \"comm.ask\"", 1)
-    assert len(row) == 2, "the mic and photo sit in one HStack"
-    assert row[1].lstrip().split("\n", 2)[1].strip() == "photoButton"
-    photo = comm.split("private var photoButton: some View {", 1)[1].split("\n    }\n", 1)[0]
-    assert ".frame(width: 44, height: 44)" in photo
-    mic = (PHONE / "Dictation.swift").read_text()
-    assert ".frame(width: compact ? 44 : nil, height: compact ? 44 : nil)" in mic
 
 
 def test_the_persons_bubble_is_prose_at_body_size():
