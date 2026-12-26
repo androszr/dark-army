@@ -129,14 +129,7 @@ final class TerminalTabRowTests: XCTestCase {
     func testEscapeInThePopUpKeepsTheSession() throws {
         mount([item("a"), item("b")])
         pressCross(1)
-        window.settle(0.6)
-        let popup = try XCTUnwrap(window.window.childWindows?.first, "the question is a pop-up")
-        let escape = try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-            windowNumber: popup.windowNumber, context: nil, characters: "\u{1b}",
-            charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-        popup.sendEvent(escape)
-        window.settle(0.6)
+        try key("\u{1b}", code: 53, in: popup())
         XCTAssertNil(desk.question)
         XCTAssertEqual(acted, [])
     }

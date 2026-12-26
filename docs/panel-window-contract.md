@@ -368,7 +368,7 @@ intent sent to the view (`KeyRouter.send`).
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
 | ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
-| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
+| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; ⌘W asks about a tab that can be closed (*The tab row*), else hides the panel, and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
 
 Ordering inside the function is load-bearing: ⇧⏎ / ⌥⏎ first (Shift alone would

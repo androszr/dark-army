@@ -578,7 +578,9 @@ struct MissionTerminalColumn: View {
     /// up again by id.
     private func closeTab(_ question: TerminalTabQuestion) {
         desk.question = nil
-        guard !busy, let tab = mission.tabs.first(where: { $0.id == question.tabId }) else {
+        guard !busy else { return }
+        guard let tab = mission.tabs.first(where: { $0.id == question.tabId }) else {
+            desk.drop(question)
             return
         }
         if question.byKey { PanelUsage.shared.stamp(.key) }
@@ -620,7 +622,9 @@ struct MissionTerminalColumn: View {
                             .padding(.vertical, 4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if extra != nil, !note.isEmpty {
+                    // Main's too: a refused + or rename is said on every tab.
+                    // With no live session the block below says it.
+                    if activeAlive, !note.isEmpty {
                         Text(note)
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.attention)

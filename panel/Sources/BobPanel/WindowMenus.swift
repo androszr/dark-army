@@ -198,14 +198,19 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// open it does nothing; otherwise the window that has the keys closes,
     /// as it always did.
     @objc private func pressClose(_ sender: NSMenuItem) {
-        if keys.tabQuestionOpen { return }
-        if let main = window(), keyWindow() === main, main.attachedSheet == nil,
+        let key = keyWindow()
+        // Only where the question is: Settings, opened over it, still closes.
+        if keys.tabQuestionOpen,
+           key == nil || key === window() || KeyRouter.popupKeepsKeys(key, main: window()) {
+            return
+        }
+        if let main = window(), key === main, main.attachedSheet == nil,
            keys.terminalFocused, nav.commandState.closableTab {
             nav.noteAsked()
             keys.send(.window(.closeTerminal), fromMenu: true)
             return
         }
-        keyWindow()?.performClose(sender)
+        key?.performClose(sender)
     }
 
     @objc private func press(_ sender: NSMenuItem) {

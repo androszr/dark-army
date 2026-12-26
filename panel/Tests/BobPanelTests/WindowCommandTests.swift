@@ -133,6 +133,10 @@ final class WindowCommandTests: XCTestCase {
         try commandW()
         XCTAssertEqual(main.closes, 2)
         XCTAssertEqual(keys.event?.seq, sent, "a held ⌘W answers and doubles nothing")
+        key = settings
+        try commandW()
+        XCTAssertEqual(settings.closes, 1, "another window closes under an open question")
+        key = main
 
         keys.tabQuestionOpen = false
         XCTAssertTrue(file.performKeyEquivalent(with: try XCTUnwrap(NSEvent.keyEvent(
@@ -144,7 +148,7 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(main.closes, 2)
         key = settings
         try commandW()
-        XCTAssertEqual(settings.closes, 1)
+        XCTAssertEqual(settings.closes, 2)
         XCTAssertEqual(main.closes, 2)
     }
 

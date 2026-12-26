@@ -109,6 +109,10 @@ def test_close_asks_one_question_and_end_keeps_its_inline_pair():
     assert "missionTabClose" not in arm, "asking never closes on its own"
     close = _func("private func closeTab(", "var body: some View")
     assert "mission.tabs.first(where: { $0.id == question.tabId })" in close
+    assert "desk.drop(question)" in close, "a tab already gone is said, not swallowed"
+    # A refused + or rename on main is said under the row too.
+    assert "if activeAlive, !note.isEmpty {" in _column()
+    assert "if extra != nil, !note.isEmpty" not in _column()
     # End: the trailing button arms, the pair below confirms.
     rail = code[code.index("struct CommRail: View"):code.index("struct MissionTerminalColumn")]
     controls = rail[rail.index("private var controls: some View"):rail.index("private var endConfirm")]
