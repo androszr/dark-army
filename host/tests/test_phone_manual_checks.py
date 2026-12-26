@@ -61,7 +61,7 @@ def test_the_phone_screen_clips_no_prose_and_titles_are_literal():
     text = (PHONE / "ManualChecksView.swift").read_text()
     assert ".lineLimit(" not in text
     titles = re.findall(r"\.navigationTitle\(([^)]*)\)", text)
-    assert titles == ['"manual checks"', '"manual checks"']
+    assert titles == ['"Checks for you"', '"Checks for you"']
     # The reads ride the sealed kind, the path in the JSON body.
     client = (PHONE / "Client.swift").read_text()
     assert 'kind: "manual_checks"' in client
@@ -148,14 +148,15 @@ def test_the_mac_window_clears_its_search_when_aimed_at_a_file():
     assert "root: query.2" in view
 
 
-def test_the_phone_reader_header_follows_a_landed_press():
+def test_the_phone_reader_shows_a_verdict_once_the_mac_has_it():
     view = (PHONE / "ManualChecksView.swift").read_text()
     reader = view.split("struct ManualCheckReaderView: View {", 1)[1]
-    assert "private var shown: ManualCheckEntry { recordedEntry ?? entry }" in reader
-    assert "ManualCheckRules.outcomeLine(shown)" in reader
-    assert "ManualCheckRules.outcomeLine(entry)" not in reader
-    assert "recordedEntry = landed" in reader
-    assert "if let updated { openedEntry = updated }" in view
+    assert "@State private var entry: ManualCheckEntry" in reader
+    assert "ManualCheckPages.verdict(" in reader
+    assert "case .recorded(let status) = verdict" in reader
+    assert "ManualCheckRules.outcomeLine(recorded(status))" in reader
+    assert "client.enqueueHeld(action: PhoneActions.boardManualOutcome" in reader
+    assert "await onRecorded()" in reader
 
 
 def test_a_failed_mac_read_is_not_a_refused_file():
