@@ -47,7 +47,7 @@
 		<true/>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Dark Army uses the camera to scan the pairing code shown on your Mac.</string>
+	<string>Dark Army uses the camera to scan the pairing code shown on your Mac. It also takes a picture for a message you write.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Dark Army asks for Face ID each time you open it, before showing anything from your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>

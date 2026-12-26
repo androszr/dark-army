@@ -1116,7 +1116,7 @@ What changed, and what it measured:
   error line, else nothing (the failure reader both helpers share,
   `docs/agent-pack.md`), so two different failures no longer compare equal.
   `host/tests/test_ship_gate.py` runs it on a throwaway repository.
-- **Four failure classes.** `YOURS` (the delta touches the test or its
+- **Three failure classes.** `YOURS` (the delta touches the test or its
   module, or a tree the test greps *and* the id is green at the baseline,
   or the id is green at the baseline),
   `PRE-EXISTING` (red at the baseline too — never fixed in the run) and
@@ -1125,8 +1125,7 @@ What changed, and what it measured:
   `.claude/agents/`, `.codex/agents/`, `.grok/agents/` for tests that read
   them). Two cards building in one
   tree stop sorting each other's red tests. An unbuildable baseline still
-  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`. `FLAKY` is the
-  fourth, below (*24 Dec 2026*).
+  classifies those dirty sources as `IN-FLIGHT`, not `YOURS`.
 - **The full suite runs once per clean run when the tree is unchanged** — the
   implementer's, which the verifier's own `gate.sh reuse` re-proves — and
   twice when it answers `RERUN`; after a fix only the failing ids and the
@@ -1174,24 +1173,15 @@ parenthesis). The test's own file and its module still own at once, with no
 replay. A `docs/` delta had made an inventory failure that predated the card
 `YOURS`.
 
-**24 Dec 2026 — the answer FLAKY, only with proof.** An id no file name owns,
-green at the baseline and not in flight, goes to `tools/flaky_tests.py check`
-(at most 20 such ids a call). It says `FLAKY` only when the whole change is
-known (the delta list, the tree against the baseline head and against the merge
-base with main), every changed path is a plain file that exists, no name leads
-from a changed path to the test, the test passes alone under `sandbox-exec`
-with every changed file, an added file's folder listing and git's folders
-killing whoever opens them, a control read in the same fence shows in the
-system log with nothing else beside it, changed test files do not break it in
-one process, and the row is written. Every doubt is `YOURS`. The excuse is kept
-in `$SCRATCH/flaky.txt` with `gate.sh fingerprint flaky` (HEAD, every path's
-mode and bytes), so an edit, a commit or a rename means judging again; the
-checks of one classify share 300 s, after which the answer is `YOURS`;
-a run red only on such ids is free like a pre-existing one. The merge check
-does not know the word. `conftest.py` imports the daemon, so over the last 120
-merged cards only 14 (12 %) left any test out of reach: an ordinary daemon card
-never gets this answer. `python3 tools/flaky_tests.py list` prints the tests
-named most often; one on three or more cards is a fault to file.
+**24 to 25 Dec 2026 — a fourth answer, tried and dropped.** An id green at the
+baseline and owned by nobody could be called flaky when it passed alone in a
+kernel sandbox that refused every changed file. The sandbox ended each process
+it refused, and macOS opened a crash window for each one, in every full suite.
+Without the kill the system log was the only proof against a test that hid the
+refusal, and 5 of 189 tries excused a guilty test: nothing was logged and no
+loss was reported. It had excused no test in real use. The person chose that
+such an id is always `YOURS`, so the answer must not come back; a test that
+fails by chance is fixed at its cause.
 
 **7 Dec 2026 — the fast tier in fix loops.** The fix loop after a red final
 run is the failing ids plus the targeted files (`pytest-targeted`), then the

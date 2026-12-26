@@ -17,6 +17,8 @@ enum WindowCommand: Hashable {
     case column, sidebar, bigger, smaller, actualSize, fullScreen
     case shortcuts, flags, settings, newCard, newTerminal, closeWindow
     case minimise, hide, quit
+    /// Read the page again, press its one button, copy what is chosen.
+    case refresh, mainPress, copyPath
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -38,6 +40,7 @@ struct WindowKey: Hashable {
         if command { out += "⌘" }
         switch character {
         case "\t": out += "⇥"
+        case "\r": out += "↩"
         default: out += character.uppercased()
         }
         return out
@@ -123,6 +126,10 @@ enum WindowCommands {
         ("O", "Something else"), ("Esc", "Deny, or let go"),
     ]
 
+    /// Keys that a field or a hosted terminal keeps for itself, and that do
+    /// nothing outside the page they act on.
+    static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
+
     static let table: [Row] = places + projects + agents + going + window
 
     private static let places: [Row] = WindowPlace.views.map { place in
@@ -180,6 +187,12 @@ enum WindowCommands {
             menu: .go, group: .going, analytics: "open_palette"),
         Row(command: .searchView, title: "Search This View", keys: [.command("f")],
             menu: .go, group: .going, analytics: "search_view"),
+        Row(command: .mainPress, title: "Press the Page's Button",
+            keys: [.command("\r", code: 36)], menu: .none, group: .going,
+            analytics: "main_press"),
+        Row(command: .copyPath, title: "Copy Path",
+            keys: [.command("c", option: true, code: 8)], menu: .none, group: .going,
+            analytics: "other"),
     ]
 
     private static let window: [Row] = [
@@ -199,6 +212,9 @@ enum WindowCommands {
         Row(command: .fullScreen, title: "Full Screen",
             keys: [.command("f", control: true)], menu: .view, group: .window,
             analytics: "full_screen"),
+        Row(command: .refresh, title: "Refresh",
+            keys: [.command("r", shift: true, code: 15)], menu: .view, group: .window,
+            analytics: "refresh"),
         Row(command: .shortcuts, title: "Keyboard Shortcuts",
             keys: [.command("/")], menu: .app, group: .window,
             analytics: "toggle_keys"),
@@ -241,7 +257,7 @@ enum WindowCommands {
                         terminal: Bool = false) -> WindowCommand? {
         for row in table where !appKitOwn.contains(row.command) {
             for key in row.keys {
-                if terminal, !passesTerminal(key) { continue }
+                if terminal, !passesTerminal(key) || pageKeys.contains(row.command) { continue }
                 if key.matches(keyCode: keyCode, characters: characters,
                                command: command, option: option,
                                control: control, shift: shift) {
@@ -260,6 +276,10 @@ struct WindowCommandState: Equatable {
     var canForward = false
     var projects: [String] = []
     var canNewTerminal = false
+    /// The place on show has a Refresh, a main button and a path (the Library).
+    var pageKeys = false
+    /// Something is drawn over the page, so its main button waits.
+    var pageCovered = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -269,6 +289,8 @@ struct WindowCommandState: Equatable {
         case .nextWaiting, .needsList: return needs > 0
         case .project(let n): return n <= projects.count
         case .newTerminal: return canNewTerminal
+        case .refresh, .copyPath: return pageKeys
+        case .mainPress: return pageKeys && !pageCovered
         default: return true
         }
     }

@@ -168,6 +168,20 @@ class FastTrackMixin:
         name = "_fast_pushes" if pushed else "_fast_lines"
         self.__dict__.setdefault(name, set()).add(session_id)
 
+    def _fast_marks(self, session_id: str) -> tuple:
+        """What `_fast_wrote` is about to change, for `_fast_unwrote`."""
+        return (session_id in (self.__dict__.get("_fast_lines") or ()),
+                session_id in (self.__dict__.get("_fast_person") or ()))
+
+    def _fast_unwrote(self, session_id: str, marks: tuple) -> None:
+        """The line `_fast_wrote` announced was never typed: put `marks` back,
+        or the person's next prompt would be read as Dark Army's."""
+        marked, person = marks
+        if not marked:
+            self.__dict__.setdefault("_fast_lines", set()).discard(session_id)
+        if person:
+            self.__dict__.setdefault("_fast_person", set()).add(session_id)
+
     def _fast_prompted(self, session_id: str, who: str) -> None:
         """A prompt nothing but a person or Dark Army sends (never a helper's
         hand-back) started a turn; `who` is `_lead_note_turn`'s reading."""
