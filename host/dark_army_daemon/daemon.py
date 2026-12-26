@@ -77,6 +77,7 @@ from . import grok_roster
 from . import history
 from . import jobs_store
 from . import lan_hosts
+from . import lead_route
 from . import link_timing
 from . import bearings
 from . import dashboard_memory
@@ -171,7 +172,7 @@ from .daemon_fast_track import FastTrackMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL, LeadRouteMixin
+from .daemon_lead_route import LeadRouteMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -6780,7 +6781,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = self._lead_may_deliver(lead)
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
         if session_id in self._prompts_by_session():
             # Same trap `answer_question` documents: a relayed tool-approval
             # dialog owns the input line, and our Enter would confirm *its*
@@ -6873,7 +6874,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             session_id, pid, questions, groups, still_clear=still_clear)
         if dropped:
             await self._lead_words_dropped(lead, dropped[0])
-            return False, PERSONS_ONLY_REFUSAL
+            return False, lead_route.refusal_words(dropped[0])
         if ok:
             await self._lead_delivered(lead, ", ".join(
                 "+".join(str(i + 1) for i in g) for g in groups))
@@ -6913,7 +6914,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         try:
             # A Lead's pick, asked right before the keys.
             if still_clear is not None and not still_clear():
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words("changed")
             if other_text:
                 # The person's own words, typed into the free-text row. See
                 # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
