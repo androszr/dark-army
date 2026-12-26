@@ -358,7 +358,9 @@ through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
 
 **Review & merge lines up per project**, two unrelated cards side by side in
-Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
+Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
+line's order is `merge_order.py`'s: what most cards wait for, then priority,
+then time, or a Lead's order by hand:
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until a

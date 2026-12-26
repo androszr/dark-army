@@ -92,7 +92,7 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A custom layout answers for its alignment.** `BoardBeside` returns nil;
   SwiftUI's default measured the whole Board to answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
-  again when its project moved, or after 30 seconds, not on every pass.
+  again when its project moved, or after 60 seconds, not on every pass.
 - **Git is asked once per change.** The merge lanes remember branch tips by the
   repository's fingerprint: 1,150 git processes a minute became 26.
 - **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
