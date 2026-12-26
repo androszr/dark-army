@@ -4286,3 +4286,15 @@ def test_the_switch_turned_off_at_the_last_moment_installs_nothing(monkeypatch):
     app._on_standing_restart("abc")
     assert app._daemon.answers == [("restart", "switched_off")]
     assert ran == []
+
+
+def test_the_delivery_leads_switch_is_off_until_pressed_saved_and_fed(monkeypatch):
+    from dark_army_menubar import app as A
+    saved = {}
+    monkeypatch.setattr(A, "save_preferences",
+                        lambda updates=None, **kw: saved.update(updates))
+    app = _context_app(_daemon=_StandingDaemon())
+    app.PANEL_ACTIONS["set_factory_fixes"](app, True)
+    assert saved == {"factory_fixes": True}
+    assert app._daemon.factory_fixes_enabled is True
+    assert A.preferences.DEFAULTS["factory_fixes"] is False

@@ -36,6 +36,7 @@ struct ScoutPlace<Chat: View, Ideas: View>: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .clickable()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
             }
@@ -97,7 +98,10 @@ struct ScoutDayStrip: View {
                 get: { day.orders }, set: { set("orders", $0) }))
                 .toggleStyle(.checkbox)
                 .clickable()
-                .help("At most one a day and three a week. Only you can start what he orders.")
+            Text("At most one a day and three a week. Only you can start what he orders.")
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Picker("Reads after", selection: Binding(
                     get: { day.hour }, set: { set("hour", $0) })) {

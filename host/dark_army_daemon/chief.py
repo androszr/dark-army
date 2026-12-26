@@ -211,7 +211,7 @@ MAX_DELEGATION_CHARS = 2000
 #: equal by `test_chief_delegate_balance.py`.
 DELIVERY_CHARS = 2000
 #: Who Bob may hand work to.
-DELEGATES = ("mission", "support", "scout")
+DELEGATES = ("mission", "support", "delivery", "scout")
 #: The most Lead Agents conversations on Claude (the main tab and its
 #: extras) Bob keeps busy at once: when every one is working and fewer than
 #: this are open, he opens one more rather than queue behind a busy one.
@@ -825,6 +825,8 @@ def who_of(target: str, label: str = "") -> str:
     """`Lead Agents` / `Support Agents`, with the tab when there is one."""
     if target == "scout":
         return "Scout"            # one of him, so no tab name
+    if target == "delivery":
+        return "the Delivery Lead"            # one of it, so no tab name
     who = "Lead Agents" if target == "mission" else "Support Agents"
     return f"{who} ({label})" if label else who
 

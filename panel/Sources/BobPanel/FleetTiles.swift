@@ -394,7 +394,11 @@ enum FleetTiles {
         case "card-review-merge": return "review & merge"
         case "card-merge-fix": return "merge fix"
         case "maintenance": return "maintenance"
-        default: return isSupport(agent.sessionId, context: context) ? "support" : nil
+        default:
+            if context.mission.tabs.contains(where: {
+                $0.delivery && $0.sessionId == agent.sessionId
+            }) { return "delivery" }
+            return isSupport(agent.sessionId, context: context) ? "support" : nil
         }
     }
 

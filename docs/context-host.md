@@ -149,7 +149,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   (`listChanged: true` on that copy only). The install writes the copy by
   rename, never in place (`tests/test_channel_reload.py`).
 
-  **Thirty-seven tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Thirty-eight tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -856,9 +856,10 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`). A Lead's
   fresh start before a new job and the close of a Lead with nothing left are
   part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
-  `docs/chief-agent.md`, *A new job starts afresh*). The eighth is Scout's
-  lines (`daemon_scout.py`: his day's reading and a finished one, into his own
-  tab and no other; `docs/scout-agent.md`).
+  `docs/chief-agent.md`, *A new job starts afresh*), and so are the lines into
+  the Delivery Lead's tab (`daemon_factory.py`, `docs/delivery-lead.md`). The
+  eighth is Scout's lines (`daemon_scout.py`: his day's reading and a finished
+  one, into his own tab and no other; `docs/scout-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not a ninth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
@@ -871,7 +872,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   and its card requeued (`daemon_review_limits.py`; `docs/card-worktrees.md`,
   *Review and merge*).
   An autopilot wake (`_type_goal_wake`, `docs/context-board.md`, *Goals
-  and autopilot*) is not an eighth either: it is the goal card's own START at
+  and autopilot*) is not a ninth either: it is the goal card's own START at
   work, typed only into the pilot Dark Army started for a running goal, only
   when that pilot has stopped, in its steering lane — one `AUTOPILOT:` line.
   The daily analytics review line (`_type_analytics_review`) is not a seventh

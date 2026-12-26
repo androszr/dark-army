@@ -747,7 +747,8 @@ struct PanelView: View {
             sidebar: { sidebar(needs: needs) },
             toolbar: { toolbar(needs: needs) },
             banners: { WindowBanners(client: client, openRefusal: sidebarFolded
-                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.support] ?? ""
+                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.delivery]
+                                  ?? nav.agentNotes[.support] ?? ""
                               : "") },
             content: { content(needs: needs) },
             column: { chiefColumn() })
@@ -1543,6 +1544,24 @@ struct PanelView: View {
         case .leads:
             let chosen = MissionTabChoice.shared.selected
             openMissionTab(missionPlace(for: chosen) == .leads ? chosen : "")
+        case .delivery:
+            PanelAnalytics.track("delivery_opened", ["surface": "palette"])
+            if let tab = ProjectRailRules.deliveryTab(in: client.snapshot.mission) {
+                openMissionTab(tab.id)
+            } else {
+                nav.agentNotes[.delivery] = nil
+                Task { @MainActor in
+                    let result = await client.deliveryOpen()
+                    guard result.ok else {
+                        nav.agentNotes[.delivery] = result.detail.isEmpty
+                            ? DeliveryLead.refusedNote : result.detail
+                        return
+                    }
+                    let id = result.detail
+                    await client.awaitMissionTab(id)
+                    openMissionTab(id)
+                }
+            }
         case .support:
             if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
@@ -1610,6 +1629,7 @@ struct PanelView: View {
             onTerminalFocus: { keys.terminalFocused = $0 },
             answers: { missionAnswers($0) },
             covered: dashboardOpen,
+            onChief: { openChiefFromBanner(surface: "column") },
             onRenaming: { keys.tabRenaming = $0 },
             onKeyboard: { keys.tabRowFocused = $0 },
             desk: leadDesk)
@@ -1661,6 +1681,7 @@ struct PanelView: View {
         if ProjectRailRules.isChief(tab, mission: mission) { return .chief }
         if ProjectRailRules.isSupport(tab, mission: mission) { return .support }
         if ProjectRailRules.isScout(tab, mission: mission) { return .scout }
+        if ProjectRailRules.isDelivery(tab, mission: mission) { return .delivery }
         return .leads
     }
 
@@ -2138,7 +2159,7 @@ struct PanelView: View {
         if terminalsMission {
             let mission = client.snapshot.mission
             let id = MissionTabRules.selection(leadSelected, tabs: mission.tabs)
-            return !id.isEmpty && !mission.tabs.contains { $0.id == id && $0.chief }
+            return !id.isEmpty && !mission.tabs.contains { $0.id == id && ($0.chief || $0.delivery) }
         }
         guard let sid = shownTerminal, let facts = closeFacts(sid), !facts.busy else {
             return false
@@ -2201,15 +2222,18 @@ struct PanelView: View {
         let isChief = ProjectRailRules.isChief(chosen, mission: mission)
         let isSupport = ProjectRailRules.isSupport(chosen, mission: mission)
         let isScout = ProjectRailRules.isScout(chosen, mission: mission)
+        let isDelivery = ProjectRailRules.isDelivery(chosen, mission: mission)
         switch place {
         case .chief:
             return isChief ? nil : ProjectRailRules.chiefTab(in: mission)?.id
+        case .delivery:
+            return isDelivery ? nil : ProjectRailRules.deliveryTab(in: mission)?.id
         case .support:
             return isSupport ? nil : ProjectRailRules.supportTab(in: mission)?.id
         case .scout:
             return isScout ? nil : ProjectRailRules.scoutTab(in: mission)?.id
         case .leads:
-            guard isChief || isSupport || isScout else { return nil }
+            guard isChief || isSupport || isDelivery || isScout else { return nil }
             return mission.tabs.contains { $0.id == lastLead } ? lastLead : ""
         default:
             return nil

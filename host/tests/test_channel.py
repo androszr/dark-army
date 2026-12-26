@@ -831,6 +831,8 @@ def test_tools_list_names_exactly_the_thirty_eight_verbs():
         "dark_army_handoff_action",
         # A Lead Agents tab's fast track (`daemon_fast_track.py`).
         "dark_army_fast_track",
+        # The Delivery Lead's repairs (`daemon_factory_fix.py`).
+        "dark_army_factory_fix",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).

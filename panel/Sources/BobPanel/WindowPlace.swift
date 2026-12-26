@@ -5,16 +5,16 @@ import Foundation
 // no view, no client, no clock of its own.
 
 /// The sidebar's places, in the sidebar's order: the six views, then the
-/// four agent places.
+/// five agent places.
 enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     case dashboard, board, terminals, library, autopilot, history
-    case chief, leads, support, scout
+    case chief, delivery, leads, support, scout
 
     /// The places the View menu and ⌘1 to ⌘6 name.
     static let views: [WindowPlace] = [.dashboard, .board, .terminals, .library,
                                        .autopilot, .history]
-    /// The four that stand above the projects in the sidebar.
-    static let agents: [WindowPlace] = [.chief, .leads, .support, .scout]
+    /// The ones that stand above the projects in the sidebar.
+    static let agents: [WindowPlace] = [.chief, .delivery, .leads, .support, .scout]
 
     /// ⌘1 to ⌘6, nil for the agent places.
     var number: Int? {
@@ -30,6 +30,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "Autopilot"
         case .history: return "History"
         case .chief: return "Chief Agent"
+        case .delivery: return "Delivery Lead"
         case .leads: return "Lead Agents"
         case .support: return "Support Agents"
         case .scout: return "Scout"
@@ -45,6 +46,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "airplane"
         case .history: return "clock.arrow.circlepath"
         case .chief: return "briefcase"
+        case .delivery: return "gauge.with.needle"
         case .leads: return "antenna.radiowaves.left.and.right"
         case .support: return "lifepreserver"
         case .scout: return "binoculars"
@@ -55,7 +57,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     /// the terminal aimed at rather than a detail over the page.
     var isTerminalPlace: Bool {
         switch self {
-        case .terminals, .chief, .leads, .support, .scout: return true
+        case .terminals, .chief, .delivery, .leads, .support, .scout: return true
         default: return false
         }
     }

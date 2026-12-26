@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The thirty-seven tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The thirty-eight tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -24,7 +24,7 @@ socket under the developer's session id.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-thirty-seven; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+thirty-eight; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_split_card` + `dark_army_attach_report` + `dark_army_needs_manual_check`
 + `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fifteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
@@ -552,6 +552,12 @@ they did not have:
 Claude only and answers only a Lead Agents tab: one small change planned, made
 and committed on main in one run (`docs/fast-track.md`).
 
+## The Delivery Lead's repairs
+
+`dark_army_factory_fix` lists on Claude only. `start` / `land` / `stop` /
+`take_back` answer the Delivery Lead's tab alone; `allow` / `refuse` /
+`resume` the Chief Agent alone (`docs/delivery-lead.md`).
+
 ## Two names, one script
 
 The dual-name window (23 Sep 2026). The server was registered as `bob` on
@@ -574,7 +580,7 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same thirty-seven verbs, spelled for a session born before the rename:
+The same thirty-eight verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_split_card`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;

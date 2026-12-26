@@ -1165,7 +1165,9 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above.
+its Lead first*, above. The Delivery Lead's questions are his to settle, never
+filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
+whom*).
 
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision

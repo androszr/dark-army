@@ -707,6 +707,10 @@ toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an
 conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*, *Close terminal…*. End confirms
 inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
 handle; Send goes to the chosen tab.
+**The Delivery Lead** has one tab and its own row under Agents
+(`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
+conversation stand the steps of the work (`DeliveryStrip`, the `factory`
+section), below it **Ask the Chief Agent** (`DeliveryFoot`).
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the

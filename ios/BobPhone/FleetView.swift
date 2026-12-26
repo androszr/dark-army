@@ -173,6 +173,7 @@ struct FleetView: View {
     var headline: String? = nil
     /// Opens the leads' chat; `nil` where this list is not the way in.
     var openLeads: (() -> Void)? = nil
+    var openDelivery: (() -> Void)? = nil
     private var snapshot: Snapshot { client.snapshot }
     /// The `>` line's words (`ListSearch`): a filter over the rows already
     /// held, no request.
@@ -196,6 +197,13 @@ struct FleetView: View {
                     .accessibilityAddTraits(.isHeader)
                     .listRowInsets(EdgeInsets(top: 0, leading: Look.Size.edge,
                                               bottom: 6, trailing: Look.Size.edge))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
+            if let openDelivery {
+                LookRow(symbol: DeliveryLead.symbol, title: DeliveryLead.title,
+                        detail: DeliveryLead.detail(client.snapshot.factory),
+                        opens: openDelivery)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }

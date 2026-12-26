@@ -324,6 +324,11 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
+    /// The **Delivery Lead** row: open its one conversation, or find it alive.
+    func deliveryOpen() async -> ActionResult {
+        await postReporting(["action": "delivery_open"])
+    }
+
     /// Scout: open his one conversation, or find it alive. The detail of a
     /// success is the tab's id.
     func scoutOpen() async -> ActionResult {

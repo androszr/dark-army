@@ -812,10 +812,12 @@ class HandoffMixin:
                       if ep.kind == "mission_tab"
                       and f"tab:{e.get('id')}" == ep.lineage), {})
         is_chief = bool(entry.get("chief"))
+        is_delivery = bool(entry.get("delivery"))
         is_scout = bool(entry.get("scout"))
         ok, detail, spawned = await self._spawn_mission_terminal(
             account=account, reason="hand-off", prompt=prompt,
-            chief=is_chief, **({"scout": True} if is_scout else {}))
+            chief=is_chief, **({"delivery": True} if is_delivery else
+                               {"scout": True} if is_scout else {}))
         if not ok:
             return str(detail or "refused")
         handle, canonical, _label, digest, minted = spawned
@@ -826,7 +828,8 @@ class HandoffMixin:
         return {"handle": handle, "root": canonical, "sid": minted,
                 "brief_digest": digest,
                 "rules_digest": self._rules_digest_for(
-                    "chief" if is_chief else "scout" if is_scout
+                    "chief" if is_chief else "delivery" if is_delivery
+                    else "scout" if is_scout
                     else "lead", digest, canonical)}
 
     def _handoff_observed_model(self, sid: str) -> str:

@@ -51,6 +51,8 @@ from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
 from . import chief_chain
+from . import delivery as delivery_mod
+from . import factory_fix
 from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
@@ -6277,10 +6279,10 @@ class BoardVerbsMixin:
         snap = self.mission_snapshot() or {}
         if session_id == str(snap.get("session_id") or ""):
             return True
-        # Scout reads the web: none of the verbs that act on the person's word
-        # are his.
+        # The Delivery Lead takes no word of the person's and Scout reads the
+        # web, so none of the verbs that act on that word are theirs.
         return any(session_id == str(tab.get("session_id") or "")
-                   and not tab.get("scout")
+                   and not tab.get("delivery") and not tab.get("scout")
                    for tab in (snap.get("tabs") or []))
 
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
@@ -10111,6 +10113,7 @@ class BoardVerbsMixin:
                                       chief: bool = False,
                                       router: str = "",
                                       extra_tab: bool = False,
+                                      delivery: bool = False,
                                       scout: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
@@ -10140,10 +10143,12 @@ class BoardVerbsMixin:
         `chief` spawns the **Chief Agent** (`chief.py`): the same checks and
         the same `PTY_NAME`, so adoption and the close guard are Lead
         Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
-        and wider grant (`chief.allowed_tools`). `scout` spawns **Scout** the
-        same way, from `scout_agent.py`, with his page reader beside him."""
-        who = scout_mod if scout else chief_mod if chief else None
-        extra_tab = extra_tab or scout
+        and wider grant (`chief.allowed_tools`). `delivery` spawns the
+        **Delivery Lead** the same way, from `delivery.py`, and `scout`
+        **Scout**, from `scout_agent.py`, with his page reader beside him."""
+        who = (delivery_mod if delivery else scout_mod if scout
+               else chief_mod if chief else None)
+        extra_tab = extra_tab or delivery or scout
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -10320,6 +10325,7 @@ class BoardVerbsMixin:
                                support: bool = False,
                                another: bool = False,
                                chief: bool = False,
+                               delivery: bool = False,
                                scout: bool = False) -> tuple:
         """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
@@ -10345,11 +10351,14 @@ class BoardVerbsMixin:
 
         `chief` is the rail's **Chief Agent** tile (`chief.py`): on
         Claude, at most one — a press while he lives returns his tab's id and
-        spawns nothing — and on no other tab's budget. `scout` is the
-        **Scout** row (`scout_agent.py`), under the same rule."""
-        single = "chief" if chief else "scout" if scout else ""
+        spawns nothing — and on no other tab's budget. `delivery` is the
+        **Delivery Lead** row (`delivery.py`) and `scout` the **Scout** row
+        (`scout_agent.py`), under the same rule."""
+        single = ("chief" if chief else "delivery" if delivery
+                  else "scout" if scout else "")
         if single:
             support = another = False
+            delivery = single == "delivery"
         local_model = "" if (support or single) else str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
@@ -10403,7 +10412,8 @@ class BoardVerbsMixin:
                     and not t.exited]
             live_support = [e for e in live if e.get("support")]
             live_single = [e for e in live
-                           if e.get("chief") or e.get("scout")]
+                           if e.get("chief") or e.get("delivery")
+                           or e.get("scout")]
             if single:
                 pass
             elif support:
@@ -10445,6 +10455,9 @@ class BoardVerbsMixin:
             if single == "scout":
                 entry["scout"] = True
                 entry["name"] = scout_mod.TAB_NAME
+            if delivery:
+                entry["delivery"] = True
+                entry["name"] = delivery_mod.TAB_NAME
             if support:
                 entry["support"] = True
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support
@@ -10568,7 +10581,9 @@ class BoardVerbsMixin:
                         # (`open_mission_tab(chief=True)`); false from an
                         # older record.
                         "chief": bool(entry.get("chief")),
-                        # Scout's tab (`scout_agent.py`).
+                        # The Delivery Lead's tab (`delivery.py`), and
+                        # Scout's (`scout_agent.py`).
+                        "delivery": bool(entry.get("delivery")),
                         "scout": bool(entry.get("scout"))})
         return out
 
@@ -12750,6 +12765,12 @@ class BoardVerbsMixin:
             entry = self._consults.get(cid) or {}
             if not entry.get("session_id"):
                 entry["session_id"] = session_id
+            if factory_fix.is_fix(cid) and entry.get("purpose") == "fast_check":
+                # A Delivery Lead fix has no card to keep the answer on.
+                self._consults.pop(cid, None)
+                self._fast_verdict(cid, entry, text)
+                return {"id": cid, "title": "a Delivery Lead fix",
+                        "project": entry.get("project") or ""}, "answered"
             # An answer under way: the settle step leaves the entry alone.
             entry["answering"] = True
             msg = None

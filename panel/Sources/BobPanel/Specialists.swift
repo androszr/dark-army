@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One delivery lead and named stages, preserving recorded legacy faces.
+/// One area lead and named stages, preserving recorded legacy faces.
 ///
 /// The Mac's copy; the phone's is `ios/BobPhone/Specialists.swift`. Everything
 /// from the `enum Specialists {` line down is byte-identical between the two,

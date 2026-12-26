@@ -1167,7 +1167,9 @@ real columns and to what the prompt builders send.
   **Fast track** (`fast_track.py`, `daemon_fast_track.py`): a Lead Agents tab
   may make one small change in a card's folder, which Dark Army checks and puts
   on main as one commit, never pushed, with no Review & merge:
-  `docs/fast-track.md`.
+  `docs/fast-track.md`. The Delivery Lead's repairs (`factory_fix.py`,
+  `daemon_factory_fix.py`) use the same gate with no card:
+  `docs/delivery-lead.md`.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
   A reopened card's asked-for change rides the next Start: *Reopening with what to change*, same file.
 

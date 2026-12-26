@@ -25,6 +25,11 @@ second switch, off by default, he may order a planning run (one a day, three in
 seven days, none while three wait). A card he ordered is started by the person
 alone (`docs/scout-agent.md`).
 
+The Delivery Lead's repairs are another (agreed by the person, 26 Dec 2026):
+behind a switch only they turn on, one agent may start a small repair of how
+work flows with no card and no press, one at a time, three hand-ins a day,
+never touching what guards the work (`docs/delivery-lead.md`).
+
 ## Why
 
 A card that starts itself spends money and machine time nobody chose to

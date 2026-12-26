@@ -448,7 +448,7 @@ struct ScoutingPane: View {
                     .buttonStyle(AlarmOutline(variant: .quiet))
                     .clickable()
                     .reportsKeyboardFocus()
-                    .help(idea.sourceTitle)
+                    .accessibilityLabel("Open the source: \(idea.sourceTitle)")
             }
         }
     }

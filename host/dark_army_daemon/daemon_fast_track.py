@@ -20,7 +20,7 @@ import os
 import secrets
 import time
 
-from . import (dispatch, fast_track as ft, goals, lead_permission, merges,
+from . import (dispatch, factory_fix, fast_track as ft, goals, lead_permission, merges,
                origin, paths, work_record, worktrees)
 from .daemon_rebuild import HELD
 
@@ -52,6 +52,11 @@ class FastTrackMixin:
         return self.__dict__.get("_fast_tracks") or {}
 
     def _fast_rec(self, card_id) -> dict:
+        if factory_fix.is_fix(card_id):
+            # The Delivery Lead's lane shares the reader (`_fast_run_reader`),
+            # which reads in the fresh copy, never the agent's own.
+            rec = self._fix_rec(card_id)
+            return {**rec, "path": rec.get("check_path") or ""} if rec else {}
         return dict(self._fast_all().get(str(card_id or "")) or {})
 
     def fast_running_ids(self) -> frozenset:
@@ -558,6 +563,8 @@ class FastTrackMixin:
 
     def _fast_abort_reason(self, cid: str) -> str:
         """Why a check or landing under way must not reach main."""
+        if factory_fix.is_fix(cid):
+            return self._fix_abort_reason(cid)
         if not self.board_dispatch_enabled:
             return "starting sessions was switched off."
         rec = self._fast_rec(cid)

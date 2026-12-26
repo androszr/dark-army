@@ -197,9 +197,11 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// the terminal's own typing lane (`mission.tabs[].message_queue`); nil
     /// when nothing waits or from an older Mac.
     var messageQueue: MessageQueue?
+    /// The Delivery Lead's tab (`DeliveryLead.swift`); false from an older Mac.
+    var delivery = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief, scout
+        case id, alive, name, support, chief, delivery, scout
         case messageQueue = "message_queue"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -208,11 +210,13 @@ struct MissionTab: Decodable, Equatable, Identifiable {
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
          openedAt: Double = 0, name: String = "", localModel: String = "",
-         support: Bool = false, chief: Bool = false, scout: Bool = false) {
+         support: Bool = false, chief: Bool = false, delivery: Bool = false,
+         scout: Bool = false) {
         self.scout = scout
         self.localModel = localModel
         self.support = support
         self.chief = chief
+        self.delivery = delivery
         self.id = id
         self.sessionId = sessionId
         self.alive = alive
@@ -231,6 +235,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         scout = (try? c.decodeIfPresent(Bool.self, forKey: .scout)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
         messageQueue = c.maybe(.messageQueue)
     }
 }

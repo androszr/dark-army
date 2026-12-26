@@ -29,6 +29,7 @@ struct WindowSidebar: View {
 
     @State private var chiefOpening = false
     @State private var supportOpening = false
+    @State private var deliveryOpening = false
     @State private var pickerOpen = false
     @State private var unenrolAsk: LookAsk?
     @State private var unenrolNote = ""
@@ -348,9 +349,13 @@ struct WindowSidebar: View {
         case .chief:
             return (waiting.chief > 0 || ChiefQueueRules.awakeCount(snap.mission.chiefAsks) > 0,
                     working.chief > 0, 0)
+        case .delivery:
+            return (waiting.delivery > 0, working.delivery > 0, 0)
         case .leads:
             return (waiting.mission > 0, working.mission > 0,
-                    tabs.filter { !$0.support && !$0.chief && !$0.scout && $0.alive }.count)
+                    tabs.filter {
+                        !$0.support && !$0.chief && !$0.delivery && !$0.scout && $0.alive
+                    }.count)
         case .scout:
             return (waiting.scout > 0, working.scout > 0, 0)
         default:
@@ -362,6 +367,7 @@ struct WindowSidebar: View {
     private func agentRow(_ target: WindowPlace) -> some View {
         let state = state(target)
         let opening = (target == .chief && chiefOpening) || (target == .support && supportOpening)
+            || (target == .delivery && deliveryOpening)
         let glyph = WindowCommands.glyph(.go(target))
         let note = notes[target] ?? ""
         var spoken = target.title
@@ -431,6 +437,7 @@ struct WindowSidebar: View {
             let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
                 && !ProjectRailRules.isScout(chosen, mission: mission)
+                && !ProjectRailRules.isDelivery(chosen, mission: mission)
             onAgent(.leads, keeps ? chosen : "")
         case .chief:
             notes[.chief] = nil
@@ -443,6 +450,15 @@ struct WindowSidebar: View {
         case .scout:
             // The place shows at once: his list needs no open conversation.
             onPlace(.scout)
+        case .delivery:
+            notes[.delivery] = nil
+            if let tab = ProjectRailRules.deliveryTab(in: mission) {
+                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
+                onAgent(.delivery, tab.id)
+                return
+            }
+            open(.delivery, flag: $deliveryOpening,
+                 refused: DeliveryLead.refusedNote) { await client.deliveryOpen() }
         default:
             notes[.support] = nil
             if let tab = ProjectRailRules.supportTab(in: mission) {
@@ -471,6 +487,8 @@ struct WindowSidebar: View {
             await client.awaitMissionTab(id)
             if target == .chief {
                 PanelAnalytics.track("chief_opened", ["surface": "rail"])
+            } else if target == .delivery {
+                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
             }
             onAgent(target, id)
         }
