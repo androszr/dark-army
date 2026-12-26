@@ -578,3 +578,15 @@ def test_the_real_runner_notes_the_load_and_the_failures(tmp_path, capfdbinary, 
     code, _ended, _w, _t, proof = lc.run(["/bin/sh", "-c", script], tmp_path, {"PATH": "/bin"})
     assert code == 1 and proof.load == 77.0
     assert lc.failed_tests("host_tests", proof) == ["tests/a.py::b"]
+
+
+def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    runner = Runner()
+    lc.check("phone_tests", tree, tree, {"PATH": "/usr/bin:/bin"}, runner,
+             (100.0, 100.0), names=["BobPhoneTests/ChatTests/testOne"])
+    argv = runner.ran[0][1]
+    assert argv[argv.index("-test-iterations") + 1] == "3"
+    assert argv[argv.index("-test-repetition-relaunch-enabled") + 1] == "YES"
+    assert argv[argv.index("-parallel-testing-enabled") + 1] == "NO"
+    assert "-only-testing:BobPhoneTests/ChatTests/testOne" in argv

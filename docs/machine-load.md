@@ -646,7 +646,7 @@ minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
 more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
 card changed neither the test's file nor a source file the test names. Each is
 then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
-them stops the merge as before. A Mac that was not overloaded gives no second
+them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
 chance. *Why three:* on the same day an iPhone test that looked like bad luck
 was a real bug, red on 8 of 12 cold starts.
 It is never silent: the card gets a note naming the tests, `merge_check_ran`

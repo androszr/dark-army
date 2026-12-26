@@ -568,9 +568,10 @@ def check(key: str, root: Path, main_root: str, env: dict,
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
     try:
         shape = ["-maximum-parallel-testing-workers", PHONE_COPIES]
-        if names:  # one build, then every test three times on one phone
+        if names:  # one build, then every test three times, each a cold start
             shape = ["-parallel-testing-enabled", "NO", "-test-iterations",
-                     str(RERUN_TIMES), *["-only-testing:" + n for n in names]]
+                     str(RERUN_TIMES), "-test-repetition-relaunch-enabled",
+                     "YES", *["-only-testing:" + n for n in names]]
         answer = runner(queued(root, "phone", on_simulator(root, [
             "xcodebuild", "test", "-project", "BobPhone.xcodeproj",
             "-scheme", "BobPhone", "-destination",
