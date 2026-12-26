@@ -42,7 +42,7 @@ anonymous `distinct_id`.
 | `terminal_group_set` | a hosted terminal opens through the terminal keeper (daemon) | `outcome` (`own` / `shared`), `reason` (`none` / `old_keeper` / `launchctl_failed` / `timed_out` / `bad_peer`) | Does every agent terminal really get its own macOS app group, and when does macOS refuse? | live |
 | `terminal_window_opened` | Dark Army opens a Terminal window for a sign-in (`open_account_login`) or a new terminal under the Terminal app launcher (`open_adhoc_terminal`) | `kind` (`sign_in` / `adhoc`), `receipt` (bool: the launch helper wrote its pid within `LAUNCH_RECEIPT_SECONDS`) | Does the agent in a Terminal window Dark Army opened actually start, or does the window die before it answers? | live |
 | `session_ended` | a logged session finishes | `provider`, `end_reason`, `duration_seconds` | How long do sessions run, and how do they end? | mapped |
-| `session_errored` | a session reports an error | `provider` | Which assistant fails most? | mapped |
+| `session_errored` | a session reports an error | `provider`, `reason` (`usage_limit` / `api_error`) | Which assistant fails most? | mapped |
 | `session_wait_started` | an agent's published waiting reason first appears or changes (daemon) | `reason` (`failure` / `question` / `turn`), `provider` | How often does a wait start because a turn failed rather than because the agent asked? | live |
 | `permission_asked` | a permission prompt is raised | `tool`, `via`, `provider` | Which tools ask most often? Which deserve an allow rule? | mapped |
 | `permission_answered` | a prompt is answered, denied or lapses | `outcome`, `tool`, `via` | How many prompts lapse unanswered? | mapped |
@@ -306,6 +306,8 @@ An enum, a count and a duration only; never a link, a question or an answer
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
+| `review_held_no_room` | a Review & merge press starts waiting for an account with room, once per hold (daemon) | `cause` (`before_start` / `limit_stop`), `reset_known` (bool) | How often do reviews wait for an account with room? | live |
+| `review_ended_unjudged` | a Review & merge ends with no verdict, once per end (daemon) | `cause` (`usage_limit` / `other`), `outcome` (`requeued` / `stopped` / `left_to_goal`), `repeats` | How often does a review lose its verdict to a limit, and does the second try finish the card? | live |
 | `settings_restore_pressed` | a person confirms Settings ▸ Advanced ▸ Restore settings from the last-good copy | `outcome` (restored / refused_busy / refused_missing / refused_unreadable / refused_empty / refused_same / refused_changed / failed), `keys_restored`, `consent_returned` | Do people need a one-press settings restore, and does it work when they press it? | live |
 | `card_run_step_recorded` | the daemon accepts a build run's own report of a finished step (`dark_army_report_step`) | `step`, `verdict`, `round`, `cause`, `reason`, `repairs`, `gate_attempts` | Which checks block most often, how often is a door review skipped, how many repair rounds does a build take, and do runs report at all? | live |
 | `merge_check_ran` | a merge's checks end on the merge commit, before main moves (diary `card_merge_check`) | `status` (`passed` / `failed` / `timed_out` / `lock_wait`), `mode` (`landing` in Dark Army's own checkout, else `project`), `duration_seconds` | Does a merge run a check, how long, how often does it fail, and how often was the test queue too busy to run it? | mapped |

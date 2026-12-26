@@ -12556,10 +12556,20 @@ class BoardVerbsMixin:
         changed = False
         for cid, entry in list(self._consults.items()):
             sid = entry.get("session_id") or ""
+            if entry.get("ended"):
+                continue  # marked; the loop settles it
             if sid:
                 if sid not in live:
                     if now - float(entry.get("restored_at") or 0.0) \
                             < self._RESTORED_CONSULT_GRACE:
+                        continue
+                    if entry.get("purpose") == "review_merge":
+                        # Only marked here (`_settle_ended_reviews` acts):
+                        # the card's place must never read empty. Written
+                        # into the entry, as the bind writes `session_id`,
+                        # so a popped entry is never put back.
+                        entry["ended"] = "left"
+                        changed = True
                         continue
                     self._drop_consult(
                         cid, "the helper left without answering")
@@ -12599,6 +12609,10 @@ class BoardVerbsMixin:
     def _drop_consult(self, cid: str, note: str) -> None:
         self._consults.pop(cid, None)
         self._forget_worktree_state(cid)
+        self._note_on_card(cid, note)
+
+    def _note_on_card(self, cid: str, note: str) -> None:
+        """One line of Dark Army's own in the card's conversation."""
         if not note or self._board is None:
             return
         try:
@@ -12624,6 +12638,10 @@ class BoardVerbsMixin:
 
         if now - started_at <= dispatch.DISPATCH_BIND_WINDOW:
             return False
+        if entry.get("purpose") == "review_merge":
+            entry["ended"] = "never_appeared"
+            logger.info("card %s gave up waiting for its reviewer", cid[:8])
+            return True
         self._drop_consult(
             cid, "no helper session appeared — check the terminal that opened")
         logger.info("card %s gave up waiting for its helper", cid[:8])
@@ -12666,8 +12684,16 @@ class BoardVerbsMixin:
             entry = self._consults.get(cid) or {}
             if not entry.get("session_id"):
                 entry["session_id"] = session_id
-            msg, detail = await self._board_call(
-                "add_message", cid, session_id, text, "answer", "consultant")
+            # An answer under way: the settle step leaves the entry alone.
+            entry["answering"] = True
+            msg = None
+            try:
+                msg, detail = await self._board_call(
+                    "add_message", cid, session_id, text, "answer",
+                    "consultant")
+            finally:
+                if msg is None:
+                    entry.pop("answering", None)
             if msg is None:
                 still = await self._board_call("get", cid)
                 if still is None:
@@ -21033,7 +21059,14 @@ class BoardVerbsMixin:
         held = (getattr(self, "_card_press_waiting", None) or {}).get(
             str(card_id or ""))
         if held and close_finished:
-            return True, (merges.REVIEW_MERGE_QUEUED_NOTE
+            if held.get("repeat"):
+                # Pressed on Dark Army's own repeat: now it is theirs.
+                self._card_press_waiting = {
+                    **self._card_press_waiting,
+                    str(card_id): {k: v for k, v in held.items()
+                                   if k != "repeat"}}
+            return True, ((merges.REVIEW_NO_ROOM_NOTE if held.get("room")
+                           else merges.REVIEW_MERGE_QUEUED_NOTE)
                           if held.get("why") == "queued"
                           else merges.CLOSING_FINISHED_NOTE)
         refusal, _card, _root, _branch, _path = await self._helper_gate(
@@ -21123,10 +21156,19 @@ class BoardVerbsMixin:
             elif self._restart_hold():
                 # Pressed for a restart while the turn was being read.
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
+            elif self._review_account()[0] is None:
+                ok, detail = False, merges.REVIEW_NO_ROOM_REFUSAL
             else:
                 with self._standing_starting():
                     ok, detail = await self._spawn_review_merge_locked(
                         str(card_id))
+        if not ok and detail == merges.REVIEW_NO_ROOM_REFUSAL:
+            # No account has anything left: wait in the line, never stop.
+            queued = self._queue_review_merge(
+                str(card_id), detail, round_, root=card_root, room=True,
+                room_until=self._review_account()[2])
+            await self._publish_board()
+            return queued
         if not ok and dispatch.is_transient(detail):
             # Pressed on several cards at once, the others wait their turn
             # rather than refuse — for as long as the line takes.
@@ -21207,17 +21249,27 @@ class BoardVerbsMixin:
         return bool(line) and line[0] != cid
 
     def _queue_review_merge(self, card_id: str, detail: str,
-                            round_: int = 0, root: str = "") -> tuple:
+                            round_: int = 0, root: str = "",
+                            since: Optional[float] = None,
+                            room_until: Optional[float] = None,
+                            room: bool = False,
+                            repeat: bool = False) -> tuple:
         """Put a Review & merge press in its project's line (or keep it
         there); the agents push presses it again
         (`_flush_card_press_waiting`), first come first. No time limit: a
         card leaves the line by starting, by leaving Done, by a lasting
         refusal or by `board_unqueue`. A press already held keeps its time,
         so its place; Dark Army's own next round after an overtaken merge
-        goes to the front. `detail` is the refusal that queued it."""
+        goes to the front. `detail` is the refusal that queued it. An
+        explicit `since` is that place (0.0 is a real one); `room` says the
+        press waits for an account with room, expected at `room_until`.
+        `repeat` marks Dark Army's own second try after a limit stop, which
+        no person pressed."""
         waiting = dict(getattr(self, "_card_press_waiting", None) or {})
         held = waiting.get(card_id)
-        if held:
+        if since is not None:
+            since = float(since)
+        elif held:
             since = self._press_since(held)
         else:
             since = 0.0 if int(round_ or 0) > 0 else time.time()
@@ -21226,13 +21278,24 @@ class BoardVerbsMixin:
                             "round": int(round_ or 0),
                             "root": str(root or (held or {}).get("root")
                                         or "")}
+        if repeat or (held or {}).get("repeat"):
+            waiting[card_id]["repeat"] = True
+        if room:
+            waiting[card_id].update(room=True, room_until=room_until)
+            if not (held or {}).get("room"):
+                self.track_event("review_held_no_room", {
+                    "cause": ("limit_stop"
+                              if self._lane_meta(card_id).get("resumed")
+                              else "before_start"),
+                    "reset_known": room_until is not None})
         held_by = (getattr(self, "_lane_held", None) or {}).get(card_id)
         if held_by:
             waiting[card_id]["held_by"] = held_by
             self._lane_held = {k: v for k, v in self._lane_held.items()
                                if k != card_id}
         self._card_press_waiting = waiting
-        return True, merges.REVIEW_MERGE_QUEUED_NOTE
+        return True, (merges.REVIEW_NO_ROOM_NOTE if room
+                      else merges.REVIEW_MERGE_QUEUED_NOTE)
 
     # The busy rungs a finished-but-open assistant trips.
     _FINISHED_HOLD_REFUSALS = (merges.CARD_LIVE_REFUSAL,
@@ -21419,6 +21482,27 @@ class BoardVerbsMixin:
                 self._drop_card_press_waiting(cid)
                 changed = True
                 continue
+            if queued and entry.get("room"):
+                # Held for room: no git on every push while there is none.
+                if str(card.get("merge_state") or "") == "merged":
+                    self._drop_card_press_waiting(cid)
+                    changed = True
+                    continue
+                account, _why, until = self._review_account()
+                if account is None:
+                    if until != entry.get("room_until"):
+                        self._card_press_waiting = {
+                            **self._card_press_waiting,
+                            cid: {**entry, "room_until": until}}
+                        changed = True
+                    continue
+                # Room is back: whatever the gate says next, the press no
+                # longer waits for it.
+                entry = {k: v for k, v in entry.items()
+                         if k not in ("room", "room_until", "held_since")}
+                self._card_press_waiting = {
+                    **self._card_press_waiting, cid: entry}
+                changed = True
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         open_ok=(verb == "review_merge"),
@@ -21453,7 +21537,8 @@ class BoardVerbsMixin:
                 ok, detail = await self.review_merge_card(
                     cid, close_finished=False,
                     round_=int(entry.get("round") or 0))
-                if ok and detail == merges.REVIEW_MERGE_QUEUED_NOTE:
+                if ok and detail in (merges.REVIEW_MERGE_QUEUED_NOTE,
+                                     merges.REVIEW_NO_ROOM_NOTE):
                     continue  # still waiting its turn; held again
                 self._drop_card_press_waiting(cid)
             else:
@@ -21598,10 +21683,13 @@ class BoardVerbsMixin:
                               or "another card landed first.")
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
+            resumed = bool(meta.get("resumed"))
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
                 retry_note=retry_note, plan_rubric=plan_rubric,
-                landing_runs_all=side, red_note=red_note)
+                landing_runs_all=side, red_note=red_note,
+                resumed_note=(merges.REVIEW_RESUMED_ORDERS
+                              if resumed else ""))
             in_flight = self._launch_inflight(
                 await self._board_call("cards") or [])
             ok, detail = dispatch.helper_guard(
@@ -21627,10 +21715,17 @@ class BoardVerbsMixin:
                 model=m_model, effort=m_effort, fallback=m_fallback,
                 picked=m_picked, launch_name=name)
             argv = dispatch.with_session_name("claude", argv, name)
-            argv, _account = await self._account_wrap("claude", argv)
+            argv = await self._review_account_wrap(argv)
+            if argv is None:
+                return False, merges.REVIEW_NO_ROOM_REFUSAL
             baseline = self._live_session_ids()
             spawner = dispatch.spawner(self._launcher_for(cid, None))
             where = {"cwd": path} if path and path != root else {}
+            # The place this press holds, read while it is still in line.
+            held = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
+            line_since = (self._press_since(held)
+                          if (held or {}).get("verb") == "review_merge"
+                          else time.time())
             ok, spawn_detail, shell_pid = await spawner(
                 root, argv, name,
                 stamp=origin.stamp("card-review-merge", cid), **where)
@@ -21663,7 +21758,10 @@ class BoardVerbsMixin:
                 "round": round_,
                 "plan_door": str(plan_rubric.get("door") or ""),
                 "title": str(card.get("title") or ""),
+                "line_since": line_since,
             }
+            if resumed:
+                self._lane_meta_set(cid, resumed=False)
             if side:
                 self._lane_suite_skipped_set(cid, True)
                 await self._save_review_merge_state()
@@ -21708,10 +21806,16 @@ class BoardVerbsMixin:
         self._drop_hold(card_id)
         verdict = merges.parse_verdict(text)
         if not verdict:
+            await self._settle_answer_without_verdict(card_id)
             return
+        # A verdict that arrives wins: no repeat of this card stays in line,
+        # and no "ended without a verdict" stop stays on it.
+        self._drop_card_press_waiting(card_id)
         card = await self._board_call("get", card_id)
         if card is None:
             return
+        if merges.unjudged_cause(card.get("merge_note")):
+            await self._board_call("record_merge", card_id, "")
         branch = str(card.get("worktree_branch") or "")
         root = dispatch.normalise_root(str(card.get("root") or ""))
         tip = ""
@@ -21799,8 +21903,11 @@ class BoardVerbsMixin:
         misbinding `_consults` exists to avoid), the SHIPs waiting to merge
         and the presses waiting their turn."""
         consults = {}
+        stops = getattr(self, "_review_limit_stops", None) or {}
+        now = time.time()
         for cid, entry in (getattr(self, "_consults", None) or {}).items():
-            if not isinstance(entry, dict) or not entry.get("session_id") \
+            if not isinstance(entry, dict) \
+                    or not (entry.get("session_id") or entry.get("ended")) \
                     or entry.get("purpose") not in ("review", "review_merge"):
                 continue
             consults[str(cid)] = {
@@ -21810,6 +21917,13 @@ class BoardVerbsMixin:
             if entry.get("lanes"):
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
+            if entry.get("purpose") == "review_merge":
+                for key in ("line_since", "ended"):
+                    if entry.get(key) is not None:
+                        consults[str(cid)][key] = entry[key]
+                stop = stops.get(str(entry.get("session_id") or ""))
+                if stop:
+                    consults[str(cid)]["limit_stop"] = dict(stop)
         live = set(consults)
         for attr in ("_review_merge_pending", "_card_press_waiting",
                      "_review_merge_landing"):
@@ -21817,6 +21931,12 @@ class BoardVerbsMixin:
         return {
             "version": 1,
             "consults": consults,
+            # Reviewers' limit stops still running, so a restart does not
+            # open a review on a spent account with a lagging reading.
+            "limit_stops": {
+                str(sid): dict(stop) for sid, stop in stops.items()
+                if stop.get("review")
+                and float(stop.get("until") or 0.0) > now},
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
             # SHIPs whose merge is under way, and what each press remembers.
@@ -21878,7 +21998,8 @@ class BoardVerbsMixin:
         if isinstance(consults, dict):
             for cid, entry in consults.items():
                 if not isinstance(entry, dict) \
-                        or not str(entry.get("session_id") or "") \
+                        or not str(entry.get("session_id")
+                                   or entry.get("ended") or "") \
                         or entry.get("purpose") not in ("review",
                                                         "review_merge") \
                         or str(cid) in self._consults:
@@ -21890,7 +22011,7 @@ class BoardVerbsMixin:
                     "tool": str(entry.get("tool") or "claude"),
                     "baseline": set(),
                     "started": float(entry.get("started") or now),
-                    "session_id": str(entry["session_id"]),
+                    "session_id": str(entry.get("session_id") or ""),
                     "shell_pid": None,
                     "purpose": entry["purpose"],
                     "tip": str(entry.get("tip") or ""),
@@ -21904,7 +22025,20 @@ class BoardVerbsMixin:
                 if entry.get("lanes"):
                     self._consults[str(cid)].update(
                         lanes=True, title=str(entry.get("title") or ""))
+                if entry["purpose"] == "review_merge":
+                    if isinstance(entry.get("line_since"), (int, float)):
+                        self._consults[str(cid)]["line_since"] = float(
+                            entry["line_since"])
+                    if entry.get("ended"):
+                        self._consults[str(cid)]["ended"] = str(entry["ended"])
+                    self._restore_review_limit_stop(
+                        str(entry.get("session_id") or ""),
+                        entry.get("limit_stop"))
                 restored += 1
+        limit_stops = raw.get("limit_stops")
+        if isinstance(limit_stops, dict):
+            for sid, stop in limit_stops.items():
+                self._restore_review_limit_stop(str(sid), stop)
         for key, attr in (("pending", "_review_merge_pending"),
                           ("waiting", "_card_press_waiting")):
             got = raw.get(key)
@@ -22251,6 +22385,9 @@ class BoardVerbsMixin:
             f"h:{k}:{((v or {}).get('held_by') or {}).get('id') or ''}"
             for k, v in (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("held_by"))
+        parts += sorted(f"r:{k}:{v.get('room_until')}" for k, v in
+                        (getattr(self, "_card_press_waiting", None)
+                         or {}).items() if (v or {}).get("room"))
         parts += sorted(f"w:{k}:{(v or {}).get('why') or ''}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items())
@@ -22397,6 +22534,11 @@ class BoardVerbsMixin:
             total = int(batch.get("total") or len(queue))
             return merges.MERGE_QUEUED_NOTE.format(
                 total - len(queue) + queue.index(cid) + 1, total)
+        room = (getattr(self, "_card_press_waiting", None) or {}).get(cid)
+        if room and room.get("room") and room.get("why") == "queued":
+            return merges.REVIEW_WAITING_ROOM_LINE.format(
+                merges.ordinal(self._review_merge_place(card) or 1),
+                merges.room_about(room.get("room_until"), time.time()))
         lane = self._lane_line(card)
         if lane:
             return lane
@@ -22439,13 +22581,15 @@ class BoardVerbsMixin:
         """Publish the card's four review-and-merge keys where non-empty and
         take the stored bookkeeping off the copy: `merge_state` (with
         `merging` while the task runs), `merge_line`, `review_verdict` and
-        `review_running`. `merge_note`, `review_tip` and `review_rubric`
-        never ride."""
+        `review_running`, plus `merge_unjudged` on a blocked card whose
+        review ended with no verdict (`merges.unjudged_cause`, a closed set;
+        the Chief Agent and the Lead read it). `merge_note`, `review_tip` and
+        `review_rubric` never ride."""
         cid = str(out.get("id") or "")
         stored = merges.fix_state(out.get("merge_state"),
                                   out.get("merge_note"))
         line = self._merge_line(out)
-        out.pop("merge_note", None)
+        cause = merges.unjudged_cause(out.pop("merge_note", None))
         out.pop("review_tip", None)
         out.pop("review_rubric", None)
         if cid in (getattr(self, "_merging", None) or {}):
@@ -22459,6 +22603,10 @@ class BoardVerbsMixin:
             # Composed from the stored `blocked` and its note, so every
             # surface can offer Fix without reading the words.
             out["merge_state"] = stored
+        if cause and out.get("merge_state") == "blocked":
+            out["merge_unjudged"] = cause
+        else:
+            out.pop("merge_unjudged", None)
         if line:
             out["merge_line"] = line
         if not str(out.get("review_verdict") or ""):
