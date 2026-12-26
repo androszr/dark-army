@@ -856,6 +856,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// A finished agent a person may clear off Fleet (`dismiss_finished`);
     /// the daemon decides, the client only offers it.
     var canDismiss = false
+    /// An ended session Dark Army can continue in its own terminal
+    /// (`reopen_session`); false on an older daemon, so the button is absent.
+    var canReopen = false
     /// When a finished row finished (`finished_at`); 0 when the daemon did
     /// not send it, and the age then counts from `startedAt` as before.
     var finishedAt: Double = 0
@@ -968,6 +971,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case canJump = "can_jump"
         case canHide = "can_hide"
         case canDismiss = "can_dismiss"
+        case canReopen = "can_reopen"
         case finishedAt = "finished_at"
         case goalPilot = "goal_pilot"
         case question
@@ -1060,6 +1064,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         canJump = c.value(.canJump, false)
         canHide = c.value(.canHide, false)
         canDismiss = c.value(.canDismiss, false)
+        canReopen = c.value(.canReopen, false)
         finishedAt = c.value(.finishedAt, 0)
         goalPilot = c.value(.goalPilot, false)
         alive = c.maybe(.alive)
