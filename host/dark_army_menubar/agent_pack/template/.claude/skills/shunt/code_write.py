@@ -466,7 +466,8 @@ def ledger_record(provider, model, mode, files, lines, cost, seconds, ok, sid):
 # Army's own. A file is refused by name, never opened.
 KEY_DIR_NAMES = (".dark-army", ".bob-companion")
 STATE_SECRETS = ("api-token", "relay.json", "devices.json", "grok-bot.json",
-                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env")
+                 "grok-bot.secrets", "grok-bot-mcp-token", "offsite.env",
+                 "router-settings.json", "analytics.json")
 
 
 def _protected_file(path):

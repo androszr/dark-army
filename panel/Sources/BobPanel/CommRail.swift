@@ -261,23 +261,19 @@ struct MissionTerminalColumn: View {
     /// too: two panes would hold two drafts and two heartbeats. Leads' chats
     /// and every terminal stay mounted.
     var covered = false
+    var onRenaming: (Bool) -> Void = { _ in }
+    var onKeyboard: (Bool) -> Void = { _ in }
 
     /// Open is the column's only verb, so in flight it *is* opening and
     /// the header may say "starting".
     @State private var opening = false
     @State private var note = ""
     @State private var adding = false
-    /// The + asked "Claude or Local?" and waits for the press
-    /// (`MissionLocalChoice`).
-    @State private var addChoiceArmed = false
     /// The extra tab being closed, until the snapshot drops it.
     @State private var closing: String?
-    @State private var closeArmed = false
     @ObservedObject private var tabChoice = MissionTabChoice.shared
-    /// The tab being renamed (`""` is main), nil when none.
-    @State private var renaming: String?
-    @State private var renameDraft = ""
-    @FocusState private var renameFocused: Bool
+    /// The open question, the rename field and the close's refusal.
+    @ObservedObject var desk = TerminalTabDesk()
     /// A name just sent, drawn until the snapshot carries it (tab id → name).
     @State private var pendingNames: [String: String] = [:]
 
@@ -299,27 +295,8 @@ struct MissionTerminalColumn: View {
         }
     }
 
-    private func startRename(_ id: String) {
-        renameDraft = tabLabel(id)
-        renaming = id
-        closeArmed = false
-        // The key monitor stands aside while the field holds the caret, or
-        // every letter typed is a triage verb.
-        onInputFocus(true)
-        DispatchQueue.main.async { renameFocused = true }
-    }
-
-    private func commitRename() {
-        guard let id = renaming else { return }
-        let name = MissionTabNames.toSend(renameDraft, id: id, tabs: mission.tabs)
-        endRename()
-        sendName(name, for: id)
-    }
-
-    private func endRename() {
-        renaming = nil
-        renameFocused = false
-        onInputFocus(false)
+    private func rename(_ id: String, to typed: String) {
+        sendName(MissionTabNames.toSend(typed, id: id, tabs: mission.tabs), for: id)
     }
 
     private func sendName(_ name: String, for id: String) {
@@ -356,46 +333,6 @@ struct MissionTerminalColumn: View {
                                   flipped: tabChoice.flipped)
     }
 
-    /// The **chat | terminal** switch beside +, for this window's life: both
-    /// sides always drawn and the shown one lit, the terminals | git
-    /// switch's way — a button naming the *other* view hid which was on.
-    private var viewFlip: some View {
-        HStack(spacing: 0) {
-            viewSegment("chat", on: showsChat, voiceOver: "Lead Agents as a chat")
-            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
-                .accessibilityHidden(true)
-            viewSegment("terminal", on: !showsChat,
-                        voiceOver: "Lead Agents' raw terminal")
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Theme.phosphor.opacity(0.5), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show chat or terminal")
-    }
-
-    private func viewSegment(_ word: String, on: Bool, voiceOver: String) -> some View {
-        Button {
-            if !on {
-                CommFocusGesture.arm()
-                tabChoice.flipped.toggle()
-            }
-        } label: {
-            Text(word)
-                .font(Theme.mono(10, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(on ? Theme.phosphor.opacity(0.22) : .clear)
-                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel(voiceOver)
-        .accessibilityValue(on ? "shown" : "hidden")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
     /// The session the column draws: main's, or the extra tab's.
     private var activeSession: String { tabChoice.session(in: mission) }
 
@@ -421,133 +358,93 @@ struct MissionTerminalColumn: View {
             ?? Agent.stub(sessionId: activeSession)
     }
 
-    /// Main, each extra tab, then +; Close on an extra tab arms, and the
-    /// confirm is `closeConfirm`'s inline pair under the strip. Absent until Lead Agents is up.
+    /// Main, each extra tab, then +, in the agents' tab (`TerminalTabRow`).
+    /// The order is fixed: main, then as opened. Only an extra tab has a ×,
+    /// and it asks the one question before `closeTab`. Absent until Lead
+    /// Agents is up.
     private var tabStrip: some View {
-        HStack(spacing: 4) {
-            ForEach(ProjectRailRules.stripIds(selected: tabChoice.selected,
-                                              mission: mission), id: \.self) { id in
-                let on = id == MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs)
-                if renaming == id {
-                    TextField("", text: $renameDraft)
-                        .textFieldStyle(.plain)
-                        .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .focused($renameFocused)
-                        .frame(width: 110)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 4)
-                            .stroke(Theme.phosphor, lineWidth: 1))
-                        .onSubmit { commitRename() }
-                        .onExitCommand { endRename() }
-                        .onChange(of: renameFocused) { focused in
-                            // Clicking away keeps what was typed, Finder's way.
-                            if !focused, renaming == id { commitRename() }
-                        }
-                        .onChange(of: renameDraft) { typed in
-                            if typed.count > MissionTabNames.maxLength {
-                                renameDraft = String(typed.prefix(MissionTabNames.maxLength))
-                            }
-                        }
-                        .accessibilityLabel("New name for this Lead Agents terminal")
-                } else {
-                    Button {
-                        CommFocusGesture.arm()
-                        tabChoice.selected = id
-                        closeArmed = false
-                    } label: {
-                        // The agents' terminal tab, drawn the same way
-                        // (`TerminalsPane.sessionTab`): a state mark, the
-                        // name, the state word, an outlined card.
-                        let state = tabState(id)
-                        HStack(spacing: 6) {
-                            Text(tabMark(id).glyph)
-                                .font(Theme.mono(11, weight: .bold))
-                                .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
-                                .frame(width: 10)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 1) {
-                                tabName(id, on: on)
-                                Text(tabWord(id))
-                                    .font(Theme.Text.micro.mono())
-                                    .foregroundStyle(TerminalsPane<EmptyView, EmptyView>.colour(state))
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: 220, alignment: .leading)
-                        }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(on ? Color.primary.opacity(0.10) : .clear))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(on ? TerminalsPane<EmptyView, EmptyView>.colour(state).opacity(0.6)
-                                                 : Theme.hair, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .overlay(alignment: .topTrailing) {
-                        // Every extra tab carries its own ×, so a terminal
-                        // closes without first being chosen; it arms the
-                        // same inline confirm as Close. Main has none.
-                        if !id.isEmpty {
-                            Button { armClose(id) } label: {
-                                Text("\u{00D7}")
-                                    .font(Theme.mono(11, weight: .bold))
-                                    .foregroundStyle(Theme.dim)
-                                    .frame(width: 16, height: 16)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(busy)
-                            .clickable(!busy)
-                            .padding(2)
-                            .help(MissionTabRules.closeVerb)
-                            .accessibilityLabel("\(MissionTabRules.closeVerb) \(tabLabel(id))")
-                        }
-                    }
-                    .contextMenu {
-                        Button(MissionTabNames.renameVerb) { startRename(id) }
-                        if MissionTabNames.isNamed(id, mission: mission) {
-                            Button(MissionTabNames.resetVerb) { sendName("", for: id) }
-                        }
-                        if !id.isEmpty {
-                            Divider()
-                            Button(MissionTabRules.closeVerb) { armClose(id) }
-                                .disabled(busy)
-                        }
-                    }
-                    .accessibilityLabel("Lead Agents terminal \(tabLabel(id))")
-                    .accessibilityAction(named: MissionTabNames.renameVerb) { startRename(id) }
+        TerminalTabRow(
+            items: ProjectRailRules.stripIds(selected: tabChoice.selected, mission: mission)
+                .map(tabItem),
+            selected: MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs),
+            desk: desk,
+            holds: false,
+            newTab: newTab,
+            renameLimit: MissionTabNames.maxLength,
+            renameLabel: "New name for this Lead Agents terminal",
+            onSelect: { id in
+                CommFocusGesture.arm()
+                tabChoice.selected = id
+            },
+            onAction: { id, action in
+                switch action {
+                case .close: armClose(id, byKey: false)
+                case .chat: show(chat: true)
+                case .terminal: show(chat: false)
+                default:
+                    CommFocusGesture.arm()
+                    tabChoice.selected = id
                 }
-            }
-            Spacer(minLength: 4)
-            viewFlip
-            // + sits last, on the right; it stays dimmed while either tab
-            // verb is in flight, until the snapshot shows the tab arrived (or
-            // left). There is no strip-level Close (13 Dec 2026): each extra
-            // tab's own × and its right-click close it, and a second close
-            // button under the pane's own way back read as one verb twice.
-            // On Support Agents' strip the + opens its second tab, and
-            // is gone once both of its places are taken.
-            // The Chief Agent is one conversation: his strip has no +.
-            if !chiefShowing,
-               !supportShowing || supportCount < ProjectRailRules.maxSupportTabs {
-                Button(adding ? "…" : MissionTabRules.addLabel) { addTab() }
-                    .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                    .disabled(busy)
-                    .opacity(busy ? 0.45 : 1)
-                    .clickable(!busy)
-                    .accessibilityLabel(supportShowing
-                                        ? "Open another Support Agents terminal"
-                                        : "Open another Lead Agents terminal")
-            }
+            },
+            onRename: { id, typed in rename(id, to: typed) },
+            onConfirm: { closeTab($0) },
+            onRenaming: { on in
+                // The key monitor stands aside while the field holds the
+                // caret, or every letter typed is a triage verb.
+                onInputFocus(on)
+                onRenaming(on)
+            },
+            onKeyboard: onKeyboard)
+    }
+
+    private func show(chat: Bool) {
+        guard chat != showsChat else { return }
+        CommFocusGesture.arm()
+        tabChoice.flipped.toggle()
+    }
+
+    private func tabItem(_ id: String) -> TerminalTabItem {
+        let row = client.snapshot.agents.row(session: tabSession(id))
+        let chief = mission.tabs.first { $0.id == id }?.chief == true
+        let label = tabLabel(id)
+        let state = tabState(id)
+        let said = "Lead Agents terminal \(label), \(tabWord(id))"
+        return TerminalTabItem(
+            id: id,
+            slug: row.map { Cast.character(for: $0.0) }
+                ?? (chief ? "chief" : Cast.character(for: Agent.stub(sessionId: tabSession(id)))),
+            face: state == .waiting ? .needsYou : state == .working ? .working : .quiet,
+            mark: tabMark(id),
+            label: label,
+            who: label,
+            spoken: said,
+            closable: !id.isEmpty && !chief,
+            busy: closing == id && !id.isEmpty,
+            local: MissionLocalChoice.isLocal(id, mission: mission),
+            localSpoken: localTabLabel(id),
+            menu: TerminalTabMenu.leadItems(
+                renamed: MissionTabNames.isNamed(id, mission: mission),
+                closable: !id.isEmpty && !chief))
+    }
+
+    /// The + at the end of the strip. It is gone for the Chief Agent's one
+    /// conversation and once Support Agents has both of its tabs.
+    private var newTab: TerminalTabNewTab? {
+        guard !chiefShowing,
+              !supportShowing || supportCount < ProjectRailRules.maxSupportTabs else { return nil }
+        let label = supportShowing ? "Open another Support Agents terminal"
+                                   : "Open another Lead Agents terminal"
+        guard !supportShowing, MissionLocalChoice.asks(mission.localOffer) else {
+            return .button(label: label, busy: busy, press: { addTab() })
         }
-        .padding(.horizontal, 12)
-        .frame(height: 40)
+        let offer = mission.localOffer
+        return .menu(label: label, title: "New conversation on", busy: busy, choices: [
+            (MissionLocalChoice.claudeLabel, { openTab(model: "") }),
+            (offer.label, {
+                PanelAnalytics.track("local_model_chosen", ["surface": "mission", "backend": "ollama"])
+                openTab(model: MissionLocalChoice.fields(local: true, offer: offer)["model"] ?? "")
+            }),
+        ], caveat: offer.caveat)
     }
 
     /// One tab's session: main's, or that extra tab's.
@@ -595,8 +492,6 @@ struct MissionTerminalColumn: View {
         }
     }
 
-    /// The + press: asks "Claude or Local?" when the Mac offers the local
-    /// model, else opens a Claude tab exactly as before.
     /// A Support Agents tab is the one showing.
     private var supportShowing: Bool {
         ProjectRailRules.isSupport(tabChoice.selected, mission: mission)
@@ -618,35 +513,7 @@ struct MissionTerminalColumn: View {
             openSupportTab()
             return
         }
-        if MissionLocalChoice.asks(mission.localOffer) {
-            closeArmed = false
-            note = ""
-            addChoiceArmed.toggle()
-            return
-        }
         openTab(model: "")
-    }
-
-    /// A tab's name and, where the record says it runs on the local
-    /// model, the LOCAL mark; nothing is inferred here.
-    @ViewBuilder
-    private func tabName(_ id: String, on: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(tabLabel(id))
-                .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            if MissionLocalChoice.isLocal(id, mission: mission) {
-                Text(LocalMark.local)
-                    .font(Theme.mono(9, weight: .bold))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 3)
-                    .overlay(Rectangle().strokeBorder(
-                        Theme.phosphor.opacity(0.6), lineWidth: 1))
-                    .accessibilityLabel(localTabLabel(id))
-            }
-        }
     }
 
     /// The LOCAL mark's spoken label, with the tab's recorded model.
@@ -657,9 +524,7 @@ struct MissionTerminalColumn: View {
 
     private func openTab(model: String) {
         guard !busy else { return }
-        addChoiceArmed = false
         adding = true
-        closeArmed = false
         note = ""
         Task { @MainActor in
             let result = await client.missionTabOpen(model: model)
@@ -679,9 +544,7 @@ struct MissionTerminalColumn: View {
     /// daemon picks — no Claude-or-Local question, it is always local.
     private func openSupportTab() {
         guard !busy else { return }
-        addChoiceArmed = false
         adding = true
-        closeArmed = false
         note = ""
         Task { @MainActor in
             let result = await client.supportOpen(another: true)
@@ -697,76 +560,44 @@ struct MissionTerminalColumn: View {
         }
     }
 
-    /// The + choice, inline under the strip as `closeConfirm` is: the
-    /// question, `Claude` and the Local label the daemon composed, Cancel,
-    /// and the daemon's one line saying the local model is weaker.
-    private var addChoice: some View {
-        let offer = mission.localOffer
-        return VStack(alignment: .leading, spacing: 0) {
-            ArmedVerbStrip(prompt: MissionLocalChoice.prompt, armed: false, inset: 12,
-                           cancel: { addChoiceArmed = false }) {
-                HStack(spacing: 8) {
-                    Button(MissionLocalChoice.claudeLabel) { openTab(model: "") }
-                        .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                        .clickable()
-                        .accessibilityLabel("Open a Claude conversation")
-                    Button(offer.label) {
-                        PanelAnalytics.track("local_model_chosen", ["surface": "mission", "backend": "ollama"])
-                        openTab(model: MissionLocalChoice.fields(local: true, offer: offer)["model"] ?? "")
-                    }
-                    .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                    .clickable()
-                    .accessibilityLabel("Open a conversation on the local model, \(offer.model)")
-                }
-            }
-            Text(offer.caveat)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.dim)
-                .padding(.horizontal, 12)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// The extra tab's inline confirmation (UI audit B2): the question,
-    /// then `[Cancel] [Close]` at the leading edge on its own line under the
-    /// strip, away from the trailing spot that armed it.
-    private var closeConfirm: some View {
-        ArmedVerbStrip(prompt: MissionTabRules.closeQuestion, armed: true, inset: 12,
-                       cancel: { closeArmed = false }) {
-            Button("Close") { closeTab() }
-                .buttonStyle(AlarmOutline(variant: .danger, size: 10))
-                .clickable()
-                .accessibilityLabel("Confirm close this Lead Agents terminal")
-        }
-    }
-
-    /// A tab's own × (or its right-click Close terminal): shows that tab
-    /// and arms the inline confirm under the strip — the same two presses
-    /// as Close, from any tab.
-    private func armClose(_ id: String) {
-        guard !busy, !id.isEmpty, mission.tabs.contains(where: { $0.id == id }) else { return }
+    /// A tab's × (its menu's Close terminal, ⇧⌘W or ⌘W): shows that tab and
+    /// puts the question at it.
+    private func armClose(_ id: String, byKey: Bool) {
+        guard !busy, !id.isEmpty,
+              mission.tabs.contains(where: { $0.id == id && !$0.chief }) else { return }
         tabChoice.selected = id
         note = ""
-        closeArmed = true
+        desk.forgetRefusal(id)
+        desk.put(id, ask: .close(TerminalCloseRule.Words(
+            title: MissionTabRules.closeQuestion,
+            detail: "Its conversation ends. This cannot be undone.",
+            verb: MissionTabRules.closeVerb)), byKey: byKey, name: tabLabel(id))
     }
 
-    /// The pair's Close: the one press that closes the extra tab.
-    private func closeTab() {
-        guard !busy, closeArmed, let extra else { return }
-        closeArmed = false
-        closing = extra.id
+    /// The question's answer: the one press that closes the extra tab, looked
+    /// up again by id.
+    private func closeTab(_ question: TerminalTabQuestion) {
+        desk.question = nil
+        guard !busy else { return }
+        guard let tab = mission.tabs.first(where: { $0.id == question.tabId }) else {
+            desk.drop(question)
+            return
+        }
+        if question.byKey { PanelUsage.shared.stamp(.key) }
+        closing = tab.id
         note = ""
+        let label = tabLabel(tab.id)
         Task { @MainActor in
-            let result = await client.missionTabClose(extra.id)
+            let result = await client.missionTabClose(tab.id)
             if result.ok {
                 // Closing a Support Agents tab stays on Support Agents
                 // while its other tab lives; else back to main.
-                tabChoice.selected = extra.support
-                    ? (mission.tabs.first { $0.support && $0.alive && $0.id != extra.id }?.id ?? "")
+                tabChoice.selected = tab.support
+                    ? (mission.tabs.first { $0.support && $0.alive && $0.id != tab.id }?.id ?? "")
                     : ""
-                await settle { !mission.tabs.contains { $0.id == extra.id } }
+                await settle { !mission.tabs.contains { $0.id == tab.id } }
             } else {
-                note = result.detail
+                desk.refusal = TerminalTabRefusal(id: tab.id, words: "\(label): \(result.detail)")
             }
             closing = nil
         }
@@ -780,12 +611,6 @@ struct MissionTerminalColumn: View {
                 if mission.available, mission.alive || !mission.tabs.isEmpty {
                     tabStrip
                         .onAppear { moveLocalNames() }
-                    if closeArmed, extra != nil, closing == nil {
-                        closeConfirm
-                    }
-                    if addChoiceArmed, MissionLocalChoice.asks(mission.localOffer), !busy {
-                        addChoice
-                    }
                     Rectangle().fill(Theme.hair).frame(height: 1)
                     if let local = extra, !local.localModel.isEmpty,
                        !mission.localOffer.caveat.isEmpty {
@@ -797,7 +622,9 @@ struct MissionTerminalColumn: View {
                             .padding(.vertical, 4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if extra != nil, !note.isEmpty {
+                    // Main's too: a refused + or rename is said on every tab.
+                    // With no live session the block below says it.
+                    if activeAlive, !note.isEmpty {
                         Text(note)
                             .font(Theme.mono(11))
                             .foregroundStyle(Theme.attention)
@@ -860,6 +687,10 @@ struct MissionTerminalColumn: View {
             }
         }
         .background(Theme.bg)
+        .onChange(of: desk.keyRequest) { _, _ in
+            armClose(MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs),
+                     byKey: true)
+        }
     }
 
     private func open() {

@@ -90,13 +90,12 @@ def test_the_host_suite_runs_always_in_the_queue_with_eight_workers(
 
 
 @pytest.mark.parametrize("branch_file, main_file, expected", [
-    ("panel/a.swift", "b.txt", ["host_tests"]),
-    ("host/x.py", "panel/b.swift", ["host_tests", "panel_tests"]),
-    ("host/x.py", "ios/b.swift",
-     ["host_tests", "panel_tests", "phone_tests"]),
-    ("ios/a.swift", "b.txt", ["host_tests"]),
+    ("panel/a.swift", "b.txt", ["host_tests", "panel_tests"]),
+    ("host/x.py", "panel/b.swift", ["host_tests"]),
+    ("host/x.py", "ios/b.swift", ["host_tests"]),
+    ("ios/a.swift", "b.txt", ["host_tests", "panel_tests", "phone_tests"]),
 ])
-def test_the_apps_run_only_when_their_trees_differ_from_the_reviewed_branch(
+def test_the_apps_run_whenever_the_card_changed_them(
         tree, monkeypatch, capsys, branch_file, main_file, expected):
     _merge(tree, branch_file, main_file)
     code, keys, _out, _runner = _run(tree, monkeypatch, capsys)
@@ -119,6 +118,7 @@ def test_the_phone_suite_takes_its_simulators_lock_inside_the_queue(
     at = argv.index("xcodebuild")
     assert argv[at - 5:at] == ["--", "/bin/bash", str(gate), "simulator", "--"]
     assert argv.index(str(tree / "tools/suite_lock.py")) < at - 5
+    assert argv[argv.index("-maximum-parallel-testing-workers") + 1] == "3"
 
 
 def test_the_phone_is_never_started_outside_the_gate_helper(

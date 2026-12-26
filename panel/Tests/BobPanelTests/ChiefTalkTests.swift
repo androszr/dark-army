@@ -64,6 +64,7 @@ private final class ChiefListener: TalkListening {
 private final class ChiefWindows: TalkWindowsDriving {
     var onDismiss: (() -> Void)?
     var onOpenComm: (() -> Void)?
+    var onStart: (() -> Void)?
     var states: [TalkViewState] = []
     func update(_ state: TalkViewState, anchor: CGRect?) { states.append(state) }
     func close() {}
@@ -261,7 +262,7 @@ final class ChiefTalkTests: XCTestCase {
     func testTargetWords() {
         XCTAssertEqual(TalkRules.heading(.lead), "Lead Agents")
         XCTAssertEqual(TalkRules.heading(.chief), "Chief Agent")
-        XCTAssertEqual(TalkRules.openLabel(.chief), "Open Chief Agent")
+        XCTAssertEqual(TalkRules.openLabel(.chief), "Open the chat")
         XCTAssertEqual(TalkRules.openLabel(.lead), TalkRules.openComm)
         XCTAssertEqual(TalkRules.askingLine(.lead), TalkRules.askingLine)
     }

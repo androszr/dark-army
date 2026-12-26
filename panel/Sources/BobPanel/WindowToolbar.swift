@@ -340,6 +340,7 @@ struct WindowToolbar: View {
             moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)
             moreRow("Flags", "", onFlags)
             moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
+            moreRow("Stop Everything…", "", WindowMenus.postStopAsk)
         }
         .padding(6)
         .frame(width: 240)

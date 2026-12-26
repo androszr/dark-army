@@ -515,11 +515,18 @@ CI_REPAIR = (
 #: passed its own tests went red on CI twice on 16 Dec 2026. A deploy now
 #: runs every suite its CI runs, on the outgoing tree, before the security
 #: step reads it; a red suite is a BLOCK, and a BLOCK means no push.
+#: Dark Army's lint, host and panel suites are one command,
+#: ``tools/deploy_suites.py``: eight workers in the shared queue, or the guard
+#: set alone where exactly the same code already passed (``docs/deploy.md``).
 FULL_SUITE = (
     "Then, before the first step, run every test suite the project's CI "
     "runs, whole and on this working tree — read .github/workflows for the "
-    "exact commands (in Dark Army: cd host && .venv/bin/pytest -q, ruff "
-    "check ., and cd panel && swift build --build-tests && swift test, and "
+    "exact commands (in Dark Army: python3 tools/deploy_suites.py, the "
+    "linter and the host and panel suites in one command — a REUSED line "
+    "counts as run, a WAITED OUT line means run it again, a STUCK line means "
+    "run it once more and a second STUCK is a BLOCK, after any "
+    "change to a file run it again, and it can outlast a tool call, so run it "
+    "in the background or one --suite lint|host|panel at a time — and "
     "python3 tools/suite_lock.py --timeout 1800 --label phone-archive -- "
     "python3 tools/phone_archive_check.py --since <remote>/<branch>, the "
     "phone app's release build, where exit 1 or 2 is a BLOCK like any red "

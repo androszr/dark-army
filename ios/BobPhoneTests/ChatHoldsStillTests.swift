@@ -603,8 +603,15 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(view, 50)
         atNewest(scroll, "followed at the bottom")
         try quiet(view)
+        // A finger does it. A pending `scrollTo` once took them back down.
+        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: view).first?.keeper)
+        keeper.touchedInTest = true
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 400), animated: false)
         settle(view, 30)
+        try quiet(view)
+        keeper.touchedInTest = false
+        settle(view, 15)
+        XCTAssertGreaterThan(gap(scroll), 100, "the pane did not scroll up")
         let left = scroll.contentOffset.y
         holdHelper(client, plus(turns(45), 3))
         settle(view, 50)

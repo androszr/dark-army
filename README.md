@@ -207,7 +207,7 @@ rather than made for you.
   worrying), on the board and in the card's window, and a progress ring
   estimated from similar finished cards. A cost Dark Army cannot measure says
   "cost unknown" rather than $0.
-- **More than one Claude account.** Settings → **Board** → *Accounts* adds a
+- **More than one Claude account.** Settings → **Accounts** adds a
   second subscription and shows each account's five-hour and seven-day
   limits; you can switch accounts there on the Mac or the phone. *Automatic*
   starts the next card on Main, or on the first other account under 90% of
@@ -272,7 +272,7 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 
 ## Optional extras
 
-- **Reply and permission relay.** Settings → **Sessions** → *Session channel
+- **Reply and permission relay.** Settings → **Board** → *Session channel
   (new sessions)*, then start sessions with
   `claude --dangerously-load-development-channels server:dark-army`.
 - **Grok and Codex.** Install their CLIs and their sessions appear beside
@@ -320,7 +320,7 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   version or device.
 - **Temporary folders.** Settings → **Advanced** → *Temporary folders* shows
   how much space the agents' scratch folders take and frees it.
-- **Nightly maintenance.** Settings → **Board** → *Maintenance* → *Run
+- **Nightly maintenance.** Settings → **This Mac** → *Night maintenance* → *Run
   maintenance at night* (off until you switch it on) runs card-less chores
   overnight, such as checking the docs against the code and finding leftover
   folders. Each writes a report and may file one Prep card a day; nothing
@@ -337,12 +337,12 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
 - **Terminals as a chat.** Every hosted terminal, Lead Agents' included,
   reads as a conversation: your words on the right, the agent's under its
   name, tool calls folded into one line, and questions and permission prompts
-  answered in place. Settings → **General** → *Hosted terminal* → *Terminals
+  answered in place. Settings → **General** → *Chats and terminals* → *Terminals
   as a chat* switches back to the raw screen on the Mac.
-- **Auto-compact.** Settings → **Sessions** → *Compact full sessions* types
+- **Auto-compact.** Settings → **Board** → *Compact full sessions* types
   `/compact` into a session that has filled its context.
 - **Per-assistant models.** Settings → **Models**.
-- **Dictation.** Settings → **General** → *Dictation* records a shortcut for speaking
+- **Dictation.** Settings → **General** → *Voice* records a shortcut for speaking
   into the card composer.
 
 ## Safety in brief
@@ -380,7 +380,7 @@ Settings → **Advanced** → *Reinstall hooks*. The hooks do not start the app:
 while Dark Army is not running, events are dropped.
 
 **Costs and context are blank.** Those come from Claude Code's statusline,
-installed on every launch; *Restart* at the foot of the Settings sidebar puts it back.
+installed on every launch; *Restart* under Settings ▸ This Mac puts it back.
 
 **Jump, auto-compact or Close terminal do nothing.** They work on sessions Dark
 Army started in its own terminal (and Jump and Close on a Terminal.app window
@@ -391,12 +391,12 @@ shown but view-only.
 the board and settings for each of the last seven days. Quit it, then follow
 [docs/backups.md](docs/backups.md) to put a day back.
 
-**It will not quit.** *Kill switch — stop everything* at the foot of the Settings sidebar stops every
+**It will not quit.** Settings → **This Mac** → *Stop everything…* stops every
 Dark Army process at once.
 
 ## Uninstall
 
-Quit Dark Army (*Quit* at the foot of the Settings sidebar), then:
+Quit Dark Army (Settings → **This Mac** → *Quit*), then:
 
 ```bash
 rm -rf "/Applications/Dark Army.app"

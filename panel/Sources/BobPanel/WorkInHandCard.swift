@@ -405,18 +405,12 @@ struct WorkInHandCard: View {
 /// The live mark: a slow pulse, only while the panel is on screen.
 private struct WorkLiveDot: View {
     let pulsing: Bool
-    @State private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let pulse = Animation.easeInOut(duration: 1).repeatForever(autoreverses: true)
 
     var body: some View {
-        Circle()
-            .fill(Theme.accent)
+        LayerLoop(kind: .breath(corner: 4, low: 0.35, seconds: 2),
+                  tint: Theme.accent, moving: pulsing && !reduceMotion)
             .frame(width: 8, height: 8)
-            .opacity(pulsing && dim ? 0.35 : 1)
-            .animation(Motion.animation(Self.pulse, reduced: reduceMotion || !pulsing), value: dim)
-            .onAppear { dim = pulsing }
-            .onChange(of: pulsing) { _, now in dim = now }
             .accessibilityHidden(true)
     }
 }

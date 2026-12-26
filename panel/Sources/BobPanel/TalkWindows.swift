@@ -2,15 +2,24 @@ import AppKit
 import SwiftUI
 
 /// What the two SwiftUI views read: the controller's state, and whether the
-/// pointer is over the bubble (which pauses its reading timer).
+/// pointer is over a window (which pauses its reading timer).
 @MainActor
 final class TalkWindowModel: ObservableObject {
     @Published var state = TalkViewState()
     @Published var hovering = false
     /// False under Classic look (`signalGlassAllowed`); set on every update.
     @Published var glassAllowed = true
+    /// The person's text size (`panel_scale`). The windows stay
+    /// `TalkRules.windowWidth` wide; only the words grow.
+    @Published var textScale: CGFloat = 1
     var onDismiss: (() -> Void)?
     var onOpenComm: (() -> Void)?
+    var onStart: (() -> Void)?
+
+    /// One of the look's type roles at the person's text size.
+    func font(_ role: LookType, _ weight: Font.Weight = .regular) -> Font {
+        Theme.prose(role.size * textScale, weight: weight)
+    }
 }
 
 /// A borderless, non-activating panel that is never key: it must not take
@@ -33,43 +42,65 @@ final class TalkWindows: TalkWindowsDriving {
         get { model.onOpenComm }
         set { model.onOpenComm = newValue }
     }
+    var onStart: (() -> Void)? {
+        get { model.onStart }
+        set { model.onStart = newValue }
+    }
 
-    private let model = TalkWindowModel()
+    static let step: TimeInterval = 0.25
+
+    let model = TalkWindowModel()
     private weak var client: DaemonClient?
+    /// False in a test: the windows are built and never put on the screen.
+    private let onScreen: Bool
+    /// Escape is borrowed machine-wide only while the bubble is up.
+    private let borrowEscape: @MainActor (Bool) -> Void
 
-    init(client: DaemonClient? = nil) {
+    init(client: DaemonClient? = nil, onScreen: Bool = true,
+         borrowEscape: @escaping @MainActor (Bool) -> Void = { @MainActor borrow in
+             if borrow {
+                 TalkHotKey.shared.registerEscape()
+             } else {
+                 TalkHotKey.shared.unregisterEscape()
+             }
+         }) {
         self.client = client
+        self.onScreen = onScreen
+        self.borrowEscape = borrowEscape
     }
     private var pill: NSPanel?
     private var bubble: NSPanel?
+    private var pillShown = false
+    private var bubbleShown = false
     private var timer: Timer?
-    private var remaining: TimeInterval = 0
-    private var pausedFor: TimeInterval = 0
+    private(set) var clock: TalkRules.Clock?
+    private var pausable = false
     private var shownPhase = TalkRules.Phase.idle
-    private var shownSpeaking = false
+    private var shownOffer = false
 
     func update(_ state: TalkViewState, anchor: CGRect?) {
         model.state = state
-        model.glassAllowed = !(client?.context.settings.classicLook ?? false)
+        let settings = client?.context.settings
+        model.glassAllowed = !(settings?.classicLook ?? false)
+        model.textScale = PanelScale.factor(settings?.panelScale ?? PanelScale.defaultPercent)
+        let changed = shownPhase != state.phase || shownOffer != state.offersStart
         switch state.phase {
         case .idle:
             close()
         case .reply, .asking:
             hidePill()
             showBubble(anchor: anchor)
-            if state.speaking {
-                // He is being read aloud: the bubble stays until it ends.
-                stopTimer()
-            } else if shownPhase != state.phase || shownSpeaking {
+            if changed {
                 let chars = state.bubble?.text.count ?? 0
                 startTimer(TalkRules.readingSeconds(chars: chars), pausable: true)
             }
         case .empty, .refused:
             hideBubble()
             showPill(anchor: anchor)
-            if shownPhase != state.phase {
+            if changed {
                 let chars = state.phase == .refused ? state.message.count : 0
-                startTimer(TalkRules.refusalHoldSeconds(chars: chars), pausable: false)
+                // A pill with a button must not close under the pointer.
+                startTimer(TalkRules.refusalHoldSeconds(chars: chars), pausable: state.offersStart)
             }
         case .listening, .starting, .sending, .waiting:
             hideBubble()
@@ -77,7 +108,7 @@ final class TalkWindows: TalkWindowsDriving {
             showPill(anchor: anchor)
         }
         shownPhase = state.phase
-        shownSpeaking = state.speaking
+        shownOffer = state.offersStart
     }
 
     func close() {
@@ -85,7 +116,7 @@ final class TalkWindows: TalkWindowsDriving {
         hidePill()
         hideBubble()
         shownPhase = .idle
-        shownSpeaking = false
+        shownOffer = false
         model.state = TalkViewState()
     }
 
@@ -95,25 +126,32 @@ final class TalkWindows: TalkWindowsDriving {
         let panel = pill ?? makePanel(TalkPillView(model: model))
         pill = panel
         place(panel, anchor: anchor)
-        panel.orderFrontRegardless()
+        pillShown = true
+        if onScreen { panel.orderFrontRegardless() }
     }
 
     private func showBubble(anchor: CGRect?) {
         let panel = bubble ?? makePanel(TalkBubbleView(model: model))
         bubble = panel
         place(panel, anchor: anchor)
-        panel.orderFrontRegardless()
-        // Escape is borrowed machine-wide only while this window is up.
-        TalkHotKey.shared.registerEscape()
+        bubbleShown = true
+        if onScreen { panel.orderFrontRegardless() }
+        borrowEscape(true)
     }
 
+    /// A window ordered out never hears the pointer leave, so the hover is
+    /// dropped with it.
     private func hidePill() {
+        if pillShown { model.hovering = false }
+        pillShown = false
         pill?.orderOut(nil)
     }
 
     private func hideBubble() {
+        if bubbleShown { model.hovering = false }
+        bubbleShown = false
         bubble?.orderOut(nil)
-        TalkHotKey.shared.unregisterEscape()
+        borrowEscape(false)
     }
 
     private func makePanel<V: View>(_ root: V) -> NSPanel {
@@ -156,135 +194,168 @@ final class TalkWindows: TalkWindowsDriving {
 
     private func startTimer(_ seconds: TimeInterval, pausable: Bool) {
         stopTimer()
-        remaining = seconds
-        pausedFor = 0
-        let step: TimeInterval = 0.25
-        let timer = Timer(timeInterval: step, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                if pausable && TalkRules.shouldPause(hovering: self.model.hovering,
-                                                     pausedFor: self.pausedFor) {
-                    self.pausedFor += step
-                    return
-                }
-                self.remaining -= step
-                if self.remaining <= 0 {
-                    self.stopTimer()
-                    self.model.onDismiss?()
-                }
-            }
+        clock = TalkRules.Clock(remaining: seconds)
+        self.pausable = pausable
+        let timer = Timer(timeInterval: Self.step, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
 
+    /// One step of the running clock; dismisses when it runs out.
+    func tick() {
+        guard var clock else { return }
+        let done = clock.tick(Self.step, hovering: model.hovering, pausable: pausable)
+        self.clock = clock
+        if done {
+            stopTimer()
+            model.onDismiss?()
+        }
+    }
+
     private func stopTimer() {
         timer?.invalidate()
         timer = nil
+        clock = nil
     }
 }
 
 // MARK: - Views
 
-private struct TalkSurface<Content: View>: View {
-    var allowed = true
-    @ViewBuilder var content: Content
+/// Glass under Classic look off and where the system allows it, solid
+/// otherwise (`LookRules.solid`). The windows never animate, so Reduce Motion
+/// has nothing here to still but the bars and the caret.
+private struct TalkGlass: ViewModifier {
+    let radius: CGFloat
+    let allowed: Bool
 
-    var body: some View {
+    func body(content: Content) -> some View {
         content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .frame(width: TalkRules.windowWidth, alignment: .leading)
-            .signalGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous),
-                         fallback: Theme.raised, fallbackStroke: Theme.line)
+            .lookGlass(in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .environment(\.signalGlassAllowed, allowed)
     }
 }
 
-/// The pill: the live words, or what the hold is doing.
+/// The pill: the live words, what the hold is doing, or why it stopped.
 struct TalkPillView: View {
     @ObservedObject var model: TalkWindowModel
+    /// Handed to the bars alone: the pill does not observe it.
+    var level: TalkLevel = .shared
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.lookOptions) private var look
 
     var body: some View {
         let state = model.state
-        TalkSurface(allowed: model.glassAllowed) {
-            HStack(alignment: .top, spacing: 8) {
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 8, height: 8)
-                    .padding(.top, 5)
+        HStack(alignment: .center, spacing: 10) {
+            switch state.phase {
+            case .listening:
+                TalkLevelBars(level: level)
+                Text(state.words.isEmpty
+                     ? TalkRules.listeningLine
+                     : TalkRules.tail(of: state.words,
+                                      maxChars: Int(110 / (model.textScale * model.textScale))))
+                    .font(model.font(.body))
+                    .foregroundStyle(state.words.isEmpty ? Look.muted : Look.text)
+                    .lineLimit(2)
+                    .truncationMode(.head)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .starting, .sending, .waiting:
+                LoadingLine(text: TalkRules.pillLine(phase: state.phase, words: "",
+                                                     message: "", target: state.target),
+                            font: model.font(.body),
+                            color: Look.muted.color(
+                                scheme, moreContrast: contrast == .increased
+                                    || look.moreContrast))
+            case .empty:
+                Image(systemName: "mic")
+                    .font(model.font(.body))
+                    .foregroundStyle(Look.muted)
                     .accessibilityHidden(true)
-                switch state.phase {
-                case .listening:
-                    Text(state.words.isEmpty
-                         ? TalkRules.listeningLine
-                         : TalkRules.tail(of: state.words))
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(state.words.isEmpty ? Theme.muted : Theme.text)
-                        .lineLimit(2)
-                case .starting, .sending, .waiting:
-                    LoadingLine(text: TalkRules.pillLine(phase: state.phase, words: "",
-                                                         message: "", target: state.target),
-                                font: Theme.Text.body.prose())
-                case .empty:
-                    Text(TalkRules.emptyLine)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.muted)
-                default:
-                    Text(state.message)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
+                Text(TalkRules.emptyLine)
+                    .font(model.font(.body))
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            default:
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(model.font(.detail))
+                    .foregroundStyle(Look.warning)
+                    .accessibilityHidden(true)
+                Text(state.message)
+                    .font(model.font(.body))
+                    .foregroundStyle(Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                if state.offersStart {
+                    Spacer(minLength: 4)
+                    Button { model.onStart?() } label: {
+                        Text(TalkRules.startLabel(state.target))
+                            .font(model.font(.body, .semibold))
+                    }
+                    .buttonStyle(.look(.plain))
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minHeight: 24)
+        .modifier(TalkGlass(radius: 24, allowed: model.glassAllowed))
+        .onHover { model.hovering = $0 }
     }
 }
 
-/// The bubble: the first lines of the answer, **Open Comm** and a ×.
+/// The bubble: who answers, the first lines of the answer, a × and the one
+/// button that opens the chat.
 struct TalkBubbleView: View {
     @ObservedObject var model: TalkWindowModel
 
+    static func face(_ target: TalkRules.Target) -> String {
+        target == .chief ? "chief" : Cast.leadFaces[0]
+    }
+
     var body: some View {
-        let bubble = model.state.bubble
-        TalkSurface(allowed: model.glassAllowed) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text(TalkRules.heading(model.state.target))
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.muted)
-                    if model.state.speaking {
-                        Image(systemName: "speaker.wave.2")
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.muted)
-                            .accessibilityHidden(true)
-                        Text(CommChat.speakingLine)
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.muted)
-                    }
-                    Spacer(minLength: 0)
-                    Button { model.onDismiss?() } label: {
-                        Text("×")
-                            .font(Theme.Text.title.prose())
-                            .foregroundStyle(Theme.muted)
-                    }
-                    .buttonStyle(.plain)
-                    .clickable()
-                    .accessibilityLabel("Dismiss")
-                }
-                Text(bubble?.text ?? "")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.text)
+        let state = model.state
+        let asking = state.phase == .asking
+        let name = TalkRules.heading(state.target)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                LookFace(slug: Self.face(state.target),
+                         state: asking ? .needsYou : .working, size: 32)
+                    .accessibilityHidden(true)
+                Text(name)
+                    .font(model.font(.strong, .semibold))
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Button { model.onOpenComm?() } label: {
-                    Text(TalkRules.openLabel(model.state.target))
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.accent)
+                    .accessibilitySortPriority(3)
+                Spacer(minLength: 0)
+                Button { model.onDismiss?() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Look.muted)
+                        .frame(width: Look.Size.small, height: Look.Size.small)
                 }
-                .buttonStyle(.plain)
-                .clickable()
+                .buttonStyle(LookBareStyle(shape: Circle()))
+                .accessibilityLabel("Dismiss")
+                .accessibilitySortPriority(0)
             }
+            Text(state.bubble?.text ?? "")
+                .font(model.font(.body))
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilitySortPriority(2)
+            Button { model.onOpenComm?() } label: {
+                Text(asking ? TalkRules.answerLabel(state.target)
+                            : TalkRules.openLabel(state.target))
+                    .font(model.font(.body, .semibold))
+            }
+            .buttonStyle(.look(asking ? .outlined : .plain))
+            .accessibilitySortPriority(1)
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+        .modifier(TalkGlass(radius: 20, allowed: model.glassAllowed))
         .onHover { model.hovering = $0 }
     }
 }

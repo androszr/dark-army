@@ -8,13 +8,13 @@ import SwiftUI
 /// unscaled (`docs/panel-window-contract.md`, *One scale grows the whole
 /// window*).
 enum SettingsWindowMetrics {
-    static let minWidth: CGFloat = 720
-    static let minHeight: CGFloat = 520
+    static let minWidth: CGFloat = 820
+    static let minHeight: CGFloat = 560
     /// The first present's content size, clamped to the screen.
-    static let defaultWidth: CGFloat = 860
-    static let defaultHeight: CGFloat = 620
+    static let defaultWidth: CGFloat = 960
+    static let defaultHeight: CGFloat = 680
     /// The section list on the left; the page takes every point that is left.
-    static let sidebarWidth: CGFloat = 210
+    static let sidebarWidth: CGFloat = 236
     /// The rule between the sidebar and the page.
     static let dividerWidth: CGFloat = 1
     /// The page's inset on every side.
@@ -45,9 +45,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     let actions: SettingsActions
     private var window: NSWindow?
     private var contextSink: AnyCancellable?
-    /// Whether the window has ever been placed. First present centres it on
-    /// the panel's screen; later presents keep whatever frame the user left it
-    /// at (clamped), for the life of the process.
+    /// Whether the window has ever been placed. First present takes the frame
+    /// kept from last time, else centres it on the panel's screen; later
+    /// presents keep whatever frame the user left it at (clamped).
     private var placed = false
 
     /// Called when the window's occlusion changes, so the delegate can
@@ -75,9 +75,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Presentation
 
+    static var style: LookWindowStyle {
+        LookWindowStyle(name: "settings", title: "Settings",
+                        open: NSSize(width: SettingsWindowMetrics.defaultWidth,
+                                     height: SettingsWindowMetrics.defaultHeight),
+                        least: NSSize(width: SettingsWindowMetrics.minWidth,
+                                      height: SettingsWindowMetrics.minHeight))
+    }
+
     func present() {
         let win = ensureWindow()
-        if !placed { placeCentred(win) } else { reclamp(win) }
+        // A question a hand-off press left while nobody could see it must not
+        // pop up, with Return on its act, at a later opening.
+        if !win.isVisible { state.ask = nil }
+        Self.style.place(win, on: screenHint?(), placed: placed)
         placed = true
         win.makeKeyAndOrderFront(nil)
         state.requestFocus()
@@ -88,80 +99,30 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     @discardableResult
     private func ensureWindow() -> NSWindow {
         if let window { return window }
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0,
-                                width: SettingsWindowMetrics.defaultWidth,
-                                height: SettingsWindowMetrics.defaultHeight),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: false)
-        win.identifier = NSUserInterfaceItemIdentifier("bob-settings")
-        win.title = "Settings"
-        win.contentView = NSHostingView(
-            rootView: SettingsWindowRoot(client: client, state: state, actions: actions)
+        let win = Self.style.make(
+            content: SettingsWindowRoot(client: client, state: state, actions: actions)
                 .signalLook(client))
         win.delegate = self
-        win.level = .normal
-        // The red button puts it away; the object is reused for the next open.
-        win.isReleasedWhenClosed = false
-        win.contentMinSize = NSSize(width: SettingsWindowMetrics.minWidth,
-                                    height: SettingsWindowMetrics.minHeight)
-        win.backgroundColor = Theme.nsBg
-        win.isOpaque = true
-        win.collectionBehavior = [.moveToActiveSpace]
-        // Dark-only, asserted rather than inherited: there is no light variant
-        // of a green CRT.
-        win.appearance = NSAppearance(named: .darkAqua)
         window = win
         return win
     }
 
-    private func placeCentred(_ win: NSWindow) {
-        guard let screen = screenHint?() ?? win.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
-        // The default is a *content* size; the frame adds the title bar.
-        let size = win.frameRect(forContentRect: NSRect(
-            x: 0, y: 0,
-            width: SettingsWindowMetrics.defaultWidth,
-            height: SettingsWindowMetrics.defaultHeight)).size
-        let frame = NSRect(x: (visible.midX - size.width / 2).rounded(),
-                           y: (visible.midY - size.height / 2).rounded(),
-                           width: size.width, height: size.height)
-        win.setFrame(Self.clamped(frame, to: visible), display: false)
-    }
-
-    private func reclamp(_ win: NSWindow) {
-        guard let screen = win.screen ?? NSScreen.main else { return }
-        let clamped = Self.clamped(win.frame, to: screen.visibleFrame)
-        if clamped != win.frame { win.setFrame(clamped, display: win.isVisible) }
-    }
-
     /// `PanelPlacement.clamped`'s rule with this window's own floor: that one
-    /// floors at the panel's width (520pt), which is wider than this window's.
+    /// floors at the panel's width, which is not this window's.
     static func clamped(_ frame: NSRect, to visibleFrame: NSRect) -> NSRect {
-        var out = frame
-        out.size.width = min(max(out.width, SettingsWindowMetrics.minWidth),
-                             visibleFrame.width)
-        out.size.height = min(max(out.height, SettingsWindowMetrics.minHeight),
-                              visibleFrame.height)
-        if out.maxX > visibleFrame.maxX { out.origin.x = visibleFrame.maxX - out.width }
-        if out.minX < visibleFrame.minX { out.origin.x = visibleFrame.minX }
-        if out.maxY > visibleFrame.maxY { out.origin.y = visibleFrame.maxY - out.height }
-        if out.minY < visibleFrame.minY { out.origin.y = visibleFrame.minY }
-        return out
+        LookWindowStyle.clamped(frame, to: visibleFrame, least: style.least)
     }
 
     // MARK: - Routing
 
-    /// Whether this key press belongs to the settings window. Identity against
-    /// our own window; a nil window is not ours by this test — `isKey` is the
-    /// total one that covers it.
+    /// Whether this key press belongs to the settings window: the window
+    /// itself or a pop-up hanging off it (the question).
     func owns(_ candidate: NSWindow?) -> Bool {
-        guard let candidate, let window else { return false }
-        return candidate === window
+        LookWindowStyle.owns(candidate, window: window)
     }
 
     /// The settings window is key, so nothing typed anywhere is triage.
-    var isKey: Bool { window?.isKeyWindow == true }
+    var isKey: Bool { LookWindowStyle.isKey(window) }
 
     /// Anyone able to see it — the third term of the SSE `visible` gate.
     var isVisiblyOnScreen: Bool {
@@ -182,21 +143,29 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     private func close() {
-        // A capture must not outlive the window that started it. Called by
-        // hand as well as from `windowWillClose`, because `close()` posts that
-        // only for a window that is actually on screen.
-        PanelUsage.shared.settingsClosed()
-        actions.cancelShortcutRecording()
-        actions.cancelTalkShortcutRecording()
-        actions.state.designSystemOpen = false
-        actions.state.scratchFreeArmed = false
-        actions.state.restoreSettingsArmed = nil
-        // A flash left set would not flash again on the next jump to it.
-        actions.state.highlightedRowId = nil
+        // `close()` posts `windowWillClose` only for a window that is actually
+        // on screen, so the put-away is called by hand as well.
+        putAway()
         guard let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.close()
         onOcclusionChange?()
+    }
+
+    /// What closing does, whichever way it came: captures cancelled, an open
+    /// question closed unanswered, a changed setting kept.
+    private func putAway() {
+        PanelUsage.shared.settingsClosed()
+        actions.cancelShortcutRecording()
+        actions.cancelTalkShortcutRecording()
+        if let window, placed { Self.style.remember(window) }
+        state.ask = nil
+        // A page belongs to this opening: the next one starts on the
+        // settings themselves.
+        state.page = nil
+        state.undo.keep()
+        // A flash left set would not flash again on the next jump to it.
+        state.highlightedRowId = nil
     }
 
     // MARK: - NSWindowDelegate
@@ -213,16 +182,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func windowWillClose(_ notification: System.Notification) {
         _ = notification
-        PanelUsage.shared.settingsClosed()
-        actions.cancelShortcutRecording()
-        actions.cancelTalkShortcutRecording()
-        // The workshop sheet belongs to this opening: the next one starts
-        // on the settings themselves (review, 25 Sep 2026).
-        actions.state.designSystemOpen = false
-        actions.state.scratchFreeArmed = false
-        actions.state.restoreSettingsArmed = nil
-        actions.state.highlightedRowId = nil
+        putAway()
         onOcclusionChange?()
+    }
+
+    func windowDidMove(_ notification: System.Notification) {
+        _ = notification
+        if let window, window.isVisible { Self.style.remember(window) }
+    }
+
+    func windowDidEndLiveResize(_ notification: System.Notification) {
+        _ = notification
+        if let window { Self.style.remember(window) }
     }
 
     func windowDidChangeOcclusionState(_ notification: System.Notification) {

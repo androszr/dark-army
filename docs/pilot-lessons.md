@@ -91,7 +91,7 @@ the daemon still acts on a session in exactly the same places.
 
 ## The page, and what it does not cover
 
-Settings ▸ **Pilot lessons** (the eighth section, before Advanced):
+Settings ▸ Advanced ▸ **Pilot lessons** (a page inside the section):
 `PilotLessonsPage.swift` draws the report verbatim and computes only the
 character counter (Unicode scalars, as Python's `len`) and whether Save and
 Restore are pressable; Restore is greyed while an edit is unsaved. The page is

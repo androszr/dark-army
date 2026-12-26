@@ -4905,6 +4905,63 @@ class BoardVerbsMixin:
         return {"available": True, "path": resolved, "text": text,
                 "files": files, "reason": ""}
 
+    async def _add_plan_waits(self, card: dict, refs: list,
+                              resolved: str) -> dict:
+        """The waits a plan's `Depends on:` header names, added to the card,
+        with one note from Dark Army on its thread where waits joined an
+        existing list or none could be added. Returns the card as it stands."""
+        loop = asyncio.get_running_loop()
+        card_id = str(card.get("id") or "")
+        ids, refusal = await loop.run_in_executor(
+            None, functools.partial(
+                self._resolve_dependency_refs, refs,
+                str(card.get("root") or ""), card_id))
+        added: list = []
+        detail = "nothing to add"
+        if not refusal and ids:
+            seeded, detail, added = await self._board_call(
+                "add_plan_dependencies", card_id, ids)
+            if seeded is not None:
+                card = seeded
+            else:
+                refusal = detail
+        if refusal:
+            logger.info("plan %s: dependencies not seeded on card %s: %s",
+                        os.path.basename(str(resolved or "")),
+                        card_id[:8], refusal)
+        elif detail == "already started":
+            logger.info("plan %s: card %s has already started, its waits "
+                        "are left alone",
+                        os.path.basename(str(resolved or "")), card_id[:8])
+        # Neither the note nor the count may fail an attach.
+        try:
+            note = ""
+            if refusal:
+                note = f"The plan's waits were not added: {refusal}."
+            elif detail == "added":
+                named = await self._board_call("cards_by_id", added)
+                titles = ", ".join(
+                    f'"{str((named.get(i) or {}).get("title") or i).strip()}"'
+                    for i in added)
+                note = (f"Added to Waits on from the plan: {titles}. If "
+                        "this card should not wait for one, take it off here "
+                        "and off the plan's Depends on line.")
+            if note:
+                made, why = await self._board_call(
+                    "add_message", card_id, "bob", note, "note", "")
+                if made is None:
+                    logger.info("card %s: waits note not written: %s",
+                                card_id[:8], why)
+            outcome = ("refused" if refusal else
+                       {"nothing to add": "unchanged",
+                        "already started": "started"}.get(detail, detail))
+            self.track_event("plan_waits_added",
+                             {"outcome": outcome, "count": len(added)})
+        except Exception:
+            logger.warning("card %s: waits note or count failed",
+                           card_id[:8], exc_info=True)
+        return card
+
     async def _seed_from_plan(self, card: dict, resolved: str, *,
                               links: bool = True) -> dict:
         """Fill the area and objective a just-attached plan names, where
@@ -4932,35 +4989,18 @@ class BoardVerbsMixin:
                 card = seeded
         # And the cards it waits on, from the plan's `Depends on:` header —
         # by title or id, resolved against this card's own project at the
-        # moment of the attach, and written only into an empty list so a
-        # person's links always win. A header naming a card that is missing
-        # or ambiguous seeds nothing (a partial list would let the card
-        # start early) and says why in the log; the card is attached either
-        # way, since the attach is the refinement's success, not this line's.
+        # moment of the attach, and added to what the card already waits on;
+        # no link is ever removed. A header naming a card that is missing or
+        # ambiguous adds nothing (a partial list would let the card start
+        # early) and says why on the card; the card is attached either way,
+        # since the attach is the refinement's success, not this line's.
         # A route step (`links=False`) takes its links from the route its
         # pilot filed, never from its plan's header.
         refs = (await loop.run_in_executor(
             None, board_workflow.read_plan_depends_on, resolved)
             if links else [])
         if refs:
-            ids, refusal = await loop.run_in_executor(
-                None, functools.partial(
-                    self._resolve_dependency_refs, refs,
-                    str(card.get("root") or ""), str(card.get("id") or "")))
-            if refusal:
-                logger.info("plan %s: dependencies not seeded on card %s: %s",
-                            os.path.basename(str(resolved or "")),
-                            str(card.get("id") or "")[:8], refusal)
-            elif ids:
-                seeded, detail = await self._board_call(
-                    "fill_dependencies_if_empty", card["id"], ids)
-                if seeded is not None:
-                    card = seeded
-                else:
-                    logger.info("plan %s: dependencies not seeded on card "
-                                "%s: %s",
-                                os.path.basename(str(resolved or "")),
-                                str(card.get("id") or "")[:8], detail)
+            card = await self._add_plan_waits(card, refs, resolved)
         # The interview the plan recorded, copied onto the card
         # (`card_decisions`): replaced, never added to, when the card is
         # planned again. A refusal is logged like the dependencies' and never
@@ -11254,6 +11294,7 @@ class BoardVerbsMixin:
             logger.debug("board reconcile could not follow an enrolled rename",
                          exc_info=True)
 
+        self._priority_shop.make_room(len(cards))
         # The first reconcile after start only remembers the cards (epics).
         self._epic_live = self._epic_ran_once
         self._epic_ran_once = True
@@ -21052,6 +21093,10 @@ class BoardVerbsMixin:
             rounds.pop(cid0, None)
         self._review_merge_rounds = rounds
         self._lane_note_press(cid0, round_)
+        # What the board already shows for this press, and whether a stale
+        # merged mark went: a held press that changes neither is no news.
+        before = (getattr(self, "_card_press_waiting", None) or {}).get(cid0)
+        lifted = False
         if str(card_id or "") in (getattr(self, "_review_merge_pending", None)
                                   or {}) \
                 or cid0 in (getattr(self, "_review_merge_landing", None) or {}):
@@ -21093,6 +21138,7 @@ class BoardVerbsMixin:
             # stops saying merged while the review runs.
             await self._board_call("record_merge", str(card_id), "")
             _card = {**_card, "merge_state": "", "merge_note": ""}
+            lifted = True
             logger.info("card %s: a stale merged mark was lifted; its branch "
                         "has commits main lacks", str(card_id)[:8])
         if _branch and _root and not str(
@@ -21151,8 +21197,11 @@ class BoardVerbsMixin:
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
                 _proj = str((_card or {}).get("project") or "")
-                self._log_busy(detail, [{"id": "review:merge-turn",
-                                         "project": _proj}], _proj)
+                self._press_turn_taken = self._press_turn_taken | {cid0}
+                if before is None:
+                    # The press that joins the line, not each look after it.
+                    self._log_busy(detail, [{"id": "review:merge-turn",
+                                             "project": _proj}], _proj)
             elif self._restart_hold():
                 # Pressed for a restart while the turn was being read.
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
@@ -21174,7 +21223,8 @@ class BoardVerbsMixin:
             # rather than refuse — for as long as the line takes.
             queued = self._queue_review_merge(str(card_id), detail, round_,
                                               root=card_root)
-            await self._publish_board()
+            if lifted or before != self._card_press_waiting.get(cid0):
+                await self._publish_board()
             return queued
         return ok, detail
 
@@ -21451,6 +21501,47 @@ class BoardVerbsMixin:
             logger.debug("waiting press: could not record the note",
                          exc_info=True)
 
+    #: How long a held Review & merge press is left alone while its line and
+    #: its repository stand still. The mark below sees every cause it knows;
+    #: this bounds the ones it does not (uncommitted edits, a settings file).
+    PRESS_RETRY_SECONDS = 30.0
+
+    #: card -> (mark, when) of the last press the line held; replaced whole.
+    _press_held_marks: dict = {}
+    #: Cards whose last press was held because the turn was another card's.
+    _press_turn_taken: frozenset = frozenset()
+
+    def _press_line_mark_sync(self, cid: str, card: dict):
+        """What decides whether it is this queued card's turn, as one value:
+        the project's line, its reviews, pending and running merges, the card
+        and the repository's refs (`git_fingerprint`). Equal marks mean the
+        press would be held again, so the flush does not repeat it: every
+        repeat cost some twenty git processes and a whole board rebuild
+        (26 Dec 2026). None (never equal) when the refs cannot be read.
+        **Executor.**"""
+        root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        refs = git_fingerprint.fingerprint(root) if root else None
+        if refs is None:
+            return None
+
+        def rows(table) -> tuple:
+            return tuple(sorted(
+                (str(k), str((v or {}).get("purpose") or ""),
+                 str((v or {}).get("root") or ""),
+                 str((v or {}).get("tip") or ""),
+                 bool((v or {}).get("lanes")))
+                for k, v in list((table or {}).items())
+                if isinstance(v, dict) or v is None))
+        return (refs, tuple(self._review_merge_line(root)),
+                rows(self._consults),
+                rows(getattr(self, "_review_merge_pending", None)),
+                rows(getattr(self, "_merging", None)),
+                bool(self._restart_hold()),
+                (getattr(self, "_review_merge_rounds", None) or {}).get(cid),
+                (card or {}).get("revision"), (card or {}).get("updated_at"),
+                (card or {}).get("merge_state"),
+                (card or {}).get("worktree_branch"))
+
     async def _flush_card_press_waiting(self) -> None:
         """The presses that closed a finished assistant first, from the
         agents push (no thread of its own). Each runs once the hold has
@@ -21466,6 +21557,9 @@ class BoardVerbsMixin:
             return
         loop = asyncio.get_running_loop()
         changed = False
+        held_before = self._press_held_marks
+        self._press_held_marks = {
+            k: v for k, v in held_before.items() if k in waiting}
         # First come first: the line's head is pressed before the cards
         # behind it, so it takes the project's turn.
         order = sorted(waiting.items(),
@@ -21525,13 +21619,24 @@ class BoardVerbsMixin:
                         cid, merges.CLOSING_FINISHED_TIMEOUT_NOTE)
                     changed = True
                 continue
-            changed = True
+            mark = None
+            if queued and not refusal:
+                mark = await loop.run_in_executor(
+                    None, self._press_line_mark_sync, cid, card)
+                kept = self._press_held_marks.get(cid)
+                if mark is not None and kept is not None \
+                        and kept[0] == mark and time.monotonic() - kept[1] \
+                        < self.PRESS_RETRY_SECONDS:
+                    continue  # the same line, the same branches: still held
+                self._press_turn_taken = self._press_turn_taken - {cid}
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 self._drop_card_press_waiting(cid)
+                changed = True
                 continue
             if refusal:
                 await self._card_press_stop(
                     cid, merges.CLOSING_FINISHED_REFUSED_NOTE.format(refusal))
+                changed = True
                 continue
             if verb == "review_merge":
                 ok, detail = await self.review_merge_card(
@@ -21539,9 +21644,17 @@ class BoardVerbsMixin:
                     round_=int(entry.get("round") or 0))
                 if ok and detail in (merges.REVIEW_MERGE_QUEUED_NOTE,
                                      merges.REVIEW_NO_ROOM_NOTE):
-                    continue  # still waiting its turn; held again
+                    # Still waiting its turn; held again. The press itself
+                    # published whatever moved.
+                    if mark is not None and cid in self._press_turn_taken:
+                        self._press_held_marks = {
+                            **self._press_held_marks,
+                            cid: (mark, time.monotonic())}
+                    continue
+                changed = True
                 self._drop_card_press_waiting(cid)
             else:
+                changed = True
                 self._drop_card_press_waiting(cid)
                 ok, detail = await self.merge_card(
                     cid, expected_tip=(str(entry.get("tip") or "") or None),

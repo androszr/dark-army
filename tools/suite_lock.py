@@ -93,7 +93,7 @@ NOT_RUN = ("left", "gave_up", "refused")
 CARD_ID = re.compile(r"/\.worktrees/card-([0-9a-f]{8})(?:/|$)")
 #: The whole-suite commands, as `gate.sh`'s `CANON_*` texts have them.
 HOST_SUITE_ARGS = ["-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = "swift build --build-tests && swift test --skip-build"
+PANEL_SUITE = "swift build --build-tests && python3 ../tools/panel_tests.py"
 PHONE_SUITE = re.compile(
     r'cd ios && xcodebuild test -project BobPhone\.xcodeproj -scheme BobPhone '
     r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
@@ -155,9 +155,11 @@ PHONE_DESTINATION = re.compile(
     re.escape(DESTINATION)
     + r"(.*?)(?= -| (?:test|test-without-building|build|build-for-testing|clean)(?: |$)"
     r"| \w+(?:\[[^\]]*\])?=|$)")
-#: An app's own program on a simulator. A widget (`PlugIns/…appex/`) is not one.
+#: What Xcode calls the copies it makes of a phone to test on several at once.
+CLONE_NAME = re.compile(r"^Clone \d+ of ")
+#: An app's own program on a simulator, or on such a copy. A widget (`PlugIns/…appex/`) is not one.
 SIMULATOR_APP = re.compile(
-    r"(?P<phone>.*/CoreSimulator/Devices/(?P<udid>[^/]+))"
+    r"(?P<phone>.*/(?:CoreSimulator/Devices|XCTestDevices)/(?P<udid>[^/]+))"
     r"/data/Containers/Bundle/Application/[^/]+/[^/]+\.app/[^/]+$")
 
 #: pid -> (ppid, start time, processor seconds, program)
@@ -565,10 +567,11 @@ class Watch:
         ids, names = phones
         if udid in ids or not (ids or names):
             return True
+        copy = "/XCTestDevices/" in folder
         if not names:
-            return False
+            return copy  # a copy has an id of its own: it may be this phone's
         name = self._phone_name(folder)
-        return name is None or name in names
+        return name is None or (CLONE_NAME.sub("", name) if copy else name) in names
 
     def app_work(self, table: Table, members: "Dict[int, str]") -> float:
         """What the app on the phone under test gained since the last look. A

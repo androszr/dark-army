@@ -1484,16 +1484,26 @@ struct HelperConversationPane: View {
                 .background(ChatPlaceProbe(keeper: keeper))
             }
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
-                                        changed: { atBottom = $0 }) {
-                if let last = rows.last?.id { proxy.scrollTo(last, anchor: .bottom) }
-            })
+                                        changed: { atBottom = $0 }) { keepAtEnd() })
             .onAppear {
                 if let last = rows.last?.id { proxy.scrollTo(last, anchor: .bottom) }
             }
             .onChange(of: turns.count) { _, _ in
-                guard atBottom, let last = rows.last?.id else { return }
-                proxy.scrollTo(last, anchor: .bottom)
+                guard atBottom else { return }
+                keepAtEnd()
+                // Rows measured late leave it short: land once more.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { keepAtEnd() }
             }
+        }
+    }
+
+    /// The scroll view's own offset, as in the chat (`CommChatView`): a
+    /// `scrollTo` can stay pending and yank a reader who has since scrolled
+    /// up. On the next turn, once the new rows are laid out.
+    private func keepAtEnd() {
+        DispatchQueue.main.async {
+            guard atBottom, !keeper.moving else { return }
+            keeper.toEnd()
         }
     }
 
