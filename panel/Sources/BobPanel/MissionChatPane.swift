@@ -589,6 +589,9 @@ struct MissionChatPane: View {
     /// place of the plain ask card, so a dialog is answered from the chat
     /// itself. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
+    /// Set for a conversation the person only reads (the Delivery Lead's):
+    /// in place of the message box, one line and this press.
+    var onAskChief: (() -> Void)? = nil
 
     /// The few facts about this session the pane draws (`CommRowFacts`),
     /// published only when one of them moved.
@@ -652,7 +655,9 @@ struct MissionChatPane: View {
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
          chief: Bool = false,
+         onAskChief: (() -> Void)? = nil,
          answers: CommAnswers? = nil) {
+        self.onAskChief = onAskChief
         self.session = session
         self.client = client
         self.status = status
@@ -750,20 +755,11 @@ struct MissionChatPane: View {
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
                 askDockContent
             }
-            CommComposerMac(session: session, name: name, canAsk: canAsk,
-                            folder: row?.0.cwd ?? "",
-                            busy: running,
-                            chips: chips,
-                            chief: chief,
-                            hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
-                            placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
-                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
-                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
-                            dictation: facts.facts.dictation,
-                            onInputFocus: onInputFocus,
-                            press: press, send: { send($0) }, complete: complete,
-                            chiefRelease: chief ? chiefRelease : nil)
-                .equatable()
+            if let onAskChief {
+                DeliveryFoot(ask: onAskChief)
+            } else {
+                composer(bubbles, echoes)
+            }
         }
         .background(Theme.bg)
         .background(GeometryReader { geo in
@@ -778,6 +774,23 @@ struct MissionChatPane: View {
         }
         .onChange(of: visible) { _, now in if now { pace.touch() } }
         .onDisappear { onInputFocus(false) }
+    }
+
+    private func composer(_ bubbles: [CommChat.Bubble], _ echoes: [CommChat.Echo]) -> some View {
+            CommComposerMac(session: session, name: name, canAsk: canAsk,
+                            folder: row?.0.cwd ?? "",
+                            busy: running,
+                            chips: chips,
+                            chief: chief,
+                            hasMessages: !bubbles.isEmpty || !echoes.isEmpty,
+                            placeholder: log.linkDown ? CommChat.sendWaitsPlaceholder
+                                : canAsk ? (ChiefTalkPick.ownWordsQuestion(questions) != nil
+                                            ? CommChat.ownWordsPlaceholder : phasePlaceholder) : unavailable,
+                            dictation: facts.facts.dictation,
+                            onInputFocus: onInputFocus,
+                            press: press, send: { send($0) }, complete: complete,
+                            chiefRelease: chief ? chiefRelease : nil)
+                .equatable()
     }
 
     /// A line spoken into the Chief Agent's mic: send, pick his open option
@@ -2498,6 +2511,7 @@ extension MissionChatPane: Equatable {
             && l.canSend == r.canSend
             && l.chips == r.chips
             && l.chief == r.chief
+            && (l.onAskChief == nil) == (r.onAskChief == nil)
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }

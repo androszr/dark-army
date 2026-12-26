@@ -147,7 +147,7 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   (`listChanged: true` on that copy only). The install writes the copy by
   rename, never in place (`tests/test_channel_reload.py`).
 
-  **Thirty-seven tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
+  **Thirty-eight tools, the only inbound verbs here** (two are the pilots' shared lessons, `docs/pilot-lessons.md`), each scoped so that winning
   the attach race gains an attacker nothing they did not have. In full, and
   the dual-name window, in `docs/channel-tools.md`; what must hold:
   `tools_for_host` is the one capability boundary and `call_tool` re-checks
@@ -854,7 +854,8 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`). A Lead's
   fresh start before a new job and the close of a Lead with nothing left are
   part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
-  `docs/chief-agent.md`, *A new job starts afresh*).
+  `docs/chief-agent.md`, *A new job starts afresh*), and so are the lines into
+  the Delivery Lead's tab (`daemon_factory.py`, `docs/delivery-lead.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

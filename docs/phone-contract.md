@@ -1329,6 +1329,18 @@ list and the body are the sealed `plans` / `plan` reads
 (`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
+## The Delivery Lead is read, never written to
+
+A **Delivery Lead** row stands last among the Leads in Agents, open or not, and
+under *Waiting for you* while it asks (`FleetView.swift`, `DeliveryLeadView.swift`),
+its second line the slowest step of the work. It opens the Delivery Lead's own
+page: the `factory` section's steps and newest fixes in the Mac's own words,
+then its conversation (`CommChatView`), and where a message field would stand,
+**Ask the Chief Agent**, which goes to his tab. Opening the page posts
+`delivery_open`. `reply` and typing are refused by the daemon as well
+(`docs/delivery-lead.md`). Its tab is never one of the leads' pages. Pinned by
+`ios/BobPhoneTests/DeliveryLeadTests.swift`.
+
 ## The Comm tab talks to Lead Agents
 
 **The leads' chat** (`CommView.swift`, reached from that lead's own row on

@@ -45,6 +45,9 @@ struct Snapshot: Decodable {
     /// which decodes `available == false` and draws the Comm tab's one
     /// sentence.
     var mission = MissionSection()
+    /// How work flows and the Delivery Lead's fixes. Older Macs send none,
+    /// which decodes `available == false`.
+    var factory = FactorySection()
     /// The Review section: runs with their findings, picks and step ledger,
     /// read for the Needs you entry a run waiting on picks makes. Older Macs
     /// send none, which decodes `available == false`.
@@ -106,7 +109,7 @@ struct Snapshot: Decodable {
         case counts, agents, board, notifications, permissions, devices, collaboration
         case fleetFigures = "fleet_figures"
         case enrollment, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
-        case maintenance, magpie
+        case maintenance, magpie, factory
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
         case workRoad = "work_road"
@@ -137,6 +140,7 @@ struct Snapshot: Decodable {
         accounts = c.value(.accounts, AccountsSection())
         maintenance = c.value(.maintenance, MaintenanceSection())
         magpie = c.value(.magpie, MagpieSection())
+        factory = c.value(.factory, FactorySection())
         localModel = c.value(.localModel, LocalModelSection())
         fleetActivity = c.value(.fleetActivity, FleetActivitySection())
         workRoad = c.value(.workRoad, WorkRoad.Section())
@@ -156,6 +160,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, power, vitals, rebuild, review, flags, accounts
         case maintenance
         case magpie
+        case factory
         case local_model
         case fleet_activity
         case work_road
@@ -189,6 +194,7 @@ struct Snapshot: Decodable {
         case .accounts: accounts = held.accounts
         case .maintenance: maintenance = held.maintenance
         case .magpie: magpie = held.magpie
+        case .factory: factory = held.factory
         case .local_model: localModel = held.localModel
         case .fleet_activity: fleetActivity = held.fleetActivity
         case .work_road: workRoad = held.workRoad
@@ -506,9 +512,12 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Chief Agent's tab (`chief.py`), the phone's Chief Agent tab; false
     /// from an older Mac.
     var chief = false
+    /// The Delivery Lead's tab, a read-only page of its own; false from an
+    /// older Mac.
+    var delivery = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief
+        case id, alive, name, support, chief, delivery
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -534,6 +543,65 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
+    }
+}
+
+/// The `factory` section of `/api/state` (`factory_flow.section`): how work
+/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// drawn as it is. Every key tolerant; an absent section reads as unavailable.
+struct FactorySection: Decodable, Equatable {
+    struct Station: Decodable, Equatable, Identifiable {
+        var id = ""
+        var label = ""
+        var line = ""
+        var worst = false
+
+        enum CodingKeys: String, CodingKey { case id, label, line, worst }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            label = c.value(.label, "")
+            line = c.value(.line, "")
+            worst = c.value(.worst, false)
+        }
+    }
+
+    struct Fix: Decodable, Equatable, Identifiable {
+        var id = ""
+        var title = ""
+        var line = ""
+
+        enum CodingKeys: String, CodingKey { case id, title, line }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            title = c.value(.title, "")
+            line = c.value(.line, "")
+        }
+    }
+
+    var available = false
+    /// Its conversation is open.
+    var open = false
+    /// The person's switch for its own fixes on main.
+    var landing = false
+    var stations: [Station] = []
+    var fixes: [Fix] = []
+
+    enum CodingKeys: String, CodingKey { case available, open, landing, stations, fixes }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        open = c.value(.open, false)
+        landing = c.value(.landing, false)
+        stations = c.value(.stations, [])
+        fixes = c.value(.fixes, [])
     }
 }
 

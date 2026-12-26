@@ -591,6 +591,7 @@ struct ContentView: View {
     @State private var menuSettings = false
     /// The leads' chat, pushed over Agents.
     @State private var leadsOpen = false
+    @State private var deliveryOpen = false
     /// The lead whose chat is pushed, `""` for the main one. Not saved.
     @State private var leadTab = ""
     /// Agents shows only the agents with a terminal. Not saved.
@@ -814,9 +815,13 @@ struct ContentView: View {
                           leadTab = tab
                           leadsOpen = true
                       },
+                      openDelivery: { deliveryOpen = true },
                       openBoard: { selectedTab = .board })
                 .modifier(LeadsPush(open: $leadsOpen, tab: leadTab, client: client,
                                     front: selectedTab == .fleet))
+                .modifier(DeliveryPush(open: $deliveryOpen, client: client,
+                                       front: selectedTab == .fleet,
+                                       askChief: { selectedTab = .chief }))
         }
     }
 

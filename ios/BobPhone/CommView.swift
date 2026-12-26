@@ -168,7 +168,7 @@ struct CommView: View {
 
     /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab is
     /// his own tab's page, never one of Comm's.
-    private var extraIds: [String] { mission.tabs.filter { !$0.chief }.map(\.id) }
+    private var extraIds: [String] { mission.tabs.filter { !$0.chief && !$0.delivery }.map(\.id) }
 
     /// The Chief Agent's live tab id, `""` while he is not running.
     private var chiefTabId: String {
