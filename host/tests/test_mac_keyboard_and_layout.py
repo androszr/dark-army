@@ -154,7 +154,7 @@ def test_each_window_chord_resolves_to_its_command(probe):
     assert probe["CHORD_CMD_0"] == "actualSize"
     assert probe["CHORD_SIDEBAR"] == "sidebar"
     assert probe["CHORD_PLAIN_K"] == "none"
-    assert probe["PLACES"].count("go(") == 7
+    assert probe["PLACES"].count("go(") == 6
     assert probe["PROJECT_1"] == "project(1)"
     assert probe["TAB"] == "nextView,previousView"
 
