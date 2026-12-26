@@ -421,6 +421,35 @@ extension PairingRecord {
     }
 }
 
+/// Ends an open search before the whole app is swapped off the screen (a
+/// lock, an un-pair). `test_phone_glance.py` pins the order at both callers.
+@MainActor
+enum SearchTeardown {
+    static func end() {
+        let open = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .compactMap(\.rootViewController)
+            .flatMap { activeSearches(under: $0) }
+        UIView.performWithoutAnimation {
+            for search in open { search.isActive = false }
+        }
+    }
+
+    /// Every entry of a navigation stack, not only the top one: a pushed
+    /// reader sits above Search. Only those entries are asked for a
+    /// `navigationItem`, which is created on first read.
+    private static func activeSearches(under controller: UIViewController) -> [UISearchController] {
+        var found: [UISearchController] = []
+        if let stack = controller as? UINavigationController {
+            found = stack.viewControllers
+                .compactMap { $0.navigationItem.searchController }
+                .filter(\.isActive)
+        }
+        return found + controller.children.flatMap { activeSearches(under: $0) }
+    }
+}
+
 @MainActor
 final class LockGate: ObservableObject {
     @Published var unlocked = false
@@ -435,6 +464,10 @@ final class LockGate: ObservableObject {
     func lock() {
         epoch += 1
         PhoneRouter.shared.lock()
+        // Removing the app's tree with a search still open crashes UIKit
+        // ("Tried to invalidate an assertion that is already invalid"), so
+        // the search ends first, in this same turn: the lock must not wait.
+        SearchTeardown.end()
         unlocked = false
         error = ""
         // A locked phone's next opening asks again, and the writes' grant
@@ -1061,6 +1094,7 @@ struct ContentView: View {
         client.settleAfterForget()
         router.forget()
         projectChoice.forget()
+        SearchTeardown.end()
         pairing.clear()
         // The write grace dies with the pairing it was granted under.
         RemoteAuth.shared.reset()
