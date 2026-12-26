@@ -597,8 +597,10 @@ async def test_giving_up_after_a_red_check_still_counts_as_a_failure(lane):
         w.results = ["exit 1"]
         await _start(w)
         await _land(w)
-        assert _only(w)["stage"] == "working"
-        await d.factory_fix(LEAD, "stop", {})
+        rec = _only(w)
+        assert rec["stage"] == "working" and rec["failed"]
+        # Stopped during the next check, which says `person`.
+        await d._fix_end(rec["id"], "person", "it was stopped")
         w.clock[0] += 60
     ok, detail = await _start(w)
     assert not ok and detail == ff.MISSED_REFUSAL

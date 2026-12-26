@@ -768,6 +768,9 @@ class FactoryFixMixin:
         if self._fix_abort_reason(fid):
             # The person's doing, whatever the interrupted check said.
             code = "person"
+        if code not in ("person", "waited"):
+            rec["failed"] = 1       # stays, however the fix ends (`misses`)
+            await self._fix_put(rec)
         if code == "person" or ff.tries(
                 list(state["fixes"].values()), self._fix_now()) \
                 >= ff.MAX_PER_DAY:
