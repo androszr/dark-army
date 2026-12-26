@@ -2291,8 +2291,8 @@ FACTORY_FIX_TOOL = {
     "description": (
         "Build one small repair of Dark Army's own workings outside the "
         "board and its queue. The Delivery Lead calls start (title, cause, "
-        "station: start, tests, review or restart, and files: every file it "
-        "will change); Dark Army makes a copy of the code and says where. "
+        "station: start, tests, review or restart, expect_percent: how much "
+        "shorter its wait should get, and files: every file it will change); Dark Army makes a copy of the code and says where. "
         "Work only there, run the covering tests, never commit, then land: "
         "Dark Army commits, runs every test, has a second agent read it and "
         "puts it on main while the person's switch is on; it never pushes. "
@@ -2312,6 +2312,8 @@ FACTORY_FIX_TOOL = {
             "cause": {"type": "string", "maxLength": 400},
             "station": {"type": "string",
                         "enum": ["start", "tests", "review", "restart"]},
+            "expect_percent": {"type": "integer", "minimum": 5,
+                               "maximum": 95},
             "files": {"type": "array", "maxItems": 12,
                       "items": {"type": "string", "maxLength": 300}},
             "persons_word": {"type": "string", "maxLength": 300},
@@ -3554,6 +3556,7 @@ class ChannelServer:
             "title": str(args.get("title") or "").strip()[:101],
             "cause": str(args.get("cause") or "").strip()[:401],
             "station": str(args.get("station") or "").strip()[:16],
+            "expect_percent": args.get("expect_percent"),
             "files": [f[:300] for f in files[:13] if isinstance(f, str)]
             if isinstance(files, list) else [],
             "persons_word": str(args.get("persons_word") or "").strip()[:300],

@@ -4805,6 +4805,8 @@ class ChiefMixin:
         if source == "chief":
             if stand_by:
                 return True, "standing by"
+            if not bob and self._fix_question_answer(ident, answer):
+                return True, "recorded"
             if not bob:
                 return False, "the Chief Agent is not open"
             if item.get("questions"):

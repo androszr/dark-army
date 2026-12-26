@@ -140,6 +140,9 @@ class FactoryMixin:
             waits = None
             try:
                 facts = await self._standing_facts()
+                self._factory_unlive = (now, frozenset(
+                    c.get("sha", "") for c in facts["changes"])
+                    if facts.get("known") else None)
                 if facts.get("known"):
                     waits = [c["at"] for c in facts["changes"] if c["at"] > 0]
             except Exception:
@@ -178,7 +181,9 @@ class FactoryMixin:
                                worst, now)
         self._factory_seen = seen
         if due:
-            self._factory_tell(due, readings[due], usual.get(due))
+            if not self._factory_tell(due, readings[due], usual.get(due)):
+                # Nobody was there to hear it: said once somebody is.
+                seen["told"].pop(due, None)
         if self._factory_settled:
             await self._fix_tick(now)
         await self._factory_daily(readings, worst, now)
@@ -198,7 +203,8 @@ class FactoryMixin:
             self._factory_section = section
             self._notify_board()
 
-    def _factory_tell(self, station: str, got: dict, usual) -> None:
+    def _factory_tell(self, station: str, got: dict, usual) -> bool:
+        """Whether anybody was told."""
         line = flow.told_line(station, got, usual)
         if self._delegate_pool(delivery.TARGET):
             self._delivery_say(delivery.bottleneck_text(line))
@@ -207,12 +213,15 @@ class FactoryMixin:
                              "hand it this with dark_army_delegate, target "
                              "delivery.")
             self._chief_nudge()
+        else:
+            return False
         try:
             self.track_event("factory_bottleneck_found", {
                 "station": station,
                 "minutes": int(got.get("typical", 0) // 60)})
         except Exception:
             logger.debug("could not count a bottleneck", exc_info=True)
+        return True
 
     async def _factory_daily(self, readings: dict, worst: str,
                              now: float) -> None:

@@ -549,8 +549,8 @@ enum SettingsMenuModel {
                 + "waits, with no card and no Review & merge: one at a time, "
                 + "three tries a day. Every test runs and a second agent reads "
                 + "it first. Nothing is pushed, and each one can be taken "
-                + "back. Off, it only watches and proposes. Only you can "
-                + "change this."))
+                + "back. Off, it only watches and proposes, though it may "
+                + "still run tests on this Mac. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",

@@ -69,12 +69,12 @@ run either. It also needs session starting to be allowed.
 
 | Step | What happens |
 |---|---|
-| `start` | A title, the cause, the step whose wait should fall, one to ten files. The step's figures are written down before anything changes. A file a running card is changing refuses it. |
+| `start` | A title, the cause, the step whose wait should fall and by how many percent, one to ten files. The step's figures are written down before anything changes. A file a running card is changing refuses it. |
 | copy | `.worktrees/factory-<id>` on `factory/<id>-<title>` from main, set up like a card's folder. |
 | `land` | Dark Army commits, judges the whole diff, builds a two-parent merge commit in the object store, and runs the complete landing check on exactly that commit beside a fresh reader, both in a new copy (`.worktrees/fixcheck-*`) the agent never wrote in, so nothing git ignores in its own folder answers for the check. |
 | main moves | Through the fast track's own gate: only forward, never over unsaved edits, never while a merge, deploy or restart runs. When main moved first the commit is built and checked again; the third time the merge slot is held first. |
 | live | When the app changed, the merged work joins what waits for a restart, and the Chief Agent decides that as always (`docs/chief-agent.md`, *He decides on Rebuild & restart*). |
-| measured | After at least 12 hours and enough work: better or worse past 15%, else no real difference; more failed test turns is worse whatever the wait did. "Cannot tell" after three days is an answer. |
+| measured | From when it is live (for the app, the restart that runs it), after at least 12 hours and enough work: better or worse past 15%, else no real difference; more failed test turns is worse whatever the wait did. "Cannot tell" after three days is an answer. |
 | `take_back` | One commit that undoes it. When main is then exactly what it was before the fix, no test runs, so it works when the fix broke the test line itself; else the complete check runs. |
 
 It never pushes. A restart in the middle is settled from what main holds: a
@@ -102,7 +102,9 @@ the switch first went on, the yes is the person's. The Chief Agent asks with
 `dark_army_queue_ask` and the fix's id as `card_id`; Dark Army itself writes
 the files and the two answers into that question. Only a press on the first
 answer is a yes: a typed answer, an answer to several at once, silence or a
-lost record is not. After two weeks he answers with `allow` or `refuse`.
+lost record is not. The Chief Agent hears it again every hour; while he is
+closed Dark Army puts the question to the person itself, and a day without an
+answer ends the fix. After two weeks he answers with `allow` or `refuse`.
 
 **What this does not promise.** It runs tests it wrote itself, so what its
 test code does is limited by the Mac's own permissions, not by the list above.
@@ -111,6 +113,10 @@ write in its own copies stands while the switch is off as well.
 
 The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
 reads as empty: the two weeks start again and nothing more lands from it.
+
+**An older version** reads its tab as one more Lead Agents tab, and an iPhone
+app that was not updated draws it as an extra Lead page whose messages are
+refused. Close the tab before going back to an older version.
 
 ## Where it shows
 

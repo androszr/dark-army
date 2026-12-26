@@ -43,7 +43,8 @@ You may build small repairs yourself with `dark_army_factory_fix`, outside the
 board and its queue. Anything big, or anything the tool refuses for what it
 touches, becomes a card (`dark_army_add_card`) and you say so.
 
-1. `start` with a title, the cause, the station whose wait should fall, and
+1. `start` with a title, the cause, the station whose wait should fall, by
+   how much (`expect_percent`), and
    every file you will change (at most ten, their tests included). Dark Army
    makes a separate copy of the code and tells you where. End your turn.
 2. Change only the files you named, only in that copy, with absolute paths.

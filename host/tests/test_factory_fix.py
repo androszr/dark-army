@@ -81,7 +81,8 @@ def test_every_file_that_holds_its_switch_is_protected():
     "host/dark_army_daemon/srp.py", "host/dark_army_daemon/session_store.py",
     "host/dark_army_daemon/a_new_module.py", "ios/BobPhone/SRP.swift",
     "host/dark_army_daemon/subprocess_env.py", "host/requirements.txt",
-    "tools/phone_test_guard.py", "docs/caf\u00e9.md"])
+    "tools/phone_test_guard.py", "tools/ci_phone_gate.py", "tools/deploy_suites.py",
+    "docs/transport-contract.md", "host/tests/data/swift_pin_baseline.json", "docs/caf\u00e9.md"])
 def test_product_code_is_protected_unless_it_is_named(path):
     assert ff.never(path)
 

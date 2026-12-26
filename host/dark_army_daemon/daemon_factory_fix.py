@@ -37,6 +37,10 @@ WAIT_SECONDS = 30 * 60.0
 #: Times the commit is built again because main moved; the last one holds the
 #: merge slot first, so main cannot move under it.
 ROUNDS = 3
+#: A yes that nobody gives: said again hourly, given up after a day.
+TELL_AGAIN_SECONDS = 3600.0
+ASK_SECONDS = 24 * 3600.0
+NO_CHIEF_SECONDS = 180.0
 BUSY_WORDS = "a merge, deploy or restart began just before it could land"
 #: Its folder is not one the agent's grant names (`delivery.allowed_tools`).
 CHECK_PREFIX = "fixcheck-"
@@ -136,9 +140,12 @@ class FactoryFixMixin:
         title = " ".join(str(args.get("title") or "").split())
         cause = " ".join(str(args.get("cause") or "").split())
         station = str(args.get("station") or "").strip()
+        expect = args.get("expect_percent")
         if not title or len(title) > ff.MAX_TITLE or not cause \
-                or len(cause) > ff.MAX_TEXT \
-                or station not in flow.CANDIDATES:
+                or len(cause) > ff.MAX_CAUSE \
+                or station not in flow.CANDIDATES \
+                or not isinstance(expect, int) or isinstance(expect, bool) \
+                or not ff.EXPECT[0] <= expect <= ff.EXPECT[1]:
             return False, ff.CLAIM_REFUSAL
         files, refusal, needs_yes = ff.declared(args.get("files"))
         if refusal:
@@ -169,6 +176,7 @@ class FactoryFixMixin:
             "id": "fix-" + secrets.token_hex(4), "title": title,
             "cause": cause, "station": station, "root": root,
             "files": list(files), "created": now, "since": now,
+            "expect_pct": expect,
             "stage": "asking" if needs_yes else "preparing",
             "wait_before": before["wait"] if station == "tests"
             else got["typical"],
@@ -176,16 +184,10 @@ class FactoryFixMixin:
             "n_before": before["n"] if station == "tests" else got["count"]})
         await self._fix_put(rec)
         if needs_yes:
-            persons = ff.persons_yes(state["first_on"], now)
-            how = (f"ask the person with dark_army_queue_ask, card_id "
-                   f"{rec['id']}" if persons else "decide it with "
-                   f"dark_army_factory_fix, allow or refuse, fix {rec['id']}")
-            self._fix_chief(
-                f"\u26a0 The Delivery Lead needs a yes to change "
-                f"{', '.join(files)} ({title}). Why: {cause} Now {how}.")
-            return True, (f"{rec['id']} needs a yes first. The Chief Agent "
-                          "has been told; end your turn, and Dark Army tells "
-                          "you the answer.")
+            await self._fix_ask_again(rec["id"], now)
+            return True, (f"{rec['id']} needs a yes first. Dark Army asks the "
+                          "Chief Agent, or the person while he is closed; end "
+                          "your turn, and Dark Army tells you the answer.")
         self._fast_spawn(self._fix_prepare(rec["id"]))
         return True, (f"{rec['id']} accepted. Dark Army is making a copy of "
                       "the code and tells you where it is; end your turn.")
@@ -225,6 +227,42 @@ class FactoryFixMixin:
 
     # -- the yes ------------------------------------------------------------------------
 
+    async def _fix_ask_again(self, fid: str, now: float) -> None:
+        """A fix that waits for a yes: the Chief Agent hears it, and again
+        every hour. While he is closed the person is asked directly."""
+        rec = self._fix_rec(fid)
+        if rec["ask_id"] and any(
+                a.get("id") == rec["ask_id"]
+                for a in self._chief_state().get("open_asks") or []):
+            return
+        if not self._chief_session_id():
+            # A look or two of patience: after a restart he is found late.
+            missing = self.__dict__.setdefault("_fix_no_chief", now)
+            if now - missing >= NO_CHIEF_SECONDS:
+                self._fix_put_question(rec, "")
+            return
+        self.__dict__.pop("_fix_no_chief", None)
+        if rec["told_at"] and now - rec["told_at"] < TELL_AGAIN_SECONDS:
+            return
+        rec["told_at"] = now
+        await self._fix_put(rec)
+        how = (f"ask the person with dark_army_queue_ask, card_id {fid}"
+               if ff.persons_yes(self._factory_state()["first_on"], now)
+               else "decide it with dark_army_factory_fix, allow or refuse, "
+               f"fix {fid}")
+        self._fix_chief(
+            f"\u26a0 The Delivery Lead needs a yes to change "
+            f"{', '.join(rec['files'])} ({rec['title']}). Why: "
+            f"{rec['cause']} Now {how}.")
+
+    def _fix_question_answer(self, ask_id: str, answer: str) -> bool:
+        """Whether this is an answer to a fix's own question that needs no
+        Chief Agent to arrive: `_fix_answered` acts on it."""
+        return bool(ask_id) and answer.split(" \u2014 ")[0] in (
+            ff.YES, ff.NO) and any(
+            r["ask_id"] == ask_id and r["stage"] == "asking"
+            for r in self._factory_state()["fixes"].values())
+
     def _fix_file_question(self, session_id: str, fid: str,
                            words: str) -> tuple:
         """The Chief Agent puts an ask-first fix to the person. The two
@@ -239,6 +277,10 @@ class FactoryFixMixin:
         if rec["ask_id"] and any(a.get("id") == rec["ask_id"]
                                  for a in state.get("open_asks") or []):
             return False, "that question is already waiting for the person"
+        return True, self._fix_put_question(rec, words)
+
+    def _fix_put_question(self, rec: dict, words: str) -> str:
+        state = self._chief_state()
         extra = " ".join(str(words or "").split())[:200]
         # Every file that needs the yes is named, first.
         asks = [f for f in rec["files"] if ff.ask_first(f)]
@@ -246,7 +288,8 @@ class FactoryFixMixin:
         question = (f"The Delivery Lead asks to change {', '.join(asks)}"
                     + (f" and {rest} more that need no yes" if rest else "")
                     + f": {rec['title']}. {extra}").strip()
-        item = {"id": secrets.token_hex(4), "session_id": session_id,
+        item = {"id": secrets.token_hex(4),
+                "session_id": self._chief_session_id(),
                 "target": "", "who": "the Chief Agent", "question": question,
                 "about": f"For the Delivery Lead: {rec['cause']}"[:200],
                 "options": [
@@ -260,7 +303,7 @@ class FactoryFixMixin:
         self._queue_add(state, item)
         rec["ask_id"] = item["id"]
         self._fast_spawn(self._fix_put(rec))
-        return True, item["id"]
+        return item["id"]
 
     def _fix_answered(self, ask_id: str, *, option: int, typed: bool,
                       bulk: bool) -> None:
@@ -270,7 +313,8 @@ class FactoryFixMixin:
         rec = next((r for r in self._factory_state()["fixes"].values()
                     if ask_id and r["ask_id"] == ask_id
                     and r["stage"] == "asking"), None)
-        if rec is None or typed or bulk or option not in (1, 2):
+        if rec is None or typed or bulk or option not in (1, 2) \
+                or not self._factory_settled:
             return
         self._fast_spawn(self._fix_settled(rec["id"], option == 1, "person"))
 
@@ -473,7 +517,13 @@ class FactoryFixMixin:
             ok, _o, why = await self._run_git(
                 worktrees.argv_worktree_remove(rec["root"], path), rec["root"])
             if not ok:
-                logger.info("kept %s (%s)", path, why)
+                # A test left a file behind. The folder is Dark Army's own and
+                # holds nobody's work, so git may force it.
+                ok, _o, why = await self._run_git(
+                    work_record._git(rec["root"]) + [
+                        "worktree", "remove", "--force", path], rec["root"])
+            if not ok:
+                logger.warning("kept %s (%s)", path, why)
         rec = self._fix_rec(fid)
         rec["check_path"] = ""
         await self._fix_put(rec)
@@ -675,13 +725,13 @@ class FactoryFixMixin:
 
     async def _fix_landed(self, fid: str, trunk: str, commit: str) -> None:
         rec, now = self._fix_rec(fid), self._fix_now()
+        app = any(f.startswith(p.rstrip("/")) for f in rec["files"]
+                  for p in chief_rebuild.APP_PATHS)
         rec.update(stage="landed", commit=commit, landed_at=now, ended_at=now,
-                   result="", code="")
+                   result="", code="", live_at=0.0 if app else now)
         await self._fix_put(rec)
         self._fix_free_slot(fid)
         await self._fix_detach_and_drop(rec, trunk, commit)
-        app = any(f.startswith(p.rstrip("/")) for f in rec["files"]
-                  for p in chief_rebuild.APP_PATHS)
         if app:
             self._standing_merge_landed()
         self._fix_ended(rec, "landed")
@@ -791,14 +841,34 @@ class FactoryFixMixin:
             if rec["stage"] == "working" and now - rec["since"] > WORK_SECONDS:
                 await self._fix_end(rec["id"], "time",
                                     "two hours of work were up")
+            elif rec["stage"] == "asking":
+                if now - rec["created"] > ASK_SECONDS:
+                    await self._fix_end(rec["id"], "unanswered",
+                                        "nobody answered within a day")
+                else:
+                    await self._fix_ask_again(rec["id"], now)
+            elif rec["stage"] == "landed" and not rec["live_at"]:
+                await self._fix_look_live(rec["id"], now)
             elif rec["stage"] == "landed" and not rec["result"] \
                     and not rec["taking_back"] \
-                    and now - rec["landed_at"] >= ff.MEASURE_AFTER:
+                    and now - rec["live_at"] >= ff.MEASURE_AFTER:
                 await self._fix_measure(dict(rec), now)
+
+    async def _fix_look_live(self, fid: str, now: float) -> None:
+        """A change to the app helps nobody before the restart that runs it,
+        so its measuring starts there. The reading must be newer than the
+        landing (`_factory_restart_reading`)."""
+        at, waiting = self.__dict__.get("_factory_unlive") or (0.0, None)
+        rec = self._fix_rec(fid)
+        if waiting is None or at <= rec["landed_at"] \
+                or rec["commit"] in waiting:
+            return
+        rec["live_at"] = now
+        await self._fix_put(rec)
 
     async def _fix_measure(self, rec: dict, now: float) -> None:
         readings, _usual, runs = self._factory_last
-        after = ff.sample(flow.runs_between(runs, rec["landed_at"], now + 60))
+        after = ff.sample(flow.runs_between(runs, rec["live_at"], now + 60))
         want = ff.MIN_SAMPLE
         if rec["station"] != "tests":
             got = readings.get(rec["station"]) or flow.missing()
@@ -806,7 +876,7 @@ class FactoryFixMixin:
             want = ff.MIN_CARDS
         if min(after["n"], rec["n_before"]) < want:
             if rec["n_before"] >= want \
-                    and now - rec["landed_at"] < ff.MEASURE_UNTIL:
+                    and now - rec["live_at"] < ff.MEASURE_UNTIL:
                 return
             said, pct = "unknown", 0
         else:
@@ -814,7 +884,8 @@ class FactoryFixMixin:
                                    "red": rec["red_before"]}, after)
         rec.update(result=said, wait_after=after["wait"], change_pct=pct)
         await self._fix_put(rec)
-        line = f"{rec['title']}. {ff.result_line(rec)}."
+        line = (f"{rec['title']}. {ff.result_line(rec)}. It was expected to "
+                f"be {int(rec['expect_pct'])}% shorter.")
         self._delivery_say(delivery.measured_text(
             f"{rec['id']} was measured: {line}"))
         self._fix_chief(f"\u2713 The Delivery Lead's fix was measured: {line}")

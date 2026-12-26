@@ -56,7 +56,7 @@ def lane(world, monkeypatch, tmp_path):  # noqa: F811
         assert card and card["id"] == fid
 
     async def spawn(root, argv, name, **kw):
-        w.spawned.append({"argv": list(argv), "cwd": root})
+        w.spawned.append({"argv": list(argv), "cwd": kw.get("cwd")})
         fid = next(f for f in d._factory_state()["fixes"]
                    if d._fix_rec(f)["stage"] == "checking")
         d._fast_tasks.add(asyncio.ensure_future(answer(fid)))
@@ -69,7 +69,8 @@ def lane(world, monkeypatch, tmp_path):  # noqa: F811
 async def _start(w, files=(TOOL,), sid=LEAD, **kw):
     got = await w.d.factory_fix(sid, "start", {
         "title": "Shorter waits", "cause": "It waits twice.",
-        "station": "tests", "files": list(files), **kw})
+        "station": "tests", "expect_percent": 40,
+        "files": list(files), **kw})
     await w.settle()
     return got
 
@@ -317,6 +318,9 @@ async def test_a_landed_fix_is_measured_once_there_is_enough_work(lane):
     await _land(w)
     rec = _only(w)
     assert rec["wait_before"] == 1200 and rec["n_before"] == 40
+    d._factory_unlive = (now + 1, frozenset())
+    await d._fix_tick(now)
+    assert _only(w)["live_at"] == now
     later = now + ff.MEASURE_AFTER
     runs += [{"at": now + 60 * i, "wait_s": 300, "code": 0}
              for i in range(1, 41)]
@@ -454,7 +458,7 @@ async def test_the_check_runs_in_a_copy_the_agent_never_wrote_in(lane):
     assert _only(w)["stage"] == "landed", _only(w)["words"]
     path, forged = seen[0]
     assert path != own and "/.worktrees/fixcheck-" in path and not forged
-    assert w.spawned[-1]["cwd"] == w.root
+    assert w.spawned[-1]["cwd"] == path
     assert not os.path.exists(path) and _only(w)["check_path"] == ""
 
 
@@ -483,7 +487,7 @@ async def test_a_stop_while_its_copy_is_made_ends_it(lane):
     w, d = lane, lane.d
     ok, _ = await d.factory_fix(LEAD, "start", {
         "title": "Shorter waits", "cause": "It waits twice.",
-        "station": "tests", "files": [TOOL]})
+        "station": "tests", "expect_percent": 40, "files": [TOOL]})
     assert ok and _only(w)["stage"] == "preparing"
     ok, _ = await d.factory_fix(LEAD, "stop", {})
     assert ok
@@ -517,3 +521,62 @@ async def test_main_does_not_move_under_a_deploy_that_just_began(
     monkeypatch.setattr(d, "_merge_checkout_gate", gate)
     await _land(w)
     assert w.main() == base and _only(w)["code"] == "waited"
+
+
+@pytest.mark.asyncio
+async def test_with_the_chief_agent_closed_the_person_is_asked(
+        lane, monkeypatch):
+    w, d = lane, lane.d
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "")
+    await _start(w, files=[ASK])
+    assert not _only(w)["ask_id"]
+    await d._fix_tick(w.clock[0] + 300)
+    await w.settle()
+    ident = _only(w)["ask_id"]
+    item = next(a for a in d._chief_state()["open_asks"] if a["id"] == ident)
+    ok, detail = await d._queue_answer_item(item, 1, "", "mac")
+    await w.settle()
+    assert ok, detail
+    assert _only(w)["stage"] == "working"
+    assert _only(w)["allowed_by"] == "person"
+
+
+@pytest.mark.asyncio
+async def test_a_yes_is_asked_for_again_and_given_up_after_a_day(lane):
+    w, d = lane, lane.d
+    await _start(w, files=[ASK])
+    now = w.clock[0]
+    assert len(w.notes) == 1
+    await d._fix_tick(now + 600)
+    assert len(w.notes) == 1
+    await d._fix_tick(now + 3700)
+    assert len(w.notes) == 2
+    await d._fix_tick(now + 25 * 3600)
+    assert _only(w)["stage"] == "ended" and _only(w)["code"] == "unanswered"
+
+
+@pytest.mark.asyncio
+async def test_an_app_fix_is_measured_from_the_restart_that_runs_it(lane):
+    w, d = lane, lane.d
+    app = "host/dark_army_daemon/run_health.py"
+    await _start(w, files=[app])
+    await _land(w, app)
+    rec = _only(w)
+    assert rec["stage"] == "landed" and not rec["live_at"], rec["words"]
+    later = w.clock[0] + ff.MEASURE_AFTER * 2
+    d._factory_unlive = (later, frozenset({rec["commit"]}))
+    await d._fix_tick(later)
+    assert not _only(w)["live_at"] and not _only(w)["result"]
+    d._factory_unlive = (rec["landed_at"], frozenset())
+    await d._fix_tick(later)
+    assert not _only(w)["live_at"], "a reading from before it landed"
+    d._factory_unlive = (later, frozenset())
+    await d._fix_tick(later)
+    assert _only(w)["live_at"] == later and not _only(w)["result"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expect", [None, 0, 100, True, "40"])
+async def test_it_says_how_much_shorter_before_it_starts(lane, expect):
+    ok, detail = await _start(lane, expect_percent=expect)
+    assert not ok and "expect_percent" in detail

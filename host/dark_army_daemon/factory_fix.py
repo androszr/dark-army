@@ -28,6 +28,9 @@ MAX_MISSES = 2
 #: person's own yes; after that the Chief Agent decides.
 PERSON_SECONDS = 14 * DAY_SECONDS
 MAX_TEXT = 600
+MAX_CAUSE = 400
+#: How much shorter the step should get, in percent, said before the work.
+EXPECT = (5, 95)
 MAX_TITLE = 80
 MAX_DECLARED = 10
 MAX_RECORDS = 200
@@ -121,7 +124,9 @@ _NEVER = (
 _NEVER_WORDS = ("ptyhost", "pty_broker", "ptybroker", "pairing", "sealed",
                 "secret", "token", "relay", "launchd", "self_restart", "signing", "release", "semgrep",
                 "entitlements", ".xcodeproj", "conftest", "factory_fix",
-                "factory_flow", "delivery_lead", "guard", "hook",
+                "factory_flow", "delivery_lead", "guard", "hook", "tools/ci_",
+                "baseline", "frozen", "deploy", "security", "transport",
+                "kill-switch", "pty-broker", "fast-track", "delivery-lead",
                 "landing_check", "enrol", "crypto", "kill_switch")
 
 #: Allowed with a recorded yes: a mistake here slows or misleads every agent.
@@ -130,7 +135,14 @@ _ASK_FIRST = ("tools/suite_lock.py", "tools/run_tmp.py", "tools/panel_tests.py",
               ".claude/agents/", ".agents/", ".codex/", ".grok/",
               "host/dark_army_daemon/board_queue.py",
               "docs/chief-agent-brief.md", "docs/mission-control-brief.md",
-              "docs/machine-load.md")
+              "docs/machine-load.md", "docs/chief-agent.md",
+              "docs/channel-tools.md", "docs/card-worktrees.md",
+              "tools/skill_lint.py", "tools/swift_pin_audit.py",
+              "tools/touched_tests.py",
+              "host/dark_army_daemon/merge_trip.py",
+              "host/dark_army_daemon/scratch_sweep.py")
+#: The contracts every agent reads, by the start of their names.
+_ASK_FIRST_STARTS = ("docs/context-", "docs/agent")
 
 
 def _under(path: str, rules: Sequence[str]) -> bool:
@@ -156,7 +168,8 @@ def never(path) -> bool:
 
 
 def ask_first(path) -> bool:
-    return _under(str(path or "").casefold(), _ASK_FIRST)
+    low = str(path or "").casefold()
+    return _under(low, _ASK_FIRST) or low.startswith(_ASK_FIRST_STARTS)
 
 
 NEVER_REFUSAL = ("{} guards how work is checked, kept or let in, so this lane "
@@ -172,7 +185,8 @@ MISSED_REFUSAL = ("The last two fixes failed or were taken back, so this lane "
                   "the person's word.")
 FILES_REFUSAL = "Name one to ten files the fix will change."
 CLAIM_REFUSAL = ("Say in title what the fix does, in cause why the step is "
-                 "stuck, and in station the step whose wait should fall.")
+                 "stuck, in station the step whose wait should fall, and in "
+                 "expect_percent how much shorter it should get (5 to 95).")
 PERSON_REFUSAL = ("For the first two weeks this needs the person's own yes. "
                   "Ask them with dark_army_queue_ask, card_id {}; Dark Army "
                   "adds the two answers.")
@@ -213,6 +227,10 @@ def declared(files) -> tuple:
     return names, "", any(ask_first(n) for n in names)
 
 
+#: What may come unnamed: a test itself, never the data or helpers beside it.
+_TEST_FILE = re.compile(r"(?:^|/)(?:test_\w+\.py|\w+Tests\.swift)$")
+
+
 def judge(changes, named: Sequence[str] = (),
           guarded: Optional[frozenset] = frozenset()) -> ft.Verdict:
     """The whole diff. `named` are the files the fix said it would change,
@@ -234,7 +252,7 @@ def judge(changes, named: Sequence[str] = (),
         if never(change.path):
             return no("area", NEVER_REFUSAL.format(change.path))
         if change.path not in named and (
-                ask_first(change.path) or not ft.is_test(change.path)):
+                ask_first(change.path) or not _TEST_FILE.search(change.path)):
             return no("area", f"{change.path} was not named when the fix was "
                       "started; start it again and name it.")
         if ft.is_test(change.path) and (
@@ -349,6 +367,7 @@ RESULT_WORDS = {"better": "It helped", "same": "No real difference",
 #: because the full words hold paths, commits and the reader's own text.
 ENDED_WORDS = {
     "person": "it was stopped or switched off",
+    "unanswered": "nobody answered within a day",
     "time": "its two hours were up",
     "tests": "the tests failed", "reader": "the second reader stopped it",
     "untested": "the check could not finish",
@@ -368,7 +387,7 @@ def ended_words(rec: dict) -> str:
 def _plain_title(rec: dict) -> str:
     """The agent's title with anything that reads as a path or a commit taken
     out: it goes to the phone."""
-    text = re.sub(r"\S*(?:~|/)\S*/\S*", "a file", str(rec.get("title") or ""))
+    text = re.sub(r"\S*/\S*", "a file", str(rec.get("title") or ""))
     return re.sub(r"\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b", "a commit", text)
 
 
@@ -381,7 +400,8 @@ def result_line(rec: dict) -> str:
     if rec.get("stage") == "landed":
         said = rec.get("result") or ""
         if not said:
-            return "On main, being measured"
+            return ("On main, being measured" if rec.get("live_at")
+                    else "On main, waits for a restart")
         if said == "unknown":
             return "On main. Too little work since to tell"
         return (f"{RESULT_WORDS[said]}: "
@@ -408,7 +428,8 @@ _TEXT = ("id", "title", "cause", "station", "root", "path", "branch", "stage",
          "ask_id", "allowed_by", "check_path")
 _NUMBERS = ("created", "tried", "landed_at", "ended_at", "wait_before",
             "wait_after", "red_before", "n_before", "change_pct", "on_main",
-            "taking_back", "attempts", "since")
+            "taking_back", "attempts", "since", "live_at", "told_at",
+            "expect_pct")
 
 
 def read_record(raw) -> Optional[dict]:
