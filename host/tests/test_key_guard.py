@@ -525,6 +525,11 @@ OWN_REFUSED = [
     "rg --hidden MADE ~ -g '!**/.dark-army/**' -g '*.json'",
     "cd ~ && rg --hidden MADE -g '!.dark-army/**' -g '*.json'",
     "rg --hidden MADE ~ -g '!**/.dark-army/*' -g '*.json'",
+    # Run from the folder itself, no `rg` glob matches the folder's own name.
+    f"cd {D} && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg -uu MADE ~ -g '!**/.dark-army/**'",
+    "cd ~/.bob-companion && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg -g '*' -g '!.d*' MADE ~",
     # A folder exclusion is compared as typed.
     "grep -r MADE ~ --exclude-dir=.DARK-ARMY",
     "rg --hidden MADE ~ -g '!.Dark-Army'",
@@ -559,6 +564,8 @@ OWN_ALLOWED = [
     "rg MADE ~",
     "rg --hidden MADE ~ -g '!.dark-army'",
     "rg --hidden MADE ~ -g '!**/.dark-army/**'",
+    f"cd {D}/review-runs && rg --hidden MADE ~ -g '!.dark-army'",
+    f"cd {D} && rg --hidden MADE ~ -g '!.dark-army' -g '*.jsonl'",
     "cd ~ && rg --hidden MADE . -g '!.dark-army/**'",
     f"grep -rl MADE {D}",
     f"grep -rc MADE {D}",

@@ -181,7 +181,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > lines (`-l`, `-c`, `-q` and the like pass; `--json` does not), it reaches
 > the folder (the folder itself, or from above when it goes into dot folders,
 > as an `rg` inclusion matching the folder makes it, and no folder exclusion
-> names it as typed; `!…/.dark-army/**` drops the files only until a later
+> names it as typed, which no `rg` glob does when the command runs in the
+> folder itself; `!…/.dark-army/**` drops the files only until a later
 > inclusion, and through the `.bob-companion` link only
 > when links are followed; a subfolder never counts), and some secret's name
 > survives its file filters (the last matching filter wins; unsure means read,

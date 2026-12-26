@@ -1256,6 +1256,13 @@ def _survives(family, filters, name):
     return not any(included for included, _ in filters)
 
 
+def _starts_in(folder, cwd):
+    """Whether the command runs in `folder` itself. `rg` reads its globs from
+    there, so no glob matches the folder's own name, however it is reached."""
+    return bool(cwd) and (os.path.realpath(cwd).lower()
+                          == os.path.realpath(folder).lower())
+
+
 def _folder_left_out(family, values, left_out, folder, target, cwd):
     """Whether a folder exclusion keeps a search from reading `folder`. Names
     are compared as typed; only `--iglob` ignores letter case."""
@@ -1266,6 +1273,8 @@ def _folder_left_out(family, values, left_out, folder, target, cwd):
         return any(option == "--exclude-dir" and _leaves_out(word.value, name)
                    for option, word in values)
     if family == "rg":
+        if _starts_in(folder, cwd):
+            return False
         whole = contents = False
         above = os.path.dirname(folder).lower()
         for excluded, part, any_depth, fold in _rg_globs(values):
@@ -1297,14 +1306,15 @@ def _folder_left_out(family, values, left_out, folder, target, cwd):
     return False
 
 
-def _rg_enters(values, name):
+def _rg_enters(values, name, from_inside=False):
     """Whether an `rg` inclusion matches the dot folder `name`, which takes
-    the search into it without `--hidden`."""
+    the search into it without `--hidden`. Run `from_inside` that folder, no
+    exclusion matches it."""
     entered = False
     for excluded, part, _, _ in _rg_globs(values):
         body = part.rstrip("/")
         if excluded:
-            if _leaves_out(body, name):
+            if not from_inside and _leaves_out(body, name):
                 entered = False
         elif _includes(body, name.lower()):
             entered = True
@@ -1312,8 +1322,8 @@ def _rg_enters(values, name):
 
 
 def _own_positions():
-    """`(folder, is_link, names)` for each of Dark Army's own folders holding
-    a secret: where it sits under home and where it really is."""
+    """`(folder, is_link, names, real)` for each of Dark Army's own folders
+    holding a secret: where it sits under home and where it really is."""
     found = []
     home = _home()
     if not home:
@@ -1375,7 +1385,8 @@ def _reaches(family, flags, values, left_out, word, cwd, shallow=False):
                 steps = os.path.relpath(position, target).split(os.sep)
                 if not hidden and any(
                         s.startswith(".")
-                        and not (family == "rg" and _rg_enters(values, s))
+                        and not (family == "rg" and _rg_enters(
+                            values, s, _starts_in(position, cwd)))
                         for s in steps):
                     continue
                 if is_link and not follow:
