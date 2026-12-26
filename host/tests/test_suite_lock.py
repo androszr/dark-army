@@ -42,6 +42,8 @@ def lock(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(path))
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_HELD", raising=False)
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_TIMEOUT", raising=False)
+    # A Review & merge helper runs this suite too.
+    monkeypatch.delenv("BOB_COMPANION_ORIGIN", raising=False)
     return path
 
 
@@ -1879,3 +1881,18 @@ def test_card_runs_playback_never_refuses_a_whole_suite_for_the_count(tmp_path, 
     suites = [a for a in _playback(tmp_path, first_row) if tool.suite_of(a[1])]
     assert suites
     assert not [a for a in suites if a[2] and a[2].startswith("CARD RUNS USED")]
+
+
+def test_a_reviews_runs_are_not_the_cards(lock, card_folder, monkeypatch):
+    _seed(lock, _card_rows(card_folder, 8, phone=True))
+    tool = _load()
+    say = (lock, NARROWED_PHONE, "phone", 0.0, 0.0, True)
+    assert tool.admitted(*say) is False
+    monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|%s|" % CARD)
+    assert tool.admitted(*say) is True
+    row = tool._row("phone", 1.0, 0.0, "own", 0, command=tuple(NARROWED_PHONE))
+    assert row["review"] is True
+    _seed(lock, [row])
+    assert tool.card_tally(lock.parent, CARD)["phone"] == 8
+    _seed(lock, _card_rows(card_folder, 2, phone=True, ended="stuck", review=True))
+    assert tool.admitted(*say) is False
