@@ -119,10 +119,10 @@ enum AskRules {
 
     /// Needs you with no entry. A silent Mac is never "All clear": the
     /// picture held may be old.
-    static func emptyPage(offline: Bool, working: Int)
+    static func emptyPage(offline: Bool, working: Int, slow: Bool = false)
         -> (symbol: String, title: String, detail: String) {
         if offline {
-            return ("wifi.slash", headline(count: 0, offline: true),
+            return ("wifi.slash", headline(count: 0, offline: true, slow: slow),
                     "Nothing was waiting when it last answered.")
         }
         let detail = working == 0 ? "No agent is working."
@@ -130,8 +130,10 @@ enum AskRules {
         return ("checkmark.circle.fill", "All clear", detail)
     }
 
-    static func headline(count: Int, offline: Bool) -> String {
-        if offline { return "Your Mac is not answering" }
+    /// `slow` is the silence with no failed try behind it (the phone's
+    /// `MacSilence`); the Mac app never passes it.
+    static func headline(count: Int, offline: Bool, slow: Bool = false) -> String {
+        if offline { return slow ? "Your Mac is slow to answer" : "Your Mac is not answering" }
         if count <= 0 { return "Nothing needs you" }
         return count == 1 ? "One thing needs you" : "\(count) things need you"
     }

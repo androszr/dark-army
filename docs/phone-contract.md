@@ -670,6 +670,26 @@ the emulator's keyboard up an always-open strip left the terminal a
 sliver. An older Mac
 (`terminal_stream_supported` absent) gets one sentence and no emulator.
 
+**Away, the terminal says only what has arrived.** `AwayTerminalFeed`
+(`AwayRules.swift`, pure) is the one source of the away state: *connecting*
+(the header word, with "Connecting to your Mac. Away from home this can take
+half a minute." under the grid) until the first frame, *live* only after one,
+and *lost* with a reason. Lost: at once when the Mac answers that there is
+nothing to show; after one failed read while nothing has arrived; after two in
+a row once live; after `AwayRules.terminalStall` (20 s) with nothing since the
+pane opened or `terminalLiveStall` (45 s, above one read's worst case) since
+the last frame, with the last reason or "Your Mac has not answered yet.". A
+lost pane with no words centres "The terminal did not load", why and **Try
+again** over the grid; with words on screen they stay and the reason and button
+go under them. The loop goes on by itself; Try again only asks now
+(`Coordinator.askAgain()` claims the sink again and calls
+`PhoneClient.askTerminalAgain`, which also asks a Mac that once said 404
+again) and never resets the emulator. The read reports its failures on
+`onTerminalTrouble` under the same sink claim; a cut-short read says nothing.
+Redesign 4b draws these same states in its own bar. At home the stream's
+reconnect and its words are unchanged. Pinned by `test_phone_away_connect.py`,
+`test_phone_terminal.py` and `AwayTerminalStateTests`.
+
 **The raw terminal swipes between terminals.** Above the full-screen terminal
 the header band (`TerminalPagesHeader`, `TerminalsView.swift`) draws the
 agent's face and name, then the shown terminal's state dot and name, then one
@@ -977,9 +997,13 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
   finished cards to decide on. While the Mac is silent the last picture is
-  dimmed, with what is being retried and **Try now**. Needs you says the
-  same with the same card, on the list and on the empty page, and a silent
-  Mac is never "All clear". Both pages count what they draw
+  dimmed, with what is being retried and **Try now**. Which silence it is comes
+  from the status, never from a left-over error (`MacSilence`): a try that
+  failed gives its own reason under "Your Mac is not answering"; with nothing
+  failed the headline is "Your Mac is slow to answer" and the card says the
+  answer is taking longer than usual. Needs you says the same with the same
+  card, on the list and on the empty page, and a silent Mac is never "All
+  clear". Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1053,7 +1077,8 @@ seconds.
   too but are said not to be sent again; emptied while open, it says *Nothing
   left to send*.
 - Away, Connecting and not answering hang a panel over the page: one sentence
-  (the Mac's or the relay's own words where there are some), when it was last
+  (the Mac's or the relay's own words where there are some; a silent Mac is
+  titled and worded by `MacSilence`, as the Dashboard is), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing is said once on a
@@ -1280,6 +1305,10 @@ text search (three characters, 300 ms, `scout_reports_body_search_supported`,
 
 ## A fetched page loads and fails one way
 
+The terminal and the chat have their own loading and failing pages, with the
+same words and Try again: *The terminal is a real emulator* and *The Comm tab
+talks to Lead Agents*.
+
 `FetchedPage` over `Fetched<V>` (`FetchedPage.swift`): placeholders while the
 first read runs; a first failure says "<thing> did not load", why, and **Try
 again** (which reads as loading until the reply); a later failure keeps the page and says from what time it is; an
@@ -1422,12 +1451,26 @@ permission card or working line of its own, no empty-chat rain, replies at body
 size, the person's bubble at most 80 % wide (long press: Copy, *Edit and send
 again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
 loading and *This chat did not load* with Try again (never for a session that
-has written nothing yet: that is the empty chat). While he works a pill over
+has written nothing yet: that is the empty chat). An agent's sheet, whose
+empty chat keeps its own quiet row, says the same reason with **Try again**, in
+place of "Can't reach the Mac". The reason, in order: the Mac's own for this
+session, the failed read's (`PhoneClient.conversationMisses`), why the Mac is
+out of reach, then "Your Mac has not answered yet." after 20 s
+(`CommChatView.failureWords`, all re-worded by `ReadTrouble.plain`). Each press
+asks again and restarts that clock; an empty chat also clears what was said,
+so it reads as loading. A chat with messages keeps them and says under the last
+one "Not up to date." with the reason and **Try again**: at once while the
+check-in says the Mac is out of reach (whether or not a chat read has failed),
+else after two failed chat reads in a row. That line stays while Try again asks. A 404 drops an older failed
+read's words. An unsealed home answer could be anybody's, so its words are
+never drawn: the chat says "Your Mac did not answer.". A reader scrolled up is
+not moved. While he works a pill over
 the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
 card offers **Merge** when it names exactly one card the Mac offers Review &
 merge for (held five seconds, under the card screen's own id, so one card is
 held once), else **Open card**. An agent's sheet keeps
-`asksInField` false and is unchanged.
+`asksInField` false, so none of this paragraph's look applies to it; it shares
+only the reason, **Try again** and the line under the last message above.
 
 **The jump to the newest** (`ChatJump`, Foundation only, one rule for every
 chat): shown whenever the reader is scrolled up, on its own line above the field
