@@ -32,6 +32,14 @@ def _sid() -> str:
     return str(uuid.uuid4())
 
 
+@pytest.fixture(autouse=True)
+def _no_real_session_list(monkeypatch, tmp_path):
+    """A real daemon here reads the running-session lists: never the real one."""
+    from dark_army_daemon import session_registry
+    monkeypatch.setattr(session_registry, "SESSIONS_DIR",
+                        tmp_path / "default" / "sessions")
+
+
 @pytest.fixture
 def roots(tmp_path):
     r = Roots(claude=tmp_path / "claude-501", tmp=tmp_path / "tmp")
@@ -1041,3 +1049,269 @@ def test_a_held_back_folder_is_logged_once_and_not_walked(
         # A press always says so.
         s.run_pass(live, idle_seconds=sw.SETTLE_SECONDS)
         assert len(lines()) == 2
+
+
+# ── a running session Dark Army has forgotten ───────────────────────────────
+
+
+FAKE_PID = 424242
+
+
+def _process(monkeypatch, alive: bool) -> None:
+    """The daemon's process check, stubbed before a daemon is built with it."""
+    from dark_army_daemon import daemon as daemon_mod
+    monkeypatch.setattr(daemon_mod, "_still_our_process",
+                        lambda pid, provider=None: alive)
+
+
+def _register(sessions: Path, sid: str, pid: int = FAKE_PID) -> Path:
+    """Claude Code's own file for one running session."""
+    sessions.mkdir(parents=True, exist_ok=True)
+    path = sessions / ("%d.json" % pid)
+    path.write_text(json.dumps({"pid": pid, "sessionId": sid}))
+    return path
+
+
+def _forget(daemon) -> str:
+    """Put the daemon's one session through the real staleness eviction and
+    let its tombstone expire: nothing in memory remembers it."""
+    (sid,) = daemon._session_states
+    daemon._session_states[sid]["pid"] = FAKE_PID
+    daemon._session_states[sid]["last_event_monotonic"] = (
+        time.monotonic() - daemon._session_staleness_timeout - 60)
+    daemon._evict_stale_sessions()
+    assert sid not in daemon._session_states
+    daemon._finished.clear()
+    return sid
+
+
+async def _one_run(daemon, monkeypatch, how) -> int:
+    """One timer pass through `_scratch_sweeper`, or one press. A press also
+    checks that the report offered exactly what it freed. Answers how many
+    folders went."""
+    from dark_army_daemon import daemon as daemon_mod
+    if how == "press":
+        report = await daemon.scratch_space_report(fresh=True)
+        ok, words, extra = await daemon.free_scratch_space()
+        assert ok, words
+        assert extra["freed_count"] == report["freeable_count"]
+        assert extra["freed_bytes"] == report["freeable_bytes"]
+        return extra["freed_count"]
+    done = threading.Event()
+    removed = []
+    inner = daemon._scratch.run_pass
+
+    def one_pass(*args, **kwargs):
+        try:
+            removed.extend(inner(*args, **kwargs))
+        finally:
+            done.set()
+        return removed
+
+    monkeypatch.setattr(daemon._scratch, "run_pass", one_pass)
+    monkeypatch.setattr(daemon_mod, "SCRATCH_SWEEP_SECONDS", 0.01)
+    daemon._running = True
+    task = asyncio.create_task(daemon._scratch_sweeper())
+    try:
+        for _ in range(500):
+            if done.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert done.is_set()
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    return len(removed)
+
+
+async def _forgotten_run(monkeypatch, tmp_path, roots, how, alive):
+    """A second-account session, forgotten for silence, still on that
+    account's list; answers its numbered folder, its per-session folder and
+    the unclaimed numbered folder beside them."""
+    _process(monkeypatch, alive)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        sid = _forget(daemon)
+        session = _tree(roots.claude / "-Users-me-proj" / sid / "scratchpad")
+        _age(session.parent, age)
+        _register(tmp_path / "second" / "sessions", sid)
+        await _one_run(daemon, monkeypatch, how)
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+    return own, session.parent, unclaimed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_forgotten_second_account_session_keeps_its_folder(
+        monkeypatch, tmp_path, roots, how):
+    own, session, unclaimed = await _forgotten_run(
+        monkeypatch, tmp_path, roots, how, alive=True)
+    assert own.exists() and session.exists()
+    assert not unclaimed.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_a_dead_forgotten_session_loses_its_folder(
+        monkeypatch, tmp_path, roots, how):
+    own, session, unclaimed = await _forgotten_run(
+        monkeypatch, tmp_path, roots, how, alive=False)
+    assert not own.exists() and not session.exists()
+    assert not unclaimed.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_forgotten_unreadable_list_keeps_every_leftover(
+        monkeypatch, tmp_path, roots, how):
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        _forget(daemon)
+        sessions = tmp_path / "second" / "sessions"
+        sessions.mkdir()
+        (sessions / "7.json").write_text('{"sessionId": "half')
+        old = _leftover(roots, age)
+        loose = _tree(roots.tmp / "da-dd-x", age)
+        assert await _one_run(daemon, monkeypatch, how) == 0
+        for folder in (own, unclaimed, old, loose):
+            assert folder.exists(), folder
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_forgotten_a_session_that_registers_during_a_pass_is_kept(
+        monkeypatch, tmp_path, roots, how):
+    """The lists are asked again before each delete."""
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        sid = _forget(daemon)
+        session = _tree(roots.claude / "-Users-me-proj" / sid / "scratchpad")
+        _age(session.parent, age)
+        old = _leftover(roots, age)
+
+        def held():
+            # The candidates are gathered; the session appears only now.
+            _register(tmp_path / "second" / "sessions", sid)
+            return frozenset()
+
+        daemon._scratch._held = held
+        if how == "press":
+            # Not `_one_run`: its report would be measured before the session
+            # appears.
+            ok, words, _extra = await daemon.free_scratch_space()
+            assert ok, words
+        else:
+            await _one_run(daemon, monkeypatch, how)
+        assert own.exists() and session.parent.exists()
+        assert not old.exists()
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+def test_a_missing_session_list_does_not_hold(monkeypatch, tmp_path, roots):
+    from dark_army_daemon.daemon import BobDaemon
+    daemon = BobDaemon()
+    daemon.launch_accounts = [{"name": "second",
+                               "config_dir": str(tmp_path / "nowhere")}]
+    daemon._scratch.roots = roots
+    daemon._scratch._held = lambda: frozenset()
+    old = _leftover(roots, 13 * HOUR)
+    daemon._scratch.run_pass(_no_live)
+    assert not old.exists()
+
+
+def _lists(complete=True, reason="", entries=()):
+    from dark_army_daemon.session_registry import RegistryReading
+    return lambda: RegistryReading(tuple(entries), complete, reason)
+
+
+def test_an_incomplete_list_still_clears_a_session_seen_to_end(roots, caplog):
+    sid = _sid()
+    ended = _leftover(roots, 10 * MIN)
+    ended = ended.rename(ended.parent / sid)
+    orphan = _leftover(roots, 13 * HOUR)
+    s = _sweeper(roots, running=_lists(False, "a file could not be read"))
+    s.note_ended(sid, None, "claude", "", "ended")
+
+    def lines():
+        return [r.getMessage() for r in caplog.records
+                if "running-session list" in r.getMessage()]
+
+    with caplog.at_level(logging.INFO, logger="dark-army.scratch"):
+        s.run_pass(_no_live)
+        s.run_pass(_no_live)
+        assert len(lines()) == 1 and str(roots.claude) not in lines()[0]
+        s.run_pass(_no_live, idle_seconds=sw.SETTLE_SECONDS)
+        assert len(lines()) == 2
+    assert not ended.exists() and orphan.exists()
+
+
+def test_a_reading_that_raises_keeps_the_leftovers(roots):
+    def boom():
+        raise RuntimeError("boom")
+
+    orphan = _leftover(roots, 13 * HOUR)
+    s = _sweeper(roots, running=boom)
+    assert s.run_pass(_no_live) == [] and orphan.exists()
+    assert s.report(_no_live).freeable_count == 0
+
+
+def test_a_running_id_nothing_can_be_matched_to_keeps_the_leftovers(roots):
+    from dark_army_daemon.session_registry import RegistryEntry
+    orphan = _leftover(roots, 13 * HOUR)
+    s = _sweeper(roots, alive=True, running=_lists(
+        entries=[RegistryEntry(session_id="not-a-uuid", pid=5)]))
+    assert s.run_pass(_no_live) == [] and orphan.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("record", ["missing", "unknown shape"])
+@pytest.mark.parametrize("when", ["before the pass", "during the pass"])
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_forgotten_listed_session_holds_beside_a_pidless_roster_row(
+        monkeypatch, tmp_path, roots, how, when, record):
+    """The roster says no process, the account's list says a live one: the
+    list wins, and an unplaced session holds the numbered folders."""
+    from dark_army_daemon.agents_poll import AgentRecord
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        sid = _forget(daemon)
+        daemon._agent_records[sid] = AgentRecord(sid, kind="background")
+        (transcript,) = (tmp_path / "second" / "projects" / "p").iterdir()
+        if record == "missing":
+            transcript.unlink()
+        else:
+            transcript.write_text(
+                _record(str(roots.claude / "s" / "11" / "new" / "layout"))
+                + "\n", encoding="utf-8")
+        old = _leftover(roots, age)
+        sessions = tmp_path / "second" / "sessions"
+        if when == "before the pass":
+            _register(sessions, sid)
+            await _one_run(daemon, monkeypatch, how)
+        else:
+            def held():
+                _register(sessions, sid)
+                return frozenset()
+
+            daemon._scratch._held = held
+            if how == "press":
+                ok, words, _extra = await daemon.free_scratch_space()
+                assert ok, words
+            else:
+                await _one_run(daemon, monkeypatch, how)
+        assert own.exists() and unclaimed.exists()
+        assert not old.exists()
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)

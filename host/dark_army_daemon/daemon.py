@@ -2340,7 +2340,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._scratch = scratch_sweep.ScratchSweeper(
             scratch_sweep.default_roots(), owner_alive=_still_our_process,
             resolve=lambda sid: self._claude_transcript(sid),
-            needs_record=lambda sid: self._scratch_needs_record(sid))
+            needs_record=lambda sid: self._scratch_needs_record(sid),
+            running=lambda: self._scratch_running_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -17093,6 +17094,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if isinstance(stub, dict) and stub.get("provider") in ("codex", "grok"):
             return False
         return True
+
+    def _scratch_running_sessions(self) -> session_registry.RegistryReading:
+        """Every account's running-session list, read afresh (never
+        `_registry_cached`): `_evict_stale_sessions` forgets sessions that are
+        still running. Called on the scratch worker; `launch_accounts` is
+        replaced whole, never mutated."""
+        return session_registry.read_registry_strict(
+            [session_registry.SESSIONS_DIR,
+             *BobDaemon._account_dirs(self, "sessions")])
 
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()
