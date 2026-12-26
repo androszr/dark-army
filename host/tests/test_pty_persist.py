@@ -79,13 +79,16 @@ def _kill_broker():
 def _brokers_on(sock: str) -> list:
     """Any process on this machine whose command line names that socket."""
     found = []
-    for proc in psutil.process_iter(["pid", "cmdline"]):
+    # The argv is read per process, never through `process_iter`'s attrs:
+    # macOS raises a bare SystemError for one that is exiting, and inside the
+    # walk that would end it on a process that has nothing to do with us.
+    for proc in psutil.process_iter():
         try:
-            argv = proc.info.get("cmdline") or []
-        except psutil.Error:  # pragma: no cover - a process that just went
+            argv = proc.cmdline() or []
+        except (psutil.Error, OSError, SystemError):
             continue
         if any(sock == str(a) for a in argv):
-            found.append(proc.info.get("pid"))
+            found.append(proc.pid)
     return found
 
 

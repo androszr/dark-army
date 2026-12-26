@@ -592,6 +592,99 @@ take `after.json` after a minute, and `compare`.
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
 
+## The sealed fault check
+
+`tools/fault_check.py` answers one question before a test is removed: which
+tests notice a small planted mistake? It copies the tree (or a commit) into a
+sealed box, runs the untouched tests there, records which lines each test runs,
+plants faults one at a time and runs the tests that reach each one. Python
+only: shell, the hook script, programs a test starts and Swift are not measured.
+
+**The seal** is `tools/fault_box.py`. In a box a program writes only inside it,
+signals only its own run, talks only over loopback (never ports 19874 to
+19877) and to sockets inside the box, reaches no internet and no Apple events,
+reads nothing private and starts none of `launchctl`, `osascript`, `open`,
+`security`, `pkill`, `killall` or `shutdown`. It opens no terminal but its own,
+to read or to write, and cannot reach the clipboard, the keychain, the phone
+simulators' service or the services that start applications and post
+notifications. `python3 tools/fault_box.py
+prove` tries each of these against stand-ins of its own, one `refused` or
+`allowed` line each. Every portion proves it first; no option goes on without it,
+and a Mac whose listening ports cannot be listed runs nothing.
+
+**What the seal does not stop.** A program in a box can reach any service on
+this Mac's own addresses that listens on port 49152 or higher (those ports are
+left to the tests' own servers), and any listener below it that `lsof` cannot
+show to this user, such as another user's or a system one. It can read files
+the profile does not name as private, other sessions' temporary files among
+them.
+
+The installed Python environment and `relay-ws/node_modules` are linked into a
+box's tree from the checkout, to be read and never written.
+
+**Two openings, approved by the person on 26 Dec 2026**, so that four protected
+tests can run sealed. Nothing else is open:
+
+- That the real `~/.dark-army/preferences.json` exists may be seen (its
+  `stat`). It is never read, changed or linked, and nothing else there is seen.
+- A new folder named `close-out-test-<32 hex>` may be made, used and removed in
+  `/private/tmp/claude-<uid>`, where the first 16 hex are the box's own random
+  tag (`DARK_ARMY_FAULT_BOX_TAG`, which `test_ship_close_out.py` reads). A file
+  or link of that name may not; nothing else there changes. A folder another
+  program makes there, before or during a run, has no such tag and is refused,
+  and a test folder already there when the seal is built is refused by name.
+  The match ignores case. The tag keeps runs apart; it is no secret from a
+  program that sets out to read it from this box's processes. Closing a box
+  removes the real folders there that carry its tag, which a stopped test left.
+
+| Command | What it does |
+|---|---|
+| `trial --count 40 --seed 7` | records the tree as it stands, plants 40 faults and names a test for each one caught |
+| `clean --protected` | the protected files inside the seal, nothing planted; a failing one, or one that skips only in the box, fails it |
+| `clean`, `record` (`--commit <sha>`) | the whole suite inside the seal, plain or with the line record |
+| `baseline [--rebuild]` | both, for one commit on main, and a `baseline.json` naming it |
+| `plan --sample guide\|blind --card NN --count N --seed S --kinds code,data` | draws faults on the baseline commit |
+| `run`, `judge --card NN`, `confirm --card NN`, `report --check --card NN` | runs them; says what a removal loses; tries them on the finished suite; checks the result |
+
+**The faults.** A reversed comparison, `and` for `or`, a dropped `not`, a turned
+condition, a changed number or true/false, a dropped call, `return None`; for
+data, a pattern with an alternative or anchor dropped or a quantifier or class
+changed, and a table with one entry dropped. A constant set at import is run
+against the tests that run or make a line naming it. A fault whose tests cost
+over 60 s runs against the cheapest 60 s of them, and a test that did not run
+is never said to have noticed anything.
+
+**What does not count.** A test that fails inside the seal with nothing planted
+is printed as excused and is never a witness; every test that caught something
+is run once more unfaulted and struck if it fails, in `run` and in `confirm`;
+`judge` refuses a sample where one has not had that run. A protected test that
+skips is named; if it does not also skip outside the box for the same reason it
+is excused, and the command fails. A protected test is never
+excused: the run stops (`guard_tier.protected_entries()`, the tests that may
+never be removed; `PROTECTED_CODE`, the parts where no missed mistake is
+accepted). A judged removal loses a fault when a test that catches it is on the
+list and none that catches it is still there unchanged: the same body, no new
+table row, and its own row still in the table. Where the row cannot be told
+from the test's name, every row must be there, and a table built by code counts
+as changed. A BLIND sample is judged once: other lists need a new one, which
+`plan --sample blind` draws from unused points after setting the judged one
+aside (the result counts these as `blind_redraws`). `confirm` asks only for
+test names pytest lists now, and a fault it could not run is an error.
+
+**How long it holds the queue.** Every run goes through `suite_lock.py --label
+fault-check`, one portion a turn; a portion starts nothing after 13 minutes and
+a stopped run carries on, while a failed one is run again from the start. A
+second command on the same tree is refused while one is working, and a run
+stops if the tree it measures is edited. On a free Mac: the protected files a few minutes, the
+whole suite 6 to 12, a record about 11, then six workers on the faults: a few
+seconds for most, minutes for one that hangs tests (after three hung tests the
+rest are not run). Each result line carries its `seconds`. Each portion counts
+against the card's run allowance; on a busy Mac the wait in the queue is far
+longer than the run.
+Data is in `~/.dark-army/test-quality/` (0700), written only from outside the
+box. Exit 1: a protected test failed or the run could not finish; exit 2: the
+seal did not hold.
+
 ## The phone's simulator tests
 
 **The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and
