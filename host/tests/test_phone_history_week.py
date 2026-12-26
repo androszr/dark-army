@@ -36,7 +36,7 @@ def test_the_menu_has_a_history_tile_lit_by_the_marker():
     assert "case .history: return historyWeek" in menu
     assert "historyWeek: client.snapshot.board.historyWeekSupported" in menu
     assert "HistoryWeekView(client: client)" in menu
-    assert 'MenuNotYet(path: "~/history"' in menu
+    assert 'FetchedNotYet(title: "History\'s figures"' in menu
 
 
 def test_the_marker_decodes_false_by_default():

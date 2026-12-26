@@ -1985,6 +1985,8 @@ struct Board: Decodable, Equatable {
     var epicRegroup = EpicRegroupStatus()
     /// Whether this daemon takes `board_start_epic`; false from an older one.
     var startEpicSupported = false
+    /// The daemon takes a plan approval (`plan_approval_supported`).
+    var planApprovalSupported = false
     /// Whether this daemon knows the `with_partner` card column
     /// (`partner_supported`). Absent from an older daemon, which decodes
     /// false, so the *Run with a partner* switch is drawn absent rather than
@@ -2396,6 +2398,7 @@ struct Board: Decodable, Equatable {
         case epics
         case epicRegroup = "epic_regroup"
         case startEpicSupported = "start_epic_supported"
+        case planApprovalSupported = "plan_approval_supported"
         case partnerSupported = "partner_supported"
         case queueLines = "queue_lines"
         case queueColumnSupported = "queue_column_supported"
@@ -2412,6 +2415,7 @@ struct Board: Decodable, Equatable {
         epics = epicBoxes.compactMap { $0.epic }
         epicRegroup = c.value(.epicRegroup, EpicRegroupStatus())
         startEpicSupported = c.value(.startEpicSupported, false)
+        planApprovalSupported = c.value(.planApprovalSupported, false)
         partnerSupported = c.value(.partnerSupported, false)
         queueLines = c.value(.queueLines, [])
         queueColumnSupported = c.value(.queueColumnSupported, false)

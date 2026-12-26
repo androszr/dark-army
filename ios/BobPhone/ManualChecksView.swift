@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Menu → Manual checks: every enrolled project's manual checks, open first
+/// Menu → Checks for you: every enrolled project's manual checks, open first
 /// then newest first, with a search box over title, steps and outcome and a
 /// status filter. A row opens the check file as a document; where this Mac
 /// takes the press from a phone (`Board.manualOutcomeWritable`) the reader

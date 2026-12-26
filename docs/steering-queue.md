@@ -40,11 +40,16 @@ the agent detail lists them (see the section on the agent detail, below).
 | `goal_thread_wake` (a goal-thread post's one fixed line to a named card, `_goal_thread_wake_now`, `docs/session-state-contract.md`) | no | never (a held wake is memory-only) | none |
 | `analytics_review` (the daily analytics review's one line to an idle Lead Agents, `_type_analytics_review`) | no | never (the next pass re-decides) | none |
 | `stuck_nudge` (the stuck-turn nudge's one fixed channel sentence, `_stuck_nudge_now`) | no | never (the policy re-decides next turn) | none |
+| `chief_briefing` (the Chief Agent's briefing where his tab has no channel), `lead_nudge` (the end-your-turn line to a waiting Lead) | no | never (the next pass re-decides) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 
 A Chief Agent hand-off that replaces earlier ones is an ordinary `reply`
-typed mid-turn; the end-your-turn line to a waiting Lead goes as the briefing
-does (`_reply_to_hosted_terminal`) and is never replayed.
+typed mid-turn. The briefing and the nudge are awaited to the end
+(`_chief_line`, `_steer_nowait`'s own future), never answered "queued", so
+a briefing is not marked delivered before it is typed; a full lane is a
+refusal. Both are left out of the agent detail. A line of Dark Army's own
+refused for a person's draft is not listed as undelivered: it is still
+waiting (`docs/pty-broker-contract.md`, *A draft keeps apart*).
 
 The daemon's six acting places keep their contract: auto-compact is still
 decided on the executor and performed on the loop, now as a memory-only entry

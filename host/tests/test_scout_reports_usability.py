@@ -66,17 +66,15 @@ def test_the_new_rules_run_alone(tmp_path):
     ]
 
 
-def test_the_mac_column_opens_with_the_shared_header_and_the_pane_drops_its_heading():
-    rail = _read(PANEL / "ScoutReportsRail.swift")
-    assert 'PageColumnHeader(page: "reports"' in rail
-    assert '"‹ Board"' not in rail and '"Refresh"' not in rail
-    assert 'static let placeholder = "Search reports"' in rail
-    assert "ScoutReportSort.allCases" in rail
+def test_the_mac_library_opens_the_card_sorts_and_files_through_the_existing_verb():
     pane = _read(PANEL / "ScoutReportsPane.swift")
-    assert "# darkarmy · scout reports" not in pane
-    assert "onOpenCard" in pane and "boardCreate(" in pane
-    assert 'column: "prep"' in pane
-    assert "ScoutFollowUp.press(" in pane
+    assert "ScoutReportSort" in pane
+    view = _read(PANEL / "LibraryView.swift")
+    assert "ScoutReportSort.allCases" in view
+    assert "onOpenCard" in view and "boardCreate(" in view
+    assert 'column: "prep"' in view
+    state = _read(PANEL / "LibraryState.swift")
+    assert "ScoutFollowUp.title(" in state and "ScoutFollowUp.notes(" in state
 
 
 def test_the_phone_reader_opens_the_card_promotes_and_files_through_existing_verbs():
@@ -95,7 +93,8 @@ def test_the_phone_reader_opens_the_card_promotes_and_files_through_existing_ver
 
 
 def test_no_new_action_name_is_introduced():
-    for path in (PHONE / "ScoutReportReaderView.swift", PANEL / "ScoutReportsPane.swift"):
+    for path in (PHONE / "ScoutReportReaderView.swift", PANEL / "ScoutReportsPane.swift",
+                 PANEL / "LibraryView.swift", PANEL / "LibraryState.swift"):
         text = _read(path)
         for name in ("board_promote", "board_create"):
             assert f'"{name}"' not in text, (path.name, name)

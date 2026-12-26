@@ -60,6 +60,7 @@ _TABLE: tuple[tuple[str, str], ...] = (
     ("waiting on your decision", "waiting_on_you"),
     ("waiting on a permission prompt", "waiting_on_you"),
     ("asking you a question", "waiting_on_you"),
+    ("unsent words in that terminal's input box", "waiting_on_you"),
     # Needs setup.
     ("does not say which assistant", "setup"),
     (" is not installed on this mac", "setup"),

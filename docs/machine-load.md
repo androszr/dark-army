@@ -243,6 +243,30 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
 
+## Sharing the long files
+
+`--dist loadfile` keeps one file on one worker, so the longest file set the
+length of the whole run. A file listed in `HEAVY` (`host/tests/balance.py`)
+goes in parts that different workers take at once, and the listed parts start
+first, heaviest first; the rest follow in collection order. `host/conftest.py`
+wires it in for `--dist loadfile` only; any other `--dist` is left alone.
+Every row of one function stays in one part, and no test moves or is renamed.
+
+**To add a file**: give it a line in `HEAVY` with its seconds of test time and
+a number of parts (1 names it for the order only), check
+`cd host && .venv/bin/python -m tests.balance plan --workers 8`, then run it
+three times on 4 workers through the queue. Tests that break when they run side
+by side go in one part by name in `PLACED`, or the file goes back to 1 part,
+with the reason written beside it. A file nobody lists runs as before.
+
+Whole host suite on one Mac, 25 Dec 2026, eight workers asked, other work going
+on; wall is pytest's own time, without the wait for the queue:
+
+| Run | Wall s | User s | System s | Tests |
+|---|---|---|---|---|
+| before sharing | 462.67 | 1220.13 | 1080.84 | 26807 |
+| after sharing | 343.55 | 992.85 | 939.33 | 26818 |
+
 ## A card's run allowance
 
 *24 Dec 2026.* One card made 38 test runs. The queue now counts the runs of
@@ -789,3 +813,59 @@ that cannot be written, the run goes unlocked and says `unavailable`. A run
 that already holds a device does not wait on itself. One limit: the same
 device named once by `name=` and once by `id=` takes two locks. The
 machine-wide suite lock (*One suite at a time*) is unchanged.
+
+## A run's own temporary folder
+
+Every run started through the queue, and every pytest run started by hand, gets
+a short folder of its own, `/tmp/da-run-*`, as `TMPDIR`, and removes it when it
+ends (`tools/run_tmp.py`, 25 Dec 2026). The shared folder held 129,087 entries
+on 24 Dec, one listing of it took up to 393 ms, and many tests list a parent of
+their own folder again and again.
+
+- **One per outermost run.** `suite_lock.py` makes it once its turn is taken and
+  removes it after giving the turn up, so the next run does not wait for the
+  clearing; a repeat on another iPhone reuses it. `host/tests/conftest.py` does
+  the same for a pytest run outside the queue. Inside either, a nested run finds
+  `DARK_ARMY_RUN_TMPDIR` equal to `TMPDIR` and reuses the folder.
+- **Keeping a failed run's files.** `DARK_ARMY_RUN_TMPDIR="$TMPDIR"` in front
+  of the command makes no folder, which is also how a run "before" is measured.
+- **The caches stay shared and warm**: `DARK_ARMY_SHARED_TMPDIR` names the Mac's
+  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live.
+- **So do Swift's lock files.** SwiftPM keeps them in `TMPDIR`, so for a command
+  naming `swift`, `xcodebuild` or a `phone_` tool they are linked from the run's
+  folder into the shared one. The names are SwiftPM's own, read under Swift
+  6.4.4. If a later version renames them, builds still work, but two in one
+  build folder stop waiting for each other.
+- **A run that is cut off.** A small helper waits on a pipe the run holds (and
+  the queued command with it) and removes the folder once every holder is gone.
+  Only the folder that was made is removed: not a link, this user's, the same
+  device and inode, the prefix. Not covered: the helper killed as well, a power
+  loss or a restart; macOS clears `/tmp` of entries unused for three days.
+- **Never in the way.** A folder that cannot be made is one line (`run folder:
+  ... using the shared one`); a copy of `suite_lock.py` without `run_tmp.py`
+  beside it says nothing.
+- **Not covered:** a bare `swift build` or `swift test` outside the queue, card
+  folders cut before this, and `ibtoold-*` entries of phone builds, which were
+  not tried here. The first Swift build in a new checkout still leaves three
+  empty lock files in the shared folder.
+
+**Measured 25 Dec 2026**, each pair in one session, "before" with
+`DARK_ARMY_RUN_TMPDIR="$TMPDIR"`. Wall is pytest's own last line, user and
+system come from `/usr/bin/time -p`. The shared folder held 55,718 entries at
+the first run and 57,093 at the first whole suite (129,087 the day before;
+macOS had cleared much of it). Other agents' runs shared the Mac throughout
+(load 6 to 16), so read one pair, not one figure.
+
+| Folder | Run | Wall s | User s | System s | Entries left behind |
+|---|---|---|---|---|---|
+| shared folder | `test_merge_lanes.py` (41 passed), before | 121.0 | 19.0 | 69.2 | up to 313 |
+| own folder | `test_merge_lanes.py` (41 passed), after | 65.8 | 16.1 | 26.9 | 0 |
+| shared folder | whole host suite (26,761 passed), before | 417.9 | 1110.2 | 923.9 | up to 471 |
+| own folder | whole host suite (26,761 passed), after | 389.0 | 1048.0 | 849.7 | 0 |
+
+"Left behind" counts new `tmp*`, `TemporaryDirectory.*`, `dark-army-tests-*`,
+`bobpty-*` and `bob-panel-tests-*` entries. "Up to" is what appeared in the
+shared folder while the run went, other runs' included. The 0 rows come from a
+run whose shared folder was an empty stand-in with the two caches pointed at the
+real one: nothing but a test cache appeared in it. Clearing the whole suite's
+folder took under half a minute, after the turn was given up.

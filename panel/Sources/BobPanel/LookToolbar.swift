@@ -357,11 +357,15 @@ struct LookSearchField: View {
 struct LookToolbar<Trailing: View>: View {
     private let title: String
     private let detail: String?
+    /// What follows the detail on its line.
+    private let after: AnyView?
     private let trailing: Trailing
 
-    init(title: String, detail: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+    init(title: String, detail: String? = nil, after: AnyView? = nil,
+         @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.detail = detail
+        self.after = after
         self.trailing = trailing()
     }
 
@@ -374,9 +378,12 @@ struct LookToolbar<Trailing: View>: View {
                         .foregroundStyle(Look.text)
                         .accessibilityAddTraits(.isHeader)
                     if let detail {
-                        Text(detail)
-                            .lookFont(.fine)
-                            .foregroundStyle(Look.muted)
+                        HStack(spacing: 4) {
+                            Text(detail)
+                                .lookFont(.fine)
+                                .foregroundStyle(Look.muted)
+                            after
+                        }
                     }
                 }
                 // Offered its room first, and cut only where everything

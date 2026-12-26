@@ -20,6 +20,18 @@ final class StateDirectoryTests: XCTestCase {
             .fileExists(atPath: PanelStateDirectory.root.path))
     }
 
+    /// Every test run has a temporary folder of its own and clears it;
+    /// Foundation's `temporaryDirectory` ignores `TMPDIR` inside XCTest, so
+    /// the sandbox has to read it itself.
+    func testTheSandboxLiesUnderTMPDIR() throws {
+        guard let tmp = ProcessInfo.processInfo.environment["TMPDIR"], !tmp.isEmpty
+        else { throw XCTSkip("no TMPDIR in this run") }
+        let base = URL(fileURLWithPath: tmp, isDirectory: true)
+            .standardizedFileURL.path
+        XCTAssertTrue(PanelStateDirectory.root.standardizedFileURL.path
+            .hasPrefix(base), "\(PanelStateDirectory.root.path) is not under \(base)")
+    }
+
     /// Every store that writes files defaults through the sandbox. A new one
     /// added below the home directory would fail here.
     func testEveryPanelStoreDefaultsInsideTheSandbox() {

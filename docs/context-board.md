@@ -477,7 +477,9 @@ re-derives none of this — what a queued card waits on arrives as
 `queue_reason`, composed per frame and never a column.
 
 The gate lives inside `_dispatch_card_locked` — one function, both gestures —
-after the plan gate and *before* `dispatch.guard`. **A queued card keeps its
+after the plan gate and *before* `dispatch.guard`; after the place gate, the
+size rung splits a too-big card instead of building it (`docs/card-size.md`).
+**A queued card keeps its
 column.** (`blocked_by`, and the merge a dependency waits for: `docs/card-dependencies.md`.) The drain
 (`_decide_queue_dispatches` on the executor, `_flush_queue_dispatches` on the
 loop) takes one card per project per pass: transient refusals **hold**,

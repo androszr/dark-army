@@ -730,6 +730,14 @@ class LeadPermissionMixin:
         done = self._chief_state().setdefault("revocations", {})
         done[tab] = done.get(tab, 0) + 1
 
+    def _permission_since(self, cards, tab: str, stamp: tuple):
+        """The card list a line may queue with after a send a draft refused: a
+        take-back made while it was out found no entry to strip, so a line
+        with no list gets the empty one."""
+        if cards is None and self._permission_stamp(tab) != stamp:
+            return []
+        return cards
+
     def _permission_restamp(self, item: dict, tab: str, stamp: tuple) -> None:
         """A line going back after a failed delivery missed any take-back made
         while it was off the line: one with no card list gets the empty one."""

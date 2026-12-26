@@ -26,6 +26,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     case map
     // Appended after `map`: Fleet left the tab bar (21 Dec 2026) and lives here.
     case fleet
+    // Appended after `fleet`: one page for the Mac. `accounts`, `rebuild`,
+    // `maintenance` and `flags` stay as words and land on it
+    // (`PhoneLanding.moved`).
+    case yourMac
 
     var id: String { rawValue }
 
@@ -36,16 +40,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// (`MenuView.visible`) — a dim row that opens a "not yet" page is a
     /// promise the phone cannot keep, so it is simply absent.
     static var onGrid: [MenuSection] {
-        allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }
+        allCases.filter {
+            $0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm
+        }
     }
-
-    /// The Menu's three unnamed groups. Settings and Classic look close the
-    /// third.
-    static let groups: [[MenuSection]] = [
-        [.plans, .scouting, .autopilot, .checks, .magpie],
-        [.comm, .map, .terminals, .history],
-        [.accounts, .maintenance, .flags, .rebuild],
-    ]
 
     /// One plain line on what is inside. No live counts.
     var detail: String {
@@ -67,6 +65,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .comm: return "Talk to Lead Agents"
         case .map: return "Who is working on what"
         case .fleet: return "Every agent"
+        case .yourMac: return "Connection, accounts and Dark Army"
         }
     }
 
@@ -76,7 +75,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .usage: return "Usage"
         case .history: return "History"
         case .scouting: return "Ideas to borrow"
-        case .checks: return "Manual checks"
+        case .checks: return "Checks for you"
         case .plans: return "Library"
         case .rebuild: return "Rebuild & restart"
         case .designSystem: return "Design system"
@@ -90,6 +89,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .comm: return "Comm"
         case .map: return "Map"
         case .fleet: return "Fleet"
+        case .yourMac: return "Your Mac"
         }
     }
 
@@ -112,6 +112,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
         case .comm: return "text.bubble"
         case .map: return "map"
         case .fleet: return "list.bullet"
+        case .yourMac: return "desktopcomputer"
         }
     }
 
@@ -122,7 +123,7 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// light through `lit(scoutReports:manualChecks:plans:historyWeek:)`.
     var built: Bool {
         switch self {
-        case .usage, .designSystem, .terminals, .comm, .fleet: return true
+        case .usage, .designSystem, .terminals, .comm, .fleet, .yourMac: return true
         case .scouting, .checks, .plans, .history, .rebuild: return false
         case .files: return false
         case .flags: return false
@@ -168,11 +169,10 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
 }
 
 /// The Menu: the page behind the mask, pushed on the tab in front. A plain
-/// headline over the places in three unnamed groups, Settings and the
-/// Classic look switch last. Only the sections this Mac lights are drawn; an
-/// unavailable one is hidden, never dimmed. A row pushes its section onto the
-/// same stack, so the system back button returns here; the mask closes the
-/// Menu.
+/// headline over a short list of places in three groups, each row with a line
+/// about its state; Your Mac, Settings and the Classic look switch last
+/// (`MenuRules`). A row this Mac does not light is absent, never dimmed. A row
+/// pushes its section onto the same stack; the mask closes the Menu.
 struct MenuView: View {
     @ObservedObject var client: PhoneClient
     @ObservedObject var pairing: PairingStore
@@ -186,16 +186,11 @@ struct MenuView: View {
     @Binding var front: PhoneTab
     let host: PhoneTab
     let close: () -> Void
+    /// The page under Your Mac a link asked for.
+    var part: Binding<String?> = .constant(nil)
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage("look.classic") private var classicLook = false
-
-    /// Every row's section: `onGrid` less every one this Mac does not light.
-    /// Hidden, not dimmed — a link naming one still lands on its page, which
-    /// says what the Mac lacks.
-    private var visible: [MenuSection] {
-        MenuSection.onGrid.filter(lit)
-    }
 
     private func lit(_ section: MenuSection) -> Bool {
         section.lit(
@@ -205,19 +200,43 @@ struct MenuView: View {
                 || client.snapshot.board.scoutReportsSupported
                 || client.snapshot.board.knowledgeSupported,
             historyWeek: client.snapshot.board.historyWeekSupported,
-            rebuild: RebuildRules.offered(
-                section: client.snapshot.rebuild,
-                away: client.via == .relay,
-                awayAllowed: client.snapshot.board.rebuildAwaySupported),
-            files: client.snapshot.board.projectGitSupported,
-            flags: FlagsScreen.published(client.snapshot.flags),
             autopilot: client.snapshot.board.autopilotSupported,
-            accounts: AccountsScreen.published(client.snapshot.accounts),
-            maintenance: MaintenanceRules.lit(
-                supported: client.snapshot.board.maintenanceSupported,
-                section: client.snapshot.maintenance),
             magpie: client.snapshot.magpie.supported,
             fleetMap: client.snapshot.fleetActivity.available)
+    }
+
+    /// The rows' facts, from what the phone already holds: the Menu asks the
+    /// Mac for nothing.
+    private func facts(at now: Date) -> MenuRules.Facts {
+        let board = client.snapshot.board
+        let isAway = client.via == .relay
+        let silent = LinkStanding.at(now, status: client.status,
+                                     lastHeard: client.lastHeard, away: isAway) != .fine
+        var f = MenuRules.Facts(macLine: YourMacRules.row(
+            silent: silent, unpaired: client.status == .unpaired, away: isAway,
+            asOf: (client.lastHeard ?? client.pictureAsOf)?.timeIntervalSince1970 ?? 0,
+            now: now.timeIntervalSince1970,
+            rebuilding: client.snapshot.rebuild.rebuilding
+                || client.snapshot.rebuild.restarting))
+        f.library = lit(.plans)
+        f.waitingPlans = LibraryRules.waiting(in: board).count
+        f.goals = lit(.autopilot)
+        f.runningGoals = LibraryRules.runningGoals(in: board).count
+        f.checks = lit(.checks)
+        f.openChecks = client.decisionItems.filter { $0.wire == .manualCheck }.count
+        f.magpie = lit(.magpie)
+        f.lastLinkAt = f.magpie ? client.magpieRecent.map(\.time).max() : nil
+        f.history = lit(.history)
+        f.weekCards = client.heldHistoryWeek()?.cards.count
+        f.ideas = lit(.scouting)
+        f.ideasLine = MenuSection.scouting.detail
+        f.terminals = lit(.terminals)
+        f.terminalsLine = MenuSection.terminals.detail
+        f.map = lit(.map)
+        f.mapLine = MenuSection.map.detail
+        f.comm = lit(.comm)
+        f.commLine = MenuSection.comm.detail
+        return f
     }
 
     var body: some View {
@@ -229,18 +248,10 @@ struct MenuView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 6)
-                group(MenuSection.groups[0])
-                group(MenuSection.groups[1])
-                LookCard {
-                    VStack(spacing: 0) {
-                        ForEach(MenuSection.groups[2].filter(visible.contains)) { section in
-                            row(section)
-                            divider
-                        }
-                        LookRow(symbol: "gearshape", title: "Settings",
-                                detail: "This phone, your Mac and pairing") { settings = true }
-                        divider
-                        classicLookRow
+                ClockReader(clock: client.clock) {
+                    // The Mac row's age is time passing, which publishes nothing.
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        rows(at: context.date)
                     }
                 }
             }
@@ -255,7 +266,7 @@ struct MenuView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $open) { section in
             MenuSectionScreen(section: section, client: client,
-                              selected: front == host && open == section)
+                              selected: front == host && open == section, part: part)
         }
         .navigationDestination(isPresented: $settings) {
             ProfileView(client: client, pairing: pairing,
@@ -263,32 +274,34 @@ struct MenuView: View {
         }
     }
 
-    @ViewBuilder
-    private func group(_ sections: [MenuSection]) -> some View {
-        let shown = sections.filter(visible.contains)
-        if !shown.isEmpty {
-            LookCard {
-                VStack(spacing: 0) {
-                    ForEach(shown) { section in
-                        if section != shown.first { divider }
-                        row(section)
+    private func rows(at now: Date) -> some View {
+        let groups = MenuRules.groups(
+            facts(at: now), sections: Set(MenuSection.allCases.map(\.rawValue)),
+            now: now.timeIntervalSince1970)
+        return VStack(alignment: .leading, spacing: Look.Size.gap) {
+            ForEach(groups, id: \.first?.id) { items in
+                LookCard {
+                    VStack(spacing: 0) {
+                        ForEach(items) { item in
+                            if item.id != items.first?.id { MacDivider() }
+                            row(item)
+                        }
+                        if items.contains(where: { $0.id == "settings" }) {
+                            MacDivider()
+                            classicLookRow
+                        }
                     }
                 }
             }
         }
     }
 
-    private func row(_ section: MenuSection) -> some View {
-        LookRow(symbol: section.symbol, title: section.title, detail: section.detail) {
-            open = section
+    private func row(_ item: MenuRules.Item) -> some View {
+        let section = MenuSection(rawValue: item.id)
+        return LookRow(symbol: section?.symbol ?? "gearshape", title: item.title,
+                       detail: item.line) {
+            if let section { open = section } else { settings = true }
         }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Look.line).frame(height: 1)
-            .padding(.leading, dynamicTypeSize.isAccessibilitySize
-                     ? 0 : LookRow.iconSide + Look.Size.gap)
-            .accessibilityHidden(true)
     }
 
     /// The phone's own look switch (`look.classic`, off by default): on, every
@@ -313,17 +326,24 @@ struct MenuView: View {
 }
 
 /// One section, pushed from the menu, with the system bar and its back
-/// button. Each title is a literal (`test_phone_text_in_full`).
+/// button unless the page draws its own. Each title is a literal
+/// (`test_phone_text_in_full`).
 struct MenuSectionScreen: View {
     let section: MenuSection
     @ObservedObject var client: PhoneClient
     let selected: Bool
+    /// The page under Your Mac a link asked for.
+    var part: Binding<String?> = .constant(nil)
 
     /// A section whose page draws its own bar (the Library, Ideas to borrow,
-    /// Goals, Changes), its "not here yet" page included.
+    /// Goals, Changes, Your Mac), its "not here yet" page included.
     private var ownBar: Bool {
         switch section {
         case .plans, .scouting, .autopilot, .files: return true
+        case .yourMac, .accounts, .rebuild, .maintenance, .flags: return true
+        case .history: return !client.snapshot.board.historyWeekSupported
+        case .checks: return !client.snapshot.board.manualChecksSupported
+        case .map: return !client.snapshot.fleetActivity.available
         default: return false
         }
     }
@@ -350,8 +370,9 @@ struct MenuSectionScreen: View {
         case .usage:
             // Unreachable from the grid and from a link; kept only because
             // the case still parses the old word. It points at the ring.
-            MenuNotYet(path: "~/usage",
-                       sentence: "Usage is on the Dashboard, in the limits box.")
+            LookEmptyPage(symbol: "gauge.with.needle", title: "Usage",
+                          detail: "Usage is on the Dashboard, in the limits box.")
+                .background(Look.canvas)
                 .navigationTitle("usage")
         case .history:
             // The week only against a Mac that serves it; an older Mac keeps
@@ -360,9 +381,9 @@ struct MenuSectionScreen: View {
                 HistoryWeekView(client: client)
                     .navigationTitle("history")
             } else {
-                MenuNotYet(path: "~/history",
-                           sentence: "History opens here once the Mac's Dark Army serves the week.")
-                    .navigationTitle("history")
+                FetchedNotYet(title: "History's figures", page: "History",
+                              client: client)
+                    .background(SwipeBackKeeper())
             }
         case .scouting:
             // The ideas where the Mac serves them, else the reports in the
@@ -391,9 +412,9 @@ struct MenuSectionScreen: View {
                 ManualChecksView(client: client)
                     .navigationTitle("manual checks")
             } else {
-                MenuNotYet(path: "~/checks",
-                           sentence: "Manual checks open here once the Mac's Dark Army lists them.")
-                    .navigationTitle("manual checks")
+                FetchedNotYet(title: "Manual checks", page: "Checks for you",
+                              client: client)
+                    .background(SwipeBackKeeper())
             }
         case .plans:
             // The Library, against a Mac that serves any of its three parts.
@@ -406,17 +427,9 @@ struct MenuSectionScreen: View {
                               client: client)
                     .navigationTitle("library")
             }
-        case .rebuild:
-            // Only against a Mac that publishes the section; an older Mac
-            // keeps the page that says so.
-            if client.snapshot.rebuild.available {
-                RebuildView(client: client)
-                    .navigationTitle("rebuild")
-            } else {
-                MenuNotYet(path: "~/rebuild",
-                           sentence: "Rebuild & restart opens here once the Mac's Dark Army can rebuild from a source checkout.")
-                    .navigationTitle("rebuild")
-            }
+        case .yourMac, .accounts, .rebuild, .maintenance, .flags:
+            // The four old pages' words all open Your Mac.
+            YourMacView(client: client, part: part)
         case .designSystem:
             SignalWorkshopPhone()
                 .navigationTitle("Design system")
@@ -435,38 +448,6 @@ struct MenuSectionScreen: View {
                               client: client)
                     .navigationTitle("changes")
             }
-        case .accounts:
-            // The page only against a Mac that publishes the section with
-            // more than Main on; an older Mac keeps the page that says so.
-            if AccountsScreen.published(client.snapshot.accounts) {
-                AccountsView(client: client)
-                    .navigationTitle("accounts")
-            } else {
-                MenuNotYet(path: "~/accounts",
-                           sentence: "Accounts open here once the Mac's Dark Army has more than one Claude account switched on.")
-                    .navigationTitle("accounts")
-            }
-        case .flags:
-            if FlagsScreen.published(client.snapshot.flags) {
-                FlagsView(client: client)
-                    .navigationTitle("flags")
-            } else {
-                MenuNotYet(path: "~/flags",
-                           sentence: "Flags open here once the Mac's Dark Army publishes its feature flags.")
-                    .navigationTitle("flags")
-            }
-        case .maintenance:
-            // Only against a Mac that publishes the section; an older Mac
-            // keeps the page that says so.
-            if MaintenanceRules.lit(
-                supported: client.snapshot.board.maintenanceSupported,
-                section: client.snapshot.maintenance) {
-                MaintenanceView(client: client)
-            } else {
-                MenuNotYet(path: "~/maintenance",
-                           sentence: MaintenanceRules.unsupportedLine)
-                    .navigationTitle("maintenance")
-            }
         case .map:
             // The org chart of the factory, read-only; an older Mac that
             // publishes no section keeps the page that says so.
@@ -474,9 +455,9 @@ struct MenuSectionScreen: View {
                 FleetMapScreen(client: client, selected: selected)
                     .navigationTitle("map")
             } else {
-                MenuNotYet(path: "~/map",
-                           sentence: "The map opens here once the Mac's Dark Army publishes its fleet activity.")
-                    .navigationTitle("map")
+                FetchedNotYet(title: "The Map's figures", page: "Map",
+                              client: client)
+                    .background(SwipeBackKeeper())
             }
         case .fleet:
             FleetView(client: client)
@@ -518,25 +499,6 @@ private struct SignalWorkshopPhone: UIViewRepresentable {
                 return
             }
             decisionHandler(.allow)
-        }
-    }
-}
-
-/// The page behind a tile whose screen is not built yet: it says so, rather
-/// than drawing an empty list that reads as "nothing here".
-private struct MenuNotYet: View {
-    let path: String
-    let sentence: String
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                PromptLine(path: path)
-                CommentLine(text: sentence)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

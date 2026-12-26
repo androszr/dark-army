@@ -22,6 +22,7 @@ import argparse
 import html
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +60,49 @@ TABS_DRAWINGS = {
     "label-away": ("agents-brand-bar",),
     "label-not-answering": ("agents-dashboard-offline",),
     "confirm": ("agents-confirmations",),
+}
+
+#: The same for `ChiefPicturesTests` (the chat drawings, and the message
+#: field's own from `field-round-2`, handed in one folder).
+CHIEF_DRAWINGS = {
+    "chief-tab": ("chat-chief-tab",),
+    "draft-keyboard-down": ("fz-a-rest",),
+    "field-short": ("fz-a-short",),
+    "field-long": ("fz-a-typing", "fz-a-ax"),
+    "field-past-eight": ("fz-a-long",),
+    "field-full": ("fz-a-full",),
+    "refused": ("fz-a-photo",),
+    "field-long-375": ("fz-a-375",),
+    "slash-list": ("chat-composer-more",),
+    "voice": ("chat-voice",),
+    "mic-off": ("chat-voice-refused",),
+    "photos": ("chat-photos",),
+    "off": ("chat-chief-off",),
+    "starting": ("chat-chief-starting",),
+    "empty": ("chat-empty",),
+    "offline": ("chat-offline",),
+    "questions": ("chat-chief-queue",),
+    "questions-parts": ("chat-queue-parts",),
+    "questions-sending": ("chat-queue-sending",),
+    "questions-empty": ("chat-queue-empty",),
+    "ask-question": ("chat-question-dock",),
+    "ask-permission": ("chat-permission-card",),
+    "card-question": ("chat-question-card",),
+    "card-briefing": ("chat-briefing-card",),
+    "card-report": ("chat-report-card",),
+    "folded-lines": ("chat-system-folds",),
+    "reply": ("chat-reply",),
+    "sent-message": ("chat-sent-message",),
+    "working": ("chat-working",),
+    "what-he-is-doing": ("chat-helper",),
+    "history": ("chat-history",),
+    "loading": ("chat-loading",),
+    "failed": ("chat-loading-failed",),
+    "lead-chat": ("chat-lead-agents",),
+    "lead-picker": ("chat-lead-pages",),
+    "no-lead": ("chat-lead-closed",),
+    "scrolled-up": (),
+    "scrolled-up-keyboard": (),
 }
 
 #: The same for the pages before the app, the tiles and the Lock Screen card.
@@ -222,11 +266,35 @@ IDEA_DRAWINGS = {
     "leave": ("chat-new-card-leave",),
 }
 
+#: The same for `MenuPicturesTests`, step 10a's Menu and Your Mac.
+MENU_DRAWINGS = {
+    "menu": ("menu-grid",),
+    "menu-older-mac": ("menu-grid",),
+    "your-mac": ("your-mac",),
+    "your-mac-away": ("your-mac",),
+    "your-mac-silent": ("your-mac",),
+    "your-mac-one-account": ("your-mac",),
+    "mac-now": (),
+    "rebuild-question": ("menu-rebuild-confirm",),
+    "rebuild-progress": ("menu-rebuild-running",),
+    "rebuild-failed": ("menu-rebuild-running",),
+    "maintenance": ("menu-maintenance",),
+    "maintenance-read-only": ("menu-maintenance",),
+    "advanced": ("menu-flags",),
+    "flag": ("menu-flags",),
+    "not-yet": ("menu-not-yet",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
+    "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
     "TabsPicturesTests": (TABS_DRAWINGS, "Tabs, Menu and search, step 2"),
+    "ChiefPicturesTests": (CHIEF_DRAWINGS, "Chief Agent and leads, step 7. The keyboard "
+                           "is a plain block: a test cannot draw it. The plus menu, "
+                           "Snooze and the long-press menus are the system's and are "
+                           "not drawn; their rows are checked by test"),
     "CardPicturesTests": (CARD_DRAWINGS, "A card, its state first, step 5"),
     "DashboardPicturesTests": (DASHBOARD_DRAWINGS, "Dashboard and Needs you, step 3"),
     "LibraryPicturesTests": (LIBRARY_DRAWINGS, "Library, projects and goals, step 9"),
@@ -287,6 +355,15 @@ def take(udid: str, derived: Path, out: Path, variant: str,
                 size if size and size != "unknown" else "large")
 
 
+def keep_drawing(source: Path, out: Path) -> str:
+    """A copy of one drawing beside the pictures, and its link: the folder
+    the drawings came from may be a scratch one that is cleared later."""
+    kept = out / "drawn" / source.name
+    kept.parent.mkdir(exist_ok=True)
+    shutil.copyfile(source, kept)
+    return f"drawn/{source.name}"
+
+
 def write_index(out: Path, drawings: Path,
                 test: str = "LookPicturesTests") -> None:
     shots, title = TESTS[test]
@@ -320,7 +397,7 @@ def write_index(out: Path, drawings: Path,
                 for drawing in (*names, *((extra,) if extra else ())):
                     source = drawings / f"{drawing}{suffix}"
                     if source.is_file():
-                        body.append(figure(os.path.relpath(source, out), f"drawn: {drawing}"))
+                        body.append(figure(keep_drawing(source, out), f"drawn: {drawing}"))
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")

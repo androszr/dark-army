@@ -2528,6 +2528,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             self._conn.commit()
         return self.run_for(cid), "recorded"
 
+    def has_build_run(self, card_id: str) -> bool:
+        """Whether a build session ever ran this card. Read-only. Both ledgers
+        outlive *Back to Backlog*, *Reopen* and *Clear*, which blank the card's
+        own session: an implementation row in `outcome_runs` (written when a
+        build session binds; `refinement`, a planning run, does not count), or
+        a finished `card_runs` record."""
+        cid = str(card_id or "")
+        if not cid:
+            return False
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM outcome_runs WHERE card_id = ?"
+                " AND phase = 'implementation' AND session_id != ''"
+                " UNION ALL SELECT 1 FROM card_runs WHERE card_id = ?"
+                " AND recorded_at IS NOT NULL LIMIT 1",
+                (cid, cid)).fetchone() is not None
+
+    def end_split_run(self, card_id: str, plan_path: str,
+                      refine_session_id: str) -> bool:
+        """Mark a splitting session gone, only while the card is still the one
+        it was splitting. False when its stages (or a new run) landed since
+        the caller read the card."""
+        with self._lock:
+            current = self.get(card_id)
+            if (not current
+                    or str(current.get("refine_state") or "") != "live"
+                    or str(current.get("plan_path") or "") != plan_path
+                    or str(current.get("refine_session_id") or "")
+                    != refine_session_id):
+                return False
+            updated, _detail = self.update(card_id, {"refine_state": "ended"})
+            return updated is not None
+
     def run_for(self, card_id: str):
         """This card's record with `files` decoded, or None.
 
@@ -4321,9 +4354,8 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         return {"cards": filed, "retired": retired}, "filed"
 
     #: What a split refused because the whole card moved on.
-    SPLIT_MOVED_REFUSAL = ("that card moved, was queued or started while the "
-                           "stages were written — nothing was split, and it "
-                           "runs whole")
+    SPLIT_MOVED_REFUSAL = ("that card moved or was started while the stages "
+                           "were written — nothing was split")
 
     #: What every stage takes from the card it was split out of.
     _SPLIT_COPIED = ("project", "root", "tool", "model", "effort",
@@ -4343,7 +4375,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         it still waits for the finished whole. The guard rides in that
         UPDATE's `WHERE`, and no row changed rolls everything back. A
         `stages` item is `{"title", "summary", "plan"}`, plans already
-        resolved; `author` signs the note."""
+        resolved; `author` signs the note.
+
+        A **queued** card may be split: every stage takes its place in the
+        queue (`queue_state`, `queued_at`, `queue_rank`) in the same
+        transaction, so the queue may pass `MAX_QUEUED_PER_PROJECT` by at most
+        five — the stages of one press. `refine_state` is cleared, the
+        splitting session's `refine_session_id` stays."""
         stages = list(stages or [])
         if len(stages) < 2:
             return None, "a split needs at least two stages"
@@ -4363,6 +4401,9 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     return None, refusal
                 card.update({k: whole[k] for k in self._SPLIT_COPIED
                              if k in whole})
+                if str(whole.get("queue_state") or "") == "queued":
+                    card.update({k: whole.get(k) for k in
+                                 ("queue_state", "queued_at", "queue_rank")})
                 # Just above the whole card, in stage order.
                 card["position"] = position - (len(stages) - place) * 0.001
                 built.append((stage, card))
@@ -4385,11 +4426,13 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                 cur = self._conn.execute(
                     "UPDATE cards SET plan_path = ?, blocked_by = ?,"
                     " plan_approved = '', plan_approved_at = NULL,"
-                    " start_when_planned = '', updated_at = ?,"
+                    " start_when_planned = '', refine_state = '',"
+                    " dispatch_error = '', updated_at = ?,"
                     " revision = revision + 1"
                     " WHERE id = ? AND column_name = 'backlog'"
                     " AND plan_path = ? AND kind = '' AND session_id = ''"
-                    " AND link_state = '' AND queue_state = ''"
+                    " AND link_state = ''"
+                    " AND queue_state IN ('', 'queued')"
                     " AND batch_id = '' AND route_step = ''",
                     (str(stages[-1]["plan"]), waits, now, str(card_id),
                      str(whole_path)))

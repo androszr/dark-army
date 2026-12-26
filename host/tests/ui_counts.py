@@ -129,12 +129,15 @@ HELP_SITES = {
 #: phone 34 to 25 (24 Dec 2026, the redesign's step 9): the Library, the
 #: project page and its pages, the goals and the ideas load through
 #: `FetchedPage`, which draws no typed line.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 25}
+#: Phone 25 to 22 (25 Dec 2026, step 10a): the Accounts, Rebuild and Flags
+#: pages became parts of Your Mac, which draws no typed line.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
 #: absent from this table must carry none.
 PHONE_LINE_LIMIT_CEILING = {
+    "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
     "ProcessTable.swift": 1,
     "Theme.swift": 1,
@@ -142,6 +145,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "ComposerView.swift": 2,
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
+    "ChatHeader.swift": 2,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,
@@ -163,9 +167,8 @@ PHONE_FIXED_SIZE_FLOOR = {
 PHONE_NAVIGATION_TITLES = {
     '"profile"', '"agents"', '"timing"',
     '"access log"', '"usage"', '"ideas"', '"manual checks"',
-    '"Design system"', '"history"', '"rebuild"', '"terminals"', '"changes"',
-    '"flags"', '"maintenance"', '"magpie"', '"quick decisions"',
-    '"accounts"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
+    '"Design system"', '"history"', '"terminals"', '"changes"',
+    '"magpie"', '"quick decisions"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

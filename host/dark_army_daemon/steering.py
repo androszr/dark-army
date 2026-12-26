@@ -112,6 +112,8 @@ KINDS: dict = {
     "goal_thread_wake": Kind(False, False, ""),
     "analytics_review": Kind(False, False, ""),
     "stuck_nudge": Kind(False, False, ""),
+    "chief_briefing": Kind(False, False, ""),
+    "lead_nudge": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
@@ -132,6 +134,8 @@ WORDS: dict = {
     "goal_thread_wake": "a goal-thread wake",
     "analytics_review": "the daily analytics review line",
     "stuck_nudge": "a stuck-turn nudge",
+    "chief_briefing": "the Chief Agent's briefing",
+    "lead_nudge": "an end-your-turn line",
     "permission_key": "a permission key",
     "raw": "keys",
 }
@@ -153,6 +157,7 @@ TYPING_SITES = frozenset({
     "_handoff_ask_now",
     "_terminal_raw_input",
     "_terminal_line_input",
+    "_input_line_ready",
     "_message_card_now",
     "_ask_card_push_now",
     "_lead_line_now",
@@ -195,6 +200,23 @@ class Caller:
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
     "dark_army_steering_caller", default=Caller("mac", ""))
+
+
+#: Whether the words being typed are a line Dark Army composed itself. Only
+#: such a line is remembered as its own words in an input box
+#: (`session_io.note_typed`); anything unmarked counts as a person's.
+COMPOSED: contextvars.ContextVar = contextvars.ContextVar(
+    "dark_army_steering_composed", default=False)
+
+
+@contextlib.contextmanager
+def composing(value: bool = True):
+    """Mark every line typed or queued inside the block as Dark Army's own."""
+    token = COMPOSED.set(bool(value))
+    try:
+        yield
+    finally:
+        COMPOSED.reset(token)
 
 
 @contextlib.contextmanager
@@ -295,6 +317,8 @@ class Entry:
     handle: str = field(default_factory=lambda: secrets.token_hex(8))
     #: A person's own words, sent through the app.
     from_door: bool = False
+    #: Dark Army composed the words (`COMPOSED` when the entry was made).
+    composed: bool = False
     #: A write towards the session has begun (`mark_touched`).
     touched: bool = False
     cancelled: bool = False
@@ -757,7 +781,8 @@ UNDELIVERED_SECONDS = STEER_RETENTION_SECONDS
 EXCERPT_KINDS = frozenset({"reply", "card_message", "card_ask"})
 #: Left out of the list altogether: they wait milliseconds, and `raw` is one
 #: frame per keystroke.
-DETAIL_HIDDEN_KINDS = frozenset({"raw", "permission_key"})
+DETAIL_HIDDEN_KINDS = frozenset({"raw", "permission_key", "chief_briefing",
+                                 "lead_nudge"})
 SOURCE_WORDS = {"phone": "the phone", "mac": "the Mac"}
 STATUS_WORDS = {
     "typing": "being typed now",
