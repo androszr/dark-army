@@ -284,8 +284,10 @@ text (an exact resend logs nothing).
   `events.jsonl`: while Dark Army runs, the same request keeps its first words,
   even after its row was dropped (every open request is remembered, and settled
   ones up to 64 in all), and the log's command is shown, as the description and
-  the preview, before anything a message says. A session id that is not one
-  plain folder name reads no log.
+  the preview, before anything a message says. A newest line that cannot be
+  read shows nothing new, and Allow or Deny presses the key only while the
+  request that was read is still the newest open one. A session id that is not
+  one plain folder name reads no log.
 
 **Old channel copies** send no secret with an ask, so it is refused and their
 session is held by the hook route, which still shows Allow and Deny. An idle

@@ -7312,6 +7312,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         path = str(request.get("events_path") or "")
         if grok_events.permission_pending(path) is not True:
             return False, "That prompt has already been answered."
+        # The open dialog has to be the one whose words were read: Grok may
+        # have moved to its next request before that one's hook arrived.
+        mark = grok_events.permission_request_mark(path)
+        if not mark or mark != request.get("ask_mark"):
+            return False, "That prompt has already been answered."
         if sid in self._answering:
             return False, "That terminal is already being answered."
         screen = self._pty.screen(handle)
@@ -10272,10 +10277,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if grok_events.permission_pending(events_path) is not True:
             return
         mark = grok_events.permission_request_mark(events_path)
-        if mark and any(row.get("via") == "grok"
-                        and row.get("session_id") == session_id
-                        and row.get("ask_mark") == mark
-                        for row in self._permission_requests.values()):
+        # No mark is a log that cannot be read to its end: nothing binds the
+        # words, so nothing is shown and an open row keeps its own.
+        if not mark or any(row.get("via") == "grok"
+                           and row.get("session_id") == session_id
+                           and row.get("ask_mark") == mark
+                           for row in self._permission_requests.values()):
             return
         held = self._grok_ask_words.get(mark)
         if held is not None:
@@ -10283,9 +10290,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         else:
             words = self._grok_words(
                 grok_events.permission_request_detail(events_path), msg)
-            if mark:
-                self._trim_grok_words()
-                self._grok_ask_words[mark] = (events_path, words)
+            self._trim_grok_words()
+            self._grok_ask_words[mark] = (events_path, words)
         tool_name, description, input_preview = words
         asked_at = time.time()
         rid = "grok-" + hashlib.sha1(
