@@ -296,7 +296,19 @@ def test_the_cards_controls_carry_a_focus_affordance():
     assert "LookVerbButton(" in button and ".reportsKeyboardFocus()" in button
     slot = _block(card, "private var hoverControls: some View {")
     assert slot.count(".focused($slotFocus)") == 2
-    assert ".opacity(hovered || slotFocus ? 1 : 0)" in slot
+    assert "CardHoverReveal(" in slot and "focused: slotFocus" in slot
+    reveal = _block(card, "private struct CardHoverReveal: ViewModifier {")
+    assert ".opacity(pointer.on || always || focused ? 1 : 0)" in reveal
+
+
+def test_the_pointer_redraws_the_hover_marks_and_not_the_card():
+    """A board scrolled under a still pointer passes every tile beneath it;
+    a card that observed the hover rebuilt its whole body twice each time."""
+    card = _code(_read(CARD_VIEW))
+    view = _block(card, "struct BoardCardView: View {")
+    assert "@State private var pointer = CardPointer()" in view
+    assert ".onHover { pointer.note($0) }" in view
+    assert "pointer.on" not in view.replace("pointer.note", "")
 
 
 # --- a focused control takes Return and Space ---------------------------------
