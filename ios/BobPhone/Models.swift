@@ -89,6 +89,11 @@ struct Snapshot: Decodable {
     /// and the screen says so in a line.
     var fleetActivity = FleetActivitySection()
 
+    /// Where work waits, stage by stage (`WorkRoad.swift`), drawn by the
+    /// Dashboard. Older Macs send none, which decodes `available == false`
+    /// and the Dashboard draws no road.
+    var workRoad = WorkRoad.Section()
+
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
@@ -104,6 +109,7 @@ struct Snapshot: Decodable {
         case maintenance, magpie
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
+        case workRoad = "work_road"
         case stateDigest = "state_digest"
     }
 
@@ -133,6 +139,7 @@ struct Snapshot: Decodable {
         magpie = c.value(.magpie, MagpieSection())
         localModel = c.value(.localModel, LocalModelSection())
         fleetActivity = c.value(.fleetActivity, FleetActivitySection())
+        workRoad = c.value(.workRoad, WorkRoad.Section())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -151,6 +158,7 @@ struct Snapshot: Decodable {
         case magpie
         case local_model
         case fleet_activity
+        case work_road
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -183,6 +191,7 @@ struct Snapshot: Decodable {
         case .magpie: magpie = held.magpie
         case .local_model: localModel = held.localModel
         case .fleet_activity: fleetActivity = held.fleetActivity
+        case .work_road: workRoad = held.workRoad
         }
         return true
     }

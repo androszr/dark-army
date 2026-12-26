@@ -1,0 +1,141 @@
+"""The road's daemon half — `BobDaemon` inherits `WorkRoadMixin`
+(`docs/fleet-map-contract.md`, *The road*). `work_road.py` is the pure rule;
+this mixin reads what it needs on the executor, holds the answer in
+`_work_road` (replaced, never mutated) and publishes it as `work_road`.
+
+This module must not import `daemon` at import time.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from pathlib import Path
+
+from . import dispatch
+from . import enrollment
+from . import merge_trip
+from . import paths
+from . import work_road
+
+logger = logging.getLogger("dark-army.work-road")
+
+#: How long one answer stands. The agents pass asks far more often.
+REFRESH_SECONDS = 15.0
+#: main's log is one git call a project.
+LOG_SECONDS = 60.0
+_GIT_TIMEOUT_S = 3.0
+_DONE_LIMIT = 400
+#: The least a finished card's wait is looked for: older ones left the board.
+_DONE_DAYS = 14
+
+
+def _alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+class WorkRoadMixin:
+    def work_road_snapshot(self) -> dict:
+        """The `work_road` section of `/api/state`. Loop; no I/O."""
+        held = self.__dict__.get("_work_road")
+        return held if isinstance(held, dict) else {"available": False, "projects": []}
+
+    def _work_road_refresh(self) -> None:
+        """Recompute at most every `REFRESH_SECONDS`. **Executor only.** A
+        failure keeps the last answer."""
+        now = time.time()
+        if now - float(self.__dict__.get("_work_road_at") or 0) < REFRESH_SECONDS:
+            return
+        self._work_road_at = now
+        try:
+            self._work_road = self._work_road_now(now)
+        except Exception:
+            logger.debug("could not work out the road", exc_info=True)
+
+    def _work_road_now(self, now: float) -> dict:
+        state = self.__dict__.get("_board_state") or {}
+        store = self.__dict__.get("_board")
+        if store is None or state.get("available") is False or "cards" not in state:
+            return {"available": False, "projects": []}
+        cards = list(state.get("cards") or ())
+        done = store.done_since(now - _DONE_DAYS * work_road.DAY, _DONE_LIMIT)
+        runs, ahead, holder = self._test_line_now()
+        roads = []
+        for places in state.get("queue_lines") or ():
+            name, root = str(places.get("project") or ""), str(places.get("root") or "")
+            if not name or not root:
+                continue
+            key = dispatch.normalise_root(root)
+            trips = self.__dict__.get("_merge_trips") or {}
+            paused = (merge_trip.queue_reason(trips.get(key))
+                      if merge_trip.held(trips, key) else "")
+            roads.append(work_road.compose(
+                name, cards, done, places=places,
+                held=self._auto_start_hold(root),
+                holds_queue=self._waiting_to_merge(key) > merge_trip.WAITING_MOST,
+                paused=paused, log_lines=self._main_log(key, now),
+                test_line=work_road.tests(runs, ahead, holder, key, now), now=now))
+        return {"available": True, "projects": roads}
+
+    def _main_log(self, root: str, now: float) -> list:
+        """The last day of the project's own branch, one line a commit."""
+        memo = self.__dict__.setdefault("_work_road_logs", {})
+        at, lines = memo.get(root, (0.0, []))
+        if now - at < LOG_SECONDS:
+            return lines
+        found = enrollment._run_git(
+            Path(root), ["log", "--first-parent", "--since=1.day", "-n", "300",
+                   "--format=%ct%x09%s", "HEAD"], _GIT_TIMEOUT_S)
+        if found and found is not enrollment._TIMEOUT and found[0] == 0:
+            lines = found[1].splitlines()
+        memo[root] = (now, lines)
+        return lines
+
+    def _test_line_now(self) -> tuple:
+        """`(records, runs waiting, the run going or None)` of the shared test
+        line (`tools/suite_lock.py`), read from its own files."""
+        folder = paths.STATE_DIR
+        record = folder / "suite-runs.jsonl"
+        runs: list = []
+        try:
+            stat = record.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            memo = self.__dict__.get("_work_road_runs")
+            if memo and memo[0] == stamp:
+                runs = memo[1]
+            else:
+                for text in record.read_text(errors="replace").splitlines():
+                    try:
+                        entry = json.loads(text)
+                    except ValueError:
+                        continue
+                    if isinstance(entry, dict):
+                        runs.append(entry)
+                self._work_road_runs = (stamp, runs)
+        except OSError:
+            return [], 0, None
+        ahead = 0
+        try:
+            for name in os.listdir(folder / "heavy-suite.lock.queue"):
+                tail = name.rsplit("-", 1)[-1]
+                ahead += tail.isdigit() and _alive(int(tail))
+        except OSError:
+            pass
+        holder = None
+        try:
+            entry = json.loads((folder / "heavy-suite.lock").read_text())
+            if isinstance(entry, dict) and _alive(int(entry.get("pid") or 0)):
+                holder = entry
+        except (OSError, ValueError, TypeError):
+            pass
+        return runs, ahead, holder

@@ -220,6 +220,10 @@ struct DashboardView: View {
     @State private var showingInbox = false
     @State private var showingMac = false
     @State private var quickOpen = false
+    /// The stage of the road pressed open, in a sheet of its own; and the
+    /// card pressed there, opened once that sheet has gone.
+    @State private var roadStage: WorkRoad.Stage?
+    @State private var roadCard: BoardCard?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.lookOptions) private var lookOptions
@@ -258,6 +262,20 @@ struct DashboardView: View {
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)
         }
+        .sheet(item: $roadStage, onDismiss: {
+            guard let card = roadCard else { return }
+            roadCard = nil
+            sheets.show(.card(card))
+        }) { stage in
+            RoadStageSheet(stage: stage, client: client, project: choice.name,
+                           onCard: { card in
+                roadCard = card
+                roadStage = nil
+            }, onBoard: {
+                roadStage = nil
+                PhoneRouter.shared.go(.board)
+            })
+        }
         .onChange(of: snapshot.permissions.map(\.requestId)) { _, ids in
             verdicts.keep(only: ids)
         }
@@ -282,6 +300,7 @@ struct DashboardView: View {
                 PhoneSpeedUpStrip(client: client)
                 asks(now: now)
                 decide(waiting: count)
+                road(now: now)
                 workingNow
                 rows
             }
@@ -342,6 +361,22 @@ struct DashboardView: View {
                     LookRow(symbol: "rectangle.stack", title: title, detail: "",
                             opens: { quickOpen = true })
                 }
+            }
+        }
+    }
+
+    // MARK: - the road
+
+    /// Where work waits, top to bottom (`docs/fleet-map-contract.md`, *The
+    /// road*). Unlike the asks it follows the project choice: it is about the
+    /// work, and a chosen project's pile would drown in the others'.
+    @ViewBuilder
+    private func road(now: Date) -> some View {
+        if let road = RoadStageSheet.road(snapshot, project: choice.name) {
+            LookCard {
+                WorkRoadView(road: road, now: now.timeIntervalSince1970, chosen: nil,
+                             mayStandWide: false,
+                             face: { RoadStageSheet.face($0, in: snapshot) }) { roadStage = $0 }
             }
         }
     }
@@ -473,5 +508,59 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+}
+
+/// One stage of the road: why work waits there and its cards. It opens cards
+/// and the Board; the verbs are theirs.
+struct RoadStageSheet: View {
+    let stage: WorkRoad.Stage
+    @ObservedObject var client: PhoneClient
+    let project: String
+    let onCard: (BoardCard) -> Void
+    let onBoard: () -> Void
+
+    static func road(_ snapshot: Snapshot, project: String) -> WorkRoad.Road? {
+        WorkRoad.joined(snapshot.workRoad, selected: project.isEmpty ? [] : [project])
+    }
+
+    /// Who stands at a card: its builder, or once it is finished its reviewer.
+    static func face(_ row: WorkRoad.Row, in snapshot: Snapshot) -> WorkRoadView.Face? {
+        guard let card = snapshot.board.cards.first(where: { $0.id == row.id }),
+              let (agent, bucket) = snapshot.agents.row(
+                session: card.column == "done" ? card.reviewSessionId : card.sessionId),
+              bucket != "finished" else { return nil }
+        return (Cast.character(for: agent),
+                bucket == "waiting" ? .needsYou : bucket == "running" ? .working : .quiet)
+    }
+
+    var body: some View {
+        ScrollView {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let road = Self.road(client.snapshot, project: project) {
+                    WorkRoadDetail(
+                        stage: stage, road: road, now: context.date.timeIntervalSince1970,
+                        verbs: stage == .tests ? [] : [
+                            LookVerb(id: "road-board", title: "Open the Board",
+                                     role: .plain, action: onBoard)],
+                        face: { Self.face($0, in: client.snapshot) },
+                        rowVerb: { _ in nil },
+                        open: { row in
+                            // Read again at the press: a card gone since then
+                            // is on the Board or nowhere.
+                            if let card = client.snapshot.board.cards.first(where: { $0.id == row.id }) {
+                                onCard(card)
+                            } else {
+                                onBoard()
+                            }
+                        })
+                }
+            }
+            .padding(Look.Size.edge)
+            .padding(.top, Look.Size.gap)
+        }
+        .onAppear { PhoneAnalytics.shared.pushOverlay("road_stage") }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("road_stage") }
+        .lookSheet()
     }
 }

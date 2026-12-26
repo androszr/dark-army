@@ -150,7 +150,7 @@ def test_the_face_check_is_read_in_one_place():
 # -- the rules, run ----------------------------------------------------------
 
 SOURCES = [
-    "AskRules.swift", "CommChat.swift", "Models.swift", "DeployGroup.swift",
+    "AskRules.swift", "CommChat.swift", "Models.swift", "DeployGroup.swift", "WorkRoad.swift",
     "AreaWire.swift", "Collaboration.swift", "RunFigures.swift",
     "WorkReport.swift", "Inbox.swift", "ReviewRules.swift", "FlagRules.swift",
     "AccountsModels.swift",

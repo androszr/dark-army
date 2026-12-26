@@ -20,6 +20,8 @@ final class DashboardRenderTests: XCTestCase {
         var silent = false
         var loading = false
         var list = false
+        /// The Map box alone with this stage pressed open.
+        var stage: WorkRoad.Stage?
         /// The window's Undo toast over the page: its one glass part.
         var toast = false
         /// Presses made before the picture, on the held sender.
@@ -81,9 +83,50 @@ final class DashboardRenderTests: XCTestCase {
                 }
                 permission(&picture)
             }, large: true),
+            Shot(name: "road", size: NSSize(width: 1210, height: 1500), items: [],
+                 edit: { picture in quiet(&picture); Self.road(&picture) }),
+            Shot(name: "road-stage", size: NSSize(width: 1180, height: 860), items: [],
+                 edit: { Self.road(&$0) }, stage: .merge),
+            Shot(name: "road-asks", size: NSSize(width: 1210, height: 1700),
+                 edit: { Self.road(&$0) }),
+            Shot(name: "road-narrow", size: NSSize(width: 760, height: 2000), items: [],
+                 edit: { picture in quiet(&picture); Self.road(&picture) }),
+            Shot(name: "road-flowing", size: NSSize(width: 1210, height: 1100), items: [],
+                 edit: { picture in quiet(&picture); Self.road(&picture, slow: false) }),
             Shot(name: "list-open", size: NSSize(width: NeedsYouList.width, height: 462),
                  list: true),
         ]
+    }
+
+    /// A busy day on the road: a pile at Review & merge that holds the queue.
+    static func road(_ picture: inout [String: Any], slow: Bool = true) {
+        let now = Date().timeIntervalSince1970
+        func rows(_ hours: [Double], _ line: String, first: String = "x") -> [[String: Any]] {
+            hours.enumerated().map { at, h in
+                ["id": at == 0 ? first : "\(first)-\(at)", "since": now - h * 3600, "line": line,
+                 "title": ["Passkeys on the sign-in page", "Failed links get a Retry button",
+                           "Weather widget for the Home Screen, with a forecast for the week"][at % 3]]
+            }
+        }
+        picture["work_road"] = ["available": true, "projects": [[
+            "project": "magpie", "slow": slow ? "merge" : "",
+            "title": slow ? "Stuck at Review & merge" : "Work is flowing",
+            "line": slow ? "13 finished cards wait to reach main. Until some land, no queued card "
+                + "starts by itself." : "Nothing is piling up.",
+            "prep": 273,
+            "queue": ["count": slow ? 18 : 1, "ready": 1,
+                      "held": slow ? "Paused: 6 finished cards are waiting to merge." : "",
+                      "cards": rows(slow ? [30, 30, 30, 20, 15, 11, 11, 11, 10, 9, 9, 6, 4, 2] : [1],
+                                    "Ready to start", first: "q")],
+            "building": ["count": 2, "limit": 3, "cards": rows([20, 2], "", first: "c-retry")],
+            "tests": ["ahead": slow ? 7 : 0, "running": true, "slow": slow,
+                      "line": slow ? "A run usually waits 17 min" : "Runs start at once"],
+            "merge": ["count": slow ? 13 : 1, "hours": 16,
+                      "cards": rows(slow ? [14, 11, 8, 6, 5, 5, 4, 4, 3, 2, 2, 1, 0.1] : [1],
+                                    "Waits for \u{201C}Join finished cards\u{201D}: both change the "
+                                        + "same part of the code.", first: "c-check")],
+            "main": ["landed": 19, "finished": 29, "cards": rows([1, 2], "", first: "m")],
+        ] as [String: Any]]]
     }
 
     func testRenderPicturesOnRequest() throws {
@@ -171,6 +214,21 @@ final class DashboardRenderTests: XCTestCase {
                     NeedsYouList(needs: NeedsYou(items: items), agents: picture.agents,
                                  open: { _ in }, close: {}, snapshot: picture,
                                  presses: presses)
+                        .background(Look.canvas)
+                } else if let stage = shot.stage {
+                    DashboardRoadBox(
+                        road: WorkRoad.joined(picture.workRoad, selected: []) ?? WorkRoad.Road(),
+                        expanded: false, side: .constant(.work), chosen: .constant(stage),
+                        face: { $0.id == "c-check" ? ("vex", .working) : nil },
+                        verbs: { _ in [
+                            LookVerb(id: "a", title: "Review & merge all 6", role: .main) {},
+                            LookVerb(id: "b", title: "Open the board", role: .plain) {}] },
+                        rowVerb: { row in row.id.hasSuffix("-2") ? LookVerb(
+                            id: row.id, title: "Review & merge", role: .outlined) {} : nil },
+                        open: { _ in }, count: { _, _ in }, onExpand: {},
+                        team: AnyView(EmptyView()))
+                        .padding(16)
+                        .frame(maxHeight: .infinity, alignment: .top)
                         .background(Look.canvas)
                 } else {
                     DashboardView(client: client, inbox: items, live: live,
