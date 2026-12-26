@@ -1607,7 +1607,8 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
+                   "unqueue", "goal_limit", "deploy", "rebuild", "enroll",
+                   "unenroll", "setting",
                    "delete_done", "hide_live")
 
 HANDOFF_TOOL = {
@@ -1635,7 +1636,9 @@ HANDOFF_TOOL = {
         "add persons_word (their words) and question (the words of the "
         "question they answered). close "
         "(the card's terminal, finishing it), request_start, unqueue (take a "
-        "card out of the start queue; it waits in Backlog). deploy (root: "
+        "card out of the start queue; it waits in Backlog). goal_limit "
+        "(card_id of a goal, card_limit 40-100: how many cards that goal "
+        "may file) needs persons_word, and 40 puts it back. deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
         "the person's words quoted. rebuild alone also takes "
@@ -1664,6 +1667,9 @@ HANDOFF_TOOL = {
             "summary": {"type": "string", "maxLength": 400},
             "notes": {"type": "string", "maxLength": 4000},
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+            "card_limit": {"type": "integer", "minimum": 40, "maximum": 100,
+                           "description": "For goal_limit: how many cards "
+                                          "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
             "picks": {"type": "array", "maxItems": 4,
@@ -3425,7 +3431,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question")
+                "question", "card_limit")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         picks = args.get("picks")

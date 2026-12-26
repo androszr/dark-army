@@ -3,12 +3,14 @@
 
 from __future__ import annotations
 
+import time
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
-from dark_army_daemon import channel_server, daemon_handoff_verbs as hv
+from dark_army_daemon import channel_server, daemon_handoff_verbs as hv, goals
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
 
@@ -645,3 +647,201 @@ async def test_a_leads_attach_of_a_big_plan_carries_the_split_orders(
     ok, detail = await d._handoff_attach(
         card, {"path": str(plan)}, report=False, still=lambda: "")
     assert ok and detail.startswith("plan attached. This plan is too big")
+
+
+# ── the goal's own card limit (`goal_limit`) ───────────────────────────
+
+WORD = "increase the cards count"
+
+
+def _charter_text(extra=""):
+    day = (date.today() + timedelta(days=9)).isoformat()
+    return ("- **Goal:** x\n- **Done when:** y\n"
+            f"- **Deadline:** {day}\n- **Budget:** half\n{extra}")
+
+
+def _a_goal(store, tmp_path, charter=None, **fields):
+    root = tmp_path / "goalproj"
+    root.mkdir(exist_ok=True)
+    row = {"title": "Goal: Towns", "kind": "goal", "root": str(root),
+           "project": "towns", "column_name": "in_progress", "tool": "claude"}
+    row.update(fields)
+    card, detail = store.create(row)
+    assert card is not None, detail
+    path = root / f"charter-{card['id'][:8]}.md"
+    path.write_text(_charter_text() if charter is None else charter)
+    with store._lock:
+        store._conn.execute(
+            "UPDATE cards SET plan_path = ?, session_id = ?, link_state = ?"
+            " WHERE id = ?", (str(path), "s-pilot", "live", card["id"]))
+        store._conn.commit()
+    return store.get(card["id"])
+
+
+async def _limit(d, card_id, limit=60, sid="lead-main", **args):
+    args = {"card_id": card_id, "card_limit": limit, "persons_word": WORD,
+            **args}
+    return await d.handoff_action(sid, "goal_limit", args)
+
+
+@pytest.mark.asyncio
+async def test_card_limit_is_set_on_the_persons_word(daemon, monkeypatch,
+                                                     tmp_path):
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    publish = AsyncMock()
+    monkeypatch.setattr(d, "_publish_board", publish)
+    ok, detail, title = await _limit(d, goal["id"])
+    assert ok, detail
+    assert detail == "this goal may now file 60 cards; it has 0"
+    assert title == "Goal: Towns"
+    after = store.get(goal["id"])
+    assert after["goal_card_limit"] == "60"
+    for key in ("session_id", "link_state", "column_name", "plan_path",
+                "queue_state"):
+        assert after[key] == goal[key]
+    assert publish.await_count == 1
+    assert events[-1] == ("handoff_action_used", {
+        "action": "goal_limit", "outcome": "done", "via": "turn"})
+    assert goal["id"] not in d._chief_state().get("coordinating", {})
+
+
+def test_card_limit_is_no_direct_route_or_coordinating_action():
+    assert hv.needs_word("goal_limit")
+    assert "goal_limit" in hv.UNCOORDINATED_ACTIONS
+    assert "goal_limit" not in hv.DIRECT_ACTIONS
+    assert "goal_limit" not in hv.ROUTE_ACTIONS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("args", [
+    {"persons_word": ""},
+    {"persons_word": "", "standing_decision": True}])
+async def test_card_limit_needs_the_persons_word(daemon, monkeypatch, tmp_path,
+                                                 args):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    ok, detail, _ = await _limit(d, goal["id"], **args)
+    assert not ok and detail == hv.WORD_REFUSAL
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", [39, 101, 0, "60", 60.0, True, None])
+async def test_card_limit_refuses_a_bad_number(daemon, monkeypatch, tmp_path,
+                                               bad):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    ok, detail, _ = await _limit(d, goal["id"], limit=bad)
+    assert not ok and detail == hv.LIMIT_NUMBER_REFUSAL
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields, charter, refusal", [
+    ({"kind": ""}, None, "LIMIT_NOT_GOAL_REFUSAL"),
+    ({"column_name": "done"}, None, "LIMIT_FINISHED_REFUSAL"),
+    ({}, "- **Goal:** x\n", "LIMIT_CHARTER_REFUSAL"),
+    ({}, "- **Goal:** x\n- **Keeps:** silent_events at most 3\n"
+         "- **Renews:** 2099-01-01\n- **Budget:** half\n",
+     "LIMIT_LOOP_REFUSAL")])
+async def test_card_limit_refuses_the_wrong_card(daemon, monkeypatch, tmp_path,
+                                                 fields, charter, refusal):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path, charter=charter, **fields)
+    ok, detail, _ = await _limit(d, goal["id"])
+    assert not ok and detail == getattr(hv, refusal)
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+async def test_card_limit_refuses_a_goal_not_handed(daemon, monkeypatch,
+                                                    tmp_path):
+    d, store = daemon
+    events = _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    d._chief_state()["delegations"]["lead-main"] = {
+        "target": "mission", "cards": []}
+    ok, _detail, _ = await _limit(d, goal["id"])
+    assert not ok
+    assert events[-1][1]["outcome"] == "not_held"
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+async def test_card_limit_refuses_the_goals_own_pilot(daemon, monkeypatch,
+                                                      tmp_path):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    ok, detail, _ = await _limit(d, goal["id"], sid="s-pilot")
+    assert not ok and detail == hv.HANDOFF_REFUSAL
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+async def test_card_limit_permission_taken_back_during_the_read(
+        daemon, monkeypatch, tmp_path):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    goal = _a_goal(store, tmp_path)
+    real = goals.read_charter
+
+    def read(path, root=""):
+        d._chief_state()["delegations"]["lead-main"]["taken"] = [goal["id"]]
+        return real(path, root)
+
+    monkeypatch.setattr(goals, "read_charter", read)
+    ok, _detail, _ = await _limit(d, goal["id"])
+    assert not ok
+    assert store.get(goal["id"])["goal_card_limit"] == ""
+
+
+def test_card_limit_tool_schema_matches_the_constants():
+    prop = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert prop["card_limit"]["minimum"] == goals.MAX_GOAL_CARDS
+    assert prop["card_limit"]["maximum"] == goals.GOAL_CARDS_CEILING
+    assert "goal_limit" in channel_server.HANDOFF_TOOL["description"]
+    assert "goal_limit" in prop["action"]["enum"]
+
+
+def test_card_limit_survives_the_channel(monkeypatch):
+    sent = {}
+    server = object.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: sent.update(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({
+        "action": "goal_limit", "card_id": "c1", "card_limit": 60,
+        "persons_word": "w"})
+    assert sent["args"]["card_limit"] == 60
+
+
+@pytest.mark.asyncio
+async def test_card_limit_of_one_goal_leaves_the_other_at_forty(
+        daemon, monkeypatch, tmp_path):
+    d, store = daemon
+    _real_handoff(d, monkeypatch)
+    monkeypatch.setattr(d, "_publish_board", AsyncMock())
+    first = _a_goal(store, tmp_path)
+    second = _a_goal(store, tmp_path)
+    for goal in (first, second):
+        for n in range(41):
+            store.create({"title": f"old {goal['id']} {n}",
+                          "goal_id": goal["id"], "root": goal["root"]})
+    ok, detail, _ = await _limit(d, first["id"])
+    assert ok, detail
+
+    def allows(goal):
+        row = store.get(goal["id"])
+        kids = goals.goal_children(row["id"], store.cards())
+        return d._goal_allows(row, len(kids), 10.0, time.time() + 3600,
+                              time.time())
+
+    assert allows(first) is True
+    assert allows(second) is False

@@ -165,8 +165,9 @@ never an API field) and starts with `goals.child_preamble` above the implement h
 The reconcile's `_decide_goal_starts` (executor, after the queue's
 decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit
-(`_goal_allows`; an unfit one **fails closed**), deadline not passed, under
-`goals.MAX_GOAL_CARDS`, the five-hour window (`limits.pick_live` over
+(`_goal_allows`; an unfit one **fails closed**), deadline not passed, no more
+cards than its limit (`goals.card_limit`: 40, or up to 100 on the person's
+word), the five-hour window (`limits.pick_live` over
 Claude rows) under the charter's share with an unknown reading holding (a
 passed reset reads 0%), and no card of the goal In progress, preparing its
 worktree, queued, `run_active` or `goals.awaiting_merge` — the first
@@ -187,7 +188,7 @@ parked or person-held step holds only the steps that depend on it, and the
 pilot is woken once more when the route is exhausted. **A standing loop** (a goal whose charter
 has a `Keeps:` line, `loops.py`, `daemon_loops.py`) runs a week at a time
 under the same gates, judged by its week and its open-card cap in place of
-the deadline and the 40-card cap: `docs/standing-loops.md`. Pause is
+the deadline and the card limit: `docs/standing-loops.md`. Pause is
 dragging the goal card out of In progress; START resumes. **The pilot is not
 the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
 in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
@@ -645,6 +646,7 @@ real columns and to what the prompt builders send.
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
   | `decision_question`, `decision_mark`, `decision_session_id` / `decision_answer`, `decision_answer_by` / `decision_delivery` | `flag_decision` (a session, own card) / `answer_decision` (a person, or a Lead: `docs/chief-agent.md`; it re-stamps `decision_session_id` to the card's holder) / `mark_decision_delivery` or `hand_over_run` | a surface could park a card unasked, decide for the person or claim delivery |
+  | `goal_card_limit` | `set_goal_card_limit` alone (the `goal_limit` hand-off action, on the person's word) | an agent could raise its own goal's limit |
   | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
