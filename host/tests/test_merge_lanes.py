@@ -1096,6 +1096,22 @@ async def test_a_reopened_reviewer_that_never_comes_is_replaced_once(
 
 
 @pytest.mark.asyncio
+async def test_an_answer_during_the_close_is_not_overridden(side):
+    a = await _red_after(side)
+    entry = side.d._consults[a["id"]]
+
+    async def close(pid):
+        entry["answering"] = True
+        return True, ""
+    side.monkeypatch.setattr(side.d, "_close_terminal_by_pid", close)
+    entry.update(shell_pid=os.getpid(), ended="never_appeared")
+    opened = len(side.opened)
+    assert await side.d._settle_ended_review(a["id"], entry) is False
+    assert side.d._consults[a["id"]] is entry
+    assert len(side.opened) == opened
+
+
+@pytest.mark.asyncio
 async def test_an_unfinished_answer_goes_back_to_its_reviewer(side):
     a = await side.card("alpha")
     await side.press(a)

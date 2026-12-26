@@ -1612,11 +1612,12 @@ final class ChatPlaceKeeper {
             confirmArrival()
             confirmRest()
         }
-        if moving, !reading(), let kept = anchorMark(),
-           abs(scroll.contentSize.height - shape.content) > 0.25 {
+        if moving, !reading(), let kept = anchorMark(), rowsMoved() {
             // A finger on a chat at its end: what lands below, and the oldest
             // row that leaves above for it, move no word from under it. The
-            // end is followed once it lifts (`confirmRest`).
+            // end is followed once it lifts (`confirmRest`), also when the
+            // finger only rested there and moved nothing.
+            if lastGap <= CommChat.bottomSlack { reachedEnd = true }
             scroll.layoutIfNeeded()
             let moved = top(of: kept.mark) - kept.y
             if abs(moved) > 0.25 { move(to: scroll.contentOffset.y + moved) }
@@ -1667,6 +1668,13 @@ final class ChatPlaceKeeper {
         }
         shape = measure()
         offset = scroll.contentOffset.y
+    }
+
+    /// The rows changed since the place was last read, not only the frame. One
+    /// leaving above for an equal one below changes no height.
+    private func rowsMoved() -> Bool {
+        let now = measure()
+        return abs(now.content - shape.content) > 0.25 || abs(now.anchor - shape.anchor) > 0.25
     }
 
     @discardableResult

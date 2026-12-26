@@ -280,6 +280,8 @@ class ReviewLimitsMixin:
             return await self._repeat_stopped_review(cid, entry, sid, stop)
         if entry.get("continued") and not entry.get("seen") \
                 and await self._reopened_is_gone(entry):
+            if not self._review_entry_current(cid, entry):
+                return False
             # The reopened reviewer never came: the same round again with a
             # new one, once.
             self._pop_review(cid)

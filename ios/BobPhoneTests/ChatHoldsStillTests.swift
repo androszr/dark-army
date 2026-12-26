@@ -635,6 +635,25 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// The finger only rests on a chat that opened at its end: no move of the
+    /// reader's own says they are there, and it still follows once it lifts.
+    func testAFingerThatOnlyRestsAtTheEndIsFollowedOnceItLifts() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in [turns(45)[43].text,
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            atNewest(chat.scroll, "opened")
+            let keeper = try keeper(chat)
+            keeper.touchedInTest = true
+            assertHolds(chat, "\(text.count) characters under a resting finger") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            assertButtonHides(chat, "\(text.count) characters, the resting finger up")
+            atNewest(chat.scroll, "\(text.count) characters, the resting finger up")
+        }
+    }
+
     func testAShortChatStaysAtItsTopWhenAnEarlierPageLoads() throws {
         let list = (0..<40).map {
             ConversationTurn(seq: $0, kind: $0 % 2 == 0 ? "user" : "agent",
