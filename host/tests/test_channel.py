@@ -796,7 +796,7 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_thirty_seven_verbs():
+def test_tools_list_names_exactly_the_thirty_eight_verbs():
     """Thirty-seven — the board verbs, the goal thread's post and read, the two
     knowledge ones, Lead Agents' ask to start a card, a batch session's
     move to its next card, Lead Agents' new project and its daily-review
@@ -838,7 +838,9 @@ def test_tools_list_names_exactly_the_thirty_seven_verbs():
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
-        "dark_army_waiting"]
+        "dark_army_waiting",
+        # Scout's one verb (`daemon_scout.py`).
+        "dark_army_scout"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():

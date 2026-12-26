@@ -18,6 +18,12 @@ A fast track is one more, bounded: behind a switch only the person turns on, a
 Lead Agents tab may make a small change the person asked for and Dark Army puts
 it on main and closes the card (`docs/fast-track.md`).
 
+Scout is another, bounded: once his daily reading is switched on Dark Army
+types the day's reading to him, he may have links read in depth, and behind a
+second switch, off by default, he may order a planning run (one a day, three in
+seven days, none while three wait). A card he ordered is started by the person
+alone (`docs/scout-agent.md`).
+
 ## Why
 
 A card that starts itself spends money and machine time nobody chose to

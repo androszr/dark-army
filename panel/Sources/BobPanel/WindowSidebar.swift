@@ -100,7 +100,7 @@ struct WindowSidebar: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 heading("More")
-                ForEach([WindowPlace.autopilot, .scouting, .history], id: \.self) {
+                ForEach([WindowPlace.autopilot, .history], id: \.self) {
                     placeRow($0)
                 }
             }
@@ -350,7 +350,9 @@ struct WindowSidebar: View {
                     working.chief > 0, 0)
         case .leads:
             return (waiting.mission > 0, working.mission > 0,
-                    tabs.filter { !$0.support && !$0.chief && $0.alive }.count)
+                    tabs.filter { !$0.support && !$0.chief && !$0.scout && $0.alive }.count)
+        case .scout:
+            return (waiting.scout > 0, working.scout > 0, 0)
         default:
             return (waiting.support > 0, working.support > 0,
                     tabs.filter { $0.support && $0.alive }.count)
@@ -428,6 +430,7 @@ struct WindowSidebar: View {
             let chosen = MissionTabChoice.shared.selected
             let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
+                && !ProjectRailRules.isScout(chosen, mission: mission)
             onAgent(.leads, keeps ? chosen : "")
         case .chief:
             notes[.chief] = nil
@@ -437,6 +440,9 @@ struct WindowSidebar: View {
             }
             open(.chief, flag: $chiefOpening,
                  refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+        case .scout:
+            // The place shows at once: his list needs no open conversation.
+            onPlace(.scout)
         default:
             notes[.support] = nil
             if let tab = ProjectRailRules.supportTab(in: mission) {

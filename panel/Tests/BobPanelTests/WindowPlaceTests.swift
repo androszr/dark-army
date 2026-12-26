@@ -2,12 +2,12 @@ import XCTest
 @testable import BobPanel
 
 final class WindowPlaceTests: XCTestCase {
-    func testTheSevenViewsHaveTheNumbersOneToSeven() {
-        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...7))
+    func testTheSixViewsHaveTheNumbersOneToSix() {
+        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...6))
         XCTAssertTrue(WindowPlace.agents.allSatisfy { $0.number == nil })
         XCTAssertEqual(WindowPlace.views.map(\.title),
                        ["Dashboard", "Board", "Terminals", "Library",
-                        "Autopilot", "Scouting", "History"])
+                        "Autopilot", "History"])
     }
 
     func testBackAndForwardWalkTheTrailAndSkipAgentsThatLeft() {
@@ -102,11 +102,11 @@ final class WindowPlaceTests: XCTestCase {
             Row(place: .terminals, terminals: true),
             Row(place: .library, page: .reports),
             Row(place: .autopilot, page: .autopilot),
-            Row(place: .scouting, page: .scouting),
             Row(place: .history, page: .history),
             Row(place: .chief, terminals: true, mission: true),
             Row(place: .leads, terminals: true, mission: true),
             Row(place: .support, terminals: true, mission: true),
+            Row(place: .scout, terminals: true, mission: true),
         ]
         XCTAssertEqual(Set(rows.map(\.place)), Set(WindowPlace.allCases))
         for row in rows {

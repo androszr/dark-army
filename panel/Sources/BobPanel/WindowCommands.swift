@@ -172,6 +172,9 @@ enum WindowCommands {
         Row(command: .go(.support), title: "Support Agents",
             keys: [.command("u", shift: true)], menu: .go, group: .agents,
             analytics: "go_support"),
+        Row(command: .go(.scout), title: "Scout",
+            keys: [.command("s", shift: true)], menu: .go, group: .agents,
+            analytics: "go_scout"),
     ]
 
     private static let going: [Row] = [

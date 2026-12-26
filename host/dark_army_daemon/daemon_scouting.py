@@ -196,7 +196,10 @@ class ScoutingVerbsMixin:
             "ideas": len(keys), "surface": surface})
         return 200, {"ok": True, "deleted": len(keys)}
 
-    async def scouting_plan(self, keys, *, surface: str = "desk") -> tuple:
+    async def scouting_plan(self, keys, *, surface: str = "desk",
+                            filed_by: str = "") -> tuple:
+        """`filed_by` is Scout's stamp on the cards he orders
+        (`daemon_scout.py`); no door can send it."""
         keys = scouting.parse_keys(keys) if isinstance(keys, str) else []
         if not keys:
             return 400, {"ok": False, "detail": SCOUTING_NO_KEYS_REFUSAL}
@@ -217,7 +220,10 @@ class ScoutingVerbsMixin:
             for key in keys:
                 item, idea = found[key]
                 fields = dict(scouting.idea_card_fields(
-                    item["source"], idea, item["report_path"]), root=root)
+                    scouting.idea_source(item["source"], idea), idea,
+                    item["report_path"]), root=root)
+                if filed_by:
+                    fields["filed_by"] = filed_by
                 card, detail = await self.create_card(fields)
                 if card is None:
                     break

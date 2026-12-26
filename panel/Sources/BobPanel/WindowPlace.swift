@@ -4,19 +4,19 @@ import Foundation
 // (`docs/panel-window-contract.md`, *The window's frame*). Foundation only:
 // no view, no client, no clock of its own.
 
-/// The sidebar's places, in the sidebar's order: the seven views, then the
-/// three agent places.
+/// The sidebar's places, in the sidebar's order: the six views, then the
+/// four agent places.
 enum WindowPlace: String, CaseIterable, Equatable, Hashable {
-    case dashboard, board, terminals, library, autopilot, scouting, history
-    case chief, leads, support
+    case dashboard, board, terminals, library, autopilot, history
+    case chief, leads, support, scout
 
-    /// The places the View menu and ⌘1 to ⌘7 name.
+    /// The places the View menu and ⌘1 to ⌘6 name.
     static let views: [WindowPlace] = [.dashboard, .board, .terminals, .library,
-                                       .autopilot, .scouting, .history]
+                                       .autopilot, .history]
     /// The four that stand above the projects in the sidebar.
-    static let agents: [WindowPlace] = [.chief, .leads, .support]
+    static let agents: [WindowPlace] = [.chief, .leads, .support, .scout]
 
-    /// ⌘1 to ⌘7, nil for the agent places.
+    /// ⌘1 to ⌘6, nil for the agent places.
     var number: Int? {
         Self.views.firstIndex(of: self).map { $0 + 1 }
     }
@@ -28,11 +28,11 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .terminals: return "Terminals"
         case .library: return "Library"
         case .autopilot: return "Autopilot"
-        case .scouting: return "Scouting"
         case .history: return "History"
         case .chief: return "Chief Agent"
         case .leads: return "Lead Agents"
         case .support: return "Support Agents"
+        case .scout: return "Scout"
         }
     }
 
@@ -43,11 +43,11 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .terminals: return "terminal"
         case .library: return "books.vertical"
         case .autopilot: return "airplane"
-        case .scouting: return "binoculars"
         case .history: return "clock.arrow.circlepath"
         case .chief: return "briefcase"
         case .leads: return "antenna.radiowaves.left.and.right"
         case .support: return "lifepreserver"
+        case .scout: return "binoculars"
         }
     }
 
@@ -55,7 +55,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     /// the terminal aimed at rather than a detail over the page.
     var isTerminalPlace: Bool {
         switch self {
-        case .terminals, .chief, .leads, .support: return true
+        case .terminals, .chief, .leads, .support, .scout: return true
         default: return false
         }
     }

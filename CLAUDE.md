@@ -6,8 +6,7 @@ agent, on every run, and it stays under 30,000 UTF-8 bytes**
 architecture map and where each subject's full contract lives; the detail
 itself is in the subject documents under `docs/`, which `## What to read`
 below selects. Plans hold history; this file states the current contract;
-replace obsolete facts when adding, and put detail in the subject document,
-never here.
+replace obsolete facts when adding.
 
 ## Project Overview
 
@@ -76,14 +75,14 @@ cd host && ./build.sh --allow-untagged --install        # build + bundle + insta
 ```
 
 Run a whole suite exactly as written, never in one process,
-one after another: they share a queue. Exit 75: the
-wait ran out, so run it again. Exit 76: the queue ended a
-stuck run, neither pass nor failure; run it once more. A card folder without
+in turn: they share a queue. Exit 75: the
+wait ran out; run it again. Exit 76: a stuck run was ended,
+neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 Phone tests and look pictures, for an `ios/` change only, run through the same
-queue and need no approval: the person settled that on 23 Dec 2026. Commands:
-`docs/machine-load.md`; a direct `xcodebuild test` is turned away.
+queue and need no approval. Commands:
+`docs/machine-load.md`; direct `xcodebuild test` is refused.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
@@ -134,8 +133,7 @@ clients draw them verbatim and never age them. In full:
 
 ## Universal invariants
 
-Rules every change keeps. Each is
-stated in full, with its reasons, in the subject document named. Standing no's: `docs/decisions/`.
+Rules every change keeps, each in full in the subject document named. Standing no's: `docs/decisions/`.
 
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
   decision.
@@ -197,7 +195,9 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
-  (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
+  (`docs/maintenance-runs.md`). Scout's switches
+  let him order readings and plans; only the person starts a card he ordered
+  (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of the person's: he decides, a Lead presses, and a STOP, a
@@ -246,11 +246,11 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   nothing — with one kind-aware exception: a scout in Prep outlines Start,
   because it has no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly seven places** — `autocompact`
+- **The daemon acts on a session in exactly eight places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
-  goal's own card session) and the Chief Agent's briefing
+  goal's own card session), Scout's lines and the Chief Agent's briefing
   (`daemon_chief.py`, Dark Army's lines into his and Lead tabs, a Lead's
   fresh start and its close)
   — each decided on the executor and performed on the loop, and every

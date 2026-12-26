@@ -97,6 +97,11 @@ alive between messages.
 - **Support Agents** — Lead Agents on the local model: free, slower
   and weaker. Hand it lookups, summaries and small chores that need no
   judgement. `target: "support"`.
+- **Scout** — reads the field every day and keeps the list of ideas worth
+  borrowing. `target: "scout"`, no cards: ask him what he read or found, or
+  send him a link to read. He cannot change code or start anything, and what
+  he asks for is yours to settle. A plan he ordered is started by the person
+  alone; your start is refused.
 - **Card sessions** — the builders. A started card dispatches a fresh
   session into its plan. You start them with `dark_army_start_card`.
 - **Helpers** — for a quick independent look (a review, a search), the

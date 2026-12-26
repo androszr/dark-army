@@ -181,7 +181,7 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts it and lists it on the dashboard).
 The right side has no tabs now (the Chief column, above); Reports,
-Autopilot, History and Scouting are segments of the top bar's view switch
+Autopilot and History are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.

@@ -65,8 +65,8 @@ SHORTCUTS = (
     # The window's key table (`WindowCommands`, the panel). The names above
     # an older panel still sends stay accepted.
     "go_dashboard", "go_board", "go_terminals", "go_library", "go_autopilot",
-    "go_scouting", "go_history", "map", "project", "all_projects",
-    "pick_project", "go_chief", "go_leads", "go_support", "forward",
+    "go_history", "map", "project", "all_projects",
+    "pick_project", "go_chief", "go_leads", "go_support", "go_scout", "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",

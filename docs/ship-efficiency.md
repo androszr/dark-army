@@ -820,8 +820,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
    "replacement": "docs/context-panel.md, '**What can be answered is answered where it is read, on both surfaces**'",
    "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
-   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
-   "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
+   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly eight places**'",
+   "why": "The daemon acts on a session in eight places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) the Chief Agent's briefing (20 Dec 2026) and Scout's lines (26 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},

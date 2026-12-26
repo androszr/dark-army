@@ -59,7 +59,7 @@ from typing import Optional
 
 from . import (background_watch, bearings, board_queue, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, merges, mission, paths, session_io)
-from . import input_draft, lead_fresh, lead_permission, lead_route
+from . import input_draft, lead_fresh, lead_permission, lead_route, scout_agent
 from . import steering
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
@@ -77,12 +77,14 @@ DONE_CARD_HANDOFF_REFUSAL = (
 #: The note and the hand check, clamped as `close_note` and `manual_steps`.
 MAX_DONE_NOTE_CHARS = 400
 MAX_DONE_CHECK_CHARS = 1000
-CHIEF_DELEGATE_TARGET_REFUSAL = "delegate to 'mission' or 'support'"
+CHIEF_DELEGATE_TARGET_REFUSAL = (
+    "delegate to 'mission', 'support' or 'scout'")
 CHIEF_DELEGATE_EMPTY_REFUSAL = "say what the delegate should do"
 CARDS_SUPPORT_REFUSAL = ("only a Lead Agents tab holds cards; hand Support "
-                         "Agents no cards")
+                         "Agents and Scout no cards")
 #: The too-long refusal is `chief.too_long_line`: it names the real limit,
 #: the room left beside Dark Army's own lines (`chief.message_room`).
+CHIEF_NO_SCOUT_REFUSAL = "Scout could not be opened"
 CHIEF_NO_MISSION_REFUSAL = (
     "Lead Agents is not running and could not be opened")
 CHIEF_NO_SUPPORT_REFUSAL = (
@@ -335,7 +337,8 @@ class ChiefMixin:
         snap = self.mission_snapshot() or {}
         tab = next((t for t in snap.get("tabs") or []
                     if str(t.get("session_id") or "") == session_id), None)
-        return not (tab and (tab.get("support") or tab.get("local_model")))
+        return not (tab and (tab.get("support") or tab.get("local_model")
+                             or tab.get("scout")))
 
     def _review_press_detail(self, session_id: str, card: dict) -> dict:
         """Who pressed, and how long the card had been in Done (left out when
@@ -529,6 +532,8 @@ class ChiefMixin:
             entry = extras.get(tab, {})
             if not tab or t.get("chief") or not t.get("alive", True):
                 continue
+            if bool(t.get("scout")) != (target == "scout"):
+                continue
             if target == "support":
                 if not t.get("support"):
                     continue
@@ -537,7 +542,8 @@ class ChiefMixin:
                 continue
             sid = str(t.get("session_id") or "")
             pool.append({"tab": tab, "session_id": sid,
-                         "label": self._delegate_name(
+                         "label": scout_agent.NAME if target == "scout"
+                         else self._delegate_name(
                              sid, str(t.get("name") or ""), f"tab {tab}")})
         # No two tabs answer to one name. A face a row is wearing now
         # (`_nicknames_shown`) claims first; a duplicate after it (a stored
@@ -1361,7 +1367,8 @@ class ChiefMixin:
         full = self._delegate_pool(target)
         pool = [p for p in full if p["tab"] != exclude_tab]
         from .daemon_board import MAX_SUPPORT_TABS
-        cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
+        cap = (chief.MAX_LEAD_AGENTS if target == "mission"
+               else 1 if target == "scout" else MAX_SUPPORT_TABS)
         # Leads with room first; with none the work still arrives, and what
         # is let go is named (`_permission_cap`).
         if target == "mission":
@@ -1381,6 +1388,9 @@ class ChiefMixin:
                 new_tab = "main"
             elif target == "mission":
                 ok, detail = await self.open_mission_tab()
+                new_tab = str(detail or "")
+            elif target == "scout":
+                ok, detail = await self.scout_open()
                 new_tab = str(detail or "")
             else:
                 ok, detail = await self.open_mission_tab(
@@ -1689,7 +1699,8 @@ class ChiefMixin:
         if item is None:
             return False
         from .daemon_board import MAX_SUPPORT_TABS
-        cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
+        cap = (chief.MAX_LEAD_AGENTS if target == "mission"
+               else 1 if target == "scout" else MAX_SUPPORT_TABS)
         pool = self._delegate_pool(target)
         others = [p for p in pool if p["tab"] != tab]
         if target == "mission":
@@ -2494,6 +2505,10 @@ class ChiefMixin:
             return no(chief.too_long_line(target, len(message), replaces))
         pool = self._delegate_pool(target)
         tab = str(tab or "").strip()
+        if target == "scout":
+            # One tab, never cleared for a new job, and his questions are the
+            # Chief Agent's: none stands in the person's queue to settle.
+            tab, quote = (pool[0]["tab"] if pool else ""), ""
         named = self._delegate_entry(pool, tab) if tab else None
         reopen = ""
         if (tab and named is None and target == "mission"
@@ -2664,7 +2679,8 @@ class ChiefMixin:
             return self._with_states(target, (
                 True, f"handed to {chief.who_of(target, entry['label'])}"))
         from .daemon_board import MAX_SUPPORT_TABS
-        cap = chief.MAX_LEAD_AGENTS if target == "mission" else MAX_SUPPORT_TABS
+        cap = (chief.MAX_LEAD_AGENTS if target == "mission"
+               else 1 if target == "scout" else MAX_SUPPORT_TABS)
         # Only a Lead with room for the whole list; `len(pool)` still says
         # whether another may be opened.
         able = self._permission_able(pool, cards) \
@@ -2683,6 +2699,9 @@ class ChiefMixin:
         elif target == "mission":
             ok, detail = await self.open_mission_tab()
             new_tab = str(detail or "")
+        elif target == "scout":
+            ok, detail = await self.scout_open()
+            new_tab = str(detail or "")
         else:
             ok, detail = await self.open_mission_tab(support=True,
                                                      another=bool(pool))
@@ -2696,6 +2715,7 @@ class ChiefMixin:
                         session_id, target, entry, text, cards=cards,
                         why="no_room"))
             refusal = (CHIEF_NO_MISSION_REFUSAL if target == "mission"
+                       else CHIEF_NO_SCOUT_REFUSAL if target == "scout"
                        else CHIEF_NO_SUPPORT_REFUSAL)
             return False, f"{refusal}: {detail}"
         self._delegate_later(
@@ -4946,7 +4966,11 @@ class ChiefMixin:
 
     def _question_owner(self, sid: str, words: str) -> str:
         """`chief.question_owner` with what Dark Army itself knows: whether it
-        refused this tab for want of permission since its last hand-off."""
+        refused this tab for want of permission since its last hand-off.
+        Everything Scout asks is the Chief Agent's: he settles it, or asks the
+        person himself."""
+        if self._is_scout_session(sid):
+            return "chief"
         lead = self._lead_of(sid)
         refused = bool(lead) and lead[0] in (
             self._chief_state().get("lead_refused") or ())

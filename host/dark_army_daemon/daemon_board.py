@@ -51,6 +51,7 @@ from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
 from . import chief_chain
+from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
 from . import decision_delivery
@@ -6276,7 +6277,10 @@ class BoardVerbsMixin:
         snap = self.mission_snapshot() or {}
         if session_id == str(snap.get("session_id") or ""):
             return True
+        # Scout reads the web: none of the verbs that act on the person's word
+        # are his.
         return any(session_id == str(tab.get("session_id") or "")
+                   and not tab.get("scout")
                    for tab in (snap.get("tabs") or []))
 
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
@@ -6729,6 +6733,13 @@ class BoardVerbsMixin:
             refusal = (BATCH_WAITING_REFUSAL if _batch_waiting(card)
                        else BATCH_MEMBER_REFUSAL)
             return await self._queue_hard_refusal(card, refusal, queued_replay)
+        # A plan Scout ordered starts on the person's own press alone, a
+        # batch's other members included (`docs/scout-agent.md`).
+        for one in [card, *(batch or ())]:
+            held = self.scout_start_refusal(one)
+            if held:
+                return await self._queue_hard_refusal(
+                    card, held, queued_replay)
         # The plan gate, before the guard: a dispatch is an arrival in
         # In progress by construction, and the refusal names the way through
         # (the confirmed press carries `allow_unplanned`). A missing card
@@ -10099,7 +10110,8 @@ class BoardVerbsMixin:
                                       local: str = "",
                                       chief: bool = False,
                                       router: str = "",
-                                      extra_tab: bool = False) -> tuple:
+                                      extra_tab: bool = False,
+                                      scout: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -10128,7 +10140,10 @@ class BoardVerbsMixin:
         `chief` spawns the **Chief Agent** (`chief.py`): the same checks and
         the same `PTY_NAME`, so adoption and the close guard are Lead
         Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
-        and wider grant (`chief.allowed_tools`)."""
+        and wider grant (`chief.allowed_tools`). `scout` spawns **Scout** the
+        same way, from `scout_agent.py`, with his page reader beside him."""
+        who = scout_mod if scout else chief_mod if chief else None
+        extra_tab = extra_tab or scout
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -10145,7 +10160,7 @@ class BoardVerbsMixin:
             None, enrollment.enrolled_label, canonical)
 
         brief, refusal = await loop.run_in_executor(
-            None, chief_mod.read_brief if chief else mission.read_brief,
+            None, who.read_brief if who else mission.read_brief,
             canonical)
         if refusal:
             return False, refusal, None
@@ -10178,16 +10193,17 @@ class BoardVerbsMixin:
         else:
             role_model, role_effort, role_fallback, role_picked = (
                 self._role_launch(canonical, "claude", role_slot))
-        if chief:
+        if who:
             argv = dispatch.mission_argv(
                 executable,
-                card_prepare.agents_json(
-                    chief_mod.AGENT_NAME, chief_mod.AGENT_DESCRIPTION, brief),
-                chief_mod.allowed_tools(canonical, sorted(roots)),
-                chief_mod.AGENT_NAME,
-                prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
-                disallowed_tools=chief_mod.DISALLOWED_TOOLS,
+                scout_mod.agents_json(brief) if scout
+                else card_prepare.agents_json(
+                    who.AGENT_NAME, who.AGENT_DESCRIPTION, brief),
+                who.allowed_tools(canonical, sorted(roots)),
+                who.AGENT_NAME,
+                prompt if prompt is not None else who.OPENING_PROMPT,
+                display_name=who.DISPLAY_NAME, session_id=session_id,
+                disallowed_tools=who.DISALLOWED_TOOLS,
                 model=role_model, effort=role_effort, fallback=role_fallback)
         else:
             argv = dispatch.mission_argv(
@@ -10303,7 +10319,8 @@ class BoardVerbsMixin:
     async def open_mission_tab(self, local_model: str = "",
                                support: bool = False,
                                another: bool = False,
-                               chief: bool = False) -> tuple:
+                               chief: bool = False,
+                               scout: bool = False) -> tuple:
         """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -10328,19 +10345,21 @@ class BoardVerbsMixin:
 
         `chief` is the rail's **Chief Agent** tile (`chief.py`): on
         Claude, at most one — a press while he lives returns his tab's id and
-        spawns nothing — and on no other tab's budget."""
-        if chief:
+        spawns nothing — and on no other tab's budget. `scout` is the
+        **Scout** row (`scout_agent.py`), under the same rule."""
+        single = "chief" if chief else "scout" if scout else ""
+        if single:
             support = another = False
-        local_model = "" if (support or chief) else str(local_model or "")
+        local_model = "" if (support or single) else str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
             router = ""
-            if chief:
+            if single:
                 for entry in self._mission_extras():
-                    if not entry.get("chief"):
+                    if not entry.get(single):
                         continue
                     term = self._pty.get(str(entry.get("handle") or ""))
                     if term is not None and not term.exited:
@@ -10383,17 +10402,18 @@ class BoardVerbsMixin:
                     if (t := self._pty.get(str(e.get("handle") or ""))) is not None
                     and not t.exited]
             live_support = [e for e in live if e.get("support")]
-            live_chief = [e for e in live if e.get("chief")]
-            if chief:
+            live_single = [e for e in live
+                           if e.get("chief") or e.get("scout")]
+            if single:
                 pass
             elif support:
                 if len(live_support) >= MAX_SUPPORT_TABS:
                     return False, SUPPORT_TABS_FULL_REFUSAL
-            elif len(live) - len(live_support) - len(live_chief) >= MAX_MISSION_TABS:
+            elif len(live) - len(live_support) - len(live_single) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            if chief:
+            if single:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, chief=True)
+                    least_used=True, **{single: True})
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True, extra_tab=True, router=router,
@@ -10416,12 +10436,15 @@ class BoardVerbsMixin:
                      "opened_at": now, "session_id": pinned,
                      "local_model": tag,
                      "rules_digest": self._rules_digest_for(
-                         "chief" if chief else "lead", digest, canonical)}
+                         single or "lead", digest, canonical)}
             if router:
                 entry["router_model"] = router
             if chief:
                 entry["chief"] = True
                 entry["name"] = chief_mod.TAB_NAME
+            if single == "scout":
+                entry["scout"] = True
+                entry["name"] = scout_mod.TAB_NAME
             if support:
                 entry["support"] = True
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support
@@ -10434,7 +10457,7 @@ class BoardVerbsMixin:
             logger.info("opened a Lead Agents tab in %s", canonical)
             try:
                 self._log_event("mission_tab_opened", detail={
-                    "kind": ("chief" if chief else "support" if support
+                    "kind": (single if single else "support" if support
                              else "local" if tag else "claude")})
             except Exception:
                 logger.debug("could not log a Lead Agents tab",
@@ -10544,7 +10567,9 @@ class BoardVerbsMixin:
                         # The rail's Chief Agent tab
                         # (`open_mission_tab(chief=True)`); false from an
                         # older record.
-                        "chief": bool(entry.get("chief"))})
+                        "chief": bool(entry.get("chief")),
+                        # Scout's tab (`scout_agent.py`).
+                        "scout": bool(entry.get("scout"))})
         return out
 
     async def end_mission(self) -> tuple:

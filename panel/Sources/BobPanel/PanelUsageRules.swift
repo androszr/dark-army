@@ -195,7 +195,8 @@ enum PanelUsageRules {
     /// The screen the panel draws, from the inputs it is already derived from.
     static func screen(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                        detailTab: DetailTab, terminalsMission: Bool,
-                       terminalsGit: Bool, libraryPlans: Bool = false) -> PanelScreen {
+                       terminalsGit: Bool, libraryPlans: Bool = false,
+                       scout: Bool = false) -> PanelScreen {
         if dashboardOpen { return .dashboard }
         switch pane {
         case .board: return .board
@@ -208,9 +209,8 @@ enum PanelUsageRules {
         case .history: return .history
         case .reports: return libraryPlans ? .libraryPlans : .reports
         case .autopilot: return .autopilot
-        case .scouting: return .scouting
         case .terminals:
-            if terminalsMission { return .comm }
+            if terminalsMission { return scout ? .scouting : .comm }
             if terminalsGit { return .terminalsGit }
             return .terminals
         }

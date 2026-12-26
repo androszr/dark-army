@@ -324,6 +324,17 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
+    /// Scout: open his one conversation, or find it alive. The detail of a
+    /// success is the tab's id.
+    func scoutOpen() async -> ActionResult {
+        await postReporting(["action": "scout_open"])
+    }
+
+    /// One of Scout's three settings: `on`, `orders` or `hour`.
+    func scoutSet(_ field: String, _ value: Any) async -> ActionResult {
+        await postReporting(["action": "scout_set", "field": field, "value": value])
+    }
+
     /// Take one question off the Chief column's queue (loopback only).
     func chiefAskDismiss(_ id: String) async -> ActionResult {
         await post(["action": "chief_ask_dismiss", "id": id])

@@ -110,7 +110,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
          "handoff_action", "fast_track", "speed_up", "change_waits",
-         "cancel_card", "waiting")
+         "cancel_card", "waiting", "scout")
 
 
 def _known_name(name) -> str:
@@ -1347,8 +1347,9 @@ DELEGATE_MESSAGE_CHARS = 1640
 DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
-        "Hand one piece of work to Lead Agents ('mission', on Claude) or "
-        "Support Agents ('support', on the local model). It goes to a free "
+        "Hand one piece of work to Lead Agents ('mission', on Claude), "
+        "Support Agents ('support', on the local model) or Scout ('scout': "
+        "what he read, found or should read; one tab, no cards). It goes to a free "
         "tab, cleared first when it holds an earlier conversation; when "
         "every Lead Agents tab is busy and fewer than four are open, Dark "
         "Army opens one more and delivers it once it is up. The message "
@@ -1388,7 +1389,7 @@ DELEGATE_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "target": {"type": "string", "enum": ["mission", "support"],
+            "target": {"type": "string", "enum": ["mission", "support", "scout"],
                        "description": "Who does the work."},
             "message": {"type": "string",
                         "maxLength": DELEGATE_MESSAGE_CHARS,
@@ -1733,6 +1734,42 @@ SPEED_UP_TOOL = {
             "persons_word": {"type": "string", "maxLength": 400,
                              "description": "The person's words that asked "
                                             "for the speed-up, quoted."},
+        },
+        "required": ["action"],
+    },
+}
+
+
+#: Scout's one verb (`daemon_scout.ScoutAgentMixin`, `docs/scout-agent.md`).
+#: The daemon answers only his session, and nothing here starts a build.
+SCOUT_TOOL_NAME = tool_name("scout")
+
+SCOUT_TOOL = {
+    "name": SCOUT_TOOL_NAME,
+    "description": (
+        "Scout's alone. action brief files today's round: Dark Army checks "
+        "today's findings.json, lists the ideas for the person and, when they "
+        "switched it on, has a must-steal planned; give summary (one plain "
+        "sentence) and read (how many pieces were read in full). read has one "
+        "page, repository or YouTube video read in depth (url); use it for "
+        "every link the person pastes. plan has ideas planned the person "
+        "asked for (ideas: <folder>/<id>). sources lists what is read each "
+        "day; add_source (url, title) and drop_source (source: its id) change "
+        "it, only when the person or the Chief Agent asks."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string",
+                       "enum": ["brief", "read", "plan", "sources",
+                                "add_source", "drop_source"]},
+            "summary": {"type": "string", "maxLength": 300},
+            "read": {"type": "integer", "minimum": 0, "maximum": 20},
+            "url": {"type": "string", "maxLength": 2000},
+            "title": {"type": "string", "maxLength": 80},
+            "source": {"type": "string", "maxLength": 40},
+            "ideas": {"type": "array", "maxItems": 5,
+                      "items": {"type": "string", "maxLength": 240}},
         },
         "required": ["action"],
     },
@@ -2237,7 +2274,7 @@ def _tools_for_host(host: str) -> list[dict]:
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
             FAST_TRACK_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
-            WAITING_TOOL]
+            WAITING_TOOL, SCOUT_TOOL]
 
 
 #: A Lead's fast track (`daemon_fast_track.FastTrackMixin`,
@@ -3011,6 +3048,8 @@ class ChannelServer:
             return self._call_speed_up(args)
         if verb == "waiting":
             return self._call_waiting(args)
+        if verb == "scout":
+            return self._call_scout(args)
         if verb == "fast_track":
             return self._call_fast_track(args)
         if verb == "change_waits":
@@ -3525,15 +3564,39 @@ class ChannelServer:
             f"{reply.get('runs')} at once until {reply.get('until')}, budget "
             f"{reply.get('budget')}. Tell the person in one line.")
 
+    def _call_scout(self, args: dict) -> dict:
+        """`dark_army_scout`. See `SCOUT_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        passed = {k: args[k] for k in ("summary", "read", "url", "title",
+                                       "source", "ideas")
+                  if isinstance(args.get(k), (str, int, list))}
+        reply = self.call_daemon({
+            "type": "scout_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "args": passed,
+        }, timeout=self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer in time; look at the list before "
+                "trying again.", is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or ("done" if reply.get("ok")
+                                        else "Dark Army refused it.")),
+            is_error=not reply.get("ok"))
+
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""
         target = str(args.get("target") or "").strip().lower()[:16]
         # Never cut here: a cut message would arrive as if whole. The daemon
         # measures it and refuses a long one with the real limit.
         message = str(args.get("message") or "").strip()[:8000]
-        if target not in ("mission", "support"):
-            return self._tool_result("delegate to 'mission' or 'support'",
-                                     is_error=True)
+        if target not in ("mission", "support", "scout"):
+            return self._tool_result(
+                "delegate to 'mission', 'support' or 'scout'", is_error=True)
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)

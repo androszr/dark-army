@@ -119,7 +119,9 @@ def test_claude_lists_exactly_these_tools_in_order():
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
-        "dark_army_waiting"]
+        "dark_army_waiting",
+        # Scout's one verb (`daemon_scout.py`).
+        "dark_army_scout"]
 
 
 def test_codex_lists_the_board_verbs_and_the_lessons_pair():

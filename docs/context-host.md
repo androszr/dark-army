@@ -835,7 +835,7 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   beside `stats`. `sessions.json` carries them with the rest of the state;
   an older build reads past them. Read by `run_health.compose`
   (`docs/context-board.md`).
-- **The daemon acts on a session in exactly seven places**, each decided on the
+- **The daemon acts on a session in exactly eight places**, each decided on the
   executor and performed on the loop: `autocompact.py` types `/compact` on the input
   line (never the channel, Codex excluded, one attempt per episode),
   `alerts.py` decides a banner `notifier.py` delivers
@@ -856,9 +856,11 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   (`daemon_chief.py`; `docs/chief-agent.md`, `lead_*.py`). A Lead's
   fresh start before a new job and the close of a Lead with nothing left are
   part of it (`daemon_lead_fresh.py`, rules in `lead_fresh.py`;
-  `docs/chief-agent.md`, *A new job starts afresh*).
+  `docs/chief-agent.md`, *A new job starts afresh*). The eighth is Scout's
+  lines (`daemon_scout.py`: his day's reading and a finished one, into his own
+  tab and no other; `docs/scout-agent.md`).
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
-  `_handoff_reply`) is not an eighth: none of them types, delivers or evicts.
+  `_handoff_reply`) is not a ninth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same
   split, the same steering lane, the same kill-line: it types `continue` at
   a Claude session whose usage-limit card is still up once the reset the

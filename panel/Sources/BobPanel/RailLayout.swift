@@ -26,9 +26,6 @@ enum RailLayout {
         /// The Autopilot page: the goal list at its left edge and the chosen
         /// goal's page beside it, across the board's pane, Reports' way.
         case autopilot
-        /// The Scouting page: add a link, then each source's ranked ideas to
-        /// tick, plan or delete, across the board's pane, Autopilot's way.
-        case scouting
         /// The Terminals view: every terminal Dark Army hosts, by project
         /// and then by session, drawn across the board's pane while the
         /// top bar's **terminals** chip is on. The rail keeps its tab.
@@ -46,7 +43,6 @@ enum RailLayout {
         if tab == .history { return .history }
         if tab == .reports { return .reports }
         if tab == .autopilot { return .autopilot }
-        if tab == .scouting { return .scouting }
         if terminals { return .terminals }
         if tab.showsFleet, let selected { return .detail(selected) }
         return .board
@@ -58,7 +54,6 @@ enum RailLayout {
         case .library: return .reports
         case .autopilot: return .autopilot
         case .history: return .history
-        case .scouting: return .scouting
         default: return nil
         }
     }

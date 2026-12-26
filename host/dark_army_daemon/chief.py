@@ -211,7 +211,7 @@ MAX_DELEGATION_CHARS = 2000
 #: equal by `test_chief_delegate_balance.py`.
 DELIVERY_CHARS = 2000
 #: Who Bob may hand work to.
-DELEGATES = ("mission", "support")
+DELEGATES = ("mission", "support", "scout")
 #: The most Lead Agents conversations on Claude (the main tab and its
 #: extras) Bob keeps busy at once: when every one is working and fewer than
 #: this are open, he opens one more rather than queue behind a busy one.
@@ -632,7 +632,7 @@ def delegation_text(target: str, message: str, cards=None) -> str:
     """The words a delegate receives, as its own person's message: who sent
     it, that the answer travels back on its own, and that a question for the
     person goes to Bob, never to the person."""
-    who = "Lead Agents" if target == "mission" else "Support Agents"
+    who = who_of(target)
     text = (f"From Bob, the Chief Agent, on the person's behalf, to "
             f"{who}: {message.strip()} \u2014 When you are done, end with a "
             "short report; Dark Army hands it back to Bob. Never ask the "
@@ -823,6 +823,8 @@ LINE_EXCERPT_CHARS = 80
 
 def who_of(target: str, label: str = "") -> str:
     """`Lead Agents` / `Support Agents`, with the tab when there is one."""
+    if target == "scout":
+        return "Scout"            # one of him, so no tab name
     who = "Lead Agents" if target == "mission" else "Support Agents"
     return f"{who} ({label})" if label else who
 

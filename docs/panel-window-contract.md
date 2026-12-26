@@ -55,8 +55,8 @@ left is skipped), the column's per-place choice (`chief_column_flips`; an
 older `fleet_rail_hidden` answers for the Dashboard only while the key is
 absent), `sidebar_width` and `sidebar_folded`, all in `panel-position.json`.
 `PanelView`'s old flags are computed from it. The sidebar lists Dashboard,
-Board, Terminals, Library, the projects, the three agents, then Autopilot,
-Scouting and History. The window opens on the Dashboard at launch and
+Board, Terminals, Library, the projects, the four agents, then Autopilot
+and History. The window opens on the Dashboard at launch and
 whenever something waits, else where it was (`WindowOpening`).
 
 **One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
@@ -65,7 +65,7 @@ and the Dashboard's cell all read it. Lead, Support and Chief rows show a
 hand, never a number.
 
 **One key table.** `WindowCommands` names every window key, its menu and its
-analytics word: ⌘1 to ⌘7 the seven views, ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
+analytics word: ⌘1 to ⌘6 the six views, ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
 and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
 ⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
 Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
@@ -266,7 +266,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   performs, each with the key that does the same: the selected agent's
   letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
   only while an agent is selected, so Stop and Delete still arm first);
-  the seven views (⌘1…⌘7), the waiting list and the three agent places;
+  the six views (⌘1…⌘6), the waiting list and the four agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
   All, More projects… ⇧⌘O); every agent row; every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the

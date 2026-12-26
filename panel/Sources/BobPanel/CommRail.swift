@@ -428,9 +428,9 @@ struct MissionTerminalColumn: View {
     }
 
     /// The + at the end of the strip. It is gone for the Chief Agent's one
-    /// conversation and once Support Agents has both of its tabs.
+    /// conversation, Scout's and once Support Agents has both of its tabs.
     private var newTab: TerminalTabNewTab? {
-        guard !chiefShowing,
+        guard !chiefShowing, !scoutShowing,
               !supportShowing || supportCount < ProjectRailRules.maxSupportTabs else { return nil }
         let label = supportShowing ? "Open another Support Agents terminal"
                                    : "Open another Lead Agents terminal"
@@ -500,6 +500,11 @@ struct MissionTerminalColumn: View {
     /// The Chief Agent's tab is the one showing.
     private var chiefShowing: Bool {
         ProjectRailRules.isChief(tabChoice.selected, mission: mission)
+    }
+
+    /// Scout's tab is the one showing.
+    private var scoutShowing: Bool {
+        ProjectRailRules.isScout(tabChoice.selected, mission: mission)
     }
 
     /// Support Agents' live tabs.
@@ -644,7 +649,8 @@ struct MissionTerminalColumn: View {
                                         // The Chief Agent's own conversation speaks as
                                         // him, never as Lead Agents.
                                         name: extra?.chief == true
-                                            ? ChiefAgent.title : CommChat.title,
+                                            ? ChiefAgent.title
+                                            : extra?.scout == true ? "Scout" : CommChat.title,
                                         chief: extra?.chief == true,
                                         answers: answers(activeSession))
                             .equatable()

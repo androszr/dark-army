@@ -529,6 +529,13 @@ they did not have:
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
 
+- `dark_army_scout` — **Scout's one verb** (`scout_request`,
+  `docs/scout-agent.md`). `action`: `brief`, `read`, `plan`, `sources`,
+  `add_source` or `drop_source`, with `summary`, `read`, `url`, `title`,
+  `source` and `ideas` as each needs. Only Scout's session is answered, proved
+  by the channel's secret; it lists on Claude only, last, and the channel waits
+  `CANCEL_CALL_TIMEOUT` (45 s).
+
 - `dark_army_waiting` — **the Chief Agent's `/waiting`**
   (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
   field, `action`: `show`, `more` or `answer`; **none for an answer**, which

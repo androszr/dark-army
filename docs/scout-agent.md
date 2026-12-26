@@ -1,0 +1,102 @@
+# Scout
+
+Scout is a standing agent beside the Chief Agent. Once a day Dark Army collects
+what is new on his sources, he reads the best of it, compares it with what Dark
+Army has and writes a short brief. Built 26 Dec 2026
+(`plans/2026-12-26-scout-agent.md`). Code: `scout_sources.py` (the list, the
+fetch, the feeds), `scout_agent.py` (who he is, his record, his rules; pure),
+`daemon_scout.py` (`ScoutAgentMixin`: the clock, the lines, the verb). His brief
+is `docs/scout-agent-brief.md`. The list he fills is `docs/scouting.md`.
+
+## What he is
+
+**A Lead Agents tab of another kind**, as the Chief Agent is:
+`open_mission_tab(scout=True)`, at most one, `scout: true` on the record and on
+`mission.tabs[]`, on no other tab's budget, continued as himself by an account
+hand-off and by a clear on old rules. `_is_mission_session` is false for him, so
+no verb that acts on the person's word is his. He wears an ordinary cast name.
+
+**The person talks to him directly**: his terminal and chat take typing like a
+Lead's. The Chief Agent reaches him with `dark_army_delegate`, `target:
+"scout"` (one tab, never cleared, no cards). His daily brief goes back to the
+Chief Agent as any delegate's answer, and a question he asks is the Chief
+Agent's to settle (`_question_owner`), never filed with the person at once.
+
+## The web is kept away from everything that acts
+
+- **He cannot fetch a page.** `--agent` runs him with a closed tool list
+  (`scout_agent.TOOLS`): reads, writes, his reader and his verb. `page-reader`,
+  defined beside him, has `WebFetch` and nothing else. Measured on CLI 2.1.352
+  (26 Dec 2026): the main conversation had no `WebFetch`, the reader did.
+- His writes are allowed under `scout/` only; elsewhere they raise the ordinary
+  prompt. No shell, no search, no board verb: denied, and a deny outranks the
+  project's allow list.
+- **The collector** takes https on port 443, refuses a host with any address
+  that is not public, connects to the address it checked, checks again after
+  each redirect, stops at 4 MiB and 25 seconds, and parses no feed that declares
+  an entity. What reaches him is short plain text marked untrusted.
+- **A card he ordered is started by the person alone.** It carries `filed_by`
+  `scout`; `scout_start_refusal` is asked inside `_dispatch_card_locked` and by
+  the fast track, so the Chief Agent, a Lead, a speed-up, the queue and
+  autopilot are all refused. The person's own Start (one card, a batch or an
+  epic, on the Mac or the paired phone, never the bot) or their Approve on the
+  plan lifts it. The stamp is on the card, so a lost record holds the card.
+
+What is left: words a page plants can still reach a planning run, which reads
+them marked as data. Nothing is built from it before the person has seen it.
+
+## His day
+
+`_scout_watch` looks once a minute. From the person's hour (`hour`, 7 by
+default) the first look of a local day collects, if the daily reading is on,
+sessions may be started and an account has room (`_scout_usage_holds`). A Mac
+that was asleep collects when it wakes. The day is written before the fetches,
+so a restart never repeats it.
+
+New means unseen and dated within 14 days, at most 8 a source and 60 a day. A
+page with no feed is compared with the links it held before, so its first look
+only sets the baseline. **Nothing new wakes nobody.** Otherwise
+`scout/<day>-scouting-daily/` gets `items.json` and `board.md` (the open cards'
+titles), and one line is typed to him once he is free; he is opened if he is
+closed. Waiting lines survive a restart.
+
+A source that fails says why on his page, and one silent for three days is
+named in the day's line.
+
+## `dark_army_scout`
+
+His alone, resolved from the channel port and its secret; one call at a time.
+
+| `action` | Does |
+|---|---|
+| `brief` | Checks the day's `findings.json` (`daily_problems`: up to six ideas, each with its link and a `path:line`, at most one must-steal with its five answers), records the day's line and orders a must-steal's plan when he may |
+| `read` | One link read in depth by its own scouting run (`scouting_add`); at most ten a day. He is told when it is finished |
+| `plan` | Plans for ideas the person asked for in his chat; at most five a day |
+| `sources`, `add_source`, `drop_source` | His list. A pasted repository becomes its releases, a page the feed it names, else the page itself |
+
+**He orders a plan himself** only while the person's switch is on
+(`orders`, off by default), at most one a day and three in seven days, and never
+while three of his cards wait unstarted (`order_refusal`). Ordering is the
+page's own **Create plans** (`scouting_plan`): a Prep card and a planning run.
+
+## His record
+
+`~/.dark-army/scout-agent.json` (0600, `_PRIVATE_FILES`): `on` (null until he is
+first opened, which turns the daily reading on), `orders`, `hour`, `sources`,
+`seen`, `health`, `days`, `ordered`, `reads`, `lines`. Unknown keys are kept.
+
+## Where he is seen
+
+The Mac's sidebar has **Scout** under Agents, after the Chief Agent. The place
+holds his conversation and, beside it, the Scouting list with his day, his
+switches and his sources above it. The old Scouting row under More is gone; its
+page is this one. `scout_open` and `scout_set` are desk only. On the phone his
+open tab stands with the other conversations, named Scout, and his ideas are in
+**Ideas to borrow**.
+
+## Counted
+
+`scout_brief_written {items, read, must, nice}`, `scout_source_failed {kind,
+days}`, `scout_source_changed {change, kind}`, `scout_setting_changed {setting,
+on}`; `scouting_plans_created` and `scouting_page_added` gain the `surface`
+`scout`. Never a link, a title or a word he wrote.

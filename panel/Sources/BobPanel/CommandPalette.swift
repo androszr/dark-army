@@ -77,7 +77,7 @@ enum CommandPalette {
     }
 
     /// The places, each with its own key, then the waiting list and the
-    /// three agent places.
+    /// four agent places.
     static var views: [(name: String, title: String, shortcut: String)] {
         WindowPlace.views.map {
             (name: $0.rawValue, title: $0.title, shortcut: WindowCommands.glyph(.go($0)))
@@ -89,7 +89,7 @@ enum CommandPalette {
         }
     }
 
-    /// What the list holds before anything is typed: the seven places, then
+    /// What the list holds before anything is typed: the six places, then
     /// up to five agents and cards lately chosen here (memory only).
     static func opening(_ entries: [Entry], recent: [String]) -> [Entry] {
         let places = entries.filter { entry in
