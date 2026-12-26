@@ -405,3 +405,81 @@ def test_pack_implement_runs_the_loop_at_handoff():
     assert "FRICTION NEW" in phase7 and "Friction from:" in phase7
     audit = text.split("### Phase 6.7", 1)[1].split("### Phase 6.8", 1)[0]
     assert "RULE:" in audit
+
+
+# --- failing tests and added tests on the record ----------------------------
+
+
+def _ledger_rows(scratch, rows):
+    with open(scratch / "ship-attempts.json", "a", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row) + "\n")
+
+
+def _recorded(home):
+    return json.loads((home / ".dark-army" / "ship-runs.jsonl").read_text())
+
+
+@pytest.mark.parametrize("rows, expected, dropped", [
+    # no red run: an empty record, which is not "not recorded"
+    ([], {}, None),
+    # the union per gate, first seen first; `all_failing_ids` wins over
+    # `failing_ids`, which is read where it is the only key
+    ([{"gate": "pytest-targeted", "failing_ids": ["t::b"],
+       "all_failing_ids": ["t::b", "t::a"]},
+      {"gate": "pytest-targeted", "failing_ids": ["t::a", "t::c"]},
+      {"gate": "swift", "failing_ids": ["testX"]}],
+     {"pytest-targeted": ["t::b", "t::a", "t::c"], "swift": ["testX"]}, None),
+    # 200 ids a gate, 300 characters an id, and what was cut is counted
+    ([{"gate": "pytest-full", "failing_ids": ["i%d" % n for n in range(205)]},
+      {"gate": "swift", "failing_ids": ["x" * 400]}],
+     {"pytest-full": ["i%d" % n for n in range(200)], "swift": ["x" * 300]}, 5),
+])
+def test_the_row_names_the_tests_that_failed(tmp_path, rows, expected, dropped):
+    scratch = _scratch(tmp_path)
+    _ledger_rows(scratch, rows)
+    _, home = _close(tmp_path, scratch, "--friction", "none")
+    row = _recorded(home)
+    assert row["failed_tests"] == expected
+    assert row.get("failed_tests_dropped") == dropped
+
+
+def test_no_ledger_means_the_failures_were_not_recorded(tmp_path):
+    scratch = tmp_path / "empty"
+    scratch.mkdir()
+    _, home = _close(tmp_path, scratch, "--friction", "none")
+    row = _recorded(home)
+    assert "failed_tests" not in row and "tests_added" not in row
+
+
+@pytest.mark.slow
+def test_tests_added_counts_the_diff_and_untracked_files(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "tests").mkdir(parents=True)
+    (proj / "AppTests").mkdir()
+    _git(proj, "init", "-q")
+    (proj / "tests/test_old.py").write_text(
+        "def test_one():\n    pass\n\n\ndef test_two():\n    pass\n")
+    _git(proj, "add", ".")
+    _git(proj, "commit", "-q", "-m", "one")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(proj), text=True,
+                          capture_output=True, check=True).stdout.strip()
+    scratch = _scratch(tmp_path)
+    (scratch / "pre-ship-head.txt").write_text(head + "\n")
+    # one removed, three added in a tracked file
+    (proj / "tests/test_old.py").write_text(
+        "def test_one():\n    pass\n\n\nasync def test_three():\n    pass\n\n\n"
+        "def test_four():\n    pass\n\n\ndef test_five():\n    pass\n")
+    # untracked: Swift, both spellings, `@Test` on its own line counted once
+    (proj / "AppTests/FooTests.swift").write_text(
+        "func testA() {}\n@Test func b() {}\n@Test\nfunc testC() {}\n")
+    # not a test file, so its names are not tests
+    (proj / "probe.py").write_text("def test_connection():\n    pass\n")
+    out = _run(["tests-added", "--scratch", str(scratch), "--root", str(proj)])
+    assert out == ["TESTS ADDED: 5 in 1 new file(s)"]
+    assert loop.tests_added(str(scratch), str(proj)) == {"functions": 5, "files": 1}
+
+
+def test_tests_added_without_a_baseline_is_unknown(tmp_path):
+    out = _run(["tests-added", "--scratch", str(tmp_path)])
+    assert out[0].startswith("TESTS ADDED: unknown")
