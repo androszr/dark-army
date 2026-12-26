@@ -126,7 +126,9 @@ def test_the_constants_are_the_read_ones():
 
 
 def test_steering_has_no_new_typing_site():
-    assert len(steering.TYPING_SITES) == 18
+    # Eighteen, plus `_input_line_ready`, which clears Dark Army's own unsent
+    # words (`docs/pty-broker-contract.md`, *A draft keeps apart*).
+    assert len(steering.TYPING_SITES) == 19
     assert "_type_answer_burst" in steering.TYPING_SITES
 
 

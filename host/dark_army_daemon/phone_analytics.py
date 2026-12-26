@@ -37,7 +37,8 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you", "composer",
+    "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you",
+    "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
@@ -168,7 +169,13 @@ PHONE_EVENTS: dict = {
         "opening"})},
     # The button over a chat scrolled up, the phone's side of the Mac's event.
     "comm_newest_pressed": {"surface": frozenset({"phone"}),
-                            "kind": frozenset({"plain", "new", "needs_ok"})},
+                            "kind": frozenset({"plain", "new", "needs_ok"}),
+                            "distance": frozenset({"near", "far"})},
+    # The message field taken to full height, and a message that did not go.
+    "phone_field_full_height": {"surface": frozenset({"chief", "lead", "agent"})},
+    "phone_message_rescued": {
+        "action": frozenset({"retry", "edit", "waited"}),
+        "reason": frozenset({"refused", "unreachable", "too_old"})},
     # A press on a chat card in a phone chat.
     "phone_comm_card_action": {
         "kind": frozenset({"briefing", "question", "answer", "handoff",
@@ -181,7 +188,8 @@ PHONE_EVENTS: dict = {
     "phone_chief_talk_used": {"entry": frozenset({"chat", "control", "widget"}),
                               "mode": frozenset({"hold", "tap", "armed"}),
                               "outcome": frozenset({"sent", "picked", "other", "kept",
-                                                    "empty", "refused"})},
+                                                    "empty", "refused",
+                                                    "cancelled"})},
     "phone_voice_asked": {"kind": frozenset({"needs", "ask"}),
                           "outcome": frozenset(VOICE_OUTCOMES),
                           "duration_seconds": (0, 60)},

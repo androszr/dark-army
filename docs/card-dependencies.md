@@ -158,7 +158,11 @@ rung and `_decide_queue_dispatches`' head selection both pass the queued cards
 through `board_queue.eligible`, dropping the held ones
 (`_dependency_held_ids`), so A — waiting on B and queued first — never holds B:
 the 23 Aug deadlock argument one rung on. Among eligible cards the order is
-`queue_key`, unchanged.
+`queue_key`, unchanged. **A card being split, and a too-big one behind it, are
+held the same way** (`_split_held`, part of `_dependency_held_ids`;
+`docs/card-size.md`, *Splitting at the start*): never replayed and never in
+anybody's way. The split itself is asked only after the dependency and place
+gates, so a waiting card is not split early.
 
 `board_queue.line_order` is that order as one list (ready scouts, ready code,
 then the held) and the drain reads it. The snapshot publishes it per card as

@@ -8389,7 +8389,10 @@ class ApiServer:
             # question the press drew; the store requires it.
             ok, detail = await self._daemon.answer_card_decision(
                 card_id, str(payload.get("answer") or ""),
-                str(payload.get("expected_decision_question") or ""))
+                str(payload.get("expected_decision_question") or ""),
+                # The card's Send again: without it a late replay of the
+                # first press is refused as before.
+                resend=str(payload.get("resend") or "") == "1")
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_decision_reopen":

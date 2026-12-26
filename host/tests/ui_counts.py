@@ -57,6 +57,8 @@ FOLDERS = {
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
     "AgentDetailPane.swift": 1,
+    # The answer card's one icon button, "Open this agent".
+    "AskCards.swift": 1,
     "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
@@ -137,6 +139,7 @@ CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
 #: absent from this table must carry none.
 PHONE_LINE_LIMIT_CEILING = {
+    "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
     "ProcessTable.swift": 1,
     "Theme.swift": 1,
@@ -144,6 +147,7 @@ PHONE_LINE_LIMIT_CEILING = {
     "ComposerView.swift": 2,
     "AnswerBox.swift": 1,
     "CommView.swift": 1,
+    "ChatHeader.swift": 2,
     "AgentDetailView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,

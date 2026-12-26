@@ -14,82 +14,117 @@ enum ChiefAgent {
     static let tabLabel = "Chief"
     /// The tab bar's icon, the Mac rail tile's twin.
     static let tabSymbol = "briefcase"
-    static let openVerb = "Open Bob"
-    static let opening = "Opening Bob\u{2026}"
     static let intro = "Bob is your Chief Agent. Tell him what you want done: he files and starts cards, hands work to Lead Agents and Support Agents, and keeps you briefed on everything that happens."
-
-    /// His portrait, the brand folder's `chief-agent.png`, through the
-    /// cast's own cache.
-    static var portrait: UIImage? { Cast.portrait("chief") }
 }
 
-/// The Chief Agent tab's header: his face, his name and the conversation's state.
-struct ChiefAgentHeader: View {
-    let status: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                ChiefAgentFace(size: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ChiefAgent.title)
-                        .font(Theme.Text.meta.mono(.semibold))
-                        .foregroundStyle(Theme.phosphorBright)
-                    Text(status)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(ChiefAgent.title), \(status)")
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-    }
-}
-
-/// His face in a square, the phone's portrait idiom.
-struct ChiefAgentFace: View {
-    var size: CGFloat = 34
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(Theme.bg)
-            if let face = ChiefAgent.portrait {
-                Image(uiImage: face)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: size - 2, height: size - 2)
-                    .clipShape(Rectangle())
-            } else {
-                Text(ChiefAgent.role)
-                    .font(Theme.mono(size * 0.3, weight: .bold))
-                    .foregroundStyle(Theme.phosphor)
-            }
-            Rectangle().strokeBorder(Theme.phosphor.opacity(0.6), lineWidth: 1)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
-/// The Chief Agent tab before Bob is running: his face large and what he does.
+/// His off, starting and empty pages: his portrait, one heading, one line and
+/// what can be done about it.
 struct ChiefAgentIntro: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("# darkarmy \u{00b7} chief agent")
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.faint)
-                .accessibilityAddTraits(.isHeader)
-            ChiefAgentFace(size: 120)
-            Text(ChiefAgent.intro)
-                .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
+    enum Page { case older, off, starting, empty }
+
+    var page: Page = .off
+    var line = ""
+    /// Off: start him. Empty: a starter was pressed, `fills` for one the
+    /// person finishes himself.
+    var start: () -> Void = {}
+    var starter: (String, Bool) -> Void = { _, _ in }
+
+    static let offTitle = "The Chief Agent is off"
+    static let startVerb = "Start the Chief Agent"
+    static let readyingTitle = "He is getting ready"
+    static let readyingLine = "You can already write."
+    static let olderLine = "This Mac's Dark Army is too old for Lead Agents."
+    /// Label, line, and whether it only fills the field.
+    static let starters: [(label: String, line: String, fills: Bool)] = [
+        ("What needs me?", "What needs me right now?", false),
+        ("What finished?", "What finished?", true),
+        ("Plan something new", "Plan something new: ", true),
+    ]
+
+    private var title: String {
+        switch page {
+        case .older: return ChiefAgent.role
+        case .off: return Self.offTitle
+        case .starting: return Self.readyingTitle
+        case .empty: return ChatPageRules.greeting(
+            hour: Calendar.current.component(.hour, from: Date()))
         }
+    }
+
+    private var detail: String {
+        switch page {
+        case .older: return Self.olderLine
+        case .off: return ChiefAgent.intro
+        case .starting: return Self.readyingLine
+        case .empty: return line
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: Look.Size.gap) {
+            // The round face the bar wears, its ring the same circle.
+            LookFace(slug: "chief",
+                     state: page == .off || page == .older ? .quiet : .working,
+                     size: 96)
+                .accessibilityHidden(true)
+            Text(title)
+                .lookFont(.lead)
+                .foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            if page == .off {
+                DecryptButton(Self.startVerb, action: start)
+                    .buttonStyle(.look(.main))
+            }
+            if page == .empty {
+                ForEach(Self.starters, id: \.label) { item in
+                    DecryptButton(item.label) { starter(item.line, item.fills) }
+                        .buttonStyle(.look(.plain, wide: true))
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 30)
+        .padding(.vertical, Look.Size.edge)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The Questions page: its bar (back, the count, *Answer all* where exactly
+/// one group allows it) over the queue. Pushed from the Chief Agent tab's
+/// label or the queue link.
+struct ChiefQuestionsPage: View {
+    @ObservedObject var client: PhoneClient
+    /// The tab the Needs you page belongs to.
+    let page: PhoneTab
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingNeedsYou = false
+
+    private var mission: MissionSection { client.snapshot.mission }
+
+    static func bulkGroups(_ items: [ChiefQueueItem]) -> [ChiefQueuePane.Group] {
+        ChiefQueuePane.sections(items).flatMap(\.groups).filter(\.bulk)
+    }
+
+    var body: some View {
+        let items = mission.chiefAsks
+        let groups = Self.bulkGroups(items)
+        ChiefQueueView(client: client, items: items,
+                       snoozeChoices: mission.chiefQueueSnoozeChoices,
+                       cards: client.snapshot.board.cards,
+                       barGroup: groups.count == 1 ? groups.first : nil,
+                       back: { dismiss() },
+                       openNeedsYou: { showingNeedsYou = true })
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showingNeedsYou) {
+                NeedsYouView(client: client, page: page)
+            }
+            .onAppear { PhoneAnalytics.shared.pushOverlay("chief_questions") }
+            .onDisappear { PhoneAnalytics.shared.popOverlay("chief_questions") }
     }
 }
 
@@ -99,9 +134,6 @@ struct ChiefAgentIntro: View {
 enum ChiefQueuePane: Equatable {
     case queue
     case chat
-
-    /// Queue when the queue holds anything at the visit's start, else Chat.
-    static func initial(count: Int) -> ChiefQueuePane { count > 0 ? .queue : .chat }
 
     static func queueLabel(count: Int) -> String { "Queue \u{00B7} \(count)" }
 
@@ -265,16 +297,24 @@ struct ChiefQueueView: View {
     var snoozeChoices: [ChiefQueueSnoozeChoice] = []
     /// The cards on the board: what **Open the card** shows.
     var cards: [BoardCard] = []
+    /// The one group whose *Answer all* stands in the bar.
+    var barGroup: ChiefQueuePane.Group?
+    var back: () -> Void = {}
+    var openNeedsYou: () -> Void = {}
+    @ObservedObject private var presses = LookPresses.shared
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @Environment(\.openURL) private var openURL
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Other's open state and typed text, by item id, so typing on one
     /// question is never cleared by another.
     @State private var otherOpen: [String: Bool] = [:]
     @State private var otherText: [String: String] = [:]
+    /// The *Something else* field with the caret, by item id.
+    @FocusState private var editing: String?
     /// Each several-part item's picks, by item id.
     @State private var picks: [String: [ChiefQueuePane.PartPick]] = [:]
+    /// The several-part item last picked in: the one the bottom bar sends.
+    @State private var lastPicked: String?
     /// A press between the tap and its record (Face ID, from away), by scope.
     @State private var pressing: [String: ChiefQueueSend.Pick] = [:]
     /// The phone's own refusal of a press that left no record, by scope.
@@ -282,38 +322,80 @@ struct ChiefQueueView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                // Its Undo and where it is; the button itself is in the bar.
+                if let group = barGroup { answerAllState(group) }
                 if items.isEmpty {
-                    Text(ChiefQueuePane.emptyLine)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
+                    LookEmptyPage(symbol: "checkmark.circle", title: "No questions",
+                                  detail: ChiefQueuePane.emptyLine)
                 }
                 ForEach(ChiefQueuePane.sections(items)) { section in
                     Text(ChiefQueuePane.laneTitle(section.lane))
-                        .font(Theme.Text.micro.mono(.semibold))
-                        .foregroundStyle(
-                            section.lane == "next" || section.lane == ChiefQueuePane.snoozedLane
-                                ? Theme.dim : Theme.needsYou)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.muted)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(section.groups) { group in
-                        if group.bulk {
+                        if group.bulk, barGroup?.key != group.key {
                             answerAll(group)
                         }
                         ForEach(group.items) { item in
-                            card(item, state: state(item, in: group))
+                            card(item, group: group, state: state(item, in: group))
                         }
                     }
                 }
+                let other = client.needsYouCount
+                if other > 0 {
+                    LookRow(symbol: "hand.raised", title: ChatPageRules.otherNeeds(other),
+                            detail: "", opens: openNeedsYou)
+                }
             }
-            .padding(14)
+            .padding(Look.Size.edge)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(ChatInk.bg)
+        .lookBars(top: {
+            LookTopBar(lead: .back(back), title: "Questions",
+                       detail: "\(ChiefQueuePane.awakeCount(items)) waiting",
+                       buttons: barButtons)
+        }, bottom: { EmptyView() })
+        // Its own inset: there only while a several-part question is open,
+        // and coming or going never rebuilds the page under it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if heldParts == nil, let ask = barAsk {
+                answersBar(ask.item, group: ask.group)
+                    .background(LookFade(fromTop: false))
+            } else if let held = heldParts {
+                // A several-part press is undone where it was made.
+                LookBarShell { undoBar(held) }
+                    .background(LookFade(fromTop: false))
+            }
+        }
         .onChange(of: items.map(\.id)) { _, ids in
             picks = picks.filter { ids.contains($0.key) }
             otherText = otherText.filter { ids.contains($0.key) }
             otherOpen = otherOpen.filter { ids.contains($0.key) }
+        }
+    }
+
+    /// Whether the question is taken: held here or in a chat card, or written
+    /// down and not yet judged.
+    private func taken(_ item: ChiefQueueItem, group: ChiefQueuePane.Group) -> Bool {
+        ChatAnswerHold.shared.holds(item: item.id)
+            || ChiefQueueSend.inPlay(id: item.id, groupKey: group.bulk ? group.key : "",
+                                     held: presses.current?.id,
+                                     receipts: client.receipts.receipts,
+                                     pictureStamp: client.snapshot.generatedAt)
+    }
+
+    /// The Undo where this press is the held one.
+    @ViewBuilder
+    private func undoBar(_ id: String) -> some View {
+        if presses.current?.id == id, let press = presses.current {
+            LookUndoBar(words: press.words, since: press.since) {
+                presses.undo()
+                PhoneAnalytics.shared.undoPressed("answer")
+            }
         }
     }
 
@@ -342,25 +424,55 @@ struct ChiefQueueView: View {
                                              pictureStamp: client.snapshot.generatedAt))
     }
 
-    /// Disabled while any member is in play: a held-up personal pick must
-    /// never be overtaken by the group's recommended one.
-    @ViewBuilder
-    private func answerAll(_ group: ChiefQueuePane.Group) -> some View {
-        let scope = ReceiptLedger.queueGroupScope(group.key)
-        let mine = resolved(scope, ChiefQueueSend.state(
+    /// Where an *Answer all* is, and whether it may be pressed. Disabled
+    /// while any member is in play: a held-up personal pick must never be
+    /// overtaken by the group's recommended one.
+    private func groupState(_ group: ChiefQueuePane.Group)
+        -> (state: ChiefQueueSend.State, busy: Bool) {
+        let mine = resolved(ReceiptLedger.queueGroupScope(group.key), ChiefQueueSend.state(
             groupKey: group.key, receipts: client.receipts.receipts,
             pictureStamp: client.snapshot.generatedAt))
         let busy = mine.isSending
             || group.items.contains { state($0, in: group).isSending }
-        DecryptButton(ChiefQueuePane.answerAllLabel) {
-            press(["group": group.key], scope: scope, pick: .init(option: 1))
+        return (mine, busy)
+    }
+
+    private func pressAll(_ group: ChiefQueuePane.Group) {
+        hold(["group": group.key], id: ChiefQueueSend.heldGroupId(group.key),
+             words: "Answering all", scope: ReceiptLedger.queueGroupScope(group.key),
+             expiresAt: 0) {
+            let listed = Set(client.snapshot.mission.chiefAsks.map(\.id))
+            return group.items.allSatisfy {
+                listed.contains($0.id) && !ChatAnswerHold.shared.holds(item: $0.id)
+            }
         }
-        .font(Theme.Text.meta.mono())
-        .foregroundStyle(Theme.accent)
-        .frame(minHeight: 44)
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-        statusLine(mine, scope: scope)
+    }
+
+    /// The bar's one button, gone while its press is held.
+    private var barButtons: [LookBarButton] {
+        guard let group = barGroup,
+              presses.current?.id != ChiefQueueSend.heldGroupId(group.key) else { return [] }
+        return [LookBarButton(id: "answer-all", symbol: "checkmark",
+                              label: ChiefQueuePane.answerAllLabel,
+                              words: "Answer all",
+                              disabled: groupState(group).busy) { pressAll(group) }]
+    }
+
+    @ViewBuilder
+    private func answerAllState(_ group: ChiefQueuePane.Group) -> some View {
+        undoBar(ChiefQueueSend.heldGroupId(group.key))
+        statusLine(groupState(group).state,
+                   scope: ReceiptLedger.queueGroupScope(group.key))
+    }
+
+    @ViewBuilder
+    private func answerAll(_ group: ChiefQueuePane.Group) -> some View {
+        if presses.current?.id != ChiefQueueSend.heldGroupId(group.key) {
+            DecryptButton(ChiefQueuePane.answerAllLabel) { pressAll(group) }
+                .buttonStyle(.look(.plain, wide: true))
+                .disabled(groupState(group).busy)
+        }
+        answerAllState(group)
     }
 
     /// Where this answer is, or why it did not go. Drawing the Mac's words
@@ -371,14 +483,14 @@ struct ChiefQueueView: View {
         case .idle:
             EmptyView()
         case .sending(let word, _):
-            Text(word)
-                .font(Theme.Text.micro.mono(.semibold))
-                .foregroundStyle(Theme.muted)
+            Text(word == ChiefQueueSend.waitingLine ? "Sent. Waiting for your Mac." : word)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
         case .failed(let reason, _):
             Text(reason)
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.attention)
+                .lookFont(.detail)
+                .foregroundStyle(Look.warning)
                 .fixedSize(horizontal: false, vertical: true)
                 .onAppear { client.readQueueNote(for: scope) }
                 .onChange(of: reason) { client.readQueueNote(for: scope) }
@@ -387,39 +499,77 @@ struct ChiefQueueView: View {
 
     private func meta(_ item: ChiefQueueItem) -> String {
         let expiry = ChiefQueuePane.expiresLine(item, now: Date())
-        return expiry.isEmpty ? item.who : "\(item.who) \u{00B7} \(expiry)"
+        let about = cards.first { $0.id == item.cardId }?.title ?? item.about
+        return [about, expiry].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
-    private func card(_ item: ChiefQueueItem,
+    private func card(_ item: ChiefQueueItem, group: ChiefQueuePane.Group,
                       state: ChiefQueueSend.State) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(meta(item))
-                .font(Theme.Text.micro.mono())
-                .foregroundStyle(Theme.dim)
-            if item.snoozedUntil > 0 {
-                Text(ChiefQueuePane.backAtLine(item))
-                    .font(Theme.Text.micro.mono(.semibold))
-                    .foregroundStyle(Theme.muted)
+        let held = ChiefQueueSend.heldId(item.id)
+        let isHeld = presses.current?.id == held
+        let busy = taken(item, group: group)
+        return LookCard(needsYou: item.snoozedUntil <= 0 && item.lane != "next") {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    LookFace(slug: item.who.lowercased(),
+                             state: item.lane == "next" ? .quiet : .needsYou)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(item.who) asks")
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                        Text(meta(item))
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    if item.lane == "risky" { LookTag(words: "Risky", tone: .needsYou) }
+                }
+                if item.snoozedUntil > 0 {
+                    Text(ChiefQueuePane.backAtLine(item))
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                }
+                Group {
+                    if item.questions.isEmpty {
+                        singleBody(item, group: group, state: state, busy: busy)
+                    } else {
+                        partsBody(item, group: group, state: state, busy: busy)
+                    }
+                }
+                // Only this card is dimmed while its answer is held.
+                .opacity(isHeld ? 0.55 : 1)
+                if item.questions.isEmpty { undoBar(held) }
+                openButton(item)
+                statusLine(state, scope: ReceiptLedger.queueScope(item.id))
+                if case .failed(_, let pick) = state, pick.option > 0 || !pick.text.isEmpty {
+                    DecryptButton("Try again") {
+                        var fields = ["id": item.id]
+                        if pick.option > 0 {
+                            fields["option"] = String(pick.option)
+                        } else {
+                            fields["text"] = pick.text
+                        }
+                        press(fields, scope: ReceiptLedger.queueScope(item.id), pick: pick)
+                    }
+                    .buttonStyle(.look(.plain, .small))
+                    if item.questions.isEmpty {
+                        DecryptButton("Edit") { edit(item, pick: pick) }
+                            .buttonStyle(.look(.plain, .small))
+                    }
+                }
+                snoozeRow(item, busy: busy)
             }
-            if !item.about.isEmpty {
-                Text(item.about)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if item.questions.isEmpty {
-                singleBody(item, state: state)
-            } else {
-                partsBody(item, state: state)
-            }
-            openButton(item)
-            statusLine(state, scope: ReceiptLedger.queueScope(item.id))
-            snoozeRow(item, busy: state.isSending)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card)
-        .overlay(Rectangle().stroke(Theme.hair, lineWidth: 1))
+    }
+
+    /// The words of a failed answer back in the field, ready to change. The
+    /// record stays, so nothing is lost until the next send replaces it.
+    private func edit(_ item: ChiefQueueItem, pick: ChiefQueueSend.Pick) {
+        otherText[item.id] = pick.text
+        otherOpen[item.id] = true
+        DispatchQueue.main.async { editing = item.id }
     }
 
     /// One Open button: the item's link (host shown), else its card on the
@@ -429,13 +579,13 @@ struct ChiefQueueView: View {
         if let url = ChiefLink.url(item.link) {
             DecryptButton(ChiefLink.label(url)) { openURL(url) }
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(ChatInk.accent)
                 .frame(minHeight: 44, alignment: .leading)
         } else if !item.cardId.isEmpty,
                   let card = cards.first(where: { $0.id == item.cardId }) {
             DecryptButton(ChiefLink.cardLabel) { sheets.show(.card(card)) }
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(ChatInk.accent)
                 .frame(minHeight: 44, alignment: .leading)
         }
     }
@@ -450,7 +600,7 @@ struct ChiefQueueView: View {
                       scope: ReceiptLedger.queueScope(item.id))
             }
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(ChatInk.accent)
             .frame(minHeight: 44, alignment: .leading)
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
@@ -465,34 +615,51 @@ struct ChiefQueueView: View {
                 }
             }
             .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.dim)
+            .foregroundStyle(ChatInk.dim)
             .frame(minHeight: 44, alignment: .leading)
             .disabled(busy)
             .opacity(busy ? 0.5 : 1)
         }
     }
 
-    /// One part per heading, one pick or one typed line each, one Send. The
-    /// press posts `option_N` / `text_N` (the sealed door's strings only).
+    /// One part per heading, one pick or one typed line each. Send answers is
+    /// the bottom bar's (`answersBar`).
     @ViewBuilder
-    private func partsBody(_ item: ChiefQueueItem,
-                           state: ChiefQueueSend.State) -> some View {
+    private func partsBody(_ item: ChiefQueueItem, group: ChiefQueuePane.Group,
+                           state: ChiefQueueSend.State, busy: Bool) -> some View {
         let current = partPicks(item, state: state)
-        let busy = state.isSending
         ForEach(Array(item.questions.enumerated()), id: \.offset) { index, part in
-            VStack(alignment: .leading, spacing: 6) {
+            let options = partOptions(part)
+            let chosen: String? = current[index].option > 0
+                ? String(current[index].option - 1)
+                : current[index].text.isEmpty ? nil : "other"
+            VStack(alignment: .leading, spacing: 8) {
+                Text("\(index + 1) of \(item.questions.count)")
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
                 if !part.header.isEmpty {
-                    Text(part.header.uppercased())
-                        .font(Theme.Text.micro.mono(.semibold))
-                        .foregroundStyle(Theme.muted)
+                    Text(part.header)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.muted)
                 }
                 Text(part.question)
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
-                ForEach(Array(part.options.enumerated()), id: \.offset) { optIndex, option in
-                    partOption(item, part: index, index: optIndex, option: option,
-                               current: current, busy: busy)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(options) { option in
+                    LookOptionButton(option: option,
+                                     look: LookOptionButton.look(of: option, in: options,
+                                                                 chosen: chosen,
+                                                                 pickFirst: true),
+                                     checked: chosen == option.id) {
+                        var next = current
+                        next[index] = ChiefQueuePane.PartPick(
+                            option: (Int(option.id) ?? 0) + 1, text: "")
+                        picks[item.id] = next
+                        lastPicked = item.id
+                    }
+                    .disabled(busy)
                 }
                 TextField(ChiefQueuePane.otherLabel, text: Binding(
                     get: { current[index].text },
@@ -500,33 +667,101 @@ struct ChiefQueueView: View {
                         var next = current
                         next[index] = ChiefQueuePane.PartPick(option: 0, text: words)
                         picks[item.id] = next
+                        lastPicked = item.id
                     }))
-                    .textFieldStyle(.roundedBorder)
-                    .font(Theme.Text.meta.mono())
+                    .textFieldStyle(.plain)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: Look.Size.main)
+                    .background(RoundedRectangle(cornerRadius: Look.Radius.option,
+                                                 style: .continuous).fill(Look.raised))
                     .hidesKeyboard()
                     .disabled(busy)
-                    .opacity(busy ? 0.5 : 1)
             }
         }
-        DecryptButton(ChiefQueuePane.sendAnswersLabel) {
-            var fields = ["id": item.id]
-            for (index, pick) in current.enumerated() {
-                if pick.option > 0 {
-                    fields["option_\(index + 1)"] = String(pick.option)
-                } else {
-                    let words = pick.text.trimmingCharacters(in: .whitespaces)
-                    if !words.isEmpty { fields["text_\(index + 1)"] = words }
+    }
+
+    private func partOptions(_ part: ChiefQueuePart) -> [LookOption] {
+        part.options.enumerated().map { index, option in
+            let detail = index == 0 ? CommChat.optionLabel(option.detail) : option.detail
+            let mark = index == 0 ? ChiefQueuePane.recommendedMark.capitalized : ""
+            return LookOption(
+                id: String(index),
+                label: index == 0 ? CommChat.optionLabel(option.label) : option.label,
+                detail: [detail, mark].filter { !$0.isEmpty }.joined(separator: ". "),
+                recommended: index == 0)
+        }
+    }
+
+    /// The several-part question the bottom bar speaks for: the one last
+    /// picked in while it is still open, else the first open one.
+    private var barAsk: (item: ChiefQueueItem, group: ChiefQueuePane.Group)? {
+        let open = partsOpen
+        return open.first { $0.item.id == lastPicked } ?? open.first
+    }
+
+    private var heldParts: String? {
+        items.filter { !$0.questions.isEmpty }
+            .map { ChiefQueueSend.heldId($0.id) }
+            .first { $0 == presses.current?.id }
+    }
+
+    private var partsOpen: [(item: ChiefQueueItem, group: ChiefQueuePane.Group)] {
+        ChiefQueuePane.sections(items).flatMap(\.groups).flatMap { group in
+            group.items
+                .filter { !$0.questions.isEmpty && !taken($0, group: group)
+                    && !state($0, in: group).isSending }
+                .map { (item: $0, group: group) }
+        }
+    }
+
+    /// What is missing, then Send answers.
+    private func answersBar(_ item: ChiefQueueItem,
+                            group: ChiefQueuePane.Group) -> some View {
+        let current = partPicks(item, state: state(item, in: group))
+        let missing = current.filter { !$0.isAnswered }.count
+        return LookBarShell {
+            VStack(spacing: 8) {
+                // With more than one open, which this bar is for.
+                if partsOpen.count > 1, let first = item.questions.first {
+                    Text("For: \(first.question)")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
                 }
+                if missing > 0 {
+                    Text(missing == 1 ? "1 answer is missing" : "\(missing) answers are missing")
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                }
+                DecryptButton(ChiefQueuePane.sendAnswersLabel) {
+                    sendAnswers(item, picks: current)
+                }
+                .buttonStyle(.look(.main, wide: true))
+                .disabled(!ChiefQueuePane.canSend(parts: item.questions, picks: current))
             }
-            picks[item.id] = current
-            press(fields, scope: ReceiptLedger.queueScope(item.id),
-                  pick: .init(parts: current))
         }
-        .font(Theme.Text.meta.mono(.medium))
-        .frame(minHeight: 44)
-        .disabled(busy
-                  || !ChiefQueuePane.canSend(parts: item.questions, picks: current))
-        .opacity(busy ? 0.5 : 1)
+    }
+
+    /// The press posts `option_N` / `text_N` (the sealed door's strings only).
+    private func sendAnswers(_ item: ChiefQueueItem, picks current: [ChiefQueuePane.PartPick]) {
+        var fields = ["id": item.id]
+        for (index, pick) in current.enumerated() {
+            if pick.option > 0 {
+                fields["option_\(index + 1)"] = String(pick.option)
+            } else {
+                let words = pick.text.trimmingCharacters(in: .whitespaces)
+                if !words.isEmpty { fields["text_\(index + 1)"] = words }
+            }
+        }
+        picks[item.id] = current
+        hold(fields, id: ChiefQueueSend.heldId(item.id), words: "Sending answers",
+             scope: ReceiptLedger.queueScope(item.id), expiresAt: item.expiresAt) {
+            stillAsked(item.id)
+        }
     }
 
     /// What the person has picked here, else what the last press carried.
@@ -538,152 +773,72 @@ struct ChiefQueueView: View {
         }
     }
 
-    private func partOption(_ item: ChiefQueueItem, part: Int, index: Int,
-                            option: ChiefQueueItem.Option,
-                            current: [ChiefQueuePane.PartPick],
-                            busy: Bool) -> some View {
-        let recommended = index == 0
-        let selected = current[part].option == index + 1
-        return DecryptButton(action: {
-            var next = current
-            next[part] = ChiefQueuePane.PartPick(option: index + 1, text: "")
-            picks[item.id] = next
-        }) {
-            let detail = recommended ? CommChat.optionLabel(option.detail) : option.detail
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                        .accessibilityHidden(true)
-                    optionName(option, recommended: recommended)
-                }
-                if recommended && typeSize.isAccessibilitySize { recommendedTag }
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(Theme.Text.micro.mono())
-                        .opacity(0.8)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .foregroundStyle(selected ? Theme.accentInk : Theme.accent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(selected ? Theme.accent : Theme.accent.opacity(0.08))
-            .overlay(Rectangle().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
     @ViewBuilder
-    private func singleBody(_ item: ChiefQueueItem,
-                            state: ChiefQueueSend.State) -> some View {
-        let busy = state.isSending
+    private func singleBody(_ item: ChiefQueueItem, group: ChiefQueuePane.Group,
+                            state: ChiefQueueSend.State, busy: Bool) -> some View {
         let typed = otherText[item.id] ?? state.pick.text
         let open = otherOpen[item.id] ?? !state.pick.text.isEmpty
+        let options = item.options.enumerated().map { index, option in
+            let detail = index == 0 ? CommChat.optionLabel(option.detail) : option.detail
+            let mark = index == 0 ? ChiefQueuePane.recommendedMark.capitalized : ""
+            return LookOption(
+                id: String(index),
+                label: index == 0 ? CommChat.optionLabel(option.label) : option.label,
+                detail: [detail, mark].filter { !$0.isEmpty }.joined(separator: ". "),
+                recommended: index == 0)
+        }
         VStack(alignment: .leading, spacing: 8) {
             Text(item.question)
-                .font(Theme.Text.meta.mono(.medium))
-                .foregroundStyle(Theme.text)
+                .lookFont(.lead)
+                .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(Array(item.options.enumerated()), id: \.offset) { index, option in
-                optionButton(item, index: index, option: option,
-                             selected: state.pick.option == index + 1, busy: busy)
-            }
-            if open {
-                HStack(spacing: 8) {
-                    TextField("Your answer", text: Binding(
-                        get: { typed },
-                        set: { otherText[item.id] = $0 }))
-                        .textFieldStyle(.roundedBorder)
-                        .font(Theme.Text.meta.mono())
-                        .submitLabel(.send)
-                        .hidesKeyboard()
-                        .onSubmit { if !busy { sendOther(item, words: typed) } }
-                        .disabled(busy)
-                    DecryptButton(ChiefQueuePane.sendLabel) {
-                        sendOther(item, words: typed)
+                .accessibilityAddTraits(.isHeader)
+            // Sent and waiting for the Mac: no buttons, however long it takes.
+            if !state.isSending {
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                    LookOptionButton(option: option,
+                                     look: LookOptionButton.look(of: option, in: options,
+                                                                 chosen: nil)) {
+                        hold(["id": item.id, "option": String(index + 1)],
+                             id: ChiefQueueSend.heldId(item.id),
+                             words: "Answering \(option.label)",
+                             scope: ReceiptLedger.queueScope(item.id),
+                             expiresAt: item.expiresAt) {
+                            stillAsked(item.id)
+                        }
                     }
-                    .font(Theme.Text.meta.mono(.medium))
-                    .frame(minHeight: 44)
-                    .disabled(busy
-                              || typed.trimmingCharacters(in: .whitespaces).isEmpty)
+                    // While *Answer all* is held its Undo comes first: a pick
+                    // here would send the recommended answer for this one too.
+                    .disabled(ChatAnswerHold.shared.holds(item: item.id)
+                              || (group.bulk && presses.current?.id
+                                  == ChiefQueueSend.heldGroupId(group.key)))
                 }
-                .opacity(busy ? 0.5 : 1)
-            }
-            DecryptButton(ChiefQueuePane.otherLabel) {
-                otherOpen[item.id] = !open
-            }
-            .font(Theme.Text.micro.mono())
-            .foregroundStyle(Theme.dim)
-            .frame(minHeight: 44, alignment: .leading)
-            .disabled(busy)
-            .opacity(busy ? 0.5 : 1)
-        }
-    }
-
-    private func optionButton(_ item: ChiefQueueItem, index: Int,
-                              option: ChiefQueueItem.Option, selected: Bool,
-                              busy: Bool) -> some View {
-        let recommended = index == 0
-        return DecryptButton(action: {
-            press(["id": item.id, "option": String(index + 1)],
-                  scope: ReceiptLedger.queueScope(item.id),
-                  pick: .init(option: index + 1))
-        }) {
-            let detail = recommended ? CommChat.optionLabel(option.detail) : option.detail
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    if selected {
-                        Image(systemName: "checkmark")
-                            .font(Theme.Text.meta.mono(.medium))
-                            .accessibilityHidden(true)
+                if open {
+                    HStack(spacing: 8) {
+                        TextField("Your answer", text: Binding(
+                            get: { typed },
+                            set: { otherText[item.id] = $0 }))
+                            .textFieldStyle(.roundedBorder)
+                            .lookFont(.body)
+                            .submitLabel(.send)
+                            .hidesKeyboard()
+                            .focused($editing, equals: item.id)
+                            .onSubmit { if !busy { sendOther(item, words: typed) } }
+                            .disabled(busy)
+                        DecryptButton(ChiefQueuePane.sendLabel) {
+                            sendOther(item, words: typed)
+                        }
+                        .buttonStyle(.look(.plain, .small))
+                        .disabled(busy
+                                  || typed.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                    optionName(option, recommended: recommended)
                 }
-                if recommended && typeSize.isAccessibilitySize { recommendedTag }
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(Theme.Text.micro.mono())
-                        .opacity(0.8)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                LookOptionButton(option: LookOption(id: "other", label: "Something else\u{2026}",
+                                                    detail: "", recommended: false),
+                                 look: .plain) { otherOpen[item.id] = !open }
+                    .disabled(busy)
             }
-            .foregroundStyle(recommended ? Theme.accentInk : Theme.accent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(recommended ? Theme.accent : Theme.accent.opacity(0.08))
-            .overlay(Rectangle().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    /// An option's name, with the tag beside it where there is room. At the
-    /// largest text sizes the caller draws the tag under it instead.
-    @ViewBuilder
-    private func optionName(_ option: ChiefQueueItem.Option,
-                            recommended: Bool) -> some View {
-        Text(recommended ? CommChat.optionLabel(option.label) : option.label)
-            .font(Theme.Text.meta.mono(.semibold))
-            .multilineTextAlignment(.leading)
-            .fixedSize(horizontal: false, vertical: true)
-        if recommended && !typeSize.isAccessibilitySize { recommendedTag }
-    }
-
-    private var recommendedTag: some View {
-        Text(ChiefQueuePane.recommendedMark)
-            .font(Theme.Text.micro.mono())
-            .opacity(0.75)
     }
 
     private func sendOther(_ item: ChiefQueueItem, words typed: String) {
@@ -691,9 +846,41 @@ struct ChiefQueueView: View {
         guard !words.isEmpty else { return }
         otherText[item.id] = typed
         otherOpen[item.id] = true
-        press(["id": item.id, "text": words],
-              scope: ReceiptLedger.queueScope(item.id),
-              pick: .init(text: words))
+        hold(["id": item.id, "text": words], id: ChiefQueueSend.heldId(item.id),
+             words: "Sending your answer", scope: ReceiptLedger.queueScope(item.id),
+             expiresAt: item.expiresAt) {
+            stillAsked(item.id)
+        }
+    }
+
+    /// Read again after Face ID: still listed, and not held by a chat card.
+    private func stillAsked(_ id: String) -> Bool {
+        client.snapshot.mission.chiefAsks.contains { $0.id == id }
+            && !ChatAnswerHold.shared.holds(item: id)
+    }
+
+    /// An answer is held for its five seconds (`ChatHeldPress`): Face ID at the
+    /// tap, then written down synchronously. A second answer sends the first.
+    private func hold(_ fields: [String: String], id: String, words: String, scope: String,
+                      expiresAt: Double, still: @escaping () -> Bool) {
+        let client = client
+        declined[scope] = nil
+        Task { @MainActor in
+            let refusal = await ChatHeldPress.press(
+                id: id, words: words,
+                expiresIn: expiresAt > 0 ? expiresAt - Date().timeIntervalSince1970 : nil,
+                away: client.knowsItIsAway, still: still,
+                send: {
+                    let result = client.enqueueHeld(action: PhoneActions.chiefQueueAnswer,
+                                                    fields: fields, scope: scope)
+                    if !result.ok {
+                        declined[scope] = .failed(reason: result.detail, pick: .init())
+                    }
+                })
+            if !refusal.isEmpty {
+                declined[scope] = .failed(reason: refusal, pick: .init())
+            }
+        }
     }
 
     /// Write the press down and hand it to the one ordered sender. Only this

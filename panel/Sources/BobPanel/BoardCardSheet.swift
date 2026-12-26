@@ -3920,7 +3920,7 @@ struct BoardCardSheet: View {
     /// SHA-256 of a plan's text as the daemon hashes it: the UTF-8 bytes,
     /// lowercase hex. `CryptoKit` rather than a hand-rolled digest — the two
     /// sides must agree exactly or every approval is refused.
-    static func digest(_ text: String) -> String {
+    nonisolated static func digest(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8))
             .map { String(format: "%02x", $0) }.joined()
     }
@@ -4924,7 +4924,8 @@ struct BoardCardSheet: View {
     /// Once answered the section reads "You answered: …" dimmed, with no
     /// field. The press carries the question it drew, so an answer to a
     /// question that has since changed is refused rather than misapplied.
-    /// Answering starts nothing: the person still presses Start.
+    /// Answering starts nothing: the person still presses Start. An answer the
+    /// daemon says did not arrive carries its sentence and a quiet Send again.
     @ViewBuilder
     private var decisionSection: some View {
         if let live, !live.decisionQuestion.isEmpty {
@@ -4964,8 +4965,35 @@ struct BoardCardSheet: View {
                         .foregroundStyle(Theme.dim)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !live.decisionUndelivered.isEmpty {
+                        Text(live.decisionUndelivered)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.amber)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Send again") { resendDecision(live) }
+                            .buttonStyle(AlarmOutline(variant: .quiet))
+                            .controlSize(.small)
+                            .disabled(decisionSending)
+                            .clickable()
+                    }
                 }
             }
+        }
+    }
+
+    private func resendDecision(_ live: BoardCard) {
+        let id = live.id
+        let question = live.decisionQuestion
+        let answer = live.decisionAnswer
+        decisionSending = true
+        state.refusals[id] = ""
+        Task { @MainActor in
+            let result = await client.resendDecision(
+                cardId: id, answer: answer, expectedQuestion: question)
+            decisionSending = false
+            if !result.ok { state.refusals[id] = result.detail }
+            await client.refresh()
         }
     }
 

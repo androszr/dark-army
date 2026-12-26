@@ -40,11 +40,16 @@ the agent detail lists them (see the section on the agent detail, below).
 | `goal_thread_wake` (a goal-thread post's one fixed line to a named card, `_goal_thread_wake_now`, `docs/session-state-contract.md`) | no | never (a held wake is memory-only) | none |
 | `analytics_review` (the daily analytics review's one line to an idle Lead Agents, `_type_analytics_review`) | no | never (the next pass re-decides) | none |
 | `stuck_nudge` (the stuck-turn nudge's one fixed channel sentence, `_stuck_nudge_now`) | no | never (the policy re-decides next turn) | none |
+| `chief_briefing` (the Chief Agent's briefing where his tab has no channel), `lead_nudge` (the end-your-turn line to a waiting Lead) | no | never (the next pass re-decides) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
 
 A Chief Agent hand-off that replaces earlier ones is an ordinary `reply`
-typed mid-turn; the end-your-turn line to a waiting Lead goes as the briefing
-does (`_reply_to_hosted_terminal`) and is never replayed.
+typed mid-turn. The briefing and the nudge are awaited to the end
+(`_chief_line`, `_steer_nowait`'s own future), never answered "queued", so
+a briefing is not marked delivered before it is typed; a full lane is a
+refusal. Both are left out of the agent detail. A line of Dark Army's own
+refused for a person's draft is not listed as undelivered: it is still
+waiting (`docs/pty-broker-contract.md`, *A draft keeps apart*).
 
 The daemon's six acting places keep their contract: auto-compact is still
 decided on the executor and performed on the loop, now as a memory-only entry
@@ -211,6 +216,43 @@ mark.
 
 The diary says `steer_cancelled` / `steer_resent` with kind, source and age,
 never the words or the mark.
+
+## An answer on a card
+
+The answer to a parked question (`board_decision_answer`, or a Lead's
+`answer`) goes to the card's live session through its lane, as a memory-only
+`reply` entry, and the card records whether it arrived
+(`decision_delivery.py`, `daemon_board.py`).
+
+- **Route.** A person's answer takes the reply box's own route
+  (`_reply_to_session_now`: Codex, Grok, typed, channel, then the hosted
+  terminal), and nothing else is tried after it. A started card has no
+  channel, so it is typed into its terminal. A Lead's answer is pushed as
+  `fleet` where there is a channel and typed otherwise (`_lead_line_now`,
+  judged by `_lead_may_deliver` before the first key and before the Enter).
+- **The line** is one line: the answer whole, the question shortened to stay
+  within `LINE_CHARS` (780) and left out when the answer alone is longer.
+- **Alive** means Dark Army holds the session and the card's link is live.
+  Otherwise nothing is sent or marked: the next start carries the answer
+  (`dispatch.decision_block`).
+- **The mark** (`cards.decision_delivery`): `sending`, then `''`, `not_sent`
+  (refused before a byte left) or `unconfirmed` (words may have arrived).
+  `mark_decision_delivery` writes what a send did, guarded on card, session,
+  question and the state being left; `hand_over_run` is the second writer
+  (`sending` becomes `unconfirmed` as the run moves to a successor), and
+  `flag_decision` / `answer_decision` blank it in their own UPDATE. A restart
+  turns `sending` into `unconfirmed`.
+- **The watch.** A stopped Claude session has `TURN_SECONDS` (30) to start a
+  turn: a person's prompt hook, or, with a channel, a working state (a push
+  may fire no hook). A mid-turn session and Codex and Grok are not watched. A
+  late prompt clears `unconfirmed`, never `not_sent`. A row that stopped
+  under three seconds ago still reads as running and is not watched.
+- **Never sent twice by itself.** The card publishes `decision_undelivered`,
+  a sentence, absent otherwise. **Send again** is the same verb with
+  `resend: "1"`: the stored question and answer echoed, the state claimed, so
+  two presses send once and a late replay of the first press (no mark) is
+  refused. A Lead's words sent again stay the Lead's. No Lead has the press.
+- **Warnings** name the card, the session and the refusal, never the words.
 
 ## Deliberately not queued
 

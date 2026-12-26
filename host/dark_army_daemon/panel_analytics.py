@@ -28,8 +28,8 @@ MAX_AGE_MS = 3_600_000
 
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
-    "terminals", "terminals_git", "comm", "history", "reports", "autopilot",
-    "scouting", "other",
+    "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
+    "autopilot", "scouting", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -39,7 +39,7 @@ WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
                     "other")
 WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
-    "start", "start_here", "start_unplanned", "refine", "done", "reviewed",
+    "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
     "review_merge", "review_run", "merge", "fix", "promote", "unqueue",
     "queue_sooner", "queue_later", "queue_next",
     "reset", "delete", "move_backlog", "move_in_progress", "undo", "ask",
@@ -47,7 +47,8 @@ CARD_VERBS = (
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
     "review_merge_all", "clear_done", "leave_batch",
 )
-CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row")
+CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
+            "library")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -69,7 +70,7 @@ SHORTCUTS = (
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
-    "hide", "quit",
+    "hide", "quit", "refresh", "main_press",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
@@ -82,7 +83,8 @@ SETTINGS_SECTIONS = (
 )
 SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
-READ_KINDS = ("state", "events", "card", "reports", "autopilot", "history",
+READ_KINDS = ("state", "events", "card", "reports", "plans", "autopilot",
+              "history",
               "project_git", "scouting")
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
@@ -114,7 +116,7 @@ TALK_OUTCOMES = ("sent", "picked", "other", "empty", "refused")
 COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
-UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "other")
+UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
@@ -158,6 +160,13 @@ PANEL_EVENTS: dict = {
                              "verb": _set(BANNER_VERBS)},
     "project_selected": {"waiting": bool, "working": bool},
     "permission_answer_pressed": {"allow": bool},
+    # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
+    # *Answering in place*).
+    "ask_answered_in_place": {
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "kind": _set(("question", "permission", "choices", "queue")),
+        "via": _set(("key", "click")),
+        "outcome": _set(("sent", "refused", "gone"))},
     "account_handoff_switched": {"on": bool},
     # A person picked the local model somewhere (`docs/local-model.md`).
     "local_model_chosen": {"surface": _set(("card", "terminal", "helpers",

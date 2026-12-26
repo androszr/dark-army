@@ -53,6 +53,7 @@ from . import chief as chief_mod
 from . import chief_chain
 from . import card_change_request
 from . import card_line_notes
+from . import decision_delivery
 from .daemon_lead_route import PERSONS_ONLY_REFUSAL
 from . import card_run_steps
 from . import card_size
@@ -99,6 +100,7 @@ from . import autopilot_view
 from . import scout_report
 from . import scouting
 from . import session_io
+from . import steering
 from . import subprocess_env
 from . import taste_canvas
 from . import trust_marks
@@ -582,6 +584,8 @@ BATCH_TOOL_REFUSAL = ("grok has no board tools, so it cannot close cards one "
                       "by one — start them singly")
 BATCH_NOT_BACKLOG_REFUSAL = "not in Backlog"
 BATCH_QUEUED_REFUSAL = "already queued"
+BATCH_TOO_BIG_REFUSAL = ("too big for one card — press Start on it and it is "
+                         "split into stages first")
 BATCH_SCOUT_REFUSAL = ("a scout ends in a report, not a build — start it "
                        "on its own")
 BATCH_MEMBER_REFUSAL = ("this card left its batch's line but still carries "
@@ -1334,6 +1338,7 @@ class BoardVerbsMixin:
             if str(card.get("queue_state") or "") == "queued":
                 by_project.setdefault(str(card.get("project") or ""),
                                       []).append(card)
+        split = self._split_held(cards)
         roots: dict = {}
         for entry in projects or ():
             name = str(entry.get("name") or "")
@@ -1346,14 +1351,20 @@ class BoardVerbsMixin:
                            if not e.get("met")]
                 if missing:
                     unmet[str(card.get("id") or "")] = missing
-            line = board_queue.line_order(rows, set(unmet),
+            line = board_queue.line_order(rows, set(unmet) | set(split),
                                           self._scout_usage_holds)
             for place, (card, ready) in enumerate(line, 1):
                 card["queue_place"] = place
                 card["queue_ready"] = ready
                 if not ready:
-                    card["queue_wait"] = _D._queue_wait_line(
-                        unmet.get(str(card.get("id") or "")))
+                    cid = str(card.get("id") or "")
+                    if split.get(cid) == "split":
+                        card["queue_wait"] = dispatch.BEING_SPLIT_LINE
+                    elif split.get(cid) == "turn" and cid not in unmet:
+                        card["queue_wait"] = self._split_turn_reason()
+                    else:
+                        card["queue_wait"] = _D._queue_wait_line(
+                            unmet.get(cid))
             roots.setdefault(name, str(rows[0].get("root") or ""))
         return [{"project": name, "root": root,
                  "queued": len(by_project.get(name, ())),
@@ -1915,6 +1926,10 @@ class BoardVerbsMixin:
         # The one predicate the gate, the hold and the goal share, composed
         # once here; both clients draw it and never re-derive it.
         out["decision_due"] = self._lead_decision_due(out)
+        # An answer the waiting agent has not had, in the daemon's words;
+        # absent where there is nothing to say.
+        if decision_delivery.undelivered(out):
+            out["decision_undelivered"] = decision_delivery.line(out)
         # A refinement found nothing to plan: Delete is the card's primary
         # verb on both clients, which draw this bit and never re-derive it.
         out["no_work_due"] = board_queue.no_work_pending(out)
@@ -1949,6 +1964,16 @@ class BoardVerbsMixin:
                         and str(out.get("queue_state") or "") == "queued"):
                     out["queue_reason"] = _D._dependency_reason(
                         unmet, bool(self.board_autostart_enabled), merging)
+        # A queued card too big to build says it will be split, unless it
+        # waits on another card, which is the longer wait.
+        queued = str(out.get("queue_state") or "") == "queued"
+        splitting = queued and (
+            self._split_running(out)
+            or (self._split_awaited(out) and self._needs_split_sync(out)))
+        if (queued and not splitting
+                and all(e.get("met") for e in out.get("dependencies") or ())
+                and self._needs_split_sync(out)):
+            out["queue_reason"] = self._split_turn_reason()
         # A paused project's queued card says why, last: while the project's
         # merges keep stopping neither a free place nor a met dependency
         # would start it. With the drain off the card waits for a press
@@ -1958,6 +1983,8 @@ class BoardVerbsMixin:
             tripped = self._auto_start_hold(out.get("root"))
             if tripped:
                 out["queue_reason"] = tripped
+        if splitting:
+            out["queue_reason"] = dispatch.BEING_SPLIT_LINE
         kids = (dependents or {}).get(str(out.get("id") or ""))
         if kids:
             out["dependents"] = [dict(k) for k in kids]
@@ -3851,16 +3878,19 @@ class BoardVerbsMixin:
 
     async def answer_card_decision(self, card_id: str, answer: str,
                                    expected_question: str, *,
-                                   lead: Optional[dict] = None) -> tuple:
+                                   lead: Optional[dict] = None,
+                                   resend: bool = False) -> tuple:
         """A person answering the question parked on a card. `(ok, detail)`.
 
         The only route by which `decision_answer` is written
         (`BoardStore.answer_decision`, whose WHERE re-checks the echo at the
         write). Answering **starts nothing** — the person still presses
-        Start — but it does type the answer into the card's live session when
-        one is listening, `board_message`'s precedent; an unreachable session
-        is the ordinary case and the answer waits on the card for the next
-        start (`dispatch.decision_block`).
+        Start — but it does send the answer to the card's live session by the
+        reply box's own route, and the card says so when it did not arrive
+        (`docs/steering-queue.md`, *An answer on a card*). An ended session is
+        no failure: the answer waits on the card for the next start
+        (`dispatch.decision_block`). `resend` is the card's Send again press,
+        which writes no answer.
         """
         if self._board is None:
             return False, "the board is not open"
@@ -3875,6 +3905,9 @@ class BoardVerbsMixin:
 
             return await self._steer(
                 "reply", sid, {"text": answer}, work=work)
+        if resend:
+            return await self._decision_resend(
+                card_id, answer, expected_question)
         card, detail = await self._board_call(
             "answer_decision", card_id, answer, expected_question)
         if card is None:
@@ -3894,26 +3927,228 @@ class BoardVerbsMixin:
             store.forget_kind("c:" + card_id, "decision")
         self._settle_checked_card(card_id)
         await self._wake_surfaces()
-        session_id = str(card.get("session_id") or "")
-        if session_id:
-            content = (f"Your decision on this card: "
-                       f"{card.get('decision_question')}\n"
-                       f"Answer: {card.get('decision_answer')}")
-            # In the session's steering lane, after anything already waiting
-            # for it, as a memory-only entry: the answer is on the card for
-            # the next start whatever becomes of this push, so a restart
-            # replays nothing (`docs/steering-queue.md`).
-            self._lead_person_words(session_id)
-            try:
-                pushed, _ = await self._steer(
-                    "reply", session_id, {"text": content},
-                    work=lambda: self._decision_push_now(session_id, content))
-                if pushed:
-                    self._lead_sent_to(session_id)
-            except Exception:
-                logger.info("decision answer not delivered to session %s",
-                            session_id[:12], exc_info=True)
+        if str(card.get("session_id") or ""):
+            content = decision_delivery.person_line(
+                str(card.get("decision_question") or ""),
+                str(card.get("decision_answer") or ""))
+            await self._decision_send(card, content, as_person=True)
         return True, "answered"
+
+    async def _decision_resend(self, card_id: str, answer: str,
+                               expected_question: str) -> tuple:
+        """The card's Send again. The `resend` mark is what tells it from a
+        late replay of the first press, and the claim makes two presses one
+        send."""
+        card = await self._board_call("get", card_id)
+        if (card is None
+                or str(card.get("decision_question") or "")
+                != str(expected_question or "")
+                or str(card.get("decision_answer") or "") != str(answer or "")
+                or not decision_delivery.undelivered(card)):
+            return False, board.DECISION_CHANGED_REFUSAL
+        if not self._decision_alive(card):
+            return False, decision_delivery.ENDED_REFUSAL
+        if not await self._decision_mark(
+                card, decision_delivery.FAILED, decision_delivery.SENDING):
+            return False, board.DECISION_CHANGED_REFUSAL
+        question = str(card.get("decision_question") or "")
+        words = str(card.get("decision_answer") or "")
+        by_lead = str(card.get("decision_answer_by") or "") == "lead"
+        compose = (decision_delivery.lead_line if by_lead
+                   else decision_delivery.person_line)
+        return await self._decision_send(
+            card, compose(question, words), as_person=not by_lead,
+            again=True)
+
+    def _decision_alive(self, card: dict) -> bool:
+        """The card's run is live and Dark Army still holds its session."""
+        sid = str(card.get("session_id") or "")
+        return bool(sid) and card.get("link_state") == "live" and (
+            sid in self._session_states or sid in self._grok_records
+            or sid in self._codex_records)
+
+    async def _decision_mark(self, card: dict, was: tuple,
+                             state: str) -> bool:
+        """Write what became of the answer, and publish where what is drawn
+        changed. Never raises: the words matter more than the mark."""
+        try:
+            changed = await self._board_call(
+                "mark_decision_delivery", str(card.get("id") or ""),
+                str(card.get("session_id") or ""),
+                str(card.get("decision_question") or ""), was, state)
+            if changed and (state in decision_delivery.FAILED
+                            or set(was) & set(decision_delivery.FAILED)):
+                await self._publish_board()
+        except Exception:
+            logger.warning("could not mark the answer on card %s",
+                           str(card.get("id") or "")[:8], exc_info=True)
+            return False
+        return bool(changed)
+
+    def _decision_count(self, outcome: str, by_lead: bool, again: bool,
+                        seconds: Optional[float] = None) -> None:
+        props = {"outcome": outcome, "by": "lead" if by_lead else "person",
+                 "again": bool(again)}
+        if seconds is not None:
+            props["seconds"] = max(0, round(seconds))
+        self.track_event("card_answer_delivered", props)
+
+    async def _decision_send(self, card: dict, content: str, *,
+                             as_person: bool, again: bool = False) -> tuple:
+        """The person's press, one send: marked `sending`, then into the
+        session's steering lane, after anything already waiting for it, as a
+        memory-only entry. The answer is on the card for the next start
+        whatever becomes of it, so a restart replays nothing
+        (`docs/steering-queue.md`)."""
+        cid = str(card.get("id") or "")
+        sid = str(card.get("session_id") or "")
+        if not self._decision_alive(card):
+            logger.info("the answer on card %s waits: session %s has ended",
+                        cid[:8], sid[:12])
+            self._decision_count("ended", not as_person, again)
+            return False, decision_delivery.ENDED_REFUSAL
+        if not again:
+            await self._decision_mark(card, ("",), decision_delivery.SENDING)
+        if as_person:
+            self._lead_person_words(sid)
+        ran: list = []
+        try:
+            ok, detail = await self._steer(
+                "reply", sid, {"text": content},
+                work=lambda: self._decision_deliver_now(
+                    card, content, as_person=as_person, lead=None,
+                    again=again, ran=ran))
+        except Exception:
+            logger.debug("decision answer not sent", exc_info=True)
+            ok, detail = False, "It could not be typed."
+        if not ok and not ran:
+            # Never had its turn: a full lane, or Dark Army is stopping.
+            logger.warning(
+                "the answer on card %s did not reach session %s: %s",
+                cid[:8], sid[:12], detail)
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
+            self._decision_count("not_sent", not as_person, again)
+        # A Lead's words sent again are not the person's turn.
+        if ok and as_person:
+            self._lead_sent_to(sid)
+        return ok, detail
+
+    async def _decision_deliver_now(self, card: dict, content: str, *,
+                                    as_person: bool, lead: Optional[dict],
+                                    again: bool, ran: list) -> tuple:
+        """One send of an answer, at its turn in the session's lane, and the
+        books on it. It never sends twice."""
+        ran.append(True)
+        cid = str(card.get("id") or "")
+        sid = str(card.get("session_id") or "")
+        by_lead = not as_person
+        fresh = await self._board_call("get", cid)
+        if (not fresh or str(fresh.get("session_id") or "") != sid
+                or not self._decision_alive(fresh)):
+            await self._decision_mark(card, (decision_delivery.SENDING,), "")
+            self._decision_count("ended", by_lead, again)
+            return False, decision_delivery.ENDED_REFUSAL
+        before = int(self._prompt_submits.get(sid, 0))
+        stopped = self._reconciled_categories().get(sid) in ("waiting",
+                                                             "sleeping")
+        has_channel = self._channel_for_session(sid) is not None
+        sent_at = time.monotonic()
+        try:
+            ok, detail = await self._decision_push_now(
+                sid, content, as_person, lead=lead, card=fresh)
+        except Exception:
+            logger.debug("decision answer not sent", exc_info=True)
+            ok, detail = False, "It could not be typed."
+        if not ok:
+            if not self._decision_alive(fresh):
+                state, outcome = "", "ended"
+            elif steering.was_touched():
+                state = outcome = decision_delivery.UNCONFIRMED
+            else:
+                state = outcome = decision_delivery.NOT_SENT
+            logger.warning(
+                "the answer on card %s did not reach session %s: %s",
+                cid[:8], sid[:12], detail)
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,), state)
+            self._decision_count(outcome, by_lead, again)
+            return False, detail
+        # A working agent takes the line in its turn, and Codex and Grok
+        # send no prompt hook: nothing to watch for.
+        if not stopped or self._session_provider(sid) in ("codex", "grok"):
+            logger.info("the answer on card %s was sent to session %s",
+                        cid[:8], sid[:12])
+            await self._decision_mark(card, (decision_delivery.SENDING,), "")
+            self._decision_count("working", by_lead, again)
+        else:
+            self._decision_task(self._decision_watch(
+                card, before, has_channel, by_lead, again, sent_at))
+        return True, detail or "sent"
+
+    def _decision_task(self, coro) -> None:
+        tasks = self.__dict__.setdefault("_decision_watches", set())
+        task = asyncio.get_running_loop().create_task(coro)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    async def _decision_watch(self, card: dict, before: int,
+                              has_channel: bool, by_lead: bool, again: bool,
+                              sent_at: float) -> None:
+        """Look for the turn the answer should start. It sends nothing."""
+        cid = str(card.get("id") or "")
+        sid = str(card.get("session_id") or "")
+        deadline = time.monotonic() + decision_delivery.TURN_SECONDS
+        outcome = ""
+        while not outcome:
+            await asyncio.sleep(decision_delivery.TURN_POLL_SECONDS)
+            state = self._session_states.get(sid)
+            if int(self._prompt_submits.get(sid, 0)) > before:
+                outcome = "arrived"
+            elif state is None:
+                outcome = "ended"
+            elif has_channel and state.get("state") in ("working", "thinking"):
+                # A channel push may fire no prompt hook.
+                outcome = "working"
+            elif time.monotonic() >= deadline:
+                fresh = await self._board_call("get", cid)
+                # The hook may have fired during that read.
+                if int(self._prompt_submits.get(sid, 0)) > before:
+                    outcome = "arrived"
+                elif fresh and self._decision_alive(fresh):
+                    outcome = decision_delivery.UNCONFIRMED
+                else:
+                    outcome = "ended"
+        seconds = None
+        if outcome in ("arrived", "working"):
+            seconds = time.monotonic() - sent_at
+        if outcome == decision_delivery.UNCONFIRMED:
+            logger.warning(
+                "the answer on card %s was sent, but session %s started no "
+                "turn", cid[:8], sid[:12])
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,),
+                decision_delivery.UNCONFIRMED)
+        else:
+            await self._decision_mark(card, (decision_delivery.SENDING,), "")
+        self._decision_count(outcome, by_lead, again, seconds)
+
+    def _decision_turn_started(self, session_id: str) -> None:
+        """A prompt started a turn: a late one clears "has not reacted". A
+        `not_sent` answer stays, since those words were never sent."""
+        cards = (getattr(self, "_board_state", None) or {}).get("cards") or ()
+        for card in cards:
+            if (str(card.get("session_id") or "") == session_id
+                    and card.get("decision_delivery")
+                    == decision_delivery.UNCONFIRMED):
+                self._decision_task(self._decision_late_turn(
+                    str(card.get("id") or "")))
+
+    async def _decision_late_turn(self, card_id: str) -> None:
+        card = await self._board_call("get", card_id)
+        if card:
+            await self._decision_mark(
+                card, (decision_delivery.UNCONFIRMED,), "")
 
     async def _lead_note(self, card_id: str, note: str) -> None:
         """Dark Army's note on a card's thread about a Lead's words."""
@@ -3934,7 +4169,7 @@ class BoardVerbsMixin:
             return False, "say what the answer is"
         words = self._lead_act_line(lead, text)
         card, detail = await self._board_call(
-            "answer_decision", card_id, words, expected_question)
+            "answer_decision", card_id, words, expected_question, "lead")
         if card is None:
             return False, detail
         self._lead_route_answered_decision(card_id, by_lead=True)
@@ -3942,16 +4177,30 @@ class BoardVerbsMixin:
         why = self._lead_may_deliver(dict(lead, written=True), card)
         if why:
             await self._lead_words_dropped(lead, why)
+        told = "answered"
+        if not self._decision_alive(card):
+            if session_id:
+                self._decision_count("ended", True, False)
+            told = decision_delivery.LEAD_ENDED_NOTE
+        elif why:
+            await self._decision_mark(card, ("",), decision_delivery.NOT_SENT)
+            self._decision_count("not_sent", True, False)
+            told = decision_delivery.lead_not_arrived(
+                "something changed after you pressed, so it was not typed.")
         else:
-            content = (f"Answer to your parked question: "
-                       f"{card.get('decision_question')}\n"
-                       f"{card.get('decision_answer')}")
+            content = decision_delivery.lead_line(
+                str(card.get("decision_question") or ""),
+                str(card.get("decision_answer") or ""))
+            await self._decision_mark(card, ("",), decision_delivery.SENDING)
             # Never as `user`: these are not the person typing.
-            pushed, _ = await self._decision_push_now(
-                session_id, content, as_person=False)
-            if pushed:
+            arrived, refusal = await self._decision_deliver_now(
+                card, content, as_person=False, lead=lead, again=False,
+                ran=[])
+            if arrived:
                 self._lead_sent_to(session_id)
-            await self._lead_delivered(lead)
+                await self._lead_delivered(lead)
+            else:
+                told = decision_delivery.lead_not_arrived(refusal)
         await self._publish_board()
         stamp = self._decision_buzzed.pop(card_id, None)
         self._log_card_event(
@@ -3962,21 +4211,41 @@ class BoardVerbsMixin:
             store.forget_kind("c:" + card_id, "decision")
         self._settle_checked_card(card_id)
         await self._wake_surfaces()
-        return True, "answered"
+        return True, told
 
     async def _decision_push_now(self, session_id: str, content: str,
-                                 as_person: bool = True) -> tuple:
-        """`answer_card_decision`'s push, run in the session's steering lane
-        at its turn. An unreachable session is the ordinary case, not an
-        error: the answer waits on the card (`dispatch.decision_block`)."""
-        pushed = (
-            await self.push_channel_event(
-                session_id, content, {"kind": "user"}) if as_person else
-            await self.push_channel_event(
-                session_id, content, {"kind": "fleet"}))
-        if not pushed:
-            return False, "That session is no longer listening."
-        return True, "sent"
+                                 as_person: bool = True, *,
+                                 lead: Optional[dict] = None,
+                                 card: Optional[dict] = None) -> tuple:
+        """The answer's one way out, run in the session's steering lane at its
+        turn. A person's words go by the reply box's own route and nothing is
+        tried after it. A Lead's go by the channel as Dark Army's, or typed
+        behind the same judge as its messages where there is no channel."""
+        if as_person:
+            return await self._reply_to_session_now(session_id, content)
+        judge = None
+        if lead is not None:
+            def judge():
+                return self._lead_may_deliver(dict(lead, written=True), card)
+        if self._channel_for_session(session_id) is not None:
+            # The mark and the card's re-read were awaited since the first
+            # judgement, so it is asked again with nothing between it and
+            # the push.
+            why = judge() if judge is not None else ""
+            if why:
+                await self._lead_words_dropped(lead, why)
+                return False, "Something changed after you pressed."
+            pushed = await self.push_channel_event(
+                session_id, content, {"kind": "fleet"})
+            if not pushed:
+                return False, "That session is no longer listening."
+            return True, "sent"
+        ok, detail, why, left, _where = await self._lead_line_now(
+            session_id, content, judge)
+        if why and lead is not None:
+            await self._lead_words_dropped(lead, why, left=left)
+            return False, "Something changed after you pressed."
+        return ok, detail
 
     async def _handle_board_decision_request(self, msg: dict) -> dict:
         """A session parking a one-way question, through Dark Army's channel.
@@ -4977,6 +5246,8 @@ class BoardVerbsMixin:
                     session_id[:12], card["id"][:8])
         note = await asyncio.get_running_loop().run_in_executor(
             None, self._size_note, card)
+        if note:
+            self._note_split_asked(card["id"], session_id)
         return {"ok": True, "detail": "plan attached — the card moved to Backlog",
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"], "size_note": note}
@@ -6396,6 +6667,13 @@ class BoardVerbsMixin:
             # A person's Start (or queueing) takes the card in hand
             # (`docs/card-size.md`).
             await self._spend_size_tick(card)
+        # A card being split is left to its splitting session
+        # (`docs/card-size.md`): no second one, and nothing builds it whole.
+        if card is not None and self._split_running(card):
+            return False, "" if queued_replay else self._splitting_note()
+        if not queued_replay and not _AUTOMATIC_START.get():
+            # A person's press starts the count of splitting tries again.
+            self.__dict__.get("_split_tries", {}).pop(str(card_id), None)
         # A replay of a card that is no longer queued (another replay
         # started it first) is a quiet no-op, never a refusal to write.
         if (queued_replay and card is not None
@@ -6575,6 +6853,14 @@ class BoardVerbsMixin:
                 c for c in board_queue.claims(
                     all_cards, str(card.get("project") or ""), active)
                 if str(c.get("id") or "") != str(card.get("id") or "")])
+
+        # The size rung, after the place gate on purpose: a card that waits
+        # for another card or for a place is split when it is next, against
+        # the newest code, and not before. `allow_unplanned` does not pass
+        # it: a confirmed press is no written reason.
+        if (batch is None and card is not None
+                and await self._needs_split(card)):
+            return await self._split_run_locked(card, queued_replay)
 
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, card["tool"])
@@ -7128,7 +7414,9 @@ class BoardVerbsMixin:
         hand the whole board (`BoardStore.cards()`), so no id is outside it
         and the store is not asked again — this runs on every reconcile."""
         by_id = {c["id"]: c for c in cards or () if c.get("id")}
-        held = set()
+        # A card being split, and a too-big one behind it, are held the same
+        # way (`docs/card-size.md`): never replayed, never in anybody's way.
+        held = set(self._split_held(cards or []))
         for card in cards or ():
             if str(card.get("queue_state") or "") != "queued":
                 continue
@@ -7786,6 +8074,8 @@ class BoardVerbsMixin:
         candidate named a second before the toggle flipped must not still be
         started a second after it.
         """
+        # The splitting runs the board pass saw end, before anything starts.
+        await self._flush_split_ends()
         if candidates is None:
             candidates, self._queue_candidates = self._queue_candidates, []
         if not candidates:
@@ -7925,7 +8215,6 @@ class BoardVerbsMixin:
         # preference is the whole answer; read once so the enrolled-root
         # widening and the spawner cannot disagree.
         launcher = self._launcher_for(card_id, None)
-        use_own = launcher == "own"
         all_cards = await self._board_call("cards") or []
         in_flight = self._launch_inflight(all_cards)
         ok, detail = dispatch.refine_guard(
@@ -7980,12 +8269,24 @@ class BoardVerbsMixin:
             await self._board_call("reopened_decisions", card["id"]))
         # What the person wants changed; only a Start clears it.
         prompt += card_change_request.block(card)
+        name = ("refine: " + (card.get("title") or "card"))[:40]
+        return await self._spawn_planning_locked(card, prompt, name,
+                                                 executable, launcher)
+
+    async def _spawn_planning_locked(self, card: dict, prompt: str,
+                                     name: str, executable: str,
+                                     launcher: str) -> tuple:
+        """Open one planning session on `card`'s root with `prompt`, on
+        `card["tool"]`. `(ok, detail)`. Refine's own launch, shared with the
+        splitting run (`docs/card-size.md`); under `_dispatch_lock`, after the
+        caller's guards."""
+        tool = str(card.get("tool") or "")
+        use_own = launcher == "own"
         r_model, r_effort, r_fallback, r_picked = self._role_launch(
             card.get("root"), tool, "refine")
         argv = dispatch.with_fallback(dispatch.argv_for(
             tool, executable, prompt, model=r_model, effort=r_effort),
             r_fallback)
-        name = ("refine: " + (card.get("title") or "card"))[:40]
         self._note_launch_plan(
             origin.stamp("card-refine", card["id"], "bc-planner"),
             slot="refine", model=r_model, effort=r_effort,
@@ -8355,6 +8656,8 @@ class BoardVerbsMixin:
                 refusal = BATCH_QUEUED_REFUSAL
             elif str(card.get("batch_id") or ""):
                 refusal = BATCH_WAITING_REFUSAL
+            elif await self._needs_split(card):
+                refusal = BATCH_TOO_BIG_REFUSAL
             if not refusal:
                 refusal = await self._plan_gate_refusal(card)
             if not refusal:
@@ -8966,6 +9269,64 @@ class BoardVerbsMixin:
             return text, self.CARD_MESSAGE_TOO_LONG_REFUSAL
         return text, ""
 
+    def _typing_pid(self, sid: str):
+        """The pid whose terminal a line for `sid` is typed into, or None."""
+        pid = None
+        st = self._session_states.get(sid)
+        if st:
+            pid = self._ensure_session_pid(sid, st)
+        if pid is None:
+            pid = self._roster_pid(sid)
+        return pid
+
+    async def _lead_line_now(self, sid: str, typed: str, judge=None) -> tuple:
+        """Type a Lead's words onto `sid`'s input line, run in its steering
+        lane. `judge` (why the act is refused now, `""` to go) and the dialogs
+        are asked before the first key and again before the Enter. Returns
+        `(ok, refusal, why_dropped, left_on_line, where)`."""
+        pid = self._typing_pid(sid)
+        if not pid:
+            return False, _D.CARD_MESSAGE_NO_PID_REFUSAL, "", False, ""
+        dropped: list = []
+
+        def still_clear() -> bool:
+            if judge is not None:
+                why = judge()
+                if why:
+                    dropped.append(why)
+                    return False
+            return not (sid in self._prompts_by_session()
+                        or self._questions.get(sid)
+                        or self._pending_questions.get(sid))
+
+        if not still_clear():
+            if dropped:
+                return False, PERSONS_ONLY_REFUSAL, dropped[0], False, ""
+            refusal = (_D.PROMPT_BLOCKED_REFUSAL
+                       if sid in self._prompts_by_session()
+                       else _D.CARD_MESSAGE_QUESTION_REFUSAL)
+            return False, refusal, "question_open", False, ""
+        self._lead_own_typed(sid)
+        result = await session_io.send_text(
+            pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
+        sent = bool(result and result.get("sent"))
+        if not sent:
+            self._lead_own_untyped(sid)
+        if dropped:
+            left = bool(result and result.get("typedNotSent"))
+            if left and self._input_line_still_clear(sid):
+                # No dialog owns the line: take the unsent words off it.
+                cleared = await session_io.send_text(
+                    pid, "", _D.INPUT_LINE_CLEAR, newline=False)
+                left = not (cleared and cleared.get("sent"))
+            return False, PERSONS_ONLY_REFUSAL, dropped[0], left, ""
+        if not sent:
+            return (False, _D._typed_nothing_refusal(result)
+                    or _D.NO_TYPING_WINDOW_REFUSAL, "", False, "")
+        where = (result.get("terminalName") or result.get("matchedBy")
+                 or "terminal")
+        return True, "sent", "", False, where
+
     async def _message_card_now(self, card_id: str, text: str,
                                 lead: Optional[dict] = None) -> tuple:
         """The body of `message_card`, run in the session's steering lane at
@@ -9022,16 +9383,10 @@ class BoardVerbsMixin:
         if self._questions.get(sid) or self._pending_questions.get(sid):
             return False, _D.CARD_MESSAGE_QUESTION_REFUSAL
 
-        pid = None
-        st = self._session_states.get(sid)
-        if st:
-            pid = self._ensure_session_pid(sid, st)
-        if pid is None:
-            pid = self._roster_pid(sid)
+        pid = self._typing_pid(sid)
         if not pid:
             return False, _D.CARD_MESSAGE_NO_PID_REFUSAL
 
-        dropped: list = []
         typed = text
         if lead is not None:
             why = self._lead_may_deliver(lead, card)
@@ -9044,42 +9399,29 @@ class BoardVerbsMixin:
             if len(typed) > self.MAX_REPLY_CHARS:
                 return False, self.CARD_MESSAGE_TOO_LONG_REFUSAL
 
-        def still_clear() -> bool:
-            if lead is not None:
-                why = self._lead_may_deliver(lead, card)
-                if why:
-                    dropped.append(why)
-                    return False
-            return not (sid in self._prompts_by_session()
-                        or self._questions.get(sid)
-                        or self._pending_questions.get(sid))
-
-        if lead is not None and not still_clear():
-            await self._lead_words_dropped(lead, dropped[0] if dropped
-                                           else "question_open")
-            return False, PERSONS_ONLY_REFUSAL
         if lead is not None:
-            self._lead_own_typed(sid)
+            ok, detail, why, left, where = await self._lead_line_now(
+                sid, typed, lambda: self._lead_may_deliver(lead, card))
+            if why:
+                await self._lead_words_dropped(lead, why, left=left)
+                return False, PERSONS_ONLY_REFUSAL
+            if not ok:
+                return False, detail
         else:
-            self._lead_person_words(sid)
-        result = await session_io.send_text(
-            pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
-        if lead is not None and not (result and result.get("sent")):
-            self._lead_own_untyped(sid)
-        if dropped:
-            left = bool(result and result.get("typedNotSent"))
-            if left and self._input_line_still_clear(sid):
-                # No dialog owns the line: take the unsent words off it.
-                cleared = await session_io.send_text(
-                    pid, "", _D.INPUT_LINE_CLEAR, newline=False)
-                left = not (cleared and cleared.get("sent"))
-            await self._lead_words_dropped(lead, dropped[0], left=left)
-            return False, PERSONS_ONLY_REFUSAL
-        if not (result and result.get("sent")):
-            return False, (_D._typed_nothing_refusal(result) or _D.NO_TYPING_WINDOW_REFUSAL)
+            def still_clear() -> bool:
+                return not (sid in self._prompts_by_session()
+                            or self._questions.get(sid)
+                            or self._pending_questions.get(sid))
 
-        where = (result.get("terminalName") or result.get("matchedBy")
-                 or "terminal")
+            self._lead_person_words(sid)
+            result = await session_io.send_text(
+                pid, "", _D.INPUT_LINE_CLEAR + typed, still_clear=still_clear)
+            if not (result and result.get("sent")):
+                return False, (_D._typed_nothing_refusal(result)
+                               or _D.NO_TYPING_WINDOW_REFUSAL)
+            where = (result.get("terminalName") or result.get("matchedBy")
+                     or "terminal")
+
         logger.info("messaged card %s session %s via %s (%d chars)",
                     str(card.get("id") or "")[:8], sid[:12], where, len(text))
         if lead is not None:
@@ -10983,7 +11325,16 @@ class BoardVerbsMixin:
                                     rank=str(card.get("batch_rank") or "?")),
                             })
                         else:
-                            self._board.update(cid, {"refine_state": "ended"})
+                            if not self._split_running(card):
+                                self._board.update(cid,
+                                                   {"refine_state": "ended"})
+                            elif self._board.end_split_run(
+                                    cid, str(card.get("plan_path") or ""), rsid):
+                                # A splitting run gone without stages (not one
+                                # whose stages landed during this pass): the
+                                # loop counts the try and retries or gives up.
+                                self._note_split_ended(
+                                    dict(card, refine_state="ended"))
                         self._refine_missing_since.pop(cid, None)
                         changed = True
             state = card.get("link_state") or ""
@@ -12124,7 +12475,7 @@ class BoardVerbsMixin:
         for bucket in ("running", "waiting", "sleeping"):
             for row in snapshot.get(bucket) or []:
                 verdict = self._candidate_matches(
-                    row, baseline=baseline, tool=card.get("tool"),
+                    row, baseline=baseline, tool=self._split_tool_of(card),
                     project=card.get("project") or "", root=root,
                     since=dispatched_at, shell_pid=shell, pty_pid=pty_pid)
                 if verdict == "unproven":
@@ -12140,7 +12491,8 @@ class BoardVerbsMixin:
                     "refine_state": "live",
                 })
                 self._record_outcome_binding(
-                    card, sid, "refinement", late=not bool(shell or pty_pid))
+                    dict(card, tool=self._split_tool_of(card)), sid,
+                    "refinement", late=not bool(shell or pty_pid))
                 self._rename_for_role(sid, cid, "refine", str(card.get("area") or ""))
                 self._refine_baseline.pop(cid, None)
                 self._spawn_shell_pids.pop(cid, None)
@@ -12166,10 +12518,16 @@ class BoardVerbsMixin:
             if proof_refused else
             dispatch.first_run_hint(card.get("tool"), "Refine")
             or "the refinement session never appeared")
+        # A splitting run that never appeared is one try, not a note on the
+        # card: it is tried again, and the second failure says why.
+        note = error
+        if (self._split_running(card) and self._note_split_ended(
+                dict(card, refine_state=""))):
+            note = ""
         self._board.update(cid, {
             "refine_state": "",
             "dispatched_at": None,
-            "dispatch_error": error,
+            "dispatch_error": note,
             # A batch member that never bound leaves its batch with the link.
             "batch_id": "",
             "batch_rank": "",
@@ -12712,6 +13070,8 @@ class BoardVerbsMixin:
                 logger.debug("friction card not counted", exc_info=True)
         size_note = (await loop.run_in_executor(None, self._size_note, card)
                      if resolved_plan else "")
+        if size_note:
+            self._note_split_asked(card["id"], session_id)
         return {"ok": True, "detail": "added to the board",
                 "size_note": size_note,
                 "card_id": card["id"], "column": card["column_name"],
@@ -14640,6 +15000,9 @@ class BoardVerbsMixin:
                 busy = any(
                     str(k.get("column_name") or "") == "in_progress"
                     or str(k.get("queue_state") or "") == "queued"
+                    # Being split before its start (`docs/card-size.md`):
+                    # the goal's own flush takes it out of the queue.
+                    or self._split_running(k)
                     or str(k.get("id") or "") in preparing
                     or board_queue.run_active(k, active)
                     or goals.awaiting_merge(k)
@@ -14796,6 +15159,7 @@ class BoardVerbsMixin:
             parked = board_queue.decision_pending(k)
             in_progress = str(k.get("column_name") or "") == "in_progress"
             if (str(k.get("queue_state") or "") == "queued"
+                    or self._split_running(k)
                     or str(k.get("id") or "") in preparing
                     or (in_progress
                         and str(k.get("link_state") or "") in (

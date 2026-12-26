@@ -91,6 +91,12 @@ final class LookPresses: ObservableObject {
         }
     }
 
+    /// Dropped unsent with nothing counted: another route made the choice.
+    func discard() {
+        guard current != nil else { return }
+        dropUnsent()
+    }
+
     /// The held press is dropped unsent.
     func undo() {
         let action = held?.action
@@ -157,10 +163,14 @@ struct LookUndoToast: View {
     private let seconds: Double
     private let undo: () -> Void
 
+    /// False where the window binds ⌘Z itself, over every held press.
+    private let bindsKey: Bool
+
     init(press: LookPresses.Press, seconds: Double = BoardUndoOffer.seconds,
-         undo: @escaping () -> Void) {
+         bindsKey: Bool = true, undo: @escaping () -> Void) {
         self.press = press
         self.seconds = seconds
+        self.bindsKey = bindsKey
         self.undo = undo
     }
 
@@ -182,10 +192,12 @@ struct LookUndoToast: View {
         .lookGlass(in: shape)
         .fixedSize()
         .background {
-            LookChord(character: "z") { typing in
-                guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
-                undo()
-                return true
+            if bindsKey {
+                LookChord(character: "z") { typing in
+                    guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
+                    undo()
+                    return true
+                }
             }
         }
     }

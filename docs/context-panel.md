@@ -31,13 +31,13 @@ nothing selects itself on open, arrows walk agents only while one is open,
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first
-row draws `LivePulse`, the five-cell strip, the **Map** (`FleetMapPane`,
-**expand**; `fleet_map_portrait_pressed` `where` = `dashboard` /
-`map_full`) beside Needs you / Under way / Recently landed / limits, then machine
+row draws the answer band (`AskBand`, *Answering in place*), the five-cell
+strip, the **Map** (`FleetMapPane`, **expand**; `fleet_map_portrait_pressed`
+`where` = `dashboard` / `map_full`) beside Under way / Recently landed / limits, then machine
 (`GET /api/vitals-history` every 15 s while shown) and using this Mac, and below
 the fold *what is using this Mac* (`GET /api/processes` every 5 s) and the local model. **It follows the project
-rail**: its headline picker (All, or one project) writes the rail's choice, which
-the strip, the Map and the lists keep (`DashboardRules.inScope`); the
+rail**: the rail's choice is what the band, the strip, the Map and the lists keep
+(`DashboardRules.inScope`; the band's "+N elsewhere" goes back to All); the
 prompt reads `~/dashboard/<scope>`; machine, limits, spend stay fleet-wide. Ages ride `DashboardAgeClock` leaf `TimelineView`s gated on
 `client.visible`; stages and the session → card map are cached
 (`DashboardCardCache`). It decides nothing itself (`DashboardRules`): every press goes through `PanelView`'s
@@ -189,18 +189,10 @@ The view switch, on the bar's left between mask and prompt, decides the left sid
 the **Lead Agents** tile at the foot of the project rail (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
-`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). Reports is the scout-report list in the board's place
-(`RailLayout.LeftPane.reports`, `ScoutReportsPane`), the rail its search and
-project rows (`ScoutReportsRail`); Escape closes a report, then the tab
-(`closeReport`, `leaveReports`); `docs/sealed-reads-contract.md` holds
-the two reads. The column opens with the shared `PageColumnHeader` (`# reports`,
-freshness, Refresh, ‹ Board), then `Search reports`, a newest / oldest / verdict switch
-(`ScoutReportSort`, `UserDefaults` `scoutReportsSort`) and project rows with
-counts; a row draws confidence and checked badges when sent (`ScoutReportBadges`, byte-pinned with the
-phone); the reader's Card line opens the card window (`onOpenCard`) and each
-Follow-up files a Prep card through `board_create`, the second press confirming
-(`ScoutFollowUp`); the keyboard walk is `ScoutReportListNav` over
-`ScoutReportsPane.shown`. History is the desk-only
+`control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
+`LibraryView`) is plans and scout reports in one page, the waiting plans on
+top (`docs/panel-window-contract.md`, *The Library*;
+`docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
 full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
 (`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
 headline naming where cards lose time, three figures with their change on the
@@ -276,11 +268,11 @@ card's summary or steps — say what this is. `Inbox.sentence(for:refusal:
 queueReason:)` is **Dark Army's own words or nothing** (refusal, then queue
 reason), drawn only where non-empty.
 
-**The inbox routes; it does not answer, on both surfaces.** The whole row
-is one press: a session entry calls `show(_ row:)`, a card entry
-`showCard(card:)`; the phone opens the agent or card sheet. Every board
-verb, the answer box and the Mac's permission verdict live on the destination;
-only the phone's row answers a permission ask (`docs/phone-contract.md`). **One verb,
+**What can be answered is answered where it is read, on both surfaces**
+(the Mac: `docs/answering-in-place.md`; the phone:
+`docs/phone-contract.md`). The rest opens: a session entry calls `show(_
+row:)`, a card entry `showCard(card:)`; every board verb and the answer box
+live on the destination. **One verb,
 one meaning: Dismiss.** A row's Dismiss (a 24pt × on the Mac, 5 s Undo; a swipe on
 the phone) and the header's **Dismiss all** (armed then confirmed, disarmed by a changed list; on the Mac in the toolbar's list and the Dashboard's, `NeedsYouDismiss`, whose held rows join `NeedsYou.build`'s `acks`)
 are `inbox_ack` — a daemon-shared hide until the subject changes; **a
@@ -301,7 +293,7 @@ buckets alone (`PhoneInbox.liveBuckets`), the Mac's `Category.live`.
 
 The phone restores the tab, the Menu (over the tab it stood on), its section, sheet trail and drafts after the
 lock and a cold launch, and reopens each agent on the page it was last left on (`docs/phone-contract.md`,
-*The phone comes back where you left it*). The phone's Comm page (behind the Menu), its shared
+*The phone comes back where you left it*). The phone's leads' chat (a row on Agents), its shared
 project choice and project screen: `docs/phone-contract.md`, *The Comm tab talks
 to Lead Agents*, *One project choice across every tab*, *Siri asks Dark Army*.
 An unchanged check-in redraws no phone tab (`docs/phone-contract.md`).

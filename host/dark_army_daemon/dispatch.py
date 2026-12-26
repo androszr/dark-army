@@ -841,6 +841,35 @@ def normalise_default_tool(tool) -> str:
     value = str(tool or "").strip()
     return value if value in _EXECUTABLES else DEFAULT_TOOL
 
+#: A press on a card too big to build (`docs/card-size.md`): the reply, the
+#: queued card's words while another card goes first, and the words when two
+#: splitting sessions ended without stages.
+SPLITTING_NOTE = ("This card is too big, so it is being split into stages "
+                  "first. The first stage then starts by itself.")
+SPLIT_TURN_REASON = ("Too big for one card. It is split into stages when its "
+                     "turn comes.")
+BEING_SPLIT_LINE = "Being split into stages"
+#: The same, where nothing starts by itself (`board_autostart` off).
+SPLITTING_NOTE_BY_HAND = (
+    "This card is too big, so it is being split into stages first. Automatic "
+    "starting is off, so press Start on the first stage once it is split.")
+SPLIT_TURN_BY_HAND = ("Too big for one card. Automatic starting is off, so "
+                      "press Start again to split it.")
+SPLIT_FAILED_BY_HAND = (
+    "This card is too big, and splitting it did not work. Press Start to try "
+    "again.")
+SPLIT_GAVE_UP_REFUSAL = (
+    "This card is too big, and splitting it did not work twice. Press Start "
+    "to try again, or ask a Lead Agent to split it.")
+
+
+def is_split_reply(detail) -> bool:
+    """A start answered by a split: the press was taken, nothing to retry.
+    `SPLIT_TURN_BY_HAND` is not one: nothing opened and nothing will."""
+    return detail in (SPLITTING_NOTE, SPLITTING_NOTE_BY_HAND,
+                      SPLIT_TURN_REASON)
+
+
 def is_transient(detail: str) -> bool:
     """Whether a `guard()` refusal will pass on its own.
 
@@ -1407,6 +1436,37 @@ def named_plan(card: dict) -> str:
     first = str(card.get("prompt") or "").lstrip().split("\n", 1)[0]
     match = _NAMED_PLAN.match(first.strip())
     return match.group(1).strip() if match else ""
+
+
+def split_prompt(card: dict, orders: str) -> str:
+    """The whole brief of a session that splits one too-big card's plan.
+
+    Complete in itself, so it works in a project whose own skill knows nothing
+    of stages, and it never opens with a slash command. `orders` is
+    `card_size.split_orders` for the card's plan.
+    """
+    card = card or {}
+    title = str(card.get("title") or "").strip()
+    path = str(card.get("plan_path") or "").strip()
+    return "\n".join([
+        "Split one card's plan into stages. This card is too big to build as "
+        "it is.",
+        "",
+        "Title: " + title,
+        "Plan: " + path,
+        "",
+        "Read the whole plan at that path. Change no product code. Ask the "
+        "person nothing. Check the plan against the project as it is now: you "
+        "may correct a path that no longer exists, and you add no work.",
+        "",
+        str(orders or ""),
+        "",
+        "If the split tool refuses, fix what its answer names and call it "
+        "again, at most two more times. Only after a yes, or after you have "
+        "given up, run `bash ~/.dark-army/dark-army-close-out --plan` if that "
+        "file exists, as the last thing a planning run does, and end your "
+        "turn.",
+    ])
 
 
 def refine_prompt(card: dict) -> str:
