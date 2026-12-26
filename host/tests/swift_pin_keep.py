@@ -51,6 +51,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "GoalThreadRule": (_T + "test_goal_thread_phone.py",),
     "SentPictures": (_T + "test_sent_pictures.py",),
     "LookRules": (_T + "test_mac_look.py",),
+    "AskRules": (_T + "test_mac_ask_first.py",),
     "AnotherPass": (_T + "test_change_request.py",),
     "RefusalRecovery": (_T + "test_refusal_recovery.py",),
     "AgentStateMark": (_T + "test_agent_state_mark.py",),
@@ -69,6 +70,8 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         _T + "test_phone_writes.py",
         _T + "test_terminal_socket.py",
         _T + "test_terminal_stream.py",
+        _T + "test_source_conventions.py::"
+        "test_the_panel_sends_x_bob_token_and_never_authorization",
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),

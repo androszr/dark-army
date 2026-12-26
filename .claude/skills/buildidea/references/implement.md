@@ -344,7 +344,7 @@ Run gates reached by the final delta:
 - While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; `full` means the picker failed and becomes `pytest-full`)
 - Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
-- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'`
+- Swift: `cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'`
 - Packaging/hooks: `cd host && ./build.sh --allow-untagged`
 - Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` (`name=` only, never `id=`). `later` waits for 6.10. A targeted run while fixing: `gate.sh run phone-targeted <dispatch> -- <Class>…`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): rerun on `simulator-pick`'s. Own phone (no `simctl create`, no `run phone`): `gate.sh simulator-own -- sh -c '… -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"'`. The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter
 
@@ -395,6 +395,7 @@ or do (mirror the plan's `## What this does` register), then report:
   an in-flight id names the other run's file, and it is that run's to fix
 - files changed (`git diff --stat`), with the Phase 0 out-of-scope paths excluded
   from the count so the number means something
+- the implementer's `TESTS ADDED:` line
 - gate results, one plain line ("the whole test suite passes") with the raw
   output available on request — the role that owns each execution named, and
   skipped gates with their reasons

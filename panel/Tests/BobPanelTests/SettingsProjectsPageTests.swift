@@ -8,7 +8,7 @@ final class SettingsProjectsPageTests: XCTestCase {
     private func projectsRow(_ enrollment: Enrollment) -> SettingsRow {
         SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
-            enrollment: enrollment, recordingShortcut: false, unenrolArmed: nil)
+            enrollment: enrollment, recordingShortcut: false)
             .first { $0.id == "submenu:projects" }!
     }
 
@@ -72,7 +72,7 @@ final class SettingsProjectsPageTests: XCTestCase {
         let row = SettingsMenuModel.rows(
             settings: settings, context: DaemonClient.PanelContext(),
             enrollment: enrolled([("/a/proj", "proj"), ("/b/other", "other")]),
-            recordingShortcut: false, unenrolArmed: nil)
+            recordingShortcut: false)
             .first { $0.id == "submenu:projects" }!
         let layout = SettingsProjectsPage.build(projectsRow: row, selectedRoot: nil)
 

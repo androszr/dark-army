@@ -617,13 +617,17 @@ struct CommWorkingRow: View {
     /// thread busy two thirds of the time while the chat watched an agent
     /// work. The words are drawn into a fixed-size `Canvas`, whose layout is
     /// its frame and nothing it draws.
+    /// The dots change twice a second and the clock once, so that is how
+    /// often it ticks: even a painted tick has SwiftUI look the window over
+    /// (twelve a second were half a core, 26 Dec 2026).
+    static let tick: TimeInterval = 0.5
     static let wordsWidth: CGFloat = 220
     static let wordsHeight: CGFloat = 16
 
     var body: some View {
         Group {
             if step.line.isEmpty {
-                TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)) { context in
+                TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
                     Self.words(context.date.timeIntervalSince(start))
                 }
             } else {
@@ -635,7 +639,7 @@ struct CommWorkingRow: View {
                         .foregroundStyle(CommChatLook.cyber.opacity(0.9))
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 4, paused: !ticking)) { context in
+                    TimelineView(AnimationTimelineSchedule(minimumInterval: Self.tick, paused: !ticking)) { context in
                         Self.stepStrip(count: step.count, t: context.date.timeIntervalSince(start))
                     }
                 }
@@ -764,24 +768,14 @@ struct CommPhaseBar: View {
     }
 
     /// Two points: a moving glow while working (still under Reduce Motion
-    /// or a hidden panel), solid while waiting, nothing otherwise. Painted,
-    /// never laid out per frame.
+    /// or a hidden panel), solid while waiting, nothing otherwise. Played by
+    /// Core Animation (`LayerLoop`), never by the window's own layout.
     @ViewBuilder
     private func sweep(_ tint: Color) -> some View {
         switch phase {
         case .working where !reduceMotion:
-            TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: !ticking)) { context in
-                Canvas { ctx, size in
-                    let span: CGFloat = 220
-                    let t = context.date.timeIntervalSinceReferenceDate
-                    let x = CGFloat(t.truncatingRemainder(dividingBy: 1.6) / 1.6) * (size.width + span) - span
-                    ctx.fill(Path(CGRect(x: x, y: 0, width: span, height: size.height)),
-                             with: .linearGradient(Gradient(colors: [tint.opacity(0), tint, tint.opacity(0)]),
-                                                   startPoint: CGPoint(x: x, y: 0),
-                                                   endPoint: CGPoint(x: x + span, y: 0)))
-                }
-            }
-            .frame(height: 2)
+            LayerLoop(kind: .sweep, tint: tint, moving: ticking)
+                .frame(height: 2)
         case .working:
             Rectangle().fill(tint.opacity(0.6)).frame(height: 2)
         case .needsYou:
@@ -821,7 +815,7 @@ struct CommHelperRow: View {
     @State private var since = Date()
 
     private var schedule: AnimationTimelineSchedule {
-        AnimationTimelineSchedule(minimumInterval: 1.0 / 12, paused: !ticking)
+        AnimationTimelineSchedule(minimumInterval: CommWorkingRow.tick, paused: !ticking)
     }
 
     var body: some View {

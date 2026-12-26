@@ -11,11 +11,10 @@ final class SettingsRestoreTests: XCTestCase {
                                      base: DaemonClient.Settings())
     }
 
-    private func tree(_ s: DaemonClient.Settings, armed: String? = nil) -> [SettingsRow] {
+    private func tree(_ s: DaemonClient.Settings) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: s, context: DaemonClient.PanelContext(),
-            enrollment: Enrollment(), recordingShortcut: false,
-            unenrolArmed: nil, restoreSettingsArmed: armed)
+            enrollment: Enrollment(), recordingShortcut: false)
     }
 
     private func row(_ t: [SettingsRow], _ id: String) -> SettingsRow? {
@@ -66,16 +65,20 @@ final class SettingsRestoreTests: XCTestCase {
         XCTAssertTrue(r.tooltip.contains("the relay's live link"))
     }
 
-    func testArmedTitleNamesBothCountsAndTheRestart() {
-        let r = row(tree(settings(full), armed: "s1"), SettingsMenuModel.restoreRowId)!
-        XCTAssertTrue(r.title.contains("40"), r.title)
-        XCTAssertTrue(r.title.contains("2"), r.title)
-        XCTAssertTrue(r.title.contains("restart"), r.title)
+    func testTheQuestionNamesTheCountAndTheRestart() {
+        var facts = SettingsAsks.Facts()
+        facts.restore = settings(full).settingsRestore
+        let ask = SettingsAsks.ask(for: .restoreSettings(stamp: "s1"),
+                                   rowId: SettingsMenuModel.restoreRowId, facts: facts)
+        XCTAssertEqual(ask?.title, "Put back 40 settings and restart?")
+        XCTAssertTrue(ask?.detail.contains("the relay's live link") ?? false)
     }
 
-    func testAnOldArmedStampDrawsUnarmed() {
-        let r = row(tree(settings(full), armed: "old"), SettingsMenuModel.restoreRowId)!
-        XCTAssertEqual(r.title, SettingsMenuModel.restoreTitle)
+    func testAnOldStampAsksNothing() {
+        var facts = SettingsAsks.Facts()
+        facts.restore = settings(full).settingsRestore
+        XCTAssertNil(SettingsAsks.ask(for: .restoreSettings(stamp: "old"),
+                                      rowId: SettingsMenuModel.restoreRowId, facts: facts))
     }
 
     func testUnreadableIsGreyedWithItsReason() {
@@ -103,17 +106,8 @@ final class SettingsRestoreTests: XCTestCase {
                        "The last-good copy changed since the row was drawn.")
     }
 
-    func testFirstPressArmsAndAnotherCustomPressDisarms() {
-        let state = SettingsWindowState()
-        let actions = SettingsActions(client: DaemonClient(), state: state)
-        actions.handleCustom(.restoreSettings(stamp: "s"))
-        XCTAssertEqual(state.restoreSettingsArmed, "s")
-        actions.handleCustom(.copyDeskToken)
-        XCTAssertNil(state.restoreSettingsArmed)
-    }
-
     /// The Chief Agent's hand-off press (`pressRow`) can never start a restore.
-    func testAHandOffPressNeverArmsOrFiresTheRestore() {
+    func testAHandOffPressNeverAsksOrFiresTheRestore() {
         let client = DaemonClient()
         client.context.settings = settings(full)
         let state = SettingsWindowState()
@@ -123,7 +117,7 @@ final class SettingsRestoreTests: XCTestCase {
                                             rows: actions.rows()))
         for _ in 0..<2 {
             XCTAssertFalse(actions.pressRow(id: SettingsMenuModel.restoreRowId, wanted: nil))
-            XCTAssertNil(state.restoreSettingsArmed)
+            XCTAssertNil(state.ask)
         }
     }
 }

@@ -125,7 +125,7 @@ struct UsageBarRing: View {
             }
             // The shapes carry the padding, never the label, so the fitted
             // size stays ring + gap + figure.
-            .background(Capsule().fill(lit ? SignalTokens.raised : Color.clear).padding(-2))
+            .background(Capsule().fill(lit ? Theme.raised : Color.clear).padding(-2))
             .overlay(Capsule().stroke(pinned ? Theme.hair : Color.clear, lineWidth: 1).padding(-2))
             .contentShape(Capsule())
         }

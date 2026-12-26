@@ -243,9 +243,11 @@ they did not have:
   verb for it. The answer is the person's, `board_decision_answer` — a desk
   verb on `BOARD_ACTIONS`, both phone tuples and `_LAN_BOARD`, in
   `BOT_NEVER_ACTIONS` and not on `SESSION_ACTIONS` — and answering starts
-  nothing. It types the answer into the card's live session as a
-  `{"kind": "user"}` event through the steering lane
-  (`_decision_push_now`) and the next start's prompt carries the question
+  nothing. It sends the answer to the card's live session by the reply box's
+  own route through the steering lane, so a started card with no channel has
+  it typed into its terminal; the card says when it did not arrive and offers
+  Send again (`docs/steering-queue.md`, *An answer on a card*). The next
+  start's prompt carries the question
   and the answer (`dispatch.decision_block`). A plan declaring a Door
   and a Cleanup also adds `dispatch.door_block`, which orders the close
   report's last two `**Changed:**` bullets (`Door: …`, `Cleanup: …`) and the

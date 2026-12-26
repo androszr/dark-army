@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from dark_army_daemon.board import parse_ids
 from dark_army_daemon import board_workflow
 
 
@@ -748,7 +749,8 @@ async def test_attach_never_overwrites_a_persons_dependencies(
     d, store = _attach_harness(tmp_path, monkeypatch)
     try:
         mine, _ = store.create({"title": "mine", "root": str(tmp_path)})
-        store.create({"title": "the plan's", "root": str(tmp_path)})
+        theirs, _ = store.create(
+            {"title": "the plan's", "root": str(tmp_path)})
         path = tmp_path / "plan.md"
         path.write_text("- **Depends on:** the plan's\n")
         card, _ = store.create({"title": "x", "root": str(tmp_path)})
@@ -757,7 +759,9 @@ async def test_attach_never_overwrites_a_persons_dependencies(
                                   "refine_state": "live"})
         attached, detail = await d.attach_plan_by_session("r", str(path))
         assert attached is not None, detail
-        assert store.get(card["id"])["blocked_by"] == mine["id"]
+        # The person's wait stays; the plan's joins it.
+        assert parse_ids(store.get(card["id"])["blocked_by"]) == [
+            mine["id"], theirs["id"]]
     finally:
         store.close()
 

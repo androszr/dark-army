@@ -387,3 +387,108 @@ final class TerminalKeyboardOnOpenTests: XCTestCase {
         XCTAssertTrue(up)
     }
 }
+
+/// Away, the terminal pane's coordinator: it says `live` only about a frame
+/// that has arrived. A never-started client, and its two sinks called by hand.
+@MainActor
+final class AwayTerminalStateTests: XCTestCase {
+    private var client: PhoneClient!
+    private var coordinator: PhoneTerminalHost.Coordinator!
+    private var view: TerminalView!
+    private var links: [Bool] = []
+    private var states: [AwayTerminalFeed.State?] = []
+
+    private func open(session: String = "s") async throws {
+        client = PhoneClient()
+        links = []
+        states = []
+        view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        coordinator = PhoneTerminalHost.Coordinator(
+            client: client, onSize: { _, _ in }, onTitle: { _ in }, onNote: { _ in },
+            onExit: {}, onLink: { [unowned self] in links.append($0) }, onSpoken: { _ in })
+        coordinator.onFeed = { [unowned self] in states.append($0) }
+        coordinator.view = view
+        coordinator.away = true
+        coordinator.attach(session: session)
+        try await turn()
+    }
+
+    private func turn() async throws { try await Task.sleep(nanoseconds: 200_000_000) }
+
+    private func frame(_ text: String, painted: Bool = true) -> TerminalBytesFrame {
+        var frame = TerminalBytesFrame()
+        frame.available = true
+        frame.painted = painted
+        frame.data = Data(text.utf8).base64EncodedString()
+        return frame
+    }
+
+    private var rows: String {
+        let terminal = view.getTerminal()
+        return (0..<terminal.rows).compactMap {
+            terminal.getLine(row: $0)?.translateToString(trimRight: true)
+        }.joined(separator: "\n")
+    }
+
+    override func tearDown() async throws { coordinator?.shutdown() }
+
+    func testNothingSaysLiveBeforeAFrame() async throws {
+        try await open()
+        XCTAssertFalse(links.contains(true))
+        XCTAssertEqual(states.last, .connecting)
+        client.onTerminalBytes?(frame("hello"))
+        XCTAssertEqual(links.last, true)
+        XCTAssertEqual(states.last, .live)
+    }
+
+    func testARefusedFrameIsLostWithItsReason() async throws {
+        try await open()
+        var refused = TerminalBytesFrame()
+        refused.reason = "not hosted here"
+        client.onTerminalBytes?(refused)
+        XCTAssertEqual(states.last, .lost(reason: "not hosted here"))
+        XCTAssertFalse(links.contains(true))
+        refused.reason = ""
+        client.onTerminalBytes?(refused)
+        XCTAssertEqual(states.last,
+                       .lost(reason: PhoneTerminalHost.Coordinator.notHostedNote))
+    }
+
+    func testTwoFailuresOnceLiveAreLost() async throws {
+        try await open()
+        client.onTerminalBytes?(frame("hello"))
+        client.onTerminalTrouble?("one")
+        XCTAssertEqual(states.last, .live)
+        client.onTerminalTrouble?("two")
+        XCTAssertEqual(states.last, .lost(reason: "two"))
+        XCTAssertEqual(links.last, false)
+        XCTAssertTrue(rows.contains("hello"), "words already drawn stay")
+    }
+
+    func testAskAgainKeepsTheText() async throws {
+        try await open()
+        client.onTerminalBytes?(frame("hello"))
+        client.onTerminalTrouble?("one")
+        client.onTerminalTrouble?("two")
+        coordinator.askAgain()
+        try await turn()
+        XCTAssertEqual(states.last, .connecting)
+        XCTAssertTrue(rows.contains("hello"), "Try again never blanks the words")
+        client.onTerminalBytes?(frame("world"))
+        XCTAssertEqual(states.last, .live)
+        XCTAssertTrue(rows.contains("world"))
+    }
+
+    func testAFrameOfAnOlderGenerationChangesNothing() async throws {
+        try await open()
+        let old = client.onTerminalBytes
+        let oldTrouble = client.onTerminalTrouble
+        coordinator.attach(session: "other")
+        try await turn()
+        let count = states.count
+        old?(frame("stale"))
+        oldTrouble?("stale")
+        XCTAssertEqual(states.count, count)
+        XCTAssertFalse(rows.contains("stale"))
+    }
+}

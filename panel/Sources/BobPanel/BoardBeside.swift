@@ -35,6 +35,17 @@ struct BoardBeside: Layout {
         proposal.replacingUnspecifiedDimensions()
     }
 
+    /// No guide of its own: nothing outside lines up with a pane's insides.
+    /// The default asks every child, and to answer the Board measured every
+    /// row it holds, on every frame of a scroll (26 Dec 2026).
+    func explicitAlignment(of guide: HorizontalAlignment, in bounds: CGRect,
+                           proposal: ProposedViewSize, subviews: Subviews,
+                           cache: inout ()) -> CGFloat? { nil }
+
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect,
+                           proposal: ProposedViewSize, subviews: Subviews,
+                           cache: inout ()) -> CGFloat? { nil }
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
                        subviews: Subviews, cache: inout ()) {
         let parts = Self.frames(in: bounds, dragged: dragged)

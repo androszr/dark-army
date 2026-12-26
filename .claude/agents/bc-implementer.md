@@ -67,6 +67,9 @@ experimental:
    test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
    On a re-dispatch the record exists and is never redone. It is not a gate,
    writes no ledger row and never runs once product code exists.
+   A test proves behaviour, not wording; prefer a new row in an existing table
+   to a new file. A check a finding named, and any security, data-loss or
+   destructive-action test, is always worth adding.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
@@ -129,7 +132,7 @@ other gate runs in the folder you are in, so from the checkout's top pass
 | Tests, touched (`pytest-touched`) | `gate.sh run pytest-touched <dispatch>`, **no command**: `tools/touched_tests.py` picks the files the change touches and the guard set (`gate.sh touched` prints the pick) | once at the end, after the targeted files and the other gates. The fix loop is `pytest-targeted` on the failing ids, then this once more |
 | Tests, full (`pytest-full`) | `python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers (`-n 8`), never one per core; it queues behind another agent's suite (`tools/suite_lock.py`) and a wait is not an attempt | **never of your own.** By hand it is refused (exit 2). It appears only when the picker itself fails (`full`): `run pytest-touched` then becomes this row, so keep it last. Two attempts: after a red run you fixed, at most once more. The card's one full run is the coordinator's, after the reviews |
 | Byte-compile (`compileall`) | `cd host && .venv/bin/python -m compileall -q dark_army_daemon dark_army_menubar` | any Python change |
-| Panel (`swift`) | `python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && swift test --skip-build'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
+| Panel (`swift`) | `python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'` — run in the foreground and waited on; **no edits until it returns** | any `panel/` change |
 | Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged` | `setup.py`, `build.sh`, `hooks.py`, packaging |
 | Phone (`phone`) | `SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh phone && SCRATCH=<scratch> bash .claude/skills/buildidea/gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone -destination "platform=iOS Simulator,name=<an available iPhone>" -skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"'` | only when `gate.sh phone` prints `PHONE: run` (an `ios/` path in the delta); **once** per dispatch: in dispatch 1 as soon as the targeted tests are green, later before `pytest-touched`; never otherwise — a `PHONE: later` is reported as `phone — later (final run)`, a `PHONE: skip` as `skipped — CI's phone job`. The iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`; never boot or shut one down (the helper starts it once and leaves it on); `gate.sh run` takes the suite lock. Targeted runs while fixing: `gate.sh run phone-targeted <dispatch> -- <Class>…`. Only `gate.sh run` judges crashes: its `SIMULATOR CRASHED` (exit 75) is not an attempt, run it again. `SIMULATOR LOOPING` (exit 75): that phone kept crashing and nothing was proved; run again on the one `simulator-pick` names. A phone of your own, never `simctl create` nor `run phone`: `gate.sh simulator-own -- sh -c '<command>'`, the command naming it `-destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN"` (the one `id=`). The `simulator --` form judges none: on a red run there with a new `SpringBoard-*.ips` for that iPhone, run it once more. A test never forks; it starts a fresh interpreter. The destination is `name=` only, never `id=` (refused before building, not an attempt). The verifier proves the run with `gate.sh reuse phone`, so a later edit or a narrowed command builds again; `-only-testing` while fixing is no licence for extra full runs |
 
@@ -167,7 +170,7 @@ verifier's table and nothing the verifier ran satisfies yours. Your last
 green `pytest-touched`, `swift` and `phone` logs can spare the verifier a second run, but
 only if its own `gate.sh reuse` re-proves them: run each through `gate.sh run`
 with the canonical command (for the panel, `gate.sh run swift <d> -- sh -c
-'swift build --build-tests && swift test --skip-build'`) and edit nothing after
+'swift build --build-tests && python3 ../tools/panel_tests.py'`) and edit nothing after
 the touched run.
 
 **A red test is not automatically yours.** On `main` other runs build in the same
@@ -268,6 +271,7 @@ PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
 NOTES: <deviations from the plan and why>
 TESTS-FIRST: <the helper's status line>
+TESTS ADDED: <the line of `loop.py tests-added --scratch "$SCRATCH"`, in .claude/skills/buildidea/>
 UNCHECKED: <numbered steps a person must follow, then "Why not automated: …" —
   or "nothing; every check above ran">
 FOLLOW-UPS: <out-of-scope work discovered that the plan's Out of scope does not name, or "none">

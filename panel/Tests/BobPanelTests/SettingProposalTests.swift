@@ -11,7 +11,7 @@ final class SettingProposalTests: XCTestCase {
         SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
             enrollment: Enrollment(), devices: Devices(),
-            recordingShortcut: false, unenrolArmed: nil)
+            recordingShortcut: false)
     }
 
     private func compact(on: Bool = true) -> SettingProposal {
@@ -94,7 +94,7 @@ final class SettingProposalTests: XCTestCase {
                                            rows: tree)?.section, .general)
         let kill = try XCTUnwrap(
             SettingsLocator.hit(rowId: SettingsMenuModel.killRowId, rows: tree))
-        XCTAssertNil(kill.section)
+        XCTAssertEqual(kill.section, .thisMac)
         XCTAssertNil(SettingsLocator.hit(rowId: "toggle:nothing", rows: tree))
     }
 

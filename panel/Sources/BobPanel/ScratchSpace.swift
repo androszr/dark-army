@@ -141,14 +141,10 @@ enum ScratchSpaceRules {
         return note == couldNotMeasure ? "" : note
     }
 
-    static func freeTitle(_ r: ScratchSpaceReport?, armed: Bool, freeing: Bool) -> String {
+    static func freeTitle(_ r: ScratchSpaceReport?, freeing: Bool) -> String {
         if freeing { return freeingTitle }
         guard let r, r.available else { return "Free…" }
-        return armed ? armedTitle(r.freeableBytes) : "Free \(amount(r.freeableBytes))…"
-    }
-
-    static func armedTitle(_ bytes: Int64) -> String {
-        "Press again to free \(amount(bytes))"
+        return "Free \(amount(r.freeableBytes))…"
     }
 
     /// Whether the Free row can be pressed at all.
@@ -173,11 +169,5 @@ enum ScratchSpaceRules {
     /// timer, never while another section is open.
     static func shouldMeasure(section: SettingsSectionID, measuring: Bool) -> Bool {
         section == .advanced && !measuring
-    }
-
-    /// A new report that moves the freeable figure disarms the button, so the
-    /// armed label never names a stale amount.
-    static func disarmsOnNewReport(old: ScratchSpaceReport?, new: ScratchSpaceReport) -> Bool {
-        (old?.freeableBytes ?? 0) != new.freeableBytes
     }
 }

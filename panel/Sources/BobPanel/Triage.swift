@@ -464,16 +464,26 @@ final class RowActions: ObservableObject {
 
     func answerPermission(_ prompt: PermissionPrompt, allow: Bool,
                           agent: Agent, client: DaemonClient) {
+        AskPresses.shared.drop(session: agent.sessionId)
+        Task {
+            await sendPermission(prompt, allow: allow, agent: agent, client: client)
+        }
+    }
+
+    /// The verdict's awaitable half, handing back the daemon's result. A held
+    /// answer goes through here; a direct press goes through the name above.
+    @discardableResult
+    func sendPermission(_ prompt: PermissionPrompt, allow: Bool,
+                        agent: Agent, client: DaemonClient) async -> ActionResult {
         answered.insert(prompt.requestId)
         PanelAnalytics.track("permission_answer_pressed", ["allow": allow])
-        Task {
-            let result = await client.answer(prompt.requestId, allow: allow)
-            // Not restored on failure: every way this fails — the terminal
-            // answered first, the session ended — is a prompt that is gone. The
-            // daemon's words still land under the row, because "the terminal
-            // got there first" is worth knowing and costs nothing to say.
-            note(agent, result.ok ? "" : result.detail)
-        }
+        let result = await client.answer(prompt.requestId, allow: allow)
+        // Not restored on failure: every way this fails — the terminal
+        // answered first, the session ended — is a prompt that is gone. The
+        // daemon's words still land under the row, because "the terminal
+        // got there first" is worth knowing and costs nothing to say.
+        note(agent, result.ok ? "" : result.detail)
+        return result
     }
 
     /// Rows whose reply is in flight. HTTP-in-flight is not pruned by the
@@ -504,20 +514,18 @@ final class RowActions: ObservableObject {
     func reply(_ agent: Agent, text: String, client: DaemonClient) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        AskPresses.shared.drop(session: agent.sessionId)
+        Task { await sendReply(agent, text: text, client: client) }
+    }
+
+    @discardableResult
+    func sendReply(_ agent: Agent, text: String, client: DaemonClient) async -> ActionResult {
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
         PanelUsage.shared.sessionVerb(.reply)
-        Task {
-            let result = await client.reply(agent.sessionId, text: text)
-            if result.ok {
-                skipDwell.insert(agent.id)
-                note(agent, "")
-            } else {
-                sending.remove(agent.id)
-                cancelSendingTimeout(agent.id)
-                note(agent, result.detail)
-            }
-        }
+        let result = await client.reply(agent.sessionId, text: text)
+        settleSend(agent, result)
+        return result
     }
 
     /// Choose an option of the `AskUserQuestion` this row is stopped on.
@@ -532,22 +540,22 @@ final class RowActions: ObservableObject {
     /// land — no window that can type, a permission prompt owning the input
     /// line, or a question the terminal already dealt with.
     func answerQuestion(_ agent: Agent, index: Int, client: DaemonClient) {
-        picked[agent.id] = Picked(questionId: agent.question.id, index: index)
+        AskPresses.shared.drop(session: agent.sessionId)
+        let questionId = agent.question.id
+        Task { await sendAnswer(agent, questionId: questionId, index: index, client: client) }
+    }
+
+    @discardableResult
+    func sendAnswer(_ agent: Agent, questionId: String, index: Int,
+                    client: DaemonClient) async -> ActionResult {
+        picked[agent.id] = Picked(questionId: questionId, index: index)
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
         PanelUsage.shared.sessionVerb(.answer)
-        Task {
-            let result = await client.answerQuestion(
-                agent.sessionId, questionId: agent.question.id, index: index)
-            if result.ok {
-                skipDwell.insert(agent.id)
-                note(agent, "")
-            } else {
-                sending.remove(agent.id)
-                cancelSendingTimeout(agent.id)
-                note(agent, result.detail)
-            }
-        }
+        let result = await client.answerQuestion(
+            agent.sessionId, questionId: questionId, index: index)
+        settleSend(agent, result)
+        return result
     }
 
     /// Answer every question of a multi-question dialog in one press.
@@ -560,21 +568,32 @@ final class RowActions: ObservableObject {
     /// against the dialog it holds before the first keystroke, and refuses in
     /// words when the burst cannot land.
     func answerQuestions(_ agent: Agent, choices: [[Int]], client: DaemonClient) {
+        AskPresses.shared.drop(session: agent.sessionId)
+        let questionId = agent.question.id
+        Task { await sendAnswers(agent, questionId: questionId, choices: choices, client: client) }
+    }
+
+    @discardableResult
+    func sendAnswers(_ agent: Agent, questionId: String, choices: [[Int]],
+                     client: DaemonClient) async -> ActionResult {
         sending.insert(agent.id)
         armSendingTimeout(agent.id)
         PanelUsage.shared.sessionVerb(.answer)
-        Task {
-            let result = await client.answerQuestions(
-                agent.sessionId, questionId: agent.question.id,
-                indexes: choices)
-            if result.ok {
-                skipDwell.insert(agent.id)
-                note(agent, "")
-            } else {
-                sending.remove(agent.id)
-                cancelSendingTimeout(agent.id)
-                note(agent, result.detail)
-            }
+        let result = await client.answerQuestions(
+            agent.sessionId, questionId: questionId, indexes: choices)
+        settleSend(agent, result)
+        return result
+    }
+
+    /// A send that resumes the session: kept on success, let go on a refusal.
+    private func settleSend(_ agent: Agent, _ result: ActionResult) {
+        if result.ok {
+            skipDwell.insert(agent.id)
+            note(agent, "")
+        } else {
+            sending.remove(agent.id)
+            cancelSendingTimeout(agent.id)
+            note(agent, result.detail)
         }
     }
 

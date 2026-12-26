@@ -114,7 +114,10 @@ def test_a_restored_reviewer_is_not_dropped_before_the_fleet_lists_it(daemon):
     assert d._bind_consults({}, time.time()) is False
     assert "c1" in d._consults
     assert d._bind_consults({}, time.time() + 1000) is True
-    assert "c1" not in d._consults
+    # A Review & merge is only marked: the loop's settle step drops it or
+    # gives the card its place back.
+    assert d._consults["c1"]["ended"] == "left"
+    assert d._bind_consults({}, time.time() + 1000) is False
 
 
 @pytest.mark.parametrize("raw", [None, [], {"consults": "x"},

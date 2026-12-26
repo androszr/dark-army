@@ -324,9 +324,11 @@ extension DaemonClient {
 /// decrypt tail and the thinking pulse.
 enum CommChatLook {
     static let cyber = Color(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255)
+        .inLight(Look.accent)
     /// "Your turn": the one blue, apart from the working green by hue and
     /// by lightness (`CommChat.Phase`).
     static let turn = Color(red: 0x7c / 255, green: 0xb4 / 255, blue: 0xff / 255)
+        .inLight(Look.text)
     static let personFill = Theme.accent.opacity(0.14)
     static let personStroke = Theme.accent.opacity(0.38)
     static let agentFill = Theme.raised
@@ -376,15 +378,10 @@ struct CommCaret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let pulse = reduceMotion ? 1 : 0.45 + 0.55 * (0.5 + 0.5 * sin(t * 2 * .pi / 1.1))
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(CommChatLook.cyber.opacity(pulse))
-                .frame(width: size * 0.55, height: size * 1.05)
-                .shadow(color: CommChatLook.cyber.opacity(0.7 * pulse), radius: 4)
-        }
-        .accessibilityHidden(true)
+        LayerLoop(kind: .breath(corner: 1.5, low: 0.45, seconds: 1.1, halo: true),
+                  tint: CommChatLook.cyber, moving: !reduceMotion)
+            .frame(width: size * 0.55, height: size * 1.05)
+            .accessibilityHidden(true)
     }
 }
 
@@ -789,6 +786,7 @@ struct MissionChatPane: View {
         let decision = ChiefTalkDecision.after(words: words, canAsk: canAsk, questions: questions)
         if case .pick(let index) = decision, let open = ChiefTalkPick.openQuestion(questions) {
             let sid = session
+            AskPresses.shared.drop(session: sid)
             Task { @MainActor in
                 _ = await client.answerQuestion(sid, questionId: open.id, index: index)
             }
@@ -1550,6 +1548,8 @@ struct MissionChatPane: View {
         // pressed line ("/clear", a chip), which is no answer.
         let own = ownWords && expanded == text ? ChiefTalkPick.ownWordsQuestion(questions) : nil
         let words = CommRules.line(from: expanded)
+        // Words that answer his open question drop an answer still held here.
+        if own != nil, !words.isEmpty { AskPresses.shared.drop(session: sid) }
         Task { @MainActor in
             let result: ActionResult
             if let own, !words.isEmpty {
@@ -2382,10 +2382,12 @@ private struct CommChipButton: View {
 struct CommMatrixRainMac: View {
     var paused: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let atlas = CommMatrixRain.atlas(font: Theme.mono(CommMatrixRain.glyphSize),
-                                         head: Theme.text, trail: CommChatLook.cyber)
+                                         head: Theme.text, trail: CommChatLook.cyber,
+                                         scheme: scheme)
         TimelineView(.animation(minimumInterval: 1.0 / 15, paused: paused || reduceMotion)) { context in
             Canvas { ctx, size in
                 CommMatrixRain.paint(&ctx, size: size,
@@ -2431,14 +2433,16 @@ enum CommMatrixRain {
     @MainActor private static var atlases: [String: Atlas] = [:]
 
     /// The glyphs in `trail` (lit) and `head` (bright) at `font`, rendered
-    /// by the same `Text` a frame used to lay out, at 2x.
+    /// by the same `Text` a frame used to lay out, at 2x, in the view's
+    /// `scheme`: a picture drawn off screen is light unless told.
     @MainActor
-    static func atlas(font: Font, head: Color, trail: Color) -> Atlas {
-        let key = "\(font)|\(head)|\(trail)"
+    static func atlas(font: Font, head: Color, trail: Color, scheme: ColorScheme) -> Atlas {
+        let key = "\(font)|\(head)|\(trail)|\(scheme)"
         if let held = atlases[key] { return held }
         func pictures(_ color: Color) -> [Image] {
             glyphs.map { glyph in
-                let renderer = ImageRenderer(content: Text(glyph).font(font).foregroundColor(color))
+                let renderer = ImageRenderer(content: Text(glyph).font(font).foregroundColor(color)
+                    .environment(\.colorScheme, scheme))
                 renderer.scale = 2
                 guard let image = renderer.cgImage else { return Image(nsImage: NSImage(size: .zero)) }
                 return Image(decorative: image, scale: 2)

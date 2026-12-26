@@ -8,6 +8,15 @@ import Foundation
 /// passes per body. This is the one pass, and it reads nothing but the board
 /// and `BoardState`'s filter and query, so it is a plain testable value.
 struct BoardVisible: Equatable {
+    /// Whether a tray spanning `top` to `bottom` is drawn: it reaches into the
+    /// viewport or the screenful on either side of it, so a scroll meets lines
+    /// already there.
+    static func near(top: CGFloat, bottom: CGFloat,
+                     seenTop: CGFloat, seenBottom: CGFloat) -> Bool {
+        let margin = max(0, seenBottom - seenTop)
+        return bottom >= seenTop - margin && top <= seenBottom + margin
+    }
+
     /// Every row's cards, in the column's order (`cardOrder`), after the
     /// project filter and the search. Folding is not applied here — that is
     /// `BoardState.rowFolded`'s, and a folded row still has its cards.

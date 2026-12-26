@@ -203,7 +203,7 @@ answer appears in a small bubble under the menu-bar strip, with no window
 opening. Plan: `plans/2026-12-17-hold-to-talk-mission-control.md`. The answer is
 words only: nothing is ever read aloud.
 
-**The target (21 Dec 2026).** Settings ▸ General ▸ *Talk by voice* has a second
+**The target (21 Dec 2026).** Settings ▸ General ▸ *Voice* has a second
 switch, **Talk goes to the Chief Agent** (`talk_to_chief`, on by default, read
 as `is not False`, set by the panel action `set_talk_to_chief`). On, a hold
 reads `fetchChief()` (his tab from `ProjectRailRules.chiefTab`, his row's
@@ -217,7 +217,7 @@ ends the hold refused in `TalkRules.askingLine(.chief)`. The bubble's button
 posts `.panelOpenComm` with object `"chief"`, routed by `PanelView` to
 `openChiefFromBanner(surface: "talk")`. Off, everything below is as before.
 
-**The switch and the key.** Settings ▸ General ▸ *Talk by voice*
+**The switch and the key.** Settings ▸ General ▸ *Voice*
 (`submenu:talk`, after Dictation): the switch `talk_enabled` (off by default)
 and the key `talk_shortcut` (`{key_code, modifiers, label}`, default
 Control-Option-Space, 49 / 786432). Both are menu-bar preferences set by the
