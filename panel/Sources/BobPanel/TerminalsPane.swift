@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Every terminal Dark Army hosts, in the board's place: project tabs on top,
-/// one tab per session under them, and the chosen session's own pane —
+/// one tab per session under them (`TerminalTabRow`), and the chosen session's own pane —
 /// `AgentDetailPane` opened on its Terminal tab, handed in by `PanelView` —
 /// filling the rest. The rail stays beside it, so Inbox and Agents remain one
 /// click away (`RailLayout.LeftPane.terminals`).
@@ -33,6 +33,18 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     /// The rail's chosen projects; empty is all. Only words for the empty
     /// state — `entries` and `gitRoots` arrive already scoped.
     var scope: Set<String> = []
+    /// What the tab row holds between presses, and how each tab is drawn;
+    /// the presses themselves are `PanelView`'s.
+    @ObservedObject var tabDesk: TerminalTabDesk
+    let tabItem: (TerminalTabs.Entry) -> TerminalTabItem
+    var daemonRefusal: TerminalTabRefusal?
+    var onNewTerminal: (() -> Void)?
+    var onTabAction: (String, TerminalTabMenu.Action) -> Void = { _, _ in }
+    var onTabRename: (String, String) -> Void = { _, _ in }
+    var onTabConfirm: (TerminalTabQuestion) -> Void = { _ in }
+    var onTabRetry: (String) -> Void = { _ in }
+    var onTabRenaming: (Bool) -> Void = { _ in }
+    var onTabKeyboard: (Bool) -> Void = { _ in }
     /// Every open project's folder, by name — the git switch lists them
     /// all, terminals or not.
     let gitRoots: [String: String]
@@ -97,7 +109,7 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                                  + scope.sorted().joined(separator: ", "),
                            line: BlankslateCopy.terminalsLine)
             } else {
-                sessionStrip
+                tabRow
                 Rectangle().fill(Theme.hair).frame(height: 1)
                 if let sid = shownSession {
                     content(sid)
@@ -108,6 +120,13 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .onChange(of: entries.map(\.sessionId), initial: true) { old, new in
+            followLost(old, new)
+            if !missionShown, !showGit { pin() }
+        }
+        .onChange(of: session) { _, now in
+            if now == nil, !missionShown, !showGit { pin() }
+        }
     }
 
     // MARK: the strips
@@ -219,75 +238,46 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                             + (item.waiting > 0 ? ", \(item.waiting) need you" : ""))
     }
 
-    private var sessionStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(entries) { entry in
-                    sessionTab(entry)
-                }
-            }
-            .padding(.horizontal, 12)
-        }
-        .frame(height: 40)
+    /// The waiting tabs first (`TerminalsScope.ordered`); the row holds the
+    /// drawn order while the pointer or a question is on it.
+    private var tabRow: some View {
+        TerminalTabRow(
+            items: TerminalsScope.ordered(entries).map(tabItem),
+            selected: shownSession,
+            desk: tabDesk,
+            daemonRefusal: daemonRefusal,
+            newTab: onNewTerminal.map {
+                .button(label: "New terminal", busy: false, press: $0)
+            },
+            onSelect: { sid in
+                guard let entry = entries.first(where: { $0.sessionId == sid }) else { return }
+                missionShown = false
+                project = entry.project
+                session = sid
+            },
+            onAction: onTabAction,
+            onRename: onTabRename,
+            onConfirm: onTabConfirm,
+            onRetry: onTabRetry,
+            onRenaming: onTabRenaming,
+            onKeyboard: onTabKeyboard)
     }
 
-    private func sessionTab(_ entry: TerminalTabs.Entry) -> some View {
-        let on = entry.sessionId == shownSession
-        return Button {
-            missionShown = false
-            project = entry.project
-            session = entry.sessionId
-        } label: {
-            HStack(spacing: 6) {
-                Text(entry.mark.glyph)
-                    .font(Theme.mono(11, weight: .bold))
-                    .foregroundStyle(Self.colour(entry.state))
-                    .frame(width: 10)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title)
-                        .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(entry.nickname.isEmpty || entry.nickname == entry.title
-                         ? entry.mark.word
-                         : "\(entry.nickname) · \(entry.mark.word)")
-                        .font(Theme.mono(9))
-                        .foregroundStyle(Self.colour(entry.state))
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // Every tab is one width, whatever its title; the full words
-            // are on the hover tip below.
-            .frame(width: Self.sessionTabWidth, alignment: .leading)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(on ? Color.primary.opacity(0.10) : .clear))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(on ? Self.colour(entry.state).opacity(0.6) : Theme.hair,
-                                  lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .help(Self.sessionTabTip(entry))
-        .accessibilityLabel(TerminalTabs.spoken(entry, selected: on))
+    /// The shown terminal is written down as soon as it is drawn, so an agent
+    /// that starts waiting later does not take the page.
+    private func pin() {
+        if session == nil, let shown = shownSession { session = shown }
     }
 
-    /// The fixed width of a session tab (the content, before padding).
-    static var sessionTabWidth: CGFloat { 170 }
-
-    /// The hover tip: the whole title, then who and what state, untruncated.
-    static func sessionTabTip(_ entry: TerminalTabs.Entry) -> String {
-        let who = entry.nickname.isEmpty || entry.nickname == entry.title
-            ? entry.mark.word
-            : "\(entry.nickname) · \(entry.mark.word)"
-        return "\(entry.title)\n\(who)"
+    /// The shown tab left: after a close the tab to its right is shown, else
+    /// its left; a session that ended by itself falls to the usual rule.
+    private func followLost(_ old: [String], _ new: [String]) {
+        guard let shown = session, old.contains(shown), !new.contains(shown) else { return }
+        if tabDesk.closedHere[shown] != nil {
+            session = TerminalTabOrder.neighbor(of: shown, old: tabDesk.drawn, new: new)
+        } else {
+            session = TerminalsScope.session(selected: nil, in: entries)
+        }
     }
 
     static func colour(_ state: TerminalTabs.State) -> Color {
@@ -300,6 +290,13 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 /// first. `PanelView.shownDetail` reads the same rule, so the keys and the
 /// pane never disagree.
 enum TerminalsScope {
+    /// The tabs in the order the Mac draws them: the ones waiting on a person
+    /// first (a failed turn and a question included), then the rest, each in
+    /// `TerminalTabs.entries`' order. The phone's order is its own.
+    static func ordered(_ entries: [TerminalTabs.Entry]) -> [TerminalTabs.Entry] {
+        entries.filter { $0.state == .waiting } + entries.filter { $0.state != .waiting }
+    }
+
     static func session(selected: String?, in entries: [TerminalTabs.Entry]) -> String? {
         if let selected, entries.contains(where: { $0.sessionId == selected }) {
             return selected

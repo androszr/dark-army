@@ -1220,6 +1220,11 @@
   }
  },
  "homes": {
+  "f3a3dea1c15b": {
+   "home": "AGENTS.md",
+   "anchor": "in `~/.dark-army` (keys) only a subfolder or `--include='*.jsonl'`",
+   "why": "Dark Army's own folder holds key files, so it is no longer named as free to search; the paragraph gives the safe form instead."
+  },
   "b262d7c259c3": {
    "home": "CLAUDE.md",
    "anchor": "cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider",
@@ -1344,8 +1349,8 @@
   },
   "19b73f2bbd57": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "close the window (`exempt.py off`), then re-dispatch `bc-implementer` with the FAIL list as `gaps`",
-   "why": "the exemption-window sentence takes its short form"
+   "anchor": "then re-dispatch `bc-implementer` once every checker has answered, the FAIL list first in its `gaps`",
+   "why": "26 Dec 2026: one repair takes every checker's findings"
   },
   "3456c3e73ef8": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1354,8 +1359,8 @@
   },
   "c4f6ede25063": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "close the window (`exempt.py off`), then re-dispatch `bc-implementer` with the **in-scope findings only** as `gaps`",
-   "why": "the exemption-window sentence takes its short form"
+   "anchor": "then the one repair takes the **in-scope findings only** into its `gaps`",
+   "why": "26 Dec 2026: one repair takes every checker's findings"
   },
   "c92daf598536": {
    "home": ".claude/skills/buildidea/references/implement-questions.md",
@@ -1456,13 +1461,13 @@
   },
   "14cc54baa9b3": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Once, at Phase 6.10: `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core",
+   "anchor": "Off a card branch, once (Phase 6.10): `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core",
    "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the full suite gate runs once, at Phase 6.10"
   },
   "3640b195c010": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "rules already written on those phases. An auditor `ITERATE` or a door `BLOCK` still returns to the implementer.",
-   "why": "The paragraph gained the RULE guarding-test sentence in the improvement-loop merge; the rule it stated is unchanged."
+   "anchor": "Then apply the `ITERATE` / `BLOCK` / out-of-scope filing rules already written on those phases, in the one repair",
+   "why": "26 Dec 2026: one repair takes every checker's findings"
   },
   "0e085271a616": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1501,7 +1506,7 @@
   },
   "e768379b06da": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "conditional security review → one full run → handoff. The plan file is the whole brief",
+   "anchor": "conditional security review → last check → handoff. The plan file is the whole brief",
    "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the flow gained the one full run"
   },
   "1b35c0a47aa7": {
@@ -1511,8 +1516,8 @@
   },
   "9ee2b7d85059": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "**fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says",
-   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the fast lane now goes through the full run"
+   "anchor": "skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10 once the verifier passes",
+   "why": "26 Dec 2026: the lane is read before the verifier is spawned"
   },
   "90798bc621d2": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1526,13 +1531,13 @@
   },
   "0146c1cdac4f": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Whole-suite gates queue on the machine-wide suite lock (`tools/suite_lock.py`), which `gate.sh run` applies to `pytest-full` and `swift`",
-   "why": "plans/2026-12-22-tests-one-full-run-per-card.md: the fast tier left the list of queued gates"
+   "anchor": "which `gate.sh run` applies to `pytest-full`, `swift` and `phone` (and the two `-targeted` app runs)",
+   "why": "26 Dec 2026: the targeted app runs queue too"
   },
   "5ee91ff881fe": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "- Phone, only on `gate.sh phone`'s `PHONE: run`, once per code: the iPhone's name is `bash .claude/skills/buildidea/gate.sh simulator-pick`, never boot or shut down one yourself (the helper starts it once and leaves it on); then `gate.sh run phone <dispatch> -- bash -c 'cd ios && xcodebuild test",
-   "why": "Rewritten so the phone is built once per code through gate.sh run, in the suite lock; why the helper boots the simulator stays in docs/machine-load.md, The phone's simulator tests."
+   "anchor": "Phone, the same, on `gate.sh phone --final`'s `PHONE: run`",
+   "why": "26 Dec 2026: affected classes while building, the whole suite at the merge"
   },
   "f9cb7a33baa3": {
    "home": "CLAUDE.md",
@@ -1551,8 +1556,8 @@
   },
   "d5c840abd7ae": {
    "home": ".claude/skills/buildidea/references/implement.md",
-   "anchor": "Packaging, saved data and destructive presses require integration review; access and secrets require security review.",
-   "why": "The integration review is narrowed to the three kinds of finding it caught."
+   "anchor": "each reads its own `.claude/agents/<role>.md` brief and all are read-only on a stable delta",
+   "why": "said once, on the panel; the triggers are the two phases' own"
   },
   "80fdebf23106": {
    "home": ".claude/skills/buildidea/references/implement.md",
@@ -1583,6 +1588,41 @@
    "home": ".claude/skills/buildidea/references/implement.md",
    "anchor": "swift build --build-tests && python3 ../tools/panel_tests.py",
    "why": "the panel suite runs through tools/panel_tests.py, eight processes for one (26 Dec 2026)"
+  },
+  "ee49030d0db0": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Phases 6.7, 6.8 and 6.9 **together**, beside the verifier, next heading.",
+   "why": "26 Dec 2026: the panel opens beside the verifier"
+  },
+  "f1e5a3d0abda": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "same message as the verifier, every reviewer that applies",
+   "why": "26 Dec 2026: the panel opens beside the verifier"
+  },
+  "71bfc7ffcf9d": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "**not every phone file**: a phone screen that draws a card is the verifier's to check",
+   "why": "the September history left, the rule stayed"
+  },
+  "6384b2e4388c": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Tool lists last for the session lifetime; a newly installed tool needs a new session, not retries",
+   "why": "already said earlier in the same phase"
+  },
+  "1c41264bd8c6": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "nothing else: not a push, a merge, or anything the plan does not name",
+   "why": "already said by the paragraph below it"
+  },
+  "2f8d7dbdfb72": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "Open with a 2–4 sentence plain-language summary of what the user can now see",
+   "why": "the sentence it introduces says the same"
+  },
+  "402645186d4b": {
+   "home": ".claude/skills/buildidea/references/implement.md",
+   "anchor": "read that plan now. Take the Phase 0 baseline snapshot now if this session did not already",
+   "why": "the file's opening already calls the plan the whole brief"
   }
  }
 }

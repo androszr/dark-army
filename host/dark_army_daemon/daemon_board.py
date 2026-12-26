@@ -20393,10 +20393,14 @@ class BoardVerbsMixin:
             status = ("lock_wait" if busy else
                       "timed_out" if failure == "timed out" else
                       "failed" if failure else "passed")
+            reruns, needs_card = await loop.run_in_executor(
+                None, self._lane_reruns_sync, log) \
+                if check_landing and status == "passed" and log else ([], [])
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
-                duration_seconds=seconds)
+                duration_seconds=seconds, rerun_tests=len(reruns))
+            await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
                     self._lane_landing_set(cid, ("busy", "lock"))

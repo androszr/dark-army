@@ -98,8 +98,9 @@ entry that matches nothing is named in a note and blocks nothing.
 Under `sandbox-exec` with the network denied, `--metrics=off` and the version
 check off, from an environment built from nothing with `HOME` and `TMPDIR` in a
 temporary folder, so no code leaves the Mac and no token or setting on it has
-an effect. It has 120 seconds; on a timeout only the process group the gate
-started is ended. Inside another sandbox (a Codex terminal) `sandbox-exec` may
+an effect. The whole scan has 300 seconds and no rule or file has a shorter limit
+of its own, which a busy Mac used to hit on the largest file; on a timeout
+only the process group the gate started is ended. Inside another sandbox (a Codex terminal) `sandbox-exec` may
 be refused, which is `failed`.
 
 ## The install

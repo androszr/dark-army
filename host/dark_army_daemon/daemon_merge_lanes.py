@@ -17,6 +17,7 @@ snapshot reads them on the executor.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -24,9 +25,9 @@ import shutil
 import subprocess
 import time
 
-from . import (dispatch, enrollment, git_fingerprint, merge_order,
-               merge_overlap, merges, project_scripts, subprocess_env,
-               work_record)
+from . import (card_source, dispatch, enrollment, git_fingerprint,
+               merge_order, merge_overlap, merges, papercut, project_scripts,
+               subprocess_env, work_record)
 
 logger = logging.getLogger("dark-army.merge-lanes")
 
@@ -47,6 +48,8 @@ _UNSURE = (merge_overlap.TOO_BIG, merge_overlap.TOO_MANY,
 _HAND_MAX = 50
 #: Where `node` lives when the app's own PATH is launchd's short one.
 _TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+#: How long a waiting card may be passed by cards it could not be compared with.
+PASSED_SECONDS = 4 * 3600.0
 #: Answers remembered by both tips and the main line's.
 _CACHE_MAX = 200
 #: Cards remembered as reviewed without the whole suite, oldest dropped.
@@ -54,6 +57,11 @@ _SKIPPED_MAX = 500
 _FAILED_CHECK = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b",
                            re.MULTILINE)
 _LOG_TAIL_BYTES = 256_000
+_RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
+                           re.MULTILINE)
+_RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
+                         re.MULTILINE)
+_RERUNS_MOST = 20
 
 
 def _without(table, key) -> dict:
@@ -428,7 +436,7 @@ class MergeLanesMixin:
                 line = self._review_merge_line(root, joining=cid)
         ahead = line[:line.index(cid)]
         for other in ([c for c, _e in reviewing] + [c for c, _e in pending]
-                      + merging + ahead):
+                      + merging + self._lane_ahead_holding(cid, ahead)):
             verdict = self._lane_relations.get((cid, other))
             if verdict is None or verdict[0]:
                 return held(other, "related",
@@ -445,6 +453,25 @@ class MergeLanesMixin:
         self._lane_said[cid] = (other, why)
         logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
                     other[:8], why)
+
+    def _lane_ahead_holding(self, cid: str, ahead: list) -> list:
+        """The cards of `ahead` that hold this one although they only wait.
+        One that could merely not be compared (`merge_overlap.CERTAIN`) holds
+        nobody: whichever goes first, the other brings the main line in and is
+        compared with it before it lands. After `PASSED_SECONDS` of waiting it
+        is passed no more, so a big card always gets its turn."""
+        now = time.time()
+
+        def holds(other: str) -> bool:
+            verdict = self._lane_relations.get((cid, other))
+            if verdict is None or not verdict[0] \
+                    or verdict[1] in merge_overlap.CERTAIN:
+                return True
+            since = self._press_since(
+                (self._card_press_waiting or {}).get(other))
+            return now - since >= PASSED_SECONDS
+
+        return [other for other in ahead if holds(other)]
 
     # -- what is remembered about a press --
 
@@ -738,6 +765,58 @@ class MergeLanesMixin:
                     root, card, one, card_why or why)[0]:
                 return title
         return next((t for _s, t in landings if t), "another change")
+
+    @staticmethod
+    def _lane_reruns_sync(log_path: str) -> tuple:
+        """`(tests that passed only when run again, those that need a card of
+        their own)`, off the end of a passed check's log. **Executor.**"""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                size = os.fstat(handle.fileno()).st_size
+                handle.seek(max(0, size - _LOG_TAIL_BYTES))
+                text = handle.read().decode("utf-8", "replace")
+        except OSError:
+            return [], []
+        return tuple(
+            list(dict.fromkeys(found.findall(text)))[:_RERUNS_MOST]
+            for found in (_RERUN_PASSED, _RERUN_CARD))
+
+    async def _lane_note_reruns(self, card: dict, passed: list,
+                                needs_card: list) -> None:
+        """The card says which tests passed only when run again, and a test
+        that keeps needing it gets a Prep card, once while that is open.
+        Never the reason a landing fails."""
+        if not passed:
+            return
+        try:
+            await self._board_call(
+                "add_message", str(card.get("id") or ""), "bob",
+                merges.RERUN_NOTE.format(", ".join(passed)), "note")
+            cards = await self._board_call("cards") or []
+            open_keys = {c.get("finding_key") for c in cards
+                         if c.get("column_name") != "done"}
+            for name in needs_card:
+                key = papercut.subject_key("tool", "busy-mac-test-" + hashlib
+                                           .sha256(name.encode()).hexdigest()[:12])
+                if key in open_keys:
+                    continue
+                filed, detail = await self.create_card({
+                    "title": merges.RERUN_CARD_TITLE.format(
+                        name.rsplit("/", 1)[-1])[:120],
+                    "summary": merges.RERUN_CARD_SUMMARY,
+                    "prompt": merges.RERUN_CARD_PROMPT.format(name),
+                    "project": str(card.get("project") or ""),
+                    "root": str(card.get("root") or ""),
+                    "column_name": "prep",
+                    "author": card_source.AUTHOR_DARK_ARMY,
+                    "filed_by": card_source.FILED_BY_PAPERCUT,
+                    "finding_key": key,
+                })
+                if filed is None:
+                    logger.warning("no card for a test run again: %s", detail)
+        except Exception:
+            logger.warning("could not note the tests run again", exc_info=True)
 
     @staticmethod
     def _lane_failed_check_sync(log_path: str, fallback: str) -> str:

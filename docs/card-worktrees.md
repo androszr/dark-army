@@ -1006,8 +1006,10 @@ writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
-and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
-branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
+and the Mac and phone suites when `panel/`/`ios/` differ between the old main
+line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
+the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
+each at
 low priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -1458,7 +1460,10 @@ script, takes the paragraph after this one unchanged.
 waits while a card in flight has no `lanes` marker (it began on an older
 build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
-unrelated card may pass a waiting one and a related one never does. Another
+unrelated card may pass a waiting one and a related one never does. A doubt
+(`merge_overlap.CERTAIN` names the answers that are none) holds a card back
+only from one at work: a card that merely waits is passed, for its first
+`PASSED_SECONDS` (4 h). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1466,7 +1471,8 @@ still waits. These reviews run only what their change touches
 `analytics/events.md`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
-added lines. No map, no node, a timeout, an unreadable answer or an odd path
+added lines, where a plain word (`finished`) counts only when it is called. Up to
+`MAX_DIFF_BYTES` (4 MB) of a card's changes are read; unread is related. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
 *The order of the line* (`merge_order.py`), one order for the line, the numbers
 on the cards and the landing: Dark Army's own next round first; then the order
@@ -1477,7 +1483,7 @@ on; in a circle the order is left as it was. A press not yet in the line is
 placed as one arriving now. `since` is never changed to move a card.
 *Why a card waits*: a pair that could not be compared says so on the card (too
 big to read, over `merge_overlap.MAX_DIFF_BYTES`; too many changed parts, over
-`MAX_QUERIES` queries of `MAX_NAMES` names; the comparison did not answer) and
+`MAX_QUERIES` queries of `MAX_NAMES` names or `MAX_FILES` files; the comparison did not answer) and
 in one log line; a card with no readable branch reads "could not be read", a
 pair not compared yet says just that. A comparison that failed is asked again
 after `UNSURE_SECONDS`. Where the code map ran out of time (a timeout or the
@@ -1809,8 +1815,12 @@ refusal would dequeue the card or refuse a person's press.
 
 **One seam.** Every automatic start asks `BobDaemon._auto_start_hold(root,
 cards=None, unmerged=None) -> str` (empty when free). The trip is its first
-rung and its words win; a later rung (the review-backlog hold) goes after it,
-never inline at a call site. It reads `self._merge_trips`, one dict
+rung and its words win. Then: more than `merge_trip.WAITING_MOST` (4) of the
+project's cards waiting to merge (in the line, or reviewed and not yet landed)
+hold that project; a landing of Dark Army's own checkout under way holds every
+project, to keep the Mac clear for its tests. Those two end by themselves and
+never hold a person's Start. A later rung goes after them, never inline at a
+call site. It reads `self._merge_trips`, one dict
 **replaced, never mutated**, with no git and no file read, so the executor's
 decisions and the snapshot's decoration may call it freely.
 

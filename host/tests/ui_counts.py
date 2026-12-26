@@ -65,7 +65,6 @@ HELP_SITES = {
     # the card's title, spoken the same way.
     "BoardQueueRow.swift": 1,
     "ChiefBanner.swift": 1,
-    "CommRail.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
     "DashboardStack.swift": 1,
@@ -79,8 +78,11 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
+    # A terminal tab's whole name on hover, and its × says which terminal it
+    # closes (25 Dec 2026: these two moved from `TerminalsPane` and
+    # `CommRail`).
+    "TerminalTabView.swift": 2,
     "UsageChip.swift": 1,
-    "TerminalsPane.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).
     # 2026-12-23 the new look's quiet icon buttons say what they do.
