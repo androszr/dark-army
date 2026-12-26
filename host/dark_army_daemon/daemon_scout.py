@@ -151,10 +151,15 @@ class ScoutAgentMixin:
         if not root:
             return
         state = self._scout_state()
-        # Kept in memory until it is whole: a quit half way collects again.
+        # Written before the first page is read, so a cut-off round is counted.
+        cut_off = sa.day_of(state, today)
+        if cut_off is not None:
+            state["days"].remove(cut_off)
         day = {"date": today, "at": now, "new": 0, "collecting": True,
+               "tries": int(sa._num((cut_off or {}).get("tries"))) + 1,
                "line": "Reading the sources now."}
         state["days"].append(day)
+        await self._scout_save()
         try:
             await self._scout_collect(root, day, today, now)
         except Exception:
@@ -348,10 +353,8 @@ class ScoutAgentMixin:
         return await asyncio.get_running_loop().run_in_executor(
             None, _plan_digest, path) if path else ""
 
-    async def _scout_let_go(self, card) -> bool:
-        """Remember the plan the person just started or approved. Nothing is
-        remembered of a card with no plan."""
-        digest = await self._scout_plan_digest(card)
+    def _scout_let_go(self, card, digest: str) -> bool:
+        """Remember the version of the plan the person started or approved."""
         if digest:
             self._scout_state()["ordered"].setdefault(
                 str(card.get("id") or ""), {"at": time.time(), "by": ""})[
@@ -376,11 +379,13 @@ class ScoutAgentMixin:
                         and c.get("root") == dispatch.normalise_root(root)))]
         if not his:
             return await start()
-        if any([await self._scout_let_go(card) for card in his]):
+        if any([self._scout_let_go(c, await self._scout_plan_digest(c))
+                for c in his]):
             await self._scout_save()
         self.track_event("scout_plan_start_pressed", {"count": len(his)})
         token = _PERSON_STARTS.set(
-            frozenset(str(c.get("id") or "") for c in his))
+            frozenset(str(c.get("id") or "") for c in his
+                      if not c.get("plan_path")))
         try:
             return await start()
         finally:
@@ -389,7 +394,8 @@ class ScoutAgentMixin:
     async def scout_plan_approved(self, card) -> None:
         """The person approved this card's plan (`api_server`)."""
         if card and card.get("filed_by") == card_source.FILED_BY_SCOUT \
-                and await self._scout_let_go(card):
+                and self._scout_let_go(
+                    card, str(card.get("plan_approved") or "")):
             await self._scout_save()
 
     async def scout_stamp_for(self, session_id: str) -> str:

@@ -28,6 +28,7 @@ import time
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
+from xml.parsers import expat
 
 from . import scouting
 
@@ -92,6 +93,7 @@ _TAG_RE = re.compile(r"<[^<>]*>")
 MAX_RAW = 8000
 MAX_PARTS = 200
 MAX_ENTRIES = 3000
+MAX_ELEMENTS = 300_000
 
 
 class Unreadable(Exception):
@@ -186,9 +188,11 @@ class _Pinned(http.client.HTTPSConnection):
                          context=ssl.create_default_context())
         self._address = address
         self.held = None
+        self.over = False
 
     def cut(self) -> None:
         """End the connection from another thread: whatever waits returns."""
+        self.over = True
         if self.held is not None:
             try:
                 socket.socket.shutdown(self.held, socket.SHUT_RDWR)
@@ -196,11 +200,15 @@ class _Pinned(http.client.HTTPSConnection):
                 pass
 
     def connect(self) -> None:
-        raw = socket.create_connection((self._address, 443), self.timeout)
+        raw = self.held = socket.create_connection(
+            (self._address, 443), self.timeout)
         try:
             self.sock = self.held = self._context.wrap_socket(
                 raw, server_hostname=self.host,
                 do_handshake_on_connect=False)
+            # The cut may have come while there was no socket to cut.
+            if self.over:
+                raise TimeoutError
             self.sock.do_handshake()
         except BaseException:
             raw.close()
@@ -217,12 +225,15 @@ def fetch(url: str) -> tuple:
                 or parts.port not in (None, 443):
             raise Unreadable("only ordinary https links are read")
         _family, address = public_address(parts.hostname or "")
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise Unreadable("it was too slow")
         path = (parts.path or "/") + ("?" + parts.query if parts.query else "")
         conn = _Pinned(parts.hostname or "", address)
+        conn.timeout = min(CONNECT_SECONDS, left)
         # A socket's own timeout starts again with every byte, so a server
         # that drips is ended from outside.
-        timer = threading.Timer(max(0.1, deadline - time.monotonic()),
-                                conn.cut)
+        timer = threading.Timer(left, conn.cut)
         timer.daemon = True
         timer.start()
         try:
@@ -257,7 +268,34 @@ def fetch(url: str) -> tuple:
 # --- a feed -----------------------------------------------------------------
 
 def _local(tag) -> str:
-    return str(tag).rsplit("}", 1)[-1].lower()
+    return str(tag).rsplit(":", 1)[-1].lower()
+
+
+def _tree(data: bytes):
+    """The feed's elements, named as written ("media:title").
+
+    Never `ET.fromstring`: it writes the whole namespace into every name, and
+    a declared default into every element, so a small feed with one long
+    namespace could take all the memory there is."""
+    builder, count = ET.TreeBuilder(), itertools.count(1)
+
+    def start(tag, attrs):
+        if next(count) > MAX_ELEMENTS:
+            raise Unreadable("its feed is too large")
+        builder.start(tag, attrs)
+
+    def doctype(_name, _system, _public, has_internal_subset):
+        if has_internal_subset:
+            raise Unreadable("its feed is not one Dark Army reads")
+
+    parser = expat.ParserCreate()
+    parser.buffer_text = True
+    parser.StartElementHandler = start
+    parser.EndElementHandler = builder.end
+    parser.CharacterDataHandler = builder.data
+    parser.StartDoctypeDeclHandler = doctype
+    parser.Parse(data, True)
+    return builder.close()
 
 
 def _when(text) -> float:
@@ -292,8 +330,8 @@ def parse_feed(data: bytes, base: str = "") -> list:
     if b"\x00" in data or b"<!ENTITY" in data:
         raise Unreadable("its feed is not one Dark Army reads")
     try:
-        root = ET.fromstring(data)  # noqa: S314 - no NUL, no entity declared
-    except (ET.ParseError, ValueError, LookupError, RecursionError):
+        root = _tree(data)
+    except (expat.ExpatError, ValueError, LookupError, RecursionError):
         raise Unreadable("its feed is broken") from None
     out = []
     for node in itertools.islice(

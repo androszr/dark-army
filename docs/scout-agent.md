@@ -53,7 +53,8 @@ What is left. A `read` and a planning run are ordinary card sessions that read
 the page themselves, with more tools than the reader has; nothing is built from
 either before the person has seen it. And a page that steers him could have the
 reader fetch an address carrying words from this checkout: his brief forbids it
-and the reader takes one link at a time, but no wall stops it.
+and the reader takes one link at a time, but no wall stops it. A papercut card such a run
+files is not stamped; it has no plan and waits in Prep.
 
 ## His day
 
@@ -69,7 +70,7 @@ only sets the baseline. **Nothing new wakes nobody.** Otherwise
 `scout/<day>-scouting-daily/` gets `items.json` and `board.md` (the open cards'
 titles), and one line is typed to him once he is free; he is opened if he is
 closed, unless the person closed him while the line waited. Waiting lines
-survive a restart, a day half collected is collected again, and an item counts as
+survive a restart, a day cut off half way is collected again once, and an item counts as
 seen only once it is on disk for him.
 
 A source that fails says why on his page, and one silent for three days is

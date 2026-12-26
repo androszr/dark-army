@@ -1284,7 +1284,8 @@ def ask_line(target: str, words: str, label: str = "") -> str:
     b = ask_block(text)
     if b:
         text = text[b.start:b.end]
-    head = f"\u2753 {who_of(target, label)} asks"
+    web = FROM_THE_WEB if target == "scout" else ""
+    head = f"\u2753 {who_of(target, label)}{web} asks"
     if about:
         head += f" (about: {about})"
     return f"{head}: {_one_line(text, QUOTE_CHARS)}"

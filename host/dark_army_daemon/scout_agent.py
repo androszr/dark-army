@@ -149,6 +149,7 @@ def read_done_text(url: str, report: str) -> str:
 # --- the record ---------------------------------------------------------------
 
 DEFAULT_HOUR = 7
+MAX_TRIES = 2
 MAX_DAYS = 30
 MAX_ORDERED = 300
 #: Plans he may order by himself: a day, seven days, and never while this many
@@ -190,8 +191,8 @@ def read_state(raw) -> dict:
         "seen": {str(k): [str(m) for m in v][:sources_mod.MAX_SEEN]
                  for k, v in seen.items() if isinstance(v, list)},
         "health": _dicts(raw.get("health")),
-        "days": [d for d in raw.get("days") or [] if isinstance(d, dict)
-                 and not d.get("collecting")][-MAX_DAYS:] if isinstance(raw.get("days"), list) else [],
+        "days": [_day(d) for d in raw.get("days") or []
+                 if isinstance(d, dict)][-MAX_DAYS:] if isinstance(raw.get("days"), list) else [],
         "ordered": _dicts(raw.get("ordered")),
         "reads": _dicts(raw.get("reads")),
         # Lines waiting to be typed to him, kept over a restart.
@@ -214,6 +215,15 @@ def dump_state(state: dict) -> dict:
     return out
 
 
+def _day(day: dict) -> dict:
+    """A day read back. One cut off half way is collected again, once: a
+    source that ends Dark Army must not end it at every start."""
+    if day.get("collecting") and _num(day.get("tries")) >= MAX_TRIES:
+        day = {k: v for k, v in day.items() if k != "collecting"}
+        day["line"] = "Today's reading was cut off twice, so it was left out."
+    return day
+
+
 def day_of(state: dict, date: str):
     return next((d for d in reversed(state["days"])
                  if d.get("date") == date), None)
@@ -221,8 +231,9 @@ def day_of(state: dict, date: str):
 
 def due(state: dict, date: str, hour: int) -> bool:
     """Whether today's round still has to be collected."""
+    day = day_of(state, date)
     return (state["on"] is True and hour >= state["hour"]
-            and day_of(state, date) is None)
+            and (day is None or bool(day.get("collecting"))))
 
 
 def order_refusal(state: dict, now: float, waiting: int) -> str:

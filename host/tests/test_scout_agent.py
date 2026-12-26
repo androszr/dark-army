@@ -595,7 +595,7 @@ async def test_a_run_he_caused_files_cards_with_his_stamp(scout, monkeypatch):
 async def test_an_approval_counts_only_from_the_person(scout, monkeypatch):
     _api, d, store, root, _spawns, _said = scout
     card = _planned(d, store, root, monkeypatch)
-    card["plan_approved"] = "digest"
+    card["plan_approved"] = await d._scout_plan_digest(card)
     assert await d.scout_start_refusal(card), "an approval nobody recorded"
     await d.scout_plan_approved(card)
     assert await d.scout_start_refusal(card) == ""
@@ -662,6 +662,14 @@ def test_hostile_text_is_read_in_no_time():
     scout_sources.parse_feed(
         b"<rss>" + b"<item><title>x</title>" * 20_000
         + b"</item>" * 20_000 + b"</rss>")
+    long = b'<rss xmlns="' + b"u" * 160_000 + b'">'
+    scout_sources.parse_feed(long + b"<a/>" * 40_000 + b"</rss>")
+    scout_sources.parse_feed(
+        long + b"".join(b"<a%d/>" % i for i in range(40_000)) + b"</rss>")
+    for bad in (b'<!DOCTYPE r [<!ATTLIST a x CDATA "y">]><r><a/></r>',
+                b"<r>" + b"<a/>" * scout_sources.MAX_ELEMENTS + b"</r>"):
+        with pytest.raises(scout_sources.Unreadable):
+            scout_sources.parse_feed(bad)
     assert time.monotonic() - began < 5
 
 
@@ -703,6 +711,7 @@ def test_his_risky_questions_are_the_persons_and_his_words_are_marked(
     assert d._question_owner(
         "scout-sid", ask + "Should a Lead publish the repository?") == "person"
     assert chief.FROM_THE_WEB in chief.answer_line("scout", "x")
+    assert chief.FROM_THE_WEB in chief.ask_line("scout", "x")
     assert chief.FROM_THE_WEB not in chief.answer_line("mission", "x")
 
 
@@ -731,10 +740,21 @@ async def test_closing_him_or_switching_off_keeps_him_closed(
     assert d._scout_state()["lines"] == [] and len(opened) == 1
 
 
-def test_a_half_collected_day_is_collected_again():
-    state = scout_agent.read_state(
-        {"on": True, "days": [{"date": "d", "collecting": True}]})
-    assert scout_agent.due(state, "d", 9)
+def test_a_cut_off_day_is_collected_again_once():
+    for tries, again in ((1, True), (2, False)):
+        state = scout_agent.read_state({"on": True, "days": [
+            {"date": "d", "collecting": True, "tries": tries}]})
+        assert scout_agent.due(state, "d", 9) is again
+
+
+def test_a_cut_that_comes_before_the_socket_still_ends_it(monkeypatch):
+    here, there = socket.socketpair()
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: here)
+    conn = scout_sources._Pinned("a.example", "1.1.1.1")
+    conn.cut()
+    with pytest.raises(OSError):
+        conn.connect()
+    there.close()
 
 
 @pytest.mark.asyncio
