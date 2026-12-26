@@ -14,7 +14,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import enrollment, merges, project_scripts
+from dark_army_daemon import (enrollment, merge_overlap, merges,
+                              project_scripts)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
     daemon, repo)
@@ -159,6 +160,10 @@ def _edit_shared(card, line):
         handle.write(BODY.replace(f"line {line}\n", f"line {line} changed\n"))
     _git(path, "add", ".")
     _git(path, "commit", "-q", "-m", "shared")
+
+
+def _tip(side, card):
+    return _git(side.repo, "rev-parse", card["worktree_branch"]).strip()
 
 
 async def _two(side, *, related=False):
@@ -766,3 +771,51 @@ async def test_a_wait_that_ended_is_not_counted_again(side, monkeypatch):
     await side.flush()
     assert "held_since" not in side.d._review_merge_pending[a["id"]]
     assert side.row(a)["merge_state"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_card_that_could_not_be_compared_is_passed_while_it_only_waits(side):
+    a, b = await _two(side, related=True)
+    c = await side.card("gamma")
+    await side.press(a)
+    await side.press(b)
+    real = side.d._lane_related_sync
+    side.monkeypatch.setattr(
+        side.d, "_lane_related_sync",
+        lambda root, main, one, two: (True, merge_overlap.NO_MAP)
+        if (one, two) == (_tip(side, c), _tip(side, b)) else real(root, main, one, two))
+    waiting = side.d._card_press_waiting
+    side.d._card_press_waiting = {
+        b["id"]: {**waiting[b["id"]], "since": 1.0}}
+    await side.press(c)
+    assert not side.reviewing(c)  # it has waited too long to be passed again
+    side.d._card_press_waiting = {
+        **side.d._card_press_waiting, b["id"]: waiting[b["id"]]}
+    await side.flush_line()
+    assert side.reviewing(c) and not side.reviewing(b)
+
+
+@pytest.mark.asyncio
+async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
+    a, _b = await _two(side)
+    said: list = []
+    real = side.d._board_call
+
+    async def spy(name, *args, **kw):
+        if name == "add_message":
+            said.append(args)
+        return await real(name, *args, **kw)
+
+    side.monkeypatch.setattr(side.d, "_board_call", spy)
+    log = os.path.join(side.repo, "check.log")
+    with open(log, "w") as handle:
+        handle.write("merge check: passed on rerun: tests/test_a.py::test_b\n"
+                     "merge check: needs its own card: tests/test_a.py::test_b\n")
+    passed, needs = side.d._lane_reruns_sync(log)
+    assert passed == needs == ["tests/test_a.py::test_b"]
+    for _ in range(2):
+        await side.d._lane_note_reruns(a, passed, needs)
+    assert "tests/test_a.py::test_b" in said[0][2]
+    filed = [c for c in side.store.cards()
+             if c["title"].startswith("Test that fails when the Mac is busy")]
+    assert len(filed) == 1 and filed[0]["column_name"] == "prep"

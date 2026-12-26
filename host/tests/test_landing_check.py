@@ -329,7 +329,7 @@ def test_tests_past_their_testing_timeout_are_red(
 
 
 def _split(tmp_path, script):
-    code, queue, waited, tested = lc.run(["/bin/sh", "-c", script], tmp_path, {})
+    code, queue, waited, tested, _proof = lc.run(["/bin/sh", "-c", script], tmp_path, {})
     return code, waited, tested
 
 
@@ -459,3 +459,122 @@ def test_an_unknown_scope_runs_everything(tree, monkeypatch, capsys):
     _single(tree, "host/tests/test_x.py")
     code, keys, runner, _seen = _fast(tree, monkeypatch, capsys, scope="quick")
     assert keys == ["host_tests", "panel_tests", "phone_tests"]
+
+
+# -- a test that failed on an overloaded Mac --
+
+class Again(Runner):
+    """The first host run is red with `lines`; `later` are the next exits."""
+
+    def __init__(self, load, lines, later=(0, 0, 0)):
+        super().__init__()
+        self.proof = lc.Proof()
+        self.proof.load = load
+        for line in lines:
+            self.proof.hear(line.encode() + b"\n")
+        self.later = list(later)
+
+    def __call__(self, argv, cwd, env):
+        super().__call__(argv, cwd, env)
+        code = 1 if len(self.ran) == 1 else self.later.pop(0)
+        return code, False, 0.0, 1.0, self.proof
+
+
+RED = ["FAILED tests/test_slow.py::test_a[x y] - assert 0 == 76",
+       "1 failed, 99 passed in 5.00s"]
+
+
+def _busy():
+    return lc.OVERLOAD_PER_CORE * (lc.os.cpu_count() or 1) + 1
+
+
+def _second(tree, monkeypatch, tmp_path, capsys, runner, changed="host/x.py",
+            text="def test_a(): pass\n"):
+    monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(tmp_path / "l"))
+    _commit(tree, "host/tests/test_slow.py", text)
+    _merge(tree, changed)
+    code = lc.main(tree, {"PATH": "/usr/bin:/bin"}, runner)
+    return code, capsys.readouterr().out
+
+
+def test_a_test_that_failed_under_load_passes_three_times_alone(
+        tree, monkeypatch, tmp_path, capsys):
+    runner = Again(_busy(), RED)
+    code, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert code == 0 and len(runner.ran) == 4
+    for _key, argv, _cwd, _env in runner.ran[1:]:
+        assert argv[-1] == "tests/test_slow.py::test_a[x y]" and "-n" not in argv
+        assert "--front" in argv
+    assert "merge check: passed on rerun: tests/test_slow.py::test_a[x y]" in out
+    assert "needs its own card" not in out
+
+
+@pytest.mark.parametrize("later", [(1,), (0, 1), (0, 0, 1)])
+def test_one_red_in_the_three_stops_the_merge(
+        tree, monkeypatch, tmp_path, capsys, later):
+    runner = Again(_busy(), RED, later)
+    code, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert code == lc.EXIT_RED and "merge check: failed again" in out
+    assert "merge check: host_tests failed (exit 1)" in out
+
+
+def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):
+    runner = Again(1.0, RED)
+    code, _out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert code == lc.EXIT_RED and len(runner.ran) == 1
+
+
+@pytest.mark.parametrize("changed, text", [
+    ("host/tests/test_slow.py", "def test_a(): return 1\n"),
+    ("host/queue_rules.py", "import queue_rules\ndef test_a(): pass\n")])
+def test_what_the_card_changed_is_never_run_again(
+        tree, monkeypatch, tmp_path, capsys, changed, text):
+    if changed.endswith("test_slow.py"):
+        monkeypatch.setattr(lc, "card_changes", lambda root, own=changed: [own])
+        changed = "host/x.py"
+    runner = Again(_busy(), RED)
+    code, out = _second(tree, monkeypatch, tmp_path, capsys, runner, changed, text)
+    assert code == lc.EXIT_RED and len(runner.ran) == 1
+    assert "covers what the card changed" in out
+
+
+@pytest.mark.parametrize("lines", [
+    ["FAILED tests/test_slow.py::t%d - x" % n for n in range(6)]
+    + ["6 failed, 1 passed in 1.00s"],
+    ["FAILED tests/test_slow.py::t - x", "2 failed in 1.00s"],
+    ["FAILED tests/test_slow.py::t - x"],
+    []], ids=["too many", "one unnamed", "no total", "a crash"])
+def test_a_red_that_is_not_a_few_named_tests_stands(
+        tree, monkeypatch, tmp_path, capsys, lines):
+    runner = Again(_busy(), lines)
+    code, _out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert code == lc.EXIT_RED and len(runner.ran) == 1
+
+
+def test_the_third_time_in_a_week_asks_for_a_card(tmp_path, monkeypatch):
+    monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(tmp_path / "l"))
+    assert [lc.write_down(["a", "b"][:n], 90.0) for n in (2, 1, 1)] == [
+        {"a": 1, "b": 1}, {"a": 2}, {"a": 3}]
+    path = tmp_path / lc.RERUN_NAME
+    assert path.stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr(lc.time, "time", lambda at=lc.time.time(): at + 8 * 86400)
+    assert lc.write_down(["a"], 90.0) == {"a": 1}
+
+
+def test_the_apps_failures_are_named():
+    panel, phone = lc.Proof(), lc.Proof()
+    panel.hear(b"panel tests: failed: BobPanelTests.ChatTests/testOne\n")
+    assert lc.failed_tests("panel_tests", panel) == ["BobPanelTests.ChatTests/testOne"]
+    panel.hear(b"panel tests: no result: BobPanelTests.ChatTests/testTwo\n")
+    assert lc.failed_tests("panel_tests", panel) is None
+    assert lc.failed_tests("phone_tests", phone) is None
+    phone.phone = ["BobPhoneTests/ChatTests/testOne"]
+    assert lc.failed_tests("phone_tests", phone) == phone.phone
+
+
+def test_the_real_runner_notes_the_load_and_the_failures(tmp_path, capfdbinary, monkeypatch):
+    monkeypatch.setattr(lc.os, "getloadavg", lambda: (77.0, 1.0, 1.0))
+    script = "echo 'suite lock: acquired'; echo 'FAILED tests/a.py::b - c'; echo '1 failed in 0.1s'; sleep 0.3; exit 1"
+    code, _ended, _w, _t, proof = lc.run(["/bin/sh", "-c", script], tmp_path, {"PATH": "/bin"})
+    assert code == 1 and proof.load == 77.0
+    assert lc.failed_tests("host_tests", proof) == ["tests/a.py::b"]

@@ -1460,7 +1460,10 @@ script, takes the paragraph after this one unchanged.
 waits while a card in flight has no `lanes` marker (it began on an older
 build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
-unrelated card may pass a waiting one and a related one never does. Another
+unrelated card may pass a waiting one and a related one never does. A doubt
+(`merge_overlap.CERTAIN` names the answers that are none) holds a card back
+only from one at work: a card that merely waits is passed, for its first
+`PASSED_SECONDS` (4 h). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1468,7 +1471,7 @@ still waits. These reviews run only what their change touches
 `analytics/events.md`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
-added lines. No map, no node, a timeout, an unreadable answer or an odd path
+added lines, where a plain word (`finished`) counts only when it is called. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
 *Who lands next*: the SHIPs land one at a time, a card another unfinished card
 waits for first, then in SHIP order; one whose terminal will not close holds
@@ -1788,8 +1791,12 @@ refusal would dequeue the card or refuse a person's press.
 
 **One seam.** Every automatic start asks `BobDaemon._auto_start_hold(root,
 cards=None, unmerged=None) -> str` (empty when free). The trip is its first
-rung and its words win; a later rung (the review-backlog hold) goes after it,
-never inline at a call site. It reads `self._merge_trips`, one dict
+rung and its words win. Then: more than `merge_trip.WAITING_MOST` (4) of the
+project's cards waiting to merge (in the line, or reviewed and not yet landed)
+hold that project; a landing of Dark Army's own checkout under way holds every
+project, to keep the Mac clear for its tests. Those two end by themselves and
+never hold a person's Start. A later rung goes after them, never inline at a
+call site. It reads `self._merge_trips`, one dict
 **replaced, never mutated**, with no git and no file read, so the executor's
 decisions and the snapshot's decoration may call it freely.
 
