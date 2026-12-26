@@ -423,6 +423,8 @@
       "host/tests/test_ship*.py",
       "host/tests/test_landing*.py",
       "host/tests/test_fast_track*.py",
+      "host/tests/test_factory*.py",
+      "host/tests/test_delivery_lead.py",
       "host/tests/test_access_log.py",
       "host/tests/test_access_log_doors.py",
       "host/tests/test_agent_briefs.py",

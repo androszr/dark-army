@@ -166,7 +166,7 @@ Python side, never by copying Python's answer in.
 
 **Cipher is chief of staff; the other nineteen lead eight areas.**
 `areas.AREAS` owns the roster, mirrored by both clients' `Areas.swift` and
-pinned by `test_crew.py`; `docs/delivery-leads.md` has it in full. Refine
+pinned by `test_crew.py`; `docs/area-leads.md` has it in full. Refine
 prefers Cipher; Start prefers the area's first free lead, Universal for no
 area. `_role_nickname` rejects busy copies and art-only Overwatch, the planner
 banner's face and Cipher's alter ego. `_rename_for_role` at binding remains

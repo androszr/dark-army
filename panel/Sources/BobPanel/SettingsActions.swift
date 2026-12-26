@@ -493,6 +493,7 @@ final class SettingsActions {
         if case .toggle("set_chief_rebuilds", _) = row.kind { return false }
         // Whether a Lead may commit on main is the person's alone.
         if case .toggle("set_fast_track", _) = row.kind { return false }
+        if case .toggle("set_factory_fixes", _) = row.kind { return false }
         switch row.kind {
         case .toggle(let action, let isOn):
             sendToggle(action: action,

@@ -37,6 +37,7 @@ from .session_stats import clamp_questions, clip, finished_quietly
 from . import session_stats as ss
 from . import chat_cards
 from . import chief
+from . import delivery
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
 from .socket_server import SocketServer, HOOK_IPC_PORT
@@ -168,6 +169,8 @@ from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
+from .daemon_factory import FactoryMixin
+from .daemon_factory_fix import FactoryFixMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
@@ -1709,6 +1712,9 @@ CHANNEL_MESSAGE_TYPES = (
     "handoff_action_request",
     # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
     "fast_track_request",
+    # The Delivery Lead's repair lane (`FactoryFixMixin`); the Chief Agent's
+    # yes or no to it too.
+    "factory_fix_request",
     # The Chief Agent speeding a project up, or stopping it
     # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
     "speed_up_request",
@@ -2136,6 +2142,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
+                FactoryMixin, FactoryFixMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin):
     def __init__(
         self,
@@ -2609,6 +2616,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the menu-bar app pushes theirs, and the runs on record.
         self.fast_track_enabled: bool = False
         self._fast_tracks: dict = {}
+        # The Delivery Lead putting its own fixes on main
+        # (`daemon_factory_fix.py`): the person's switch, off until pressed.
+        self.factory_fixes_enabled: bool = False
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -3852,7 +3862,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         "chief_queue_request", "chief_cancel_request",
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
-                        "fast_track_request",
+                        "fast_track_request", "factory_fix_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3964,6 +3974,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return await self._handle_handoff_action_request(msg)
         if msg.get("type") == "fast_track_request":
             return await self._handle_fast_track_request(msg)
+        if msg.get("type") == "factory_fix_request":
+            return await self._handle_factory_fix_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -11762,6 +11774,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if origin.parse(origin_raw).get("by") == "mission":
                 name = (self._chief_row_name(sid, stub, transcript)
                         if self._is_chief_session(sid)
+                        else self._delivery_row_name(sid, transcript)
+                        if self._is_delivery_session(sid)
                         else self._mission_row_name(
                             sid, stub, transcript, nicknames.get(sid, "")))
             else:
@@ -12729,6 +12743,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
         return chief.row_name(request, self._titles_shop.title_for(sid))
+
+    def _delivery_row_name(self, sid: str, transcript) -> str:
+        """The Delivery Lead's row name (`delivery.row_name`): the first thing
+        it was handed, its opening prompt skipped."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(delivery.OPENING_INTRO,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        return delivery.row_name(request)
 
     def _consider_title(self, sid: str, transcript: str, stub: dict,
                         request: str = "") -> None:
@@ -13987,6 +14013,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
+        refusal = self._delivery_typing_refusal(handle, blob)
+        if refusal:
+            return False, refusal
         self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
@@ -14059,6 +14088,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, TERMINAL_NOT_OWNED_REFUSAL
         if self._pty_exited(handle):
             return False, TERMINAL_EXITED_REFUSAL
+        refusal = self._delivery_typing_refusal(
+            handle, data if data is not None else text or "")
+        if refusal:
+            return False, refusal
         if data is not None or raw:
             # The desk's own keys. No permission-prompt refusal: the dialog
             # is on this screen and `1` or `y` is how a person answers it.
@@ -14688,9 +14721,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if self._is_chief_session(sid):
                     assigned[sid] = self._identities.name_for(sid, chief=True)
                     self._identities.touch(sid)
-                else:
+                    continue
+                if not self._is_delivery_session(sid):
                     leads.append(sid)
-                continue
+                    continue
+                # The Delivery Lead wears an ordinary cast name, never one of
+                # the four Leads' faces.
             if sid in held and held[sid] in (*identity.LEAD_FACES, identity.CHIEF_FACE):
                 pending.append(sid)
             elif sid in held:
@@ -14728,6 +14764,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for _tab, entry, _term, sid in self._open_lead_tabs():
             if (not sid or sid in drawn or sid in assigned
                     or entry.get("chief") or entry.get("support")
+                    or entry.get("delivery")
                     or len(lead_faces) >= len(identity.LEAD_FACES)):
                 continue
             face = self._identities.name_for(sid, taken=lead_faces, mission=True)
@@ -15313,6 +15350,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_fast_tracks()
         except Exception:
             logger.debug("fast track sweep failed", exc_info=True)
+        # And what is waiting to be said to the Delivery Lead.
+        try:
+            await self._flush_factory()
+        except Exception:
+            logger.debug("factory sweep failed", exc_info=True)
         # And a Fix helper that has said `## Merge ready`: its terminal is
         # the only thing holding the card on FIXING….
         try:
@@ -16936,6 +16978,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             restored.append(sid)
             kind = ("main" if _tab == "main"
                     else "chief" if entry.get("chief")
+                    else "delivery" if entry.get("delivery")
                     else "support" if entry.get("support") else "extra")
             logger.info("Session %s: its %s lead tab still runs; row restored",
                         sid[:12], kind)
@@ -18084,7 +18127,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_maintenance_task", "_backup_task",
+                         "_maintenance_task", "_factory_task",
+                         "_backup_task",
                          "_offsite_task",
                          "_analytics_review_task")
 
@@ -18373,6 +18417,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # bare `BobDaemon()`. It acts only while the person's switch is on.
         self._maintenance_task = asyncio.create_task(
             self._maintenance_scheduler())
+        self._factory_task = asyncio.create_task(self._factory_watch())
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.
         self._magpie_start()
@@ -18486,6 +18531,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self._fast_restore()
             except Exception:
                 logger.warning("fast tracks not restored", exc_info=True)
+            try:
+                await self._factory_restore()
+            except Exception:
+                logger.warning("factory fixes not restored", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

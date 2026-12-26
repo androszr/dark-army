@@ -1,0 +1,260 @@
+"""The Delivery Lead's tab (`delivery.py`, `daemon_factory.py`): one of it,
+its own grant, read-only for the person, and its line to the Chief Agent."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from dark_army_daemon import (api_server, channel_server, chief,
+                              daemon_factory, delivery, factory_flow as flow,
+                              setting_asks)
+from tests.test_chief_agent import _pool
+from tests.test_mission_control import (  # noqa: F401 — fixtures
+    _close_all, _enrol, _real_spawn, checkout, daemon)
+from tests.test_mission_local import _ready
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def delivery_checkout(checkout):  # noqa: F811
+    for name in ("delivery-lead-brief.md", "chief-agent-brief.md"):
+        (checkout / "docs" / name).write_text(
+            (REPO / "docs" / name).read_text())
+    return checkout
+
+
+@pytest.mark.asyncio
+async def test_it_opens_once_with_its_own_brief_and_grant(
+        daemon, delivery_checkout, monkeypatch):  # noqa: F811
+    d, _store = daemon
+    opened: list = []
+    _enrol(monkeypatch, delivery_checkout)
+    _real_spawn(monkeypatch, d, opened)
+    try:
+        await d.open_mission()
+        _ready(d)
+        ok, tab = await d.open_mission_tab(delivery=True)
+        assert ok, tab
+        argv = opened[-1]["argv"]
+        assert argv[-1] == delivery.OPENING_PROMPT
+        assert argv[argv.index("--agent") + 1] == delivery.AGENT_NAME
+        assert argv[argv.index("--name") + 1] == "Delivery Lead"
+        snap = d.mission_snapshot()
+        entry = next(t for t in snap["tabs"] if t["id"] == tab)
+        assert entry["delivery"] is True
+        assert entry["chief"] is entry["support"] is False
+        _ready(d)
+        n = len(opened)
+        assert await d.open_mission_tab(delivery=True) == (True, tab)
+        assert len(opened) == n
+        sid = entry["session_id"]
+        assert d._is_delivery_session(sid)
+        assert not d._is_chief_session(sid)
+        assert not d._is_mission_session(sid), "none of the person's verbs"
+        assert not d._may_start_directly(sid)
+        assert not d._may_review_merge(sid)
+        assert [p["tab"] for p in d._delegate_pool("delivery")] == [tab]
+        assert tab not in [p["tab"] for t in ("mission", "support")
+                           for p in d._delegate_pool(t)]
+        assert d._rules_kind(d._rules_entry(tab)) == "delivery"
+        assert d._question_owner(sid, "What now?") == "chief"
+        handle = next(e["handle"] for e in d._mission_extras()
+                      if e.get("delivery"))
+        # Before its first hook the folder-trust question is the person's.
+        d._session_states.pop(sid, None)
+        assert d._delivery_typing_refusal(handle, b"1\r") == ""
+        d._session_states[sid] = {"state": "idle"}
+        monkeypatch.setattr(d, "_prompts_by_session", lambda: {})
+        for keys in (b"hello\r", "/clear\r", b"\r", b"\x1b[200~x\x1b[201~",
+                     b"\x1b[Ax", ""):
+            assert d._delivery_typing_refusal(handle, keys) \
+                == delivery.READ_ONLY_REFUSAL, keys
+        for keys in (b"\x03", b"\x1b", b"\x1b[A", b"\x1bOB"):
+            assert d._delivery_typing_refusal(handle, keys) == "", keys
+        ok, detail = await d.terminal_input(sid, "do this")
+        assert not ok and detail == delivery.READ_ONLY_REFUSAL
+        ok, detail = d.terminal_stream_input(handle, b"do this\r")
+        assert not ok and detail == delivery.READ_ONLY_REFUSAL
+        monkeypatch.setattr(d, "_prompts_by_session", lambda: {sid: [1]})
+        assert d._delivery_typing_refusal(handle, b"1") == ""
+        assert d.delivery_reply_refusal(sid) == delivery.READ_ONLY_REFUSAL
+        assert d.delivery_reply_refusal(snap["session_id"]) == ""
+    finally:
+        await _close_all(d)
+
+
+def test_it_can_ask_nobody_and_writes_only_in_its_own_copies():
+    denied = delivery.DISALLOWED_TOOLS
+    assert "AskUserQuestion" in denied
+    for verb in ("queue_ask", "delegate", "start_card", "review_merge",
+                 "handoff_action", "fast_track", "done_card"):
+        for name in channel_server.NAMES:
+            assert f"mcp__{name}__{channel_server.tool_name(verb, name)}" \
+                in denied
+    assert delivery.FIX_TOOL not in denied
+    grant = delivery.allowed_tools("/r")
+    writes = [r for r in grant if r.startswith(("Edit", "Write"))]
+    assert writes == ["Edit(//r/.worktrees/factory-*/**)",
+                      "Write(//r/.worktrees/factory-*/**)"]
+    assert not any("git" in r for r in grant)
+
+
+def test_the_brief_tells_it_who_it_talks_to():
+    text = " ".join((REPO / delivery.BRIEF_RELPATH).read_text().split())
+    for words in ("Only the Chief Agent", "Question for the Chief Agent:",
+                  "Never commit, merge, push", "dark_army_factory_fix"):
+        assert words in text
+    chief_brief = (REPO / "docs/chief-agent-brief.md").read_text()
+    assert 'target: "delivery"' in chief_brief
+
+
+@pytest.mark.asyncio
+async def test_a_reply_at_either_door_is_turned_away(monkeypatch):
+    server = api_server.ApiServer.__new__(api_server.ApiServer)
+    sent = AsyncMock(return_value=(True, ""))
+    server._daemon = SimpleNamespace(
+        reply_to_session=sent,
+        delivery_reply_refusal=lambda sid: delivery.READ_ONLY_REFUSAL)
+    status, _ctype, body = await server._reply("s1", "do this")
+    assert status == 409
+    assert json.loads(body)["detail"] == delivery.READ_ONLY_REFUSAL
+    sent.assert_not_awaited()
+
+
+def test_opening_it_is_the_persons_and_the_switch_is_theirs_alone():
+    cls = api_server.ApiServer
+    assert "delivery_open" in cls.MISSION_ACTIONS
+    assert "delivery_open" in cls.LAN_ACTIONS
+    assert "delivery_open" in cls.REMOTE_ACTIONS
+    assert "delivery_open" in cls.BOT_NEVER_ACTIONS
+    assert "set_factory_fixes" in setting_asks.HANDS_ONLY
+    for door in (cls.LAN_ACTIONS, cls.REMOTE_ACTIONS):
+        assert "set_factory_fixes" not in door
+
+
+@pytest.mark.asyncio
+async def test_a_hand_off_reaches_its_one_tab_uncleared(
+        daemon, monkeypatch):  # noqa: F811
+    d, _ = daemon
+    _pool(d, monkeypatch, {"d1": "dl"}, {"dl": "sleeping"})
+    pool = [{"tab": "d1", "session_id": "dl", "label": delivery.NAME}]
+    monkeypatch.setattr(d, "_delegate_pool",
+                        lambda t: pool if t == "delivery" else [])
+    reply = AsyncMock(return_value=(True, ""))
+    wrap = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "reply_to_session", reply)
+    monkeypatch.setattr(d, "wrap_up_session", wrap)
+    ok, detail = await d.chief_delegate("bob", "delivery", "why is it slow?",
+                                        new_job=True)
+    assert ok, detail
+    assert reply.await_args.args[0] == "dl"
+    assert "why is it slow?" in reply.await_args.args[1]
+    assert not wrap.await_count
+
+
+@pytest.mark.asyncio
+async def test_a_hand_off_opens_it_when_it_is_not_running(
+        daemon, monkeypatch):  # noqa: F811
+    d, _ = daemon
+    _pool(d, monkeypatch, {}, {})
+    opened = AsyncMock(return_value=(True, "d1"))
+    later: list = []
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    monkeypatch.setattr(d, "_delegate_later",
+                        lambda *a, **k: later.append(a))
+    ok, detail = await d.chief_delegate("bob", "delivery", "look at tests")
+    assert ok, detail
+    opened.assert_awaited_once_with(delivery=True)
+    assert later and "d1" in later[0]
+
+
+def test_the_words_of_a_hand_off_name_it():
+    assert chief.who_of("delivery", "x") == "the Delivery Lead"
+    assert "Lead Agents" not in chief.delegation_text("delivery", "hi")
+
+
+@pytest.mark.asyncio
+async def test_a_line_waits_until_the_tab_is_free_and_goes_once(
+        daemon, monkeypatch):  # noqa: F811
+    d, _ = daemon
+    entry = {"tab": "d1", "session_id": "dl", "label": delivery.NAME}
+    free = [False]
+    monkeypatch.setattr(d, "_delegate_pool", lambda t: [entry])
+    monkeypatch.setattr(d, "_delegate_free", lambda e, addressed: free[0])
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    send = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "_delegate_send", send)
+    d._delivery_say("FACTORY one")
+    d._delivery_say("FACTORY one")
+    await d._flush_factory()
+    send.assert_not_awaited()
+    free[0] = True
+    await d._flush_factory()
+    await d._flush_factory()
+    send.assert_awaited_once()
+    assert send.await_args.args[:4] == ("bob", "dl", "delivery", "FACTORY one")
+
+
+def test_a_stuck_step_goes_to_the_chief_when_it_is_not_open(
+        daemon, monkeypatch):  # noqa: F811
+    d, _ = daemon
+    notes: list = []
+    monkeypatch.setattr(d, "_delegate_pool", lambda t: [])
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(d, "_chief_note", notes.append)
+    monkeypatch.setattr(d, "_chief_nudge", lambda: None)
+    d._factory_tell("tests", {"available": True, "count": 3, "load": 130.0,
+                              "typical": 1440.0}, 50.0)
+    assert len(notes) == 1 and "130 hours of waiting" in notes[0]
+    assert "not open" in notes[0]
+
+
+@pytest.mark.asyncio
+async def test_one_look_publishes_the_worst_step_and_only_on_a_change(
+        daemon, monkeypatch, tmp_path):  # noqa: F811
+    d, _ = daemon
+    now = time.time()
+    runs = tmp_path / "suite-runs.jsonl"
+    runs.write_text("\n".join(json.dumps(
+        {"at": now - 60 * i, "wait_s": 3600, "code": 0}) for i in range(40)))
+    monkeypatch.setattr(daemon_factory, "RUNS_PATH", runs)
+    monkeypatch.setattr(daemon_factory, "LINE_FOLDER", tmp_path / "none")
+    monkeypatch.setattr(daemon_factory.paths, "FACTORY_FIXES_PATH",
+                        tmp_path / "fixes.json")
+    monkeypatch.setattr(d, "_standing_facts",
+                        AsyncMock(return_value={"known": True, "changes": []}))
+    pushes: list = []
+    monkeypatch.setattr(d, "_notify_board", lambda: pushes.append(1))
+    assert d.factory_snapshot()["available"] is False
+    await d._factory_look(now)
+    snap = d.factory_snapshot()
+    assert [s["id"] for s in snap["stations"] if s["worst"]] == ["tests"]
+    assert snap["landing"] is False and pushes == [1]
+    await d._factory_look(now + 1)
+    assert pushes == [1]
+    assert d._factory_state()["first_on"] == 0.0, "the switch is off"
+
+
+def test_a_ticket_counts_only_while_its_program_lives(tmp_path):
+    import os
+    now = time.time()
+    stamp = f"{int((now - 120) * 1e9):020d}"
+    for name in (f"1-{stamp}-{os.getpid()}", f"{stamp}-99999999",
+                 f".{stamp}-{os.getpid()}", "junk"):
+        (tmp_path / name).write_text("")
+    waits = daemon_factory.waiting_now(tmp_path, now)
+    assert len(waits) == 1 and waits[0] == pytest.approx(120, abs=1)
+    assert daemon_factory.waiting_now(tmp_path / "none", now) == []
+
+
+def test_its_row_says_what_it_is_on():
+    assert delivery.row_name("") == delivery.READY_NAME
+    assert delivery.row_name("why are tests slow").startswith("[Delivery]: ")
+    assert set(flow.CANDIDATES) <= set(flow.LABELS)

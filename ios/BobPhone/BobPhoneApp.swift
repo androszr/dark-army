@@ -591,6 +591,7 @@ struct ContentView: View {
     @State private var menuSettings = false
     /// The leads' chat, pushed over Agents.
     @State private var leadsOpen = false
+    @State private var deliveryOpen = false
     /// The section a landing is about to open, one turn after the Menu.
     @State private var menuPending: MenuSection?
     /// The page under Your Mac a landing asked for, taken by that page.
@@ -803,9 +804,13 @@ struct ContentView: View {
     /// `fleet`.
     private var agentsPage: some View {
         page(.fleet) {
-            FleetView(client: client, headline: "Agents", openLeads: { leadsOpen = true })
+            FleetView(client: client, headline: "Agents", openLeads: { leadsOpen = true },
+                      openDelivery: { deliveryOpen = true })
                 .modifier(LeadsPush(open: $leadsOpen, client: client,
                                     front: selectedTab == .fleet))
+                .modifier(DeliveryPush(open: $deliveryOpen, client: client,
+                                       front: selectedTab == .fleet,
+                                       askChief: { selectedTab = .chief }))
         }
     }
 

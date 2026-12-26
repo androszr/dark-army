@@ -1,0 +1,129 @@
+"""The Delivery Lead: who it is, what it may use and what is typed to it.
+
+A standing agent beside the Chief Agent (`chief.py`). It watches how work
+flows through Dark Army (`factory_flow.py`), explains the worst step and
+repairs small causes in its own lane (`factory_fix.py`). It talks to the Chief
+Agent only; the person reads its conversation and never writes in it
+(`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but the brief.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from . import channel_server, mission
+
+NAME = "Delivery Lead"
+TAB_NAME = NAME
+DISPLAY_NAME = NAME
+AGENT_NAME = "dark-army-delivery-lead"
+AGENT_DESCRIPTION = (
+    "Watches how work flows through Dark Army, finds the step that holds it "
+    "up and repairs small causes. Reports to the Chief Agent.")
+BRIEF_RELPATH = "docs/delivery-lead-brief.md"
+
+#: The hand-off target (`chief.DELEGATES`) and the tab's flag on the record.
+TARGET = "delivery"
+#: How Dark Army's lines name it in a sentence.
+WHO = "the Delivery Lead"
+
+READY_NAME = "Delivery Lead - Ready"
+TITLE_PREFIX = "[Delivery]: "
+
+FIX_TOOL = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
+                            channel_server.tool_name("factory_fix"))
+
+#: The folder of its own copies of the code, below the checkout.
+FIX_FOLDER_PREFIX = "factory-"
+
+#: It never asks the person anything, starts no card and presses no button of
+#: the person's. A deny outranks every allow.
+_DENIED_VERBS = tuple(v for v in channel_server.VERBS
+                      if v not in ("factory_fix", "add_card",
+                                   "report_papercut", "knowledge_read"))
+DISALLOWED_TOOLS = ("AskUserQuestion",) + tuple(
+    f"mcp__{name}__{channel_server.tool_name(verb, name)}"
+    for name in channel_server.NAMES for verb in _DENIED_VERBS)
+
+OPENING_INTRO = "Introduce yourself as the Delivery Lead in one line"
+OPENING_PROMPT = (
+    OPENING_INTRO + ", then read the factory figures and say in at most five "
+    "short lines which step holds work up most and what you would look at "
+    "first. Change nothing. You report to the Chief Agent and never address "
+    "the person.")
+#: The opening of the chat that replaces it after a clear on old rules.
+REOPEN_PROMPT = (
+    OPENING_INTRO + ", then say in one sentence that you run on the current "
+    "rules, and nothing else.")
+
+#: Why a reply or a typed line from the person is turned away.
+READ_ONLY_REFUSAL = (
+    "The Delivery Lead only takes messages from the Chief Agent. Ask him, "
+    "and he passes it on.")
+ONLY_REFUSAL = "only the Delivery Lead may do that"
+
+
+def allowed_tools(root, _projects=()) -> tuple:
+    """Reading Dark Army's own checkout, logs, test-line record and loopback
+    API, its own repair tool, and writing only in its own copies of the code
+    (`.worktrees/factory-*`). No commit and no wider shell: Dark Army makes
+    every commit. `git log` and `git diff` stay out: both take `--output`,
+    which writes any file."""
+    root = str(root or "").rstrip("/")
+    own = f"//{root.lstrip('/')}/.worktrees/{FIX_FOLDER_PREFIX}*/**"
+    record = str(Path(mission.EVENT_LOG).parent / "suite-runs.jsonl")
+    lean = tuple(r for r in mission.allowed_tools(root, ())
+                 if r not in (mission.PROPOSE_RULE,
+                              mission.PROPOSE_SETTING_RULE,
+                              mission.OPEN_SETTING_RULE))
+    return (*lean, f"Read(//{record.lstrip('/')})",
+            f"Edit({own})", f"Write({own})",
+            f"Bash({root}/host/.venv/bin/pytest *)",
+            f"Bash({root}/host/.venv/bin/ruff check *)",
+            FIX_TOOL)
+
+
+def read_brief(root) -> tuple[str, str]:
+    """`mission.read_brief`'s contract, for this agent's own brief."""
+    return mission.read_brief(root, relpath=BRIEF_RELPATH, who=NAME)
+
+
+def row_name(request: str, generated: str = "") -> str:
+    """`READY_NAME` until it was given something, then what it is on."""
+    request = " ".join(str(request or "").split())
+    if not request:
+        return READY_NAME
+    source = " ".join(str(generated or "").split()) or request
+    words = source.split()[:mission.TITLE_WORDS]
+    return TITLE_PREFIX + " ".join(words).rstrip(" .,:;…")
+
+
+def is_ours(text) -> bool:
+    """Whether a turn is one of Dark Army's own openings."""
+    return str(text or "").startswith(OPENING_INTRO)
+
+
+# --- what Dark Army types to it ----------------------------------------------
+
+WAKE_HEAD = "FACTORY from Dark Army"
+
+
+def bottleneck_text(line: str) -> str:
+    """The wake for a step that stays stuck."""
+    return (f"{WAKE_HEAD}: {line} Find out why. End with a short report for "
+            "the Chief Agent: what is stuck, the numbers, the cause and one "
+            "proposed fix with what it should save. If the fix is small and "
+            "your lane is open, start it with dark_army_factory_fix.")
+
+
+def measured_text(line: str) -> str:
+    """The wake for a fix whose result is in."""
+    return (f"{WAKE_HEAD}: {line} If it did not help, take it back with "
+            "dark_army_factory_fix, or say why it stays. End with one line "
+            "for the Chief Agent.")
+
+
+def daily_text(line: str) -> str:
+    return (f"{WAKE_HEAD}: daily report. {line} Write at most six short lines "
+            "for the Chief Agent: what flowed, what was stuck, what you "
+            "changed and whether that helped.")

@@ -109,7 +109,7 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "fast_track", "speed_up", "change_waits",
+         "handoff_action", "fast_track", "factory_fix", "speed_up", "change_waits",
          "cancel_card", "waiting")
 
 
@@ -1348,7 +1348,9 @@ DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
         "Hand one piece of work to Lead Agents ('mission', on Claude) or "
-        "Support Agents ('support', on the local model). It goes to a free "
+        "Support Agents ('support', on the local model), or give the "
+        "Delivery Lead ('delivery') a question about how work flows, or its "
+        "answer: there is one, never cleared. It goes to a free "
         "tab, cleared first when it holds an earlier conversation; when "
         "every Lead Agents tab is busy and fewer than four are open, Dark "
         "Army opens one more and delivers it once it is up. The message "
@@ -1388,7 +1390,7 @@ DELEGATE_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "target": {"type": "string", "enum": ["mission", "support"],
+            "target": {"type": "string", "enum": ["mission", "support", "delivery"],
                        "description": "Who does the work."},
             "message": {"type": "string",
                         "maxLength": DELEGATE_MESSAGE_CHARS,
@@ -2236,7 +2238,7 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            FAST_TRACK_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
+            FAST_TRACK_TOOL, FACTORY_FIX_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
             WAITING_TOOL]
 
 
@@ -2274,6 +2276,47 @@ FAST_TRACK_TOOL = {
             "persons_word": {"type": "string", "maxLength": 300},
         },
         "required": ["action", "card_id"],
+    },
+}
+
+
+#: The Delivery Lead's repair lane (`daemon_factory_fix.FactoryFixMixin`,
+#: `docs/delivery-lead.md`). The Chief Agent's three actions answer it.
+FACTORY_FIX_TOOL_NAME = tool_name("factory_fix")
+FACTORY_FIX_ACTIONS = ("start", "land", "stop", "take_back",
+                       "allow", "refuse", "resume")
+
+FACTORY_FIX_TOOL = {
+    "name": FACTORY_FIX_TOOL_NAME,
+    "description": (
+        "Build one small repair of Dark Army's own workings outside the "
+        "board and its queue. The Delivery Lead calls start (title, cause, "
+        "station: start, tests, review or restart, and files: every file it "
+        "will change); Dark Army makes a copy of the code and says where. "
+        "Work only there, run the covering tests, never commit, then land: "
+        "Dark Army commits, runs every test, has a second agent read it and "
+        "puts it on main while the person's switch is on; it never pushes. "
+        "stop ends it with the work kept. take_back (fix) undoes a landed "
+        "one. One at a time, three hand-ins a day. The Chief Agent alone "
+        "calls allow or refuse (fix) on a fix that waits for a yes, and "
+        "resume (persons_word) after two fixes that did not help; in the "
+        "first two weeks allow is refused and he asks the person with "
+        "dark_army_queue_ask, card_id the fix's id."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": list(FACTORY_FIX_ACTIONS)},
+            "fix": {"type": "string", "maxLength": 16},
+            "title": {"type": "string", "maxLength": 100},
+            "cause": {"type": "string", "maxLength": 400},
+            "station": {"type": "string",
+                        "enum": ["start", "tests", "review", "restart"]},
+            "files": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 300}},
+            "persons_word": {"type": "string", "maxLength": 300},
+        },
+        "required": ["action"],
     },
 }
 
@@ -3013,6 +3056,8 @@ class ChannelServer:
             return self._call_waiting(args)
         if verb == "fast_track":
             return self._call_fast_track(args)
+        if verb == "factory_fix":
+            return self._call_factory_fix(args)
         if verb == "change_waits":
             return self._call_change_waits(args)
         if verb == "cancel_card":
@@ -3490,6 +3535,39 @@ class ChannelServer:
                 is_error=True)
         return self._tool_result(str(reply.get("detail") or "done"))
 
+    def _call_factory_fix(self, args: dict) -> dict:
+        """`dark_army_factory_fix`. See `FACTORY_FIX_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in FACTORY_FIX_ACTIONS:
+            return self._tool_result(
+                "action is " + ", ".join(FACTORY_FIX_ACTIONS), is_error=True)
+        files = args.get("files")
+        reply = self.call_daemon({
+            "type": "factory_fix_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "fix": str(args.get("fix") or "").strip()[:16],
+            # One past each limit, so the daemon refuses rather than cuts.
+            "title": str(args.get("title") or "").strip()[:101],
+            "cause": str(args.get("cause") or "").strip()[:401],
+            "station": str(args.get("station") or "").strip()[:16],
+            "files": [f[:300] for f in files[:13] if isinstance(f, str)]
+            if isinstance(files, list) else [],
+            "persons_word": str(args.get("persons_word") or "").strip()[:300],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer; nothing is known to have changed.",
+                is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "done"))
+
     def _call_speed_up(self, args: dict) -> dict:
         """`dark_army_speed_up`. See `SPEED_UP_TOOL`."""
         action = str(args.get("action") or "").strip()[:16]
@@ -3531,9 +3609,10 @@ class ChannelServer:
         # Never cut here: a cut message would arrive as if whole. The daemon
         # measures it and refuses a long one with the real limit.
         message = str(args.get("message") or "").strip()[:8000]
-        if target not in ("mission", "support"):
-            return self._tool_result("delegate to 'mission' or 'support'",
-                                     is_error=True)
+        if target not in ("mission", "support", "delivery"):
+            return self._tool_result(
+                "delegate to 'mission', 'support' or 'delivery'",
+                is_error=True)
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)
