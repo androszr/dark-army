@@ -150,6 +150,9 @@ waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 (`dark_army_handoff_action`): each is the press's own method, every guard
 re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
+A Lead may also join two to four finished cards into one review and one
+landing (`docs/card-worktrees.md`, *Several cards as one review*).
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**

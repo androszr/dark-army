@@ -238,6 +238,10 @@ clear replaces him (*New rules at a clear*).
   Presses on one project wait in its line exactly as the person's: one card
   at a time, or two unrelated ones reviewed side by side in Dark Army's own
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
+  Its second form, `card_ids` (two to four) with a `reason`, joins finished
+  cards into one review and one landing (`review_merge_batch`; each card is
+  followed and logged as a single press is). Exactly one of `card_id` and
+  `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only

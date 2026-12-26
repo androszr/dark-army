@@ -204,6 +204,8 @@ class ReviewLimitsMixin:
         card = await self._board_call("get", cid)
         if not self._review_entry_current(cid, entry):
             return False
+        if entry.get("batch"):
+            return await self._batch_review_ended(cid, entry, card)
         if self._review_card_gone(card):
             self._pop_review(cid)
             return True
@@ -264,7 +266,13 @@ class ReviewLimitsMixin:
                                  note: str, cause: str,
                                  repeats: int) -> bool:
         """Record `blocked` while the consult still holds the card, then let
-        it go."""
+        it go. A group's reviewer stops every card of the group."""
+        batch = self._review_batches.get(str(entry.get("batch") or ""))
+        if batch is not None:
+            self._pop_review(cid)
+            await self._batch_stop_all(batch, "blocked", stored)
+            self._track_review_unjudged(cause, "stopped", repeats)
+            return True
         await self._board_call("record_merge", cid, "blocked", stored)
         if not self._review_entry_current(cid, entry):
             return False  # an answer arrived; it clears the stop

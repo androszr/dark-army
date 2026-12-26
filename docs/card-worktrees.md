@@ -1867,6 +1867,97 @@ build ignores it, and prunes a `p:` row from `inbox-acks.json`.
 `merge_trip_raised` (`count`, `state`) and `merge_trip_resumed`
 (`duration_seconds`, `count`): numbers and enums only.
 
+## Several cards as one review
+
+`dark_army_review_merge` with `card_ids` (two to four,
+`merges.MAX_BATCH_MERGE`) and an optional `reason` joins finished cards of one
+project: one branch, one reviewer, one run of the landing checks and one move
+of main (`daemon_review_batch.py`, `ReviewBatchMixin`). One id is the ordinary
+press. Only the Chief Agent and a Lead reach it (`_may_review_merge`); no
+client has a button.
+
+**Where.** Only where the project is side by side (Dark Army's own checkout
+with its managed landing check), and while the feature flag
+`merge-one-by-one` is off (unknown reads off). The flag stops new groups,
+never one already combined or reviewed. Each card must be Done and pass
+the single card's gate, with no stop, conflict or failed check, no STOP for
+its present tip, no decision or hand check open, no running goal, no stored
+one-way SHIP, nobody's hold (an open item of the person's queue naming the
+card, or a coordination record whose brief starts `Hold the merge:`) and every
+card it waits for merged or joined with it. A refusal names the first broken
+rule and the card, and joins nothing; every rule is judged before a finished
+assistant's terminal is closed, and again after. The rules are asked again
+before the reviewer opens and before main moves.
+
+**One entry in the line.** The group rides the line as its first card (cards
+waited for come first): only that card is in the line, the consults, the
+pending SHIPs and the landings, so places, rounds, the usage-limit repeat and
+the restart are the single card's. It takes the oldest place its cards held
+and counts as its most urgent card; two groups or cards are related when any
+pair of their cards is. The other cards read the first card's line "Reviewed
+together with …", and every other verb on them is refused
+(`merges.REVIEW_BATCH_MEMBER_REFUSAL`). Taking one card out of the line takes
+that card only; with one left it is an ordinary press again.
+
+**Combining.** At the reviewer's start a branch `review-batch/<token8>` is cut
+at main's tip with a folder `.worktrees/card-<token8>`, and each card's tip is
+merged into it (`Card: <id>`, `Batch: <token8>`). A card that clashes goes
+back to the line alone, in its own place, with a note naming the files, and
+so does every card that waits for it. A group is marked combined only once
+every merge is in: until then its folder and branch are saved as ones to
+remove, so a restart or a failed setup script combines again from the start
+in a fresh folder. A live group's branch, or one still to be removed, is not
+a loose branch on the Worktrees read, and a live folder is refused to
+`remove_worktree`. A deleted first card leaves the rest joined.
+
+**One reviewer, one answer.** `dispatch.review_batch_prompt` asks for
+`VERDICT: SHIP` then, per card, `CARD <id8>` and that card's form, or
+`VERDICT: STOP` with `AT FAULT: <id8> — <why>` lines. Fix commits end
+`Repairs: <id8>`. Each card records its own verdict at its own tip with its
+own rubric and door. A form missing a card or a field merges nothing: one
+repeat, then the group is taken apart. The answering terminal is closed
+either way, and no second reviewer opens while a session is inside the
+group's folder.
+
+**One landing.** The group goes through the single card's
+`_merge_commit_and_move`: subject `Merge batch/<token8>: <n> cards`, one
+`merge_body` per card, and `_merge_checkout_gate` stays the only fast-forward.
+The group branch must still be at the reviewed tip, at the start, before the
+merge commit and at the last look, and must hold every card's joined commit
+(a rebuilt branch takes the group apart). Then each card is recorded merged
+only when main holds both its joined commit and its branch's present tip,
+else it is blocked; a failure recording one is logged and never stops the
+next. The deploy read lists every card a `Merge batch/` commit names on its
+`Card:` lines, read in a second `-z` call for those commits alone.
+
+**When it does not land.**
+
+- A card blamed, or refused on its own, leaves with the reason; the rest are
+  combined again for a short next round, inside `REVIEW_MERGE_MAX_ROUNDS`. An
+  old group branch holding `Repairs:` commits for a card that stays is kept
+  and named to the next reviewer.
+- A STOP blaming nobody, two answers with no usable verdict, or checks still
+  red after the rounds take the group apart: each card back in the line in its
+  own place, `alone`, which bars joining it until a new press.
+- A busy test queue three times, a folder or branch in the way, a changed
+  landing script or a timeout stops every card with the same words.
+- Main moving, or a related landing, is another round or another landing, as
+  for one card.
+
+A SHIP the group wrote and did not land is cleared from its cards: it judged
+the joined work, never one branch. A group found in no stage for 60 seconds
+is taken apart. A retired folder is removed in a task of its own, one at a
+time, as a card's is (crew output brought home first, never `--force`); its
+branch stays, and shows on the Worktrees read, when it holds the reviewer's
+own commits that main does not. Groups are saved in `review-merge.json`
+(`batches`, `batch_cleanup`, `batch_forget`); an
+unreadable group falls back to single entries, and an older build ignores the
+keys.
+
+**Measured.** `review_batch_started` (`cards`, `by`, `from_line`),
+`review_batch_ended` (`outcome`, `cards`, `left`, `rounds`) and `batch` on
+`card_merged`.
+
 ## Several finished cards merge one after another
 
 The daemon lists every card's side folder across the enrolled projects with a

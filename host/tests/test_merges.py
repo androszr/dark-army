@@ -1010,3 +1010,13 @@ def test_public_text_scrub_reaches_every_spelling_of_a_private_path():
         assert "rob" not in merges.public_text(text)
     # Every invisible format character goes, not only direction overrides.
     assert merges.public_text("a\u200db\u2066c\ufeffd") == "abcd"
+
+
+def test_the_branch_of_a_group_is_made_at_a_tip():
+    argv = merges.argv_branch_create("/r", "review-batch/01234567", "a" * 40)
+    assert argv[-3:] == ["branch", "review-batch/01234567", "a" * 40]
+
+
+def test_only_repairs_lines_for_members_are_named():
+    log = b"fix\n\nRepairs: 0a1b2c3d\n\x1eother\n\nRepairs: ffffffff\n\x1e"
+    assert merges.parse_repairs(log) == {"0a1b2c3d", "ffffffff"}

@@ -165,6 +165,7 @@ from .daemon_repo_economy import RepoEconomyMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
+from .daemon_review_batch import ReviewBatchMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
@@ -2136,7 +2137,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
-                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin):
+                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
+                ReviewBatchMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2880,6 +2882,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Side-by-side Review & merge (`daemon_merge_lanes`).
         self._init_merge_lanes()
         self._init_review_limits()
+        self._init_review_batches()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -15298,6 +15301,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.debug("pending merge look failed to start", exc_info=True)
         # And a Review & merge whose reviewer ended, or stopped on a usage
         # limit, with no verdict: the card keeps its place or says it stopped.
+        try:
+            await self._batch_sweep()
+        except Exception:
+            logger.debug("joined-card sweep failed", exc_info=True)
         try:
             await self._settle_ended_reviews()
         except Exception:
