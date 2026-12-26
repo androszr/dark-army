@@ -524,7 +524,7 @@ final class IdeaFlowTests: XCTestCase {
         }
         // The root under the Menu is out of the tree: this plus is the Menu's.
         XCTAssertEqual(plus.count, 1)
-        XCTAssertTrue(said().contains { $0.contains("Open terminals on your Mac") },
+        XCTAssertTrue(said().contains { $0.contains("Your Mac") },
                       "the Menu is not up: \(said())")
         XCTAssertTrue(try XCTUnwrap(plus.last).accessibilityActivate())
         spin(2)

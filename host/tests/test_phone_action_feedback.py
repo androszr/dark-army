@@ -626,15 +626,21 @@ def test_the_quiet_views_still_draw_no_button(name):
     # any other action still requires the acting-view feedback contract.
     routes = {
         "RecentlyView.swift": [".agent(agent, category)", ".card(card)"],
-        "FleetView.swift": [".catchUp()", ".agent(row.agent, row.category)"],
     }
     routed = 0
     for route in routes.get(name, []):
         control = f"DecryptButton(action: {{ sheets.show({route}) }})"
         routed += source.count(control)
         source = source.replace(control, "Sheet route")
-    assert routed == {"RecentlyView.swift": 2, "FleetView.swift": 3}.get(name, 0)
+    assert routed == {"RecentlyView.swift": 2}.get(name, 0)
     # The usage sheet's Try again re-reads; it writes nothing.
+    # Agents' two filter presses open a page or lift a filter: nothing is sent.
+    if name == "FleetView.swift":
+        for press in ("DecryptButton(project) { choice.handle(.open(project), on: .fleet) }",
+                      'DecryptButton("Clear", action: clearFilter)',
+                      "AgentsFilterButton("):
+            assert source.count(press) == 1, press
+            source = source.replace(press, "Filter press")
     again = 'LookVerbButton(verb: LookVerb(\n                    id: "try-again"'
     assert source.count(again) == (name == "UsageView.swift")
     source = source.replace(again, "Read again")

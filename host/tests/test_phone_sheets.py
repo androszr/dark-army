@@ -93,8 +93,10 @@ def test_every_converted_surface_uses_shared_router(name):
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
     assert "sheets.show(" in code
     # The Board's card is a `DecryptButton` with a label closure.
+    # Agents presses through `AgentRow`, whose `LookRow` is a DecryptButton.
     assert "DecryptButton(action:" in code or (
-        name == "BoardView" and "DecryptButton {" in code)
+        name == "BoardView" and "DecryptButton {" in code) or (
+        name == "FleetView" and "AgentRow(" in code)
 
 
 def test_pure_rules_and_project_registration():

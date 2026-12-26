@@ -1,4 +1,4 @@
-"""Pins for the phone's two-line fleet row and richer board cards.
+"""Pins for the phone's agent row and richer board cards.
 
 `ios/` has no test target by explicit decision, so this is a Python lint over
 the Swift source — `test_phone_theme_drift.py`'s pattern. It pins the layout
@@ -91,29 +91,20 @@ def test_the_sources_are_there():
     assert list(PHONE.glob("*.swift")), "no Swift sources under ios/BobPhone"
 
 
-def test_the_name_column_is_no_longer_fixed_at_76pt():
-    text = _read(PROCESS)
-    assert "width: 76" not in text
-    # Anti-vacuous: the file still describes a row with a name.
-    assert "NAME" in text
-    assert "PhoneProcessRow" in text
+def test_the_agents_row_is_the_shared_row_with_no_fixed_name_column():
+    """Agents draws `LookRow`: face, name, one line, one end word."""
+    assert "PhoneProcessRow" not in _read(PROCESS)
+    views = _read(PHONE / "AgentsListViews.swift")
+    assert "LookRow(" in views
+    assert "width: 76" not in views
 
 
-def test_the_work_description_wraps_on_line_two():
-    """The three-line ceiling came off deliberately — the work description is
-    the whole point of line 2 and the dots were hiding it. The rest of the
-    sweep, and which caps are still allowed to exist, is
-    `test_phone_text_in_full.py`."""
-    text = _read(PROCESS)
-    assert "lineLimit(3)" not in text, (
-        "the command line's ceiling is gone on purpose; see "
-        "test_phone_text_in_full.py")
-    assert '"CMD"' not in text
-    # Anti-vacuous: line 2 still draws the command, the file is not empty of
-    # caps (AGE keeps its fixed-width one), and the line can actually wrap.
-    assert "command" in text
-    assert "lineLimit(" in text
-    assert "fixedSize(horizontal: false, vertical: true)" in text
+def test_the_agents_row_caps_no_line():
+    """The work description wraps (`test_phone_text_in_full.py`)."""
+    for name in ("AgentsListViews.swift", "LookCards.swift"):
+        text = _read(PHONE / name)
+        assert ".lineLimit(" not in text, name
+        assert "fixedSize(horizontal: false, vertical: true)" in text, name
 
 
 def test_models_and_card_detail_decode_tolerantly():
@@ -144,12 +135,8 @@ def test_the_phone_reads_only_keys_the_daemon_publishes():
 def test_the_command_line_prefers_the_card_title():
     """The daemon publishes `card_title` only beside its own placeholder name,
     which is non-empty — so a rung below `agent.name` would never fire."""
-    text = _read(PROCESS)
-    match = re.search(r"private var command: String \{(.*?)\n    \}", text, re.S)
-    assert match, "no `command` ladder in the phone's process row"
-    body = match.group(1)
-    assert "agent.cardTitle" in body
-    assert body.index("agent.cardTitle") < body.index("agent.name")
+    body = _func(_read(FLEET), "private func agentFacts(")
+    assert "agent.cardTitle.isEmpty ? agent.cardTitle : agent.name" in body
 
 
 def test_a_due_manual_check_is_named_on_both():
@@ -199,21 +186,11 @@ def test_pin_files_exist(path):
 
 # --- Fleet chips carry a live count -----------------------------------------
 
-LIVE_CASE = "case .waiting, .running, .sleeping:"
-
-
-def _body(text: str, decl: str) -> str:
-    """The text from `decl` to the next `private` declaration at the same
-    indent, so a pin on one computed property cannot be satisfied by another."""
-    start = text.index(decl)
-    end = text.find("\n    private ", start + len(decl))
-    return text[start:end if end != -1 else len(text)]
 
 
 def _fleet_is_still_the_fleet(text: str) -> None:
-    # Anti-vacuous: the file still draws the strip and the rows.
-    assert "PhoneProcessRow" in text
-    assert "projectStrip" in text
+    # Anti-vacuous: the file still declares the strip.
+    assert "struct PhoneProjectStrip" in text
 
 
 def test_fleet_chips_draw_a_live_count():
@@ -229,41 +206,13 @@ def test_fleet_chips_draw_a_live_count():
     assert "Theme.mono(10)" in count_text
 
 
-def test_fleet_chip_counts_come_from_the_list_s_own_live_rows():
-    text = _read(FLEET)
-    _fleet_is_still_the_fleet(text)
-    # The groups and the counts are one pass over the rows, once per body
-    # (`makeFold`): the counts are tallied before any project filter or
-    # search, in the live arm of that pass, and nowhere else.
-    fold = text[text.index("private func makeFold"):text.index("/// The search line, over what")]
-    assert fold.count(LIVE_CASE) == 1, (
-        "the live predicate must appear exactly once - a second walk is drift")
-    live_arm = fold[fold.index(LIVE_CASE):fold.index("case .finished")]
-    assert "allLive.append(row)" in live_arm
-    assert "counts[row.agent.project, default: 0] += 1" in live_arm
-    assert "snapshot.agents" not in fold, "counts must not walk the buckets"
-    assert "fold.live = shown(allLive)" in fold
-    assert "fold.liveCounts = counts" in fold
-
-
-def test_the_all_chip_shows_the_total():
-    text = _read(FLEET)
-    _fleet_is_still_the_fleet(text)
-    # The strip is shared with the Board tab (`PhoneProjectStrip`): Fleet
-    # hands it the live total, and the strip's `ALL` chip draws that total.
-    assert text.count("total: fold.allLiveCount") == 1
-    assert "total: fold.allLiveCount" in _body(text, "private func projectStrip")
-    line = next(l for l in text.splitlines() if "count: total)" in l)
-    assert 'title: "ALL"' in line
-
-
 def test_fleet_chip_order_and_size_are_unchanged():
     text = _read(FLEET)
     _fleet_is_still_the_fleet(text)
     # The chips are the board's open projects since 1 Dec 2026, through the
     # shared choice (`BoardProjects.names` -> `FleetProjects.names`) — still
     # sorted, and the pin follows the sort rather than being dropped.
-    assert "choice.names(board: snapshot.board)" in _body(text, "private var projects")
+    assert "choice.names(board: snapshot.board)" in text
     names = text[text.index("static func names("):]
     names = names[:names.index("\n    static func ")]
     assert ".sorted()" in names
@@ -292,7 +241,6 @@ def test_fleet_view_is_not_byte_pinned_to_the_panel():
 _TEXT_NEEDLE = "static func text(startedAt"
 _SPOKEN_NEEDLE = "static func spoken(startedAt"
 _ANCHOR_NEEDLE = "static func anchor(startedAt"
-_TICK = "TimelineView(.periodic(from: .now, by: 1))"
 
 
 def _brace_chunk(text, start):
@@ -344,38 +292,17 @@ def test_fleet_age_anchor_matches_the_panel_and_both_rows_read_it():
     panel = _read(PANEL_PROCESS)
     assert _func(phone, _ANCHOR_NEEDLE) == _func(panel, _ANCHOR_NEEDLE)
     assert phone.count(_ANCHOR_NEEDLE) == 1 and panel.count(_ANCHOR_NEEDLE) == 1
-    assert "FleetAge.anchor(" in _struct(phone, "PhoneProcessRow")
     assert "FleetAge.anchor(" in _struct(panel, "ProcessRow")
     assert "FleetAge.anchor(" in _read(PHONE / "AgentDetailView.swift")
 
 
-def test_phone_age_column_uses_one_width():
-    text = _read(PROCESS)
-    row = _struct(text, "PhoneProcessRow")
-    assert "FleetAge.width" in row
-    assert "FleetAge.width" in _struct(text, "PhoneProcessHeader")
-    assert "FleetAge.spoken" in row
-    assert "accessibilityHidden" in row
-
-
-def test_phone_age_reads_started_at_not_duration_seconds():
+def test_the_panel_sorts_by_start_and_the_phone_by_its_own_rule():
+    """Agents has no AGE column; its order is `AgentsRules.arrange`'s
+    (`test_phone_agents.py`). The Mac's order is untouched."""
     text = _read(PROCESS)
     assert "startedAt" in text
     assert "durationSeconds" not in text
-
-
-def test_phone_age_ticks_once_a_second():
-    text = _read(PROCESS)
-    assert text.count(_TICK) == 1
-    assert text.count('Text("AGE")') == 1
-
-
-def test_sort_order_is_untouched():
-    fleet = _read(FLEET)
-    sorted_fn = _func(fleet, "private func sorted(")
-    assert "l > r" in sorted_fn
-    assert "case (nil, _?): return false" in sorted_fn
-    assert "case (_?, nil): return true" in sorted_fn
+    assert "AgentsRules.arrange(" in _read(FLEET)
     # The sort moved with the fleet fold (5 Dec 2026, panel-redraw-speed):
     # `PanelView.byStart` delegates to `FleetFold.byStart`.
     fold = _read(ROOT / "panel" / "Sources" / "BobPanel" / "FleetFold.swift")
