@@ -690,7 +690,9 @@ the Chief Agent's own sessions stay out by its one rule. Live rows stand in
 start order and never move; the records stand newest first. Only Abandoned
 starts rolled up. A row names its project where the list mixes several. The
 sidebar's number is the live sessions listed. A press opens the agent over the
-page and Back returns to it; with an agent open the arrows walk the page's rows.
+page and Back returns to it, with that row in view (`WindowNav.lastAgent`); with
+an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change
+the project filter, which would take the other projects' rows off the list.
 A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a
 refusal is said under that row. With nothing to list it is a `LookEmptyPage`.
 The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).

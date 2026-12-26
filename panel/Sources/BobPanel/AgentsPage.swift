@@ -61,6 +61,8 @@ struct AgentsPage<Row: View>: View {
     let client: DaemonClient
     /// Opens the New terminal sheet; nil where Dark Army may not start one.
     var onNewTerminal: (() -> Void)?
+    /// The agent just closed: the list comes back with its row in view.
+    var returnTo: String?
     let onScroller: (ScrollViewProxy) -> Void
     @ViewBuilder let row: (SectionRow) -> Row
 
@@ -84,7 +86,10 @@ struct AgentsPage<Row: View>: View {
                     }
                     .padding(.vertical, 8)
                 }
-                .onAppear { onScroller(scroll) }
+                .onAppear {
+                    onScroller(scroll)
+                    if let returnTo { scroll.scrollTo(returnTo, anchor: .center) }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg)

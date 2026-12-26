@@ -1600,7 +1600,12 @@ struct PanelView: View {
     }
 
     private func prepareNav() {
-        nav.isListed = { [client] id in client.snapshot.agents.row(session: id) != nil }
+        nav.isListed = { [client] id in
+            let agents = client.snapshot.agents
+            // The Agents page opens an abandoned one too.
+            return agents.row(session: id) != nil
+                || agents.abandoned.contains { $0.sessionId == id }
+        }
         if nav.moves == 0 { openWhereItBelongs() }
         publishCommandState()
     }
@@ -3475,6 +3480,7 @@ struct PanelView: View {
             toggle: { toggle($0.section, rows: $0.rows) },
             actions: actions, client: client,
             onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil,
+            returnTo: nav.lastAgent,
             onScroller: { scroller = $0 },
             row: { processRow($0, project: named ? $0.agent.project : "") })
     }
@@ -3602,18 +3608,13 @@ struct PanelView: View {
             ticking: client.visible,
             onSelect: { tapRow(row) },
             // The row's own `⌗` and `↗`: the detail header's two chips,
-            // reachable without opening the detail — `⌗` keeps the board
-            // in view, which is the point of pressing it from the list.
+            // reachable without opening the detail. Neither follows the
+            // agent's project: that would take every other project's rows
+            // off this list.
             onShowCard: bound == nil ? nil
-                : {
-                    followProject(of: row.agent)
-                    showCard(session: row.agent.sessionId)
-                },
+                : { showCard(session: row.agent.sessionId) },
             onJump: row.agent.isJumpable
-                ? {
-                    followProject(of: row.agent)
-                    actions.jump(row.agent, client: client)
-                } : nil,
+                ? { actions.jump(row.agent, client: client) } : nil,
             // The detail header's own title line, so the row names what
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,

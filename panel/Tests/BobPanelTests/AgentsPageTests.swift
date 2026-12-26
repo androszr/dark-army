@@ -82,4 +82,41 @@ final class AgentsPageTests: XCTestCase {
         nav.closeAgent()
         XCTAssertEqual(nav.spot, WindowSpot(.sessions))
     }
+
+    /// Back brings the list back where it was: the row just closed is in
+    /// view, and an abandoned agent can be reached again with Forward.
+    func testBackKeepsThePlaceInTheListAndForwardReachesAnAbandonedOne() throws {
+        _ = NSApplication.shared
+        defer { DemoWindow.stopAccessibility() }
+        let client = try crowdedClient()
+        let project = client.snapshot.agents.running[0].project
+        client.snapshot.agents.finished = try (0..<30).map {
+            try row("done-\($0)", .finished, project: project, finished: Double(100 - $0)).agent
+        }
+        client.snapshot.agents.abandoned = [try row("lost", .abandoned, project: project).agent]
+        let nav = WindowNav()
+        nav.go(.sessions)
+        let window = DemoWindow(size: NSSize(width: 1_100, height: 700)) {
+            PanelView(client: client, board: BoardState(), nav: nav)
+        }
+        defer { window.close() }
+        window.settle(0.5)
+        func shown() -> CGRect? {
+            buttons(in: window).first { $0.label.hasPrefix("done-29, ") }?.frame
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(shown()).minY, 700, "the last row starts below the window")
+        nav.openAgent("done-29")
+        window.settle(0.3)
+        nav.back()
+        window.settle(0.5)
+        XCTAssertEqual(nav.spot, WindowSpot(.sessions))
+        XCTAssertLessThan(try XCTUnwrap(shown()).maxY, 700, "Back shows the row just closed")
+
+        nav.openAgent("lost")
+        nav.back()
+        nav.forward()
+        XCTAssertEqual(nav.spot, WindowSpot(.sessions, agent: "lost"))
+        nav.go(.board)
+        XCTAssertNil(nav.lastAgent, "another place forgets it")
+    }
 }
