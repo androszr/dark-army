@@ -176,7 +176,9 @@ struct AskCard: View {
                 .clickable()
                 .accessibilityLabel("Open, \(ask.who)")
             }
-            if let dismiss { dismiss }
+            // The entry standing there now is another one: this card may not
+            // dismiss it.
+            if live, let dismiss { dismiss }
         })
     }
 

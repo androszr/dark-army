@@ -41,7 +41,8 @@ struct NeedsYouList: View {
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
-                        ForEach(asks) { ask in entry(ask) }
+                        ForEach(asks.live) { ask in entry(ask, live: true) }
+                        ForEach(asks.left) { ask in entry(ask, live: false) }
                     }
                     .padding(.horizontal, 6)
                     .padding(.bottom, 6)
@@ -62,18 +63,20 @@ struct NeedsYouList: View {
         }
     }
 
-    /// Every entry as its card, then what was answered and has left.
-    private var asks: [Ask] {
+    /// Every entry as its card, then what was answered and has left. An
+    /// entry's id is its session's, so only the ask says which of the two a
+    /// card is.
+    private var asks: (live: [Ask], left: [Ask]) {
         var picture = snapshot
         picture.agents = agents
         let live = AskModel.asks(needs.items, in: picture)
-        return live + presses.kept(besides: Set(live.map(\.id)))
+        return (live, presses.kept(besides: Set(live.map(\.id))))
     }
 
     /// One entry, answered in place or opened, with a refused Dismiss's words
     /// under it. Opening closes the list; answering keeps it open. It takes no
     /// keyboard: the keys are the Dashboard's.
-    private func entry(_ ask: Ask) -> some View {
+    private func entry(_ ask: Ask, live: Bool) -> some View {
         let item = needs.items.first { $0.id == ask.itemID }
         var corner: AnyView?
         if let dismiss, let item, item.wire.dismissable {
@@ -81,7 +84,7 @@ struct NeedsYouList: View {
         }
         return VStack(alignment: .leading, spacing: 1) {
             AskCard(ask: ask, from: .list, keyboard: false, wire: item?.wire,
-                    live: item != nil, dismiss: corner,
+                    live: live, dismiss: corner,
                     open: item.map { item in
                         { _ in
                             close()

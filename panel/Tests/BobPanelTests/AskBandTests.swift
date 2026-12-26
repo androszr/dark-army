@@ -348,8 +348,8 @@ final class AskBandTests: XCTestCase {
         XCTAssertEqual(page(false, false), .quiet)
     }
 
-    /// A real click in the middle of the first element saying `words`.
-    private func click(_ words: String, in window: DemoWindow) throws {
+    /// Where the elements saying `words` stand, in screen points.
+    private func frames(_ words: String, in window: DemoWindow) -> [NSRect] {
         let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         NSApp.accessibilitySetValue(true, forAttribute: enhanced)
         addTeardownBlock { @MainActor in
@@ -357,20 +357,26 @@ final class AskBandTests: XCTestCase {
         }
         PumpWait.turn(0.5)
         var queue: [AnyObject] = [window.host]
-        var found: NSRect?
+        var found: [NSRect] = []
         var seen = 0
-        while !queue.isEmpty, seen < 20_000, found == nil {
+        while !queue.isEmpty, seen < 20_000 {
             let element = queue.removeFirst()
             seen += 1
             let said = [element.accessibilityLabel?() ?? nil,
                         element.accessibilityTitle?() ?? nil]
                 .compactMap { $0 }.joined(separator: " ")
-            if said.contains(words) {
-                found = (element as? NSAccessibilityElementProtocol)?.accessibilityFrame()
+            if said.contains(words),
+               let frame = (element as? NSAccessibilityElementProtocol)?.accessibilityFrame() {
+                found.append(frame)
             }
             queue += (element.accessibilityChildren?() ?? nil ?? []).map { $0 as AnyObject }
         }
-        let frame = try XCTUnwrap(found, "nothing says \(words)")
+        return found
+    }
+
+    /// A real click in the middle of the first element saying `words`.
+    private func click(_ words: String, in window: DemoWindow) throws {
+        let frame = try XCTUnwrap(frames(words, in: window).first, "nothing says \(words)")
         let point = window.window.convertPoint(
             fromScreen: NSPoint(x: frame.midX, y: frame.midY))
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -431,6 +437,58 @@ final class AskBandTests: XCTestCase {
         keyboardTaken(stage)
         XCTAssertTrue(stage.state.holding)
         XCTAssertFalse(stage.state.next(), "⌘J is not swallowed by the ghost")
+    }
+
+    /// Two permissions of one session share their entry's id: the one that is
+    /// gone keeps its words and offers no Allow beside the one that waits.
+    func testAGonePermissionOffersNoAllowInTheList() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        desk = Desk()
+        desk.picture = try AskFixtures.snapshot()
+        let held = presses()
+        let gone = AskModel.asks([AskFixtures.permission], in: desk.picture)[0]
+        held.permit(gone, allow: true, from: .list, byKey: false)
+        desk.picture = try AskFixtures.snapshot { picture in
+            var prompts = picture["permissions"] as? [[String: Any]] ?? []
+            prompts[0]["request_id"] = "r-next"
+            picture["permissions"] = prompts
+        }
+        held.flush()
+        XCTAssertEqual(held.state(of: gone), .refused(AskRules.answeredAlready))
+        let picture = desk.picture
+        XCTAssertEqual(AskModel.asks([AskFixtures.permission], in: picture)[0].id,
+                       .permission(request: "r-next"))
+        let window = DemoWindow(size: NSSize(width: NeedsYouList.width, height: 462)) {
+            NeedsYouList(needs: NeedsYou(items: [AskFixtures.permission]),
+                         agents: picture.agents, open: { _ in }, close: {},
+                         snapshot: picture, presses: held)
+        }
+        defer { window.window.close() }
+        window.settle(0.3)
+        XCTAssertFalse(frames("Put away", in: window).isEmpty, "the gone one is drawn")
+        XCTAssertEqual(frames("Allow", in: window).count, 1)
+    }
+
+    /// The entry of a session whose ask went is another one: its Dismiss does
+    /// not stand on the card that only says what happened.
+    func testACardThatHasLeftOffersNoDismiss() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        desk = Desk()
+        desk.picture = try AskFixtures.snapshot()
+        let ask = AskModel.asks([AskFixtures.permission], in: desk.picture)[0]
+        for live in [true, false] {
+            let held = presses()
+            let window = DemoWindow(size: NSSize(width: 500, height: 400)) {
+                AskCard(ask: ask, from: .band, live: live,
+                        dismiss: AnyView(NeedsDismissButton(title: "Ledger") {}),
+                        presses: held)
+            }
+            defer { window.window.close() }
+            window.settle(0.3)
+            XCTAssertEqual(frames("Dismiss", in: window).isEmpty, !live, "live \(live)")
+        }
     }
 
     func testTheOpenLeadIsDrawnHoweverManyOthersSpeak() throws {
