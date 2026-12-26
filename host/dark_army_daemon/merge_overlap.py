@@ -26,10 +26,12 @@ REGISTRY_FILES = frozenset((
 ))
 #: A name shorter than this is too common a word for the added-lines look.
 NAME_MIN_CHARS = 8
-#: The most names one query asks about, and the most files a pair may have.
+#: The most names one query asks about.
 MAX_NAMES = 400
 #: A pair with more names than this many queries hold is not asked: related.
 MAX_QUERIES = 6
+#: Nor is one with more changed files than this between them.
+MAX_FILES = 1000
 #: The most of a card's `-U0` diff that is read. The git reader's own cap
 #: (256,000 bytes) threw big cards away; the largest seen is 718,105.
 MAX_DIFF_BYTES = 4_000_000
@@ -41,14 +43,12 @@ _DECLARED = re.compile(
     r"(?:def|func|function|class|struct|enum|extension|protocol)[ \t]+"
     r"([A-Za-z_][A-Za-z0-9_]*)")
 _HUNK = re.compile(r"^@@ [^@]*@@ ?(.*)$")
-_WORD = re.compile(r"[A-Za-z0-9_]+")
+#: A word, and the bracket that makes it a call.
+_WORD = re.compile(r"([A-Za-z0-9_]+)(\(?)")
 
 #: A name no ordinary sentence holds: an underscore, a digit or a capital
 #: inside it. `question` and `finished` are words before they are functions.
 _CODE_NAME = re.compile(r"[a-z0-9_][A-Z]|[A-Za-z]_+[A-Za-z]|\d")
-
-#: The look behind keeps one long unbroken word from being tried at each letter.
-_CALL = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z0-9_]+)\(")
 
 SAME_FILE = "same_file"
 USES = "uses"
@@ -118,14 +118,6 @@ def work(paths, diff: str) -> Work:
     return Work(files, frozenset(names), "\n".join(added))
 
 
-def _telling(names, text: str) -> frozenset:
-    """The names whose appearance in `text` means the function: one shaped
-    like code, or a plain word that `text` calls (`finished(`)."""
-    called = set(_CALL.findall(text))
-    return frozenset((path, name) for path, name in names
-                     if _CODE_NAME.search(name) or name in called)
-
-
 def map_queries(a: Work, b: Work) -> "tuple":
     """`(queries, why)`: the queries asking who uses either side's changed
     functions among the other side's files, `MAX_NAMES` names to a query.
@@ -136,7 +128,7 @@ def map_queries(a: Work, b: Work) -> "tuple":
     if not names:
         return [], ""
     files = sorted(a.files | b.files)
-    if len(names) > MAX_NAMES * MAX_QUERIES or len(files) > MAX_NAMES:
+    if len(names) > MAX_NAMES * MAX_QUERIES or len(files) > MAX_FILES:
         return [], TOO_MANY
     if not all(_QUERY_SAFE.fullmatch(x) for x in names + files):
         return [], UNREAD
@@ -183,12 +175,19 @@ def parse_answer(output) -> "list | None":
 
 
 def _said(names, text: str) -> bool:
-    """Whether a long enough name is a whole word of `text`. The words are
-    read once: a big card has thousands of names."""
-    words = set(_WORD.findall(text))
+    """Whether a long enough name is a whole word of `text` and means the
+    function there: one shaped like code, or a plain word that `text` calls
+    (`finished(`). The words are read once: a big card has thousands of
+    names."""
+    words: set = set()
+    called: set = set()
+    for word, bracket in _WORD.findall(text):
+        words.add(word)
+        if bracket:
+            called.add(word)
     return any(
         len(name) >= NAME_MIN_CHARS and not name.startswith("__")
-        and name in words
+        and name in (words if _CODE_NAME.search(name) else called)
         for _path, name in names)
 
 
@@ -210,7 +209,6 @@ def related(a: "Work | None", b: "Work | None", map_answer,
         if (key in a.names and used_in in b.files) \
                 or (key in b.names and used_in in a.files):
             return True, USES
-    if _said(_telling(a.names, b.added), b.added) \
-            or _said(_telling(b.names, a.added), a.added):
+    if _said(a.names, b.added) or _said(b.names, a.added):
         return True, NAMES
     return False, ""

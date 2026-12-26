@@ -1485,7 +1485,7 @@ on; in a circle the order is left as it was. A press not yet in the line is
 placed as one arriving now. `since` is never changed to move a card.
 *Why a card waits*: a pair that could not be compared says so on the card (too
 big to read, over `merge_overlap.MAX_DIFF_BYTES`; too many changed parts, over
-`MAX_QUERIES` queries of `MAX_NAMES` names; the comparison did not answer) and
+`MAX_QUERIES` queries of `MAX_NAMES` names or `MAX_FILES` files; the comparison did not answer) and
 in one log line; a card with no readable branch reads "could not be read", a
 pair not compared yet says just that. A comparison that failed is asked again
 after `UNSURE_SECONDS`. Where the code map ran out of time (a timeout or the

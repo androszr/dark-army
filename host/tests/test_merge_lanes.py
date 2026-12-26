@@ -14,8 +14,8 @@ import time
 
 import pytest
 
-from dark_army_daemon import (enrollment, merge_overlap, merges,
-                              project_scripts)
+from dark_army_daemon import (daemon_merge_lanes, enrollment,
+                              merge_overlap, merges, project_scripts)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
     daemon, repo)
@@ -956,3 +956,23 @@ def test_a_doubt_never_passes_a_card_placed_by_hand_or_waited_for(side, held_by)
     d._line_facts = {"c": (0, 0, ("b",))} if held_by == "waits" else {}
     assert d._lane_ahead_holding("c", ["b"]) == (
         [] if held_by == "nothing" else ["b"])
+
+
+@pytest.mark.parametrize("why, holds", [
+    (merge_overlap.TOO_BIG, False), (merge_overlap.TOO_MANY, False),
+    (merge_overlap.MAP_FAILED, False), (merge_overlap.UNREAD, False),
+    (merge_overlap.SAME_FILE, True), (merge_overlap.USES, True),
+    (merge_overlap.NAMES, True)])
+def test_a_waiting_card_that_was_only_not_compared_is_passed_for_a_time(
+        side, why, holds):
+    d = side.d
+    d._lane_relations = {("me", "other"): (True, why)}
+
+    def ahead(waited):
+        d._card_press_waiting = {"other": {
+            "verb": "review_merge", "why": "queued",
+            "since": time.time() - waited}}
+        return d._lane_ahead_holding("me", ["other"])
+
+    assert ahead(60) == (["other"] if holds else [])
+    assert ahead(daemon_merge_lanes.PASSED_SECONDS + 60) == ["other"]
