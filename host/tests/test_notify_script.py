@@ -665,6 +665,17 @@ def test_a_malformed_search_scope_file_falls_back_quietly(tmp_path, payload):
     assert len(_scope_listing(out)) == 1
 
 
+def test_the_hint_gives_the_safe_form_and_never_lists_the_state_folder(tmp_path):
+    """Dark Army's own folder holds key files: the hint says how to search it
+    safely, and neither the listing nor the fallback offers it whole."""
+    out = _run_script_stdout(dict(_START, cwd=str(tmp_path)), _free_port(), tmp_path)
+    assert "--include='*.jsonl'" in out
+    assert "never search it whole" in out
+    assert "Dark Army's own folder ~/.dark-army," not in out
+    (listing,) = _scope_listing(out)
+    assert ".dark-army" not in listing
+
+
 def test_the_search_scope_hint_comes_after_the_work_report(tmp_path):
     """Printed third, so stdout still splits on the first bob-actions marker
     exactly as before: the marker is TLDR_HINT's, and nothing after it adds
