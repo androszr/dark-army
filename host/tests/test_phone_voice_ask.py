@@ -533,3 +533,37 @@ def test_the_bounds_are_the_documented_ones():
                  "readEverySeconds = 1.0", "spokenMaxChars = 300",
                  "spokenMaxSentences = 3"):
         assert f"static let {line}" in text, line
+
+
+# --- who is asked: the Chief where his tab is open --------------------------
+
+TARGET_HARNESS = r'''
+import Foundation
+typealias Tab = VoiceAskTarget.Tab
+func say(_ tabs: [Tab]) {
+    let c = VoiceAskTarget.choose(tabs: tabs, leadSessionId: "lead")
+    print("\(c.sessionId) \(c.chief)")
+}
+say([Tab(sessionId: "lead", alive: true), Tab(sessionId: "his", alive: true, chief: true)])
+say([Tab(sessionId: "lead", alive: true), Tab(sessionId: "his", alive: false, chief: true)])
+say([Tab(sessionId: "lead", alive: true), Tab(sessionId: "", alive: true, chief: true)])
+say([])
+print(VoiceAskRules.askLine(for: .replied, reply: "Done.", chief: true))
+print(VoiceAskRules.askLine(for: .sent, chief: true))
+print(VoiceAskRules.askLine(for: .replied, reply: "Done."))
+'''
+
+
+@pytest.mark.slow
+def test_the_chief_is_asked_only_while_his_tab_is_open(tmp_path):
+    exe = tmp_path / "VoiceTarget"
+    swift_build.build(SOURCES, name=exe.name, harness=TARGET_HARNESS,
+                      harness_name="main.swift", timeout=240, missing="skip",
+                      into=tmp_path)
+    out = subprocess.run([str(exe)], capture_output=True, text=True, check=True)
+    assert out.stdout.splitlines() == [
+        "his true", "lead false", "lead false", "lead false",
+        "The Chief says: Done.",
+        "Sent to the Chief. The reply will be on the Chief tab.",
+        "Lead Agents says: Done.",
+    ]

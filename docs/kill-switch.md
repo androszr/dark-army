@@ -61,8 +61,16 @@ A maintenance run (`docs/maintenance-runs.md`) is a hosted terminal like any
 other and goes with the rest; the daemon's day ledger keeps it from re-firing
 that day.
 
-Above `MAX_VICTIMS` (200) the plan **signals nothing at all** and says so. An
-over-wide sweep is the one failure this button must never have.
+A hosted terminal from a newer keeper hangs under a **carrier** of its own
+(`terminal_carrier`, `docs/pty-broker-contract.md`, *Each terminal is its own
+app group*) rather than under the broker. A carrier's parent is launchd; its
+own argv names it (`-m dark_army_daemon.terminal_carrier`), and its agent is
+swept as its child, child first.
+
+Above `MAX_VICTIMS` (240) the plan **signals nothing at all** and says so. An
+over-wide sweep is the one failure this button must never have. It was 200
+until carriers added one process per terminal (34 terminals have been seen in
+one day).
 
 ## What it never touches
 
@@ -78,6 +86,11 @@ SIGKILLs whichever pid is **still the same process**: start time is the
 identity, because the machine may recycle a number inside the grace window.
 One pid at a time, and **never a process group**, whose membership this module
 has not proved.
+
+The press is noted before anything is signalled: when the pty broker is among
+the victims, `_kill_now` writes the stop's `kill_switch` entry
+(`docs/pty-broker-contract.md`, *When it stops*), so it is never read as
+something that happened to the person.
 
 ## The two surfaces, both armed then confirmed
 

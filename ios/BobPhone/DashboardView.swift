@@ -243,7 +243,7 @@ struct DashboardView: View {
             NeedsYouView(client: client)
         }
         .navigationDestination(isPresented: $showingMac) {
-            MacNowView(client: client)
+            YourMacView(client: client, part: .constant(nil), reports: true)
         }
         .navigationDestination(isPresented: $quickOpen) {
             QuickDecisionsView(client: client)

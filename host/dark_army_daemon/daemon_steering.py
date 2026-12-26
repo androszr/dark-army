@@ -102,6 +102,8 @@ class SteeringMixin:
         if lanes.running_key() == key:
             # Already inside this lane's entry: waiting for the lane would
             # wait for ourselves.
+            if not from_door and kind in steering.MESSAGE_KINDS:
+                self._fast_wrote(session_id)
             return await self._steer_inline(kind, session_id, payload, work)
         kd = steering.KINDS[kind]
         caller = steering.CALLER.get()
@@ -128,7 +130,8 @@ class SteeringMixin:
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
-            work=work, from_door=from_door)
+            work=work, from_door=from_door,
+            composed=steering.COMPOSED.get())
         # The place in the lane is taken now, before any store write, so
         # arrival order is the order of the calls.
         future = lanes.reserve(key, entry)
@@ -152,7 +155,8 @@ class SteeringMixin:
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
         entry = steering.Entry(kind=kind, session_id=session_id, work=work,
-                               created_at=time.time())
+                               created_at=time.time(),
+                               composed=steering.COMPOSED.get())
         return lanes.submit(key, entry)
 
     def _steer_raw(self, key: str, write) -> tuple:
@@ -291,9 +295,12 @@ class SteeringMixin:
                 {"entry_id": entry.id, "kind": entry.kind,
                  "source": entry.source})
         state = "typed"
+        marks = self._fast_marks(entry.session_id)
         self._steer_persons_words(entry)
         try:
-            ok, detail = await self._steer_run(entry)
+            # Said per entry: the lane's worker carries another's context.
+            with steering.composing(entry.composed):
+                ok, detail = await self._steer_run(entry)
         except asyncio.CancelledError:
             # Shutdown: the intent stays open and the next launch calls it
             # interrupted; the row stays queued.
@@ -308,10 +315,17 @@ class SteeringMixin:
             state = "typed" if ok else "refused"
             if ok:
                 self._steer_persons_words(entry, arrived=True)
+        if (not ok and detail == session_io.PTY_DRAFT_REFUSAL
+                and not entry.from_door
+                and entry.kind in steering.MESSAGE_KINDS):
+            self._fast_unwrote(entry.session_id, marks)
         await self._journal_result(
             intent, "typed" if ok else "refused", detail)
-        if not ok:
-            # Before the resolve blanks the words (`steer_resolve`).
+        if not ok and not (detail == session_io.PTY_DRAFT_REFUSAL
+                           and not entry.from_door):
+            # Before the resolve blanks the words (`steer_resolve`). Dark
+            # Army's own line held for a draft is still waiting, so it is not
+            # listed as undelivered.
             self._steer_note_entry(entry, state, detail)
         await self._steer_settle(entry, state, ok, detail)
         if entry.replayed:
@@ -325,8 +339,12 @@ class SteeringMixin:
                              arrived: bool = False) -> None:
         """The person's own words, noted at their turn in the lane
         (`daemon_lead_route.py`), so one sent again or typed after a restart
-        counts and one cancelled while it waited does not. Never raises."""
+        counts and one cancelled while it waited does not. Words no person's
+        door sent are Dark Army's own, marked before they are typed so a fast
+        track does not take them for the person's. Never raises."""
         if not entry.from_door:
+            if not arrived and entry.kind in steering.MESSAGE_KINDS:
+                self._fast_wrote(entry.session_id)
             return
         try:
             if not arrived:

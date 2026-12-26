@@ -9,8 +9,11 @@ Sonnet verifier on Opus. `pack_install.pin_own_checkout` pins the one model
 line in place; a model press re-syncs at once rather than at next launch.
 """
 
+import difflib
 import threading
 from pathlib import Path
+
+import pytest
 
 from dark_army_daemon import agent_models
 from dark_army_menubar import dev_build, pack_install, pack_render
@@ -19,6 +22,8 @@ WORKERS_KEYS = (".claude/skills/shunt/workers.json",
                 ".agents/skills/shunt/workers.json")
 ROLES = ("planner", "implementer", "verifier", "bug-auditor",
          "integration-reviewer", "security-reviewer", "card-preparer")
+CACHE_BLOCK = "experimental:\n  cacheTtl: 1h\n"
+CACHED_ROLES = ("implementer", "verifier")
 
 
 def _own_checkout(tmp_path: Path) -> Path:
@@ -231,3 +236,49 @@ def test_effort_a_none_table_touches_no_effort_line(tmp_path, monkeypatch):
     assert _effort_line(root / ".codex/agents/bc-planner.toml") == (
         'model_reasoning_effort = "high"')
     assert _effort_line(root / ".claude/agents/bc-planner.md") == ""
+
+
+def _header(text: str) -> str:
+    assert text.startswith("---\n")
+    return text[4:].split("\n---\n", 1)[0] + "\n"
+
+
+def _cells(model: str, level: str):
+    return ({"claude": {role: model for role in CACHED_ROLES}},
+            {"claude": {role: level for role in CACHED_ROLES}})
+
+
+def test_a_model_or_effort_press_keeps_the_one_hour_memory(tmp_path, monkeypatch):
+    """A lost block shows no error, only a higher cost."""
+    monkeypatch.setattr(dev_build, "find_repo_root", lambda: None)
+    root = _own_checkout(tmp_path)
+    briefs = [root / ".claude/agents" / f"bc-{role}.md" for role in CACHED_ROLES]
+    for brief in briefs:
+        brief.write_text(brief.read_text().replace(
+            "tools: Read\n", "tools: Read\n" + CACHE_BLOCK))
+    for model, level in (("claude-opus-5", "low"),
+                         ("claude-fable-5-1", "high"), ("", "")):
+        pack_install.pin_own_checkout(str(root), *_cells(model, level))
+        for brief in briefs:
+            assert _model_line(brief) == (f"model: {model}" if model else "")
+            assert _effort_line(brief) == (f"effort: {level}" if level else "")
+            header = _header(brief.read_text())
+            assert header.endswith(CACHE_BLOCK), header
+            assert brief.read_text().count(CACHE_BLOCK) == 1
+
+
+@pytest.mark.parametrize("role", CACHED_ROLES)
+def test_the_real_briefs_keep_the_one_hour_memory(role):
+    key = f".claude/agents/bc-{role}.md"
+    data = (Path(__file__).resolve().parents[2] / key).read_bytes()
+    text = data.decode("utf-8")
+    assert _header(text).count(CACHE_BLOCK) == 1
+    for model, level in (("another-model", "another-level"), ("", "")):
+        models, efforts = _cells(model, level)
+        changed = pack_render.pin_own_models({key: data}, models, efforts=efforts)
+        assert key in changed
+        differing = [line[2:] for line in difflib.ndiff(
+            text.splitlines(), changed[key].decode("utf-8").splitlines())
+            if line.startswith(("- ", "+ "))]
+        assert differing
+        assert all(line.startswith(("model:", "effort:")) for line in differing), differing

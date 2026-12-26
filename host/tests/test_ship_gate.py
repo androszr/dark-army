@@ -53,9 +53,7 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
                DARK_ARMY_SUITE_LOCK=str(scratch / "suite.lock"),
                # Never the Mac's own crash reports.
                DARK_ARMY_CRASH_DIR=str(scratch / "crashes"),
-               DARK_ARMY_CRASH_WAIT="0",
-               # Never the Mac's own record of flaky tests.
-               DARK_ARMY_FLAKY_RECORD=str(scratch / "flaky-record.jsonl"))
+               DARK_ARMY_CRASH_WAIT="0")
     env.update(extra_env or {})
     return subprocess.run(["bash", str(script), *args], cwd=cwd or repo,
                           env=env, capture_output=True, text=True)
@@ -795,6 +793,46 @@ def test_pytest_gates_run_from_host(run):
     assert f"cwd: {repo / 'host'}" in log
 
 
+@pytest.mark.parametrize("gate, ran_in", [
+    ("pytest-targeted", "host"), ("swift", "panel"), ("compileall", "ios"), ("bundle", "ios"),
+])
+def test_only_the_pytest_and_swift_gates_move_by_themselves(run, gate, ran_in):
+    repo, scratch = run
+    (repo / "ios").mkdir()
+    (repo / "panel").mkdir()
+    (repo / "panel/Package.swift").write_text("// pkg\n", encoding="utf-8")
+    done = _gate(repo, scratch, "run", gate, "1", "--", "sh", "-c", "echo ok", cwd=repo / "ios")
+    assert done.returncode == 0, done.stderr + done.stdout
+    log = (scratch / f"gate-{gate}-d1-a0.log").read_text(encoding="utf-8")
+    assert f"cwd: {repo / ran_in}\n" in log
+
+
+def test_the_gates_table_adds_no_cd_where_the_helper_moves():
+    text = IMPLEMENTER.read_text(encoding="utf-8")
+    rows = {}
+    for name in ("pytest-targeted", "pytest-full", "swift", "compileall", "bundle"):
+        (rows[name],) = [line for line in text.splitlines()
+                         if line.startswith("| ") and f"(`{name}`)" in line.split("|")[1]]
+    for name in ("pytest-targeted", "pytest-full", "swift"):
+        assert "`cd " not in rows[name], rows[name]
+    for name in ("compileall", "bundle"):
+        assert "`cd host && " in rows[name], rows[name]
+    flat = _flat(IMPLEMENTER)
+    assert "the `pytest-*` gates in `host/`, the swift gate in `panel/`" in flat
+    assert "cwd you are in" not in flat
+    assert "give it those commands without their `cd`" in _flat(IMPLEMENT)
+
+
+def test_the_usage_text_says_where_a_gate_runs_and_ends_at_the_header(tmp_path):
+    env = dict(os.environ, SCRATCH=str(tmp_path))
+    done = subprocess.run(["bash", str(GATE)], cwd=tmp_path, env=env,
+                          capture_output=True, text=True)
+    text = done.stdout + done.stderr
+    assert "goes into host/ by itself" in text
+    assert "end the dispatch (3)." in text
+    assert "set -u" not in text
+
+
 def test_unbuildable_baseline_with_dirty_ios_is_in_flight(run):
     repo, scratch = run
     (repo / "host/tests/test_agent_chatter.py").write_text(
@@ -938,13 +976,10 @@ def test_the_briefs_name_the_helper_and_the_three_classes():
     assert "gate.sh snapshot" in _flat(IMPLEMENT)
     assert "gate.sh venv" in _flat(COMMON)
     assert "not counted" in _flat(IMPLEMENTER)
-    assert "one of four words" in _flat(IMPLEMENTER)
-    assert 'FLAKY: <ids or "none">' in _flat(IMPLEMENTER)
-    assert "FLAKY" in _flat(VERIFIER)
+    assert "one of three words" in _flat(IMPLEMENTER)
     assert "Never wave a bare red through" in _flat(VERIFIER)
-    for path in (IMPLEMENT, COMMON, ADAPTER):
-        assert "FLAKY" in _flat(path), path
-    assert "flaky.txt" in _flat(IMPLEMENT)
+    for path in (IMPLEMENTER, VERIFIER, IMPLEMENT, COMMON, ADAPTER):
+        assert "flaky" not in _flat(path).lower(), path
 
 
 def test_the_implement_reference_has_the_lane_and_one_copy_of_the_floors():
@@ -1354,11 +1389,11 @@ def test_reuse_refuses_a_commit_that_is_no_descendant(reuse_env):
     assert _first(done) == "RERUN the run's commit is not in HEAD's history"
 
 
-def test_reuse_keeps_the_commit_in_the_flaky_fingerprint(reuse_env):
+def test_a_fingerprint_of_any_other_name_keeps_the_commit(reuse_env):
     repo, scratch, env = reuse_env
 
     def print_of():
-        return _gate(repo, scratch, "fingerprint", "flaky", extra_env=env).stdout.strip()
+        return _gate(repo, scratch, "fingerprint", "other", extra_env=env).stdout.strip()
 
     before = print_of()
     _commit_all(repo)
@@ -3134,129 +3169,11 @@ def test_the_ledger_row_is_written_under_a_comma_decimal_locale(run):
     assert [row["gate"] for row in _ledger(scratch)] == ["lint"]
 
 
-# --- the fourth answer: FLAKY ---------------------------------------------
+# --- an unowned red is the change's own --------------------------------------
 
-_TEST_A = "tests/test_thing.py::test_a"
-_RED_A = ["sh", "-c", 'echo "FAILED tests/test_thing.py::test_a - boom"; exit 1']
-
-
-def _with_tool(tmp_path: Path, body: "str | None") -> Path:
-    """A copy of the helper in a tool root of its own, beside a stand-in
-    `tools/flaky_tests.py` (none when `body` is None). The stand-in records
-    each id it is asked about in `asked.txt`."""
-    root = tmp_path / "toolroot"
-    skill = root / ".claude/skills/buildidea"
-    skill.mkdir(parents=True, exist_ok=True)
-    for name in ("gate.sh", "low-priority.sh"):
-        shutil.copy2(GATE.with_name(name), skill / name)
-    if body is not None:
-        (root / "tools").mkdir(exist_ok=True)
-        (root / "tools/flaky_tests.py").write_text(
-            "import sys\nident = sys.argv[-1]\n"
-            f"open({str(tmp_path / 'asked.txt')!r}, 'a').write(ident + '\\n')\n"
-            + body, encoding="utf-8")
-    return skill / "gate.sh"
-
-
-_SAYS_FLAKY = "print('FLAKY ' + ident + ' (passes alone)')\n"
-
-
-def _asked(tmp_path: Path) -> list[str]:
-    path = tmp_path / "asked.txt"
-    return path.read_text(encoding="utf-8").split() if path.exists() else []
-
-
-def test_classify_says_flaky_only_through_the_tool(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.splitlines()[0].startswith(f"FLAKY {_TEST_A} "), done.stdout + done.stderr
-    digest = _gate(repo, scratch, "fingerprint", "flaky").stdout.strip()
-    assert (scratch / "flaky.txt").read_text(encoding="utf-8") == f"{digest}\t{_TEST_A}\n"
-
-    (scratch / "flaky.txt").unlink()
-    script = _with_tool(tmp_path, "print('YOURS ' + ident + ' (green at baseline) — a reason')\n")
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.splitlines()[0] == f"YOURS {_TEST_A} (green at baseline) — a reason"
-    assert not (scratch / "flaky.txt").exists()
-
-
-@pytest.mark.parametrize("body", [
-    None, "print('FLAKY ' + ident + ' (x)')\nsys.exit(1)\n", "print('nonsense')\n",
-    "print('FLAKY tests/other.py::test_q (x)')\n", "raise RuntimeError('boom')\n",
-], ids=["missing", "exit-1", "garbage", "another-id", "crash"])
-def test_a_missing_or_broken_flaky_tool_means_yours(run, tmp_path, body):
-    repo, scratch = run
-    done = _gate(repo, scratch, "classify", _TEST_A, script=_with_tool(tmp_path, body))
-    assert done.stdout.splitlines()[0] == f"YOURS {_TEST_A} (green at baseline)", done.stdout
-    assert not (scratch / "flaky.txt").exists()
-
-
-def test_an_owned_or_unreplayed_id_never_asks_the_tool(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    done = _gate(repo, scratch, "classify", "tests/test_thing.py::test_b",
-                 "tests/test_other.py::test_x", "tests/test_thing.py::test_missing",
-                 script=script)
-    assert "FLAKY" not in done.stdout, done.stdout
-    (repo / "host/tests/test_thing.py").write_text("def test_a():\n    assert True\n",
-                                                   encoding="utf-8")
-    done = _gate(repo, scratch, "classify", _TEST_A, script=script)
-    assert done.stdout.startswith("IN-FLIGHT"), done.stdout
-    assert _asked(tmp_path) == []
-
-
-def test_a_flaky_red_is_free_and_does_not_stop_the_build(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-
-    def red():
-        return _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-
-    assert red().returncode == 1
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    second = red()
-    assert second.returncode == 1 and "SAME FAILURE TWICE" not in second.stdout
-    assert "KNOWN REDS ONLY:" in second.stdout, second.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == []
-    assert _ledger(scratch)[-1]["all_failing_ids"] == [_TEST_A]
-    # Two free runs, then they count: three counted make the budget.
-    codes = [red().returncode for _ in range(3)]
-    assert codes == [1, 1, 1]
-    assert red().returncode == 3
-
-
-def test_a_flaky_id_is_judged_again_after_an_edit(run, tmp_path):
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    (repo / "new.txt").write_text("an edit\n", encoding="utf-8")
-    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    assert "KNOWN REDS ONLY" not in done.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == [_TEST_A]
-
-
-@pytest.mark.parametrize("move", ["untracked-rename", "commit"])
-def test_a_flaky_excuse_does_not_survive_a_change_the_delta_cannot_see(run, tmp_path, move):
-    """Both leave `git diff HEAD` plus the untracked bytes exactly as they were."""
-    repo, scratch = run
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    (repo / "new.txt").write_text("new\n", encoding="utf-8")
-    _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    _gate(repo, scratch, "classify", _TEST_A, script=script)
-    before = _gate(repo, scratch, "digest").stdout
-    if move == "commit":
-        _git(repo, "commit", "-q", "--allow-empty", "-m", "moved")
-    else:
-        (repo / "new.txt").rename(repo / "renamed.txt")
-    assert _gate(repo, scratch, "digest").stdout == before
-    done = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *_RED_A, script=script)
-    assert "KNOWN REDS ONLY" not in done.stdout, done.stdout
-    assert _ledger(scratch)[-1]["failing_ids"] == [_TEST_A]
-
-
-def test_flaky_checks_of_one_classify_share_one_time_budget(run, tmp_path):
+def test_an_unowned_id_green_at_the_baseline_is_yours_every_time(run):
+    """No answer excuses it: not a first look, and not an excuse an older run
+    left in the scratch folder."""
     repo, scratch = run
     (repo / "host/tests/test_two.py").write_text(
         "import pytest\n\n\n@pytest.mark.parametrize('n', range(2))\n"
@@ -3264,36 +3181,22 @@ def test_flaky_checks_of_one_classify_share_one_time_budget(run, tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "two")
     (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
-    script = _with_tool(tmp_path, _SAYS_FLAKY)
-    # A stand-in clock: the first check takes 301 s of the 300, on any Mac.
-    clock = tmp_path / "bin" / "date"
-    clock.parent.mkdir()
-    clock.write_text(
-        "#!/bin/sh\n[ \"$1\" = +%s ] || exec /bin/date \"$@\"\n"
-        f"if [ -e '{tmp_path / 'asked.txt'}' ]; then echo 1301; else echo 1000; fi\n",
-        encoding="utf-8")
-    clock.chmod(0o755)
-    ids = [f"tests/test_two.py::test_n[{n}]" for n in range(2)]
-    done = _gate(repo, scratch, "classify", *ids, script=script,
-                 extra_env={"PATH": f"{clock.parent}{os.pathsep}{os.environ['PATH']}"})
-    first, second = done.stdout.splitlines()[:2]
-    assert first.startswith(f"FLAKY {ids[0]} "), done.stdout
-    assert second.startswith(f"YOURS {ids[1]} (green at baseline) — ") and "time" in second
-    assert _asked(tmp_path) == [ids[0]]
+    ids = ["tests/test_thing.py::test_a", "tests/test_two.py::test_n[0]",
+           "tests/test_two.py::test_n[1]"]
+    key = _gate(repo, scratch, "fingerprint", "flaky").stdout.strip()
+    (scratch / "flaky.txt").write_text("".join(f"{key}\t{i}\n" for i in ids), encoding="utf-8")
 
+    done = _gate(repo, scratch, "classify", *ids)
+    assert done.stdout.splitlines() == [f"YOURS {i} (green at baseline)" for i in ids], (
+        done.stdout + done.stderr)
 
-def test_more_than_twenty_unowned_reds_are_never_flaky(run, tmp_path):
-    repo, scratch = run
-    (repo / "host/tests/test_many.py").write_text(
-        "import pytest\n\n\n@pytest.mark.parametrize('n', range(21))\n"
-        "def test_n(n):\n    pass\n", encoding="utf-8")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "many")
-    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
-    ids = [f"tests/test_many.py::test_n[{n}]" for n in range(21)]
-    done = _gate(repo, scratch, "classify", *ids, script=_with_tool(tmp_path, _SAYS_FLAKY))
-    assert done.stdout.count("YOURS ") == 21 and "FLAKY" not in done.stdout, done.stdout
-    assert _asked(tmp_path) == []
+    red = ["sh", "-c", 'echo "FAILED tests/test_thing.py::test_a - boom"; exit 1']
+    first = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *red)
+    second = _gate(repo, scratch, "run", "pytest-targeted", "1", "--", *red)
+    assert first.returncode == 1 and "not counted" not in first.stdout, first.stdout
+    assert second.returncode == 4 and "SAME FAILURE TWICE" in second.stdout, second.stdout
+    assert "not counted" not in second.stdout, second.stdout
+    assert [row["failing_ids"] for row in _ledger(scratch)] == [[ids[0]], [ids[0]]]
 
 
 # --- the short command for a few phone tests -------------------------------------

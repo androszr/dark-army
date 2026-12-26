@@ -852,24 +852,25 @@ Pinned by `host/tests/test_phone_terminal.py` and
 
 ## The Menu tab's Accounts page
 
-Menu ▸ Accounts (`AccountsView.swift`, the last `MenuSection`, symbol
-`person.2.circle`) is lit only when `AccountsScreen.published` holds: the Mac
-publishes the `accounts` section, the master switch is on and more than Main
-is registered; against an older Mac the section's absence decodes
-`available == false` and the tile is absent (a deep link lands on
-`MenuNotYet`). The page is three `Theme.card` rounded blocks — Sessions start
-on (Automatic, Main, each account by name), Switch accounts at (the two
-limits as outlined chips from the section's own `five_hour_choices` /
-`seven_day_choices`, and the hand-off switch) and one tile per account with
-an outlined badge, both readings and the sessions line. Every word is the
-Mac's (`accounts_section`), drawn verbatim; text follows Dynamic Type with
-no ceiling and no prose is clipped. A press posts `set_launch_account_choice`,
-`set_account_thresholds` or `set_account_handoff` and the control holds its
-value until a snapshot carries it (`PhoneClient.beginSettlingPreference`).
-It never shows or sends a folder, an email or a reset clock, and there is no
-"Hand off now" on the phone. A row that a hand-off touched draws the Mac's
-`handoff_line` under its `originLine`. Tests: `AccountsRulesTests`,
-`DecodeToleranceTests`, `test_phone_accounts.py`.
+There is no Accounts page: the accounts are on **Your Mac** (*Your Mac*,
+below) and the word `accounts` lands there. `AccountsCard` is drawn where the
+Mac publishes the `accounts` section with its switch on
+(`AccountsScreen.listed`): Automatic, Main, then each account, the chosen one
+ticked and spoken as selected, each account with its state word as a tag, the
+Mac's `reading_line`, a `LookProgressBar` of its five-hour share (no reading,
+no bar) and its sessions line. With one account it says there is nothing to
+choose. `AccountDials`, under **Advanced**, holds the two switch points (the
+section's own `five_hour_choices` / `seven_day_choices`) and the hand-off
+switch, where more than Main is registered (`published`). Every word is the
+Mac's (`accounts_section`), drawn verbatim. A press posts
+`set_launch_account_choice`, `set_account_thresholds` or
+`set_account_handoff` and the control holds its value until a snapshot carries
+it (`PhoneClient.beginSettlingPreference`); a Mac's refusal stands under the
+pressed row until it is pressed again. It never shows or sends a folder, an
+email or a reset clock, and there is no "Hand off now" on the phone. A row
+that a hand-off touched draws the Mac's `handoff_line` under its
+`originLine`. Tests: `AccountsRulesTests`, `DecodeToleranceTests`,
+`test_phone_accounts.py`.
 
 ## The card screen says which account ran it
 
@@ -882,7 +883,7 @@ directly after the cost-and-time line: faint, wrapping, no `.lineLimit`. The
 phone never composes the sentence from `run_account`. Absent or empty means
 nothing to draw (a Main run, a card from before accounts, an older Mac), so
 the line needs no `*_supported` marker. It is read-only: no verb, no press,
-and the choice stays on Menu > Accounts. The board line deliberately does not
+and the choice stays on Your Mac. The board line deliberately does not
 carry it. The label is the only account fact that reaches the phone, never a
 folder, an email or a sign-in. Tests: `DecodeToleranceTests`,
 `test_phone_card_account_line.py`, `test_launch_accounts.py`.
@@ -928,7 +929,7 @@ record's `partner_words` is drawn verbatim under `shuntWords`, only where
 
 ## The Menu gathers the sections that have no tab
 
-It also lists Accounts (*The Menu tab's Accounts page*).
+It lists **Your Mac**, which holds the accounts (*Your Mac*).
 
 The Menu has no Review and no Worktrees tile. A `review_picks` Needs you entry opens the run's agent sheet (or nothing, when its terminal is not in the fleet) and posts nothing (`docs/review-runs.md`). The words `review` and `worktrees` still arrive in links and buzzes; `PhoneTab.retired` lands them on the Dashboard and the Board tab, never on a Menu page (`test_phone_menu.py`); `needs` — an old draft, a saved place, `bobphone://needs` — lands on the Dashboard too.
 
@@ -940,8 +941,9 @@ Needs you list** is pushed on the Dashboard's own stack; a buzz or
 `bobphone://needs` lands on the Dashboard with the first ask at its top. It
 decides nothing itself (`DashboardRules`, `AskRules`) and the limits row
 opens the usage sheet over its own tab (`PhoneRouter.openUsage(on:)`). The
-Mac row pushes `MacNowView`: the machine's figures, the resources and the
-local model. The phone draws no ring in its top bar; the composer's figures
+Mac row opens **Your Mac** (*Your Mac*), whose first card pushes
+`MacNowView`, "What your Mac is doing": the machine's figures, the resources
+and the local model. The phone draws no ring in its top bar; the composer's figures
 and the widget stay Main's (`ComposerUsageRule.isMainAccount`;
 `docs/transport-contract.md`, *Usage bars name their account, never its
 email*). With two Claude accounts connected the usage sheet lists each
@@ -1015,7 +1017,13 @@ it behind the face check.
 | `fleet` | the Agents tab |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
+| `accounts`, `rebuild` | Your Mac, over the tab in front |
+| `maintenance`, `flags` | Your Mac, with Night maintenance or Advanced pushed |
 | `comm` or a Menu section | that page of the Menu, over the tab in front |
+
+`PhoneLanding.moved` answers those four for links and for saved places, so a
+page saved by an older build lands the same way; a place written here saves
+`yourMac`, which an older build opens as the Menu.
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
 `fleet` there opens the Agents tab, and `push: "profile"` opens Settings. A
@@ -1046,10 +1054,11 @@ seconds.
   (the Mac's or the relay's own words where there are some), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
-  refresh button takes its place. A lost pairing keeps `UnpairedBanner`, on
-  the tab roots, the Menu page and Search; the label says `Not paired`, with
-  no plus, and its panel shows the broken-link icon, no line about waiting
-  presses and no **Check again**.
+  refresh button takes its place. A lost pairing is said once on a
+  half-height sheet over whatever is in front (`UnpairedSheet`, *Outside the
+  app*); the label says `Not paired`, with no plus, and its panel shows the
+  broken-link icon, **Connect again**, no line about waiting presses and no
+  **Check again**.
 
 The bar's height never follows the link, so the page never moves. Its fade
 hangs `LookTopBar.fadeTail` below it, and `.lookBars` starts every page that
@@ -1057,14 +1066,45 @@ far down, so the fade never lies on the first line.
 
 ### The Menu
 
-The Menu (`MenuView.swift`) is the page behind the mask, pushed on the tab in
-front, one at a time: the headline, three unnamed groups of rows (Library,
-Ideas to borrow, Goals, Manual checks, Magpie; Comm, Map, Terminals,
-History; Accounts, Maintenance, Flags, Rebuild & restart, **Settings** and
-**Classic look**), each with one plain line and no live count. Settings is
-`ProfileView`; the bundled Design system opens from its ABOUT row. **A section
-the Mac does not light is hidden, never dimmed** (`MenuView.visible`); a link
-naming one still lands on its page, which says what the Mac lacks (below).
+The Menu (`MenuView.swift`, rows from `MenuRules`) is the page behind the
+mask, pushed on the tab in front, one at a time: the headline and three
+groups of rows, each with a line about its state. The mask in its bar is
+ringed and spoken "Close the Menu".
+
+| Group | Row | Line, and what it says without a number |
+|---|---|---|
+| 1 | Library | "1 plan waits for approval" / "Plans, reports and notes" |
+| 1 | Goals | "1 running" / "Long work, step by step" |
+| 1 | Checks for you | "2 open" / "Things only you can check" |
+| 1 | Magpie | "Last link sent 13:03" (an older day by its date) / "Send a link or ask" |
+| 2 | History | "23 cards this week" / "What the work took" |
+| 2 | Ideas to borrow | "Ideas from articles you shared" |
+| 2 | Terminals, Map, Comm | their own lines |
+| 3 | Your Mac | "Connected", "Away, connected", "As of 12 min ago" or "Rebuilding" |
+| 3 | Settings, then **Classic look** | "This phone, your Mac and pairing" |
+
+The Menu asks the Mac for nothing: the numbers are what the phone already
+holds, and one it does not hold reads as the fixed words, never zero.
+**A row the Mac does not light is hidden, never dimmed**, and a group with no
+rows is not drawn; Terminals, Map and Comm also leave by themselves once
+`PhoneLanding.link` stops opening a Menu page for their word. A link naming a
+hidden page still lands on it, and it says what the Mac lacks on one page for
+all (`FetchedNotYet`). Settings is `ProfileView`; the bundled Design system
+opens from its ABOUT row.
+
+### Your Mac
+
+`YourMacView`, from the Menu's row and the Dashboard's Mac row, in the new
+look with its own bar:
+
+- **The connection**: "Connected", "Away, connected" or "Not answering", with
+  the Mac's facts and "away access on" under it; not answering, only "Last
+  heard 12 min ago" (`YourMacRules`). A press opens `MacNowView`.
+- **Accounts** (*The Menu tab's Accounts page*).
+- **Dark Army on this Mac**: *Rebuild and restart*, *Night maintenance* (a row
+  that opens its page and, beside it, a separate master switch) and
+  **Advanced**: the projects' flags (read-only, a press opens one flag's half
+  sheet), the account switch points and the **Access log**.
 
 ### Search
 
@@ -1079,38 +1119,45 @@ stores or counts the typed words; from three characters they also go, sealed,
 to the Mac as `q` on `scout_reports` and are kept in memory as that read's memo
 key. The project choice does not narrow the search.
 
-**Feature flags open from the Menu's Flags tile.** `MenuSection.flags` (appended
-last in the case list) is lit by `FlagsScreen.published`: the Mac's `flags`
-section says `available` or carries a reason, so Dark Army starting and a
-damaged store still show the tile and an older Mac with no section hides it
-(`bobphone://flags` lands on a page
-saying what the Mac lacks). `FlagsView` reads `client.snapshot.flags`, which
-the check-in already carries at the 4 s home and 8 s mailbox cadence, and
-pulling asks `client.refreshNow()`. It draws each switch's `summary`, notes and
-one row per project with the daemon's own `on` and `why`, verbatim
-(`FlagsScreen.places`; the phone computes no flag state), and an unavailable
-store's reason in place of the list. It is read-only: no verb, no
-`NavigationLink`, no timer, no `client.clock`. Pinned by
+**Feature flags are under Your Mac, Advanced** (`FlagRows`); `bobphone://flags`
+lands there. It reads `client.snapshot.flags`, which the check-in already
+carries, and pulling the page asks `client.refreshNow()`. Each flag is its key,
+`FlagsScreen.countLine` and a tag On, Off or "On in 2 of 5"; a press opens a
+half sheet with its summary, notes and one card per project with the daemon's
+own `on` and `why`, verbatim (`FlagsScreen.places`; the phone computes no flag
+state). An unavailable store shows its reason in place of the list, and an
+older Mac with no section says it has none yet. It is read-only: no verb, no
+timer, no `client.clock`. Pinned by
 `host/tests/test_phone_flags_screen.py`; the rule is `docs/feature-flags.md`.
 
-**Rebuild & restart opens from the Menu's Rebuild tile.** `MenuSection.rebuild`
-is lit once the Mac's `rebuild` section says `available` and the phone is home
+**Rebuild and restart is a row on Your Mac** (`RebuildRow`). Its button is
+drawn once the Mac's `rebuild` section says `available` and the phone is home
 or the board says `rebuild_away_supported` (`RebuildRules.offered`); the verb
 `rebuild_app` is on both of the Mac's lists (`docs/transport-contract.md`) and
-away rides the lease and the app's Face ID unlock. Against an older Mac away,
-the tile is hidden and `RebuildView` (reached by a link) says the Mac offers it at home only. The
-first press arms (`Arm.Slot.rebuild`, "Really rebuild and restart?"), the
-second sends through `client.post` — never `enqueue`, and a lost reply is never
-replayed (`ReceiptLedger.neverReplayed`; a person's RETRY sends once), so a rebuild is never banked and fired on
-the phone's clock — and the screen reads "Rebuilding…" and
-warns the Mac will drop off the link (away, `awayArmedWarning` adds that it is a minute or two and a failed build's last lines show here). `RebuildRules.line` owns the words: a
-dropped link after a press (or a held picture still saying `rebuilding`) reads
-"Restarting — waiting for the Mac", and "Rebuilt at HH:MM" only when
-`lastFinishedAt >= pressedAt`, so last week's stamp never reads as this press
-landing; a failure is the Mac's own words in `Theme.alarm`. An agent whose row
-says `rebuild_offered` (its report's `dark-army-next` marker,
-`docs/session-state-contract.md`) draws `rebuildBox` on its screen with the same
-arm. Pinned by `RebuildRulesTests.swift` and `test_phone_menu.py`.
+away rides the lease and the app's Face ID unlock. Where it is not offered
+there is no button and the row says why. The button asks one question
+(`lookAsk`, "Rebuild and restart Dark Army?", `RebuildRules.ask`: what it
+builds, how long the Mac is gone, how many agents keep working, and away
+`awayArmedWarning`); only *Rebuild and restart* sends, once, through
+`client.post` — never `enqueue`, and a lost reply is never replayed
+(`ReceiptLedger.neverReplayed`; a person's RETRY sends once), so a rebuild is
+never banked and fired on the phone's clock. A confirm that can no longer go (the link dropped, or
+the Mac stopped offering it) sends nothing and says so on the row. Steps opened
+on a run this screen did not press are measured from the Mac's start stamp
+(`RebuildRules.since`); one already restarting carries none, so there Back
+waits for the restart alone. After the Mac accepts it, a half
+sheet shows four steps (`RebuildRules.steps`: Asked your Mac, Building,
+Restarting, Back), each ticked only on what the Mac sent, and Back only when
+`lastFinishedAt >= pressedAt`; closing it stops nothing and a tap on the row
+opens it again while the rebuild runs. A refusal opens no sheet: the Mac's
+words stand on the row. `RebuildRules.line` owns the state words: a dropped
+link after a press (or a held picture still saying `rebuilding`) reads
+"Restarting — waiting for the Mac", "Rebuilt at HH:MM" only for this press,
+and a failure is the Mac's own words. An agent whose row says
+`rebuild_offered` (its report's `dark-army-next` marker,
+`docs/session-state-contract.md`) draws `rebuildBox` on its screen with the
+two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
+`test_phone_your_mac.py`.
 
 **The week's token cost opens from the Menu's History tile.** Against a Mac
 that publishes `history_week_supported` the tile is lit
@@ -1156,8 +1203,8 @@ models and the geometry are `Insights`, byte-pinned with the Mac from
 `enum Insights {` down (`test_insights_pin.py`); no card name, id or folder
 ever rides the read.
 
-**Manual checks open from the Menu's Manual checks tile.** Against a Mac
-that publishes `manual_checks_supported` the tile is lit
+**Manual checks open from the Menu's Checks for you row.** Against a Mac
+that publishes `manual_checks_supported` the row is shown
 (`MenuSection.lit(scoutReports:manualChecks:)`) and pushes
 `ManualChecksView` (`.navigationTitle("manual checks")`): a search line, a
 status filter (`all` / `open` / `passed` / `failed`) and the list off the
@@ -1479,7 +1526,7 @@ and sets `pictureAsOf` — and nothing else. No `status`, no `lastHeard`, no
 no receipts, no widget: a held picture is not evidence. The tab roots draw
 `HeldPictureBanner` — `// as of 5m ago · the Mac is out of reach` on
 `FleetAge`'s clock — whenever the Mac is not answering and something has
-been decoded, beside `ReconnectBar`, never in its place.
+been decoded.
 Pinned by `test_phone_held_picture.py` and `HeldPictureTests.swift`.
 **And never goes back to an older one** (22 Dec 2026, `PictureOrder.swift`).
 Pictures overtake each other (a push passes a check-in still being read), so
@@ -1571,7 +1618,8 @@ buzz (`didReceive`, `tapped: true`, banked before the route is taken), the
 ones waiting in the tray when the app opens (`clearBadge` reads
 `deliveredNotifications()` **before** it clears), the ones the Mac's quiet
 word clears (`clearDeliveredIfQuiet`, the same read-then-remove) and the
-ones that arrive while the app is open (`willPresent`, still `return []`).
+ones that arrive while the app is open (`willPresent`, which shows none
+of the Mac's while Dark Army is on screen).
 The unlock block drains it — `client.absorbBankedNotifications(token:)`
 after `PhoneRouter.pair(token:)` and after `notificationLog.load()`, with
 the Keychain record's token (a cold launch has not set `client.record` yet)
@@ -1879,7 +1927,8 @@ in place of the unlock. **A question the agent asked rides `act: "question"`**
 text field (`UNTextInputNotificationAction`, `.authenticationRequired`), and
 Acknowledge. When the agent offered named choices the buzz also carries
 `choices` 1..3 (`bob.question.c1`..`c3`) and the banner draws **Option 1..N**
-beside Reply. Each press is one `reply` write through `lockScreenWrite`: the
+beside the text field, which is then called **Something else…** (**Reply**
+where there are no choices). Each press is one `reply` write through `lockScreenWrite`: the
 typed text (trimmed, clamped to 2000, empty writes nothing), or `option` +
 `choices` + `offer` (the buzz's stamp; a press without it builds no write) —
 the number, never the words, and the Option buttons say only "Option N" (the
@@ -1933,8 +1982,9 @@ because iOS keeps the first image it saw for a sender: a recast that kept
 a slug must still show the new face. A slug that is not a cast name,
 or a missing file, delivers the original content and no portrait. The
 helper sees no pairing secret, no App Group and no Keychain, and it does
-not donate the intent. Foreground suppression is unchanged: `willPresent`
-still returns `[]` while Dark Army is on screen. Until the mailbox sends
+not donate the intent. While Dark Army is on screen `willPresent` returns
+`[]` for every notice but the phone's own "Your answer did not arrive",
+which it shows as a banner with a sound (`AnswerNotice.isOurs`). Until the mailbox sends
 `mutable-content`, the extension never wakes and the banner is today's icon.
 
 ## The phone goes relay-first once it knows it is away
@@ -2266,14 +2316,14 @@ is the one site that computes that pause: it returns the `UInt64` the
 loop sleeps **and** stamps `link` (`LinkAttempt` — consecutive failures,
 the instant the sleep ends, its length in seconds, and the route from the
 same `via` read), so the countdown drawn and the sleep taken are the same
-number by construction. `ReconnectBar` (`BrandBar.swift`) draws that under the offline sentence — which is the Mac's
-or `Trouble`'s own words, verbatim, never composed there — as
+number by construction. `ReconnectBar` (`BrandBar.swift`) draws that as
 `RECONNECTING… attempt n · retry in Ns · <route>` with one block cell per
-real second, inside the one `ConnectivityBanner` (below). It holds no
-`@State`, no clock and no `via` of its own; the
-AWAY badge stays the view layer's only `via` read. `ConnectingView` swaps
-its spinner for the same bar once `link.failures > 0`, so a phone that
-never connects does not read as frozen. `stop()` resets the note, and
+real second, in the new look's inks. It holds no `@State`, no clock and no
+`via` of its own; the AWAY badge stays the view layer's only `via` read.
+`ConnectingView` shows it once `link.failures > 0`, under "Your Mac did not
+answer" and the offline sentence — the Mac's or `Trouble`'s own words,
+verbatim, never composed there — so a phone that never connects does not
+read as frozen. `stop()` resets the note, and
 `BackgroundRefresh` — which never enters the loop — gains nothing.
 While a check-in runs, `PhoneClient.phase` says which rung it is on
 (`PhoneClient.Phase` strings, stamped by `notePhase` alone, cleared
@@ -2318,16 +2368,13 @@ from `via`'s `didSet`): away is relay first then one home probe, home
 is two probes then the relay. It wires `onPromote` / counters and
 **never `onLive`**, so the outbox — and its Face ID ask — stays shut.
 
-**The tile and Live Activity use Signal's generated palette.** The widget
-target compiles `ios/BobPhone/SignalTokens.generated.swift` directly, with
-`WidgetTheme` mapping its surface, readable text, muted text, green accent,
-amber attention, red danger and divider roles. Home Screen counts and the
-Lock Screen card use neutral text for ordinary values, amber for Needs you and
-staleness, and red only for a critical usage meter. Agent words and captions
-use proportional type; prompts, clocks and measures keep monospace. The
-Dynamic Island uses the same roles. The circular accessory keeps its system
-background and primary material because vibrant mode can flatten colors; its
-tick weight, length and caption still carry meaning by form.
+**The tiles and the Live Activity wear the new look's dark values.** The
+widget and its tests compile `ios/Shared/LookColor.swift` and
+`PhoneLook.generated.swift`, and `WidgetTheme` maps its roles to `Look`'s dark
+side; it is the one place a tile takes colour from. Needs you is the coral
+alarm, old numbers say so in amber, red is only a critical usage meter. Fixed
+system sizes, nothing under 12pt. The accessory tiles keep the system
+background and primary material, because vibrant mode flattens colour.
 
 The Library's Notes (and a project's page) open *What agents should know*
 (`KnowledgeView`), a read-only list of one enrolled project's notes, gated on
@@ -2541,9 +2588,8 @@ remembered key is `activity.sentToken.v2`, so an upgrade re-registers
 once); an older phone never says, the Mac stores shape 1 and keeps sending
 the face-only card, ending it when nobody waits. A mailbox that drops the
 five fields decodes them absent, and absent is not zero: a missing count
-draws a dash, a missing cost draws "cost unknown". The cost text is
-`.privacySensitive()`, so the person's Lock Screen privacy setting can
-hide it; the counts are not.
+draws a dash. The money and token fields are still decoded and are not drawn
+on the card.
 
 ## Buttons without opening the app: Live Activity, widget, controls
 
@@ -2571,14 +2617,15 @@ card with no ask id offer nothing.
   from the decision item under `PhoneInboxVerdict.offered`.
 - **The row is full width** (UI audit Q3, `NeedsYouButtonRow`): equal
   shares, ≥ 44pt, 12pt apart, Deny leading and Allow (filled) trailing. On
-  **the Lock Screen card** a decision is the face, the ask, the card title
-  and the row — the counts and figures give it their room, so the card stays
-  under the 160pt ceiling — and the card has no prompt line; the expanded
-  island draws the row above its figures. A stale card draws none. **The
-  Needs you tile** (the medium size, `BobFleetTile`) is one hero — `N need
-  you` at 28pt, then the top waiter's portrait, name and ask, else the
-  rotating face — and one usage block; no prompt line, no slogan. It draws
-  the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
+  **the Lock Screen card** a decision is the face at 50pt in a coral ring, the
+  name and what it wants, the card title, a coral clock, the queue line and
+  the row; the card stays under the 160pt ceiling, dropping the queue line
+  first and then the title, and the expanded island is the same card. A stale
+  card draws none. VoiceOver finds the words as one element and then **Deny,
+  <name> wants …** and **Allow, …** as their own buttons. **The medium tile**
+  (`BobFleetTile`) with somebody waiting is the face, "<name> wants to …", how
+  long and how many more, and the row; with nobody waiting up to four faces,
+  "N working" and one usage bar. It draws the same row for `FleetSummary.top` (`Top`: kind, ids, name, slug,
   `tool_class`, composed by `widgetTop()` from the same
   `NeedsYouActivityRule.subject`, decoded tolerantly: an older note has none
   and the tile draws no button); a dimmed tile draws none. The tile's
@@ -2601,8 +2648,9 @@ card with no ask id offer nothing.
   re-checks the pairing, the lease and the verb. The widget extension
   compiles the intents but holds only an inert `IntentWrite` stand-in. After
   a press the app drops the tile's top item and reloads the tile.
-- **Controls (iOS 18, `@available(iOS 18.0, *)`):** "Needs you" shows the
-  App Group note's count and "New card" opens the composer. Both only open
+- **Controls (iOS 18, `@available(iOS 18.0, *)`):** "Needs you" (with the App
+  Group note's count when above zero), "New idea" (opens the composer) and
+  "Talk to the Chief". All only open
   the app with `OpenURLIntent` (the system opens the URL, so the route holds
   in whichever process runs the control) through the router — `bobphone://needs` and `bobphone://compose`
   (`FleetLinks.needsYouURL`, `newCardURL`; `PhoneRouter.openComposer` brings
@@ -2635,8 +2683,10 @@ daemon refuses. The daemon refuses a typed line while a question is open, so
 voice never types then (`docs/transport-contract.md`, *An answer may be the
 person's own words*). **The control** `ChiefTalkControl`
 (iOS 18, Control Center, Lock Screen, Action button) and **the widget**
-`ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`, one never-reloading
-entry, no network, no note read) open `bobphone://chief?talk=1`
+`ChiefTalkWidget` (`.accessoryCircular`, `.systemSmall`: his face, the
+microphone and "N questions wait" from the App Group note's `chiefWaiting`;
+`.never` entries, no network, reloaded with the fleet tile; past the note's
+`generatedAt + dimAfter` the count gives way to "Last heard … ago") open `bobphone://chief?talk=1`
 (`FleetLinks.chiefTalkURL`, tagged `control`; the widget's tagged `widget`)
 with `OpenURLIntent`: no App Intent of Dark Army's own is added, and a control
 cannot record, so the microphone starts in the app. `PhoneRouter.open` stores
@@ -2749,9 +2799,14 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   earns one check-in of `checkInSeconds` (6 s) first; a note still older than
   its own `dimAfter` starts "As of 12 minutes ago, ". No note: "Open Dark
   Army once on this phone first." It makes no write.
+- Beside the spoken line it shows a small card (`NeedsSnippet`): up to two
+  waiting faces with names from the note, and on iOS 18 **Open Needs you**.
 - **"Ask Dark Army"** (`AskMissionControlIntent`, `.requiresAuthentication`):
-  Apple's phrases cannot carry free speech, so Siri asks "What should I ask
-  Lead Agents?" and the answer is Siri's own dictation (not the app's
+  Apple's phrases cannot carry free speech, so Siri asks "What should I
+  ask?". `VoiceAskTarget.choose` sends it to the Chief where his tab is open
+  with a session, else to Lead Agents; that one session is checked, written to
+  and read, and the reply names who answered. Nothing closed is opened. The
+  answer is Siri's own dictation (not the app's
   on-device mic). `VoiceAskFlow.run` then: the
   `IntentWrite.mayWrite` wall (a locked phone sends nothing), a pairing, a
   non-empty question within `CommRules.maxChars` (refused, never clamped), one
@@ -2770,11 +2825,12 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   "Lead Agents says: " and at most three sentences / 300 characters (code
   fences become "There is code in Comm."; the rest is "The rest is in
   Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Lead Agents. The reply will be in Comm." Never "sent" before the
+  "Sent to Lead Agents. The reply will be in Comm, in the Menu." (the Chief:
+  "on the Chief tab") Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
   answer it may have landed, so the line is "I could not confirm Lead
-  Agents got it. Check Comm." (`unconfirmed`), never "Nothing was sent".
+  Agents got it. Check Comm in the Menu." (`unconfirmed`), never "Nothing was sent".
 - **Siri hears and speaks it.** The question, and the start of Lead
   Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
@@ -2839,9 +2895,8 @@ circular view deliberately omits `.privacySensitive()`.
 `finishing`). **No clock rides it** — the time estimate is dropped, so the
 section is news only when the battery moved. `MacPower.line`
 (`FleetView.swift`) owns the words — charging, on battery, charged, on
-power, on power, not charging, finishing charge — drawn as one label
-between the refresh notice and **Catch up across projects**, spoken the
-same. A desktop (`present` false) or an older Mac draws nothing. The
+power, on power, not charging, finishing charge — drawn as one label on
+`MacNowView`, behind Your Mac's first card; the list of agents shows none. A desktop (`present` false) or an older Mac draws nothing. The
 panel decodes it since 6 Dec 2026 for the dashboard's machine strip.
 Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
 
@@ -2858,7 +2913,7 @@ memoised `VITALS_INTERVAL` (15s) on both clocks, and publishes the omittable
 first CPU reading after start measures nothing and is `null`. The echo is
 the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
 (`FleetView.swift`) owns the phone's words — `mac cpu 35% · gpu 60% · ram
-64% · net 15 ms`, or `net offline` — drawn as a label under the battery line; an
+64% · net 15 ms`, or `net offline` — drawn on `MacNowView` with the battery line; an
 unmeasured figure is left out, never said as zero, and an older Mac draws
 nothing. The Mac panel draws the same section on the dashboard
 (`DashboardRules.gauges`, gpu beside cpu) and keeps `gpu_pct` in the hour's
@@ -3038,26 +3093,76 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 - **Wayfinding.** Board's tab icon is `rectangle.split.3x1`, Menu's
   none (the Menu is behind the mask). The top bar's one label carries the state
   (*The top bar*, above).
-- **Pairing.** The screen scrolls. One line names where the QR is on the
-  Mac — Dark Army › Settings… (⌘,) › Devices › Phone access on, then
-  *Pair a device…* (`SettingsMenuModel.deviceRows`). A camera that is denied,
-  restricted or absent draws **Camera is off**, a sentence and **Open
-  Settings** instead of a black viewfinder; the screen reads the permission
-  again when the app returns to the front. Each field is at least 44pt; the
-  button is the primary `Pair`.
+- **Pairing.** The screen scrolls. The scanner is the page, then three
+  numbered steps, the second naming the QR's route on the Mac (Settings… (⌘,),
+  Devices, Phone access on, *Pair a device…*, `SettingsMenuModel.deviceRows`),
+  then **Type the code instead**: two fields, Address (`host:port` through
+  `HostAddress.check`, 19875 when no port is given) and Code. A camera that is
+  denied, restricted or absent leads with typing and offers **Open Settings**;
+  the screen reads the permission again when the app returns to the front.
+  Each field is at least 44pt.
 - **One link banner.** `ConnectivityBanner` (`BrandBar.swift`) is the one
-  shape for a banner (a lost pairing; the link's standing is the top bar's label
+  shape for a banner (the link's standing is the top bar's label
   and panel): an icon, the line at the `meta` role (13pt,
-  scaled), a tinted fill, one action. `HeldPictureBanner` and
-  `ReconnectBar` offer **Retry now** (`PhoneClient.refreshNow`, one check-in;
-  the poll loop's schedule is untouched); the unpaired status bar is
-  `UnpairedBanner`, alarm-toned, offering **Pair again**, which forgets the
-  dead record so the pairing screen returns. The banner holds no client,
-  clock or state.
+  scaled), a tinted fill, one action. `HeldPictureBanner` offers **Retry
+  now** (`PhoneClient.refreshNow`, one check-in; the poll loop's schedule is
+  untouched). The banner holds no client, clock or state.
 - **Increase Contrast.** `Theme.line` and `Theme.muted` are dynamic colours
   (`Theme.increasedContrast`): under Increase Contrast `line → control` and
   `muted → text`, so `hair`, `rule` and `dim` follow; the token values the
   drift test compares never move.
+
+## Outside the app
+
+What the phone says before the app opens and while it is closed.
+
+- **Lock:** the mask at 92pt on one glass card, "Dark Army", "Locked" and a
+  filled **Unlock** wearing the symbol of the phone's own method.
+- **Connecting:** "Finding your Mac", the live phase line, three things to
+  check (never ticked: the phone cannot know them) and **Try again**. After a
+  failed attempt "Your Mac did not answer", the client's own reason and the
+  reconnection line, with **Try again** still the button.
+- **The scanner goes on.** `ScanGate` sends one code at a time; a refused one
+  is not tried again by itself, and **Try again** (only when the Mac did not
+  answer) frees it. While the pairing runs the note's place says
+  "Connecting…". A glass note over the live picture says what was wrong
+  (`ScanNote`, matched against `devices.py`). A payload holds the pairing key
+  and is never logged or written.
+- **The notification page** (`NotifyAskView`): while iOS has not been asked,
+  nothing is asked until **Turn on notifications**. **Not now** is remembered
+  for this pairing, and Profile keeps the row that asks.
+- **An answer that did not arrive** (`AnswerNotice`): a banner button, widget
+  or Lock Screen press that did not land, a locked phone's included, posts one
+  local notice per session, "Your answer did not arrive" / "Tap to see what is
+  waiting." No ask words, no resend; a later landed press removes it. The
+  whole send has 22 s (`PhoneClient.lockScreenBudget`), so the notice is
+  posted inside iOS's background window; a send given up there is cancelled,
+  and one already in the Mac's mailbox may still be taken. It is
+  not banked in the list of notifications. A tap opens the exact question
+  where the receipt is known, else the waiting agent.
+- **The away reminder** says "Away access ends today" or "tomorrow" from the
+  real expiry; its tap (its local identifier, never a `PushRoute` word) lands
+  on the Dashboard with the connection panel open (`PhoneLanding`'s
+  `connection`).
+- **A lost pairing:** `UnpairedSheet`, once: "Your Mac no longer knows this
+  phone", "New cards you wrote are kept. Presses that were not sent are gone."
+  and **Connect again**, which forgets the dead record. Forgetting returns the
+  client to idle, so the next pairing is not told it is lost.
+- **An old Lock Screen card** with somebody waiting says "Last heard … ago"
+  and offers no button.
+- **Tiles:** small (face, number, "<name> asks"), medium, large (the number,
+  the note's time, four 44pt rows, each a link), the circle (number and word)
+  and the wide Lock Screen tile ("<name> · how long" and the kind of ask,
+  `.privacySensitive()`). Old numbers keep full strength and say "N needed
+  you", "Last heard … ago", "Open to refresh", with no buttons; no note at all
+  says "Connect your Mac". Tinted and clear tiles carry state in words and the
+  ring's shape.
+
+Pinned by `test_phone_outside_app.py`, `test_phone_widget.py`,
+`AnswerNoticeTests`, `ScanGateTests`, `NotifyAskTests`, `LiveCardVoiceTests`.
+What only a phone shows: the camera, the system's drawing of notifications,
+controls, the compact island, tinted and clear tiles, Siri and VoiceOver's
+focus on a real Lock Screen.
 
 ## A card waiting on a decision
 
@@ -3246,7 +3351,8 @@ nothing for it.
 
 | Part | File | States and rules |
 |---|---|---|
-| `LookColor`, `LookOptions`, `LookType`, `lookFont` | `Look.swift` | dark, light and two contrast sets; six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
+| `LookColor`, `LookRGBA`, `LookOptions` | `ios/Shared/LookColor.swift` | dark, light and two contrast sets; compiled into the app and the widget |
+| `LookType`, `lookFont` | `Look.swift` | six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
 | `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
 | `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
 | `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
@@ -3285,8 +3391,7 @@ that keeps things; swiping the sheet away keeps. Nothing real uses
 unchanged.
 
 **Still to come:** the message field in a
-`LookBarShell` (step 7), the widgets and Lock Screen (step 11) and light across
-the whole app (step 12).
+`LookBarShell` (step 7) and light across the whole app (step 12).
 
 **Pictures.** `tools/phone_look_pictures.py` draws the page on a simulator
 made for that run and removed after it (`gate.sh simulator-own`,

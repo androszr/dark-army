@@ -65,8 +65,10 @@ STATE_HELPERS = (
 
 #: The most processes one press will ever signal. A kill switch that fires a
 #: thousand signals because a path rule went wrong is worse than one that
-#: refuses and says so.
-MAX_VICTIMS = 200
+#: refuses and says so. 240 rather than 200 since each hosted terminal has a
+#: carrier process of its own (`terminal_carrier`), 34 terminals having been
+#: seen in one day.
+MAX_VICTIMS = 240
 
 #: How long SIGTERM gets before SIGKILL.
 GRACE_SECONDS = 1.5

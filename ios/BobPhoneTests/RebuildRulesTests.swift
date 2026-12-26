@@ -126,6 +126,128 @@ final class RebuildRulesTests: XCTestCase {
         XCTAssertEqual(line(s), "Rebuild failed")
     }
 
+    // MARK: the steps and the question
+
+    private func states(_ s: RebuildSection, connected: Bool = true,
+                        pressedAt: Double? = 100) -> [RebuildRules.Step.State] {
+        RebuildRules.steps(section: s, connected: connected, pressedAt: pressedAt).map(\.state)
+    }
+
+    func testTheStepsFollowWhatTheMacSends() {
+        XCTAssertEqual(RebuildRules.steps(section: RebuildSection(), connected: true,
+                                          pressedAt: 100).map(\.title),
+                       ["Asked your Mac", "Building", "Restarting", "Back"])
+        XCTAssertEqual(states(RebuildSection(available: true)),
+                       [.done, .waiting, .waiting, .waiting])
+        XCTAssertEqual(states(RebuildSection(available: true, rebuilding: true)),
+                       [.done, .current, .waiting, .waiting])
+        XCTAssertEqual(states(RebuildSection(available: true, restarting: true)),
+                       [.done, .done, .current, .waiting])
+        XCTAssertEqual(states(RebuildSection(available: true, lastOutcome: "ok",
+                                             lastFinishedAt: 200)),
+                       [.done, .done, .done, .done])
+    }
+
+    /// A dropped link is the restart, and ticks nothing on its own.
+    func testADroppedLinkTicksNothing() {
+        XCTAssertEqual(states(RebuildSection(available: true, rebuilding: true),
+                              connected: false),
+                       [.done, .waiting, .current, .waiting])
+    }
+
+    func testAStampFromLastWeekIsNeverBack() {
+        let old = RebuildSection(available: true, lastOutcome: "ok", lastFinishedAt: 50)
+        XCTAssertEqual(states(old), [.done, .waiting, .waiting, .waiting])
+        XCTAssertEqual(states(old, pressedAt: nil), [.current, .waiting, .waiting, .waiting])
+    }
+
+    func testAFailureStopsAtBuilding() {
+        let s = RebuildSection(available: true, lastOutcome: "failed",
+                               lastFinishedAt: 200, lastError: "boom")
+        XCTAssertEqual(states(s), [.done, .failed, .waiting, .waiting])
+    }
+
+    func testARunNobodyPressedHereStillFinishes() {
+        let running = RebuildSection(available: true, rebuilding: true,
+                                     startedAt: 500, lastFinishedAt: 100)
+        let since = RebuildRules.since(section: running, pressedAt: nil)
+        XCTAssertEqual(since, 500)
+        // The restarted Mac sends no start stamp; the sheet holds its own.
+        let done = RebuildSection(available: true, lastOutcome: "ok",
+                                  lastFinishedAt: 560)
+        XCTAssertEqual(RebuildRules.steps(section: done, connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .done, .done, .done])
+    }
+
+    func testARunNobodyPressedHereStillSaysItFailed() {
+        let running = RebuildSection(available: true, rebuilding: true,
+                                     lastFinishedAt: 100)
+        let since = RebuildRules.since(section: running, pressedAt: nil)
+        let failed = RebuildSection(available: true, lastOutcome: "failed",
+                                    lastFinishedAt: 560, lastError: "no")
+        XCTAssertEqual(RebuildRules.steps(section: failed, connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .failed, .waiting, .waiting])
+        XCTAssertNil(RebuildRules.since(section: failed, pressedAt: nil))
+    }
+
+    /// The Mac drops `started_at` and dates the finish before it restarts,
+    /// and comes back with the stamp's own, slightly earlier, time.
+    func testStepsOpenedWhileTheMacRestartsReachBack() {
+        let restarting = RebuildSection(available: true, restarting: true,
+                                        lastOutcome: "ok", lastFinishedAt: 560)
+        let since = RebuildRules.since(section: restarting, pressedAt: nil)
+        XCTAssertEqual(RebuildRules.steps(section: restarting, connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .done, .current, .waiting])
+        let back = RebuildSection(available: true, lastOutcome: "ok",
+                                  lastFinishedAt: 559)
+        XCTAssertEqual(RebuildRules.steps(section: back, connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .done, .done, .done])
+    }
+
+    /// A plain restart after an older failed build is not that failure again.
+    func testAPlainRestartNeverShowsAnOlderFailure() {
+        let restarting = RebuildSection(available: true, restarting: true,
+                                        lastOutcome: "failed",
+                                        lastFinishedAt: 100, lastError: "no")
+        let since = RebuildRules.since(section: restarting, pressedAt: nil)
+        XCTAssertEqual(RebuildRules.steps(section: restarting, connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .done, .current, .waiting])
+        XCTAssertEqual(RebuildRules.steps(section: RebuildSection(available: true),
+                                          connected: true,
+                                          pressedAt: since).map(\.state),
+                       [.done, .done, .done, .done])
+    }
+
+    func testTheRowSaysWhenItWasLastRebuilt() {
+        let at = 1_791_037_920.0
+        func row(_ s: RebuildSection, away: Bool = false, allowed: Bool = false,
+                 now: Double) -> String {
+            RebuildRules.rowLine(section: s, connected: true, away: away,
+                                 awayAllowed: allowed, now: now, timeZone: utc)
+        }
+        let done = RebuildSection(available: true, lastOutcome: "ok", lastFinishedAt: at)
+        XCTAssertEqual(row(done, now: at + 60), "Last rebuilt at 14:32")
+        XCTAssertEqual(row(done, now: at + 3 * 86_400), "Last rebuilt on 3 Oct")
+        XCTAssertEqual(row(RebuildSection(available: true), now: at), RebuildRules.rowIdle)
+        XCTAssertEqual(row(done, away: true, now: at), RebuildRules.awayLine)
+        XCTAssertEqual(row(RebuildSection(), now: at), RebuildRules.unavailableLine)
+    }
+
+    func testTheQuestionNamesTheWorkingAgentsAndTheAwayRisk() {
+        let near = RebuildRules.ask(working: 4, away: false)
+        XCTAssertTrue(near.contains("4 agents are working, and they keep going."))
+        XCTAssertTrue(near.contains("about a minute"))
+        XCTAssertFalse(RebuildRules.ask(working: 0, away: false).contains("working,"))
+        XCTAssertTrue(RebuildRules.ask(working: 1, away: false).contains("1 agent is working"))
+        XCTAssertTrue(RebuildRules.ask(working: 0, away: true)
+            .hasPrefix(RebuildRules.awayArmedWarning))
+    }
+
     // MARK: the decode
 
     func testTheSectionDecodesFromNothing() throws {
@@ -237,15 +359,12 @@ final class RebuildRulesTests: XCTestCase {
         XCTAssertFalse(ReceiptLedger.neverReplays(other))
     }
 
-    func testTheMenuTileLightsOnlyWhenTheMacCanRebuild() {
-        XCTAssertFalse(MenuSection.rebuild.lit(scoutReports: false))
-        XCTAssertTrue(MenuSection.rebuild.lit(scoutReports: false, rebuild: true))
+    /// The rebuild button is drawn only where the Mac can rebuild from here.
+    func testTheButtonIsOfferedOnlyWhenTheMacCanRebuild() {
         let s = RebuildSection(available: true)
-        XCTAssertFalse(MenuSection.rebuild.lit(
-            scoutReports: false,
-            rebuild: RebuildRules.offered(section: s, away: true, awayAllowed: false)))
-        XCTAssertTrue(MenuSection.rebuild.lit(
-            scoutReports: false,
-            rebuild: RebuildRules.offered(section: s, away: true, awayAllowed: true)))
+        XCTAssertFalse(RebuildRules.offered(section: RebuildSection(), away: false,
+                                            awayAllowed: false))
+        XCTAssertFalse(RebuildRules.offered(section: s, away: true, awayAllowed: false))
+        XCTAssertTrue(RebuildRules.offered(section: s, away: true, awayAllowed: true))
     }
 }

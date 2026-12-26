@@ -92,12 +92,6 @@ shape: readers ignore unknown keys and default missing ones. The event log
 keeps only a day, so the retrospective's API-error figure is the last day,
 machine-wide.
 
-**`flaky-tests.jsonl`** sits beside it, 0600, one JSON line per `FLAKY` answer
-of `tools/flaky_tests.py`, trimmed from 5,000 to 4,000 lines: `v` (1), `at`,
-`test`, `card`, `root`, `head`, `digest`, `load`, `cores`, `failure` (at most
-300 characters), `log` (the red gate log, one row each). Readers ignore
-unknown keys, default missing ones and skip a broken line.
-
 ## The step map
 
 `/buildidea`'s route is also declared once, as data, in
@@ -224,6 +218,12 @@ still wins for Start. The choice reaches a project's briefs at the press
 
 The shared pack includes generic integration and security reviewers; profiles
 may supply more specific briefs.
+
+`bc-implementer` and `bc-verifier` carry `experimental: cacheTtl: 1h`, so what
+they read is kept for an hour, not five minutes. **Agent models** leaves it
+alone. It is ignored on usage credits, and its maker marks it experimental.
+The Codex, Grok and pack copies have no such line. To undo it, remove the two
+header lines, `test_the_real_briefs_keep_the_one_hour_memory` and this paragraph.
 
 ## Running a card with a partner
 

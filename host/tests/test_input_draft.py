@@ -1,0 +1,263 @@
+"""Reading Claude Code's input box off the screen grid, and following the
+person's keys (`input_draft.py`). The grids are the ones measured on Claude
+Code 2.1.352 (`docs/pty-broker-contract.md`, *A draft keeps apart*)."""
+
+import pytest
+
+from dark_army_daemon import input_draft as draft
+from dark_army_daemon.vtgrid import DEFAULT, Screen
+
+DIM = 2
+INV = 8
+NBSP = "\u00a0"
+ROWS = 12
+
+
+def _run(text, attr=0):
+    return [text, DEFAULT, DEFAULT, attr]
+
+
+def _screen(cols, rows_by_y, cursor):
+    screen = Screen(cols, ROWS)
+    screen.restore({
+        "cols": cols, "rows": ROWS,
+        "rows_changed": [[y, runs] for y, runs in rows_by_y.items()],
+        "cursor": list(cursor)})
+    return screen
+
+
+def _rule(cols, label=""):
+    if not label:
+        return [_run("─" * cols)]
+    head = "─── " + label + " "
+    return [_run(head + "─" * (cols - len(head)))]
+
+
+def _box(cols, content, cursor_x=2, cursor_row=0, *, marker="❯",
+         label="", above=None):
+    """A box with the given content rows (each a list of runs, from column
+    2), framed by two rules, on rows below `above`."""
+    rows = {}
+    above = list(above or [])
+    for y, runs in enumerate(above):
+        rows[y] = runs
+    top = len(above)
+    rows[top] = _rule(cols, label)
+    for i, runs in enumerate(content):
+        lead = _run(marker + NBSP) if i == 0 else _run("  ")
+        rows[top + 1 + i] = [lead] + runs
+    rows[top + 1 + len(content)] = _rule(cols)
+    return _screen(cols, rows, (cursor_x, top + 1 + cursor_row))
+
+
+WIDTHS = [100, 46]
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_an_empty_box_is_empty(cols):
+    screen = _box(cols, [[_run(" ", INV)]])
+    assert draft.read(screen).state == draft.EMPTY
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_draft_is_a_draft(cols):
+    screen = _box(cols, [[_run("please look"), _run(" ", INV)]], 13)
+    reading = draft.read(screen)
+    assert reading.state == draft.DRAFT
+    assert "please look" in reading.text
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_the_caret_moved_into_the_draft(cols):
+    screen = _box(cols, [[_run("ple"), _run("a", INV), _run("se")]], 5)
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_one_letter_draft_under_the_caret(cols):
+    screen = _box(cols, [[_run("a", INV)]], 2)
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_several_lines(cols):
+    screen = _box(cols, [[_run("first")], [_run("second"), _run(" ", INV)]],
+                  8, 1)
+    reading = draft.read(screen)
+    assert reading.state == draft.DRAFT
+    assert "first" in reading.text and "second" in reading.text
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_box_taller_than_the_window(cols):
+    rows = {y: [_run("  words of a long draft")] for y in range(5)}
+    rows[5] = _rule(cols)
+    screen = _screen(cols, rows, (4, 4))
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_greyed_out_hint_is_not_a_draft(cols):
+    screen = _box(cols, [[_run("P", INV), _run("ress up to edit", DIM),
+                          _run(" "), _run("queued", DIM)]], 2)
+    assert draft.read(screen).state == draft.EMPTY
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_mid_turn_the_same_box(cols):
+    screen = _box(cols, [[_run(" ", INV)]])
+    screen.lines[1][0] = ("❯", 3, DEFAULT, 0)
+    assert draft.read(screen).state == draft.EMPTY
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_shell_mode_is_always_a_draft(cols):
+    screen = _box(cols, [[_run(" ", INV)]], marker="!")
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_history_recall_labels_the_top_rule(cols):
+    screen = _box(cols, [[_run("old words"), _run(" ", INV)]], 11,
+                  label="History 104/104")
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_large_paste_placeholder(cols):
+    screen = _box(cols, [[_run("[Pasted text #1 +30 lines]"),
+                          _run(" ", INV)]], 28)
+    assert draft.read(screen).state == draft.DRAFT
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_picker_with_no_closing_rule_is_unread(cols):
+    rows = {0: _rule(cols), 1: [_run("Select a model")],
+            2: [_run("  1. Opus")]}
+    screen = _screen(cols, rows, (2, 2))
+    assert draft.read(screen).state == draft.UNREAD
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_cursor_outside_the_box_is_unread(cols):
+    screen = _box(cols, [[_run(" ", INV)]])
+    screen._y = 5
+    assert draft.read(screen).state == draft.UNREAD
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_ruled_line_in_the_output_above_the_box(cols):
+    above = [_rule(cols), [_run("a table row")], [_run("")]]
+    screen = _box(cols, [[_run(" ", INV)]], above=above)
+    assert draft.read(screen).state == draft.EMPTY
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_following_row_that_is_not_indented_is_unread(cols):
+    screen = _box(cols, [[_run("first")], [_run("x")]], 7)
+    screen.lines[2][0] = ("z", DEFAULT, DEFAULT, 0)
+    assert draft.read(screen).state == draft.UNREAD
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_spaces_alone_are_empty(cols):
+    screen = _box(cols, [[_run("    "), _run(" ", INV)]], 6)
+    assert draft.read(screen).state == draft.EMPTY
+
+
+@pytest.mark.parametrize("cols", WIDTHS)
+def test_a_blank_screen_is_unread(cols):
+    assert draft.read(Screen(cols, ROWS)).state == draft.UNREAD
+
+
+# --- keys ---------------------------------------------------------------
+
+
+def _keys(*chunks):
+    keys, now = None, 1.0
+    for chunk in chunks:
+        keys = draft.after_keys(keys, chunk, now)
+        now += 0.01
+    return keys
+
+
+def test_a_printable_key_opens():
+    keys = _keys(b"a")
+    assert keys.open and keys.at == 1.0
+
+
+def test_backspace_keeps_it_open():
+    assert _keys(b"ab", b"\x7f").open
+
+
+def test_enter_closes():
+    assert not _keys(b"ab", b"\r").open
+
+
+def test_enter_inside_a_paste_does_not_close():
+    assert _keys(b"\x1b[200~one\rtwo\x1b[201~").open
+
+
+def test_anything_inside_a_paste_opens():
+    assert _keys(b"\x1b[200~\x1b[201~") is not None
+    assert _keys(b"\x1b[200~\r\x1b[201~").open
+
+
+@pytest.mark.parametrize("key", [b"\x15", b"\x03"])
+def test_kill_line_and_ctrl_c_close(key):
+    assert not _keys(b"ab", key).open
+
+
+@pytest.mark.parametrize("key", [b"\x1b", b"\x1b[A", b"\x1bOB"])
+def test_a_lone_escape_and_arrows_are_keys_but_not_words(key):
+    keys = _keys(key)
+    assert keys is not None and keys.at == 1.0 and not keys.open
+
+
+@pytest.mark.parametrize("report", [
+    b"\x1b[I", b"\x1b[O", b"\x1b[<0;10;5M", b"\x1b[<0;10;5m",
+    b"\x1b[M !!", b"\x1b[12;40R", b"\x1b[?62;22c", b"\x1b[>0;95;0c",
+    b"\x1b]11;rgb:0000/0000/0000\x07", b"\x1bP1+r\x1b\\",
+])
+def test_terminal_reports_change_nothing(report):
+    before = _keys(b"a", b"\r")
+    after = draft.after_keys(before, report, 9.0)
+    assert after.at == before.at and after.open == before.open
+
+
+def test_a_report_split_from_its_first_byte_is_not_words():
+    keys = _keys(b"\x1b", b"[I")
+    assert not keys.open
+
+
+def test_words_typed_after_an_escape_much_later_are_words():
+    keys = draft.after_keys(None, b"\x1b", 1.0)
+    assert draft.after_keys(keys, b"[x", 9.0).open
+
+
+# --- comparing ------------------------------------------------------------
+
+
+def test_same_words_ignores_how_they_wrapped():
+    assert draft.same_words("hello  wor\nld", "hello world")
+    assert not draft.same_words("hello there", "hello world")
+    assert not draft.same_words("", "")
+
+
+def test_a_tall_box_shows_a_piece_of_the_words():
+    own = "one two three four five six seven eight nine ten eleven twelve"
+    assert draft.same_words(own[8:], own)
+    assert not draft.same_words("three four", own)
+
+
+@pytest.mark.parametrize("words", [
+    "go on to step 3", 'Try "write a test for app.py"'])
+def test_the_suggested_next_prompt_is_not_a_draft(words):
+    """Measured on Claude Code 2.1.352 at 100 columns: the suggestion (and a
+    fresh session's placeholder) is wholly dim, the cursor at column 2, and
+    no cell is inverse."""
+    rule = [["─" * 100, 244, DEFAULT, 0]]
+    screen = _screen(100, {0: rule,
+                           1: [_run("❯" + NBSP), _run(words, DIM)],
+                           2: rule}, (2, 1))
+    assert draft.read(screen).state == draft.EMPTY

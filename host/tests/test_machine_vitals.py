@@ -281,8 +281,9 @@ def test_phone_decodes_and_carries_vitals():
     assert "case .vitals: vitals = held.vitals" in models
     assert 'case ramPct = "ram_pct"' in models
     assert 'case gpuPct = "gpu_pct"' in models
-    fleet = PHONE_FLEET.read_text()
-    assert 'id("vitals")' in fleet
+    # The line is on the Mac's own page, not the list of agents.
+    assert 'id("vitals")' not in PHONE_FLEET.read_text()
+    assert "MacVitals.line(" in (PHONE_FLEET.parent / "MacNowView.swift").read_text()
 
 
 def _block(text: str, start: str) -> str:

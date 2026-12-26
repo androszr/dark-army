@@ -55,22 +55,19 @@ final class RailLayoutTests: XCTestCase {
     }
 
     /// The ladder, innermost first: end typing, the list, the floating
-    /// column, a report, the agent, then Back.
+    /// column, the agent, then Back.
     func testEscapesLadderInOrder() {
         func rung(editing: Bool = true, list: Bool = true, column: Bool = true,
-                  report: Bool = true, agent: Bool = true) -> RailLayout.EscapeRung {
+                  agent: Bool = true) -> RailLayout.EscapeRung {
             RailLayout.escapeRung(editing: editing, filterActive: false,
                                   listOpen: list, columnOpen: column,
-                                  reportOpen: report, detailOpen: agent)
+                                  detailOpen: agent)
         }
         XCTAssertEqual(rung(), .endEditing)
         XCTAssertEqual(rung(editing: false), .closeList)
         XCTAssertEqual(rung(editing: false, list: false), .closeColumn)
-        XCTAssertEqual(rung(editing: false, list: false, column: false), .closeReport)
-        XCTAssertEqual(rung(editing: false, list: false, column: false, report: false),
-                       .deselect)
-        XCTAssertEqual(rung(editing: false, list: false, column: false, report: false,
-                            agent: false), .back)
+        XCTAssertEqual(rung(editing: false, list: false, column: false), .deselect)
+        XCTAssertEqual(rung(editing: false, list: false, column: false, agent: false), .back)
     }
 
     func testEveryPlaceHasItsPane() {
@@ -113,12 +110,10 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.leftPane(tab: .reports, selected: nil), .reports)
     }
 
-    func testEscapeOnReportsClosesTheReportThenGoesBack() {
-        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false,
-                                             reportOpen: true), .closeReport)
-        // A caret in the search line is given up before anything closes.
-        XCTAssertEqual(RailLayout.escapeRung(editing: true, filterActive: false,
-                                             reportOpen: true), .endEditing)
+    func testEscapeInTheLibraryClearsTheSearchThenGoesBack() {
+        // The report stands beside the list, so there is nothing to close.
+        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: true), .endEditing)
+        XCTAssertEqual(RailLayout.escapeRung(editing: false, filterActive: false), .back)
     }
 
     // MARK: the Autopilot tab
@@ -261,5 +256,11 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.steppedFraction(start: 0.75, up: true), 0.8)
         XCTAssertEqual(RailLayout.steppedFraction(start: 0.2, up: false), 0.2)
         XCTAssertEqual(RailLayout.steppedFraction(start: 0.25, up: false), 0.2)
+    }
+
+    func testTheBoardSearchHoldsEscapeOnlyWhereItIsDrawn() {
+        XCTAssertTrue(RailLayout.boardSearchOnShow(spot: WindowSpot(.board), query: "a"))
+        XCTAssertFalse(RailLayout.boardSearchOnShow(spot: WindowSpot(.board), query: ""))
+        XCTAssertFalse(RailLayout.boardSearchOnShow(spot: WindowSpot(.library), query: "a"))
     }
 }

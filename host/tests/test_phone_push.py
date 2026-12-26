@@ -49,10 +49,13 @@ def test_authorization_is_asked_only_when_paired():
     """A permission dialog over the QR scanner would be Dark Army asking for
     something it cannot yet use — the guard sits above the request."""
     text = _read(PUSH)
-    ensure = text.split("func ensure(")[1].split("\n    }")[0]
-    guard_at = ensure.index("guard record != nil else { return }")
-    ask_at = ensure.index("requestAuthorization")
-    assert guard_at < ask_at
+    check = text.split("func check(record:")[1].split("\n    }")[0]
+    # `ensure` never asks: it reads, and registers only where iOS has said yes.
+    assert "guard record != nil else { return }" in check
+    assert "await authorize()" not in check
+    # iOS is asked from one place, the person's own press.
+    assert text.count("await authorize()") == 1
+    assert "await authorize()" in text.split("func askNow()")[1].split("\n    }")[0]
     # All three call sites hand the pairing verdict in: `.active`, the
     # pairing landing, and the unlock (see the dedicated test below).
     app = _read(APP)
@@ -80,12 +83,12 @@ def test_the_permission_alert_does_not_lock_the_app():
     `requestingConsent` *before* the ask, and the app ORs it into the
     same carve-out dictation already has."""
     push = _read(PUSH)
-    ensure = push.split("func ensure(")[1].split("\n    }")[0]
-    raised_at = ensure.index("requestingConsent = true")
-    ask_at = ensure.index("requestAuthorization")
+    ask = push.split("func askNow()")[1].split("\n    }")[0]
+    raised_at = ask.index("requestingConsent = true")
+    ask_at = ask.index("await authorize()")
     assert raised_at < ask_at
     # And lowered once the alert is answered, whatever the answer was.
-    assert "PushRegistrar.shared.requestingConsent = false" in ensure
+    assert ask.index("requestingConsent = false") > ask_at
     app = _read(APP)
     inactive = app.split("case .inactive:")[1].split("case .background:")[0]
     assert "PushRegistrar.shared.requestingConsent" in inactive

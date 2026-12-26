@@ -189,11 +189,20 @@ feature's events. Write `None — <reason>` only for work nobody can observe.
 
 Each criterion must be checkable without judgment. Prefer, in order:
 
-1. A shell command in backticks with an expected result
+1. A test of what the code does: a command in backticks and its result
    (`` `<test gate> path/to/test` passes ≥12 cases ``)
-2. A `grep` with an expected count
-3. A file-exists assertion
-4. `MANUAL:` prefix — a last resort, shaped by the two rules below
+2. A file-exists assertion
+3. A `grep` count: the last resort, only when no test can show it
+4. `MANUAL:` prefix — only what no machine can see, shaped by the rules below
+
+**Run every command once before you return the plan**, on the project as it
+is, and write both readings on its line:
+`` `<command>` — now: <what it prints today>; after: <what it must print> ``.
+`now: not there yet` is allowed when the test does not exist, and
+`now: not run (<why>)` for a whole suite, an app or simulator build, or a
+command that writes outside a scratch folder. Look at what `now` matched: a
+count that also catches a comment, an older call or text your own steps add is
+the wrong check.
 
 "Looks right", "works correctly", and "is snappy" are not criteria.
 

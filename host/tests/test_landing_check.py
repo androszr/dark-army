@@ -2,6 +2,7 @@
 stub commands. No real suite, build or simulator runs here."""
 from __future__ import annotations
 
+import importlib
 import fcntl
 import subprocess
 import sys
@@ -369,3 +370,92 @@ def test_the_front_flag_is_the_landing_checks_alone():
          ".", ":!docs", ":!host/tests", ":!plans"],
         capture_output=True, text=True, env=merges.merge_env()).stdout.split()
     assert found == ["tools/landing_check.py", "tools/suite_lock.py"]
+
+
+# -- a fast track's scope (`DARK_ARMY_CHECK_SCOPE=fast`) -----------------------
+
+def _single(root, *files):
+    for rel in files:
+        _commit(root, rel)
+    venv = root / "host/.venv/bin"
+    (venv / "ruff").write_text("#!/bin/sh\n")
+
+
+class FastRunner(Runner):
+    def __call__(self, argv, cwd, env):
+        if argv[0].endswith("/ruff"):
+            self.ran.append(("ruff", argv, cwd, env))
+            code, queue_ended, *spent = self.codes.get("ruff", (0, False))
+            return (code, queue_ended, *(spent or (0.0, 0.0)))
+        return super().__call__(argv, cwd, env)
+
+
+def _fast(root, monkeypatch, capsys, scope="fast", codes=(),
+          picked=("TOUCHED: 1 files + guard", [],
+                  ".venv/bin/pytest -q -n 4 -p no:cacheprovider tests/t.py")):
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    seen = {}
+
+    def pick(where, scratch):
+        seen["head"] = (scratch / "pre-ship-head.txt").read_text().strip()
+        return picked
+
+    monkeypatch.setattr(importlib.import_module("touched_tests"), "pick", pick)
+    runner = FastRunner(codes)
+    code = lc.main(root, {"PATH": "/usr/bin:/bin",
+                          "DARK_ARMY_CHECK_SCOPE": scope}, runner)
+    capsys.readouterr()
+    return code, [r[0] for r in runner.ran], runner, seen
+
+
+def _parent(root):
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD^"],
+                          capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def test_fast_scope_for_a_test_only_change_runs_lint_and_the_pick(
+        tree, monkeypatch, capsys):
+    _single(tree, "host/tests/test_x.py")
+    code, keys, runner, seen = _fast(tree, monkeypatch, capsys)
+    assert (code, keys) == (0, ["ruff", "host_tests"])
+    argv = runner.ran[1][1]
+    assert argv[-1] == "tests/t.py" and "--front" in argv
+    assert seen["head"] == _parent(tree)
+    assert "DARK_ARMY_CHECK_SCOPE" not in runner.ran[1][3]
+
+
+def test_fast_scope_adds_the_mac_suite_for_a_panel_change(
+        tree, monkeypatch, capsys):
+    _single(tree, "panel/a.swift")
+    code, keys, _runner, _seen = _fast(tree, monkeypatch, capsys)
+    assert keys == ["ruff", "host_tests", "panel_tests"]
+
+
+def test_fast_scope_adds_both_apps_for_an_iphone_change(
+        tree, monkeypatch, capsys):
+    _single(tree, "ios/a.swift")
+    code, keys, _runner, _seen = _fast(tree, monkeypatch, capsys)
+    assert keys == ["ruff", "host_tests", "panel_tests", "phone_tests"]
+
+
+def test_a_full_pick_runs_the_whole_host_suite(tree, monkeypatch, capsys):
+    _single(tree, "host/tests/test_x.py")
+    _code, _keys, runner, _seen = _fast(
+        tree, monkeypatch, capsys,
+        picked=("TOUCHED: full — no baseline", [], "x tests/t.py"))
+    argv = runner.ran[1][1]
+    assert argv[argv.index("-n") + 1] == "8" and "tests/t.py" not in argv
+
+
+def test_red_lint_is_red(tree, monkeypatch, capsys):
+    _single(tree, "host/tests/test_x.py")
+    code, _keys, _runner, _seen = _fast(tree, monkeypatch, capsys,
+                                        codes={"ruff": (1, False)})
+    assert code == lc.EXIT_RED
+
+
+def test_an_unknown_scope_runs_everything(tree, monkeypatch, capsys):
+    _single(tree, "host/tests/test_x.py")
+    code, keys, runner, _seen = _fast(tree, monkeypatch, capsys, scope="quick")
+    assert keys == ["host_tests", "panel_tests", "phone_tests"]

@@ -102,7 +102,7 @@ went. Word it only from the list; there is no free text.
 | Bug scan (6.7) | SHIP / ITERATE | `audit` · `pass` / `block` |
 | Integration, security (6.8, 6.9) | CLEAN / WARN / BLOCK | `integration` / `security` · `pass` / `warn` / `block` |
 
-- The 6.6 fast lane reports `audit`, `integration` and `security` as
+- The 6.6 short review reports `audit`, `integration` and `security` as
   `skipped` with `reason: "fast_lane"`; a door review whose floor did not
   match reports `skipped` with `reason: "not_triggered"`.
 - At every non-initial `gate.sh dispatch`, copy its `REPORT:` line into one
@@ -180,7 +180,7 @@ match and no file on `FULL_LANE_PATHS`. *small*: at or under 150 changed lines.
 no listed send.
 
 - **fast** → skip Phase 6.7, 6.8 and 6.9 and go to Phase 6.10; the handoff says
-  `Lane: fast (<n> lines; no door, no packaging)`. A fast lane is not a blind
+  `Lane: fast (<n> lines; no door, no packaging)`. A short review is not a blind
   one: when the delta does work 6.8 or 6.9 below names — packaging, saved data,
   an ending or deleting press, a new action in a tuple, a new place a header is
   trusted — spawn that reviewer anyway and say why.
@@ -330,8 +330,8 @@ here.
    `gate.sh reuse pytest-full` itself, settles every `AT THE FULL RUN` row and
    gives the final verdict.
 
-**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids,
-or `FLAKY` ones, follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
+**Red there:** `gate.sh classify`. Only `PRE-EXISTING` or `IN-FLIGHT` ids
+follow the verifier's own rule. A `YOURS` id is a verify `FAIL` (report
 `verify` · `block`; dispatch reason `verify`, counted in the two verify
 cycles): repair, then the affected verification, the bug auditor in delta mode
 over the repair (unless the lane is still `fast`), every door reviewer whose
@@ -352,6 +352,9 @@ Run gates reached by the final delta:
 `.claude/skills/buildidea/low-priority.sh`; `SHIP_PRIORITY=normal` is the
 person's switch, never set by an agent. Priority is no part of a command's
 identity: a comparison of commands strips the helper.
+
+`gate.sh run` goes into `host/` for the pytest gates and `panel/` for swift by itself, so
+give it those commands without their `cd`.
 
 Development packaging uses `--allow-untagged` for the version gate alone;
 panel and extension freshness stay strict. Never use `--dev` or `--install`
@@ -390,7 +393,6 @@ or do (mirror the plan's `## What this does` register), then report:
 - the lane (`Lane: fast|full`, with the line count) and which phases it skipped
 - the `PRE-EXISTING:` and `IN-FLIGHT:` ids with the helper's line for each;
   an in-flight id names the other run's file, and it is that run's to fix
-- as `FLAKY:`, every id in `$SCRATCH/flaky.txt`, whole
 - files changed (`git diff --stat`), with the Phase 0 out-of-scope paths excluded
   from the count so the number means something
 - gate results, one plain line ("the whole test suite passes") with the raw
@@ -507,7 +509,7 @@ Reviewed, and nobody has to drag it across on trust.
 - no required capability or review remains incomplete
 - `gate.sh reuse pytest-full` still answers `REUSE` as the last command before
   the close. Where it cannot (`RERUN the gate helper itself changed`, or a red
-  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT` / `FLAKY`), `gate.sh fingerprint
+  run whose ids are all `PRE-EXISTING` / `IN-FLIGHT`), `gate.sh fingerprint
   pytest-full` equals the closing run's. Otherwise Phase 6.10 again; for
   `ios/`, `phone` too
 

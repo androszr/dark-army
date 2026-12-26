@@ -18,7 +18,8 @@ from typing import NamedTuple, Optional
 
 import rumps
 import objc
-from Foundation import NSObject, NSThread
+from Foundation import (NSObject, NSRunLoop, NSRunLoopCommonModes, NSThread,
+                        NSTimer)
 from PyObjCTools.AppHelper import callAfter
 
 from dark_army_daemon import agent_models
@@ -30,10 +31,11 @@ from dark_army_daemon import maintenance
 from dark_army_daemon import rebuild_state
 from dark_army_daemon import buzz_ledger
 from dark_army_daemon import chief_rebuild
+from dark_army_daemon import broker_stop, paths, ptyhost
 from dark_army_daemon.daemon import BobDaemon, DaemonObserver
 from dark_army_daemon.subprocess_env import clean_env
 from . import (
-    channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
+    banner_answers, channel_install, hooks, kill_switch, launchd, dev_build, first_run, logsetup,
     launch_report, menu_format, notifier, pack_install,
     pack_ledger, pack_render, self_restart, settings_restore, statusline,
 )
@@ -732,6 +734,56 @@ def _load_ceiling(value) -> int:
         return 50
 
 
+def _note_broker_kill(victims) -> None:
+    """Write down that the kill switch is about to end the terminal keeper, so
+    its stop is not read as something that happened to the person. On the kill
+    worker thread, never through the daemon loop (which may be wedged), and
+    never able to delay or stop the press."""
+    try:
+        pid = int(paths.PTY_PID_PATH.read_text().strip())
+        if pid not in {proc.pid for proc in victims}:
+            return
+        count = None
+        try:
+            host = ptyhost.current()
+            if host is not None:
+                count = sum(1 for t in host.terminals() if not t.exited)
+        except Exception:
+            logger.debug("kill switch: terminals not counted", exc_info=True)
+        broker_stop.record(broker_stop.beside(paths.PTY_PID_PATH), {
+            "pid": pid, "at": time.time(), "via": "kill_switch",
+            "cause": "kill_switch", "terminals": count, "noted": False})
+    except Exception:
+        logger.debug("kill switch: the terminal host's stop was not noted",
+                     exc_info=True)
+
+
+class _AnswerFlight:
+    """One answer handed to the daemon's loop."""
+
+    def __init__(self, answer, deadline: float) -> None:
+        self.answer = answer
+        self.deadline = deadline
+        self.future = None
+        self.ended = False
+
+
+def _answer_result(future, timeout: float) -> tuple:
+    """`(ok, outcome, sentence)` of a send's future. A cancelled or raising
+    future is a lost answer, never an exception here."""
+    try:
+        ok, detail = future.result(timeout)
+    except BaseException as exc:          # CancelledError is not an Exception
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise
+        if not future.done():
+            return False, "failed", banner_answers.TIMED_OUT
+        logger.warning("An answer did not go through: %s", type(exc).__name__)
+        return False, "failed", banner_answers.SEND_BROKE
+    outcome, sentence = banner_answers.ending(ok, detail)
+    return bool(ok), outcome, sentence
+
+
 class BobCompanionApp(rumps.App, DaemonObserver):
     # Immutable fallbacks for the account state `__init__` sets: every
     # writer replaces these whole, so a class-level default is never
@@ -905,6 +957,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "limit_resume": bool(prefs.get("limit_resume", True)),
             # The Chief Agent's Rebuild & restart (daemon_rebuild.py).
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
+            # A Lead's fast track (daemon_fast_track.py). Off until pressed.
+            "fast_track": bool(prefs.get("fast_track", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1215,6 +1269,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("limit_resume", True))
         self._daemon.chief_rebuilds_enabled = bool(
             self._settings.get("chief_rebuilds", True))
+        self._daemon.fast_track_enabled = bool(
+            self._settings.get("fast_track", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -1479,6 +1535,40 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 logger.debug("settings shrink event failed", exc_info=True)
         return posted
 
+    def _row_for(self, session_id: str) -> tuple:
+        """`(row, bucket)` of a live session in the last snapshot, else
+        `(None, "")`. Finished rows are gone as far as an answer is concerned."""
+        snapshot = getattr(self, "_agents_snapshot", None) or {}
+        for bucket, rows in snapshot.items():
+            if bucket == "finished" or not isinstance(rows, list):
+                continue
+            for row in rows:
+                if (isinstance(row, dict)
+                        and str(row.get("session_id") or "") == session_id):
+                    return row, bucket
+        return None, ""
+
+    def _compose_alert(self, alert: dict) -> dict:
+        """What this alert's notification says and offers. Reads the last
+        snapshot and one open prompt; calls nothing on the daemon. A read that
+        fails costs the buttons, never the notification."""
+        try:
+            sid = str(alert.get("session_id") or "")
+            row, bucket = self._row_for(sid)
+            prompt = None
+            rid = str(alert.get("request_id") or "")
+            if rid and self._daemon is not None:
+                prompt = self._daemon._permission_requests.get(rid)
+                if not isinstance(prompt, dict):
+                    prompt = None
+            takes_reply = bool(
+                row and bucket in BobDaemon._REPLY_BUCKETS
+                and BobDaemon._row_takes_typed_reply(row))
+            return banner_answers.compose(alert, row, prompt, takes_reply)
+        except Exception:
+            logger.warning("Could not compose a notification", exc_info=True)
+            return {}
+
     def _post_alerts(self, alerts: list[dict]) -> None:
         """Main thread. Checked here rather than in `on_alerts` so the preference
         is read at the moment of posting, the same discipline as the chime."""
@@ -1488,45 +1578,245 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             if alert.get("kind") in ("security", "notice"):
                 # A security alert, or a notice from Dark Army about
                 # itself, is about nobody's session: `post` would
-                # stamp the category and hang Open / Dismiss / Mute
-                # on it, all inert against an empty session id. A notice
+                # stamp a category and hang Open / Mute on it, both
+                # inert against an empty session id. A notice
                 # carries no buttons and no thread.
                 self._notifier.post_notice(
                     str(alert.get("id") or "access"),
                     str(alert.get("title") or ""),
                     str(alert.get("body") or ""))
                 continue
-            self._notifier.post(alert)
+            self._notifier.post({**alert, **self._compose_alert(alert)})
 
-    def _on_notification_action(self, action: str, session_id: str) -> None:
-        """A tap on a banner. Main thread; the daemon's work hops to its loop.
+    def _on_notification_action(self, action: str, info: dict,
+                                text: str = "") -> None:
+        """A press on a banner. Main thread; the daemon's work hops to its loop.
 
-        Only verbs the daemon genuinely has — `alerts.Alert.actions` names these
-        three and nothing here may offer a fourth — plus `open`, which is not
-        the daemon's at all: it is a tap on the banner's body, and it belongs to
-        the panel, so it never reaches the loop.
+        Open, Undo and Mute act at once. Answer, Allow and Deny are held for
+        `banner_answers.HOLD_SECONDS` first. Nothing here ends a card, and an
+        action nobody knows does nothing. `text` is never logged.
         """
-        if action == notifier.ACTION_OPEN:
+        info = info or {}
+        session_id = str(info.get("session_id") or "")
+        if action in (notifier.ACTION_OPEN, notifier.ACTION_REVEAL):
             # Before the daemon guard: showing a row is this process's own work,
             # and a panel that can open is worth opening even if the daemon
             # thread has gone (the row it draws is the last state we held).
             self._open_panel_on(session_id)
-            return
-        if not self._daemon or not self._loop:
-            return
-        if action == notifier.ACTION_MUTE:
+        elif action == notifier.ACTION_UNDO:
+            self._undo_answer(str(info.get("held") or ""))
+        elif action == notifier.ACTION_MUTE:
             # Plain call, no loop hop: muting only writes to the policy's own
             # set, and it should take effect before the next snapshot rather
             # than behind it.
-            self._daemon.mute_session_alerts(session_id)
+            if self._daemon:
+                self._daemon.mute_session_alerts(session_id)
+        elif action in (notifier.ACTION_ANSWER, notifier.ACTION_ALLOW,
+                        notifier.ACTION_DENY):
+            self._take_answer(action, info, text)
+
+    # --- Answers from a notification ---------------------------------------
+    #
+    # Main thread, but for `_send_leaving_answers`. A press is held, then
+    # compared with the newest row and handed to the daemon's loop; nothing on
+    # AppKit ever waits for the future. One NSTimer runs while something is
+    # held or unheard, in the common modes, so an open menu does not stop it.
+
+    #: the clock the holds and the thirty seconds are measured on
+    _answer_clock = staticmethod(time.monotonic)
+
+    def _answers(self) -> "banner_answers.HeldAnswers":
+        held = getattr(self, "_held", None)
+        if held is None:
+            held = self._held = banner_answers.HeldAnswers(
+                lambda: self._answer_clock())
+        return held
+
+    def _flights(self) -> list:
+        """Answers handed to the loop and not yet heard from."""
+        flights = getattr(self, "_answer_flights", None)
+        if flights is None:
+            flights = self._answer_flights = []
+        return flights
+
+    def _can_send(self) -> bool:
+        return bool(self._daemon and self._loop and self._daemon_alive)
+
+    def _take_answer(self, action: str, info: dict, text: str) -> None:
+        session_id = str(info.get("session_id") or "")
+        reply = None
+        if action == notifier.ACTION_ANSWER:
+            reply = banner_answers.read_reply(text, info)
+            if reply is None:
+                return
+            if reply.refusal:
+                # The question stays open and its notification stays up.
+                self._notifier.post_failed(session_id, reply.refusal)
+                self._track_answer(str(info.get("kind") or "question"),
+                                   "refused", False)
+                return
+        answer = banner_answers.answer_from(action, info, reply)
+        if answer is None:
             return
-        coro = None
-        if action == notifier.ACTION_REVEAL:
-            coro = self._daemon.reveal_session_terminal(session_id)
-        elif action == notifier.ACTION_DISMISS:
-            coro = self._daemon.dismiss_notification(session_id)
-        if coro is not None:
-            asyncio.run_coroutine_threadsafe(coro, self._loop)
+        asked = str(info.get("ident") or "")
+        if self._restarting or not self._can_send():
+            self._answer_ended(answer, "failed",
+                               banner_answers.LEAVING if self._restarting
+                               else banner_answers.NOT_RUNNING)
+            return
+        self._answers().hold(answer.ident, answer)
+        self._notifier.remove(asked)
+        self._notifier.post_undo(answer.ident, answer.undo_title,
+                                 answer.session_id)
+        self._held_timer_sync()
+
+    def _undo_answer(self, ident: str) -> None:
+        answer = self._answers().undo(ident)
+        if answer is None:
+            return
+        self._notifier.remove(ident)
+        self._answer_ended(answer, "undone", "")
+        self._held_timer_sync()
+
+    def _held_tick(self) -> None:
+        for ident, answer in self._answers().due():
+            self._notifier.remove(ident)
+            self._send_held(answer)
+        now = self._answer_clock()
+        for flight in list(self._flights()):
+            if now >= flight.deadline:
+                flight.ended = True
+                self._flights().remove(flight)
+                self._answer_ended(flight.answer, "failed",
+                                   banner_answers.TIMED_OUT)
+        self._held_timer_sync()
+
+    def _answer_coroutine(self, answer):
+        """The coroutine that delivers `answer`, or None once its ending has
+        been said here: no daemon, or the ask is no longer the one answered."""
+        if not self._can_send():
+            self._answer_ended(answer, "failed", banner_answers.NOT_RUNNING)
+            return None
+        row, _ = self._row_for(answer.session_id)
+        if not banner_answers.still_current(answer, row):
+            self._answer_ended(answer, "stale",
+                               banner_answers.ALREADY_ANSWERED)
+            return None
+        return banner_answers.send(self._daemon, answer)
+
+    def _send_held(self, answer) -> None:
+        coro = self._answer_coroutine(answer)
+        if coro is None:
+            return
+        flight = _AnswerFlight(answer, self._answer_clock()
+                               + banner_answers.SEND_TIMEOUT_SECONDS)
+        try:
+            flight.future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        except Exception:
+            coro.close()
+            self._answer_ended(answer, "failed", banner_answers.SEND_BROKE)
+            return
+        self._flights().append(flight)
+        flight.future.add_done_callback(
+            lambda future: callAfter(self._answer_done, flight, future))
+
+    def _answer_done(self, flight, future) -> None:
+        ok, outcome, sentence = _answer_result(future, 0)
+        if flight.ended:
+            # Already called lost; a late arrival takes that back.
+            if ok:
+                self._notifier.remove(
+                    notifier.failed_ident(flight.answer.session_id))
+            return
+        flight.ended = True
+        if flight in self._flights():
+            self._flights().remove(flight)
+        self._answer_ended(flight.answer, outcome, sentence)
+        self._held_timer_sync()
+
+    def _answer_ended(self, answer, outcome: str, sentence: str) -> None:
+        """The one place an answer is over. Every ending but "sent" and
+        "undone" posts one notification. Safe off the main thread: the
+        notification centre and analytics both are."""
+        self._track_answer(answer.kind, outcome, answer.own_words)
+        if outcome == "sent":
+            self._notifier.remove(notifier.failed_ident(answer.session_id))
+        elif outcome != "undone":
+            self._notifier.post_failed(answer.session_id, sentence)
+
+    def _track_answer(self, kind: str, outcome: str, own_words: bool) -> None:
+        if self._daemon is None:
+            return
+        try:
+            self._daemon.analytics().track("outside_answer_ended", {
+                "kind": kind, "outcome": outcome,
+                "own_words": bool(own_words)})
+        except Exception:
+            logger.debug("outside answer event failed", exc_info=True)
+
+    def _take_leaving_answers(self) -> None:
+        """Quit and Restart, on the main thread, before their worker starts:
+        every held answer is taken and made ready for `_send_leaving_answers`."""
+        pending, flying = [], []
+        for ident, answer in self._answers().take_all():
+            self._notifier.remove(ident)
+            coro = self._answer_coroutine(answer)
+            if coro is not None:
+                pending.append((answer, coro))
+        for flight in self._flights():
+            flight.ended = True
+            flying.append((flight.answer, flight.future))
+        self._flights().clear()
+        self._leaving_answers = (pending, flying)
+        self._held_timer_sync()
+
+    def _send_leaving_answers(self) -> None:
+        """The teardown worker alone: hand them to the loop and wait, at most
+        `LEAVING_WAIT_SECONDS` for all of them together. No AppKit here."""
+        pending, flying = getattr(self, "_leaving_answers", ([], []))
+        self._leaving_answers = ([], [])
+        sent = list(flying)
+        for answer, coro in pending:
+            try:
+                sent.append((answer, asyncio.run_coroutine_threadsafe(
+                    coro, self._loop)))
+            except Exception:
+                coro.close()
+                self._answer_ended(answer, "failed", banner_answers.SEND_BROKE)
+        deadline = time.monotonic() + banner_answers.LEAVING_WAIT_SECONDS
+        for answer, future in sent:
+            _, outcome, sentence = _answer_result(
+                future, max(0.0, deadline - time.monotonic()))
+            self._answer_ended(answer, outcome, sentence)
+
+    def _drop_held_answers(self) -> None:
+        """Stop everything: that press means stop, so nothing is sent."""
+        for ident in self._answers().drop_all():
+            self._notifier.remove(ident)
+        for flight in self._flights():
+            flight.ended = True
+        self._flights().clear()
+        self._held_timer_sync()
+
+    def _held_timer_sync(self) -> None:
+        """One timer, only while something is held or unheard."""
+        busy = bool(len(self._answers()) or self._flights())
+        timer = getattr(self, "_held_timer", None)
+        if busy and timer is None:
+            def tick(_timer):
+                try:
+                    self._held_tick()
+                except Exception:
+                    logger.warning("Held answers tick failed", exc_info=True)
+
+            timer = NSTimer.timerWithTimeInterval_repeats_block_(0.25, True,
+                                                                 tick)
+            NSRunLoop.mainRunLoop().addTimer_forMode_(timer,
+                                                      NSRunLoopCommonModes)
+            self._held_timer = timer
+        elif not busy and timer is not None:
+            timer.invalidate()
+            self._held_timer = None
 
     @rumps.timer(30)
     def _health_check(self, _):
@@ -2503,6 +2793,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"chief_rebuilds": enabled})
         if self._daemon:
             self._daemon.chief_rebuilds_enabled = enabled
+
+    def _set_fast_track(self, enabled: bool) -> None:
+        """Whether a Lead may run a fast track. The daemon reads the flag at
+        every step, so turning it off stops a landing that has not moved
+        main."""
+        self._settings["fast_track"] = enabled
+        save_preferences(updates={"fast_track": enabled})
+        if self._daemon:
+            self._daemon.fast_track_enabled = enabled
 
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
@@ -4594,6 +4893,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_auto_compact":           lambda app, v: app._set_auto_compact(bool(v)),
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
+        "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
@@ -5509,12 +5809,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._restarting:
             return
         self._restarting = True
+        self._take_leaving_answers()
         threading.Thread(target=self._quit_now, name="quit", daemon=True).start()
 
     def _quit_now(self):
         """Stop the panel and daemon on a worker, then hand AppKit its quit."""
         try:
             self._release_dictation_if_down("quit")
+            self._send_leaving_answers()
             # Before the daemon: the panel is holding an SSE connection to it,
             # and a reader watching its socket die logs a reconnect storm on the
             # way out for no reason.
@@ -5603,6 +5905,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         self._kill_armed = False
         self._restarting = True
+        self._drop_held_answers()
         logger.warning("Kill switch pressed; stopping everything Dark Army owns")
         threading.Thread(target=self._kill_now, name="kill-switch",
                          daemon=True).start()
@@ -5661,6 +5964,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                     len(plan.victims),
                     ", ".join("%d (%s)" % (proc.pid, plan.reasons.get(proc.pid, "?"))
                               for proc in plan.victims))
+                _note_broker_kill(plan.victims)
                 kill_switch.terminate(plan.victims)
             else:
                 logger.warning("Kill switch: nothing else of Dark Army's was running")
@@ -5702,6 +6006,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 item = self.menu[key]
                 item.title = RESTART_PENDING_TITLE
                 item.set_callback(None)   # greys the row out
+        self._take_leaving_answers()
         threading.Thread(
             target=self._restart_now, name="restart", daemon=True
         ).start()
@@ -5728,6 +6033,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # route this teardown took.
         if getattr(self, "_auto_restart_pending", False):
             logger.info("Relaunching after an automatic restart")
+        try:
+            self._send_leaving_answers()
+        except Exception:
+            logger.exception("Error sending held answers during restart")
         try:
             self._release_dictation_if_down("restart")
             # Same order as quit: the panel holds an SSE connection to the

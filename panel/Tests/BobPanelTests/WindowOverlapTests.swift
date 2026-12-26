@@ -100,7 +100,7 @@ final class WindowOverlapTests: XCTestCase {
         let window = DemoWindow(size: size) {
             VStack(spacing: 0) {
                 WindowToolbar(client: client, bar: bar, board: BoardState(),
-                              reports: ReportsPageState(), needs: 12, folded: false,
+                              needs: 12, folded: false,
                               canBack: true, canForward: true, columnOpen: false,
                               columnWaiting: true, columnHint: "Show the Chief Agent",
                               searchRequest: 0, onBack: {}, onForward: {}, onLabel: {},

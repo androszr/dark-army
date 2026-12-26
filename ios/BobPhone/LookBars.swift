@@ -7,6 +7,8 @@ import SwiftUI
 /// What stands at the top bar's leading edge.
 enum LookTopLead {
     case menu(() -> Void)
+    /// The mask while the Menu is open: ringed, and a press closes it.
+    case menuOpen(() -> Void)
     case back(() -> Void)
     case close(() -> Void)
 }
@@ -111,6 +113,9 @@ struct LookBarButton: Identifiable {
 struct LookRoundFace: View {
     /// Nil draws the mark.
     let symbol: String?
+    /// An accent ring, drawn under the glass effect's own content so the
+    /// glass never covers it.
+    var ringed = false
 
     var body: some View {
         Group {
@@ -126,6 +131,12 @@ struct LookRoundFace: View {
         .padding(6)
         .frame(minWidth: Look.Size.round, minHeight: Look.Size.round)
         .contentShape(Circle())
+        .overlay {
+            if ringed {
+                Circle().strokeBorder(Look.accent, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+        }
         .lookGlass(in: Circle(), interactive: true)
     }
 }
@@ -133,11 +144,12 @@ struct LookRoundFace: View {
 struct LookRoundButton: View {
     let symbol: String?
     let label: String
+    var ringed = false
     let action: () -> Void
 
     var body: some View {
         DecryptButton(action: action) {
-            LookRoundFace(symbol: symbol)
+            LookRoundFace(symbol: symbol, ringed: ringed)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -247,14 +259,18 @@ struct LookTopBar: View {
         .accessibilityLabel(button.label)
     }
 
+    @ViewBuilder
     private var leadButton: some View {
         switch lead {
         case .menu(let action):
-            return LookRoundButton(symbol: nil, label: "Menu", action: action)
+            LookRoundButton(symbol: nil, label: "Menu", action: action)
+        case .menuOpen(let action):
+            LookRoundButton(symbol: nil, label: "Close the Menu", ringed: true,
+                            action: action)
         case .back(let action):
-            return LookRoundButton(symbol: "chevron.left", label: "Back", action: action)
+            LookRoundButton(symbol: "chevron.left", label: "Back", action: action)
         case .close(let action):
-            return LookRoundButton(symbol: "xmark", label: "Close", action: action)
+            LookRoundButton(symbol: "xmark", label: "Close", action: action)
         }
     }
 

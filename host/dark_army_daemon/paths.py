@@ -104,6 +104,10 @@ LOCK_PATH = STATE_DIR / "daemon.lock"
 # broker's memory.
 PTY_SOCK_PATH = STATE_DIR / "pty.sock"
 PTY_PID_PATH = STATE_DIR / "pty.pid"
+# Why the terminal keeper stopped (broker_stop.py), beside its pid file: times,
+# pids, causes, terminal counts and a force-quit app's name. In
+# `_PRIVATE_FILES`; a missing or damaged file reads as empty.
+PTY_STOPS_PATH = STATE_DIR / "pty-stops.json"
 # The hook door (`socket_server.SocketServer`): where the notify script, the
 # status-line collector and the channel hand the daemon every hook message.
 # A Unix socket rather than a loopback port, so only this account can open it
@@ -220,6 +224,10 @@ SCOUTING_STATE_PATH = STATE_DIR / "scouting.json"
 REPO_FACTS_PATH = STATE_DIR / 'repo-facts.json'
 REPO_FACTS_HINT_PATH = STATE_DIR / 'repo-facts-hint.json'
 TOOL_USAGE_PATH = STATE_DIR / 'tool-usage.json'
+# The fast tracks' record (daemon_fast_track.py, docs/fast-track.md): card
+# ids, project roots and commit hashes, so it is in _PRIVATE_FILES. A missing
+# or damaged file reads as none.
+FAST_TRACKS_PATH = STATE_DIR / 'fast-tracks.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -412,10 +420,6 @@ ACCESS_LOG_NAME = "access-log.jsonl"
 # line per finished build run, holding project roots and card titles, so it is
 # in `_PRIVATE_FILES`. Same one-name rule as the diary above.
 SHIP_RUNS_NAME = "ship-runs.jsonl"
-# Every test the build helper called flaky (tools/flaky_tests.py writes it,
-# never the daemon): test names, card ids and failure text, so it is in
-# `_PRIVATE_FILES`.
-FLAKY_TESTS_NAME = "flaky-tests.jsonl"
 # The buzz ledger (buzz_ledger.py): one line per alert the daemon handed to
 # the phone leg — session ids, kinds, counts and clock readings, never a word
 # of a question, a summary or a banner. Same one-name rule as the diary.
@@ -442,7 +446,8 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: a once-per-process latch would narrow every file here except the two that
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
-_PRIVATE_FILES = (MAINTENANCE_PATH.name,
+_PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
+                  PTY_STOPS_PATH.name,
                   OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,
                   LOCAL_USAGE_PATH.name,
@@ -565,9 +570,6 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name,
                   # And the buzz ledger: which session was buzzed about, when
                   # and why — session ids, kinds, counts and clocks, no words.
                   BUZZ_LEDGER_NAME,
-                  # The flaky-test record: test names, card ids and
-                  # failure text.
-                  FLAKY_TESTS_NAME,
                   # And the CPU ledger: session titles and program names.
                   CPU_WATCH_NAME,
                   # The dashboard's meters: session ids.
@@ -591,9 +593,6 @@ ACCESS_LOG_PATH = STATE_DIR / ACCESS_LOG_NAME
 #: The buzz ledger (`buzz_ledger.py`): one JSON line per alert handed to the
 #: phone leg, ≤ 2000 lines, ≤ 30 days.
 BUZZ_LEDGER_PATH = STATE_DIR / BUZZ_LEDGER_NAME
-#: The flaky-test record (`tools/flaky_tests.py`): one JSON line per FLAKY
-#: answer, ≤ 5000 lines trimmed to 4000.
-FLAKY_TESTS_PATH = STATE_DIR / FLAKY_TESTS_NAME
 #: The CPU ledger (`cpu_watch.py`): one JSON line per minute, ≤ 1440 lines.
 CPU_WATCH_PATH = STATE_DIR / CPU_WATCH_NAME
 #: Present = the CPU watch pauses (checked once a window).

@@ -217,4 +217,21 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(LockScreenActions.press(actionIdentifier: "bob.acknowledge.press", userInfo: info)?.action,
                        PhoneActions.dismiss)
     }
+
+    /// The away reminder's tap lands on the Dashboard with the connection
+    /// panel asked for; the other landings ask for none.
+    @MainActor
+    func testTheReminderTapLandsOnTheConnectionPanel() {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let router = PhoneRouter(storageURL: url)
+        router.pair(token: "a")
+        router.openConnection()
+        XCTAssertEqual(router.pendingTab, .dashboard)
+        let spot = router.takeLanding(for: .dashboard)
+        XCTAssertEqual(spot?.tab, "dashboard")
+        XCTAssertEqual(spot?.connection, true)
+        XCTAssertNil(router.takeWord(), "consumed on read")
+        XCTAssertEqual(PhoneLanding.link("dashboard", sections: [])?.connection, false)
+    }
 }

@@ -96,6 +96,13 @@ ALLOWED = {
     # drawn, so there is nothing to point at.
     ("SettingsView.swift", 'Button("") { state.escape() }'),
     ("SettingsView.swift", 'Button("") { state.select(section: section) }'),
+    # The Library's right-click and ⋯ rows, and the order picker inside its
+    # menu: AppKit draws menu rows.
+    ("LibraryReaders.swift", 'Button("File Follow-ups as Cards", action: fileAll)'),
+    ("LibraryReaders.swift", 'Button("Show on Board", action: showOnBoard)'),
+    ("LibraryReaders.swift", 'Button("Copy Path") { LibraryFiles.copy(path) }'),
+    ("LibraryReaders.swift", 'Button("Show in Finder") { LibraryFiles.showInFinder(path) }'),
+    ("LibraryView.swift", 'Picker("Order", selection: $sortRaw) {'),
 }
 
 

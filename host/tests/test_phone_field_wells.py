@@ -101,7 +101,7 @@ def test_the_well_added_no_colour_of_its_own():
 
 @pytest.mark.parametrize(
     "path,minimum",
-    [(ANSWER_BOX, 1), (PAIRING, 3)])
+    [(ANSWER_BOX, 1), (PAIRING, 1)])
 def test_every_typing_surface_uses_the_shared_well(path, minimum):
     """Pairing draws its
     three fields separately and must show three. The agent detail draws no

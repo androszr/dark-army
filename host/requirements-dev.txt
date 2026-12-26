@@ -8,7 +8,7 @@ pytest>=8.2
 pytest-asyncio>=0.21
 # The full suite runs across workers (`-n 8` locally, `-n auto` in CI; about a minute on an idle Mac) and every test
 # carries the ceiling host/pytest.ini sets.
-pytest-xdist>=3.5
+pytest-xdist>=3.8
 pytest-timeout>=2.3
 
 # Needed by host/build.sh to produce the .app bundle.

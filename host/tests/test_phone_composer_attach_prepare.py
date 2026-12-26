@@ -129,7 +129,9 @@ def test_prose_fields_no_longer_switch_autocorrect_off():
 
 def test_the_pairing_identifiers_stay_exactly_as_typed():
     text = _read(PAIRING)
-    assert text.count("autocorrectionDisabled") == 2
+    # One helper draws both typed fields, Address and Code.
+    assert text.count("autocorrectionDisabled") == 1
+    assert text.count('field("') == 2
     assert "textInputAutocapitalization(.never)" in text
     assert "textInputAutocapitalization(.characters)" in text
     assert "textInputAutocapitalization(.sentences)" not in text

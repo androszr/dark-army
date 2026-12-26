@@ -21,6 +21,7 @@ behind half-taken words reaches the CLI as part of a paste.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Awaitable, Callable, Optional
 
 import os
@@ -69,10 +70,46 @@ PTY_BUSY_REFUSAL = ("The terminal is not taking input right now — part of "
 #: The words went in but their Enter was held back: a permission prompt or a
 #: question came up after the caller's last check. The words sit in the input
 #: box unsent, so a blind retry would submit them twice.
-PTY_TYPED_NOT_SENT_REFUSAL = ("A permission prompt came up while typing — "
-                              "the words are in the terminal's input box "
-                              "but were not sent. Answer the prompt, then "
-                              "press Enter there or clear the line.")
+PTY_TYPED_NOT_SENT_REFUSAL = ("A permission prompt came up, or a key was "
+                              "pressed, while typing — the words are in the "
+                              "terminal's input box but were not sent. Check "
+                              "it, then press Enter there or clear the line.")
+
+#: Somebody's words sit unsent on the input line, so nothing was typed
+#: (`docs/pty-broker-contract.md`, *A draft keeps apart*).
+PTY_DRAFT_REFUSAL = ("There are unsent words in that terminal's input box. "
+                     "Send them or clear them there first; nothing was typed.")
+
+#: handle -> (words, monotonic time): the last line Dark Army typed there, so
+#: it knows its own words in the box from a person's. Memory only.
+_OWN_WORDS: dict = {}
+
+
+def remember_typed(handle, text: str) -> None:
+    words = "".join(c for c in str(text or "")
+                    if c == "\n" or (c >= " " and c != "\x7f"))
+    if words.strip():
+        _OWN_WORDS[handle] = (words, time.monotonic())
+
+
+def note_typed(handle, text: str) -> None:
+    """A line is about to be typed: remembered when Dark Army composed it,
+    and otherwise the memory is dropped, so a person's line left unsent is
+    never taken for Dark Army's own and cleared."""
+    if steering.COMPOSED.get():
+        remember_typed(handle, text)
+    else:
+        _OWN_WORDS.pop(handle, None)
+
+
+def typed_words(handle) -> Optional[tuple]:
+    return _OWN_WORDS.get(handle)
+
+
+def forget_typed(known: Callable) -> None:
+    """Drop the words of every terminal `known` no longer answers for."""
+    for handle in [h for h in _OWN_WORDS if not known(h)]:
+        del _OWN_WORDS[handle]
 
 #: One lock per (event loop, pty handle): the pause above hands the loop away
 #: between a line's words and its Enter, and a second line typed into the same
@@ -160,6 +197,7 @@ async def _type_into_pty(handle, text: str, newline: bool,
     # and nothing is submitted (3 Oct 2026 — four phone messages to a
     # card agent shown "delivered", none ever submitted). The question
     # burst already spaces its keys by the same gap.
+    note_typed(handle, text)
     typed = ptyhost.send(handle, text, False)
     if not (typed and typed.get("sent")):
         return typed
