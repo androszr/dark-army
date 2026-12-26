@@ -362,6 +362,10 @@ Mac (8 runs, every one green first try; `two at once: SAFE`):
 
 While two went, load stayed at about 17 or under of 18 cores, memory pressure
 normal, at least 53% of memory free and swap unchanged. The limit is 1.5.
+These panel runs were still one process. The split suite (*The panel suite is
+eight processes*, above) is shorter and busier and has not been measured beside
+another kind; `--pairs` also takes its alone median from the whole record, old
+panel runs included, so its panel figure flatters until those rows are gone.
 The raw readings stay on this Mac, in the
 uncommitted `manual-check/2026-12-26-two-test-runs-at-once/`. Two whole host runs side by
 side saved only 3% on 24 Dec, so two of one kind never pair.

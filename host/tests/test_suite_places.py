@@ -202,7 +202,7 @@ def test_turn(mine, ahead, going, both, room, place, why):
 def test_kinds_are_read_from_the_command():
     py = "python3"
     host = ["/x/host/.venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-    panel = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+    panel = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
     phone = ["bash", "-c", "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme "
              'BobPhone -destination "platform=iOS Simulator,name=iPhone Air" '
              '-skipPackagePluginValidation -derivedDataPath "/s/build/phone"']
@@ -213,6 +213,8 @@ def test_kinds_are_read_from_the_command():
         ([low, *host], "host"), ([low, *panel], "panel"), (wrap + phone, "phone"),
         ([py, "-m", "pytest", "-q", "tests/test_x.py"], "host"),
         (["sh", "-c", "cd panel && swift test --filter X"], "panel"),
+        # The merge check's second try of a few panel tests: no build before it.
+        ([py, "../tools/panel_tests.py", "--only", "BoardTests"], "panel"),
         (["xcodebuild", "build", "-scheme", "BobPhone"], "phone"),
         (["bash", "gate.sh", "simulator-own", "--", "sh", "-c", "echo"], "phone"),
         (["xcrun", "simctl", "list"], "phone"),

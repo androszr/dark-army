@@ -140,7 +140,7 @@ PAIRABLE = ("host", "panel")
 KIND_WORDS = (
     ("host", re.compile(r"(?<![\w-])pytest(?![\w-])")),
     ("phone", re.compile(r"(?<!\w)(?:xcodebuild|simctl|simulator)(?!\w)", re.I)),
-    ("panel", re.compile(r"(?<![\w-])swift (?:build|test)(?![\w-])")),
+    ("panel", re.compile(r"(?<![\w-])(?:swift (?:build|test)|panel_tests\.py)(?![\w-])")),
 )
 #: A holder line with no `kind` is an old copy's: only these labels say one.
 OLD_LABELS = {"pytest": "host", "pytest-full": "host", "pytest-fast": "host",
