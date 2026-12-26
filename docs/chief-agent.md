@@ -438,7 +438,7 @@ the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
 connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
-`setting`, `delete_done`, `hide_live`) never read the records: they need a
+`setting`, `delete_done`, `hide_live`, `order_merges`) never read the records: they need a
 hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
 the guarded settings and the `send:restart` / `send:quit_app` rows the
 person's quoted word as well. `rebuild` alone also takes
@@ -458,6 +458,7 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
+| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
 | `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |

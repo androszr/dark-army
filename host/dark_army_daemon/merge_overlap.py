@@ -26,8 +26,13 @@ REGISTRY_FILES = frozenset((
 ))
 #: A name shorter than this is too common a word for the added-lines look.
 NAME_MIN_CHARS = 8
-#: More names than this and the question is not asked: related.
+#: The most names one query asks about, and the most files a pair may have.
 MAX_NAMES = 400
+#: A pair with more names than this many queries hold is not asked: related.
+MAX_QUERIES = 6
+#: The most of a card's `-U0` diff that is read. The git reader's own cap
+#: (256,000 bytes) threw big cards away; the largest seen is 718,105.
+MAX_DIFF_BYTES = 4_000_000
 #: What may be put into the map's query.
 _QUERY_SAFE = re.compile(r"^[A-Za-z0-9_./+ -]+$")
 
@@ -36,11 +41,17 @@ _DECLARED = re.compile(
     r"(?:def|func|function|class|struct|enum|extension|protocol)[ \t]+"
     r"([A-Za-z_][A-Za-z0-9_]*)")
 _HUNK = re.compile(r"^@@ [^@]*@@ ?(.*)$")
+_WORD = re.compile(r"[A-Za-z0-9_]+")
 
 SAME_FILE = "same_file"
 USES = "uses"
 NAMES = "names"
 NO_MAP = "no_map"
+#: Why a pair could not be compared. Every one of them answers related.
+TOO_BIG = "too_big"
+TOO_MANY = "too_many"
+MAP_FAILED = "map_failed"
+UNREAD = "unread"
 
 
 def counts(path: str) -> bool:
@@ -97,30 +108,34 @@ def work(paths, diff: str) -> Work:
     return Work(files, frozenset(names), "\n".join(added))
 
 
-def map_query(a: Work, b: Work) -> "str | None":
-    """The one fixed query asking who uses either side's changed functions
-    among the other side's files. `""` when there is nothing to ask, `None`
-    when it must not be asked (a path or name that could break out of the
-    quotes, or too many names)."""
+def map_queries(a: Work, b: Work) -> "tuple":
+    """`(queries, why)`: the queries asking who uses either side's changed
+    functions among the other side's files, `MAX_NAMES` names to a query.
+    `([], "")` when there is nothing to ask, `([], why)` when it must not be
+    asked (too much to ask, or a path or name that could break out of the
+    quotes)."""
     names = sorted({n for _p, n in a.names | b.names})
     if not names:
-        return ""
+        return [], ""
     files = sorted(a.files | b.files)
-    if len(names) > MAX_NAMES or len(files) > MAX_NAMES \
-            or not all(_QUERY_SAFE.fullmatch(x) for x in names + files):
-        return None
+    if len(names) > MAX_NAMES * MAX_QUERIES or len(files) > MAX_NAMES:
+        return [], TOO_MANY
+    if not all(_QUERY_SAFE.fullmatch(x) for x in names + files):
+        return [], UNREAD
 
     def listed(items) -> str:
         return "[" + ", ".join("'%s'" % x for x in items) + "]"
 
-    return ("MATCH (a)-[r:CodeRelation]->(b) "
-            "WHERE r.type IN ['CALLS', 'ACCESSES', 'IMPORTS', 'EXTENDS', "
-            "'IMPLEMENTS'] "
-            f"AND b.name IN {listed(names)} "
-            f"AND b.filePath IN {listed(files)} "
-            f"AND a.filePath IN {listed(files)} "
-            "AND a.filePath <> b.filePath "
-            "RETURN DISTINCT b.filePath, b.name, a.filePath")
+    return [
+        "MATCH (a)-[r:CodeRelation]->(b) "
+        "WHERE r.type IN ['CALLS', 'ACCESSES', 'IMPORTS', 'EXTENDS', "
+        "'IMPLEMENTS'] "
+        f"AND b.name IN {listed(names[start:start + MAX_NAMES])} "
+        f"AND b.filePath IN {listed(files)} "
+        f"AND a.filePath IN {listed(files)} "
+        "AND a.filePath <> b.filePath "
+        "RETURN DISTINCT b.filePath, b.name, a.filePath"
+        for start in range(0, len(names), MAX_NAMES)], ""
 
 
 def parse_answer(output) -> "list | None":
@@ -150,25 +165,28 @@ def parse_answer(output) -> "list | None":
 
 
 def _said(names, text: str) -> bool:
+    """Whether a long enough name is a whole word of `text`. The words are
+    read once: a big card has thousands of names."""
+    words = set(_WORD.findall(text))
     return any(
         len(name) >= NAME_MIN_CHARS and not name.startswith("__")
-        and re.search(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(name),
-                      text)
+        and name in words
         for _path, name in names)
 
 
-def related(a: "Work | None", b: "Work | None", map_answer) -> "tuple":
+def related(a: "Work | None", b: "Work | None", map_answer,
+            why: str = "") -> "tuple":
     """`(related, reason)`. `map_answer` is `parse_answer`'s list, or `None`
     when the map could not be asked; a side that could not be read is
-    related."""
+    related. `why` names the doubt; absent is `NO_MAP`."""
     if a is None or b is None:
-        return True, NO_MAP
+        return True, why or NO_MAP
     if not a.files or not b.files:
         return False, ""
     if a.files & b.files:
         return True, SAME_FILE
     if map_answer is None:
-        return True, NO_MAP
+        return True, why or NO_MAP
     for defined_in, name, used_in in map_answer:
         key = (defined_in, name)
         if (key in a.names and used_in in b.files) \
