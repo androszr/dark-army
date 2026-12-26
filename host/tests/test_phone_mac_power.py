@@ -177,8 +177,8 @@ def test_the_line_is_a_label_not_a_button():
 
 
 def test_the_fleet_file_grew_no_control():
-    """The three inventoried sheet routes are still the only buttons
-    (`test_phone_action_feedback.py` pins which)."""
+    """The Mac's battery line left Agents for Your Mac; the file's buttons are
+    the filter's three (`test_phone_action_feedback.py` pins which)."""
     text = _code(_read(FLEET))
     assert text.count("Button(") == 3
-    assert text.count("DecryptButton(action: { sheets.show(") == 3
+    assert "MacPowerLine" not in text

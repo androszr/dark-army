@@ -20,8 +20,9 @@ enum PhoneLanding {
         var usage = false
         /// The new-card composer.
         var composer = false
-        /// The leads' chat, pushed over Agents.
-        var leads = false
+        /// What Agents opens with: `""`, `comm` (the leads' chat pushed) or
+        /// `terminals` (only the agents with a terminal).
+        var agents = ""
         /// The top bar's connection panel.
         var connection = false
         /// The page of a section a link named: the Library's part, or a page
@@ -56,7 +57,9 @@ enum PhoneLanding {
         case "connection": return Spot(tab: "dashboard", connection: true)
         case "menu": return Spot(tab: "dashboard", menu: true)
         // The leads are reached from Agents; `comm` still names them.
-        case "comm": return Spot(tab: "fleet", leads: true)
+        case "comm": return Spot(tab: "fleet", agents: "comm")
+        // The Terminals page is a filter on Agents.
+        case "terminals": return Spot(tab: "fleet", agents: "terminals")
         // The buzz "Scout report ready": the reports, in the Library.
         case "scouting":
             guard sections.contains("plans") else { return nil }
@@ -78,15 +81,19 @@ enum PhoneLanding {
             return Spot(tab: hosts.contains(tab) ? tab : host, menu: true, settings: true)
         }
         switch tab {
-        case "fleet": return Spot(tab: tab, leads: section == "comm")
+        case "fleet":
+            return Spot(tab: tab, agents: section == "comm" ? "comm" : "")
         case "dashboard", "chief", "board", "search": return Spot(tab: tab)
         case "needs", "review": return Spot(tab: "dashboard")
         case "worktrees": return Spot(tab: "board")
-        case "comm": return Spot(tab: "fleet", leads: true)
+        case "comm": return Spot(tab: "fleet", agents: "comm")
+        case "terminals": return Spot(tab: "fleet", agents: "terminals")
         default:
             guard tab == "menu" || sections.contains(tab) else { return Spot(tab: launch) }
-            // The Menu's old Comm page is the leads on Agents.
-            if section == "comm" { return Spot(tab: "fleet", leads: true) }
+            // The Menu's old Comm and Terminals pages are on Agents.
+            if section == "comm" || section == "terminals" {
+                return Spot(tab: "fleet", agents: section)
+            }
             // Agents left the Menu for a tab of its own.
             if section == "fleet" { return Spot(tab: "fleet") }
             if let home = moved(section) {
