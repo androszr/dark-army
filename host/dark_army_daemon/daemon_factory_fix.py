@@ -238,7 +238,10 @@ class FactoryFixMixin:
         if not self._chief_session_id():
             # A look or two of patience: after a restart he is found late.
             missing = self.__dict__.setdefault("_fix_no_chief", now)
+            if rec["ask_id"] and now - rec["told_at"] < TELL_AGAIN_SECONDS:
+                return      # the person put it aside a moment ago
             if now - missing >= NO_CHIEF_SECONDS:
+                rec["told_at"] = now
                 self._fix_put_question(rec, "")
             return
         self.__dict__.pop("_fix_no_chief", None)
@@ -258,8 +261,10 @@ class FactoryFixMixin:
     def _fix_question_answer(self, ask_id: str, answer: str) -> bool:
         """Whether this is an answer to a fix's own question that needs no
         Chief Agent to arrive: `_fix_answered` acts on it."""
-        return bool(ask_id) and answer.split(" \u2014 ")[0] in (
-            ff.YES, ff.NO) and any(
+        # A press carries the answer's detail; the bare words were typed.
+        label, dash, _detail = answer.partition(" \u2014 ")
+        return bool(ask_id and dash and self._factory_settled) \
+            and label in (ff.YES, ff.NO) and any(
             r["ask_id"] == ask_id and r["stage"] == "asking"
             for r in self._factory_state()["fixes"].values())
 
@@ -785,7 +790,11 @@ class FactoryFixMixin:
             self.__dict__.setdefault("_fix_stops", set()).add(rec["id"])
             return True, ("It ends once the running step does; nothing will "
                           "reach main.")
-        await self._fix_end(rec["id"], "person", "it was stopped")
+        # Given up after a hand-in that failed is still a failure (`misses`).
+        await self._fix_end(rec["id"], rec["code"] or "person",
+                            "it was stopped" + (
+                                f" after: {rec['words']}" if rec["code"]
+                                else ""))
         return True, "Stopped. Its work is kept on its own branch."
 
     async def _fix_end(self, fid: str, code: str, words: str) -> None:

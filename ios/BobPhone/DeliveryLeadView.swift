@@ -54,7 +54,8 @@ struct DeliveryLeadView: View {
             if let tab, !tab.sessionId.isEmpty {
                 DeliveryStrip(factory: factory)
                 CommChatView(client: client, session: tab.sessionId, selected: selected,
-                             status: status, echoes: [], name: DeliveryLead.title)
+                             status: status, echoes: [], name: DeliveryLead.title,
+                             followsLook: true)
                     .id(tab.sessionId)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
