@@ -618,15 +618,21 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// The chat is at its very end by then: the button's line has gone and
+    /// given it the room. A message lands below and the oldest one drawn
+    /// leaves above, and neither may move the words.
     func testNothingMovesWhileTheFingerIsDown() throws {
-        let chat = try open()
-        let keeper = try toTheEndUnderAFinger(chat)
-        // A long one: the hosted scroll view's own bottom anchor carries a
-        // short line along, with no finger there for it to yield to.
         let line = "The part under review is read again here, in plain words, so the row has height."
-        let long = "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")
-        assertHolds(chat, "a message under the finger") { hold(chat.client, oneMore(long)) }
-        keeper.touchedInTest = false
+        for text in ["M45. Done.",
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            let keeper = try toTheEndUnderAFinger(chat)
+            assertHolds(chat, "\(text.count) characters under the finger") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            atNewest(chat.scroll, "\(text.count) characters, the finger up")
+        }
     }
 
     func testAShortChatStaysAtItsTopWhenAnEarlierPageLoads() throws {

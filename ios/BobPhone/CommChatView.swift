@@ -1612,6 +1612,17 @@ final class ChatPlaceKeeper {
             confirmArrival()
             confirmRest()
         }
+        if moving, !reading(), let kept = anchorMark(),
+           abs(scroll.contentSize.height - shape.content) > 0.25 {
+            // A finger on a chat at its end: what lands below, and the oldest
+            // row that leaves above for it, move no word from under it. The
+            // end is followed once it lifts (`confirmRest`).
+            scroll.layoutIfNeeded()
+            let moved = top(of: kept.mark) - kept.y
+            if abs(moved) > 0.25 { move(to: scroll.contentOffset.y + moved) }
+            capture()
+            return
+        }
         guard reading(), !held.isEmpty else {
             let now = [scroll.contentSize.height, scroll.bounds.height,
                        scroll.contentOffset.y, top(of: scroll)]
