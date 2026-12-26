@@ -11294,6 +11294,7 @@ class BoardVerbsMixin:
             logger.debug("board reconcile could not follow an enrolled rename",
                          exc_info=True)
 
+        self._priority_shop.make_room(len(cards))
         # The first reconcile after start only remembers the cards (epics).
         self._epic_live = self._epic_ran_once
         self._epic_ran_once = True
@@ -20391,10 +20392,14 @@ class BoardVerbsMixin:
             status = ("lock_wait" if busy else
                       "timed_out" if failure == "timed out" else
                       "failed" if failure else "passed")
+            reruns, needs_card = await loop.run_in_executor(
+                None, self._lane_reruns_sync, log) \
+                if check_landing and status == "passed" and log else ([], [])
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
-                duration_seconds=seconds)
+                duration_seconds=seconds, rerun_tests=len(reruns))
+            await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
                     self._lane_landing_set(cid, ("busy", "lock"))
@@ -21092,6 +21097,10 @@ class BoardVerbsMixin:
             rounds.pop(cid0, None)
         self._review_merge_rounds = rounds
         self._lane_note_press(cid0, round_)
+        # What the board already shows for this press, and whether a stale
+        # merged mark went: a held press that changes neither is no news.
+        before = (getattr(self, "_card_press_waiting", None) or {}).get(cid0)
+        lifted = False
         if str(card_id or "") in (getattr(self, "_review_merge_pending", None)
                                   or {}) \
                 or cid0 in (getattr(self, "_review_merge_landing", None) or {}):
@@ -21133,6 +21142,7 @@ class BoardVerbsMixin:
             # stops saying merged while the review runs.
             await self._board_call("record_merge", str(card_id), "")
             _card = {**_card, "merge_state": "", "merge_note": ""}
+            lifted = True
             logger.info("card %s: a stale merged mark was lifted; its branch "
                         "has commits main lacks", str(card_id)[:8])
         if _branch and _root and not str(
@@ -21191,8 +21201,11 @@ class BoardVerbsMixin:
             if await self._review_merge_turn_taken(str(card_id), card_root):
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
                 _proj = str((_card or {}).get("project") or "")
-                self._log_busy(detail, [{"id": "review:merge-turn",
-                                         "project": _proj}], _proj)
+                self._press_turn_taken = self._press_turn_taken | {cid0}
+                if before is None:
+                    # The press that joins the line, not each look after it.
+                    self._log_busy(detail, [{"id": "review:merge-turn",
+                                             "project": _proj}], _proj)
             elif self._restart_hold():
                 # Pressed for a restart while the turn was being read.
                 ok, detail = False, dispatch.PROJECT_BUSY_REFUSAL
@@ -21214,7 +21227,8 @@ class BoardVerbsMixin:
             # rather than refuse — for as long as the line takes.
             queued = self._queue_review_merge(str(card_id), detail, round_,
                                               root=card_root)
-            await self._publish_board()
+            if lifted or before != self._card_press_waiting.get(cid0):
+                await self._publish_board()
             return queued
         return ok, detail
 
@@ -21491,6 +21505,47 @@ class BoardVerbsMixin:
             logger.debug("waiting press: could not record the note",
                          exc_info=True)
 
+    #: How long a held Review & merge press is left alone while its line and
+    #: its repository stand still. The mark below sees every cause it knows;
+    #: this bounds the ones it does not (uncommitted edits, a settings file).
+    PRESS_RETRY_SECONDS = 30.0
+
+    #: card -> (mark, when) of the last press the line held; replaced whole.
+    _press_held_marks: dict = {}
+    #: Cards whose last press was held because the turn was another card's.
+    _press_turn_taken: frozenset = frozenset()
+
+    def _press_line_mark_sync(self, cid: str, card: dict):
+        """What decides whether it is this queued card's turn, as one value:
+        the project's line, its reviews, pending and running merges, the card
+        and the repository's refs (`git_fingerprint`). Equal marks mean the
+        press would be held again, so the flush does not repeat it: every
+        repeat cost some twenty git processes and a whole board rebuild
+        (26 Dec 2026). None (never equal) when the refs cannot be read.
+        **Executor.**"""
+        root = dispatch.normalise_root(str((card or {}).get("root") or ""))
+        refs = git_fingerprint.fingerprint(root) if root else None
+        if refs is None:
+            return None
+
+        def rows(table) -> tuple:
+            return tuple(sorted(
+                (str(k), str((v or {}).get("purpose") or ""),
+                 str((v or {}).get("root") or ""),
+                 str((v or {}).get("tip") or ""),
+                 bool((v or {}).get("lanes")))
+                for k, v in list((table or {}).items())
+                if isinstance(v, dict) or v is None))
+        return (refs, tuple(self._review_merge_line(root)),
+                rows(self._consults),
+                rows(getattr(self, "_review_merge_pending", None)),
+                rows(getattr(self, "_merging", None)),
+                bool(self._restart_hold()),
+                (getattr(self, "_review_merge_rounds", None) or {}).get(cid),
+                (card or {}).get("revision"), (card or {}).get("updated_at"),
+                (card or {}).get("merge_state"),
+                (card or {}).get("worktree_branch"))
+
     async def _flush_card_press_waiting(self) -> None:
         """The presses that closed a finished assistant first, from the
         agents push (no thread of its own). Each runs once the hold has
@@ -21506,6 +21561,9 @@ class BoardVerbsMixin:
             return
         loop = asyncio.get_running_loop()
         changed = False
+        held_before = self._press_held_marks
+        self._press_held_marks = {
+            k: v for k, v in held_before.items() if k in waiting}
         # First come first: the line's head is pressed before the cards
         # behind it, so it takes the project's turn.
         order = sorted(waiting.items(),
@@ -21565,13 +21623,24 @@ class BoardVerbsMixin:
                         cid, merges.CLOSING_FINISHED_TIMEOUT_NOTE)
                     changed = True
                 continue
-            changed = True
+            mark = None
+            if queued and not refusal:
+                mark = await loop.run_in_executor(
+                    None, self._press_line_mark_sync, cid, card)
+                kept = self._press_held_marks.get(cid)
+                if mark is not None and kept is not None \
+                        and kept[0] == mark and time.monotonic() - kept[1] \
+                        < self.PRESS_RETRY_SECONDS:
+                    continue  # the same line, the same branches: still held
+                self._press_turn_taken = self._press_turn_taken - {cid}
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 self._drop_card_press_waiting(cid)
+                changed = True
                 continue
             if refusal:
                 await self._card_press_stop(
                     cid, merges.CLOSING_FINISHED_REFUSED_NOTE.format(refusal))
+                changed = True
                 continue
             if verb == "review_merge":
                 ok, detail = await self.review_merge_card(
@@ -21579,9 +21648,17 @@ class BoardVerbsMixin:
                     round_=int(entry.get("round") or 0))
                 if ok and detail in (merges.REVIEW_MERGE_QUEUED_NOTE,
                                      merges.REVIEW_NO_ROOM_NOTE):
-                    continue  # still waiting its turn; held again
+                    # Still waiting its turn; held again. The press itself
+                    # published whatever moved.
+                    if mark is not None and cid in self._press_turn_taken:
+                        self._press_held_marks = {
+                            **self._press_held_marks,
+                            cid: (mark, time.monotonic())}
+                    continue
+                changed = True
                 self._drop_card_press_waiting(cid)
             else:
+                changed = True
                 self._drop_card_press_waiting(cid)
                 ok, detail = await self.merge_card(
                     cid, expected_tip=(str(entry.get("tip") or "") or None),

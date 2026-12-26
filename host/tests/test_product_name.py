@@ -467,6 +467,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_card_size.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
+    ("host/dark_army_daemon/daemon_merge_lanes.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_chief.py", "bob"),  # card_messages author (hand-off Done)
     ("host/dark_army_daemon/api_server.py", "bob"),  # card_messages author (phone thread)
@@ -681,7 +682,6 @@ EXPECTED_PREFERENCE_KEYS = {
     "talk_enabled",
     "talk_shortcut",
     "talk_to_chief",
-    "speak_replies",
     "launch_accounts_enabled",
     "launch_accounts",
     "launch_account_choice",

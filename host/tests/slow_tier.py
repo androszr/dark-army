@@ -198,7 +198,6 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_picture_order.py", "order_bin"),
     ("test_phone_voice_ask.py", "probe"),
     ("test_chief_voice.py", "probe"),
-    ("test_spoken_replies.py", "probe"),
     ("test_phone_board_search.py", "search_bin"),
     ("test_phone_card_batch_rank.py", "rank_bin"),
     ("test_phone_card_account_line.py", "account_bin"),

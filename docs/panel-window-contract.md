@@ -368,7 +368,7 @@ intent sent to the view (`KeyRouter.send`).
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
 | ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
-| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
+| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; ⌘W asks about a tab that can be closed (*The tab row*), else hides the panel, and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
 
 Ordering inside the function is load-bearing: ⇧⏎ / ⌥⏎ first (Shift alone would
@@ -680,32 +680,33 @@ the footer's `dispatchError`, once. Pinned by
 
 ## The Terminals view
 
-**The Terminals view** (the brand bar's *terminals* segment,
-`RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
-the board's place, the rail kept — project tabs on top, one tab per session
-under them saying *needs you*, *failed*, *working* or *idle* (`TerminalTabs`,
-byte-equal with `ios/BobPhone/TerminalTabs.swift`, `test_terminal_tabs.py`)
-beside a mark in the tab's colour — `!`, `✗`, `▸`, `◦`
-(`TerminalTabs.Entry.mark`, which is `AgentStateMark`'s, from the bucket and
-the daemon's `waiting_reason`, on Lead Agents' tabs too; the word is its
-too, and `TerminalsPane.colour` follows `Entry.state`) — the chosen
-session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
-draws `ProjectGitPane`: the project checkout's branch, upstream counts,
-operation in progress, changed files and one file's diff against `HEAD`
-(`GET /api/project-git`, sealed kind `project_git`; the phone's Files
-screen). No Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`); they live under Lead Agents and the Chief's team.
+**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place, under a title strip
+(**terminals | git**, *‹ board*), one row of tabs, then the chosen session's `AgentDetailPane` on its Terminal tab. **git** draws `ProjectGitPane`: the checkout's branch,
+upstream counts, operation in progress, changed files and one file's diff against `HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). No
+Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`).
 
-**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`):
-`mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
-with **+** above the Comm column, a *terminal* / *chat* flip beside it
-(`docs/context-panel.md`, *Comm talks to Lead Agents*), and **Close**
-on an extra tab, which arms only: the confirm is an inline
-`Close this Lead Agents terminal? [Cancel] [Close]` on its own line
-under the strip (`ArmedVerbStrip`, UI audit B2), never a second press on the
-same button (a confirmation dialog on the phone). End confirms the same way,
-`End Lead Agents? [Cancel] [End]` under the controls (`CommRules.endQuestion`,
-both platforms); `mission_snapshot()["tabs"]` carries id, session,
-alive and opened-at, never a handle; Send goes to the chosen tab.
+**The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt row, 3 apart, corners 9: face
+(`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn. The row scrolls to the chosen tab; tabs past the right edge stand
+behind *N more* (waiting first); **+** opens New terminal where `AdhocSpawn` offers it. VoiceOver: one button per tab (`TerminalTabs.spoken`), menu as custom actions; on
+the keyboard ← → show the next, Return opens the agent. **Waiting tabs come first** (`TerminalsScope.ordered`, failed and question included, else `entries`' order; the
+phone's is unchanged). `OrderHold` holds the drawn order under the pointer, a scroll, a menu, a rename or a question. A new order never changes the shown terminal
+(written into `terminalsSession` once drawn); closing the shown tab shows the right one, else the left.
+
+**One close question** (`TerminalCloseRule`) for ×, the menu, ⇧⌘W and ⌘W, a `lookAsk` at the tab (*Keep it* filled): with `can_close`, *Close Vex's terminal?* saying what
+happens to the card (In progress: finished, or back to Backlog if nothing was built; a goal stays; any other stays); else with `can_stop`, *Vex is still working*
+(*waiting for your answer* over a permission), *Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says
+so, a new case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping, or a rename in progress, is
+not asked) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
+offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
+(`terminal_tab_names`, `panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing with the caret
+in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every key (`KeyRouter.popupKeepsKeys`).
+
+**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`; `mission_tab_open` / `mission_tab_close`, both phone tuples), the same row in the fixed order main, then
+as opened. Its **+** is a menu *New conversation on* where the Mac offers the local model; Support Agents' stops at two, the Chief's has none. **Chat | Terminal** is the
+toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead Agents terminal?` / *Its
+conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*, *Close terminal…*. End confirms
+inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
+handle; Send goes to the chosen tab.
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the

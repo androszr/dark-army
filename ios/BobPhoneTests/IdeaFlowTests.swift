@@ -80,6 +80,17 @@ final class IdeaFlowTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// Until it is so, at most 30 s: the first screen on a fresh phone comes up
+    /// late on a busy Mac. The Mac keeps being heard meanwhile, or the bar
+    /// would rightly offer "Check again" in the plus's place.
+    private func spin(until done: () throws -> Bool) rethrows {
+        let deadline = Date().addingTimeInterval(30)
+        while try !done(), Date() < deadline {
+            client.clock.lastHeard = Date()
+            spin(0.1)
+        }
+    }
+
     private func mount<V: View>(_ view: V) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }.first)
@@ -517,20 +528,26 @@ final class IdeaFlowTests: XCTestCase {
     func testALinkOverTheMenusNewIdeaStillShowsItsScreen() throws {
         try app()
         PhoneRouter.shared.open(try XCTUnwrap(URL(string: "\(FleetLinks.scheme)://menu")))
-        spin(2)
         var plus: [NSObject] = []
-        BoardStageScreenTests.elements(try XCTUnwrap(window)) {
-            if $0.accessibilityLabel == "New card" { plus.append($0) }
-        }
+        try spin(until: {
+            plus = []
+            BoardStageScreenTests.elements(try XCTUnwrap(window)) {
+                if $0.accessibilityLabel == "New card" { plus.append($0) }
+            }
+            return plus.count == 1
+                && said().contains { $0.contains("Open terminals on your Mac") }
+        })
         // The root under the Menu is out of the tree: this plus is the Menu's.
         XCTAssertEqual(plus.count, 1)
         XCTAssertTrue(said().contains { $0.contains("Open terminals on your Mac") },
                       "the Menu is not up: \(said())")
         XCTAssertTrue(try XCTUnwrap(plus.last).accessibilityActivate())
-        spin(2)
+        spin(until: { front().contains("New idea") })
         XCTAssertTrue(front().contains("New idea"), "\(front())")
+        spin(1)
         PhoneRouter.shared.open(try agentLink())
-        spin(4)
+        spin(until: { !front().isEmpty && !front().contains("New idea") })
+        spin(1)
         XCTAssertFalse(front().isEmpty, "the link's screen is not up")
         XCTAssertFalse(front().contains("New idea"), "\(front())")
         XCTAssertFalse(PhoneRouter.shared.heldSheets.contains(PhoneRouter.ideaSheet),

@@ -1006,8 +1006,10 @@ writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
-and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
-branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
+and the Mac and phone suites when `panel/`/`ios/` differ between the old main
+line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
+the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
+each at
 low priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -1463,7 +1465,10 @@ script, takes the paragraph after this one unchanged.
 waits while a card in flight has no `lanes` marker (it began on an older
 build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
-unrelated card may pass a waiting one and a related one never does. Another
+unrelated card may pass a waiting one and a related one never does. A doubt
+(`merge_overlap.CERTAIN` names the answers that are none) holds a card back
+only from one at work: a card that merely waits is passed, for its first
+`PASSED_SECONDS` (4 h). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1471,7 +1476,8 @@ still waits. These reviews run only what their change touches
 `analytics/events.md`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
-added lines. No map, no node, a timeout, an unreadable answer or an odd path
+added lines, where a plain word (`finished`) counts only when it is called. Up to
+`MAX_DIFF_BYTES` (4 MB) of a card's changes are read; unread is related. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
 *Who lands next*: the SHIPs land one at a time, a card another unfinished card
 waits for first, then in SHIP order; one whose terminal will not close holds
@@ -1507,8 +1513,14 @@ first-come line per project in `_card_press_waiting` (`why: "queued"`, its
 has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
 under way, or an earlier press waiting; a transient `helper_guard` refusal
 and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
-presses the line in `since` order on every agents push, so the next card
-starts the push after the one before has merged, stopped or failed. **No
+presses the line in `since` order on an agents push, so the next card
+starts the push after the one before has merged, stopped or failed. A press
+the line held is **not repeated while nothing moved**: `_press_line_mark_sync`
+(the line, the reviews, pending and running merges, the card, the project's
+git refs) is equal to the last held press's, for at most
+`PRESS_RETRY_SECONDS` (30 s, for what the mark cannot see). A repeat that
+changes nothing publishes no board: each one used to run some twenty git
+processes and rebuild every card (26 Dec 2026). **No
 time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
 terminal; a queued press leaves by starting, by its card leaving Done, by a
 lasting refusal, or by `board_unqueue` (*Take out of the line* on the Mac
@@ -1785,8 +1797,12 @@ refusal would dequeue the card or refuse a person's press.
 
 **One seam.** Every automatic start asks `BobDaemon._auto_start_hold(root,
 cards=None, unmerged=None) -> str` (empty when free). The trip is its first
-rung and its words win; a later rung (the review-backlog hold) goes after it,
-never inline at a call site. It reads `self._merge_trips`, one dict
+rung and its words win. Then: more than `merge_trip.WAITING_MOST` (4) of the
+project's cards waiting to merge (in the line, or reviewed and not yet landed)
+hold that project; a landing of Dark Army's own checkout under way holds every
+project, to keep the Mac clear for its tests. Those two end by themselves and
+never hold a person's Start. A later rung goes after them, never inline at a
+call site. It reads `self._merge_trips`, one dict
 **replaced, never mutated**, with no git and no file read, so the executor's
 decisions and the snapshot's decoration may call it freely.
 

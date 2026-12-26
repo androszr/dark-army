@@ -36,8 +36,8 @@ enum SettingsHomes {
         ], ordered: true),
         SettingsHome(section: .general, heading: "Voice", patterns: [
             "submenu:talk", "submenu:dictation", "toggle:set_talk_enabled",
-            "toggle:set_talk_to_chief", "toggle:set_speak_replies",
-            "custom:recordTalkShortcut", "custom:openPrivacySettings", "info:talk-clash",
+            "toggle:set_talk_to_chief", "custom:recordTalkShortcut",
+            "custom:openPrivacySettings", "info:talk-clash",
             "info:talk-registration", "info:talk-consent", "custom:recordShortcut",
             "info:macwhisper", "send:open_accessibility_settings",
         ], ordered: true),

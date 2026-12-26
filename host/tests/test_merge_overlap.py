@@ -188,3 +188,25 @@ def test_a_name_with_a_trailing_newline_is_never_asked():
                            names=frozenset({("a.py", "run\n")}))
     b = merge_overlap.Work(files=frozenset({"b.py"}), names=frozenset())
     assert merge_overlap.map_query(a, b) is None
+
+
+@pytest.mark.parametrize("name, line, reason", [
+    ("finished", "# the finished card, once a question", ""),
+    ("finished", "x = finished(card)", merge_overlap.NAMES),
+    ("readsLateRows", "// what readsLateRows does", merge_overlap.NAMES),
+])
+def test_a_plain_word_counts_only_as_a_call(
+        daemon, code, monkeypatch, name, line, reason):
+    verdict, _ = _related(
+        daemon[0], code, monkeypatch,
+        {"mod.py": PY + f"\n\ndef {name}(x):\n    return 1\n"},
+        {"use.py": line + "\n"})
+    assert verdict == (bool(reason), reason)
+
+
+def test_a_card_with_more_than_256_kb_of_changes_is_still_compared(
+        daemon, code, monkeypatch):
+    big = "\n".join("x%d = %r" % (n, "y" * 80) for n in range(5000)) + "\n"
+    verdict, _ = _related(daemon[0], code, monkeypatch,
+                          {"big.py": big}, {"other.py": "z = 1\n"})
+    assert verdict == (False, "")

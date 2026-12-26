@@ -397,6 +397,19 @@ LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
+#: What the card says of a landing whose failed tests passed when run again.
+RERUN_NOTE = (
+    "The Mac was overloaded during the merge check. What failed passed three "
+    "times when run again alone, so the merge went on: {0}")
+RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
+RERUN_CARD_SUMMARY = (
+    "It failed three times in a week in merge checks on a busy Mac and passed "
+    "alone each time. It may be fragile, or it may show a real bug.")
+RERUN_CARD_PROMPT = (
+    "The test {0} failed in merge checks three times in a week while the Mac "
+    "was overloaded, and passed alone each time. Find out why before changing "
+    "it: a cold start or a slow Mac can show a real bug in the app. Fix the "
+    "bug, or make the test wait for what it needs instead of a fixed time.")
 LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
                     "at {1}.")
 LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "

@@ -362,7 +362,8 @@ Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until a
-person's Resume (`_auto_start_hold`, asked by every automatic start):
+person's Resume, nor while more than four of its cards wait to merge or a
+landing is being tested (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 
 **One press gets a whole project moving.** `board_start_project` →

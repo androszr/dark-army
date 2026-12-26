@@ -68,8 +68,9 @@ TIMEOUT_SECONDS = 45.0
 MAX_TITLE_INPUT = board.MAX_TITLE_CHARS
 MAX_SUMMARY_INPUT = board.MAX_SUMMARY_CHARS
 
-#: Scores kept on disk. One line each, and a card id is never reused.
-MAX_SCORES = 512
+#: Scores kept on disk. One line each, and a card id is never reused. A floor:
+#: `make_room` lifts a shop's own cap past any board larger than this.
+MAX_SCORES = 4096
 
 PROMPT_HEAD = (
     "You are scoring one piece of work on a project's board, so that the "
@@ -211,6 +212,12 @@ class PriorityShop:
         if score:
             self.save()
         return score
+
+    def make_room(self, cards: int) -> None:
+        """Keep the cap at least twice the board. A cap below the number of
+        scored cards makes every pass evict and relearn them all, one file
+        rewrite each: 42 a second on a board of 844 (26 Dec 2026)."""
+        self.max_cards = max(self.max_cards, 2 * int(cards))
 
     def learn(self, card_id: str, score: str) -> None:
         """Remember a number that is *already on the card*, whoever wrote it.
