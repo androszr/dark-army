@@ -171,7 +171,8 @@ struct NeedsYouView: View {
         let words = AskRules.emptyPage(
             offline: silent,
             working: FleetView.rows(snapshot: snapshot)
-                .filter { $0.category == .running }.count)
+                .filter { $0.category == .running }.count,
+            slow: MacSilent.kind(client) == .slow)
         return ScrollView {
             VStack(spacing: 0) {
                 if silent { MacSilentCard(client: client).padding(Look.Size.edge) }

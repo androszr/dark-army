@@ -1,6 +1,6 @@
 import Foundation
 
-// Settings ▸ Board ▸ Accounts: which Claude account the sessions Dark Army
+// Settings ▸ Accounts: which Claude account the sessions Dark Army
 // opens use (`docs/launch-accounts.md`). The master switch, the "Sessions start
 // on" choice and the list. Every press goes out on `Panel.send` to the menu
 // bar, never the loopback API: the folders live in `preferences.json` alone.
@@ -27,7 +27,6 @@ extension SettingsMenuModel {
         + "fresh session on an account with room, in the same folder and on "
         + "the same card, and closes the old one. Lead Agents moves too."
     static let handoffNowTitle = "Hand off running sessions now"
-    static let handoffNowArmedTitle = "Press again: hand off running sessions now"
 
     /// The Automatic label, composed from the two limits.
     static func automaticChoiceLabel(_ s: DaemonClient.Settings) -> String {
@@ -42,11 +41,6 @@ extension SettingsMenuModel {
     /// with the one step that finishes it.
     static let waitingForSignIn =
         "Waiting for you to sign in — then start one session there"
-
-    /// The armed Remove's title, spelled once for the tests.
-    static func removeAccountArmedTitle(_ label: String) -> String {
-        "Press again: remove \(label)"
-    }
 
     /// The five-hour reading in words, or that there is none yet.
     static func accountReading(_ account: DaemonClient.LaunchAccount) -> String {
@@ -65,9 +59,7 @@ extension SettingsMenuModel {
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 
-    static func accountRows(_ s: DaemonClient.Settings,
-                            removeArmed: String? = nil,
-                            handoffNowArmed: Bool = false) -> [SettingsRow] {
+    static func accountRows(_ s: DaemonClient.Settings) -> [SettingsRow] {
         var rows: [SettingsRow] = [
             toggle(accountsTitle, action: accountsToggleAction,
                    isOn: s.launchAccountsEnabled, tooltip: accountsTooltip),
@@ -140,12 +132,12 @@ extension SettingsMenuModel {
                            tooltip: handoffTooltip))
         rows.append(SettingsRow(
             id: handoffNowRowId,
-            title: handoffNowArmed ? handoffNowArmedTitle : handoffNowTitle,
+            title: handoffNowTitle,
             kind: .custom(.accountHandoffNow),
             tooltip: "Asks every running session that has another account with "
                 + "room to hand its work over now. Needs the switch above.",
             disabled: !s.accountHandoffEnabled,
-            danger: handoffNowArmed))
+            danger: true))
 
         var list: [SettingsRow] = [
             info("Main · \(DaemonClient.LaunchAccount.main.configDir) · "
@@ -183,15 +175,14 @@ extension SettingsMenuModel {
                         + "keeping a copy of the file first.",
                     disabled: busy))
             }
-            let armed = removeArmed == account.id
             block.append(SettingsRow(
                 id: "custom:removeAccount:\(account.id)",
-                title: armed ? removeAccountArmedTitle(account.label) : "Remove",
+                title: "Remove",
                 kind: .custom(.removeAccount(id: account.id)),
                 tooltip: "Takes Dark Army's settings back out of this account's "
                     + "folder and forgets it. The folder and its sign-in stay.",
                 disabled: busy,
-                danger: armed))
+                danger: true))
             list.append(submenu(account.label, id: "submenu:account:\(account.id)",
                                 rows: block))
         }

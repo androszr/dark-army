@@ -19,6 +19,7 @@ final class DashboardPicturesTests: XCTestCase {
         var speedUp = false
         var held = false
         var silent = false
+        var slow = false
         var dismissed = false
         var menu = false
         var loaded = true
@@ -30,6 +31,7 @@ final class DashboardPicturesTests: XCTestCase {
         Shot(name: "dashboard-nothing", waiting: 0),
         Shot(name: "dashboard-held", held: true),
         Shot(name: "dashboard-offline", silent: true),
+        Shot(name: "dashboard-slow", slow: true),
         Shot(name: "needs-you", page: .needsYou),
         Shot(name: "needs-you-held", page: .needsYou, held: true),
         Shot(name: "needs-you-dismissed", page: .needsYou, dismissed: true),
@@ -139,7 +141,8 @@ final class DashboardPicturesTests: XCTestCase {
         client.snapshot = try snapshot(shot)
         client.usage = shot.loaded ? try usage() : []
         client.status = shot.silent ? .unreachable : .live
-        client.clock.lastHeard = Date().addingTimeInterval(shot.silent ? -720 : 0)
+        client.lastError = shot.silent ? "Your Mac did not answer." : ""
+        client.clock.lastHeard = Date().addingTimeInterval(shot.silent || shot.slow ? -720 : 0)
         let record = try JSONDecoder().decode(PairingRecord.self, from: Data(
             #"{"token":"sample","host":"127.0.0.1","port":1,"deviceId":"sample"}"#.utf8))
         client.standForTests(record: record)

@@ -44,6 +44,7 @@ struct PhoneTopBar: ViewModifier {
     let onMask: () -> Void
     @ObservedObject var away: AwayState = .shared
     @ObservedObject private var router = PhoneRouter.shared
+    @ObservedObject private var chrome = ChatChrome.shared
     @Environment(\.phoneBarOpens) private var opens
 
     @State private var composing = false
@@ -55,6 +56,11 @@ struct PhoneTopBar: ViewModifier {
     @State private var showingNeedsYou = false
     @State private var showingLink = false
     @State private var showingUnsent = false
+    /// The Chief Agent's questions, pushed from his label or the queue link.
+    @State private var showingQuestions = false
+
+    /// The Chief Agent's own tab: his face, his count and no plus.
+    private var chiefTab: Bool { tab == .chief && answersSignals }
 
     func body(content: Content) -> some View {
         content
@@ -65,6 +71,9 @@ struct PhoneTopBar: ViewModifier {
             .sheet(isPresented: composingBinding,
                    onDismiss: { router.sheetGone(PhoneRouter.ideaSheet) }) {
                 composerSheet
+            }
+            .navigationDestination(isPresented: $showingQuestions) {
+                ChiefQuestionsPage(client: client, page: pushes ?? tab)
             }
             .navigationDestination(isPresented: $showingNeedsYou) {
                 NeedsYouView(client: client, page: pushes ?? tab)
@@ -78,6 +87,7 @@ struct PhoneTopBar: ViewModifier {
             // signal, so `.onAppear` asks too.
             .onAppear {
                 applyResume()
+                applyQueue()
                 Task { @MainActor in applyConnection() }
                 if opens == .link { showingLink = true }
                 if opens == .unsent { showingUnsent = true }
@@ -88,6 +98,15 @@ struct PhoneTopBar: ViewModifier {
             // in one update.
             .onChange(of: router.composeSignal) {
                 Task { @MainActor in applyResume() }
+            }
+            // A talk link leaves Questions: his chat has the stop button.
+            .onChange(of: router.talkSignal) {
+                guard chiefTab else { return }
+                showingQuestions = false
+                showingNeedsYou = false
+            }
+            .onChange(of: router.queueSignal) {
+                Task { @MainActor in applyQueue() }
             }
             // A turn later: the same arrival closes the panel first.
             .onChange(of: router.connectionSignal) {
@@ -203,9 +222,74 @@ struct PhoneTopBar: ViewModifier {
         }
     }
 
+    /// `bobphone://chief?pane=queue` opens Questions, on his tab's root only.
+    private func applyQueue() {
+        guard chiefTab, router.takeQueue() else { return }
+        showingQuestions = true
+    }
+
     // MARK: - the bar
 
+    @ViewBuilder
     private var bar: some View {
+        if chiefTab { chiefBar } else { plainBar }
+    }
+
+    /// His face and state, then the label; the strip while his field has
+    /// the caret.
+    private var chiefBar: some View {
+        ClockReader(clock: client.clock) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let now = ChiefNow(client)
+                let picked = PillRule.chief(state(at: context.date), questions: now.questions)
+                let face = LookTopFace(slug: "chief", state: now.face)
+                if chrome.fieldOwner == "chief" {
+                    FocusStrip(face: face, name: ChiefAgent.role,
+                               state: ChatPageRules.stateWords(
+                                   status: now.status, waiting: now.waiting,
+                                   silent: client.silentWords(at: context.date),
+                                   working: client.workingSeconds(now.sessionId,
+                                                                  now: context.date)),
+                               count: count(picked.state),
+                               openCount: { press(picked.state, questions: picked.questions) })
+                } else {
+                    ChatHeader(lead: .menu(onMask), name: ChiefAgent.role, face: face,
+                               status: now.status, waiting: now.waiting,
+                               session: now.sessionId,
+                               pill: LookPill(kind: chiefKind(picked.state, at: context.date),
+                                              spoken: picked.questions
+                                                  ? spoken(questions: now.questions) : nil) {
+                                   press(picked.state, questions: picked.questions)
+                               },
+                               buttons: buttons(picked.state).filter { $0.id != "new-card" },
+                               client: client)
+                }
+            }
+        }
+    }
+
+    /// His state line already says when the Mac was last heard, so the
+    /// label says only that it is not answering.
+    private func chiefKind(_ state: PillRule.State, at now: Date) -> LookPill.Kind {
+        if case .notAnswering = state { return .notAnswering("Not answering") }
+        return kind(state, at: now)
+    }
+
+    private func spoken(questions: Int) -> String {
+        questions == 1 ? "1 question from the Chief Agent, open it"
+            : "\(questions) questions from the Chief Agent, open them"
+    }
+
+    private func count(_ state: PillRule.State) -> Int {
+        if case .needsYou(let count) = state { return count }
+        return 0
+    }
+
+    private func press(_ state: PillRule.State, questions: Bool) {
+        if questions { showingQuestions = true } else { press(state) }
+    }
+
+    private var plainBar: some View {
         ClockReader(clock: client.clock) {
             // Silence and the age of the picture are time passing, which
             // publishes nothing.
@@ -221,7 +305,7 @@ struct PhoneTopBar: ViewModifier {
     private var isAway: Bool { away.via == .relay }
 
     private func unsentCount(at now: Date) -> Int {
-        PillRule.unsentCount(Self.unsent(receipts: client.receipts.queueRows,
+        PillRule.unsentCount(Self.unsent(receipts: client.receipts.pillRows,
                                          entries: outbox.entries),
                              now: now.timeIntervalSince1970)
     }
@@ -326,19 +410,19 @@ struct PhoneTopBar: ViewModifier {
             sentence = client.lastError.isEmpty ? "The first answer has not arrived yet."
                                                 : client.lastError
         case _ where silent:
-            title = "Your Mac is not answering"
-            // The Mac's or the relay's own words, verbatim.
-            sentence = client.lastError.isEmpty
-                ? "Usually it is asleep or on another network." : client.lastError
+            // A failed try says why; a slow answer says only that.
+            let silence = MacSilent.kind(client)
+            title = AskRules.headline(count: 0, offline: true, slow: silence == .slow)
+            sentence = silence.sentence
         default:
             title = isAway ? "Connected from away" : "Your Mac is answering"
             sentence = isAway ? "Your Mac answers through the private relay."
                               : "You are on the same network as your Mac."
         }
-        let waiting = client.receipts.queueRows
+        let waiting = client.receipts.pillRows
             .filter { Receipt.unresolved.contains($0.state) }.count
             + outbox.entries.count
-        let stopped = client.receipts.queueRows.filter { $0.state == .stuck }.count
+        let stopped = client.receipts.pillRows.filter { $0.state == .stuck }.count
         let window = AwaySpan.line(leaseExpiresAt: away.leaseExpiresAt, via: away.via,
                                    now: now.timeIntervalSince1970)
         return VStack(alignment: .leading, spacing: Look.Size.gap) {
@@ -410,7 +494,7 @@ struct UnsentSheet: View {
     @State private var kept = ""
 
     var body: some View {
-        let rows = PhoneTopBar.unsent(receipts: client.receipts.queueRows,
+        let rows = PhoneTopBar.unsent(receipts: client.receipts.pillRows,
                                       entries: outbox.entries)
         let stopped = rows.filter(\.refused).count
         let waiting = rows.count - stopped

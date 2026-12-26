@@ -180,6 +180,8 @@ private struct ChatPictureStage: View {
         .ignoresSafeArea()
         .accessibilityAddTraits(.isModal)
         .task { await load() }
+        // A full-size picture stays on a dark ground.
+        .environment(\.colorScheme, .dark)
     }
 
     @ViewBuilder

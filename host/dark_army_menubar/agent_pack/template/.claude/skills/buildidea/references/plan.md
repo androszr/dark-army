@@ -79,7 +79,9 @@ bash .claude/skills/buildidea/preflight.sh "<plan path>"
 
 It executes every check in `PREFLIGHT-CHECKLIST.md` (structural, shared by every
 project) and then every `PREFLIGHT-*.md` beside it (the profile's domain checks),
-printing one `BLOCK:` or `WARN:` line per finding and exiting 1 on any BLOCK.
+printing, for each check that finds something, the check's name, the text it
+matched (indented) and its `BLOCK:` / `WARN:` lines, and exiting 1 on a BLOCK.
+Classify each finding `BLOCK` or `WARN`.
 
 - **Any BLOCK** → do not proceed to Phase 5. Show the abstract plus the BLOCK
   findings with fix hints, and offer `iterate` or `stop`.
@@ -92,8 +94,8 @@ leave the turn open with a `<!-- bob-tldr -->` saying what needs deciding, and
 resume at Phase 4 when the user answers.
 
 **Two rounds, then the user decides.** If the *same* check BLOCKs after two
-iterate rounds, stop translating and show the **raw matched lines**, name the
-check, and offer an explicit override — the plan proceeds with that check waived
+iterate rounds, stop translating and show the **raw matched lines** (the
+indented lines the command printed), name the check, and offer an explicit override — the plan proceeds with that check waived
 and the waiver recorded in the plan's `## Iteration log`. These checks are
 keyword-triggered against prose; a false BLOCK the user cannot see is a stall
 they cannot diagnose, and this loop is the only one in `/buildidea` without a natural

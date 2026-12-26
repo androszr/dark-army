@@ -4207,6 +4207,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     var decisionQuestion = ""
     var decisionAnswer = ""
     var decisionDue = false
+    /// The Mac's sentence saying the answer did not reach the agent
+    /// (`decision_undelivered`), drawn verbatim. Empty when there is nothing
+    /// to say, and from an older Mac.
+    var decisionUndelivered = ""
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -4459,6 +4463,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case changeRequest = "change_request"
         case noWorkDue = "no_work_due"
@@ -4571,6 +4576,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         changeRequest = c.value(.changeRequest, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"

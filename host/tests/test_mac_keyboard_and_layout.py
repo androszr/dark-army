@@ -258,7 +258,7 @@ def test_the_palette_performs_only_verbs_the_panel_already_has():
     assert "TriageKeys.table" in palette and "TriageKeys.detailChords" in palette
     assert "WindowCommands.glyph" in palette and "WindowPlace.views" in palette
     main = _code(_block(_read(MAIN), "private func installSettingsObserver() {"))
-    assert "SettingsSectionID.init(rawValue:)" in main
+    assert "SettingsHomes.landing(word)" in main
     assert "self.settingsWindow?.state.section = section" in main
 
 

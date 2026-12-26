@@ -158,7 +158,11 @@ rung and `_decide_queue_dispatches`' head selection both pass the queued cards
 through `board_queue.eligible`, dropping the held ones
 (`_dependency_held_ids`), so A — waiting on B and queued first — never holds B:
 the 23 Aug deadlock argument one rung on. Among eligible cards the order is
-`queue_key`, unchanged.
+`queue_key`, unchanged. **A card being split, and a too-big one behind it, are
+held the same way** (`_split_held`, part of `_dependency_held_ids`;
+`docs/card-size.md`, *Splitting at the start*): never replayed and never in
+anybody's way. The split itself is asked only after the dependency and place
+gates, so a waiting card is not split early.
 
 `board_queue.line_order` is that order as one list (ready scouts, ready code,
 then the held) and the drain reads it. The snapshot publishes it per card as
@@ -226,16 +230,29 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   lines), read at attach by `board_workflow.read_plan_depends_on` inside
   `_seed_from_plan` — both attach routes — and resolved against the card's own
   project by `_resolve_dependency_refs`. Separated by ` | ` and nothing else
-  (titles hold commas); a placeholder or `none` is no list. Written by
-  `BoardStore.fill_dependencies_if_empty` into an empty list only, through
-  `_update_locked`, so the three refusals apply and a person's links win. A
-  reference that is missing or ambiguous seeds nothing and is logged.
+  (titles hold commas); a placeholder or `none` is no list. The attach
+  **adds** the named cards to whatever the card already waits on
+  (`BoardStore.add_plan_dependencies`, through `_update_locked`, so the three
+  refusals apply) and **never removes** one. It refuses whole past eight in
+  all, and a reference that is missing or ambiguous adds nothing. A started
+  card (running, or outside Prep and Backlog) is left alone, and logged. Two
+  notes from Dark Army on the card's thread: `Added to Waits on from the plan:
+  …` where waits joined an existing list, and `The plan's waits were not
+  added: …` with the reason. A wait somebody took off comes back when a later
+  plan names it. **Start fills an empty list only**
+  (`fill_dependencies_if_empty`), so it never puts back one wait taken off a
+  longer list. The plan's header still counts there: while it names an
+  unfinished card the list lacks, Start refuses
+  (`UNLINKED_DEPENDENCY_REFUSAL`), and a list emptied by hand is filled again.
+  To drop a wait for good, take it off the card **and** the header, which is
+  what the first note says. The header itself is read up to eight names; a
+  ninth is not seen.
   A title matches a card's title **or the `# heading` of that card's plan**
   (`board_workflow.read_plan_heading`): a planner names a prerequisite the way
   its plan does, often unlike the card. And a person's Start on a card whose
   list is still empty asks the header again (`_plan_dependency_ids_sync`, not
-  on a queued replay) and seeds through the same writer before the gate reads
-  `blocked_by`, so a plan that says it waits never starts unlinked
+  on a queued replay) and seeds through `fill_dependencies_if_empty` before
+  the gate reads `blocked_by`, so a plan that says it waits never starts unlinked
   (model-trains gates card, 1 Dec 2026). That re-ask links the **matched
   part** (`_match_dependency_refs`, one reference at a time) even when
   another reference names no card; the attach and `depends_on` keep

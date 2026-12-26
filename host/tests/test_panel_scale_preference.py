@@ -121,15 +121,17 @@ def test_set_panel_scale_is_absent_from_every_daemon_action_table():
 
 
 def test_the_settings_window_offers_the_dial():
-    """The **Panel size** row is back (25 Sep 2026,
+    """The **Window size** row (Panel size until 25 Dec 2026) is back
+    (25 Sep 2026,
     `plans/2026-09-25-usability-accessibility-pass.md`): the four steps were
     reachable only by hand-editing `panel_scale`. One pick per
     `PanelScale.steps` rung, ticked through `resolved`, sent as the same
     panel action this file pins off every daemon table."""
     source = (Path(__file__).resolve().parents[2] / "panel" / "Sources"
               / "BobPanel" / "SettingsMenuModel.swift").read_text(encoding="utf-8")
-    assert source.count("Panel size") == 1
-    row = source[source.index('"Panel size"'):]
+    assert source.count('"Window size"') == 1
+    assert "Panel size" not in source
+    row = source[source.index('"Window size"'):]
     row = row[:row.index("}))") + 3]
     assert "PanelScale.steps.map" in row
     assert 'action: "set_panel_scale"' in row

@@ -85,7 +85,7 @@ mapped.
   `project_api_key` (`phc_…`):
   `{"project_api_key": "phc_…", "host": "https://eu.i.posthog.com", "api_host": "https://eu.posthog.com", "project_id": "12345", "personal_api_key": "phx_…"}`.
   The last three are for reading back.
-- Settings → Analytics → *Share anonymous usage analytics*
+- Settings → General → *Share anonymous usage analytics*
   (`analytics_enabled`, default on). Off drops the queue. It is not on
   `PHONE_PREFERENCES`: consent is decided at the desk.
 - `DARK_ARMY_ANALYTICS=0` turns it off for one process.

@@ -162,6 +162,9 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// an older picture that still lists the question is not asking again
     /// (`ChiefQueueSend`). `0`, the default, holds nothing.
     var landedStamp: Double = 0
+    /// The first send a RETRY replaced that may have reached the Mac: its
+    /// time, `0` for none. RETRY restarts `attempts` and `createdAt`.
+    var lostSince: Double = 0
 
     enum State: String, Codable {
         /// Written down at the press, never yet attempted. The queue's own
@@ -202,7 +205,27 @@ struct Receipt: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, action, scope, fields, state, createdAt, acceptedAt
         case attempts, lastError, heldUntil, retryDelay, effect, pairingToken
-        case authorised, refusalCode, landedStamp
+        case authorised, refusalCode, landedStamp, lostSince
+    }
+
+    /// A typed message that did not go (refused, read or not, or given up
+    /// on): this record is the only copy of the words, so it is never aged
+    /// out. Edit and Retry take it. `.stuck` after the Mac accepted it is not
+    /// one: the words reached the Mac.
+    var holdsUnsentWords: Bool {
+        guard state == .refused || (state == .stuck && acceptedAt == 0) else { return false }
+        return (action == PhoneActions.terminalInput && fields["text"] != nil)
+            || (action == PhoneActions.answerQuestion && fields["other_text"] != nil)
+    }
+
+    /// Whether a send of this press may have reached the Mac. Only a refusal
+    /// in the Mac's words on the one and only send says it did not.
+    var mayHaveArrived: Bool {
+        if lostSince > 0 { return true }
+        guard attempts > 0 else { return false }
+        let refusedOnce = (state == .refused || state == .stuck) && attempts == 1
+            && !lastError.isEmpty && !ReceiptLedger.phoneAuthored.contains(lastError)
+        return !refusedOnce
     }
 
     init(id: String, action: String, scope: String, fields: [String: String],
@@ -241,6 +264,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         authorised = c.value(.authorised, false)
         refusalCode = c.value(.refusalCode, "")
         landedStamp = c.value(.landedStamp, 0)
+        lostSince = c.value(.lostSince, 0)
     }
 
     /// Still inside a refusal's backoff window.
@@ -763,7 +787,8 @@ final class ReceiptLedger: ObservableObject {
         let floor = Date().timeIntervalSince1970 - Self.retention
         receipts = tolerated.compactMap(\.receipt)
             .filter { $0.createdAt >= floor
-                || !Receipt.finishedStates.contains($0.state) }
+                || !Receipt.finishedStates.contains($0.state)
+                || $0.holdsUnsentWords }
             .map { receipt in
                 // An interrupted transmit may have landed with its reply
                 // lost; `.sent` plus the token replay is exactly the state
@@ -1036,6 +1061,7 @@ final class ReceiptLedger: ObservableObject {
               receipts[index].state != .queued else { return }
         var again = receipts[index]
         again.id = UUID().uuidString
+        if again.mayHaveArrived, again.lostSince == 0 { again.lostSince = again.createdAt }
         again.state = .sent
         again.lastError = ""
         again.heldUntil = 0
@@ -1085,10 +1111,12 @@ final class ReceiptLedger: ObservableObject {
         let floor = Date().timeIntervalSince1970 - Self.retention
         receipts.removeAll {
             Receipt.finishedStates.contains($0.state) && $0.createdAt < floor
+                && !$0.holdsUnsentWords
         }
         while receipts.count > Self.cap,
               let index = receipts.firstIndex(
-                  where: { Receipt.finishedStates.contains($0.state) }) {
+                  where: { Receipt.finishedStates.contains($0.state)
+                      && !$0.holdsUnsentWords }) {
             receipts.remove(at: index)
         }
     }
@@ -1468,7 +1496,21 @@ final class ReceiptLedger: ObservableObject {
     /// `refusedShown` — so "approved, then the start was refused" reads as
     /// the chain it was.
     var queueRows: [Receipt] {
+        Self.listRows(in: receipts, now: Date().timeIntervalSince1970)
+    }
+
+    /// What the pill and its figures count: `queueRows`' window alone.
+    var pillRows: [Receipt] {
         Self.queueRows(in: receipts, now: Date().timeIntervalSince1970)
+    }
+
+    /// The window's rows and every refused message of any age, so words the
+    /// Mac turned down are always on a list with Retry and Discard.
+    static func listRows(in receipts: [Receipt], now: Double) -> [Receipt] {
+        let held = queueRows(in: receipts, now: now)
+        let ids = Set(held.map(\.id))
+        return (held + receipts.filter { row in row.holdsUnsentWords && !ids.contains(row.id) })
+            .sorted { $0.createdAt < $1.createdAt }
     }
 
     /// `queueRows`' arithmetic, on the array so the harness can drive it.

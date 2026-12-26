@@ -67,6 +67,9 @@ experimental:
    test can check gets `tests_first.py none --scratch "$SCRATCH" --reason '…'`.
    On a re-dispatch the record exists and is never redone. It is not a gate,
    writes no ledger row and never runs once product code exists.
+   A test proves behaviour, not wording; prefer a new row in an existing table
+   to a new file. A check a finding named, and any security, data-loss or
+   destructive-action test, is always worth adding.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.
@@ -268,6 +271,7 @@ PRE-EXISTING: <ids or "none">
 IN-FLIGHT: <ids or "none">
 NOTES: <deviations from the plan and why>
 TESTS-FIRST: <the helper's status line>
+TESTS ADDED: <the line of `loop.py tests-added --scratch "$SCRATCH"`, in .claude/skills/buildidea/>
 UNCHECKED: <numbered steps a person must follow, then "Why not automated: …" —
   or "nothing; every check above ran">
 FOLLOW-UPS: <out-of-scope work discovered that the plan's Out of scope does not name, or "none">

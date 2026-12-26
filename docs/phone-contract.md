@@ -670,6 +670,26 @@ the emulator's keyboard up an always-open strip left the terminal a
 sliver. An older Mac
 (`terminal_stream_supported` absent) gets one sentence and no emulator.
 
+**Away, the terminal says only what has arrived.** `AwayTerminalFeed`
+(`AwayRules.swift`, pure) is the one source of the away state: *connecting*
+(the header word, with "Connecting to your Mac. Away from home this can take
+half a minute." under the grid) until the first frame, *live* only after one,
+and *lost* with a reason. Lost: at once when the Mac answers that there is
+nothing to show; after one failed read while nothing has arrived; after two in
+a row once live; after `AwayRules.terminalStall` (20 s) with nothing since the
+pane opened or `terminalLiveStall` (45 s, above one read's worst case) since
+the last frame, with the last reason or "Your Mac has not answered yet.". A
+lost pane with no words centres "The terminal did not load", why and **Try
+again** over the grid; with words on screen they stay and the reason and button
+go under them. The loop goes on by itself; Try again only asks now
+(`Coordinator.askAgain()` claims the sink again and calls
+`PhoneClient.askTerminalAgain`, which also asks a Mac that once said 404
+again) and never resets the emulator. The read reports its failures on
+`onTerminalTrouble` under the same sink claim; a cut-short read says nothing.
+Redesign 4b draws these same states in its own bar. At home the stream's
+reconnect and its words are unchanged. Pinned by `test_phone_away_connect.py`,
+`test_phone_terminal.py` and `AwayTerminalStateTests`.
+
 **The raw terminal swipes between terminals.** Above the full-screen terminal
 the header band (`TerminalPagesHeader`, `TerminalsView.swift`) draws the
 agent's face and name, then the shown terminal's state dot and name, then one
@@ -977,9 +997,13 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
   finished cards to decide on. While the Mac is silent the last picture is
-  dimmed, with what is being retried and **Try now**. Needs you says the
-  same with the same card, on the list and on the empty page, and a silent
-  Mac is never "All clear". Both pages count what they draw
+  dimmed, with what is being retried and **Try now**. Which silence it is comes
+  from the status, never from a left-over error (`MacSilence`): a try that
+  failed gives its own reason under "Your Mac is not answering"; with nothing
+  failed the headline is "Your Mac is slow to answer" and the card says the
+  answer is taking longer than usual. Needs you says the same with the same
+  card, on the list and on the empty page, and a silent Mac is never "All
+  clear". Both pages count what they draw
   (`AskPress.waitingCount`): an entry a Dismiss hides is not counted.
 - **A held notification** (Catch up) whose ask is a permission or a single
   question draws that card at once, its buttons off and "Getting the
@@ -1017,16 +1041,18 @@ it behind the face check.
 | `fleet` | the Agents tab |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
+| `comm` | the Agents tab with the leads' chat pushed |
 | `accounts`, `rebuild` | Your Mac, over the tab in front |
 | `maintenance`, `flags` | Your Mac, with Night maintenance or Advanced pushed |
-| `comm` or a Menu section | that page of the Menu, over the tab in front |
+| a Menu section | that page of the Menu, over the tab in front |
 
 `PhoneLanding.moved` answers those four for links and for saved places, so a
 page saved by an older build lands the same way; a place written here saves
 `yourMac`, which an older build opens as the Menu.
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
-`fleet` there opens the Agents tab, and `push: "profile"` opens Settings. A
+`fleet` there opens the Agents tab, a section `comm` the Agents tab with the
+leads' chat pushed, and `push: "profile"` opens Settings. A
 draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
 the Dashboard (`composerTab`). Any link closes an open Menu.
 
@@ -1051,7 +1077,8 @@ seconds.
   too but are said not to be sent again; emptied while open, it says *Nothing
   left to send*.
 - Away, Connecting and not answering hang a panel over the page: one sentence
-  (the Mac's or the relay's own words where there are some), when it was last
+  (the Mac's or the relay's own words where there are some; a silent Mac is
+  titled and worded by `MacSilence`, as the Dashboard is), when it was last
   heard, the `AwaySpan` line, how many presses wait, and **Check again**.
 - The plus hides when `away.canAct` is false; while the Mac is not answering a
   refresh button takes its place. A lost pairing is said once on a
@@ -1079,14 +1106,14 @@ ringed and spoken "Close the Menu".
 | 1 | Magpie | "Last link sent 13:03" (an older day by its date) / "Send a link or ask" |
 | 2 | History | "23 cards this week" / "What the work took" |
 | 2 | Ideas to borrow | "Ideas from articles you shared" |
-| 2 | Terminals, Map, Comm | their own lines |
+| 2 | Terminals, Map | their own lines |
 | 3 | Your Mac | "Connected", "Away, connected", "As of 12 min ago" or "Rebuilding" |
 | 3 | Settings, then **Classic look** | "This phone, your Mac and pairing" |
 
 The Menu asks the Mac for nothing: the numbers are what the phone already
 holds, and one it does not hold reads as the fixed words, never zero.
 **A row the Mac does not light is hidden, never dimmed**, and a group with no
-rows is not drawn; Terminals, Map and Comm also leave by themselves once
+rows is not drawn; Terminals and Map also leave by themselves once
 `PhoneLanding.link` stops opening a Menu page for their word. A link naming a
 hidden page still lands on it, and it says what the Mac lacks on one page for
 all (`FetchedNotYet`). Settings is `ProfileView`; the bundled Design system
@@ -1278,6 +1305,10 @@ text search (three characters, 300 ms, `scout_reports_body_search_supported`,
 
 ## A fetched page loads and fails one way
 
+The terminal and the chat have their own loading and failing pages, with the
+same words and Try again: *The terminal is a real emulator* and *The Comm tab
+talks to Lead Agents*.
+
 `FetchedPage` over `Fetched<V>` (`FetchedPage.swift`): placeholders while the
 first read runs; a first failure says "<thing> did not load", why, and **Try
 again** (which reads as loading until the reply); a later failure keeps the page and says from what time it is; an
@@ -1301,7 +1332,9 @@ list and the body are the sealed `plans` / `plan` reads
 
 ## The Comm tab talks to Lead Agents
 
-The **Comm tab** (`PhoneTab.comm`, `CommView.swift`, 1 Dec 2026) talks to **Lead
+**The leads' chat** (`CommView.swift`, reached from a **Lead Agents** row at the
+top of Agents since 23 Dec 2026; `comm` links and saved places land there, and
+the leads keep the screen word `comm`) talks to **Lead
 Agents**, the Mac's standing lead agent, which answers and acts
 (`docs/context-host.md`). **The phone always draws it as a chat** (5 Dec
 2026, `CommChatView.swift`; rules in `CommChat.swift`, byte-equal with the
@@ -1337,35 +1370,129 @@ On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
 
-The **composer** is the foot: the cyber composer (`test_cyber_field.py`;
-also `AnswerBox`'s `.composer`), `MicButton(id: "comm.ask")`, a send arrow;
-no *thinking* row. A send is `terminal_input`'s **text** route through
-`CommRules.message` (line breaks kept, as the Mac sends; the daemon fences them as
-one bracketed paste for both doors, `test_terminal_stream.py`). The sent words show at once, `sending…` then `sent` —
-**never "delivered"** — until the journal's person turn replaces them
-(`CommChat.landed`); a refusal is orange in the Mac's words. The empty chat
-offers the four **chips**; the header carries the status
-(`CommChat.headline`) and **End** (the `Arm` slot `missionEnd`) or Close.
-End arms only; the confirm is `End Lead Agents? [Cancel] [End]` on its
-own line under the header (`endConfirm`, the agent screen's `quietConfirm`,
-UI audit B2), never "Really end?" on the same button.
-`mission_open` / `mission_end` ride `post` and are in no `settlingActions`
-set.
+The **message field** is the foot (`MessageField.swift`, 23 Dec 2026; rules in
+`MessageFieldRules` and `FieldLines`, Foundation only, run under `swiftc` by
+`test_phone_message_field.py`). One row where the words fit beside the plus and
+the round button; once they need a second line at that one width they stand over
+the whole width with the controls under them. Both shapes are one set of views
+(`FieldShape`), so the text view and its caret survive the change. It shows one
+line at rest, three with the keyboard down and a draft, eight while typing (four
+where eight would leave under five lines of chat); ⤢ or a pull up takes it to
+full height, ⤡, a pull down, a page change or the keyboard going brings it
+back. The first line shown is whole and the caret's line is inside, except
+after a finger's scroll, which rests on the nearest whole line until the next
+key or moved caret. It is the
+system face at 17 pt with the system's caret; the cyber effects stay on
+`AnswerBox`'s `.composer`. The count shows once the words need more lines than
+are shown, `n / 2,000` past 80 %.
+
+The **round button** is Talk when the field is empty and he is ready, Stop while
+he works and it is empty, Send once something is in it, and Stop dictating while
+a tap's dictation runs. The **plus** holds the phrases (the Chief Agent's five,
+"Fix it" filling the field; a lead's `CommRules.menuLines`), Add a photo, Take a
+picture, New card and Clear chat…; "/" still lists his phrases. A picture goes
+to the Mac as it is picked and wears its own thumbnail; one that did not go says
+*Not sent* with Try again.
+
+**Drafts** (`ChatDrafts`, held by `PhoneClient`): words and pictures per page,
+written to `chat-drafts.json` with complete file protection and the pairing
+digest, read by the chat (which exists only once unlocked), dropped on un-pair
+and seven days after the person last changed it (a rewrite never restamps it),
+pruned only on a live picture. Sending removes the words and the pictures that
+went: a picture still *Not sent* stays, as do words added during the Face ID
+sheet. The microphone stops whenever the field leaves the screen, keeping the
+words.
+
+**A typed line is queued** (`client.enqueue`, the queued-press rules below),
+and the field empties only once it is written down. Each record not yet in the
+journal is one bubble (`ChatOutgoing`): *sending…*, *Waits for your Mac*,
+*sent*, *Sent, not seen in the chat yet*, or *Not sent* with the reason (a Mac
+refusal is never read as landed in the chat, and with no answer only the same
+words count), **Edit**
+(words and pictures back in the field) and **Try again**. Never "delivered".
+A typed message that did not go (refused, read or not, or given up on by the
+phone) is never aged out of the ledger (`Receipt.holdsUnsentWords`): its
+record is the only copy of the words. One the Mac accepted is not counted.
+Its bubble stays with the page, not the session (`ChatPageRules.showsMessage`):
+after the Chief Agent restarts it is still in his chat, a closed lead tab's
+words are on the main lead's page, and **Try again** sends to the session the
+page talks to now, once however often it is pressed (`resendElsewhere`). Words
+from an earlier session that may have landed there (`Receipt.mayHaveArrived`:
+any send but a single one the Mac refused) are not drawn where that session's
+cached turns hold them, and otherwise read *May have arrived*, never *Not
+sent*. The queue list keeps it at any age (`listRows`); the pill
+and the note keep their window (`pillRows`).
+*Waits for your Mac* means the Mac is not answering (`LinkStanding`), by
+either route. Send puts the keyboard away once the press is written down.
+A lead's bar is back, the face and name (a button) and **…**: Rename…, then
+**End** (the `Arm` slot `missionEnd`) on main or **Close terminal** on another.
+Each asks its one question on a sheet (`lookAsk`); only the yes ends or closes.
+`mission_open` / `mission_end` ride `post` and are in no `settlingActions` set.
+
+**The field while typing** folds the bar into one strip, 40 pt (`FocusStrip`,
+told by `ChatChrome`): face, name, state, how many need the person (the Chief
+Agent's chat only), the jump's words while scrolled up, and ⌄ *Close keyboard*.
+It is one VoiceOver element with named actions. At full height one line of who
+spoke last stands over the field.
+
+**What asks the person stands in the field's place** (`MessageAsk`,
+`ChatPageRules.ask`): a permission first, else the open question. One pick-one
+question is its own buttons, held five seconds with Undo by `AskPress`, the very
+hold the Dashboard and Needs you use (so a hold made on one shows on the others,
+and a later answer elsewhere drops it; Face ID at the tap when away, the ask read
+again after it, the send synchronous) and **Say something else…**, which brings
+the field back.
+Several parts or choices are `AnswerBox(part: .choices)`; a permission is
+today's card. An answer the Mac turned down says why under its question
+(`AskPress.answerNote`). The draft and pictures stay behind it.
+
+**The conversation** (`CommChatView` with `asksInField`): no ask dock,
+permission card or working line of its own, no empty-chat rain, replies at body
+size, the person's bubble at most 80 % wide (long press: Copy, *Edit and send
+again*, Share), Dark Army's folded lines as centred pills, quiet shapes while
+loading and *This chat did not load* with Try again (never for a session that
+has written nothing yet: that is the empty chat). An agent's sheet, whose
+empty chat keeps its own quiet row, says the same reason with **Try again**, in
+place of "Can't reach the Mac". The reason, in order: the Mac's own for this
+session, the failed read's (`PhoneClient.conversationMisses`), why the Mac is
+out of reach, then "Your Mac has not answered yet." after 20 s
+(`CommChatView.failureWords`, all re-worded by `ReadTrouble.plain`). Each press
+asks again and restarts that clock; an empty chat also clears what was said,
+so it reads as loading. A chat with messages keeps them and says under the last
+one "Not up to date." with the reason and **Try again**: at once while the
+check-in says the Mac is out of reach (whether or not a chat read has failed),
+else after two failed chat reads in a row. That line stays while Try again asks. A 404 drops an older failed
+read's words. An unsealed home answer could be anybody's, so its words are
+never drawn: the chat says "Your Mac did not answer.". A reader scrolled up is
+not moved. While he works a pill over
+the field (*Working · 1:12 · 2 helpers*) opens **What he is doing**. A report
+card offers **Merge** when it names exactly one card the Mac offers Review &
+merge for (held five seconds, under the card screen's own id, so one card is
+held once), else **Open card**. An agent's sheet keeps
+`asksInField` false, so none of this paragraph's look applies to it; it shares
+only the reason, **Try again** and the line under the last message above.
+
+**The jump to the newest** (`ChatJump`, Foundation only, one rule for every
+chat): shown whenever the reader is scrolled up, on its own line above the field
+at the right, so it covers no word; the *Working* pill shares that line. The
+person's own message sent while scrolled up takes the same way, and *Needs your
+OK* is not said where the permission stands at the field. A press stops a fling, stands the chat at
+most three quarters of a screen above the end at once, and glides there in
+0.25 s, reading the end again on every frame; a finger ends it; with Reduce
+Motion the end is there on the next frame.
 
 **Lead Agents' terminals are pages** (5 Dec 2026, `MissionPages`): a
 paged `TabView` swiped sideways, main first, then each `mission.tabs` entry
-in the Mac's order, tagged by **tab id**, never by index. A compact header
-replaces the old strip: the showing terminal's state dot and
-`MissionTabRules.label`, one dot per page (none with one page; a tap jumps)
-and **+** (`mission_tab_open`; it may ask Claude or Local through a
-confirmation dialog when the Mac's `mission.local_offer` says so, and a local
-page wears LOCAL, `docs/local-model.md`); VoiceOver reads it as *Lead Agents
-terminal #2, 2 of 3* and steps pages on swipe up or down; press and hold the
-name for Rename…. Close terminal stays in each page's own header and closes
-that page's terminal. Each page keeps its own unsent words and photos
-(`MissionPages.swap`, memory only): the typing dock stays put under the
-pager and swaps its text, so nothing typed for one terminal is sent to
-another, and a photo still uploading lands on the page it was picked on. A
+in the Mac's order, tagged by **tab id**, never by index. The bar's face and
+name open a sheet of every lead, the waiting ones first, with **Open another
+lead** (`mission_tab_open`; it may ask Claude or Local when the Mac's
+`mission.local_offer` says so, and a local page says LOCAL,
+`docs/local-model.md`), and one dot per page under it (none with one page);
+VoiceOver reads the name as *Lead Agents terminal #2, 2 of 3* and steps pages
+on swipe up or down; press and hold the bar for Rename…. Each page keeps its own unsent words and photos
+(`ChatDrafts`): the field stays put under the pager and shows that page's
+draft, so nothing typed for one terminal is sent to another, and a photo still
+uploading lands on the page it was picked on. A
 vanished page falls back to main (`MissionTabRules.selection`); a terminal
 opened with + becomes the showing page once the Mac lists it, never before
 (`pendingTab`); an ordinary update moves nobody. Only the showing page's
@@ -1374,9 +1501,9 @@ flag — a neighbour mounted beside it never switches that follow off
 (`CommChatView.setFollow`). Helpers stay on the main page.
 `test_phone_mission_pages.py` and `MissionPagesTests.swift` hold the rules.
 
-Open Lead Agents takes the chat's place when status is `off` or
-`ended`, one press of the same `mission_open`, and a refusal is drawn under
-that button rather than under a second Try again.
+With no lead open the page says *No lead is open* and offers **Open a lead**,
+one press of the same `mission_open`; a refusal is drawn under it rather than
+under a second Try again. An extra terminal that ended says so.
 
 **Lead Agents is not fleet work.** Its session lives in Dark Army's
 own checkout, so without a rule the Fleet tab listed it under that
@@ -2458,8 +2585,8 @@ count alone; a count of 0 or an unknown one draws nothing. The line is one
 `lineLimit(1)` at a lower layout priority than the freshness text, so the card
 stays inside the 160pt ceiling. VoiceOver reads "N questions queued" and the
 kind. The line is its own link (`FleetLinks.chiefQueueURL`,
-`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab on its
-Queue side, also when the tab was left on Chat (`PhoneRouter.takeQueue`); the
+`bobphone://chief?pane=queue`): pressing it opens the Chief Agent's tab with
+**Questions** pushed over it (`PhoneRouter.takeQueue`); the
 rest of the card still opens the waiting agent. The words of the question, the
 asker's name, the options and every id
 never ride: the wire is closed (`live_activity.queue_fields` reads `lane`,
@@ -2666,9 +2793,14 @@ rendering — checked on a device.
 
 ## Talk to the Chief Agent (21 Dec 2026)
 
-Three ways in, one rule. **Hold the microphone** in his chat (a press held
-`ChiefTalkRules.holdSeconds`, 0.35 s, listens until release; a tap still
-dictates into the field): `MicButton`'s `onHoldEnd` runs
+Three ways in, one rule. **Hold the round button** in his chat (or the empty,
+unfocused field; a press held `ChiefTalkRules.holdSeconds`, 0.35 s, listens
+until release; a tap dictates into the field): `TalkPanel` covers the field with
+the words as heard, level bars (a still ring under Reduce Motion), *Let go to
+send* and *Slide away to cancel*, and a slide away sends nothing and restores
+what was there. A refused microphone is said in a card above the field
+(`MicNotice`), with **Open Settings** for the permission reason alone; typed
+words are never touched. The release runs
 `ChiefTalkRules.afterRelease` (`VoiceAskRules.swift`, Foundation only): empty
 does nothing; a line while one of his questions is open picks the matching
 option of a single pick-one question with `CommChat.spokenPick` (the same
@@ -2691,12 +2823,14 @@ microphone and "N questions wait" from the App Group note's `chiefWaiting`;
 with `OpenURLIntent`: no App Intent of Dark Army's own is added, and a control
 cannot record, so the microphone starts in the app. `PhoneRouter.open` stores
 the request (`takeTalk()`, consumed once, stale after 20 s) and `CommView(chief:
-true)` starts `DictationEngine` on arrival once he is running; `CommView` exists
+true)` starts `DictationEngine` on arrival once he is running (over one open
+question the field comes back first; over a permission or several questions it
+does not listen and the note line says why until that is answered); `CommView` exists
 only behind the face check, so a locked phone never starts the microphone. The
 next stop runs the same release decision (mode `armed`). Event
 `phone_chief_talk_used {entry: chat | control | widget, mode: hold | tap |
-armed, outcome: sent | picked | kept | empty | refused}`. His chat names him
-everywhere (header, placeholder, "…", Stop, Send) and draws one header.
+armed, outcome: sent | picked | other | kept | empty | refused | cancelled}`. His
+chat names him everywhere (header, placeholder, plus, Stop, Send) and draws one header.
 Pinned by `test_chief_voice.py`. What no test sees: the microphone, Control
 Center and the system opening the app from a control: checked on a device.
 
@@ -2711,14 +2845,24 @@ aloud*). `test_spoken_replies.py` fails if the phone's code comes back.
 
 ## The Chief Agent tab's question queue (21 Dec 2026)
 
-Under his header the Chief Agent tab has a **Queue · N | Chat** switch
-(`ChiefQueuePane`, `CommView.chiefPaneSwitch`). Queue is the person's question
+The Chief Agent tab is his chat. While questions wait, the bar's label counts
+them (*3 need you*; a Mac not answering still keeps the label first,
+`PillRule.chief`) and opens **Questions** (`ChiefQuestionsPage`, screen
+`chief_questions`), as the queue link does; a talk link leaves it. Questions is
+the person's question
 queue (`docs/chief-agent.md`, *The question queue*): `MissionSection.chiefAsks`
 (`mission.chief_asks`, lossy decode, `[]` from an older Mac) drawn by
 `ChiefQueueView` in the Mac's order, in the same three lanes (BLOCKING, RISKY,
 NEXT), with each question's options as buttons (the recommended one first,
 filled and marked), **Other…** (one typed line) and, for a group of related
 questions, **Answer all with the recommended choice**.
+Every answer and answer-all is **held five seconds with Undo** (`LookPresses`,
+ids `queue:answer:<id>` and `queue:group:<key>`; a second answer sends the
+first; Face ID at the tap when away) and then written down synchronously
+(`enqueueHeld`); a chat card and this page cannot both answer one question
+(`ChiefQueueSend.inPlay(id:)`), and while a group's *Answer all* is held its
+questions' options wait for its Undo. *Answer all* stands in the bar when exactly one
+group allows it. A last row, *N other things need you*, opens Needs you.
 **One question never holds another** (22 Dec 2026): every answer, snooze,
 bring back and answer-all is **queued, not awaited** (`client.enqueue`, *A
 press is queued, not awaited*), at home and away. A question is its own scope
@@ -2761,13 +2905,12 @@ nor done (`ChiefQueueSend.showsHeldRefusal`), and a ticked card whose record
 fails while the question is still listed offers its options again, with the
 reason. "Nothing in that group can be
 answered together" reads as accepted only on a resend; on a first send nothing
-went out, so it fails at once. The initial pane is `ChiefQueuePane.initial(count:)` at the visit's
-start: Queue when anything waits, else Chat. Dismiss stays on the Mac.
+went out, so it fails at once. Dismiss stays on the Mac.
 Since 21 Dec 2026 a Blocking or Risky item has a **Snooze** menu made from the
 daemon's choices (`MissionSection.chiefQueueSnoozeChoices`, `[]` from an older
 Mac hides it); a snoozed item moves to a last **SNOOZED** group with "back at
-HH:mm" and **Bring back now**, still answerable, and the Queue segment, the
-initial pane and the Lock Screen's first Blocking item count the awake items
+HH:mm" and **Bring back now**, still answerable, and the tab's label and
+the Lock Screen's first Blocking item count the awake items
 only (`ChiefQueuePane.countWords(awake:snoozed:)`: "2 queued · 1 snoozed").
 An item with `questions` draws every part with its header, one pick or one
 typed line each, and a single **Send answers**, greyed until every part has an
@@ -2823,14 +2966,14 @@ The decisions are `VoiceAskRules.swift`'s (Foundation only, run under
   check" before the tool steps is not the answer), or `replyWaitSeconds` (20 s)
   after the write, or `askBudgetSeconds` (25 s) overall. The reply is spoken as
   "Lead Agents says: " and at most three sentences / 300 characters (code
-  fences become "There is code in Comm."; the rest is "The rest is in
-  Comm."). No reply in time, or a Mac without `conversation_supported`:
-  "Sent to Lead Agents. The reply will be in Comm, in the Menu." (the Chief:
+  fences become "There is code in the chat."; the rest is "The rest is in
+  the chat."). No reply in time, or a Mac without `conversation_supported`:
+  "Sent to Lead Agents. The reply will be in their chat, on the Agents tab." (the Chief:
   "on the Chief tab") Never "sent" before the
   write's own 200. The write is bounded by what the 25 s has left (`quietPost`'s
   optional deadline; every other caller is unchanged); if it ends with no
   answer it may have landed, so the line is "I could not confirm Lead
-  Agents got it. Check Comm in the Menu." (`unconfirmed`), never "Nothing was sent".
+  Agents got it. Check their chat on the Agents tab." (`unconfirmed`), never "Nothing was sent".
 - **Siri hears and speaks it.** The question, and the start of Lead
   Agents' reply as dialog text, pass through Siri and are spoken aloud
   (AirPods, CarPlay). Siri's "Allow when locked" switch is the person's off
@@ -3082,11 +3225,10 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 `test_phone_menu.py`, `test_phone_remote.py`,
 `test_phone_reconnect_display.py` and `test_theme_contrast.py` (6 Dec 2026):
 
-- **Comm's dock.** The microphone and the photo button are two 44×44 squares
-  in a row beside the field. `CyberTextField`'s font is
+- **Comm's dock.** The chat's field is `MessageField` (*The leads' chat*,
+  above). `CyberTextField`'s font on `AnswerBox`'s composer is
   `CyberTextField.scaledMono` — `UIFontMetrics`-scaled, no ceiling — with
-  `adjustsFontForContentSizeCategory` on the text view and placeholder, used by
-  Comm and `AnswerBox`'s composer; `apply` sets the font only when the caller
+  `adjustsFontForContentSizeCategory` on the text view and placeholder; `apply` sets the font only when the caller
   hands in a new one, so UIKit's own rescale stands. The person's bubble is
   prose at the body role; Lead Agents' replies are prose too
   (`MarkdownText`, base 15).
@@ -3180,6 +3322,15 @@ unless the board says `decision_answer_writable`; once answered the card
 reads "You answered: …". Answering starts nothing;
 the bot paired on the phone link is refused the verb.
 
+**An answer that did not arrive says so.** Under "You answered" the card
+screen draws `decision_undelivered`, the Mac's sentence, verbatim, with **Send
+again**; absent key, no line and no button. It stays drawn beside an open
+session question. The press is `board_decision_answer` again with the stored
+`answer`, `expected_decision_question` and `resend: "1"`, and a refusal is
+read at the press. Without the mark a kept or replayed first press is refused,
+so it never acts as Send again (`docs/steering-queue.md`, *An answer on a
+card*).
+
 (13 Dec 2026, `plans/2026-12-13-waiting-decision-needs-you.md`.) The parked
 card is also a **Needs you entry** on both clients (`decision`, an Answer
 beside the question, detail the question, press opens the card), the phone
@@ -3216,9 +3367,10 @@ rides a sealed kind*; `docs/analytics.md`).
   overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
   appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
-  values equal `PHONE_SCREENS`). The Menu's Comm reports `comm`, the
-  word its tab used; the Agents tab, and the Fleet section kept off the
-  Menu's grid, report `fleet`; and the Chief Agent tab reports `chief`. `.inactive` / `.background` close the open
+  values equal `PHONE_SCREENS`; the Questions page is `chief_questions`). The
+  leads' chat reports `comm`, the word its tab used; the Agents tab, and the
+  Fleet section kept off the Menu's grid, report `fleet`; and the Chief Agent
+  tab reports `chief`. `.inactive` / `.background` close the open
   screen and write the queue; the unlock reopens it. A lock's teardown is
   never a sheet close or an overlay pop: notes are made only while the app is
   in front and unlocked.
@@ -3250,21 +3402,16 @@ rides a sealed kind*; `docs/analytics.md`).
 
 ### Comm's Stop and counter (13 Dec 2026)
 
-The Comm dock's send circle becomes a 44pt amber-outlined stop square while
-the page is `thinking` and the field and photos are empty; it sends Escape as
-raw bytes (`CommRules.stopKey`). Past 80% of the cap the dock shows
-"n / 2,000"; over it the send is refused with `CommRules.overCapLine` on the
-page's note. The Mac counts both at the sealed door as `comm_message_sent`
-and `comm_stop_pressed` (`surface: phone`), never the words.
-
-The same day the chips fold into a **"…" menu** once the page has any bubble
-or pending send (`CommRules.showsChips`, byte-pinned with the Mac): a 44pt
-hairline "…" at the dock's left, Needs me and Continue, a divider and *Clear
-chat…* (danger), which asks through a confirmation dialog before `/clear` is
-sent. An empty Lead Agents chat keeps the chip row; the Chief Agent's chat
-has no row, and "/" in his empty box lists his phrases
-(`docs/comm-composer.md`). The phone has no command or `@` file
-completion: the route is loopback-only and off both sealed doors.
+While the page is `thinking` and the field and pictures are empty the round
+button is Stop: it sends Escape as raw bytes (`CommRules.stopKey`). Past 80% of
+the cap the field shows "n / 2,000"; over it the send is refused with
+`CommRules.overCapLine`. The Mac counts both at the sealed door as
+`comm_message_sent` and `comm_stop_pressed` (`surface: phone`), never the
+words. The phrases are in the field's **plus** menu, *Clear chat…* among them,
+which asks through a confirmation dialog before `/clear` is sent; "/" in his
+empty field lists the Chief Agent's phrases (`docs/comm-composer.md`). The phone
+has no command or `@` file completion: the route is loopback-only and off both
+sealed doors.
 
 ## The local model (`docs/local-model.md`)
 

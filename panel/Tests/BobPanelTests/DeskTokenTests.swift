@@ -8,12 +8,10 @@ import XCTest
 /// is drawn only while a key is held.
 @MainActor
 final class DeskTokenTests: XCTestCase {
-    private func rows(context: DaemonClient.PanelContext,
-                      deskTokenArmed: Bool = false) -> [SettingsRow] {
+    private func rows(context: DaemonClient.PanelContext) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: context,
-            enrollment: Enrollment(), recordingShortcut: false,
-            unenrolArmed: nil, deskTokenArmed: deskTokenArmed)
+            enrollment: Enrollment(), recordingShortcut: false)
     }
 
     private func deskRow(_ tree: [SettingsRow]) -> SettingsRow? {
@@ -56,18 +54,7 @@ final class DeskTokenTests: XCTestCase {
         }
     }
 
-    /// Armed, the title says what the second press does; the id stays put.
-    func testArmedTitle() {
-        var ctx = DaemonClient.PanelContext()
-        ctx.deskToken = "desk-secret"
-        let armed = deskRow(rows(context: ctx, deskTokenArmed: true))
-        XCTAssertEqual(armed?.title, "Press again: copy the desk key")
-        XCTAssertEqual(armed?.id, "custom:copyDeskToken")
-        XCTAssertNotEqual(SettingsMenuModel.deskTokenTitle,
-                          SettingsMenuModel.deskTokenArmedTitle)
-    }
-
-    /// The Chief Agent's hand-off press (`pressRow`) never arms or copies it.
+    /// The Chief Agent's hand-off press (`pressRow`) never asks or copies it.
     @MainActor
     func testAHandOffPressNeverCopiesTheDeskKey() {
         let client = DaemonClient()
@@ -78,7 +65,7 @@ final class DeskTokenTests: XCTestCase {
         XCTAssertNotNil(SettingsLocator.hit(rowId: SettingsMenuModel.deskTokenRowId,
                                             rows: actions.rows()))
         XCTAssertFalse(actions.pressRow(id: SettingsMenuModel.deskTokenRowId, wanted: nil))
-        XCTAssertFalse(state.deskTokenArmed)
+        XCTAssertNil(state.ask)
     }
 
     /// Clipboard-history managers skip the key: concealed and transient.

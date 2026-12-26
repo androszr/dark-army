@@ -49,6 +49,24 @@ final class DecisionMarkTests: XCTestCase {
         XCTAssertFalse(empty.decisionDue)
     }
 
+    /// The daemon's sentence for an answer that did not arrive: absent from
+    /// an older daemon (and from a card with nothing to say), so no line and
+    /// no Send again; present, it is kept word for word.
+    func testTheUndeliveredSentenceDecodesTolerantly() throws {
+        let absent = try card(#"{"id":"a","title":"t","decision_answer":"Drop it"}"#)
+        XCTAssertEqual(absent.decisionUndelivered, "")
+        let empty = try card(#"{"id":"a","title":"t","decision_undelivered":""}"#)
+        XCTAssertEqual(empty.decisionUndelivered, "")
+        let wrong = try card(#"{"id":"a","title":"kept","decision_undelivered":7}"#)
+        XCTAssertEqual(wrong.decisionUndelivered, "")
+        XCTAssertEqual(wrong.title, "kept")
+        let present = try card(
+            #"{"id":"a","title":"t","decision_question":"Keep it?","decision_answer":"Drop it","decision_undelivered":"This answer did not reach the agent."}"#)
+        XCTAssertEqual(present.decisionUndelivered,
+                       "This answer did not reach the agent.")
+        XCTAssertFalse(present.decisionDue)
+    }
+
     /// The title is never rewritten to say a decision waits.
     func testTheTitleIsUntouched() throws {
         let row = try card(

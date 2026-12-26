@@ -777,6 +777,9 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// unscored, which is the required direction.
     var priority = ""
     var area = ""
+    /// The Lead Agent following the card, by the name the daemon gives it
+    /// (`lead_label`); `""` where none does.
+    var leadLabel = ""
     /// Who added the card: `owner`, `workflow` or `analytics`, composed once
     /// by the daemon (`card_source.py`, `BoardFacets`). `""` from an older
     /// daemon, which draws no badge and matches no chosen source.
@@ -940,6 +943,10 @@ struct BoardCard: Decodable, Identifiable, Equatable {
     /// two strings folded in so a question with nothing behind it cannot
     /// exist and an older daemon (no key) still draws a pending question.
     var decisionDue = false
+    /// The daemon's sentence saying the answer did not reach the agent (its
+    /// `decision_undelivered`), drawn verbatim beside Send again. Empty when
+    /// there is nothing to say, and from an older daemon, which sends no key.
+    var decisionUndelivered = ""
     /// Why a refinement found nothing to plan on this Prep card (the
     /// daemon's `no_work_note`), and whether the card waits on the person to
     /// delete it (`no_work_due`: the note on a Prep card, which the daemon
@@ -1323,6 +1330,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case startWhenPlanned = "start_when_planned"
         case withPartner = "with_partner"
         case priority, area, kind, source
+        case leadLabel = "lead_label"
         case reportPath = "report_path"
         case reportVerdict = "report_verdict"
         case reportRecommendation = "report_recommendation"
@@ -1359,6 +1367,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         case decisionQuestion = "decision_question"
         case decisionAnswer = "decision_answer"
         case decisionDue = "decision_due"
+        case decisionUndelivered = "decision_undelivered"
         case noWorkNote = "no_work_note"
         case noWorkDue = "no_work_due"
         case manualCheckPath = "manual_check_path"
@@ -1455,6 +1464,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         withPartner = c.value(.withPartner, "") == "1"
         priority = c.value(.priority, "")
         area = c.value(.area, "")
+        leadLabel = c.value(.leadLabel, "")
         source = c.value(.source, "")
         kind = c.value(.kind, "")
         reportPath = c.value(.reportPath, "")
@@ -1513,6 +1523,7 @@ struct BoardCard: Decodable, Identifiable, Equatable {
         decisionAnswer = c.value(.decisionAnswer, "")
         decisionDue = !decisionQuestion.isEmpty && decisionAnswer.isEmpty
             && (c.maybe(.decisionDue) ?? true)
+        decisionUndelivered = c.value(.decisionUndelivered, "")
         noWorkNote = c.value(.noWorkNote, "")
         noWorkDue = !noWorkNote.isEmpty && column == "prep"
             && (c.maybe(.noWorkDue) ?? true)

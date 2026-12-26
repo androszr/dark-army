@@ -354,7 +354,9 @@ async def test_a_lead_answers_a_routine_parked_question(words):
     assert ok, detail
     card = words.d._board_state["cards"][0]
     assert card["decision_answer"] == "Answer from Bravo, not from the person: red"
-    assert words.pushed and words.card() is None
+    # No channel: typed into the agent's terminal.
+    assert words.typed and words.card() is None
+    assert "Answer from Bravo, not from the person: red" in words.typed[-1]
 
 
 @pytest.mark.asyncio

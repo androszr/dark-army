@@ -615,6 +615,18 @@ extension DaemonClient {
                     "expected_decision_question": expectedQuestion])
     }
 
+    /// Send again: the recorded answer, once more, to the agent it did not
+    /// reach. The same verb carrying `resend`, so a late replay of the first
+    /// press is never read as this one; the daemon requires the stored
+    /// question and answer exactly and writes no new answer.
+    func resendDecision(cardId: String, answer: String,
+                        expectedQuestion: String) async -> ActionResult {
+        await post(["action": "board_decision_answer", "card_id": cardId,
+                    "answer": answer,
+                    "expected_decision_question": expectedQuestion,
+                    "resend": "1"])
+    }
+
     /// Record Passed or Failed on a manual check file, with the person's
     /// note. Keyed on the file, never a card: the daemon writes the file's
     /// three status lines and clears every card flagged with it, and a

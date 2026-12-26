@@ -161,6 +161,38 @@ enum DictationRefusal {
     }
 }
 
+// MARK: - Level
+
+/// How loud the voice is, 0…1, for the talk panel's bars alone: a separate
+/// object, so only the bars redraw.
+@MainActor
+final class DictationLevel: ObservableObject {
+    static let shared = DictationLevel()
+    @Published private(set) var level = 0.0
+    func set(_ value: Double) { level = value }
+
+    /// The buffer's loudness, 0…1. Runs on the audio thread.
+    nonisolated static func loudness(of buffer: AVAudioPCMBuffer) -> Double {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        let count = Int(buffer.frameLength)
+        for i in 0..<count { sum += samples[i] * samples[i] }
+        let rms = (sum / Float(count)).squareRoot()
+        return Double(min(1, rms * 8))
+    }
+}
+
+/// At most `perSecond` readings a second reach the screen.
+private final class LevelGate: @unchecked Sendable {
+    private var last = 0.0
+    func open(perSecond: Double = 12) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - last >= 1 / perSecond else { return false }
+        last = now
+        return true
+    }
+}
+
 // MARK: - Engine
 
 /// One engine, one listening field, one `stop()`.
@@ -178,6 +210,8 @@ final class DictationEngine: ObservableObject {
     /// The refusal on screen, and the field it belongs under.
     @Published private(set) var note = ""
     @Published private(set) var noteField: String?
+    /// Which refusal `note` says, so no screen reads it out of the sentence.
+    private(set) var noteKind: DictationRefusal?
     /// True only across a system consent alert. `BobPhoneApp` skips its Face
     /// ID lock on this: the alert drives `scenePhase` to `.inactive`, and
     /// locking would unmount the composer and destroy the half-typed card.
@@ -187,7 +221,7 @@ final class DictationEngine: ObservableObject {
     /// giving way to another) is the person's own act; the cap, the
     /// recogniser's end, leaving the app and an audio interruption are not,
     /// and an armed talk never sends on them.
-    enum StopReason { case person, cap, recogniser, system }
+    enum StopReason { case person, cap, recogniser, system, cancelled }
     private(set) var lastStop: StopReason = .person
 
     /// Server-based recognition cuts out around a minute anyway; this makes
@@ -274,9 +308,13 @@ final class DictationEngine: ObservableObject {
             return refuse(.audio, field: field)
         }
         input.removeTap(onBus: 0)
+        let gate = LevelGate()
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             // Audio thread. Nothing here touches UI or the binding.
             audioRequest.append(buffer)
+            guard gate.open() else { return }
+            let loud = DictationLevel.loudness(of: buffer)
+            Task { @MainActor in DictationLevel.shared.set(loud) }
         }
         engine.prepare()
         do {
@@ -346,6 +384,7 @@ final class DictationEngine: ObservableObject {
     func clearNote() {
         note = ""
         noteField = nil
+        noteKind = nil
     }
 
     private func write(_ hypothesis: String, utteranceEnded: Bool) {
@@ -357,6 +396,7 @@ final class DictationEngine: ObservableObject {
     }
 
     private func refuse(_ refusal: DictationRefusal, field: String) {
+        noteKind = refusal
         note = refusal.message
         noteField = field
     }

@@ -188,43 +188,6 @@ private extension CardActionWeight.Verb {
     }
 }
 
-struct DashNeedsRow: View {
-    let item: InboxItem
-    let face: (String, Cast.State)?
-    let onOpen: (InboxItem) -> Void
-    var dismiss: NeedsDismissControls? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let dismiss, item.wire.dismissable {
-                row.accessibilityAction(named: "Dismiss") { dismiss.dismiss(item) }
-            } else {
-                row
-            }
-            if let refusal = dismiss?.refusal(for: item) {
-                Text(refusal).font(Theme.mono(9)).foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var row: some View {
-        HStack(spacing: 8) {
-            DashFace(face: face)
-            Text(item.title).font(Theme.mono(11)).foregroundStyle(Theme.phosphorBright)
-                .lineLimit(1)
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            DashVerbButton(
-                symbol: DashboardDense.needsIcon(for: item.wire),
-                spoken: dashSpoken(DashboardDense.needsWord(for: item.wire), item.title),
-                needsPerson: true) { onOpen(item) }
-            if let dismiss, item.wire.dismissable {
-                NeedsDismissButton(title: item.title, ink: AnyShapeStyle(Theme.dim)) { dismiss.dismiss(item) }
-            }
-        }
-    }
-}
-
 struct DashUnderWayRow: View {
     let card: BoardCard
     let face: (String, Cast.State)?
@@ -348,17 +311,15 @@ struct DashThirds: Layout {
     }
 }
 
-/// The column beside the Map: what needs the person, what is being worked
+/// The column beside the Map: what is being worked
 /// on, what just landed and the usage limits. Its natural height, no scroll
 /// of its own.
 struct DashboardStack: View {
-    let needs: [InboxItem]
     let underWay: [BoardCard]
     /// Already ordered (`DashboardDense.landed`); four rows are drawn.
     let landed: [BoardCard]
     /// The session's face, nil where the fleet has no such row.
     var face: (String) -> (String, Cast.State)? = { _ in nil }
-    let onOpenItem: (InboxItem) -> Void
     let onCardVerb: (BoardCard, CardActionWeight.Verb) -> Void
     /// Whether Dark Army may start sessions; off, no row offers Start.
     var dispatchEnabled = true
@@ -366,35 +327,16 @@ struct DashboardStack: View {
     var limits: AnyView? = nil
     /// "all projects" after the limits' title while the page is narrowed.
     var limitsTag: String? = nil
-    /// Dismiss and Dismiss all, as closures; nil draws neither.
-    var dismiss: NeedsDismissControls? = nil
 
-    static let needsCap = 4
     static let underWayCap = 3
     static let landedCap = 4
 
-    @State private var needsExpanded = false
     @State private var underWayExpanded = false
 
     var body: some View {
-        let waiting = DashboardRules.shown(count: needs.count, cap: Self.needsCap,
-                                           expanded: needsExpanded)
         let working = DashboardRules.shown(count: underWay.count, cap: Self.underWayCap,
                                            expanded: underWayExpanded)
         VStack(spacing: 8) {
-            section("needs you", count: needs.count, empty: "nothing waiting") {
-                ForEach(needs.prefix(waiting.rows)) { item in
-                    DashNeedsRow(item: item, face: face(item.sessionId), onOpen: onOpenItem,
-                                 dismiss: dismiss)
-                }
-            } trailing: {
-                if let dismiss, !Inbox.dismissable(needs).isEmpty {
-                    NeedsDismissAllButton(items: needs, controls: dismiss,
-                                          ink: AnyShapeStyle(Theme.dim),
-                                          armedInk: AnyShapeStyle(Theme.attention))
-                }
-                DashShowAll(total: needs.count, cap: Self.needsCap, expanded: $needsExpanded)
-            }
             section("under way", count: underWay.count, empty: "nothing in progress") {
                 ForEach(underWay.prefix(working.rows)) { card in
                     DashUnderWayRow(card: card, face: face(card.sessionId), onVerb: onCardVerb)
@@ -420,8 +362,6 @@ struct DashboardStack: View {
                 }
             }
         }
-        .onChange(of: needs.map { [$0.id, $0.fp] }) { _, _ in dismiss?.listChanged(needs) }
-        .onDisappear { dismiss?.close() }
     }
 
     private func section<Rows: View>(_ title: String, count: Int, empty: String,

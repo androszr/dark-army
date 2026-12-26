@@ -1,52 +1,108 @@
 #!/bin/bash
-# Run the /buildidea preflight against one plan file.
+# Run the /buildidea plan check (Phase 4) against one plan file.
 #
-# Extracts every fenced ```bash block from PREFLIGHT-CHECKLIST.md (the
-# structural checks every project shares) and from every PREFLIGHT-*.md beside
-# it (the profile's domain checks), and runs each block with $PLAN exported.
-# Every finding is one line starting "BLOCK:" or "WARN:". Exit 1 on any BLOCK,
-# 0 otherwise. No agent, no judgment — that is the point.
+# Runs every fenced ```bash block of PREFLIGHT-CHECKLIST.md, then of every
+# PREFLIGHT-*.md beside it, with $PLAN exported. The checks live only in those
+# files. For each check that says something: its heading, the text it matched
+# (indented), and its findings, each one line starting "BLOCK:" or "WARN:".
+# Exit 1 on any BLOCK, 0 otherwise. No agent, no judgment: that is the point.
 #
-# Usage: bash .claude/skills/buildidea/preflight.sh <plan path> [checklist dir]
+# It takes a plan path and nothing else, and reads only the lists in its own
+# folder: this command is pre-approved, so it must never run checks from a
+# folder its caller names. A test copies this script beside its own list.
+#
+# Usage: bash .claude/skills/buildidea/preflight.sh <plan path>
 set -u
+# An exported CDPATH would let `cd` below land in another folder's lists.
+unset CDPATH
 
-PLAN="${1:-}"
-DIR="${2:-$(cd "$(dirname "$0")" && pwd)}"
+blocks=0 warns=0 checks=0
 
-if [ -z "$PLAN" ] || [ ! -r "$PLAN" ]; then
-  echo "BLOCK: preflight needs a readable plan path (got '${PLAN}')"
-  exit 1
+block() { printf 'BLOCK: %s\n' "$1"; blocks=$((blocks + 1)); }
+
+finish() {
+  if [ "$blocks" -gt 0 ]; then
+    echo "PREFLIGHT: $blocks BLOCK, $warns WARN ($checks checks)"; exit 1
+  elif [ "$warns" -gt 0 ]; then
+    echo "PREFLIGHT: $warns WARN ($checks checks)"
+  else
+    echo "PREFLIGHT: clean ($checks checks)"
+  fi
+  exit 0
+}
+
+run_check() {  # $1 heading, $2 script
+  local out line found=0
+  checks=$((checks + 1))
+  if ! out=$(bash -n -c "$2" 2>&1); then
+    printf 'CHECK %s\n' "$1"
+    printf '%s\n' "$out" | sed 's/^/    /'
+    block "this check cannot run (error above), so the plan was not checked against it"
+    return
+  fi
+  out=$(bash -c "$2" </dev/null 2>&1)
+  [ -n "$out" ] || return 0
+  printf 'CHECK %s\n' "$1"
+  while IFS= read -r line; do
+    case "$line" in
+      BLOCK:*) blocks=$((blocks + 1)); found=1; printf '%s\n' "$line" ;;
+      WARN:*) warns=$((warns + 1)); found=1; printf '%s\n' "$line" ;;
+      *) printf '    %s\n' "$line" ;;
+    esac
+  # Not a here-string: bash 3.2 backs one with a temp file, and where writes
+  # are refused every finding would be lost.
+  done < <(printf '%s\n' "$out")
+  if [ "$found" = 0 ]; then
+    warns=$((warns + 1))
+    echo "WARN: this check printed the lines above but no finding, so it may not have run properly"
+  fi
+}
+
+run_list() {  # $1 checklist
+  local line trimmed heading="" script="" inside=0
+  if [ -L "$1" ] || [ ! -f "$1" ] || [ ! -r "$1" ]; then
+    block "the checklist ${1##*/} is missing, unreadable or a link"
+    return
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    trimmed=${line%"${line##*[![:space:]]}"}
+    if [ "$inside" = 1 ]; then
+      if [ "$trimmed" = '```' ]; then
+        inside=0; run_check "$heading" "$script"
+      else
+        script+="$line"$'\n'
+      fi
+    elif [ "$trimmed" = '```bash' ]; then
+      inside=1; script=""
+    else
+      case "$line" in '## '*) heading=${line#'## '} ;; esac
+    fi
+  done <"$1"
+  [ "$inside" = 0 ] || block "the checklist ${1##*/} has a check that never closes ($heading)"
+}
+
+if [ "$#" -ne 1 ]; then
+  block "the plan check takes one plan path and nothing else (got $# arguments)"
+  finish
 fi
+case "$1" in
+  *.md) ;;
+  *) block "the plan check reads only a .md plan file (got '$1')"; finish ;;
+esac
+if [ -L "$1" ] || [ ! -f "$1" ] || [ ! -r "$1" ]; then
+  block "the plan check needs a readable plan file, not a link (got '$1')"
+  finish
+fi
+# Absolute, so no check can read the name as an option or an assignment.
+PLAN="$(cd "$(dirname -- "$1")" && pwd)/$(basename -- "$1")"
 export PLAN
 
-files=("$DIR/PREFLIGHT-CHECKLIST.md")
-for f in "$DIR"/PREFLIGHT-*.md; do
-  [ -e "$f" ] || continue
-  case "$f" in */PREFLIGHT-CHECKLIST.md) continue ;; esac
-  files+=("$f")
+here="$(cd "$(dirname -- "$0")" && pwd)"
+run_list "$here/PREFLIGHT-CHECKLIST.md"
+# The other lists cannot stand in for the main one.
+[ $((checks + blocks)) -gt 0 ] || block "no check ran from PREFLIGHT-CHECKLIST.md"
+for f in "$here"/PREFLIGHT-*.md; do
+  [ "$f" = "$here/PREFLIGHT-CHECKLIST.md" ] && continue
+  { [ -e "$f" ] || [ -L "$f" ]; } && run_list "$f"
 done
-
-blocks=0
-out=$(
-  for f in "${files[@]}"; do
-    [ -r "$f" ] || { echo "WARN: checklist $f is missing or unreadable"; continue; }
-    # Pull each ```bash ... ``` block out and run it in its own subshell so one
-    # check's `exit` or unset variable cannot stop the next.
-    awk '
-      /^```bash[[:space:]]*$/ { inblock=1; block=""; next }
-      /^```[[:space:]]*$/ && inblock { inblock=0; print block; print "\x01"; next }
-      inblock { block = block $0 "\n" }
-    ' "$f" | awk -v RS='\x01' 'NF { print > "/dev/stdout"; print "\x02" }' | while IFS= read -r -d $'\x02' script; do
-      bash -c "$script" 2>/dev/null
-    done
-  done
-)
-
-printf '%s\n' "$out" | grep -E '^(BLOCK|WARN):' | sort -u
-blocks=$(printf '%s\n' "$out" | grep -c '^BLOCK:')
-if [ "$blocks" -gt 0 ]; then
-  echo "PREFLIGHT: $blocks BLOCK"
-  exit 1
-fi
-echo "PREFLIGHT: clean"
-exit 0
+finish
