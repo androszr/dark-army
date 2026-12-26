@@ -23,6 +23,7 @@ enum PanelScreen: String {
     case libraryPlans = "library_plans"
     case autopilot = "autopilot"
     case scouting = "scouting"
+    case agents = "agents"
     case other = "other"
 }
 
@@ -209,6 +210,7 @@ enum PanelUsageRules {
         case .reports: return libraryPlans ? .libraryPlans : .reports
         case .autopilot: return .autopilot
         case .scouting: return .scouting
+        case .agents: return .agents
         case .terminals:
             if terminalsMission { return .comm }
             if terminalsGit { return .terminalsGit }

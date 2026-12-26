@@ -89,7 +89,7 @@ enum CommandPalette {
         }
     }
 
-    /// What the list holds before anything is typed: the seven places, then
+    /// What the list holds before anything is typed: the eight places, then
     /// up to five agents and cards lately chosen here (memory only).
     static func opening(_ entries: [Entry], recent: [String]) -> [Entry] {
         let places = entries.filter { entry in

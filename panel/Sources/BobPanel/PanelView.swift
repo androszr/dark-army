@@ -203,23 +203,6 @@ struct PanelView: View {
     /// leaves it whenever it is unfolded or the row is opened afresh, so the
     /// memo is only ever one click old.
     @State private var folding: Set<String> = []
-    /// The list body's real content height, measured inside the scroll view.
-    ///
-    /// The row constants in `PanelMetrics` are one number each for a row that
-    /// may carry a reply bar, a wrap-up strip, a card, a permission bar and a
-    /// message of any length, so the estimate was wrong in both directions:
-    /// an unfolded row scrolled inside a window with half a screen free under
-    /// it, and folding it back left the window shorter than the row it was
-    /// drawing. Measured here rather than guessed there — the content's width
-    /// is fixed, so its height does not depend on the height the scroll view
-    /// is given, which is what keeps this out of the measure-A-to-size-A loop
-    /// the height path was written to avoid. Zero whenever the body is not a
-    /// list; `PanelMetrics` falls back to the estimate then.
-    @State private var listMeasured: CGFloat = 0
-    /// Each rail band's measured content height, keyed by its section —
-    /// `processBand`'s `listMeasured`, one per Active / Recently finished /
-    /// Abandoned list.
-    @State private var bandMeasured: [PanelSection: CGFloat] = [:]
     /// Which rows the dwell is still holding in the attention section — a
     /// **membership set, not a clock**. See `inAttention` for why leaving is
     /// delayed and arriving is not, and `stamps` for why the times are kept
@@ -684,6 +667,10 @@ struct PanelView: View {
     /// listed only where it lives. A filter is a request to see matches, so
     /// it replaces the tab slice.
     private var processRows: [SectionRow] {
+        // On the Agents page the arrows walk what it draws.
+        if nav.spot.place == .sessions {
+            return agentGroups.filter { !isCollapsed($0.section) }.flatMap(\.rows)
+        }
         if !filter.isEmpty {
             return byStart(matchingLive) + filterRecordRows
         }
@@ -701,7 +688,7 @@ struct PanelView: View {
 
     /// The selected project tab's three slices, or nil when a filter or no
     /// tab means the flat list. One computation feeding both `processRows`
-    /// and the grouped rendering in `processSplit`, so the rows drawn and the
+    /// and the Map's rows (`mapRows`), so the rows drawn and the
     /// rows the keyboard walks can never disagree — a collapsed footer's rows
     /// are out of both.
     private var tabSlices:
@@ -792,6 +779,7 @@ struct PanelView: View {
             client: client, board: board,
             place: nav.spot.place, folded: sidebarFolded, needs: needs,
             terminalCount: scopedTerminalEntries.count,
+            agentCount: AgentsPageRules.inScope(liveRows, projects: boardMirror.projectFilter).count,
             // The window buttons do not scale with the panel's text size.
             topInset: 44 / PanelScale.factor(client.context.settings.panelScale) - 8,
             onPlace: { goPlace($0, via: .chip) },
@@ -1783,6 +1771,7 @@ struct PanelView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg)
             }
+            if case .agents = workspacePane { agentsPage }
             if case .reports = workspacePane {
                 library(scope: boardMirror.projectFilter)
             }
@@ -2443,7 +2432,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .scouting, .terminals: return true
+        case .reports, .autopilot, .scouting, .terminals, .agents: return true
         case .board: return false
         }
     }
@@ -3446,95 +3435,24 @@ struct PanelView: View {
         }
     }
 
-    private var processSplit: some View {
-        VStack(spacing: 0) {
-            if let slices = tabSlices {
-                // Three matching lists: Active, Recently finished and
-                // Abandoned, siblings of the same height and the same fold.
-                // The rows drawn are exactly `processRows` (both read
-                // `tabSlices` / `tabTableRows`), so the keyboard walk and
-                // the selection prune agree with the screen.
-                ScrollViewReader { scroll in
-                    VStack(spacing: 0) {
-                        processBand(.pilot, rows: slices.pilot)
-                        processBand(.active, rows: slices.live)
-                        processBand(.category(.finished), rows: slices.finished)
-                        processBand(.category(.abandoned), rows: slices.abandoned)
-                    }
-                    .onAppear { scroller = scroll }
-                }
-            } else {
-                ProcessTableHeader()
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(processRows) { row in processRow(row) }
-                        }
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(key: ListHeightKey.self,
-                                                       value: geo.size.height)
-                            })
-                    }
-                    .onAppear { scroller = scroll }
-                }
-                .frame(maxHeight: tableHeight)
-                .onPreferenceChange(ListHeightKey.self) { height in
-                    listMeasured = height
-                }
-            }
-            // The selected row's detail is no longer stacked here: it is
-            // drawn by `AgentDetailPane` in the board's place. The spacer
-            // keeps the table top-aligned.
-            Spacer(minLength: 0)
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
+    /// The Agents page's groups: every session of the sidebar's projects.
+    private var agentGroups: [AgentsPageRules.Group] {
+        AgentsPageRules.groups(live: liveRows, finished: finishedRows,
+                               abandoned: abandonedRows,
+                               projects: boardMirror.projectFilter)
     }
 
-    /// One process-row list on the rail: Active, Recently finished or
-    /// Abandoned. Absent — not empty — when the project has none of that
-    /// kind; a rolled-up heading still carries its count. A 7.5-item
-    /// viewport, so the three sections occupy the same amount of list.
-    @ViewBuilder
-    private func processBand(_ section: PanelSection,
-                             rows: [SectionRow]) -> some View {
-        if !rows.isEmpty {
-            let folded = isCollapsed(section)
-            SectionHeader(
-                title: section.title,
-                count: rows.count,
-                collapsed: folded,
-                collapsible: true,
-                toggle: { toggle(section, rows: rows) })
-            if !folded {
-                ProcessTableHeader()
-                // Measured, not counted: a row is 26pt drawn (16pt chip slot
-                // over 5pt either side) against a 24pt estimate, and seven
-                // counted rows cut the seventh mid-line with scrolling
-                // switched off. The same `ListHeightKey` seam `tableHeight`
-                // uses; the count-based estimate only draws the first frame.
-                let measured = bandMeasured[section] ?? 0
-                let height = processViewportHeight(count: rows.count,
-                                                   measured: measured)
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(rows) { row in processRow(row) }
-                    }
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(key: ListHeightKey.self,
-                                                   value: geo.size.height)
-                        })
-                }
-                .frame(height: height)
-                .scrollIndicators(.visible)
-                .scrollDisabled(processBandFits(measured: measured,
-                                                viewport: height))
-                .onPreferenceChange(ListHeightKey.self) { value in
-                    bandMeasured[section] = value
-                }
-            }
-        }
+    private var agentsPage: some View {
+        let groups = agentGroups
+        let named = AgentsPageRules.namesProjects(groups)
+        return AgentsPage(
+            groups: groups,
+            collapsed: { isCollapsed($0) },
+            toggle: { toggle($0.section, rows: $0.rows) },
+            actions: actions, client: client,
+            onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil,
+            onScroller: { scroller = $0 },
+            row: { processRow($0, project: named ? $0.agent.project : "") })
     }
 
     /// Lead Agents' own live sessions — the rows `rows(_:)` keeps out
@@ -3650,7 +3568,7 @@ struct PanelView: View {
         sessionCardCache.map(for: client.snapshot.board)
     }
 
-    private func processRow(_ row: SectionRow) -> some View {
+    private func processRow(_ row: SectionRow, project: String) -> some View {
         let bound = sessionCards[row.agent.sessionId]
         return ProcessRow(
             agent: row.agent,
@@ -3677,34 +3595,11 @@ struct PanelView: View {
             cardLine: AgentDetailHeader.cardLine(card: bound,
                                                  sessionId: row.agent.sessionId),
             estimate: bound?.runEstimate,
-            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "")
+            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "",
+            project: project)
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
-    }
-
-    /// The table is exactly as tall as its rows; what is left under it is a
-    /// spacer now that the selected row's detail is drawn in the board's
-    /// place (`AgentDetailPane`) rather than stacked here.
-    ///
-    /// Both were flexible before this — a scroll view of rows and a scroll
-    /// view of the selected row's last words — so SwiftUI split the rail's
-    /// leftover height between them: the column headings floated a hundred
-    /// points down the rail with nothing above them, a band of empty air sat
-    /// between the last row and the pane, and the pane itself was capped at
-    /// 280pt while the window had half a screen going spare. Capping the table
-    /// at its own content is what makes the split unambiguous.
-    ///
-    /// Measured rather than counted (`ListHeightKey`, the same key the old
-    /// list body used) because a row's height is the row's business. It is not
-    /// the measure-A-to-size-A loop the height path forbids: the rows are
-    /// fixed-width and single-line, so their height does not depend on the
-    /// height this frame hands them, and the count-based estimate stays as the
-    /// value before the first measurement lands.
-    private var tableHeight: CGFloat {
-        listMeasured > 0
-            ? listMeasured
-            : CGFloat(processRows.count) * PanelMetrics.processRow
     }
 
     /// A History to-do line's button, mapped onto verbs the panel already has.
@@ -3878,8 +3773,8 @@ struct PanelView: View {
                 case "Board": goPlace(.board, via: .palette)
                 case "Terminals": goPlace(.terminals, via: .palette)
                 case "Inbox", "Needs you": openTopWaiting()
-                // The old rail tabs: the agents are on the Map in the dashboard.
-                case "Dashboard", "Agents", "Map": goPlace(.dashboard, via: .palette)
+                case "Agents": goPlace(.sessions, via: .palette)
+                case "Dashboard", "Map": goPlace(.dashboard, via: .palette)
                 case "Chief": openChiefFromBanner(surface: "palette")
                 default:
                     if let next = Tab(rawValue: name), Tab.tucked.contains(next) {
