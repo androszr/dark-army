@@ -59,7 +59,6 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
-    "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way.
@@ -142,7 +141,6 @@ CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
 PHONE_LINE_LIMIT_CEILING = {
     "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
-    "ProcessTable.swift": 1,
     "Theme.swift": 1,
     "BrandBar.swift": 2,
     "ComposerView.swift": 2,
@@ -157,7 +155,7 @@ PHONE_LINE_LIMIT_CEILING = {
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
 #: phone file the no-clip sweep touched (`test_phone_text_in_full.py`).
 PHONE_FIXED_SIZE_FLOOR = {
-    "ProcessTable.swift": 5,
+    "LookCards.swift": 5,
     "ProfileView.swift": 3,
     "UsageView.swift": 2,
     "ComposerView.swift": 2,
@@ -170,8 +168,8 @@ PHONE_FIXED_SIZE_FLOOR = {
 PHONE_NAVIGATION_TITLES = {
     '"profile"', '"agents"', '"timing"',
     '"access log"', '"usage"', '"ideas"', '"manual checks"',
-    '"Design system"', '"history"', '"terminals"', '"changes"',
-    '"magpie"', '"quick decisions"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
+    '"Design system"', '"history"', '"changes"', '"recently"',
+    '"magpie"', '"quick decisions"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

@@ -47,8 +47,8 @@ a *read* beside `state` and `usage`, so `LAN_ACTIONS` and
 `REMOTE_ACTIONS` did not grow; plaintext `GET /api/log` on LAN is 426
 like the other three. `since` (float ≥ 0, strictly newer) and `limit`
 (1..`MAX_ENTRIES`), 400 otherwise; `available` is stated, never inferred.
-Not on `/api/state`, not on SSE. The phone's Fleet tab draws it as
-**RECENTLY (n)** under the process table (`RecentlyView.swift`, fold
+Not on `/api/state`, not on SSE. The phone's Recently page, off Agents, draws it as
+**RECENTLY (n)** (`RecentlyView.swift`, fold
 remembered in `fleet.recently.collapsed`), fetched by `fetchLog` behind a
 state 200 every 30 s on whichever leg the poll used and on tab open; the
 widget and `backgroundRefresh` never fetch it (`backgroundRun`). Pinned

@@ -1,55 +1,5 @@
 import SwiftUI
 
-/// The `>` search line of the lists that are not the Board — Fleet, Needs
-/// you, Terminals, Worktrees and Review runs — drawn like `BoardView`'s own:
-/// a field well under the prompt, the keyboard's Search key puts the
-/// keyboard away, and one control that says DONE over an empty query and
-/// CLEAR over a typed one. The rule it feeds is `ListSearch`.
-struct ListSearchLine: View {
-    @Binding var query: String
-    /// What the line searches, for VoiceOver ("Search the fleet").
-    let label: String
-    let hint: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(">")
-                .font(Theme.mono(12, weight: .medium))
-                .foregroundStyle(Theme.phosphor)
-            TextField("", text: $query,
-                      prompt: Text(ListSearch.placeholder).foregroundStyle(Theme.faint))
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.phosphorBright)
-                .textFieldStyle(.plain)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit { focused = false }
-                .focused($focused)
-                .accessibilityLabel(label)
-                .accessibilityHint(hint)
-            if focused || !query.isEmpty {
-                DecryptButton(query.isEmpty ? "× DONE" : "× CLEAR") {
-                    query = ""
-                    focused = false
-                }
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.phosphor)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(query.isEmpty ? "Hide the keyboard"
-                                                      : "Clear the search")
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, 12)
-        .fieldWell(focused: focused, glass: true, onTap: { focused = true })
-        .padding(.horizontal, 12)
-    }
-}
-
 /// The one RETRY under a failure sentence on a read screen: a deliberate
 /// press, at the 44pt floor, that asks the same read again. Not an acting
 /// verb — it changes nothing on the Mac — so it does not arm.
@@ -70,70 +20,60 @@ struct RetryButton: View {
     }
 }
 
-/// Row actions without opening the row, for an agent's row on Fleet: the
-/// trailing swipe Needs you offers (Close terminal, More) and the long-press
-/// menu (Open, Open card, then the row's own verbs).
-///
-/// **The same path as Needs you**, not a fork: the verbs are
-/// `InboxAgentVerb.offered(for:)` — each gated on the agent's own `can_*`
-/// flag — and a press is queued through `client.enqueue` under the agent,
-/// exactly as `NeedsYouView.press` does. And the same two presses: the swipe
-/// or menu item only *arms* (it opens the confirmation dialog naming the
-/// verb); the dialog's button is the second, deliberate press that sends.
+/// An agent's row actions on the Agents list: the trailing swipe (Close
+/// terminal or Dismiss, and More) and the long-press menu (Chat, Open its
+/// card, Show the terminal, then the verbs). **One list** for both, in
+/// `InboxAgentVerb.menuOrder`, each verb gated on the agent's own `can_*`
+/// flag; a final one ends in "…" and asks once. Every press goes through
+/// `AgentPresses`, which holds, asks, sends and keeps the refusal.
 struct AgentRowActions: ViewModifier {
     @EnvironmentObject private var sheets: PhoneSheetRouter
     @ObservedObject var client: PhoneClient
     let agent: Agent
     let category: Category
     let card: BoardCard?
-    /// The trailing swipe is Fleet's; a screen that wants only the long-press
-    /// menu passes false.
-    var swipe = true
-    /// What Open does; nil opens the agent's sheet.
-    var onOpen: (() -> Void)?
+    /// What the menu lifts off the page while it is open.
+    let row: AgentRow
+    let name: String
+    /// A verb that cannot be taken back, to be asked.
+    let ask: (LookAsk) -> Void
+    /// The menu opened or closed: the row is held still meanwhile.
+    let menuShown: (Bool) -> Void
 
-    init(client: PhoneClient, agent: Agent, category: Category,
-         card: BoardCard?, swipe: Bool = true, onOpen: (() -> Void)? = nil) {
-        self.onOpen = onOpen
-        self.client = client
-        self.agent = agent
-        self.category = category
-        self.card = card
-        self.swipe = swipe
-    }
-
-    /// The verb waiting on its confirming press.
-    @State private var pending: InboxAgentVerb?
-    /// The swipe's More: the verbs other than Close, in a dialog.
+    /// The swipe's More: the verbs in a dialog.
     @State private var moreOpen = false
 
+    /// The one list the menu, the swipe's More and VoiceOver draw.
+    static func list(for agent: Agent, wrapUpWritable: Bool) -> [InboxAgentVerb] {
+        let offered = InboxAgentVerb.offered(for: agent, wrapUpWritable: wrapUpWritable)
+        return InboxAgentVerb.menuOrder.filter { offered.contains($0) }
+    }
+
     private var verbs: [InboxAgentVerb] {
-        InboxAgentVerb.offered(
-            for: agent, wrapUpWritable: client.snapshot.board.parityVerbsWritable)
+        Self.list(for: agent, wrapUpWritable: client.snapshot.board.parityVerbsWritable)
     }
     private var closes: Bool { verbs.contains(.close) }
     private var dismisses: Bool { verbs.contains(.dismissFinished) }
-    private var others: [InboxAgentVerb] {
-        verbs.filter { $0 != .close && $0 != .dismissFinished }
+    /// The raw screen exists only for a terminal Dark Army hosts.
+    private var hasTerminal: Bool {
+        agent.ownTerminal && client.snapshot.board.terminalSupported
     }
 
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if swipe && closes {
-                    DecryptButton(action: { pending = .close }) {
+                if closes {
+                    DecryptButton(action: { choose(.close) }) {
                         Label(Verbs.closeTerminal.label, systemImage: "xmark.square")
                     }
                     .tint(SwipeInk.close)
-                }
-                if swipe && dismisses {
-                    // One press, no arm: the word table's rule for Dismiss.
-                    DecryptButton(action: { press(.dismissFinished) }) {
+                } else if dismisses {
+                    DecryptButton(action: { choose(.dismissFinished) }) {
                         Label(Verbs.dismiss.label, systemImage: "xmark.circle")
                     }
                     .tint(SwipeInk.dismiss)
                 }
-                if swipe && !others.isEmpty {
+                if !verbs.isEmpty {
                     DecryptButton(action: { moreOpen = true }) {
                         Label("More", systemImage: "ellipsis")
                     }
@@ -141,92 +81,108 @@ struct AgentRowActions: ViewModifier {
                 }
             }
             .contextMenu {
-                DecryptButton("Open") {
-                    if let onOpen { onOpen() } else { sheets.show(.agent(agent, category)) }
+                DecryptButton(action: { openChat() }) {
+                    Label("Chat", systemImage: "text.bubble")
                 }
                 if let card {
-                    DecryptButton("Open card") { sheets.show(.card(card)) }
-                }
-                ForEach(verbs) { verb in
-                    DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                        if verb == .dismissFinished { press(.dismissFinished) } else { pending = verb }
+                    DecryptButton(action: { sheets.show(.card(card)) }) {
+                        Label("Open its card", systemImage: "rectangle.stack")
                     }
                 }
+                if hasTerminal {
+                    DecryptButton(action: { openTerminal() }) {
+                        Label("Show the terminal", systemImage: "terminal")
+                    }
+                }
+                if !verbs.isEmpty { Divider() }
+                ForEach(verbs) { verb in
+                    DecryptButton(role: verb.destructive ? .destructive : nil,
+                                  action: { choose(verb) }) {
+                        Label(AgentRowActions.words(verb), systemImage: AgentRowActions.symbol(verb))
+                    }
+                }
+            } preview: {
+                row
+                    .padding(.horizontal, Look.Size.edge)
+                    .frame(minWidth: 300)
+                    .background(Look.card)
+                    .onAppear { menuShown(true) }
+                    .onDisappear { menuShown(false) }
             }
             .accessibilityActions {
-                if swipe && closes {
-                    DecryptButton(InboxAgentVerb.close.label) { pending = .close }
-                }
-                if swipe && dismisses {
-                    DecryptButton(InboxAgentVerb.dismissFinished.label) { press(.dismissFinished) }
-                }
-                if swipe && !others.isEmpty {
-                    DecryptButton("More actions") { moreOpen = true }
+                ForEach(verbs) { verb in
+                    DecryptButton(AgentRowActions.words(verb)) { choose(verb) }
                 }
                 if let card {
-                    DecryptButton("Open card") { sheets.show(.card(card)) }
+                    DecryptButton("Open its card") { sheets.show(.card(card)) }
                 }
             }
-            .confirmationDialog(
-                pending.map { title(for: $0) } ?? "",
-                isPresented: Binding(get: { pending != nil },
-                                     set: { if !$0 { pending = nil } }),
-                titleVisibility: .visible,
-                presenting: pending
-            ) { verb in
-                DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                    press(verb)
-                }
-                DecryptButton("Cancel", role: .cancel) {}
+            // The swipe's dialog holds the row still as the menu does.
+            .onChange(of: moreOpen) { _, open in
+                if open { menuShown(true) }
             }
-            .confirmationDialog(
-                "More for \(label)",
-                isPresented: $moreOpen,
-                titleVisibility: .visible
-            ) {
-                ForEach(others) { verb in
-                    DecryptButton(verb.label, role: verb.destructive ? .destructive : nil) {
-                        // One confirmation rule (UI audit B2): Stop and Wrap
-                        // up cannot be taken back, so picking one here asks
-                        // its own question (the dialog above) once this one
-                        // has gone; Hide and Low priority send at once.
-                        if verb.destructive {
-                            Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 350_000_000)
-                                pending = verb
-                            }
-                        } else {
-                            press(verb)
-                        }
+            .confirmationDialog("More for \(name)", isPresented: $moreOpen,
+                                titleVisibility: .visible) {
+                ForEach(verbs) { verb in
+                    DecryptButton(AgentRowActions.words(verb),
+                                  role: verb.destructive ? .destructive : nil) {
+                        // The question stands after this dialog has gone.
+                        choose(verb, after: 350_000_000)
                     }
                 }
-                DecryptButton("Cancel", role: .cancel) {}
+                DecryptButton("Cancel", role: .cancel) { menuShown(false) }
             }
     }
 
-    private var label: String {
-        agent.nickname.isEmpty ? String(agent.sessionId.prefix(6)) : agent.nickname
+    static func words(_ verb: InboxAgentVerb) -> String {
+        verb.destructive ? verb.label + "…" : verb.label
     }
 
-    private func title(for verb: InboxAgentVerb) -> String {
-        verb == .close ? (Verbs.closeTerminal.noUndo ?? verb.label)
-            : verb == .wrapUp ? PhoneWrapUp.question(label)
-                       : "\(verb.label) \(label)?"
+    static func symbol(_ verb: InboxAgentVerb) -> String {
+        switch verb {
+        case .hide: return "eye.slash"
+        case .lowPriority: return "arrow.down.circle"
+        case .wrapUp: return "pause"
+        case .switchLocal: return "desktopcomputer"
+        case .close: return "xmark.square"
+        case .stop: return "xmark.circle.fill"
+        case .dismissFinished: return "xmark.circle"
+        }
     }
 
-    private func press(_ verb: InboxAgentVerb) {
-        Task {
-            _ = await client.enqueue(
-                action: verb.action, fields: verb.fields(session: agent.sessionId),
-                scope: agent.sessionId)
+    private func openChat() {
+        TerminalSwitcher.open(agent, category: category, sheets: sheets)
+    }
+
+    /// The agent's sheet on its raw screen.
+    private func openTerminal() {
+        sheets.show(.agent(agent, category))
+        sheets.topState?.opensFromMemory = false
+        sheets.topState?.agentScreen = .terminal
+    }
+
+    private func choose(_ verb: InboxAgentVerb, after delay: UInt64 = 0) {
+        let session = agent.sessionId
+        Task { @MainActor in
+            if delay > 0 { try? await Task.sleep(nanoseconds: delay) }
+            if let question = await AgentPresses.shared.press(verb, session: session, name: name,
+                                                              client: client) {
+                ask(question)
+            }
+            // A choice closes the menu; the Undo or the question has its own
+            // hold by now, and a preview that never disappeared lets go here.
+            menuShown(false)
         }
     }
 }
 
 extension View {
     func agentRowActions(client: PhoneClient, agent: Agent, category: Category,
-                         card: BoardCard?) -> some View {
-        modifier(AgentRowActions(client: client, agent: agent,
-                                 category: category, card: card))
+                         card: BoardCard?, row: AgentRow, name: String,
+                         ask: @escaping (LookAsk) -> Void,
+                         menuShown: @escaping (Bool) -> Void) -> some View {
+        modifier(AgentRowActions(client: client, agent: agent, category: category,
+                                 card: card, row: row, name: name, ask: ask,
+                                 menuShown: menuShown))
     }
 }

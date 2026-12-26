@@ -1462,8 +1462,10 @@ build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
 unrelated card may pass a waiting one and a related one never does. A doubt
 (`merge_overlap.CERTAIN` names the answers that are none) holds a card back
-only from one at work: a card that merely waits is passed, for its first
-`PASSED_SECONDS` (4 h). Another
+only from one at work: a card that merely waits is passed for its first
+`PASSED_SECONDS` (4 h), unless it was placed by hand or this one waits for it.
+After that only the order of the line can put a card ahead of it, for a day at
+most (`DAY_SECONDS`). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1474,8 +1476,30 @@ file the other changed; or such a name of 8 letters or more in the other's
 added lines, where a plain word (`finished`) counts only when it is called. Up to
 `MAX_DIFF_BYTES` (4 MB) of a card's changes are read; unread is related. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
-*Who lands next*: the SHIPs land one at a time, a card another unfinished card
-waits for first, then in SHIP order; one whose terminal will not close holds
+*The order of the line* (`merge_order.py`), one order for the line, the numbers
+on the cards and the landing: Dark Army's own next round first; then the order
+set by hand; then a card that has waited a day (`DAY_SECONDS`); then the card
+most unfinished cards name in `blocked_by` (direct waits only, never a chain),
+the higher priority, the longer wait. No card stands ahead of one it depends
+on; in a circle the order is left as it was. A press not yet in the line is
+placed as one arriving now. `since` is never changed to move a card.
+*Why a card waits*: a pair that could not be compared says so on the card (too
+big to read, over `merge_overlap.MAX_DIFF_BYTES`; too many changed parts, over
+`MAX_QUERIES` queries of `MAX_NAMES` names or `MAX_FILES` files; the comparison did not answer) and
+in one log line; a card with no readable branch reads "could not be read", a
+pair not compared yet says just that. A comparison that failed is asked again
+after `UNSURE_SECONDS`. Where the code map ran out of time (a timeout or the
+spent `MAP_BUDGET_SECONDS`, never a fast error), it is also asked about no
+other pair of that project for that long, and the pair it ran out on waits
+twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
+get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
+line stand. Every doubt still means related, held as *Who may start* says.
+*By hand*: a Lead on a hand-off names the waiting cards of one project first to
+last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
+project's hand order. A card that starts, leaves Done or is taken out loses its
+place. The order is `hand_order` in `review-merge.json` and starts nothing.
+*Who lands next*: the SHIPs land one at a time, in that order; one whose
+terminal will not close holds
 nobody, and only that wait is timed (`held_since`, forgotten once nothing of
 its own holds it), never a landing ahead.
 *Landing*: if something that landed since the review is related to the card,
@@ -1502,18 +1526,19 @@ checkout, and `python3 tools/review_timing.py --landing --last 20` reads both.
 
 **One Review & merge per project at a time, in a line** (6 Dec 2026).
 Several presses — one by one or *Review & merge all*, Mac or phone — form a
-first-come line per project in `_card_press_waiting` (`why: "queued"`, its
-`since` the order, its `root` the line). Under `_dispatch_lock`,
+line per project in `_card_press_waiting` (`why: "queued"`, its `since` when
+it joined, its `root` the line; the order is *The order of the line* above). Under `_dispatch_lock`,
 `_review_merge_turn_taken` holds a press while another card of the project
 has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
 under way, or an earlier press waiting; a transient `helper_guard` refusal
 and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
-presses the line in `since` order on an agents push, so the next card
+presses the line in its order on an agents push, so the next card
 starts the push after the one before has merged, stopped or failed. A press
 the line held is **not repeated while nothing moved**: `_press_line_mark_sync`
 (the line, the reviews, pending and running merges, the card, the project's
 git refs) is equal to the last held press's, for at most
-`PRESS_RETRY_SECONDS` (30 s, for what the mark cannot see). A repeat that
+`PRESS_RETRY_SECONDS` (60 s, for what the mark cannot see; asked before the gate, so a quiet line
+starts no git process). A repeat that
 changes nothing publishes no board: each one used to run some twenty git
 processes and rebuild every card (26 Dec 2026). **No
 time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its

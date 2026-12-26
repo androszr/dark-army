@@ -316,7 +316,7 @@ CLOSING_FINISHED_TIMEOUT_NOTE = ("Stopped: the card's finished assistant did "
 CLOSING_FINISHED_REFUSED_NOTE = "Stopped: {0}"
 #: Review & merge pressed on several cards of one project: one review and
 #: merge runs per project at a time — the helper, its SHIP's merge and the
-#: merge itself — and the others wait in a first-come line with no time
+#: merge itself — and the others wait in a line (`merge_order`) with no time
 #: limit (`_queue_review_merge`). A person takes one out with `board_unqueue`.
 REVIEW_MERGE_QUEUED_NOTE = ("Queued — Review & merge runs one card at a "
                             "time in this project; this one follows.")
@@ -391,6 +391,20 @@ REVIEW_BESIDE_LINE = ('Reviewing beside "{0}": they change different parts '
                       'of the code.')
 REVIEW_WAITING_RELATED_LINE = ('Waiting for "{0}": both change the same part '
                                'of the code.')
+#: `.format(title, REVIEW_UNSURE_WORDS[why])`.
+REVIEW_WAITING_UNSURE_LINE = ('Waiting for "{0}": Dark Army could not compare '
+                              'the two cards ({1}).')
+#: Why a pair could not be compared (`merge_overlap`'s reasons).
+REVIEW_UNSURE_WORDS = {
+    "too_big": "too big to read",
+    "too_many": "too many changed parts",
+    "map_failed": "the comparison did not answer",
+    "no_map": "the comparison did not answer",
+    "unread": "one could not be read",
+}
+#: A relation not worked out yet: nothing failed.
+REVIEW_WAITING_UNCOMPARED_LINE = ('Waiting for "{0}": Dark Army has not '
+                                  'compared the two cards yet.')
 REVIEW_WAITING_PLACE_LINE = "Waiting for a free place: two reviews are running."
 #: `.format(ordinal(place))`; the landing under way counts as 1st.
 LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."

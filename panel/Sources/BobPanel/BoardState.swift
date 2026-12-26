@@ -189,19 +189,9 @@ enum DoneScopeMenu {
     }
 }
 
-/// The 5-second Undo a reversible board verb leaves on its card (UI audit
-/// B2). `seq` tells one offer from the next on the same card.
-struct BoardUndoOffer: Equatable {
+/// How long a held press waits with Undo (`LookPresses`).
+enum BoardUndoOffer {
     static let seconds: Double = 5
-    let cardId: String
-    let words: String
-    let seq: Int
-}
-
-/// The cancel flag a client-side hold reads when its 5 seconds are up.
-@MainActor
-final class BoardUndoCancel {
-    var cancelled = false
 }
 
 /// Initial intent, two confirmations, the request, then the authoritative
@@ -292,9 +282,6 @@ final class BoardState: ObservableObject {
     /// last heard it on the context push; `PanelView` keeps it current. On
     /// until told otherwise, which is the preference's own default.
     @Published var compactCards = true
-    /// The one card opened in place in a compact row, or nil. View state
-    /// for this window only: a fresh panel starts every line closed.
-    @Published var openedLine: String?
 
     init() {
         // Seed from the panel's own habit file. Deliberately *not* pruned
@@ -459,13 +446,6 @@ final class BoardState: ObservableObject {
     /// Whether this row draws its cards as lines (`BoardRowDensity`).
     func rowCompact(_ column: BoardColumn) -> Bool {
         BoardRowDensity.compact(column.rawValue, enabled: compactCards)
-    }
-
-    /// A press on a card's line, or on its opened tile's chevron: open it
-    /// in place, or close it when it is the open one.
-    func toggleLine(_ id: String) {
-        disarm()
-        openedLine = BoardRowDensity.toggledOpen(id, opened: openedLine)
     }
 
     /// Filter over title, summary and prompt. Empty is no filter. Changing
@@ -651,13 +631,6 @@ final class BoardState: ObservableObject {
     @Published var fixArmed: String?
     /// Review & merge pressed once and awaiting the confirm (it ends in a merge).
     @Published var reviewMergeArmed: String?
-    /// The one confirmation rule (UI audit B2, 6 Dec 2026): a reversible,
-    /// expected verb fires at once and offers this 5-second Undo on its
-    /// card; an irreversible one is armed above and confirmed by an inline
-    /// `[Cancel] [Verb]` pair, never a second press on the same spot.
-    @Published var undoOffer: BoardUndoOffer?
-    private var undoAction: (@MainActor () -> Void)?
-    private var undoSeq = 0
     /// The store-wide Done clear is deliberately three presses: intent, first
     /// confirmation, final confirmation. Count and exact membership ride
     /// together through every stage and are re-checked in SQLite.
@@ -735,28 +708,40 @@ final class BoardState: ObservableObject {
          String(c.reviewMergeOffered)].joined(separator: "|")
     }
 
+    /// Hold `card`'s verbs until the snapshot shows this one picked up
+    /// (`verbPressed`).
+    func markVerb(_ card: BoardCard) -> VerbPress {
+        let id = card.id
+        let press = VerbPress(mark: Self.verbMark(card), at: Date())
+        verbPressed[id] = press
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds:
+                UInt64(Self.verbPressPatience * 1_000_000_000))
+            if self?.verbPressed[id] == press { self?.verbPressed[id] = nil }
+        }
+        return press
+    }
+
+    func releaseVerb(_ cardId: String, _ press: VerbPress) {
+        if verbPressed[cardId] == press { verbPressed[cardId] = nil }
+    }
+
     /// Send one confirmed verb for `card`, holding its buttons
     /// disabled until the snapshot shows it picked up (`verbPressed`).
     func sendVerb(_ card: BoardCard, client: DaemonClient,
                        _ call: @escaping @MainActor () async -> ActionResult,
                        after: (@MainActor () async -> Void)? = nil) {
         let id = card.id
-        let press = VerbPress(mark: Self.verbMark(card), at: Date())
         refusals[id] = ""
-        verbPressed[id] = press
+        let press = markVerb(card)
         Task { @MainActor in
             let result = await call()
             if !result.ok {
                 refusals[id] = result.detail
-                if verbPressed[id] == press { verbPressed[id] = nil }
+                releaseVerb(id, press)
             }
             await client.refresh()
             await after?()
-        }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds:
-                UInt64(Self.verbPressPatience * 1_000_000_000))
-            if self?.verbPressed[id] == press { self?.verbPressed[id] = nil }
         }
     }
     /// The row whose select mode is on, or nil. **One row at a time, one
@@ -788,10 +773,40 @@ final class BoardState: ObservableObject {
     /// so `RowSelection.admits` can compare a candidate's folder with the
     /// first card ticked. Refreshed from each snapshot by `reconcile`.
     private(set) var rowSelectionCards: [BoardCard] = []
-    /// The one unplanned drop into In progress being confirmed, or nil.
-    /// Plain published state — no timers, no tracking areas; the
-    /// `.confirmationDialog` on `BoardView` is driven by it.
-    @Published var pendingUnplanned: PendingMove?
+    /// The one question a board card is asking before a press that cannot be
+    /// taken back: start without a plan, start the changed plan, done while
+    /// a session is at work, a merge nobody reviewed, remove. One at a time;
+    /// the newest replaces it, and it never expires.
+    @Published var cardAsk: BoardCardAsk?
+    private var askSeq = 0
+    private var answeredAsk = 0
+
+    func askCard(_ question: BoardCardAsk) {
+        askSeq += 1
+        var question = question
+        question.seq = askSeq
+        cardAsk = question
+    }
+
+    /// Whether this is the first answer to `question`; a held key on a
+    /// fading pop-up must not act twice.
+    func answer(_ question: BoardCardAsk) -> Bool {
+        guard question.seq > answeredAsk else { return false }
+        answeredAsk = question.seq
+        if cardAsk?.seq == question.seq { cardAsk = nil }
+        return true
+    }
+
+    /// Which verb each card's refusal belongs to (`refusals`).
+    @Published var refusedVerbs: [String: CardVerb] = [:]
+
+    /// A refusal in words, kept against its press until that verb is pressed
+    /// again or it is put away. An empty reason is still a refusal.
+    func refuse(_ cardId: String, _ words: String, press: CardVerb? = nil) {
+        refusals[cardId] = words.isEmpty ? "Dark Army said no" : words
+        refusedVerbs[cardId] = press
+        retryOffers[cardId] = nil
+    }
     /// The daemon's own words for a refusal, per card. Nothing else on screen
     /// moves when a launch does not happen, so a discarded `detail` reads as a
     /// press that did not register.
@@ -946,52 +961,6 @@ final class BoardState: ObservableObject {
         resetClearDoneGate()
     }
 
-    // MARK: - Undo (B2)
-
-    /// Offer a 5-second Undo on `cardId`. `undo` is the reversing write, or
-    /// — where the daemon has no verb that reverses it — the cancel of a
-    /// press `hold(_:words:fire:)` is still holding client-side. A second
-    /// offer replaces the first, which then simply stands.
-    func offerUndo(_ cardId: String, words: String,
-                   undo: @escaping @MainActor () -> Void) {
-        undoSeq += 1
-        let seq = undoSeq
-        undoOffer = BoardUndoOffer(cardId: cardId, words: words, seq: seq)
-        undoAction = undo
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds:
-                UInt64(BoardUndoOffer.seconds * 1_000_000_000))
-            guard let self, self.undoOffer?.seq == seq else { return }
-            self.undoOffer = nil
-            self.undoAction = nil
-        }
-    }
-
-    /// Hold a press with no reversing verb for 5 seconds, client-side, and
-    /// send it only if Undo was not pressed in that time.
-    func hold(_ cardId: String, words: String,
-              fire: @escaping @MainActor () -> Void) {
-        let flag = BoardUndoCancel()
-        offerUndo(cardId, words: words) { flag.cancelled = true }
-        let seq = undoSeq
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds:
-                UInt64(BoardUndoOffer.seconds * 1_000_000_000))
-            guard !flag.cancelled else { return }
-            if self?.undoOffer?.seq == seq { self?.undoOffer = nil }
-            fire()
-        }
-    }
-
-    /// The Undo press: run the reversal (or the cancel) once, and drop the offer.
-    func pressUndo() {
-        PanelUsage.shared.cardVerb(.undo, via: .tile, column: nil)
-        let action = undoAction
-        undoOffer = nil
-        undoAction = nil
-        action?()
-    }
-
     // MARK: - The card verbs, one copy
 
     /// Start, Refine and the column move, here rather than on the tile so
@@ -1016,22 +985,22 @@ final class BoardState: ObservableObject {
                     // `planPath` is set but the *file* is gone (a branch
                     // switch does that to plans/ routinely), so the armed
                     // label read "Really start?" and this press carried no
-                    // flag. Fall into the same confirmation the unplanned
-                    // drop uses — `BoardView`'s dialog, driven by this slot —
+                    // flag. Fall into the same question the unplanned
+                    // drop asks (`cardAsk`) —
                     // so the gate stays a confirmation rather than a wall.
-                    // From the card window that dialog rises in the main
-                    // window behind it: the rare branch (the armed label
-                    // carries the flag for the ordinary unplanned case), and
-                    // a second dialog would be a second copy of the gate.
+                    // From the card window the board draws it at its top
+                    // edge: the rare branch (the armed label carries the flag
+                    // for the ordinary unplanned case).
                     // `!skipPlanGate` keeps a flagged press that still came
                     // back gated from looping; `ownTerminal` rides through
                     // so START HERE does not fall back to the editor.
-                    pendingUnplanned = PendingMove(
+                    askCard(BoardCardAsk(
                         cardId: card.id,
-                        column: BoardColumn.inProgress.rawValue,
-                        beforeId: nil, dispatches: true,
+                        verb: result.isPlanChangedRefusal ? .startChanged
+                                                          : .startUnplanned,
+                        via: .cardWindow,
                         planChanged: result.isPlanChangedRefusal,
-                        ownTerminal: ownTerminal)
+                        ownTerminal: ownTerminal))
                 } else {
                     noteRefusal(card.id, verb: "board_dispatch", result: result)
                 }
@@ -1091,18 +1060,22 @@ final class BoardState: ObservableObject {
     /// One refusal's reading (`RefusalRecovery.move`): an already-done one
     /// reads as done (no red line, the board refreshes after); a stale or busy
     /// one keeps its words and offers Retry; the rest show the words.
-    func noteRefusal(_ cardId: String, verb: String, result: ActionResult) {
+    func noteRefusal(_ cardId: String, verb: String, result: ActionResult,
+                     press: CardVerb? = nil) {
+        refusedVerbs[cardId] = press
+            ?? (verb == "board_dispatch" ? .start
+                : verb == "board_refine" ? .refine : nil)
         switch RefusalRecovery.move(verb: verb, refusal: result.refusalCode,
                                     attempt: 0) {
         case .readAsDone:
             refusals[cardId] = ""
             retryOffers[cardId] = nil
         case .offerRetry:
-            refusals[cardId] = result.detail
+            refusals[cardId] = result.detail.isEmpty ? "Dark Army said no" : result.detail
             retryOffers[cardId] = RetryOffer(
                 verb: verb, code: RefusalRecovery.code(result.refusalCode))
         case .autoRetryOnce, .confirm, .showReason:
-            refusals[cardId] = result.detail
+            refusals[cardId] = result.detail.isEmpty ? "Dark Army said no" : result.detail
             retryOffers[cardId] = nil
         }
     }
@@ -1133,14 +1106,21 @@ final class BoardState: ObservableObject {
     /// disabled Start) rather than an enabled Start that looks unpressed.
     func dispatchStart(_ cardId: String, client: DaemonClient,
                        skipPlanGate: Bool = false,
-                       ownTerminal: Bool = false) async -> ActionResult {
+                       ownTerminal: Bool = false,
+                       send: (@MainActor () async -> ActionResult)? = nil) async -> ActionResult {
         refusals[cardId] = ""
         retryOffers[cardId] = nil
         starting.insert(cardId)
         startRequests.insert(cardId)
-        let result = await client.boardDispatch(
-            cardId, skipPlanGate: skipPlanGate, ownTerminal: ownTerminal)
+        let result: ActionResult
+        if let send {
+            result = await send()
+        } else {
+            result = await client.boardDispatch(
+                cardId, skipPlanGate: skipPlanGate, ownTerminal: ownTerminal)
+        }
         startRequests.remove(cardId)
+        if result.ok && send != nil { return result }
         if result.ok {
             await client.refresh()
             reconcile(with: client.snapshot.board)
@@ -1456,6 +1436,8 @@ final class BoardState: ObservableObject {
         // another card would skip keep on a successful create, then
         // discard the copies the new card now owns.
         if composerSaving { return }
+        // Opening another card takes the question with it.
+        if cardAsk?.cardId != card.id { cardAsk = nil }
         noteEditorLeaving()
         // A composer displaced by an existing card used to leave its staging
         // to die at the next close. It banks instead — the fork lives inside

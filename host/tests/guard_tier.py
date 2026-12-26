@@ -113,6 +113,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_phone_url_guard.py",
     "test_permission_broker.py",
     "test_permission_prompts_providers.py",
+    "test_permission_text_swap.py",
     "test_permission_hold_livefire.py",
     "test_terminal_socket.py",
     "test_lock_screen_actions.py",

@@ -5,6 +5,13 @@ import SwiftUI
 // the ordering it enforces — a focused hosted terminal first, then the
 // switcher, then the triage rungs — is `docs/panel-window-contract.md`'s.
 extension AppDelegate {
+    /// A board card's question is a pop-up, not a sheet: while one is up, on
+    /// the board or in the pop-up's own window, every key is the question's.
+    static func handsToCardQuestion(askUp: Bool, boardOnShow: Bool,
+                                    inPopover: Bool) -> Bool {
+        askUp && (boardOnShow || inPopover)
+    }
+
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -47,6 +54,16 @@ extension AppDelegate {
             }
             // A terminal tab's rename field keeps every key, Escape included.
             if self.keys.tabRenaming { return event }
+            // **And a card's question**, which the sheet test does not see:
+            // Return would jump to an agent and a letter would triage one.
+            if AppDelegate.handsToCardQuestion(
+                askUp: self.boardState.cardAsk != nil,
+                boardOnShow: self.windowNav.spot.place == .board
+                    && self.windowNav.spot.agent == nil,
+                inPopover: event.window !== self.panel
+                    && event.window?.parent === self.panel) {
+                return event
+            }
             // **And the card window owns every key it is sent**, for exactly
             // the reason above: it is that same form of text fields, moved out
             // of the sheet into its own window (`CardWindow.swift`), so both

@@ -80,6 +80,7 @@ from . import limits
 from . import live_cards
 from . import loops
 from . import maintenance
+from . import merge_order
 from . import manual_check
 from . import merge_cleanup
 from . import merges
@@ -12981,6 +12982,10 @@ class BoardVerbsMixin:
                     self._log_loop_event(goal, "loop_card_refused",
                                          {"reason": reason})
                     return {"ok": False, "detail": words}
+                capped = await loop.run_in_executor(
+                    None, self._goal_limit_refusal, goal, 1, "this card")
+                if capped:
+                    return {"ok": False, "detail": capped}
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -13368,11 +13373,10 @@ class BoardVerbsMixin:
                 "refused_cycle",
                 f"the steps wait on each other in a loop through "
                 f"\"{loop_key[:32]}\"")
-        if len(kids) + len(steps) > goals.MAX_GOAL_CARDS:
-            return await refuse(
-                "refused_cap",
-                f"this goal has {len(kids)} cards and the route adds "
-                f"{len(steps)}; one goal may file {goals.MAX_GOAL_CARDS}")
+        limit = goals.card_limit(goal)
+        capped = goals.limit_refusal(len(kids), len(steps), "the route", limit)
+        if capped:
+            return await refuse("refused_cap", capped)
         stray = sorted(keep - waiting)
         if stray:
             return await refuse(
@@ -13398,7 +13402,7 @@ class BoardVerbsMixin:
             result, detail = await self._board_call(
                 "file_route", gid, root, payload, retire_ids, session_id,
                 time.time(), tool=str(goal.get("tool") or ""),
-                max_children=goals.MAX_GOAL_CARDS,
+                max_children=limit,
                 note_author="bob",
                 model=dispatch.goal_step_model(
                     goal, str(goal.get("tool") or ""))
@@ -14856,7 +14860,8 @@ class BoardVerbsMixin:
         """Whether the goal's own bounds let one more card start: the goal
         card In progress, its charter readable and fit (fails closed — no
         charter, no deadline or budget to bound the standing START with), the
-        deadline not passed, the card cap not reached, and the five-hour
+        deadline not passed, no more cards than its card limit
+        (`goals.card_limit`), and the five-hour
         window under the charter's share. A standing loop's charter is judged
         by its week instead of the deadline and the card cap
         (`loops.stop_reason`, which needs `kids` and holds without them).
@@ -14870,7 +14875,8 @@ class BoardVerbsMixin:
         if loops.is_loop(charter):
             if loops.stop_reason(goal, charter, now, kids=kids):
                 return False
-        elif goals.stop_reason(charter, kid_count, now):
+        elif goals.stop_reason(charter, kid_count, now,
+                               goals.card_limit(goal)):
             return False
         share = goals.budget_share(str(charter.get("budget") or ""))
         return not goals.budget_hold(share, pct, resets_at, now)
@@ -14894,8 +14900,8 @@ class BoardVerbsMixin:
 
         **At most one card per goal at a time, and only while everything
         allows it**: the goal card In progress, `board_dispatch` and
-        `board_autostart` on, the deadline not passed, fewer than
-        `goals.MAX_GOAL_CARDS` cards, the five-hour window under the
+        `board_autostart` on, the deadline not passed, no more cards than its
+        card limit (`goals.card_limit`), the five-hour window under the
         charter's share (an unknown reading holds), and no other card of the
         goal starting, running or queued. The card picked is the first of
         the goal's Backlog cards with a plan, in the board's own order.
@@ -21192,10 +21198,11 @@ class BoardVerbsMixin:
                     str(card_id), expected_tip=reviewed,
                     close_finished=close_finished)
         # Read before the lock; the turn under it reads the remembered answer.
+        await self._line_facts_refresh()
         await self._lane_prepare(cid0, card_root)
         async with self._dispatch_lock:
-            # One review and merge per project at a time, first come first
-            # served (two unrelated ones where the project is side by side):
+            # One review and merge per project at a time, in the line's order
+            # (two unrelated ones where the project is side by side):
             # decided under the lock so two presses at once cannot both pass.
             # The spawn below still re-runs every gate and `helper_guard`.
             if await self._review_merge_turn_taken(str(card_id), card_root):
@@ -21243,14 +21250,16 @@ class BoardVerbsMixin:
         except (TypeError, ValueError):
             return 0.0
 
-    def _review_merge_line(self, root: str = "") -> list:
-        """The card ids waiting their turn for Review & merge, first come
-        first: by the time each joined (`since`), then the id. With `root`,
-        that project's line only; an entry from before `root` was recorded
-        is counted in every line until the next pass fills it in."""
+    def _review_merge_line(self, root: str = "", joining: str = "") -> list:
+        """The card ids waiting their turn for Review & merge, in
+        `merge_order`'s order. With `root`, that project's line only; an entry
+        from before `root` was recorded is counted in every line until the
+        next pass fills it in. `joining` is a card not yet in the line, placed
+        as a press arriving now."""
         waiting = getattr(self, "_card_press_waiting", None) or {}
+        now = time.time()
         rows = []
-        for cid, entry in waiting.items():
+        for cid, entry in list(waiting.items()):
             if not isinstance(entry, dict) \
                     or entry.get("verb") != "review_merge" \
                     or entry.get("why") != "queued":
@@ -21258,8 +21267,13 @@ class BoardVerbsMixin:
             where = str(entry.get("root") or "")
             if root and where and where != root:
                 continue
-            rows.append((self._press_since(entry), str(cid)))
-        return [cid for _since, cid in sorted(rows)]
+            rows.append(self._line_row(str(cid), entry, root))
+        if joining and all(row.id != joining for row in rows):
+            round_ = (getattr(self, "_review_merge_rounds", None)
+                      or {}).get(joining)
+            rows.append(self._line_row(joining, {"round": round_}, root,
+                                       since=now))
+        return merge_order.order(rows, now)
 
     async def _review_merge_turn_taken(self, card_id: str, root: str) -> bool:
         """Whether this project's turn belongs to another card: another
@@ -21310,7 +21324,7 @@ class BoardVerbsMixin:
                             repeat: bool = False) -> tuple:
         """Put a Review & merge press in its project's line (or keep it
         there); the agents push presses it again
-        (`_flush_card_press_waiting`), first come first. No time limit: a
+        (`_flush_card_press_waiting`), in `merge_order`'s order. No time limit: a
         card leaves the line by starting, by leaving Done, by a lasting
         refusal or by `board_unqueue`. A press already held keeps its time,
         so its place; Dark Army's own next round after an overtaken merge
@@ -21489,6 +21503,12 @@ class BoardVerbsMixin:
         return True, merges.CLOSING_FINISHED_NOTE
 
     def _drop_card_press_waiting(self, card_id: str) -> None:
+        hand = getattr(self, "_merge_hand_order", None) or {}
+        if any(card_id in ids for ids in hand.values()):
+            # A card that leaves the line loses its place in a hand order.
+            left = {root: tuple(i for i in ids if i != card_id)
+                    for root, ids in hand.items()}
+            self._merge_hand_order = {r: ids for r, ids in left.items() if ids}
         waiting = getattr(self, "_card_press_waiting", None) or {}
         if card_id in waiting:
             self._card_press_waiting = {
@@ -21508,10 +21528,12 @@ class BoardVerbsMixin:
     #: How long a held Review & merge press is left alone while its line and
     #: its repository stand still. The mark below sees every cause it knows;
     #: this bounds the ones it does not (uncommitted edits, a settings file).
-    PRESS_RETRY_SECONDS = 30.0
+    PRESS_RETRY_SECONDS = 60.0
 
     #: card -> (mark, when) of the last press the line held; replaced whole.
     _press_held_marks: dict = {}
+    #: The line's order at the last pass of the flush.
+    _line_shown: tuple = ()
     #: Cards whose last press was held because the turn was another card's.
     _press_turn_taken: frozenset = frozenset()
 
@@ -21564,10 +21586,22 @@ class BoardVerbsMixin:
         held_before = self._press_held_marks
         self._press_held_marks = {
             k: v for k, v in held_before.items() if k in waiting}
-        # First come first: the line's head is pressed before the cards
-        # behind it, so it takes the project's turn.
+        # First come first, except that the queued presses take their turns
+        # in the line's own order (`merge_order`), so its head is pressed
+        # before the cards behind it and takes the project's turn.
+        await self._line_facts_refresh()
         order = sorted(waiting.items(),
                        key=lambda kv: (self._press_since(kv[1]), str(kv[0])))
+        line = [cid for cid in self._review_merge_line() if cid in waiting]
+        queued_ids = iter(line)
+        places = set(line)
+        # A wait added or a priority changed moves the numbers: say so once.
+        if tuple(line) != self._line_shown:
+            self._line_shown = tuple(line)
+            changed = True
+        order = [(head, waiting[head]) if cid in places else (cid, entry)
+                 for cid, entry in order
+                 for head in [next(queued_ids) if cid in places else cid]]
         for cid, entry in order:
             if cid not in (getattr(self, "_card_press_waiting", None) or {}):
                 continue  # taken out meanwhile
@@ -21601,6 +21635,17 @@ class BoardVerbsMixin:
                 self._card_press_waiting = {
                     **self._card_press_waiting, cid: entry}
                 changed = True
+            mark = None
+            kept = self._press_held_marks.get(cid)
+            if queued and not entry.get("room") and kept is not None:
+                # Before the gate, which runs git: a line where nothing moved
+                # is left alone.
+                mark = await loop.run_in_executor(
+                    None, self._press_line_mark_sync, cid, card)
+                if mark is not None and kept[0] == mark \
+                        and time.monotonic() - kept[1] \
+                        < self.PRESS_RETRY_SECONDS:
+                    continue  # the same line, the same branches: still held
             refusal, _root, _branch, _path = await loop.run_in_executor(
                 None, functools.partial(self._merge_gate_sync, card,
                                         open_ok=(verb == "review_merge"),
@@ -21623,15 +21668,10 @@ class BoardVerbsMixin:
                         cid, merges.CLOSING_FINISHED_TIMEOUT_NOTE)
                     changed = True
                 continue
-            mark = None
             if queued and not refusal:
-                mark = await loop.run_in_executor(
-                    None, self._press_line_mark_sync, cid, card)
-                kept = self._press_held_marks.get(cid)
-                if mark is not None and kept is not None \
-                        and kept[0] == mark and time.monotonic() - kept[1] \
-                        < self.PRESS_RETRY_SECONDS:
-                    continue  # the same line, the same branches: still held
+                if mark is None:
+                    mark = await loop.run_in_executor(
+                        None, self._press_line_mark_sync, cid, card)
                 self._press_turn_taken = self._press_turn_taken - {cid}
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 self._drop_card_press_waiting(cid)
@@ -22056,6 +22096,10 @@ class BoardVerbsMixin:
                 and float(stop.get("until") or 0.0) > now},
             "pending": dict(getattr(self, "_review_merge_pending", None) or {}),
             "waiting": dict(getattr(self, "_card_press_waiting", None) or {}),
+            # The order a Lead set for the line (`set_merge_order`).
+            "hand_order": {
+                root: list(ids) for root, ids in (getattr(
+                    self, "_merge_hand_order", None) or {}).items()},
             # SHIPs whose merge is under way, and what each press remembers.
             "landing": dict(getattr(self, "_review_merge_landing", None)
                             or {}),
@@ -22167,6 +22211,13 @@ class BoardVerbsMixin:
                     merged[str(cid)] = dict(entry)
                     restored += 1
             setattr(self, attr, merged)
+        hand = raw.get("hand_order")
+        if isinstance(hand, dict):
+            self._merge_hand_order = {
+                **{str(root): tuple(ids) for root, ids in hand.items()
+                   if isinstance(ids, list) and ids
+                   and all(isinstance(i, str) for i in ids)},
+                **(getattr(self, "_merge_hand_order", None) or {})}
         # A landing cut in the middle is done again from the beginning.
         landing = raw.get("landing")
         if isinstance(landing, dict):
@@ -22500,8 +22551,13 @@ class BoardVerbsMixin:
                         (getattr(self, "_review_merge_pending", None) or {}))
         parts += sorted(
             f"h:{k}:{((v or {}).get('held_by') or {}).get('id') or ''}"
+            f":{((v or {}).get('held_by') or {}).get('why') or ''}"
             for k, v in (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("held_by"))
+        line = self._review_merge_line()
+        if line:
+            # The numbers on the waiting cards follow the order.
+            parts.append("o:" + ",".join(line))
         parts += sorted(f"r:{k}:{v.get('room_until')}" for k, v in
                         (getattr(self, "_card_press_waiting", None)
                          or {}).items() if (v or {}).get("room"))
