@@ -6,10 +6,10 @@ card's folder, detached at the merge commit, before the main line moves
 (`docs/card-worktrees.md`, *The checks*):
 
 - the whole host suite, always;
-- the Mac app's suite when `panel/` or `ios/` differs between the reviewed
-  branch (`HEAD^2`) and the merge commit, the phone's when `ios/` does: equal
-  trees are the input the review already tested. A `HEAD` that is not a merge
-  runs all three.
+- the Mac app's suite when the card changed `panel/` or `ios/`, the phone's
+  when it changed `ios/`: the merge commit against the main line it lands on
+  (`HEAD^1`). The review runs only the affected tests, so this is the whole
+  run at merge. A `HEAD` that is not a merge runs all three.
 
 A fast track (`DARK_ARMY_CHECK_SCOPE=fast`, `docs/fast-track.md`) checks one
 single-parent commit against `HEAD^` instead: `ruff check .`, the host tests
@@ -58,6 +58,9 @@ EXIT_STUCK = 76
 #: time on a turn.
 WAIT_SECONDS = 3600
 TEST_SECONDS = 1800
+#: Copies of the iPhone that share the phone's tests. Xcode's own choice, five,
+#: held the load near 800 while they started, and slow tests failed by chance.
+PHONE_COPIES = "3"
 #: The wait under an app that has not said it allows both (it kills the whole
 #: check at 1,800 s).
 OLD_DAEMON_WAIT_SECONDS = 900
@@ -96,8 +99,8 @@ def environment(env) -> dict:
 
 
 def differs(root: Path, *paths: str) -> bool:
-    """Whether these folders differ between the reviewed branch and the merge
-    commit. True on any doubt, a `HEAD` that is not a merge included."""
+    """Whether the merge changes these folders on the main line. True on any
+    doubt, a `HEAD` that is not a merge included."""
     def git(*args):
         return subprocess.run(["git", "-C", str(root), *args],
                               stdout=subprocess.DEVNULL,
@@ -105,7 +108,7 @@ def differs(root: Path, *paths: str) -> bool:
     try:
         if git("rev-parse", "-q", "--verify", "HEAD^2") != 0:
             return True
-        return git("diff", "--quiet", "HEAD^2", "HEAD", "--", *paths) != 0
+        return git("diff", "--quiet", "HEAD^1", "HEAD", "--", *paths) != 0
     except (OSError, subprocess.SubprocessError):
         return True
 
@@ -326,6 +329,7 @@ def check(key: str, root: Path, main_root: str, env: dict,
             "-scheme", "BobPhone", "-destination",
             "platform=iOS Simulator,name=" + name,
             "-skipPackagePluginValidation", "-derivedDataPath", build,
+            "-maximum-parallel-testing-workers", PHONE_COPIES,
         ]), left), root / "ios", env)
     finally:
         shutil.rmtree(build, ignore_errors=True)

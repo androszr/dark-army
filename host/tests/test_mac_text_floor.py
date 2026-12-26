@@ -21,7 +21,6 @@ FLOORED = {
     "BoardCardView.swift": 5,
     "ProcessTable.swift": 2,
     "AgentDetailPane.swift": 2,
-    "CommRail.swift": 1,
     "BoardCardSheet.swift": 1,
 }
 

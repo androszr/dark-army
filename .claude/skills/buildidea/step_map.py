@@ -332,7 +332,7 @@ class Walker:
         self.start = mode["start"]
         self.prev = None          # (step id, verdict)
         self.round_seen = set()
-        self.pending_block = None  # the step whose block awaits a repair
+        self.pending = []         # the steps whose blocks await the one repair
         self.repairs = 0
         self.by_cause = {}
         self.consecutive = {}
@@ -378,9 +378,20 @@ class Walker:
         cand = self.frontier([oc["next"]]) if oc else set()
         members = self.members()
         cand = {c for c in cand if not (c in members and c in self.round_seen)}
-        if self.pending_block and sid in members:
+        if self.pending and sid in members:
             cand.add("repair")
+        if verdict == "block" and self.joins_panel(sid):
+            # Every checker looks before the one repair: the panel opened
+            # beside this one, so its members may still report.
+            cand |= {c for c in self.frontier([st["outcomes"]["pass"]["next"]])
+                     if c in members}
         return cand
+
+    def joins_panel(self, sid):
+        """Whether a pass of this step leads straight to a group's members."""
+        oc = self.steps[sid].get("outcomes", {}).get("pass")
+        return (sid not in self.members() and sid != "repair" and oc is not None
+                and bool(self.frontier([oc["next"]]) & self.members()))
 
     def cap_for(self, step_id):
         for cap in self.steps.get(step_id, {}).get("caps", []):
@@ -426,7 +437,8 @@ class Walker:
         else:
             self.round_seen = set()
         if verdict == "block" and sid != "repair":
-            self.pending_block = sid
+            if sid not in self.pending:
+                self.pending.append(sid)
             cap = self.cap_for(sid)
             if cap and not self.reaches(st["outcomes"]["block"]["next"], "repair"):
                 n = self.consecutive.get(sid, 0) + 1
@@ -446,13 +458,13 @@ class Walker:
         if not isinstance(rnd, int) or isinstance(rnd, bool) or rnd != self.repairs + 1:
             raise Illegal("repair round %r is out of order (expected %d)"
                           % (rnd, self.repairs + 1))
-        cause = self.pending_block
-        if cause is None:
+        if not self.pending:
             raise Illegal("repair needs a preceding block")
-        cap = self.cap_for(cause)
-        n = self.by_cause.get(cause, 0) + 1
-        if cap and self.reaches(self.steps[cause]["outcomes"]["block"]["next"], "repair"):
-            if n > cap["max"]:
+        for cause in self.pending:  # one repair counts once in each cap
+            cap = self.cap_for(cause)
+            n = self.by_cause.get(cause, 0) + 1
+            if (cap and n > cap["max"]
+                    and self.reaches(self.steps[cause]["outcomes"]["block"]["next"], "repair")):
                 key = self.loops_back(cap["then"], "repair")
                 if key is None:
                     raise Illegal("repair %d: %s cap of %d reached; then %s (%s)%s"
@@ -466,9 +478,10 @@ class Walker:
                 raise Illegal("%s cap of %d reached; then %s" % (rcap["counter"], rcap["max"],
                                                                  rcap["then"]))
             self.inferred.append("%s (%s)" % (rcap["then"], key))
-        self.by_cause[cause] = n
+        for cause in self.pending:
+            self.by_cause[cause] = self.by_cause.get(cause, 0) + 1
         self.repairs = rnd
-        self.pending_block = None
+        self.pending = []
 
 
 def walk(m, mode, entries):

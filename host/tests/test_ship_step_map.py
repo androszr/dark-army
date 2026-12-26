@@ -27,6 +27,7 @@ _spec.loader.exec_module(step_map)
 LEGAL = sorted(p.name for p in FIXTURES.glob("legal-*.json"))
 ILLEGAL = {
     "illegal-third-verify-repair.json": "surface",
+    "illegal-gathered-third-verify-repair.json": "surface",
     "illegal-fourth-audit-repair.json": "unstated",
     "illegal-skipped-verify.json": "skipped",
     "illegal-audit-before-verify.json": "cannot",
@@ -162,7 +163,7 @@ def test_flow_lines_drift_between_the_map_and_both_adapters(tmp_path):
         "interview", "plan", "deterministic preflight", "file the card", "close out"]
     assert m["modes"]["implement"]["flow"] == [
         "implement", "blind verify", "bug scan", "conditional integration review",
-        "conditional security review", "one full run", "handoff"]
+        "conditional security review", "last check", "handoff"]
     root = _tree(tmp_path)
     adapter = root / ".agents/skills/buildidea/SKILL.md"
     adapter.write_text(adapter.read_text() + (

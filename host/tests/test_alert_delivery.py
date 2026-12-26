@@ -1136,7 +1136,7 @@ def test_shutdown_sweeps_the_phone_legs_before_the_stores_close():
     """The sweep sits above the `_CLOSED_AT_SHUTDOWN` loop in `_shutdown`."""
     import inspect
 
-    source = inspect.getsource(BobDaemon._shutdown)
+    source = inspect.getsource(BobDaemon._teardown)
     assert source.index("_cancel_phone_legs") < source.index("_CLOSED_AT_SHUTDOWN")
 
 

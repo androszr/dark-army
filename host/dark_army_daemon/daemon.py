@@ -2332,6 +2332,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._panel_terminal_at: float = 0.0
         self._running = True
         self._shutdown_event = asyncio.Event()
+        # Set once `_shutdown` has finished its last step; `run` returns only then.
+        self._shutdown_done = asyncio.Event()
         self._lock: Optional[FileLock] = None
         self._observers: list["DaemonObserver"] = [observer] if observer is not None else []
         # Ground truth from `claude agents --json`, keyed by session id. Additive:
@@ -18100,6 +18102,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             pass
 
     async def _shutdown(self, keep_terminals: bool = True) -> None:
+        """`_teardown`, and then the word `run` waits for. The loop belongs to
+        `run`: were it to return on `_shutdown_event`, the loop would stop
+        under the steps that follow and a Quit or Restart would wait out its
+        whole limit for an answer that never comes."""
+        try:
+            await self._teardown(keep_terminals)
+        finally:
+            self._shutdown_event.set()
+            self._shutdown_done.set()
+
+    async def _teardown(self, keep_terminals: bool) -> None:
         """Stop serving and let go of everything `run` started, in reverse
         dependency order: the relay first, then the background loops, the
         Grok leader, the stores, the terminals, the three listeners, the pid
@@ -18541,6 +18554,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._start_relay_socket()
 
         await self._shutdown_event.wait()
+        await self._shutdown_done.wait()
         logger.info("Daemon stopped serving")
 
 

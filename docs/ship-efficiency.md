@@ -1295,12 +1295,29 @@ runs of 153 to 273 s over about 20,680 tests.
 - A `full` pick (the picker failed) is recorded as `pytest-full`, with its
   command, lock and budget. A hand-run `gate.sh run pytest-full` without
   `--closing` is refused (exit 2, nothing runs).
+- **The apps' suites follow the same rule** (26 Dec 2026). While repairing, a
+  card runs the changed test classes alone (`gate.sh run swift-targeted <n> --
+  <Class…>`, `phone-targeted`).
+- **On a card branch no whole suite runs at all** (26 Dec 2026): the merge runs
+  every one the card reaches, on the merge commit, before main moves. Measured
+  over 43 merged cards: 2.06 h of a card's 6.7 h stood in the test line, and
+  whole runs inside cards were most of it. The price is that a failure outside
+  the touched tests shows at the merge, where its reviewer repairs it; judge it
+  by red landings (under one in ten) and test-line runs a card (from 6 to 2).
+  A run on another branch has no merge check, so it keeps its one full run.
+- **One repair for every finding** (26 Dec 2026). The verifier and the reviewers
+  all look before anything is repaired, and one builder gets every finding:
+  78 repair rounds were counted in one week. The order is in
+  `references/implement.md`, checked by `step_map.py`.
+- **A call that ran no test costs nothing** (26 Dec 2026). `gate.sh run` goes to
+  each gate's own folder, drops a leading `cd` to it and refuses a dispatch that
+  is no number; `tests_first.py red` refuses a run in which no test ran.
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree
   (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
   `REPO_WIDE` entries may leave to meet it. A safety-named file in neither list
   fails `test_guard_tier.py`.
-- **One full run**, on the finished code, after the lane or the reviewers
+- **One full run** (off a card branch), on the finished code, after the lane or the reviewers
   (`references/implement.md`, *Phase 6.10*). It is run with `--closing`, a
   budget of its own that only a red run spends (two a dispatch), so a builder
   that used both `pytest-full` attempts cannot leave it without one. `gate.sh reuse pytest-full` proves

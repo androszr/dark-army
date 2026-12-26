@@ -69,7 +69,7 @@ system Python 3.9 cannot install `pyobjc-core`). Why:
 `docs/context-development.md`.
 
 ```bash
-cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: once, on finished code, whatever changed
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: on finished code; a card: at its merge
 cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'   # a panel/ change (debug)
 cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the covering files only
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged

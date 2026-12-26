@@ -2372,19 +2372,23 @@ REVIEW_TEST_ORDERS = (
 
 
 #: In place of `REVIEW_TEST_ORDERS` where Dark Army itself runs the whole
-#: host suite on the merge commit (`tools/landing_check.py`, Dark Army's own
+#: suites on the merge commit (`tools/landing_check.py`, Dark Army's own
 #: checkout): the review runs only what its change touches.
 LANDING_TEST_ORDERS = (
-    "Tests: never run the whole host suite, in any round — Dark Army runs it "
-    "on the merge commit itself before anything lands. While you fix, run "
+    "Tests: never run the whole host suite, in any round, nor the whole "
+    "panel or phone suite — Dark Army runs each one the card changed on the "
+    "merge commit itself, before anything lands. While you fix, run "
     "only the test files that cover the fix. When every fix and every new "
     "test is committed, write `git merge-base main HEAD` to "
     "`pre-ship-head.txt` in your session's scratch folder, run "
     "`python3 tools/touched_tests.py --root . --scratch <that folder>` and "
     "run the files it picks; when it says full, run the guard set (the same "
     "command with `--guard`) and the changed test files instead. When the "
-    "change touches panel/ or ios/, run that app's suite as CLAUDE.md writes "
-    "it. Anything you commit after that makes the run stale: run it again. "
+    "change touches panel/ or ios/, run that app's affected test classes "
+    "alone: the ones it changes and the ones naming a type it changes "
+    "(`SCRATCH=<that folder> bash .claude/skills/buildidea/gate.sh run "
+    "swift-targeted 1 -- <Class>…`, or `phone-targeted`). Commit after that "
+    "and only the tests covering the new commit run again. "
     "A test you could not run is a STOP. ")
 
 
