@@ -737,3 +737,41 @@ async def test_a_chief_start_that_only_queues_by_hand_is_not_accepted(
     started, detail = await world.d.chief_start_card("chief", second["id"])
     assert started is None
     assert detail == dispatch.SPLIT_TURN_BY_HAND
+
+
+@pytest.mark.asyncio
+async def test_a_refining_card_dragged_to_backlog_is_not_called_a_split(
+        world, launches):
+    card = world.card("No plan yet")
+    world.store.update(card["id"], {"refine_state": "live",
+                                    "refine_session_id": "s2"})
+    assert not world.d._split_running(world.get(card["id"]))
+    ok, detail = await press(world, card, allow_unplanned=True)
+    assert not ok and "being refined" in detail
+    assert len(launches) == 0
+
+
+@pytest.mark.parametrize("since", ["sent_back", "stages_landed"])
+@pytest.mark.asyncio
+async def test_a_card_that_moved_on_after_its_run_ended_counts_no_try(
+        world, launches, since):
+    """The board pass saw the run end; before the loop counts it, a person
+    sent the card back or its stages landed. With automatic starting off a
+    counted try would dequeue the card and write a failure on it."""
+    world.d.board_autostart_enabled = False
+    card = big(world)
+    await press(world, card)
+    bind(world, card["id"])
+    stages = world.stages(2)
+    world.d._split_ended = [(card["id"], None)]
+    if since == "sent_back":
+        await world.d.reset_card(card["id"], {"column_name": "prep"})
+    else:
+        made, words = await world.d.split_card_by_session("s2", stages)
+        assert made, words
+    before = world.get(card["id"])
+    world.events.clear()
+    await world.d._flush_split_ends()
+    assert world.get(card["id"]) == before
+    assert before["dispatch_error"] == ""
+    assert events(world, "card_split_run_ended") == []

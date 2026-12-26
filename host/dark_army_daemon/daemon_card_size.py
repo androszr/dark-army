@@ -20,8 +20,8 @@ from . import (attachments, board_workflow, card_size, daemon_board,
 
 logger = logging.getLogger("dark-army")
 
-#: How long a card ticked *Start when planned* waits for its stages before it
-#: starts whole, as it would have.
+#: How long a card ticked *Start when planned* waits for its stages before the
+#: start is pressed, which splits it.
 SIZE_WAIT_SECONDS = 30 * 60
 
 #: How long a queued card waits for the session that attached its plan, and
@@ -287,10 +287,12 @@ class CardSizeMixin:
 
     @staticmethod
     def _split_running(card: Optional[dict]) -> bool:
-        """A splitting session is opening or open on this card. A Refine is a
-        Prep verb, so a planning run on a Backlog card is a split."""
+        """A splitting session is opening or open on this card. A Refine only
+        opens on a Prep card with no plan, so a planning run on a Backlog card
+        that has one is a split; a refining card dragged to Backlog is not."""
         card = card or {}
         return (str(card.get("column_name") or "") == "backlog"
+                and bool(str(card.get("plan_path") or ""))
                 and str(card.get("refine_state") or "")
                 in ("dispatching", "live"))
 
@@ -502,7 +504,9 @@ class CardSizeMixin:
             self.__dict__.get("_split_ended") or [], [])
         for card_id, run in ended:
             card = await self._board_call("get", card_id)
-            if card is None:
+            # Judged again on the row as it is now: its stages may have landed,
+            # or a person taken it in hand, since the pass saw the run end.
+            if card is None or not await self._needs_split(card):
                 continue
             tries = self._split_count_try(card_id, run)
             if (not await self._after_failed_split(card, tries)
