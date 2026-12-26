@@ -94,6 +94,7 @@ anonymous `distinct_id`.
 | `autopilot_route_filed` | a goal's pilot's route call is answered | `status`, `count`, `removed` | Do pilots file whole routes, how often are they refused and why, and how many waiting steps does a revision replace? | mapped |
 | `card_size_checked` | once per start of Dark Army, after the first board pass | `total`, `over`, `excepted`, `unreadable` | How many planned cards that wait are too big? | live |
 | `card_over_size` | a version of a plan is first seen over the size limit | `trigger` (`steps` / `text` / `both`), `steps`, `chars_k`, `excepted`, `own_project` | Which limit trips, by how much, and how often does somebody write a reason instead? | live |
+| `card_split_run_ended` | a splitting session opened at Start delivers its stages, or ends without them | `status` (`split` / `retry` / `gave_up`), `tries`, `minutes`, `via` (`press` / `queue`) | Does splitting at the start work by itself, how long does it take, and how often does it fail? | live |
 | `pilot_lessons_read` | a pilot's read of the shared pilot lessons is answered | `version`, `chars`, `empty` | Do pilots read the lessons at START? | live |
 | `pilot_lessons_written` | a write of the pilot lessons is stored or found unchanged | `by`, `status`, `chars`, `version` | Do pilots write a lesson at the finish, do people edit or restore, and does the page grow towards its limit? | live |
 | `pilot_lessons_write_failed` | a write of the pilot lessons is refused | `by`, `reason` | Why are lesson writes refused (over the cap, stale, undated, not the pilot)? | live |

@@ -3257,6 +3257,10 @@ class ChannelServer:
                 is_error=True)
         title = str(reply.get("title") or "").strip()
         where = f" ({title})" if title else ""
+        if reply.get("split"):
+            return self._tool_result(
+                f"Accepted{where}. {reply.get('detail')} Tell the person in "
+                "one line; do not press it again.")
         return self._tool_result(
             f"Started{where}. Tell the person in one line; its progress "
             "reaches you in Dark Army's briefings.")

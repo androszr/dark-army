@@ -2316,3 +2316,26 @@ async def test_rescore_a_lost_race_still_reports_the_score(daemon, monkeypatch):
     got, _ = await d.update_card(c, {"priority": "90"})
     assert got is not None and str(got["priority"]) == "90"
     assert str(store.get(c)["priority"]) == "90"
+
+
+def test_a_card_being_split_is_held_in_both_readers(daemon, project):
+    """The drain's head and the Queue column read one held set: a card being
+    split (`docs/card-size.md`) is never picked, and never stands in the way
+    of the card behind it."""
+    d, store = daemon
+    split = _make(store, root=str(project), title="splitting",
+                  plan_path=_plan(project, "splitting", ["a.py"]))
+    behind = _make(store, root=str(project), title="behind")
+    store.update(split["id"], {"queue_state": "queued", "queued_at": 1.0,
+                               "refine_state": "live"})
+    store.update(behind["id"], {"queue_state": "queued", "queued_at": 2.0})
+    cards = store.cards()
+    held = d._dependency_held_ids(cards, set(), set())
+    assert held == {split["id"]}
+    assert d._queue_decision(cards, active=set()) == [behind["id"]]
+    lines = [dict(c) for c in cards]
+    d._publish_queue_places(lines, [], {})
+    by_id = {c["id"]: c for c in lines}
+    assert by_id[behind["id"]]["queue_place"] == 1
+    assert by_id[split["id"]]["queue_ready"] is False
+    assert by_id[split["id"]]["queue_wait"] == "Being split into stages"

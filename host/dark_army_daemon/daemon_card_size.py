@@ -1,5 +1,6 @@
 """A card that is too big: measuring its plan, saying so, and splitting it
-into ordered stages (`docs/card-size.md`). The rule itself is `card_size`.
+into ordered stages, at the latest when somebody starts it
+(`docs/card-size.md`). The rule itself is `card_size`.
 
 `CardSizeMixin` is part of `BobDaemon`. Plan files are read on the executor:
 the board pass and the card decoration already run there, and the verbs cross
@@ -14,14 +15,25 @@ import os
 import time
 from typing import Optional
 
-from . import (board_workflow, card_size, daemon_board, dispatch, goals,
-               loops)
+from . import (attachments, board_workflow, card_size, daemon_board,
+               dispatch, goals, loops)
 
 logger = logging.getLogger("dark-army")
 
-#: How long a card ticked *Start when planned* waits for its stages before it
-#: starts whole, as it would have.
+#: How long a card ticked *Start when planned* waits for its stages before the
+#: start is pressed, which splits it.
 SIZE_WAIT_SECONDS = 30 * 60
+
+#: How long a queued card waits for the session that attached its plan, and
+#: was told to split it, before Dark Army opens a splitting session of its own.
+SPLIT_ASK_WAIT_SECONDS = 30 * 60
+
+#: Splitting runs that may end without stages before the card leaves the queue.
+SPLIT_TRIES = 2
+
+#: The assistants that are offered `dark_army_split_card`
+#: (`channel_server.tools_for_host`). Any other card is split by Claude.
+_SPLITTERS = ("claude", "codex")
 
 #: The longest title and summary a stage may carry over the socket.
 _MAX_TITLE = 120
@@ -233,6 +245,284 @@ class CardSizeMixin:
         self._auto_start_tasks.add(task)
         task.add_done_callback(self._auto_start_tasks.discard)
 
+    # --- split before start -------------------------------------------------
+    #
+    # Memory only, all of it: a restart counts the waits and the tries afresh.
+    # `_split_runs` is the splitting session in flight, `_split_tries` the runs
+    # that ended without stages, `_split_asked` the attaching session told to
+    # split, `_split_ended` what the board pass saw end, for the loop.
+
+    def _needs_split_sync(self, card: Optional[dict]) -> bool:
+        """Whether this card must be split before anything builds it: over a
+        limit with no written reason, no stage, no filed route step, in
+        Backlog and never started. Anything unreadable answers False, so the
+        card starts as before. **Blocking** — executor only."""
+        card = card or {}
+        try:
+            if (str(card.get("column_name") or "") != "backlog"
+                    or str(card.get("kind") or "")
+                    or str(card.get("route_step") or "")
+                    or str(card.get("session_id") or "")
+                    or str(card.get("link_state") or "")):
+                return False
+            size = self._card_size(card)
+            if not card_size.too_big(size) or size.split_from:
+                return False
+            # A card that was built and sent back is never split again: the
+            # reset blanked its session, the ledgers still hold it.
+            if self._board is not None and self._board.has_build_run(
+                    str(card.get("id") or "")):
+                return False
+            # `dispatched_at` is no evidence: a planning run stamps it too.
+            return (not str(card.get("worktree_branch") or "")
+                    or bool(self._card_built_nothing_sync(card)))
+        except Exception:
+            logger.debug("could not judge card %s for a split",
+                         str(card.get("id") or "")[:8], exc_info=True)
+            return False
+
+    async def _needs_split(self, card: dict) -> bool:
+        return await asyncio.get_running_loop().run_in_executor(
+            None, self._needs_split_sync, card)
+
+    @staticmethod
+    def _split_running(card: Optional[dict]) -> bool:
+        """A splitting session is opening or open on this card. A Refine only
+        opens on a Prep card with no plan, so a planning run on a Backlog card
+        that has one is a split; a refining card dragged to Backlog is not."""
+        card = card or {}
+        return (str(card.get("column_name") or "") == "backlog"
+                and bool(str(card.get("plan_path") or ""))
+                and str(card.get("refine_state") or "")
+                in ("dispatching", "live"))
+
+    def _split_awaited(self, card: dict) -> bool:
+        """The session that attached this card's plan was asked to split it
+        less than `SPLIT_ASK_WAIT_SECONDS` ago and is still here."""
+        entry = self.__dict__.get("_split_asked", {}).get(
+            str((card or {}).get("id") or ""))
+        if not entry:
+            return False
+        session_id, asked = entry
+        if self._size_now() - asked >= SPLIT_ASK_WAIT_SECONDS:
+            return False
+        if session_id in self._session_states:
+            return True
+        return session_id in self._board_live_ids(
+            self._agents_snapshot_cache or {})
+
+    def _note_split_asked(self, card_id: str, session_id: str) -> None:
+        """Part 1's split orders went to this session with this card."""
+        if card_id and session_id:
+            self.__dict__.setdefault("_split_asked", {})[str(card_id)] = (
+                str(session_id), self._size_now())
+
+    def _split_held(self, cards: list) -> dict:
+        """`{card_id: "split" | "turn"}` for the queued cards the drain must
+        leave alone: one being split (or waiting for its attaching session),
+        and a too-big one while another card of its project is being split, so
+        two are never split together. **Blocking** — executor only."""
+        held: dict = {}
+        busy: set = set()
+        queued: list = []
+        for card in cards or ():
+            cid = str(card.get("id") or "")
+            is_queued = str(card.get("queue_state") or "") == "queued"
+            running = self._split_running(card)
+            if not running and is_queued:
+                running = (self._split_awaited(card)
+                           and self._needs_split_sync(card))
+            if running:
+                busy.add(str(card.get("project") or ""))
+                if is_queued:
+                    held[cid] = "split"
+            elif is_queued:
+                queued.append(card)
+        for card in queued:
+            if (str(card.get("project") or "") in busy
+                    and self._needs_split_sync(card)):
+                held[str(card.get("id") or "")] = "turn"
+        return held
+
+    def _split_tool_of(self, card: dict) -> str:
+        """Which assistant a splitting run of this card is, else the card's."""
+        tool = str((card or {}).get("tool") or "")
+        if not self._split_running(card):
+            return tool
+        run = self.__dict__.get("_split_runs", {}).get(
+            str(card.get("id") or ""))
+        if run:
+            return run["tool"]
+        return tool if tool in _SPLITTERS else "claude"
+
+    def _split_drains(self) -> bool:
+        """Whether the queue starts anything by itself, so a split may
+        promise it."""
+        return bool(self.board_dispatch_enabled
+                    and self.board_autostart_enabled)
+
+    def _splitting_note(self) -> str:
+        return (dispatch.SPLITTING_NOTE if self._split_drains()
+                else dispatch.SPLITTING_NOTE_BY_HAND)
+
+    def _split_turn_reason(self) -> str:
+        return (dispatch.SPLIT_TURN_REASON if self._split_drains()
+                else dispatch.SPLIT_TURN_BY_HAND)
+
+    async def _after_failed_split(self, card: dict, tries: int) -> str:
+        """Take the card out of the queue when nothing will try again: after
+        the second failure, or with automatic starting off. The words written
+        on it, `""` where it stays queued for its next turn."""
+        if tries >= SPLIT_TRIES:
+            words = dispatch.SPLIT_GAVE_UP_REFUSAL
+        elif not self._split_drains():
+            words = dispatch.SPLIT_FAILED_BY_HAND
+        else:
+            return ""
+        await self._queue_hard_refusal(card, words, True)
+        return words
+
+    def _split_event(self, status: str, tries: int,
+                     run: Optional[dict]) -> None:
+        run = run or {}
+        since = run.get("since")
+        minutes = 0.0
+        if since is not None:
+            minutes = round(max(0.0, self._size_now() - since) / 60.0, 1)
+        self.track_event("card_split_run_ended", {
+            "status": status, "tries": tries, "minutes": minutes,
+            "via": run.get("via") or "queue"})
+
+    def _split_count_try(self, card_id: str, run: Optional[dict]) -> int:
+        """One splitting run ended without stages. How many have now."""
+        tries = self.__dict__.setdefault("_split_tries", {})
+        tries[card_id] = tries.get(card_id, 0) + 1
+        # With automatic starting off nothing tries again.
+        over = tries[card_id] >= SPLIT_TRIES or not self._split_drains()
+        self._split_event("gave_up" if over else "retry", tries[card_id], run)
+        return tries[card_id]
+
+    async def _split_run_locked(self, card: dict,
+                                queued_replay: bool = False) -> tuple:
+        """The start of a too-big card, under `_dispatch_lock`: queue it and
+        open **one** session that only splits its plan. Always
+        `(False, words)` — nothing is being built."""
+        card_id = str(card.get("id") or "")
+        loop = asyncio.get_running_loop()
+        cards = await self._board_call("cards") or []
+        held = await loop.run_in_executor(None, self._split_held, cards)
+        awaited = await loop.run_in_executor(None, self._split_awaited, card)
+        project = str(card.get("project") or "")
+        other = any(self._split_running(c) or held.get(str(c.get("id"))) ==
+                    "split" for c in cards
+                    if str(c.get("id") or "") != card_id
+                    and str(c.get("project") or "") == project)
+        # A card whose assistant cannot be run is refused before it is queued.
+        tool = str(card.get("tool") or "")
+        if tool not in _SPLITTERS:
+            tool = "claude"
+        executable = ""
+        if not awaited and not other:
+            executable = await loop.run_in_executor(
+                None, dispatch.resolve_executable, tool)
+            if not executable:
+                return await self._queue_hard_refusal(
+                    card, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool),
+                    queued_replay)
+        if str(card.get("queue_state") or "") != "queued":
+            updated, detail = await self._board_call(
+                "update", card_id, {"queue_state": "queued",
+                                    "queued_at": time.time(),
+                                    "dispatch_error": ""})
+            if updated is None:
+                if await loop.run_in_executor(
+                        None, self._queue_is_full, project):
+                    self.__dict__.setdefault(
+                        "_queue_wanted", {})[card_id] = time.time()
+                return False, detail
+            # Only the queue fields: the session opens on the row the guards
+            # judged, never on a root edited during the press.
+            card = dict(card, **{k: updated.get(k) for k in
+                                 ("queue_state", "queued_at",
+                                  "dispatch_error")})
+            await self._publish_board()
+        if awaited:
+            return False, self._splitting_note()
+        if other:
+            return False, self._split_turn_reason()
+        return await self._open_split(card, tool, executable, queued_replay)
+
+    async def _open_split(self, card: dict, tool: str, executable: str,
+                          queued_replay: bool) -> tuple:
+        card_id = str(card.get("id") or "")
+        loop = asyncio.get_running_loop()
+        size = await loop.run_in_executor(None, self._card_size, card)
+        orders = card_size.split_orders(size, str(card.get("plan_path") or ""))
+        prompt = dispatch.split_prompt(card, orders)
+        rels = attachments.split_field(card.get("attachments"))
+        if rels:
+            abs_paths = await loop.run_in_executor(
+                None, attachments.resolve_paths, rels)
+            prompt += attachments.prompt_block_from_abs(abs_paths)
+        refusal = dispatch.prompt_refusal(tool, prompt)
+        if refusal:
+            # The card was queued for this run, so it leaves the queue.
+            return await self._queue_hard_refusal(card, refusal, True)
+        run = {"since": self._size_now(), "tool": tool,
+               "via": "queue" if queued_replay else "press"}
+        self.__dict__.setdefault("_split_runs", {})[card_id] = run
+        spawned, detail = await self._spawn_planning_locked(
+            dict(card, tool=tool), prompt,
+            ("split: " + (card.get("title") or "card"))[:40], executable,
+            self._launcher_for(card_id, None))
+        if not spawned:
+            self._split_runs.pop(card_id, None)
+            tries = self._split_count_try(card_id, run)
+            words = await self._after_failed_split(card, tries)
+            if words == dispatch.SPLIT_GAVE_UP_REFUSAL:
+                return False, words
+            return False, detail
+        # A card whose work began, by anyone, spends *Start when planned*.
+        await self._spend_size_tick(card)
+        return False, self._splitting_note()
+
+    def _note_split_ended(self, card: dict) -> bool:
+        """The board pass saw a splitting session go (executor). True when the
+        card still needs its split, so the try is counted on the loop."""
+        card_id = str((card or {}).get("id") or "")
+        run = self.__dict__.get("_split_runs", {}).pop(card_id, None)
+        if not self._needs_split_sync(card):
+            return False
+        self.__dict__.setdefault("_split_ended", []).append((card_id, run))
+        return True
+
+    async def _flush_split_ends(self) -> None:
+        """Count the runs the board pass saw end without stages (loop). The
+        card leaves the queue and says why after the second, or after the first
+        with automatic starting off."""
+        ended, self._split_ended = (
+            self.__dict__.get("_split_ended") or [], [])
+        for card_id, run in ended:
+            card = await self._board_call("get", card_id)
+            # Judged again on the row as it is now: its stages may have landed,
+            # or a person taken it in hand, since the pass saw the run end.
+            if card is None or not await self._needs_split(card):
+                continue
+            tries = self._split_count_try(card_id, run)
+            if (not await self._after_failed_split(card, tries)
+                    and str(card.get("dispatch_error") or "")):
+                await self._board_call("update", card_id,
+                                       {"dispatch_error": ""}, bump=False)
+                await self._publish_board()
+
+    def _split_landed(self, card_id: str) -> None:
+        """The stages of this card arrived."""
+        run = self.__dict__.get("_split_runs", {}).pop(card_id, None)
+        tries = self.__dict__.get("_split_tries", {}).pop(card_id, 0)
+        self.__dict__.get("_split_asked", {}).pop(card_id, None)
+        if run is not None:
+            self._split_event("split", tries + 1, run)
+
     # --- the split ----------------------------------------------------------
 
     def _split_find(self, backlog: list, first_plan: str) -> tuple:
@@ -439,6 +729,7 @@ class CardSizeMixin:
         if result is None:
             return await refuse("refused_card", detail, card)
         self._size_held().pop(card["id"], None)
+        self._split_landed(str(card["id"]))
         seeded = []
         for stage, made in zip(payload, result):
             try:

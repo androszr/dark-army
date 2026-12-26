@@ -582,6 +582,8 @@ BATCH_TOOL_REFUSAL = ("grok has no board tools, so it cannot close cards one "
                       "by one — start them singly")
 BATCH_NOT_BACKLOG_REFUSAL = "not in Backlog"
 BATCH_QUEUED_REFUSAL = "already queued"
+BATCH_TOO_BIG_REFUSAL = ("too big for one card — press Start on it and it is "
+                         "split into stages first")
 BATCH_SCOUT_REFUSAL = ("a scout ends in a report, not a build — start it "
                        "on its own")
 BATCH_MEMBER_REFUSAL = ("this card left its batch's line but still carries "
@@ -1334,6 +1336,7 @@ class BoardVerbsMixin:
             if str(card.get("queue_state") or "") == "queued":
                 by_project.setdefault(str(card.get("project") or ""),
                                       []).append(card)
+        split = self._split_held(cards)
         roots: dict = {}
         for entry in projects or ():
             name = str(entry.get("name") or "")
@@ -1346,14 +1349,20 @@ class BoardVerbsMixin:
                            if not e.get("met")]
                 if missing:
                     unmet[str(card.get("id") or "")] = missing
-            line = board_queue.line_order(rows, set(unmet),
+            line = board_queue.line_order(rows, set(unmet) | set(split),
                                           self._scout_usage_holds)
             for place, (card, ready) in enumerate(line, 1):
                 card["queue_place"] = place
                 card["queue_ready"] = ready
                 if not ready:
-                    card["queue_wait"] = _D._queue_wait_line(
-                        unmet.get(str(card.get("id") or "")))
+                    cid = str(card.get("id") or "")
+                    if split.get(cid) == "split":
+                        card["queue_wait"] = dispatch.BEING_SPLIT_LINE
+                    elif split.get(cid) == "turn" and cid not in unmet:
+                        card["queue_wait"] = self._split_turn_reason()
+                    else:
+                        card["queue_wait"] = _D._queue_wait_line(
+                            unmet.get(cid))
             roots.setdefault(name, str(rows[0].get("root") or ""))
         return [{"project": name, "root": root,
                  "queued": len(by_project.get(name, ())),
@@ -1949,6 +1958,16 @@ class BoardVerbsMixin:
                         and str(out.get("queue_state") or "") == "queued"):
                     out["queue_reason"] = _D._dependency_reason(
                         unmet, bool(self.board_autostart_enabled), merging)
+        # A queued card too big to build says it will be split, unless it
+        # waits on another card, which is the longer wait.
+        queued = str(out.get("queue_state") or "") == "queued"
+        splitting = queued and (
+            self._split_running(out)
+            or (self._split_awaited(out) and self._needs_split_sync(out)))
+        if (queued and not splitting
+                and all(e.get("met") for e in out.get("dependencies") or ())
+                and self._needs_split_sync(out)):
+            out["queue_reason"] = self._split_turn_reason()
         # A paused project's queued card says why, last: while the project's
         # merges keep stopping neither a free place nor a met dependency
         # would start it. With the drain off the card waits for a press
@@ -1958,6 +1977,8 @@ class BoardVerbsMixin:
             tripped = self._auto_start_hold(out.get("root"))
             if tripped:
                 out["queue_reason"] = tripped
+        if splitting:
+            out["queue_reason"] = dispatch.BEING_SPLIT_LINE
         kids = (dependents or {}).get(str(out.get("id") or ""))
         if kids:
             out["dependents"] = [dict(k) for k in kids]
@@ -4977,6 +4998,8 @@ class BoardVerbsMixin:
                     session_id[:12], card["id"][:8])
         note = await asyncio.get_running_loop().run_in_executor(
             None, self._size_note, card)
+        if note:
+            self._note_split_asked(card["id"], session_id)
         return {"ok": True, "detail": "plan attached — the card moved to Backlog",
                 "card_id": card["id"], "column": card["column_name"],
                 "title": card["title"], "size_note": note}
@@ -6396,6 +6419,13 @@ class BoardVerbsMixin:
             # A person's Start (or queueing) takes the card in hand
             # (`docs/card-size.md`).
             await self._spend_size_tick(card)
+        # A card being split is left to its splitting session
+        # (`docs/card-size.md`): no second one, and nothing builds it whole.
+        if card is not None and self._split_running(card):
+            return False, "" if queued_replay else self._splitting_note()
+        if not queued_replay and not _AUTOMATIC_START.get():
+            # A person's press starts the count of splitting tries again.
+            self.__dict__.get("_split_tries", {}).pop(str(card_id), None)
         # A replay of a card that is no longer queued (another replay
         # started it first) is a quiet no-op, never a refusal to write.
         if (queued_replay and card is not None
@@ -6575,6 +6605,14 @@ class BoardVerbsMixin:
                 c for c in board_queue.claims(
                     all_cards, str(card.get("project") or ""), active)
                 if str(c.get("id") or "") != str(card.get("id") or "")])
+
+        # The size rung, after the place gate on purpose: a card that waits
+        # for another card or for a place is split when it is next, against
+        # the newest code, and not before. `allow_unplanned` does not pass
+        # it: a confirmed press is no written reason.
+        if (batch is None and card is not None
+                and await self._needs_split(card)):
+            return await self._split_run_locked(card, queued_replay)
 
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, card["tool"])
@@ -7128,7 +7166,9 @@ class BoardVerbsMixin:
         hand the whole board (`BoardStore.cards()`), so no id is outside it
         and the store is not asked again — this runs on every reconcile."""
         by_id = {c["id"]: c for c in cards or () if c.get("id")}
-        held = set()
+        # A card being split, and a too-big one behind it, are held the same
+        # way (`docs/card-size.md`): never replayed, never in anybody's way.
+        held = set(self._split_held(cards or []))
         for card in cards or ():
             if str(card.get("queue_state") or "") != "queued":
                 continue
@@ -7786,6 +7826,8 @@ class BoardVerbsMixin:
         candidate named a second before the toggle flipped must not still be
         started a second after it.
         """
+        # The splitting runs the board pass saw end, before anything starts.
+        await self._flush_split_ends()
         if candidates is None:
             candidates, self._queue_candidates = self._queue_candidates, []
         if not candidates:
@@ -7925,7 +7967,6 @@ class BoardVerbsMixin:
         # preference is the whole answer; read once so the enrolled-root
         # widening and the spawner cannot disagree.
         launcher = self._launcher_for(card_id, None)
-        use_own = launcher == "own"
         all_cards = await self._board_call("cards") or []
         in_flight = self._launch_inflight(all_cards)
         ok, detail = dispatch.refine_guard(
@@ -7980,12 +8021,24 @@ class BoardVerbsMixin:
             await self._board_call("reopened_decisions", card["id"]))
         # What the person wants changed; only a Start clears it.
         prompt += card_change_request.block(card)
+        name = ("refine: " + (card.get("title") or "card"))[:40]
+        return await self._spawn_planning_locked(card, prompt, name,
+                                                 executable, launcher)
+
+    async def _spawn_planning_locked(self, card: dict, prompt: str,
+                                     name: str, executable: str,
+                                     launcher: str) -> tuple:
+        """Open one planning session on `card`'s root with `prompt`, on
+        `card["tool"]`. `(ok, detail)`. Refine's own launch, shared with the
+        splitting run (`docs/card-size.md`); under `_dispatch_lock`, after the
+        caller's guards."""
+        tool = str(card.get("tool") or "")
+        use_own = launcher == "own"
         r_model, r_effort, r_fallback, r_picked = self._role_launch(
             card.get("root"), tool, "refine")
         argv = dispatch.with_fallback(dispatch.argv_for(
             tool, executable, prompt, model=r_model, effort=r_effort),
             r_fallback)
-        name = ("refine: " + (card.get("title") or "card"))[:40]
         self._note_launch_plan(
             origin.stamp("card-refine", card["id"], "bc-planner"),
             slot="refine", model=r_model, effort=r_effort,
@@ -8355,6 +8408,8 @@ class BoardVerbsMixin:
                 refusal = BATCH_QUEUED_REFUSAL
             elif str(card.get("batch_id") or ""):
                 refusal = BATCH_WAITING_REFUSAL
+            elif await self._needs_split(card):
+                refusal = BATCH_TOO_BIG_REFUSAL
             if not refusal:
                 refusal = await self._plan_gate_refusal(card)
             if not refusal:
@@ -10983,7 +11038,16 @@ class BoardVerbsMixin:
                                     rank=str(card.get("batch_rank") or "?")),
                             })
                         else:
-                            self._board.update(cid, {"refine_state": "ended"})
+                            if not self._split_running(card):
+                                self._board.update(cid,
+                                                   {"refine_state": "ended"})
+                            elif self._board.end_split_run(
+                                    cid, str(card.get("plan_path") or ""), rsid):
+                                # A splitting run gone without stages (not one
+                                # whose stages landed during this pass): the
+                                # loop counts the try and retries or gives up.
+                                self._note_split_ended(
+                                    dict(card, refine_state="ended"))
                         self._refine_missing_since.pop(cid, None)
                         changed = True
             state = card.get("link_state") or ""
@@ -12124,7 +12188,7 @@ class BoardVerbsMixin:
         for bucket in ("running", "waiting", "sleeping"):
             for row in snapshot.get(bucket) or []:
                 verdict = self._candidate_matches(
-                    row, baseline=baseline, tool=card.get("tool"),
+                    row, baseline=baseline, tool=self._split_tool_of(card),
                     project=card.get("project") or "", root=root,
                     since=dispatched_at, shell_pid=shell, pty_pid=pty_pid)
                 if verdict == "unproven":
@@ -12140,7 +12204,8 @@ class BoardVerbsMixin:
                     "refine_state": "live",
                 })
                 self._record_outcome_binding(
-                    card, sid, "refinement", late=not bool(shell or pty_pid))
+                    dict(card, tool=self._split_tool_of(card)), sid,
+                    "refinement", late=not bool(shell or pty_pid))
                 self._rename_for_role(sid, cid, "refine", str(card.get("area") or ""))
                 self._refine_baseline.pop(cid, None)
                 self._spawn_shell_pids.pop(cid, None)
@@ -12166,10 +12231,16 @@ class BoardVerbsMixin:
             if proof_refused else
             dispatch.first_run_hint(card.get("tool"), "Refine")
             or "the refinement session never appeared")
+        # A splitting run that never appeared is one try, not a note on the
+        # card: it is tried again, and the second failure says why.
+        note = error
+        if (self._split_running(card) and self._note_split_ended(
+                dict(card, refine_state=""))):
+            note = ""
         self._board.update(cid, {
             "refine_state": "",
             "dispatched_at": None,
-            "dispatch_error": error,
+            "dispatch_error": note,
             # A batch member that never bound leaves its batch with the link.
             "batch_id": "",
             "batch_rank": "",
@@ -12686,6 +12757,8 @@ class BoardVerbsMixin:
                 logger.debug("friction card not counted", exc_info=True)
         size_note = (await loop.run_in_executor(None, self._size_note, card)
                      if resolved_plan else "")
+        if size_note:
+            self._note_split_asked(card["id"], session_id)
         return {"ok": True, "detail": "added to the board",
                 "size_note": size_note,
                 "card_id": card["id"], "column": card["column_name"],
@@ -14614,6 +14687,9 @@ class BoardVerbsMixin:
                 busy = any(
                     str(k.get("column_name") or "") == "in_progress"
                     or str(k.get("queue_state") or "") == "queued"
+                    # Being split before its start (`docs/card-size.md`):
+                    # the goal's own flush takes it out of the queue.
+                    or self._split_running(k)
                     or str(k.get("id") or "") in preparing
                     or board_queue.run_active(k, active)
                     or goals.awaiting_merge(k)
@@ -14770,6 +14846,7 @@ class BoardVerbsMixin:
             parked = board_queue.decision_pending(k)
             in_progress = str(k.get("column_name") or "") == "in_progress"
             if (str(k.get("queue_state") or "") == "queued"
+                    or self._split_running(k)
                     or str(k.get("id") or "") in preparing
                     or (in_progress
                         and str(k.get("link_state") or "") in (
