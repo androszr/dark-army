@@ -158,6 +158,46 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    // MARK: - The Library
+
+    static let pageColumnWidthsKey = "page_column_widths"
+    static let librarySourceKey = "library_source"
+
+    /// A page's dragged column widths, `<id>.sources` and `<id>.list`. A
+    /// wrong shape or value decodes as absent (the default).
+    static func pageColumnWidths() -> [String: CGFloat] {
+        guard let raw = readBody()[pageColumnWidthsKey] as? [String: Any] else { return [:] }
+        var out: [String: CGFloat] = [:]
+        for (key, value) in raw {
+            guard let number = value as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.isFinite else { continue }
+            out[key] = CGFloat(number.doubleValue)
+        }
+        return out
+    }
+
+    static func savePageColumnWidth(_ key: String, _ width: CGFloat) {
+        guard width.isFinite else { return }
+        var body = readBody()
+        var widths = body[pageColumnWidthsKey] as? [String: Any] ?? [:]
+        widths[key] = Double(width)
+        body[pageColumnWidthsKey] = widths
+        writeBody(body)
+    }
+
+    /// The Library's source last used, raw; an unknown value is the reader's
+    /// to judge (`LibrarySource.named`).
+    static func librarySource() -> String? {
+        readBody()[librarySourceKey] as? String
+    }
+
+    static func saveLibrarySource(_ raw: String) {
+        var body = readBody()
+        body[librarySourceKey] = raw
+        writeBody(body)
+    }
+
     // MARK: - The fleet rail (UI audit B4)
 
     /// The key the fleet rail's dragged width is kept under. New, never a

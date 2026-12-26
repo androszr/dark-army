@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 /// The Comm tab: talk to Lead Agents, Dark Army's one standing
@@ -6,8 +5,8 @@ import SwiftUI
 ///
 /// **The chat is the tab's only view** (5 Dec 2026, `CommChatView`,
 /// `CommChat`): Lead Agents' conversation as bubbles, read from its
-/// journal, with a composer pinned at the foot (the mic, the words and the
-/// send arrow). The phone never mounts the emulator here and never takes the
+/// journal, with the message field pinned at the foot (`MessageField`: plus,
+/// words, and one button to talk, send or stop). The phone never mounts the emulator here and never takes the
 /// terminal watch; the Mac's terminal keeps its own width. What the person
 /// sends shows at once as their bubble marked *sending*, then *sent*, until
 /// the journal's own turn replaces it; a refusal turns it orange with the
@@ -27,9 +26,9 @@ import SwiftUI
 /// by tab id, never by index). A small header names the showing terminal
 /// with its state dot, one dot per page (none with one page; a tap jumps),
 /// and + to open another; press and hold the name for Rename… / Reset name.
-/// Each page keeps its own unsent words and photos (`MissionPages.swap`), so
-/// nothing typed for one terminal is sent to another; the typing dock stays
-/// put under the pager and swaps its text. A newly opened terminal shows once
+/// Each page keeps its own unsent words and photos (`ChatDrafts`), so
+/// nothing typed for one terminal is sent to another; the field stays
+/// put under the pager and shows that page's draft (`ChatDrafts`). A newly opened terminal shows once
 /// the Mac lists it (`pendingTab`); a vanished one falls back to main
 /// (`MissionTabRules.selection`). Only the showing page's chat holds the
 /// watched conversation. While Lead Agents has helpers running, a strip
@@ -37,7 +36,8 @@ import SwiftUI
 /// conversation, read-only (`HelperConversationPane`).
 ///
 /// Every word of state is `CommRules`' (byte-pinned to the Mac); every write
-/// rides `client.post` — the receipt token, home-sealed or relay-first —
+/// rides `client.post`, or `client.enqueue` for a typed line (kept until
+/// the Mac took it) —
 /// and `terminal_input` here is the **text** route: one line, then Enter.
 struct CommView: View {
     @ObservedObject var client: PhoneClient
@@ -50,10 +50,6 @@ struct CommView: View {
     var chief = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @State private var draft = ""
-    /// The Chief Agent tab's **Queue | Chat** switch: Queue when the queue
-    /// holds anything at the visit's start, else Chat (`ChiefQueuePane`).
-    @State private var chiefPane: ChiefQueuePane = .chat
     /// The microphone was started by a talk link (Control Center, the widget):
     /// the next stop runs the release decision (`mode: armed`).
     @State private var armedTalk = false
@@ -65,10 +61,16 @@ struct CommView: View {
     @ObservedObject private var voice = DictationEngine.shared
     @State private var note = ""
     @State private var opening = false
+    @ObservedObject private var chrome = ChatChrome.shared
+    /// The question the person chose to answer in their own words.
+    @State private var dismissedAsk = ""
+    /// *End* or *Close terminal* from "…", waiting for its yes.
+    @State private var endAsk: LookAsk?
+    @State private var showingMore = false
+    @State private var pickingLead = false
+    @State private var showingWork = false
+    @Environment(\.dismiss) private var dismiss
     @State private var openedThisVisit = false
-    /// What the person sent that the journal has not recorded yet, per
-    /// session (`CommChat.pending` prunes it on every pass).
-    @State private var echoes: [String: [CommChat.Echo]] = [:]
     /// The helper tab showing, by agent id; `""` is Lead Agents.
     @State private var helper = ""
     /// The label the selected helper had while live, so its tab keeps a
@@ -83,9 +85,6 @@ struct CommView: View {
     @State private var pendingTab = ""
     /// The terminal Close terminal was pressed on, kept for the confirmation.
     @State private var closingTab = ""
-    /// Every other page's unsent words and photos, by tab id; the showing
-    /// page's live in `draft` / `staged` / `stagingId`.
-    @State private var parked: [String: MissionPages.Parked] = [:]
     @State private var addingTab = false
     /// The + asked "Claude or Local?" (`MissionLocalChoice`).
     @State private var askLocal = false
@@ -93,35 +92,30 @@ struct CommView: View {
     @State private var renaming = false
     @State private var renamingTab = ""
     @State private var renameText = ""
-    @State private var confirmClose = false
     /// *Clear chat…* from the dock's "…" menu waits for its confirmation.
     @State private var confirmClear = false
     @StateObject private var arm = Arm()
-    /// The cyber composer holds the caret (`CyberTextField`, a UIKit field,
+    /// The message field holds the caret (`CyberTextField`, a UIKit field,
     /// so a plain flag rather than `@FocusState`).
     @State private var composerFocused = false
-    /// When the last message went out: the dock plays the terminal's Enter
-    /// episode from then (`CyberField`), nil at rest.
-    @State private var sentAt: Double?
-    /// The send chain: one line after another, each waiting for the one
-    /// before it, so a second message typed while the first is still on its
-    /// way is queued behind it rather than refused.
-    @State private var sendChain: Task<Void, Never>?
-    /// Photos picked for the next message: uploaded the moment they are
-    /// picked into one staging folder, sent as `attachments` with the line.
-    @State private var showingPhotos = false
-    @State private var picked: [PhotosPickerItem] = []
-    @State private var staged: [String] = []
-    /// The staging folders with a photo still on its way to the Mac. The
-    /// dock says "sending photo" and holds Send only on the page whose
-    /// folder it is.
-    @State private var uploadingOwners: Set<String> = []
-    @State private var stagingId = UUID().uuidString.lowercased()
+    /// The message field is at full height: state of the screen, never of
+    /// the draft, and not saved.
+    @State private var fullHeight = false
+    /// The height of the chat and field together, above the keyboard.
+    @State private var area: CGFloat = 0
+    /// Messages seen waiting for the Mac, so one that goes by itself is
+    /// counted.
+    @State private var waited: Set<String> = []
+
+    /// Every page's unsent words and pictures (`ChatDrafts`).
+    private var drafts: ChatDrafts { client.chatDrafts }
+
+    /// The showing page's draft key.
+    private var draftKey: String {
+        chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(terminalTab)
+    }
 
     private var mission: MissionSection { client.snapshot.mission }
-
-    /// A photo for the showing page's message is still on its way.
-    private var uploading: Bool { uploadingOwners.contains(stagingId) }
 
     /// The extra tab showing, or nil on main.
     private var extraTab: MissionTab? {
@@ -130,7 +124,10 @@ struct CommView: View {
 
     /// The session the chat talks to: the main one, or the extra tab's.
     private var activeSessionId: String {
-        extraTab?.sessionId ?? mission.sessionId
+        ChatPageRules.activeSession(
+            chief: chief,
+            chiefTab: mission.tabs.first { $0.chief && $0.alive }?.sessionId,
+            extra: extraTab?.sessionId, main: mission.sessionId)
     }
 
     private var row: (Agent, String)? {
@@ -143,6 +140,8 @@ struct CommView: View {
     /// One page's status word, `CommRules`' own: main's, or that extra tab's.
     private func status(for id: String) -> String {
         if opening { return "starting" }
+        if chief, chiefTabId.isEmpty { return "off" }
+        let id = chief ? chiefTabId : id
         let extra = id.isEmpty ? nil : mission.tabs.first { $0.id == id }
         let rowState = client.snapshot.agents.row(
             session: extra?.sessionId ?? mission.sessionId)?.1 ?? ""
@@ -156,13 +155,6 @@ struct CommView: View {
             available: mission.available, alive: mission.alive,
             exited: mission.exited, sessionId: mission.sessionId,
             rowState: rowState)
-    }
-
-    /// The composer's empty words say what typing does now
-    /// (`CommChat.phaseHint`), the plain invitation where the phase has none.
-    private var composerHint: String {
-        let hint = CommChat.phaseHint(phase(for: terminalTab), name: who)
-        return hint.isEmpty ? "Message \(who)" : hint
     }
 
     /// Whom this chat speaks to in its labels: the Chief Agent in his tab,
@@ -189,47 +181,181 @@ struct CommView: View {
         return CommHelperTabs.tabs(
             live: live, selected: helper, selectedLabel: helperLabel,
             supported: client.snapshot.board.subagentConversationSupported
-                && mission.alive && terminalTab.isEmpty)
+                && mission.alive && (chief || terminalTab.isEmpty))
     }
 
     private var selectedHelper: SubagentRow? {
         row?.0.subagentRows.first { $0.agentId == helper }
     }
 
-    /// The echoes still to draw for one page's session.
-    private func echoes(for session: String) -> [CommChat.Echo] {
-        let turns = client.conversationCache.turns(session).map {
-            CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+    /// One page's messages the journal has not recorded yet: one receipt
+    /// record, one bubble (`ChatOutgoing`).
+    private func outgoing(for id: String) -> [ChatOutgoing.Bubble] {
+        let session = pageSession(id)
+        let page = pageKey(id)
+        let pages = chief ? [ChatDrafts.chiefKey]
+            : MissionPages.ids(extra: extraIds).map { ChatDrafts.leadKey($0) }
+        let homes = Self.pageHomes
+        let records = client.receipts.receipts
+            // His question answered in the person's own words is kept the
+            // same way until the Mac took it.
+            .filter { receipt in
+                guard let sentTo = receipt.fields["session_id"],
+                      ChatPageRules.showsMessage(
+                        sentTo: sentTo, session: session,
+                        holdsWords: receipt.holdsUnsentWords, home: homes[sentTo],
+                        page: page, pages: pages)
+                else { return false }
+                if receipt.action == PhoneActions.terminalInput {
+                    return receipt.fields["text"] != nil
+                }
+                return receipt.action == PhoneActions.answerQuestion
+                    && receipt.fields["other_text"] != nil
+                    && receipt.state != .accepted && receipt.state != .done
+            }
+            .map { receipt in
+                let sentTo = receipt.fields["session_id"] ?? ""
+                return ChatOutgoing.Record(
+                    id: receipt.id,
+                    text: receipt.fields["text"] ?? receipt.fields["other_text"] ?? "",
+                    paths: (receipt.fields["attachments"] ?? "")
+                        .split(separator: "\n").map(String.init),
+                    state: receipt.state.rawValue, lastError: receipt.lastError,
+                    createdAt: receipt.createdAt, attempts: receipt.attempts,
+                    replyLost: receipt.attempts > 0
+                        && (receipt.lastError == ReceiptLedger.gaveUpLine
+                            || receipt.lastError == ReceiptLedger.tooOldLine),
+                    earlierSession: sentTo == session ? "" : sentTo,
+                    mayHaveArrived: receipt.mayHaveArrived,
+                    since: receipt.lostSince > 0 ? receipt.lostSince : nil)
+            }
+        guard !records.isEmpty else { return [] }
+        func said(_ sid: String) -> [CommChat.Turn] {
+            client.conversationCache.turns(sid).map {
+                CommChat.Turn(seq: $0.seq, kind: $0.kind, ts: $0.ts, text: $0.text)
+            }
         }
-        return CommChat.pending(echoes[session] ?? [], turns: turns,
-                                now: Date().timeIntervalSince1970)
+        let elsewhere = Dictionary(uniqueKeysWithValues:
+            Set(records.map(\.earlierSession)).subtracting([""]).map { ($0, said($0)) })
+        return ChatOutgoing.bubbles(records: records, turns: said(session), elsewhere: elsewhere,
+                                    macSilent: client.macIsSilent,
+                                    now: Date().timeIntervalSince1970)
+    }
+
+    private func pageKey(_ id: String) -> String {
+        chief ? ChatDrafts.chiefKey : ChatDrafts.leadKey(id)
+    }
+
+    /// Which page each session has served, kept across a relaunch so words
+    /// the Mac refused are still in that page's chat.
+    private static let pageHomesKey = "chat_page_homes"
+    private static var pageHomes: [String: String] {
+        UserDefaults.standard.dictionary(forKey: pageHomesKey) as? [String: String] ?? [:]
+    }
+
+    private var servedPages: [String] {
+        pageIds.compactMap { id in
+            let session = pageSession(id)
+            return session.isEmpty ? nil : "\(session)\n\(pageKey(id))"
+        }
+    }
+
+    private func notePages(_ served: [String]) {
+        var homes = Self.pageHomes
+        // Only the sessions still holding words are worth keeping.
+        if homes.count > 100 {
+            let held = Set(client.receipts.receipts.compactMap { $0.fields["session_id"] })
+            homes = homes.filter { held.contains($0.key) }
+        }
+        for pair in served {
+            let parts = pair.components(separatedBy: "\n")
+            homes[parts[0]] = parts[1]
+        }
+        if homes != Self.pageHomes {
+            UserDefaults.standard.set(homes, forKey: Self.pageHomesKey)
+        }
+    }
+
+    /// Why a message did not go, as the event's closed word.
+    private func rescueReason(_ id: String) -> String {
+        guard let receipt = client.receipts.receipts.first(where: { $0.id == id }) else {
+            return "unreachable"
+        }
+        if receipt.lastError == ReceiptLedger.tooOldLine { return "too_old" }
+        return receipt.state == .refused ? "refused" : "unreachable"
+    }
+
+    /// Try again on a bubble that did not go.
+    private func retryMessage(_ id: String) {
+        PhoneAnalytics.shared.messageRescued(action: "retry", reason: rescueReason(id))
+        let session = activeSessionId
+        // Sent to a session that has since gone from this page: the same
+        // words go to the one the page talks to now.
+        guard let receipt = client.receipts.receipts.first(where: { $0.id == id }),
+              receipt.holdsUnsentWords, receipt.fields["session_id"] != session else {
+            Task { await client.retryReceipt(id) }
+            return
+        }
+        guard !session.isEmpty, CommRules.canAsk(status: status) else {
+            say("Open this chat again first", for: terminalTab)
+            return
+        }
+        var fields = ["session_id": session,
+                      "text": receipt.fields["text"] ?? receipt.fields["other_text"] ?? ""]
+        if let paths = receipt.fields["attachments"] { fields["attachments"] = paths }
+        let page = terminalTab
+        Task { @MainActor in
+            let result = await client.resendElsewhere(id, fields: fields, to: session)
+            if !result.ok { say(result.detail, for: page) }
+        }
+    }
+
+    /// Edit on a bubble that did not go: its words and pictures come back
+    /// into the field, under what is already there.
+    private func editMessage(_ id: String) {
+        guard let receipt = client.receipts.receipts.first(where: { $0.id == id }),
+              receipt.state != .sending else { return }
+        let paths = (receipt.fields["attachments"] ?? "").split(separator: "\n").map(String.init)
+        PhoneAnalytics.shared.messageRescued(action: "edit", reason: rescueReason(id))
+        drafts.restore(text: receipt.fields["text"] ?? receipt.fields["other_text"] ?? "",
+                       paths: paths,
+                       reason: ChatOutgoing.returnedReason(
+                           receipt.lastError, pictures: paths.count,
+                           mayHaveArrived: receipt.fields["session_id"] != activeSessionId
+                               && receipt.mayHaveArrived),
+                       to: draftKey)
+        // On disk before the record goes, or a crash between loses the words.
+        drafts.flushNow()
+        client.discardPress(id)
+        composerFocused = true
     }
 
     var body: some View {
+        pageBody
+            .onChange(of: servedPages, initial: true) { _, served in notePages(served) }
+    }
+
+    private var pageBody: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if chief {
-                ChiefAgentHeader(status: chiefTabId.isEmpty
-                                   ? (opening ? "starting" : "off") : status)
-                if !chiefTabId.isEmpty { chiefPaneSwitch }
-            } else if mission.available, mission.alive || !mission.tabs.isEmpty {
-                terminalHeader
-            }
+            // The Chief Agent's bar is the tab root's (`PhoneTopBar`); a
+            // lead's page draws its own.
+            if !chief { leadBar }
             let tabs = helperTabs
-            if !tabs.isEmpty {
+            // The Chief Agent reaches his helpers through "What he is doing";
+            // the strip shows there only as the way back.
+            if !tabs.isEmpty, !chief || !helper.isEmpty {
                 tabStrip(tabs)
             }
-            if chief, chiefPane == .queue, !chiefTabId.isEmpty {
-                ChiefQueueView(client: client, items: mission.chiefAsks,
-                                snoozeChoices: mission.chiefQueueSnoozeChoices,
-                                cards: client.snapshot.board.cards)
-            } else if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
+            if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
+                // The helper's own pane is the old dark one, whole.
                 HelperConversationPane(
                     client: client,
-                    session: mission.sessionId,
+                    session: activeSessionId,
                     agentId: helper,
                     label: CommHelperTabs.label(helperLabel, id: helper),
                     row: selectedHelper,
                     selected: selected)
+                    .environment(\.colorScheme, .dark)
                     .id(helper)
             } else {
                 // One page per terminal, tagged by tab id so a tab closing in
@@ -249,45 +375,84 @@ struct CommView: View {
                 }
                 // The dock stays put under the pager — one typing field —
                 // and swaps its words with the page.
-                if mission.available, !CommRules.showsOpen(status: status),
-                   !(chief && chiefTabId.isEmpty) {
+                if mission.available,
+                   !CommRules.showsOpen(status: status) || status == "starting",
+                   !(chief && chiefTabId.isEmpty && !opening) {
                     dock
-                        // The list's bottom edge sits on the dock's top
-                        // edge, over the chat: the dock's height never moves.
-                        .overlay(alignment: .top) {
-                            phraseList
-                                .alignmentGuide(.top) { $0[.bottom] }
-                        }
-                        .zIndex(1)
+                        .layoutPriority(1)
                 }
             }
         }
-        .background(Theme.bg)
+        .background(ChatInk.bg)
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { area = proxy.size.height }
+                .onChange(of: proxy.size.height) { _, height in area = height }
+        })
         .onAppear {
+            client.openChatDrafts()
             openedThisVisit = false
-            if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
             openIfNeeded(force: false)
-            showQueueIfAsked()
             armTalkIfAsked()
         }
         .onChange(of: router.talkSignal) { _, _ in armTalkIfAsked() }
-        .onChange(of: router.queueSignal) { _, _ in showQueueIfAsked() }
-        .onChange(of: chiefTabId) { _, _ in
-            showQueueIfAsked()
-            armTalkIfAsked()
+        .onChange(of: chiefTabId) { _, _ in armTalkIfAsked() }
+        .onChange(of: composerFocused) { _, focused in
+            chrome.field(chromeOwner, focused: focused)
+        }
+        .onChange(of: chrome.closeSignal) { _, _ in composerFocused = false }
+        #if DEBUG
+        .onChange(of: chrome.standIn) { _, word in
+            guard selected, !word.isEmpty else { return }
+            chrome.standIn = ""
+            if word == "send" { send() }
+            if word == "full" { fullHeight = true }
+            if word == "smaller" { fullHeight = false }
+            if word.hasPrefix("edit:") { editMessage(String(word.dropFirst(5))) }
+        }
+        #endif
+        // A question or a permission takes the field's place, and with it the
+        // keyboard and full height. The draft stays behind it.
+        .onChange(of: ask) { _, kind in
+            guard kind != .none else {
+                // Why it was not listening goes with what stood in the way.
+                if note.hasPrefix(ChatPageRules.notListening) {
+                    note = ""
+                }
+                return
+            }
+            composerFocused = false
+            fullHeight = false
+        }
+        .lookAsk($endAsk)
+        .sheet(isPresented: $pickingLead) {
+            LeadPicker(leads: leads, shown: terminalTab,
+                       choose: { chooseTerminal($0) }, open: { addTab() })
+                .lookSheet()
+        }
+        .sheet(isPresented: $showingWork) {
+            WorkingSheet(client: client, session: activeSessionId,
+                         openHelper: { id in
+                             guard let tab = helperTabs.first(where: { $0.id == id }) else { return }
+                             choose(tab)
+                         })
+                .lookSheet()
+        }
+        .confirmationDialog(leadName, isPresented: $showingMore, titleVisibility: .visible) {
+            moreVerbs
         }
         .onChange(of: voice.activeField) { old, new in
-            if chief, new == "comm.ask" { preHold = draft }
+            if chief, new == "comm.ask" { preHold = drafts.text(draftKey) }
             guard chief, old == "comm.ask", new == nil else { return }
             if armedTalk {
                 armedTalk = false
                 // Act only on the person's own stop; a cap, a recogniser end,
                 // leaving the app or an interruption keeps the words.
-                spoke(draft, mode: "armed", byPerson: DictationEngine.shared.lastStop == .person)
+                spoke(drafts.text(draftKey), mode: "armed", byPerson: DictationEngine.shared.lastStop == .person)
             } else if holdEnded {
                 holdEnded = false
-            } else if !CommRules.line(from: draft).isEmpty {
+            } else if !CommRules.line(from: drafts.text(draftKey)).isEmpty {
                 // A tap's dictation stays in the field, as it always did.
                 PhoneAnalytics.shared.chiefTalked(entry: "chat", mode: "tap", outcome: "kept")
             }
@@ -295,9 +460,7 @@ struct CommView: View {
         .onChange(of: selected) { _, isSelected in
             if isSelected {
                 openedThisVisit = false
-                if chief { chiefPane = .initial(count: ChiefQueuePane.awakeCount(mission.chiefAsks)) }
                 openIfNeeded(force: false)
-                showQueueIfAsked()
                 armTalkIfAsked()
             } else {
                 arm.disarm()
@@ -306,7 +469,20 @@ struct CommView: View {
         }
         .onDisappear {
             arm.disarm()
+            chrome.field(chromeOwner, focused: false)
         }
+        .onChange(of: voice.note) { _, note in
+            // The microphone was refused in his chat: said, and counted.
+            guard chief, selected, !note.isEmpty, voice.noteField == MessageField.dictationField
+            else { return }
+            PhoneAnalytics.shared.chiefTalked(entry: armedTalk ? talkEntry : "chat",
+                                              mode: armedTalk ? "armed" : "tap",
+                                              outcome: "refused")
+        }
+        .onChange(of: client.receipts.receipts.map { "\($0.id) \($0.state.rawValue)" }) { _, _ in
+            noteWaiting()
+        }
+        .onChange(of: client.macIsSilent) { _, _ in noteWaiting() }
         .onChange(of: mission.tabs.map(\.id)) { _, ids in
             // The vanish rule first (byte-pinned), then a terminal opened
             // with + becomes the showing page once the Mac lists it. An
@@ -317,10 +493,12 @@ struct CommView: View {
                 return
             }
             let kept = MissionTabRules.selection(terminalTab, tabs: mission.tabs)
-            let next = MissionPages.arrive(kept: kept, pending: pendingTab, extra: ids)
+            let next = ChatDrafts.arrive(kept: kept, pending: pendingTab, extra: ids)
             if next.pending != pendingTab { pendingTab = next.pending }
             if next.shown != terminalTab { terminalTab = next.shown }
-            parked = MissionPages.prune(parked, extra: ids)
+            // Only a fresh picture may drop a gone terminal's draft.
+            drafts.prune(keeping: Set(ids.map { ChatDrafts.leadKey($0) }),
+                         fresh: client.status == .live && mission.available)
         }
         .onChange(of: terminalTab) { old, new in
             // Every page change — a swipe, a dot, VoiceOver, the vanish rule
@@ -329,25 +507,22 @@ struct CommView: View {
             helperLabel = ""
             arm.disarm()
             composerFocused = false
-            note = ""
+            // His one page landing is no page change: a talk link's reason
+            // for not listening, said on arrival, stays.
+            if !(chief && old.isEmpty) {
+                note = ""
+                dismissedAsk = ""
+            }
             if !pendingTab.isEmpty, pendingTab != new { pendingTab = "" }
-            // Dictation writes into the dock's text from a base frozen when
+            // Dictation writes into the field's words from a base frozen when
             // it started: left running, it would carry the leaving page's
             // words into the arriving page's message. Only Comm's own mic —
-            // a field elsewhere keeps listening.
+            // a field elsewhere keeps listening. Each page's draft is its own
+            // (`ChatDrafts`), so nothing moves.
+            fullHeight = false
             if DictationEngine.shared.isListening("comm.ask") {
                 DictationEngine.shared.stop(.system)
             }
-            let next = MissionPages.swap(
-                current: MissionPages.Parked(draft: draft, staged: staged,
-                                             stagingId: stagingId),
-                parked: parked, leaving: old, arriving: new,
-                fresh: UUID().uuidString.lowercased(),
-                uploading: uploadingOwners.contains(stagingId))
-            draft = next.current.draft
-            staged = next.current.staged
-            stagingId = next.current.stagingId
-            parked = MissionPages.prune(next.parked, extra: extraIds)
         }
         .alert("Rename terminal", isPresented: $renaming) {
             TextField("Name", text: $renameText)
@@ -370,11 +545,6 @@ struct CommView: View {
         } message: {
             Text(mission.localOffer.caveat)
         }
-        .confirmationDialog(MissionTabRules.closeQuestion,
-                            isPresented: $confirmClose, titleVisibility: .visible) {
-            DecryptButton(MissionTabRules.closeVerb, role: .destructive) { closeTab() }
-            DecryptButton("Cancel", role: .cancel) {}
-        }
         .onChange(of: helperTabs.map(\.id)) { _, _ in
             let next = CommHelperTabs.selection(helper, tabs: helperTabs)
             if next != helper { helper = next }
@@ -394,11 +564,12 @@ struct CommView: View {
                         let on = tab.id == helper
                         DecryptButton(action: { choose(tab) }) {
                             VStack(spacing: 3) {
-                                Text(tab.live ? tab.label : "\(tab.label) · done")
+                                Text(tab.id.isEmpty ? mainTabName
+                                     : tab.live ? tab.label : "\(tab.label) · done")
                                     .font(Theme.Text.meta.mono(on ? .semibold : .regular))
-                                    .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
+                                    .foregroundStyle(on ? ChatInk.phosphorBright : ChatInk.dim)
                                 Rectangle()
-                                    .fill(on ? Theme.phosphorBright : Color.clear)
+                                    .fill(on ? ChatInk.phosphorBright : Color.clear)
                                     .frame(height: 2)
                             }
                             .padding(.horizontal, 8)
@@ -406,26 +577,22 @@ struct CommView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tab.id.isEmpty ? "Lead Agents"
+                        .accessibilityLabel(tab.id.isEmpty ? mainTabName
                                             : "Helper \(tab.label)\(tab.live ? "" : ", finished")")
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(.horizontal, 10)
             }
-            Rectangle().fill(Theme.hair).frame(height: 1)
+            Rectangle().fill(ChatInk.hair).frame(height: 1)
         }
     }
+
+    private var mainTabName: String { chief ? ChiefAgent.role : "Lead Agents" }
 
     /// One page's session: main's, or that extra tab's.
     private func pageSession(_ id: String) -> String {
         id.isEmpty ? mission.sessionId : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
-    }
-
-    /// The tab's state dot, in its phase's colour (`CommChat.phase`), the
-    /// same as the page header's pill.
-    private func tabDot(_ id: String) -> Color {
-        CommPhoneLook.tint(phase(for: id))
     }
 
     /// Where one page's chat stands: its status word, whether its row runs
@@ -433,142 +600,166 @@ struct CommView: View {
     private func phase(for id: String) -> CommChat.Phase {
         let session = pageSession(id)
         let row = client.snapshot.agents.row(session: session)
-        let waiting = row?.1 == "waiting"
-            || !(row?.0.questionList ?? []).isEmpty
-            || client.snapshot.permissions.contains { $0.sessionId == session && !session.isEmpty }
+        let waiting = waits(session)
         return CommChat.phase(status: status(for: id), running: row?.1 == "running",
                               waiting: waiting)
     }
 
-    /// The pages' header: the showing terminal's state dot and name, one dot
-    /// per page (none with one page; a tap jumps), then + to open another.
-    /// The name is one VoiceOver element that says where it stands and
-    /// steps between pages on a swipe up or down; press and hold it for
-    /// Rename… / Reset name.
-    private var terminalHeader: some View {
-        let extra = extraIds
+    private func waits(_ session: String) -> Bool {
+        let row = client.snapshot.agents.row(session: session)
+        return row?.1 == "waiting"
+            || !(row?.0.questionList ?? []).isEmpty
+            || client.snapshot.permissions.contains { $0.sessionId == session && !session.isEmpty }
+    }
+
+    private var chromeOwner: String { chief ? "chief" : "lead" }
+
+    /// The names of the leads' terminals, by tab id.
+    private func leadLabel(_ id: String) -> String {
         let agents = client.snapshot.agents
-        let label = MissionTabRules.label(
-            terminalTab, tabs: mission.tabs, mainName: mission.mainName,
+        return MissionTabRules.label(
+            id, tabs: mission.tabs, mainName: mission.mainName,
             titles: MissionTabRules.titles(mainSession: mission.sessionId,
                                            tabs: mission.tabs) {
                 agents.row(session: $0)?.0.name
             })
-        return VStack(spacing: 0) {
-            AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
-                HStack(spacing: 6) {
-                    Circle().fill(tabDot(terminalTab))
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                    Text(label)
-                        .font(Theme.Text.meta.mono(.semibold))
-                        .foregroundStyle(Theme.phosphorBright)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if MissionLocalChoice.isLocal(terminalTab, mission: mission) {
-                        // The Mac's record says this page runs locally.
-                        Text(LocalMark.local)
-                            .font(Theme.mono(9, weight: .bold))
-                            .foregroundStyle(Theme.phosphor)
-                            .padding(.horizontal, 3)
-                            .overlay(Rectangle().strokeBorder(
-                                Theme.phosphor.opacity(0.6), lineWidth: 1))
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(MissionPages.spoken(
-                    label: label, position: MissionPages.position(of: terminalTab, extra: extra)))
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment:
-                        if let next = MissionPages.neighbour(of: terminalTab, extra: extra,
-                                                             forward: true) {
-                            chooseTerminal(next)
-                        }
-                    case .decrement:
-                        if let next = MissionPages.neighbour(of: terminalTab, extra: extra,
-                                                             forward: false) {
-                            chooseTerminal(next)
-                        }
-                    @unknown default:
-                        break
-                    }
-                }
-                .contextMenu {
-                    if client.snapshot.board.parityVerbsWritable {
-                        let id = terminalTab
-                        DecryptButton(PhoneTabRename.renameLabel) {
-                            renameText = tabName(id)
-                            renamingTab = id
-                            renaming = true
-                        }
-                        if !tabName(id).isEmpty {
-                            DecryptButton(PhoneTabRename.resetLabel) {
-                                renameTab(id, to: "")
-                            }
-                        }
-                    }
-                    // An extra terminal closes from its name too, through
-                    // the same confirmation as the page's own Close.
+    }
+
+    private func leadSlug(_ id: String) -> String {
+        client.snapshot.agents.row(session: pageSession(id))?.0.nickname.lowercased() ?? ""
+    }
+
+    private var leadName: String {
+        let nickname = row?.0.nickname ?? ""
+        return nickname.isEmpty ? leadLabel(terminalTab) : nickname
+    }
+
+    private var leads: [LeadPicker.Lead] {
+        MissionPages.ids(extra: extraIds).map { id in
+            let session = pageSession(id)
+            let waiting = waits(session)
+            let resting = client.snapshot.agents.row(session: session)?.1 != "running"
+            let slug = leadSlug(id)
+            return LeadPicker.Lead(
+                id: id,
+                name: slug.isEmpty ? leadLabel(id) : slug.capitalized,
+                slug: slug, waiting: waiting,
+                line: waiting ? "Asks you something" : resting ? "Resting" : leadLabel(id))
+        }
+    }
+
+    /// A lead's bar: back, the face and name as a button, and "…". While the
+    /// field has the caret it folds into the strip.
+    @ViewBuilder
+    private var leadBar: some View {
+        // The Chief Agent's own tab is not a lead: with no main and no other
+        // tab there is nobody to name.
+        let open = mission.available && (mission.alive || !extraIds.isEmpty)
+        let slug = leadSlug(terminalTab)
+        let face = LookTopFace(slug: slug,
+                               state: waits(activeSessionId) ? .needsYou
+                                   : status == "thinking" || status == "ready" ? .working : .quiet,
+                               spoken: MissionPages.spoken(
+                                   label: leadLabel(terminalTab),
+                                   position: MissionPages.position(of: terminalTab,
+                                                                   extra: extraIds)),
+                               adjust: { forward in
+                                   if let next = MissionPages.neighbour(
+                                       of: terminalTab, extra: extraIds, forward: forward) {
+                                       chooseTerminal(next)
+                                   }
+                               },
+                               action: open ? { pickingLead = true } : nil)
+        if composerFocused {
+            FocusStrip(face: face, name: leadName,
+                       state: ChatPageRules.stateWords(
+                           status: status, waiting: waits(activeSessionId),
+                           silent: client.silentWords(),
+                           working: client.workingSeconds(activeSessionId)),
+                       count: 0)
+        } else if !open {
+            LookTopBar(lead: .back({ dismiss() }), title: CommChat.title)
+        } else {
+            ChatHeader(lead: .back({ dismiss() }), name: leadName, face: face,
+                       status: status, waiting: waits(activeSessionId),
+                       session: activeSessionId,
+                       buttons: [LookBarButton(id: "more", symbol: "ellipsis",
+                                               label: "More for \(leadName)") {
+                           showingMore = true
+                       }],
+                       client: client)
+                // Press and hold the bar renames, as it always did.
+                .contextMenu { moreVerbs }
+                .accessibilityActions {
                     if !terminalTab.isEmpty {
-                        let id = terminalTab
-                        DecryptButton(MissionTabRules.closeVerb, role: .destructive) {
-                            closingTab = id
-                            confirmClose = true
-                        }
+                        DecryptButton(MissionTabRules.closeVerb) { askClose() }
                     }
                 }
-                .accessibilityAction(named: MissionTabRules.closeVerb) {
-                    guard !terminalTab.isEmpty else { return }
-                    closingTab = terminalTab
-                    confirmClose = true
-                }
-                // Stacked, a spacer would grow the header down the screen.
-                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if MissionPages.showsDots(extra: extraIds) {
                 HStack(spacing: 0) {
-                    if MissionPages.showsDots(extra: extra) {
-                        ForEach(MissionPages.ids(extra: extra), id: \.self) { id in
-                            DecryptButton(action: { chooseTerminal(id) }) {
-                                Circle()
-                                    .fill(id == terminalTab ? Theme.phosphorBright : Theme.faint)
-                                    .frame(width: 7, height: 7)
-                                    .frame(minWidth: 44, minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            // The name's adjustable action covers the dots.
-                            .accessibilityHidden(true)
+                    ForEach(MissionPages.ids(extra: extraIds), id: \.self) { id in
+                        DecryptButton(action: { chooseTerminal(id) }) {
+                            Circle()
+                                .fill(id == terminalTab ? Look.accent : Look.line)
+                                .frame(width: 7, height: 7)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        // The bar's adjustable action covers the dots.
+                        .accessibilityHidden(true)
                     }
-                    DecryptButton(action: { addTab() }) {
-                        Text(addingTab ? "…" : MissionTabRules.addLabel)
-                            .font(Theme.Text.body.mono(.semibold))
-                            .foregroundStyle(Theme.phosphor)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(addingTab)
-                    .accessibilityLabel("Open another Lead Agents terminal")
                 }
-            }
-            .padding(.horizontal, 10)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            if MissionLocalChoice.isLocal(terminalTab, mission: mission),
-               !mission.localOffer.caveat.isEmpty {
-                // Once under the header, not per message.
-                Text(mission.localOffer.caveat)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
             }
         }
+        if MissionLocalChoice.isLocal(terminalTab, mission: mission),
+           !mission.localOffer.caveat.isEmpty, !composerFocused {
+            // Once under the bar, not per message.
+            Text("\(LocalMark.local) \u{00B7} \(mission.localOffer.caveat)")
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .padding(.horizontal, Look.Size.edge)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Rename, then End (main) or Close terminal (an extra one).
+    @ViewBuilder
+    private var moreVerbs: some View {
+        if client.snapshot.board.parityVerbsWritable {
+            let id = terminalTab
+            DecryptButton(PhoneTabRename.renameLabel) {
+                renameText = tabName(id)
+                renamingTab = id
+                renaming = true
+            }
+            if !tabName(id).isEmpty {
+                DecryptButton(PhoneTabRename.resetLabel) { renameTab(id, to: "") }
+            }
+        }
+        if !terminalTab.isEmpty {
+            DecryptButton(MissionTabRules.closeVerb, role: .destructive) { askClose() }
+        } else if CommRules.showsEnd(status: status) {
+            DecryptButton(CommRules.endVerb, role: .destructive) { askEnd() }
+        }
+    }
+
+    /// Close terminal asks, and closes the one the press was made on.
+    private func askClose() {
+        closingTab = terminalTab
+        endAsk = LookAsk(id: "mission.close", title: MissionTabRules.closeQuestion,
+                         detail: "", act: MissionTabRules.closeVerb, keep: "Cancel",
+                         perform: { closeTab() })
+    }
+
+    /// End asks with its one question; the yes arms and confirms.
+    private func askEnd() {
+        arm.arm(.missionEnd)
+        endAsk = LookAsk(id: "mission.end", title: CommRules.endQuestion,
+                         detail: "", act: CommRules.endVerb, keep: "Cancel",
+                         // The sheet may stand longer than the arm lasts.
+                         perform: { arm.arm(.missionEnd); end() })
     }
 
     /// The name a person gave this tab, `""` for the numbered default.
@@ -622,7 +813,7 @@ struct CommView: View {
                 // The new terminal shows once the Mac lists it — which may
                 // already have happened in the post's own refresh.
                 pendingTab = result.detail
-                let next = MissionPages.arrive(kept: terminalTab, pending: pendingTab,
+                let next = ChatDrafts.arrive(kept: terminalTab, pending: pendingTab,
                                                extra: extraIds)
                 if next.pending != pendingTab { pendingTab = next.pending }
                 if next.shown != terminalTab { terminalTab = next.shown }
@@ -656,22 +847,37 @@ struct CommView: View {
         composerFocused = false
     }
 
-    /// One terminal's page: its header, then its chat (or, off or ended,
-    /// Open Lead Agents). Only the showing page's chat is `selected`, so
-    /// a neighbour mounted beside it never takes the watched conversation.
+    /// One terminal's page: its chat (or, off or ended, the way to open it).
+    /// Only the showing page's chat is `selected`, so a neighbour mounted
+    /// beside it never takes the watched conversation.
     private func missionPage(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            // His own header (`ChiefAgentHeader`) is already above the pager.
-            if !chief { pageHeader(id) }
             CommPhoneSweep(phase: phase(for: id), ticking: selected && id == terminalTab)
-            if CommRules.showsOpen(status: status(for: id)) || !mission.available {
+            if status(for: id) == "starting", chief {
+                ScrollView { ChiefAgentIntro(page: .starting) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if CommRules.showsOpen(status: status(for: id)) || !mission.available {
                 closed(id)
             } else {
                 CommChatView(client: client, session: pageSession(id),
                              selected: selected && id == terminalTab, status: status(for: id),
-                             echoes: echoes(for: pageSession(id)),
+                             echoes: [],
+                             outgoing: outgoing(for: id),
+                             retry: retryMessage, edit: editMessage,
                              // The Chief Agent's own conversation speaks as him.
-                             name: chief ? ChiefAgent.title : CommChat.title)
+                             name: chief ? ChiefAgent.title : CommChat.title,
+                             asksInField: true,
+                             chromeOwner: chromeOwner,
+                             emptyPage: chief ? AnyView(emptyChief) : nil,
+                             reuse: { text in
+                                 drafts.restore(text: text, paths: [], reason: "", to: draftKey)
+                                 composerFocused = true
+                             },
+                             beside: selected && id == terminalTab && showsWorking
+                                 ? AnyView(WorkingPill(client: client, session: activeSessionId) {
+                                     showingWork = true
+                                 })
+                                 : nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .simultaneousGesture(TapGesture().onEnded { composerFocused = false })
             }
@@ -679,103 +885,208 @@ struct CommView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The typing dock under the pager: the refusal, the staged photos, the
-    /// suggested questions and the composer — the showing page's.
+    private var emptyChief: some View {
+        ChiefAgentIntro(
+            page: .empty,
+            line: ChatPageRules.emptyLine(
+                questions: ChiefQueuePane.awakeCount(mission.chiefAsks),
+                needs: client.needsYouCount),
+            starter: { line, fills in
+                if fills {
+                    drafts.setText(line, for: draftKey)
+                    composerFocused = true
+                } else {
+                    press(line)
+                }
+            })
+    }
+
+    /// What stands where the field stands (`MessageAsk`).
+    private var ask: ChatPageRules.Ask {
+        let session = activeSessionId
+        guard !session.isEmpty, helper.isEmpty else { return .none }
+        let open = (row?.0.questionList ?? []).filter { !$0.text.isEmpty || !$0.options.isEmpty }
+        return ChatPageRules.ask(
+            permission: client.snapshot.permissions.contains { $0.sessionId == session },
+            questions: open.count, multiSelect: open.first?.multiSelect ?? false,
+            options: open.first?.options.count ?? 0,
+            id: open.first?.id ?? "", dismissed: dismissedAsk)
+    }
+
+    private var showsWorking: Bool {
+        status == "thinking" && !composerFocused && ask == .none
+    }
+
+    /// The message field under the pager, the showing page's: the Mac's
+    /// refusal of another verb, then the one field.
     private var dock: some View {
         VStack(alignment: .leading, spacing: 0) {
             refusal
                 .padding(.horizontal, 14)
-            stagedStrip
-                .padding(.horizontal, 14)
-            if !chief, CommRules.showsChips(messageCount: pageHasMessages ? 1 : 0) {
-                chipRow
-                    .padding(.top, 6)
+            // Over a helper's pane; a chat draws it on the jump's line.
+            if !helper.isEmpty, showsWorking {
+                WorkingPill(client: client, session: activeSessionId) { showingWork = true }
             }
-            composer
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+            if fullHeight, let last = lastSaid {
+                Text(last)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .padding(.horizontal, Look.Size.edge)
+            }
+            if ask != .none {
+                MessageAsk(kind: ask, session: activeSessionId, client: client,
+                           limit: max(0, area - 60), dismiss: { id in
+                               dismissedAsk = id
+                               // The field takes the caret once it is in the
+                               // window, so leaving it brings the answers back.
+                               Task { @MainActor in
+                                   try? await Task.sleep(for: .milliseconds(150))
+                                   composerFocused = true
+                               }
+                           })
+                    .background(ChatFrameMark(kind: "ask"))
+            } else {
+                field
+                    .background(ChatFrameMark(kind: "field"))
+            }
         }
     }
 
-    /// Who the page's chat is with and how it is: the mark, the name, the
-    /// status with its dot, and End (or Close on an extra terminal); armed,
-    /// End's `[Cancel] [End]` pair takes its own line beneath.
-    private func pageHeader(_ id: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            pageHeaderLine(id)
-            if id.isEmpty, arm.missionEnd != nil,
-               CommRules.showsEnd(status: status(for: id)) {
-                endConfirm
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
+    /// Who spoke last and the end of what they said, over a full-height field.
+    private var lastSaid: String? {
+        guard let turn = client.conversationCache.turns(activeSessionId)
+            .last(where: { ($0.kind == "user" || $0.kind == "agent") && !$0.text.isEmpty })
+        else { return nil }
+        let who = turn.kind == "user" ? "You" : chief ? ChiefAgent.role : leadName
+        return "\(who): \(CommChat.normalised(turn.text).suffix(120))"
+    }
+
+    private var field: some View {
+            MessageField(
+                drafts: drafts, key: draftKey,
+                name: chief ? who : leadName, chief: chief, status: status,
+                questionOpen: ownWordsQuestion != nil,
+                macSilent: client.macIsSilent,
+                room: max(0, area - 130),
+                armed: armedTalk,
+                focused: $composerFocused, full: $fullHeight,
+                send: { send() },
+                press: { press($0) },
+                stop: { press(CommRules.stopKey) },
+                released: chief ? { words in spoke(words, mode: "hold") } : nil,
+                finishTalk: { DictationEngine.shared.stop(.person) },
+                clearChat: { confirmClear = true },
+                cancelled: {
+                    // A talk link's cancel brings back what stood before it.
+                    let wasArmed = armedTalk
+                    if wasArmed { drafts.setText(preHold, for: draftKey) }
+                    holdEnded = true
+                    armedTalk = false
+                    if chief {
+                        PhoneAnalytics.shared.chiefTalked(
+                            entry: wasArmed ? talkEntry : "chat",
+                            mode: wasArmed ? "armed" : "hold", outcome: "cancelled")
+                    }
+                },
+                attach: { data, ext, page in attach(data, ext: ext, on: page) },
+                retry: { picture in upload(picture.id, on: draftKey) },
+                // "Say something else…" left unused: the answers come back,
+                // unless a press for this session is still on its way.
+                leftEmpty: {
+                    if client.queueMark(for: activeSessionId) == nil { dismissedAsk = "" }
+                })
+    }
+
+    /// Messages that waited for the Mac and then went by themselves.
+    private func noteWaiting() {
+        for receipt in client.receipts.receipts
+        where receipt.action == PhoneActions.terminalInput && receipt.fields["text"] != nil {
+            if client.macIsSilent, receipt.state == .queued || receipt.state == .sent {
+                waited.insert(receipt.id)
+            } else if waited.contains(receipt.id),
+                      receipt.state == .accepted || receipt.state == .done {
+                waited.remove(receipt.id)
+                PhoneAnalytics.shared.messageRescued(action: "waited", reason: "unreachable")
             }
         }
     }
 
-    private func pageHeaderLine(_ id: String) -> some View {
-        HStack(spacing: 10) {
-            CommPhoneBadge(size: 30, nickname: client.snapshot.agents.row(
-                session: id.isEmpty ? mission.sessionId
-                    : (mission.tabs.first { $0.id == id }?.sessionId ?? "")
-            )?.0.nickname ?? "")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(CommChat.title)
-                    .font(Theme.Text.body.mono(.semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .fixedSize(horizontal: false, vertical: true)
-                CommPhonePhasePill(phase: phase(for: id))
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Lead Agents: \(CommChat.phaseWord(phase(for: id)).capitalized)")
-            Spacer(minLength: 0)
-            controls(for: id)
+    // MARK: pictures
+
+    /// Each picture goes to the Mac the moment it is picked, into this
+    /// page's staging folder — home Wi-Fi only, as everywhere else. The page
+    /// is taken at the pick: a swipe while a picture is still on its way
+    /// never carries it to another terminal's message.
+    private func attach(_ data: Data, ext: String, on key: String) {
+        guard data.count <= CommAttach.maxBytes else {
+            say("that file is larger than 20 MB", for: terminalTab)
+            return
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
+        let picture = ChatDrafts.Picture(
+            data: data, name: "photo-\(drafts.draft(key).pictures.count + 1).\(ext)")
+        drafts.add(picture, to: key)
+        upload(picture.id, on: key)
     }
 
-    /// Off or ended: one Open leads the page, the Mac's refusal under it on
-    /// the page showing.
+    private func upload(_ id: String, on key: String) {
+        guard let picture = drafts.draft(key).pictures.first(where: { $0.id == id }),
+              let data = picture.data else { return }
+        let folder = drafts.stagingId(for: key)
+        let page = terminalTab
+        drafts.retrying(id, on: key)
+        note = ""
+        Task { @MainActor in
+            let result = await client.upload(stagingId: folder, name: picture.name, data: data)
+            let ok = result.ok && !result.detail.isEmpty
+            drafts.finished(id, on: key, path: ok ? result.detail : "")
+            if !ok {
+                say(result.detail.isEmpty ? "that photo did not reach the Mac" : result.detail,
+                    for: page)
+            }
+        }
+    }
+
+    /// Off or ended: the way to open leads the page, the Mac's refusal under
+    /// it on the page showing.
     private func closed(_ id: String) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(spacing: Look.Size.gap) {
                 if client.refreshing {
                     AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                      spoken: "Checking with the Mac")
                         .id("refresh")
                 }
-                Text("# darkarmy · lead agents")
-                    .font(Theme.Text.micro.mono())
-                    .foregroundStyle(Theme.faint)
-                    .accessibilityAddTraits(.isHeader)
-                if !mission.available {
-                    Text(Self.olderMacSentence)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
+                if chief {
+                    ChiefAgentIntro(page: mission.available ? .off : .older,
+                                    start: { openIfNeeded(force: true) })
+                } else if !mission.available {
+                    LookEmptyPage(symbol: "desktopcomputer", title: CommChat.title,
+                                  detail: Self.olderMacSentence)
                 } else {
-                    Text("Lead Agents is \(status(for: id)). Open it to ask what the agents are doing.")
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                    DecryptButton(action: { openIfNeeded(force: true) }) {
-                        Text("Open Lead Agents")
-                            .font(Theme.Text.meta.mono())
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(opening)
-                    if id == terminalTab { refusal }
+                    // An extra terminal can end while others stay open:
+                    // there is nothing to open over them, only to say so.
+                    let other = !id.isEmpty && mission.alive
+                    LookEmptyPage(
+                        symbol: "person.crop.circle",
+                        title: other ? "This lead has \(status(for: id))" : "No lead is open",
+                        detail: other ? "Choose another from the name at the top."
+                            : "Open one to ask what the agents are doing.",
+                        verb: other ? nil : LookVerb(id: "open", title: "Open a lead",
+                                                     role: .main) {
+                            openIfNeeded(force: true)
+                        })
                 }
+                if id == terminalTab { refusal }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, Look.Size.edge)
+            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
         .tint(Theme.phosphor)
-        .background(Theme.bg)
-        .overlay(ScanlineOverlay())
+        .background(ChatInk.bg)
         .decryptSurface("CommView")
     }
 
@@ -789,218 +1100,10 @@ struct CommView: View {
         if !note.isEmpty {
             Text(note)
                 .font(Theme.Text.meta.mono())
-                .foregroundStyle(Theme.attention)
+                .foregroundStyle(ChatInk.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel("Dark Army says: \(note)")
         }
-    }
-
-    // MARK: the composer
-
-    private var sendable: Bool {
-        (!CommRules.line(from: draft).isEmpty || !staged.isEmpty)
-            && !uploading && !overCap && CommRules.canAsk(status: status)
-    }
-
-    /// The draft as `CommRules.message` would send it, unclamped, in scalars.
-    private var draftLength: Int { CommRules.length(of: draft) }
-    private var overCap: Bool { draftLength > CommRules.maxChars }
-    private var counterText: String {
-        overCap ? "\(CommRules.counter(length: draftLength)) · \(CommRules.overCapLine(length: draftLength))"
-                : CommRules.counter(length: draftLength)
-    }
-    /// The send circle is Stop while the session works and nothing is typed.
-    private var stopShown: Bool {
-        status == "thinking" && CommRules.line(from: draft).isEmpty && staged.isEmpty
-    }
-
-    /// The photos waiting to go with the next line, each removable.
-    @ViewBuilder
-    private var stagedStrip: some View {
-        if !staged.isEmpty || uploading {
-            HStack(spacing: 8) {
-                Image(systemName: "photo")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.accent)
-                    .accessibilityHidden(true)
-                Text(uploading ? "sending photo to the Mac…"
-                     : staged.count == 1 ? "1 photo attached"
-                     : "\(staged.count) photos attached")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(Theme.dim)
-                Spacer()
-                if !staged.isEmpty && !uploading {
-                    DecryptButton(action: { staged = [] }) {
-                        Text("clear")
-                            .font(Theme.Text.meta.mono())
-                            .foregroundStyle(Theme.dim)
-                            .frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove the attached photos")
-                }
-            }
-        }
-    }
-
-    /// The dock's photo button, a 44×44 square beside the microphone.
-    private var photoButton: some View {
-        DecryptButton(action: { showingPhotos = true }) {
-            Image(systemName: "photo.badge.plus")
-                .font(Theme.Text.body.mono())
-                .foregroundStyle(staged.isEmpty ? Theme.faint : Theme.accent)
-                .frame(width: 44, height: 44)
-                .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(uploading || staged.count >= CommAttach.maxPhotos)
-        .accessibilityLabel("Attach a photo or screenshot")
-    }
-
-    /// The Chief Agent tab's **Queue and Chat** switch, under his header.
-    private var chiefPaneSwitch: some View {
-        Picker("", selection: $chiefPane) {
-            Text(ChiefQueuePane.queueLabel(
-                awake: ChiefQueuePane.awakeCount(mission.chiefAsks),
-                snoozed: ChiefQueuePane.snoozedCount(mission.chiefAsks)))
-                .tag(ChiefQueuePane.queue)
-            Text(ChiefQueuePane.chatLabel).tag(ChiefQueuePane.chat)
-        }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-    }
-
-    /// The Chief Agent's phrases for the "/" word in his box, none for
-    /// anything else in it.
-    private var offeredPhrases: [(key: String, label: String, question: String)] {
-        guard chief, CommRules.canAsk(status: status),
-              let query = CommRules.phraseQuery(in: draft) else { return [] }
-        return CommRules.chiefPhrases(matching: query)
-    }
-
-    /// The list "/" opens, floating over the chat: one button a phrase. It
-    /// scrolls inside a height cap for large text and small phones. The
-    /// sealed door counts each pick by its line (`chief_status_pressed`,
-    /// `chief_chip_pressed`).
-    @ViewBuilder
-    private var phraseList: some View {
-        let phrases = offeredPhrases
-        if !phrases.isEmpty {
-            ViewThatFits(in: .vertical) {
-                phraseButtons(phrases)
-                ScrollView { phraseButtons(phrases) }
-            }
-            // A set height, not a maximum: an overlay is proposed the
-            // dock's height, which would squeeze the list into it.
-            .frame(height: 240, alignment: .bottom)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
-        }
-    }
-
-    private func phraseButtons(
-        _ phrases: [(key: String, label: String, question: String)]) -> some View {
-        VStack(spacing: 0) {
-            ForEach(phrases, id: \.key) { chip in
-                DecryptButton(action: { pickPhrase(chip.question) }) {
-                    Text(chip.label)
-                        .font(Theme.Text.body.mono(.medium))
-                        .foregroundStyle(Theme.accent)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(chip.label)
-                .accessibilityHint(chip.question)
-            }
-        }
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .stroke(Theme.hair, lineWidth: 1))
-    }
-
-    /// The box empties first, so the line is no typed draft: staged photos
-    /// stay staged.
-    private func pickPhrase(_ question: String) {
-        draft = ""
-        press(question)
-    }
-
-    /// The suggested questions, one scrolling row above the composer.
-    private var chipRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-                    DecryptButton(action: { press(chip.question) }) {
-                        Text(chip.label)
-                            .font(Theme.Text.meta.mono(.medium))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .background(Capsule().fill(Theme.accent.opacity(0.08)))
-                            .overlay(Capsule().stroke(Theme.accent.opacity(0.35), lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!CommRules.canAsk(status: status))
-                    .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-                    .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
-                }
-            }
-            .padding(.horizontal, 12)
-        }
-    }
-
-    private var composer: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            if !counterText.isEmpty {
-                Text(counterText)
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(overCap || draftLength == CommRules.maxChars
-                                     ? Theme.attention : Theme.faint)
-                    .accessibilityLabel(overCap ? CommRules.overCapLine(length: draftLength)
-                                        : "\(draftLength) of \(CommRules.maxChars) characters")
-            }
-            composerRow
-        }
-    }
-
-    /// Whether the showing page's chat has a bubble or a pending send: the
-    /// chips fold into the "…" menu from then on (`CommRules.showsChips`).
-    private var pageHasMessages: Bool {
-        let sid = pageSession(terminalTab)
-        // Never the bubbles themselves: the dock is asked on every keystroke
-        // (`CommChat.drawsBubble`).
-        return client.conversationCache.turns(sid).contains {
-            CommChat.drawsBubble(kind: $0.kind, text: $0.text)
-        } || !echoes(for: sid).isEmpty
-    }
-
-    /// The dock's "…": what the chips were, plus *Clear chat…*, which asks
-    /// first (a confirmation dialog) before typing `/clear`.
-    private var moreMenu: some View {
-        Menu {
-            ForEach(CommRules.menuLines(mission: true), id: \.label) { line in
-                DecryptButton(line.label) { press(line.question) }
-            }
-            Divider()
-            DecryptButton("Clear chat…", role: .destructive) { confirmClear = true }
-        } label: {
-            Text("…")
-                .font(Theme.Text.body.mono(.bold))
-                .foregroundStyle(Theme.dim)
-                .frame(width: 44, height: 44)
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(Theme.hair, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .disabled(!CommRules.canAsk(status: status))
-        .opacity(CommRules.canAsk(status: status) ? 1 : 0.45)
-        .accessibilityLabel("More for \(who)")
     }
 
     /// His open single pick-one question, while a typed or spoken line may
@@ -1011,192 +1114,6 @@ struct CommView: View {
               CommChat.answersInOwnWords(questionCount: open.count, multiSelect: first.multiSelect,
                                          optionCount: first.options.count) else { return nil }
         return first
-    }
-
-    private var composerRow: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            if pageHasMessages { moreMenu }
-            CyberTextField(text: $draft,
-                           placeholder: CommRules.canAsk(status: status)
-                               ? (ownWordsQuestion != nil ? CommChat.ownWordsPlaceholder : composerHint)
-                               : "\(who) is \(status)",
-                           focused: $composerFocused,
-                           busy: status == "thinking",
-                           sentAt: sentAt,
-                           font: CyberTextField.scaledMono(13),
-                           textColor: UIColor(Theme.text),
-                           placeholderColor: UIColor(Theme.faint),
-                           fill: UIColor(Theme.well),
-                           accessibilityLabel: "Message for \(who)")
-                .hidesKeyboard(when: composerFocused)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .frame(minHeight: 44)
-                .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.well))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(composerFocused ? CommPhoneLook.cyber.opacity(0.7) : Theme.hair,
-                            lineWidth: 1))
-                .overlay(CyberEdgeSweep(sentAt: sentAt))
-                .shadow(color: composerFocused ? CommPhoneLook.cyber.opacity(0.25) : .clear,
-                        radius: 6)
-                .contentShape(Rectangle())
-                .onTapGesture { composerFocused = true }
-            // Two finger-sized squares in a row (UI audit Q6), never the
-            // two half-height ones stacked that a thumb could not tell apart.
-            HStack(spacing: 4) {
-                MicButton(id: "comm.ask", text: $draft, compact: true)
-                photoButton
-            }
-            .environment(\.micHoldEnd, chief ? { words in spoke(words, mode: "hold") } : nil)
-            if stopShown {
-                DecryptButton(action: { press(CommRules.stopKey) }) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(Theme.attention)
-                        .frame(width: 14, height: 14)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().stroke(Theme.attention, lineWidth: 1.5))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stop \(who)")
-            } else {
-                DecryptButton(action: { send(draft) }) {
-                    Image(systemName: "arrow.up")
-                        .font(Theme.Text.body.mono(.bold))
-                        .foregroundStyle(sendable ? Theme.accentInk : Theme.dim)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(sendable ? Theme.accent : Theme.control))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!sendable)
-                .accessibilityLabel("Send to \(who)")
-            }
-        }
-        // The terminal's Enter episode over the whole dock on send.
-        .overlay(CyberDockRain(sentAt: sentAt, ground: Theme.bg).padding(-6))
-        .photosPicker(isPresented: $showingPhotos, selection: $picked,
-                      maxSelectionCount: max(1, CommAttach.maxPhotos - staged.count),
-                      matching: .images)
-        .onChange(of: picked) { _, items in
-            guard !items.isEmpty else { return }
-            Task { await upload(items) }
-        }
-    }
-
-    /// Each photo goes to the Mac the moment it is picked, into this
-    /// message's staging folder — home Wi-Fi only, as everywhere else. The
-    /// page and its folder are taken at the pick: a swipe while a photo is
-    /// still on its way never carries it to another terminal's message.
-    private func upload(_ items: [PhotosPickerItem]) async {
-        let owner = stagingId
-        let page = terminalTab
-        guard !uploadingOwners.contains(owner) else { return }
-        uploadingOwners.insert(owner)
-        // The picker is free again at once: another page may pick its own.
-        picked = []
-        defer { uploadingOwners.remove(owner) }
-        note = ""
-        var count = staged.count
-        for item in items {
-            guard count < CommAttach.maxPhotos else { break }
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  !data.isEmpty else {
-                say("that photo could not be read", for: page)
-                continue
-            }
-            guard data.count <= CommAttach.maxBytes else {
-                say("that file is larger than 20 MB", for: page)
-                continue
-            }
-            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-            let result = await client.upload(stagingId: owner,
-                                             name: "photo-\(count + 1).\(ext)",
-                                             data: data)
-            if result.ok, !result.detail.isEmpty {
-                count += 1
-                keepPhoto(result.detail, owner: owner, page: page)
-            } else {
-                say(result.detail.isEmpty ? "that photo did not reach the Mac" : result.detail,
-                    for: page)
-            }
-        }
-    }
-
-    /// An uploaded photo joins the message it was picked for: the showing
-    /// one while its folder is still the dock's, else the parked message in
-    /// that folder, else the page it was picked on (parked, if the person
-    /// has swiped away; dropped if the Mac has closed that terminal).
-    private func keepPhoto(_ path: String, owner: String, page: String) {
-        if stagingId == owner {
-            staged.append(path)
-        } else if let key = parked.first(where: { $0.value.stagingId == owner })?.key {
-            parked[key]?.staged.append(path)
-        } else if page != terminalTab {
-            guard MissionPages.ids(extra: extraIds).contains(page) else { return }
-            var entry = parked[page]
-                ?? MissionPages.Parked(draft: "", staged: [], stagingId: owner)
-            entry.staged.append(path)
-            parked[page] = entry
-        } else {
-            staged.append(path)
-        }
-    }
-
-    // MARK: the controls (End, or Close on an extra terminal tab)
-
-    /// The page's own control: Close on an extra terminal (that terminal,
-    /// whichever page shows when the confirmation is answered), End on main.
-    private func controls(for id: String) -> some View {
-        AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 8) {
-            if !id.isEmpty {
-                DecryptButton(role: .destructive, action: {
-                    closingTab = id
-                    confirmClose = true
-                }) {
-                    Text(MissionTabRules.closeVerb)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(Theme.dim)
-                        .frame(minHeight: 44)
-                }
-                .accessibilityLabel("Close this Lead Agents terminal")
-            } else if CommRules.showsEnd(status: status(for: id)) {
-                // End arms only; the confirm is the pair under the header
-                // (`endConfirm`), never a second press on this spot. Armed,
-                // this button rests inert so a double tap lands on nothing.
-                let armed = arm.missionEnd != nil
-                DecryptButton(action: { arm.arm(.missionEnd) }) {
-                    Text(CommRules.endVerb)
-                        .font(Theme.Text.meta.mono())
-                        .foregroundStyle(armed ? Theme.faint : Theme.dim)
-                        .frame(minHeight: 44)
-                }
-                .disabled(armed)
-                .accessibilityLabel("End Lead Agents")
-                .accessibilityHint("Asks to confirm below")
-            }
-        }
-    }
-
-    /// End's inline confirmation (UI audit B2), the agent screen's
-    /// `quietConfirm`: the question, then Cancel and End side by side on
-    /// their own line under the header, away from the spot that armed it.
-    private var endConfirm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(CommRules.endQuestion)
-                .font(Theme.Text.body.prose(.medium))
-                .foregroundStyle(Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 12) {
-                DecryptButton("Cancel") { arm.disarm() }
-                    .buttonStyle(AlarmOutline(variant: .quiet))
-                    .frame(maxWidth: .infinity)
-                DecryptButton(CommRules.endVerb) { end() }
-                    .buttonStyle(AlarmOutline(variant: .danger))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("Confirm end Lead Agents")
-            }
-        }
     }
 
     // MARK: the writes
@@ -1247,40 +1164,25 @@ struct CommView: View {
         }
     }
 
-    /// The Chief Agent tab while the Chief Agent is not running: his face, one
-    /// sentence and Open.
+    /// The Chief Agent tab while the Chief Agent is not running: his off,
+    /// starting or older-Mac page.
     private var chiefClosed: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                ChiefAgentIntro()
-                if !mission.available {
-                    Text(Self.olderMacSentence)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    DecryptButton(action: { openChief(force: true) }) {
-                        Text(opening ? ChiefAgent.opening : ChiefAgent.openVerb)
-                            .font(Theme.Text.meta.mono())
-                            .frame(minHeight: 44)
-                    }
-                    .disabled(opening)
-                    refusal
-                }
+            VStack(spacing: Look.Size.gap) {
+                ChiefAgentIntro(page: !mission.available ? .older : opening ? .starting : .off,
+                                start: { openChief(force: true) })
+                if mission.available, !opening { refusal }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await client.refreshNow() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(ChatInk.bg)
     }
 
-    /// A chip: Stop is the Escape key, sent as a keystroke with no bubble;
-    /// every other chip is Send with the chip's question as the line.
+    /// A phrase: Stop is the Escape key, sent as a keystroke with no bubble;
+    /// every other phrase is Send with its question as the line.
     private func press(_ question: String) {
-        guard CommRules.isKey(question) else { send(question, ownWords: false); return }
+        guard CommRules.isKey(question) else { send(question); return }
         let sid = activeSessionId
         guard !sid.isEmpty, CommRules.canAsk(status: status) else { return }
         Haptics.light()
@@ -1294,100 +1196,66 @@ struct CommView: View {
         }
     }
 
-    /// One line through the text route. The words show at once as the
-    /// person's bubble (`CommChat.Echo`), marked sent once the Mac took
-    /// them, orange with the Mac's words if it refused; a chip is Send with
-    /// the chip's question as the line.
-    private func send(_ text: String, ownWords: Bool = true) {
+    /// One line through the text route, **queued** (`client.enqueue`): the
+    /// words show at once as the person's bubble (`ChatOutgoing`), wait for
+    /// the Mac when it is away, and stay with the reason and a way to try
+    /// again when they could not go. The field empties only once the line is
+    /// written down. `pressed` is a phrase from the menu; without it the
+    /// showing draft goes.
+    private func send(_ pressed: String? = nil) {
+        let key = draftKey
+        let draft = drafts.draft(key)
+        // An unchanged phrase sent from the field is a pressed line.
+        let typed = pressed == nil && !MessageFieldRules.isPhrase(draft.text)
         // Line breaks survive (`message`, as the Mac sends): the daemon's
         // text route fences them as one bracketed paste for both doors.
-        let line = CommRules.message(from: text)
-        let sid = activeSessionId
-        let photos = text == draft ? staged : []
+        let line = CommRules.message(from: pressed ?? draft.text)
+        let photos = pressed == nil ? draft.paths : []
         // Over the cap is refused in words, never clamped.
-        if text == draft, overCap { say(CommRules.overCapLine(length: draftLength), for: terminalTab); return }
+        let length = CommRules.length(of: draft.text)
+        if pressed == nil, length > CommRules.maxChars {
+            say(CommRules.overCapLine(length: length), for: terminalTab)
+            return
+        }
+        let sid = activeSessionId
         guard !line.isEmpty || !photos.isEmpty, !sid.isEmpty,
-              CommRules.canAsk(status: status) else { return }
+              CommRules.canAsk(status: status),
+              pressed != nil || !draft.uploading else { return }
         note = ""
-        let echo = CommChat.Echo(id: UUID().uuidString,
-                                 text: CommAttach.echoText(line, photos: photos.count),
-                                 sentAt: Date().timeIntervalSince1970)
-        // A refused bubble stays until the person has seen it: the next
-        // send never wipes it (it was the second message vanishing).
-        var list = echoes[sid] ?? []
-        list.append(echo)
-        echoes[sid] = Array(list.suffix(CommAttach.keptEchoes))
-        if !photos.isEmpty {
-            staged = []
-            stagingId = UUID().uuidString.lowercased()
-        }
-        if text == draft {
-            // The words scramble away and the dock plays the Enter episode.
-            let stamp = CyberClock.now
-            sentAt = stamp
-            draft = ""
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(CyberField.enterTime + 0.1))
-                if sentAt == stamp { sentAt = nil }
-            }
-        }
-        Haptics.light()
+        let page = terminalTab
         var fields = ["session_id": sid, "text": line]
         if !photos.isEmpty { fields["attachments"] = photos.joined(separator: "\n") }
-        let previous = sendChain
         // His open single pick-one question: the line answers it in the
         // person's own words instead of being typed (the Mac refuses a typed
         // line while a question is open). Photos keep the typed route, and so
-        // does a pressed line ("/clear", a chip), which is no answer.
-        let own = ownWords && photos.isEmpty ? ownWordsQuestion : nil
-        sendChain = Task { @MainActor in
-            // In order, one at a time: wait for the line before this one.
-            await previous?.value
+        // does a pressed line ("/clear", a phrase), which is no answer.
+        let own = typed && photos.isEmpty ? ownWordsQuestion : nil
+        Task { @MainActor in
+            let refusal: String
             if let own {
-                let refusal = await AnswerBox.answerInOwnWords(
+                refusal = await AnswerBox.answerInOwnWords(
                     text: CommRules.line(from: line), question: own,
                     session: sid, client: client)
-                guard var held = echoes[sid],
-                      let at = held.firstIndex(where: { $0.id == echo.id }) else { return }
-                if refusal.isEmpty { held[at].taken = true } else { held[at].refusal = refusal }
-                echoes[sid] = held
-                return
+            } else {
+                let result = await client.enqueue(action: PhoneActions.terminalInput,
+                                                  fields: fields, scope: sid)
+                refusal = result.ok ? "" : result.detail
             }
-            // No state re-read after the write: the bubble is already on
-            // screen and the conversation follow says when it landed. The
-            // re-read is what held the send lock for a minute from away.
-            var result = await client.post(
-                action: PhoneActions.terminalInput,
-                fields: fields, refreshAfter: false)
-            // Another writer on this session (a chip, a permission answer)
-            // still holds the lock: wait it out briefly instead of refusing.
-            var tries = 0
-            while !result.ok, result.detail == PhoneClient.stillSendingRefusal,
-                  tries < CommAttach.lockRetries {
-                tries += 1
-                try? await Task.sleep(for: .milliseconds(500))
-                result = await client.post(
-                    action: PhoneActions.terminalInput,
-                    fields: fields, refreshAfter: false)
-            }
-            guard var held = echoes[sid],
-                  let at = held.firstIndex(where: { $0.id == echo.id }) else { return }
-            if result.ok { held[at].taken = true } else { held[at].refusal = result.detail }
-            echoes[sid] = held
+            // Refused before it was written down: the words stay where they
+            // are, with the reason.
+            guard refusal.isEmpty else { say(refusal, for: page); return }
+            Haptics.light()
+            guard pressed == nil else { return }
+            drafts.sent(key, text: draft.text, paths: photos)
+            fullHeight = false
+            // On its way: the keyboard goes and the bar comes back.
+            composerFocused = false
         }
     }
 
     /// A hold's release was decided, so the engine stopping under it is not
     /// also counted as a tap.
     @State private var holdEnded = false
-
-    /// A queue link (`bobphone://chief?pane=queue`) brought his tab
-    /// forward: show the Queue side, also when it was left on Chat. Held
-    /// until he is listed as running, the pane existing only then.
-    private func showQueueIfAsked() {
-        guard chief, selected, !chiefTabId.isEmpty else { return }
-        if router.takeQueue() { chiefPane = .queue }
-    }
 
     /// A talk link (`bobphone://chief?talk=1`) brought the Chief Agent's chat
     /// forward: start the microphone once, only when his chat is showing and
@@ -1396,11 +1264,23 @@ struct CommView: View {
     private func armTalkIfAsked() {
         guard chief, selected, !chiefTabId.isEmpty, !opening else { return }
         guard router.takeTalk() else { return }
-        chiefPane = .chat           // the only stop button is on his chat
         guard ChiefTalkRules.armsOnArrival(talk: true, listening: voice.isListening("comm.ask")) else { return }
+        switch ChatPageRules.talkArrival(over: ask) {
+        case .listen: break
+        case .bringFieldBack: dismissedAsk = row?.0.questionList.first {
+            !$0.text.isEmpty || !$0.options.isEmpty
+        }?.id ?? ""
+        case .refuse(let why):
+            say(why, for: terminalTab)
+            return
+        }
         talkEntry = router.talkEntry
         Task { @MainActor in
-            await DictationEngine.shared.start(field: "comm.ask", text: $draft)
+            let key = draftKey
+            await DictationEngine.shared.start(
+                field: "comm.ask",
+                text: Binding(get: { drafts.text(key) }, set: { drafts.setText($0, for: key) }))
+            if ask != .none { DictationEngine.shared.stop(.system) }
             // Armed only once listening really began (a refusal leaves it off).
             armedTalk = DictationEngine.shared.isListening("comm.ask")
         }
@@ -1429,16 +1309,16 @@ struct CommView: View {
                     : ChiefTalkRules.notReadyLine, for: terminalTab)
         case .send:
             word = "sent"
-            send(draft)
+            send()
         case .other:
             // Answers his open question in the person's own words: `send`
             // routes the line to the own-words write while it is open.
             word = "other"
-            send(draft)
+            send()
         case .pick(let index):
             word = "picked"
             // Only what the hold added goes; what was typed before stays.
-            draft = preHold
+            drafts.setText(preHold, for: draftKey)
             guard let asked = single, !activeSessionId.isEmpty else { break }
             let sid = activeSessionId
             Task { @MainActor in
@@ -1674,5 +1554,22 @@ enum CommAttach {
         guard photos > 0 else { return line }
         let tag = photos == 1 ? "[1 photo]" : "[\(photos) photos]"
         return line.isEmpty ? tag : "\(line) \(tag)"
+    }
+}
+
+/// The leads' chat pushed over Agents. Its screen word stays `comm`.
+struct LeadsPush: ViewModifier {
+    @Binding var open: Bool
+    @ObservedObject var client: PhoneClient
+    /// Whether Agents is the tab in front: only then is the chat watched.
+    let front: Bool
+
+    func body(content: Content) -> some View {
+        content.navigationDestination(isPresented: $open) {
+            CommView(client: client, selected: front && open)
+                .toolbar(.hidden, for: .navigationBar)
+                .onAppear { PhoneAnalytics.shared.pushOverlay("comm") }
+                .onDisappear { PhoneAnalytics.shared.popOverlay("comm") }
+        }
     }
 }

@@ -40,7 +40,9 @@ enum MenuSection: String, CaseIterable, Hashable, Identifiable {
     /// (`MenuView.visible`) — a dim row that opens a "not yet" page is a
     /// promise the phone cannot keep, so it is simply absent.
     static var onGrid: [MenuSection] {
-        allCases.filter { $0 != .usage && $0 != .designSystem && $0 != .fleet }
+        allCases.filter {
+            $0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm
+        }
     }
 
     /// One plain line on what is inside. No live counts.

@@ -55,10 +55,12 @@ import subprocess
 import threading
 import time
 from datetime import datetime
+from typing import Optional
 
 from . import (background_watch, bearings, board_queue, chat_names, chief, dispatch, identity,
                limit_resume, live_activity, mission, paths, session_io)
-from . import lead_fresh, lead_permission, lead_route
+from . import input_draft, lead_fresh, lead_permission, lead_route
+from . import steering
 from .board import LIVE_RUN_STATES, MAX_QUEUED_PER_PROJECT
 from .daemon_handoff_verbs import MAX_WORD_CHARS
 from .work_record import argv_subjects, git_env
@@ -619,8 +621,16 @@ class ChiefMixin:
                 (self.__dict__.get("_pending_questions") or {}).get(sid):
             return False
         if addressed:
-            return self._turn_over(sid)
-        return self._reconciled_categories().get(sid) in ("waiting", "sleeping")
+            ready = self._turn_over(sid)
+        else:
+            ready = self._reconciled_categories().get(sid) in ("waiting",
+                                                               "sleeping")
+        # Asked last: only a tab otherwise ready has its box read.
+        return ready and not self._delegate_draft(sid)
+
+    def _delegate_draft(self, sid: str) -> bool:
+        """Somebody's unsent words sit in this tab's input box."""
+        return bool(sid) and self._input_draft(sid)
 
     def _delegate_limit_stopped(self, sid: str) -> bool:
         """Whether `sid` holds a usage-limit card (`limit_resume`)."""
@@ -745,9 +755,14 @@ class ChiefMixin:
                     if lead else None)
 
         async def as_it_is(words: str, because: str, how: str = "kept"):
+            stamp = self._permission_stamp(tab)
             ok, detail = await self._delegate_send(
                 session_id, sid, target, text, entry["label"],
                 kind="handoff", cards=cards, job=job(how, because))
+            if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+                return self._delegate_queue(
+                    session_id, target, tab, text, entry["label"], tied=False,
+                    cards=self._permission_since(cards, tab, stamp))
             if not ok:
                 return False, f"{where} could not be reached: {detail}"
             return True, words
@@ -782,16 +797,24 @@ class ChiefMixin:
         # after it (`_asker_clearing`).
         clearing = self._chief_state().setdefault("clearing", set())
         clearing.add(tab)
+        stamp = self._permission_stamp(tab)
         try:
+            # A Support tab gets a `still` too: it marks Dark Army's own
+            # clear, which never goes over a draft.
             ok, detail = await self.wrap_up_session(
                 sid, still=(lambda: not self._lead_block(tab, sid))
-                if lead else None)
+                if lead else (lambda: True))
         finally:
             clearing.discard(tab)
-        if not ok:
-            return False, f"{where} could not be cleared: {detail}"
+        cards = self._permission_since(cards, tab, stamp)
         if mine and mine["revoked"] and cards is None:
             cards = []
+        if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+            return self._delegate_queue(
+                session_id, target, tab, text, entry["label"], tied=False,
+                cards=cards, new_job=lead)
+        if not ok:
+            return False, f"{where} could not be cleared: {detail}"
         cleared = job("cleared")
         if lead:
             self._lead_record(tab, sid)["fresh_at"] = time.time()
@@ -822,6 +845,8 @@ class ChiefMixin:
             words = ("starting"
                      if time.time() - opened < chief.DELIVERY_WAIT_SECONDS
                      else "idle, not reporting yet")
+        elif self._turn_over(sid) and self._delegate_draft(sid):
+            words = "has unsent words in its input box"
         elif self._delegate_ready(sid):
             words = "free"
         elif self._delegate_parked(sid):
@@ -972,15 +997,19 @@ class ChiefMixin:
         state = self._chief_state()
         sending = state.setdefault("sending", set())
         sending.add(sid)
+        routes = self.__dict__.setdefault("_draft_routes", {})
+        routes[sid] = "handoff"
         try:
             # A take-back during the typing strips the card off this list.
             tab = next((p["tab"] for p in self._delegate_pool(target)
                         if p["session_id"] == sid),
                        "") if target == "mission" else ""
             with self._delegate_carrying(cards, tab) as typed:
-                ok, detail = await self.reply_to_session(sid, text)
+                with steering.composing():
+                    ok, detail = await self.reply_to_session(sid, text)
         finally:
             sending.discard(sid)
+            routes.pop(sid, None)
         if not ok:
             return False, detail
         before = str(row.get("last_text") or "")
@@ -1089,6 +1118,8 @@ class ChiefMixin:
         detail = "it did not become ready in time"
         seen_working = False
         handed_over, handover_seen = 0.0, False
+        drafted = False
+        meta: dict = {}
         cancelled = False
         label = next((p["label"] for p in self._delegate_pool(target)
                       if p["tab"] == tab), "")
@@ -1119,13 +1150,18 @@ class ChiefMixin:
                     continue
                 row = self._chief_row(sid)[0] or {}
                 if self._reconciled_categories().get(sid) == "running":
+                    drafted = False      # whatever was there has been sent
                     seen_working = True
                     handover_seen = bool(handed_over)
                     continue
                 if fresh and not (seen_working or row.get("last_text")):
                     continue
                 if not self._delegate_ready(sid):
+                    drafted = self._delegate_draft(sid)
+                    if drafted:
+                        self._note_draft_held(sid, route="handoff")
                     continue
+                drafted = False
                 if handed_over and not handover_seen and (
                         loop.time() - handed_over
                         < chief.HANDOVER_SETTLE_SECONDS):
@@ -1139,6 +1175,9 @@ class ChiefMixin:
                             held["handover"] = ""
                             self._chief_save_lines()
                         continue
+                    if self._lead_line_held(sid):
+                        drafted = True
+                        continue             # kept for an empty box
                     handover = ""            # the job is typed anyway
                 if held:
                     held["typing"] = True     # too late to swap the words
@@ -1161,6 +1200,13 @@ class ChiefMixin:
                                 e["conv"] = sid
                         self._chief_save_lines()
                     return
+                if detail == session_io.PTY_DRAFT_REFUSAL:
+                    drafted = True           # nothing was typed: wait on
+                    detail = "it did not become ready in time"
+                    if held:
+                        held["typing"] = False
+                        self._chief_save_lines()
+                    continue
                 break
         except asyncio.CancelledError:
             # A shutdown leaves the job in the file; a swap has its own entry.
@@ -1174,8 +1220,21 @@ class ChiefMixin:
             if not cancelled and state["pending"].get(tab) in (
                     None, asyncio.current_task()):
                 state["pending"].pop(tab, None)
-                state.setdefault("pending_meta", {}).pop(tab, None)
+                meta = state.setdefault("pending_meta", {}).pop(tab, None) or {}
                 self._chief_save_lines()
+        if drafted:
+            # A draft outlasting the deadline never drops the work: it goes
+            # first in the tab's line, hand-over and all, under the line's
+            # three-hour hold.
+            owed = "" if handed_over else handover
+            ok, detail = self._delegate_queue(
+                session_id, target, tab, meta.get("text", text), label,
+                cards=meta.get("cards", cards), front=True,
+                at=meta.get("at"), handover=owed,
+                withdrawn=replaced[0] if replaced else 0)
+            if ok:
+                return
+            detail = "it has unsent words in its input box"
         if replaced:
             self._chief_replaced(replaced[0], "returned", replaced[1])
         self._chief_note(f"\u26a0 {chief.who_of(target, label)} did not get "
@@ -1238,8 +1297,15 @@ class ChiefMixin:
                     current = next((p["session_id"]
                                     for p in self._delegate_pool(target)
                                     if p["tab"] == tab), old_sid)
+                    # Only its own `/clear`, or a box that cannot be read:
+                    # never a person's words.
+                    box = self._read_input_box(handle)
                     if (current == old_sid
-                            and self._input_line_still_clear(old_sid)):
+                            and self._input_line_still_clear(old_sid)
+                            and (box.state == input_draft.UNREAD
+                                 or (box.state == input_draft.DRAFT
+                                     and input_draft.same_words(
+                                         box.text, "/clear")))):
                         wiped = bool(self._pty.write(handle,
                                                      INPUT_LINE_CLEAR))
                 logger.info("clear before a hand-off did not take on %s; "
@@ -1347,7 +1413,9 @@ class ChiefMixin:
                         kind: str = "handoff", card: str = "",
                         now: bool = False, withdrawn: int = 0,
                         cards=None, new_job: bool = False,
-                        route: str = "") -> tuple:
+                        route: str = "", front: bool = False,
+                        at: Optional[float] = None,
+                        handover: str = "") -> tuple:
         """A hand-off to a named tab that is busy waits in that tab's line,
         and Dark Army delivers it when the tab finishes. `(ok, detail)`.
 
@@ -1373,8 +1441,10 @@ class ChiefMixin:
         where = chief.who_of(target, label)
         # A cancel's notice (the one milestone sent `now`) is never refused
         # for a full line: the Lead must not start the card again.
+        # `front`: work already accepted, back from a delivery that waited
+        # out a draft. It is never refused for a full line.
         if len(line) >= chief.MAX_QUEUED_PER_TAB and not (
-                now and kind == "milestone"):
+                (now and kind == "milestone") or front):
             return False, CHIEF_TAB_LINE_FULL_REFUSAL.format(
                 who=where, n=len(line))
         conv = ""
@@ -1383,7 +1453,7 @@ class ChiefMixin:
             here = next((p for p in self._delegate_pool(target)
                          if p["tab"] == tab), None)
             conv = str((here or {}).get("session_id") or "")
-        entry = {"text": text, "at": time.time(), "conv": conv,
+        entry = {"text": text, "at": float(at or time.time()), "conv": conv,
                  "target": target, "label": label, "tied": bool(tied),
                  "kind": kind, "card": card, "now": bool(now),
                  "cards": cards, "new_job": bool(new_job),
@@ -1391,9 +1461,12 @@ class ChiefMixin:
         if route:
             # A routed question (`lead_route.py`): its card. Never saved.
             entry["route"] = route
+        if handover:
+            # Typed before the words (`_delegate_queued`).
+            entry["handover"] = handover
         # A replacing hand-off is first in line: it is read before anything
         # already waiting.
-        if now:
+        if now or front:
             line.insert(0, entry)
         else:
             line.append(entry)
@@ -1403,9 +1476,17 @@ class ChiefMixin:
             tasks[tab] = asyncio.ensure_future(
                 self._delegate_queued(session_id, target, tab))
         ahead = len(line) - 1
+        after = f" ({ahead} ahead of it)" if ahead else ""
+        sid = next((p["session_id"] for p in self._delegate_pool(target)
+                    if p["tab"] == tab), "")
+        if conv and sid and (now or self._turn_over(sid)) \
+                and self._delegate_draft(sid):
+            self._note_draft_held(sid, route="handoff")
+            return True, (f"{where} has unsent words in its input box; Dark "
+                          "Army hands this over the moment they are sent or "
+                          "cleared" + after)
         return True, (f"{where} is busy; Dark Army hands this over the moment "
-                      "it finishes" + (f" ({ahead} ahead of it)" if ahead
-                                       else ""))
+                      "it finishes" + after)
 
     def _chief_waiting_by_session(self) -> dict:
         """`{session id: [waiting hand-off]}` for each Lead tab with a line,
@@ -1505,9 +1586,14 @@ class ChiefMixin:
             (self.__dict__.get("_questions") or {}).get(sid)
             or (self.__dict__.get("_pending_questions") or {}).get(sid))
         limit = self._delegate_limit_stopped(sid)
+        line = state.get("queued", {}).get(tab) or []
+        # The draft is what blocks only once the turn is over, or for a
+        # replacing hand-off, which does not wait for it.
+        draft = (over or bool(line and line[0].get("now"))) \
+            and self._delegate_draft(sid)
         answer = over and sid in state["delegations"]
         loop = False
-        if not (prompt or question or limit or over):
+        if not (prompt or question or limit or over or draft):
             seen = state.setdefault("loop_seen", {})
             now = time.time()
             at, loop = seen.get(sid, (0.0, False))
@@ -1524,8 +1610,8 @@ class ChiefMixin:
                                      exc_info=True)
                 loop = bool(got) and chief.is_wait_loop(got[2])
                 seen[sid] = (now, loop)
-        return chief.held_why(prompt=prompt, question=question, limit=limit,
-                              answer=answer, loop=loop)
+        return chief.held_why(prompt=prompt, question=question, draft=draft,
+                              limit=limit, answer=answer, loop=loop)
 
     def _held_lines_pass(self, state: dict, now: float) -> list:
         """The `\u29d7 Held` lines: one when a tab's oldest message has waited
@@ -1774,9 +1860,18 @@ class ChiefMixin:
             return True, (f"{where} reads this one as soon as the tab is "
                           f"ready{taken}")
         if self._delegate_free(entry, addressed=True):
+            stamp = self._permission_stamp(tab)
             ok, detail = await self._delegate_send(
                 session_id, sid, target, text, entry["label"],
                 kind="handoff", cards=cards)
+            if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+                ok, detail = self._delegate_queue(
+                    session_id, target, tab, text, entry["label"], now=True,
+                    withdrawn=len(gone),
+                    cards=self._permission_since(cards, tab, stamp))
+                if ok:
+                    self._chief_rebrief(tab, message)
+                return ok, f"{detail}{taken}"
             if not ok:
                 return False, f"{where} could not be reached: {detail}{taken}"
             self._chief_replaced(len(gone), "idle", started)
@@ -1796,7 +1891,8 @@ class ChiefMixin:
                                  label: str, line: list) -> None:
         """Type the replacing hand-off at the head of the line into a tab
         that is working. A refusal that typed nothing puts it back first."""
-        from .daemon import (PROMPT_BLOCKED_REFUSAL, TERMINAL_PROMPT_REFUSAL,
+        from .daemon import (PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL,
+                             TERMINAL_PROMPT_REFUSAL,
                              TERMINAL_QUESTION_REFUSAL)
         item = line.pop(0)
         self._chief_save_lines()
@@ -1815,7 +1911,7 @@ class ChiefMixin:
             return
         where = chief.who_of(target, label)
         if reason in (TERMINAL_PROMPT_REFUSAL, TERMINAL_QUESTION_REFUSAL,
-                      PROMPT_BLOCKED_REFUSAL):
+                      PROMPT_BLOCKED_REFUSAL, TERMINAL_DRAFT_REFUSAL):
             # Only a newer hand-off replaces a hand-off: a cancel's notice
             # beside one is neither replaced by it nor replaces it.
             if item.get("kind", "handoff") == "handoff" and any(
@@ -1881,11 +1977,9 @@ class ChiefMixin:
         # the person typing (`_permission_typed`).
         sending = state.setdefault("sending", set())
         sending.add(sid)
-        # Outside the steering lane, so said here (`_fast_typed`).
-        self._fast_wrote(sid)
         try:
-            typed = await self._reply_to_hosted_terminal(
-                sid, chief.lead_wait_nudge(held))
+            typed = await self._chief_line(
+                "lead_nudge", sid, chief.lead_wait_nudge(held), "other")
             if typed and typed[0]:
                 # Dark Army's own prompt: the Lead's report after it is still
                 # the answer to the hand-off.
@@ -1906,6 +2000,65 @@ class ChiefMixin:
                 "nth": len(rec["calls"])})
         except Exception:
             logger.debug("could not count a wait nudge", exc_info=True)
+
+    async def _line_handover(self, sid: str, item: dict) -> bool:
+        """`item` carries a hand-over still owed to its tab's fresh chat
+        (a delivery that waited out a draft): type it, then give its turn
+        time to start. True while the words themselves must wait."""
+        if item.get("handover"):
+            if await self._lead_line(sid, item["handover"]):
+                item.update(handover="", handed_over=time.time())
+                self._chief_save_lines()
+                return True
+            if self._lead_line_held(sid):
+                return True
+            item["handover"] = ""          # the job is typed anyway
+            return False
+        return (time.time() - item["handed_over"]
+                < chief.HANDOVER_SETTLE_SECONDS)
+
+    # --- Dark Army's own lines, in the session's lane ----------------------
+
+    async def _chief_line_now(self, sid: str, text: str,
+                              route: str = "other") -> tuple:
+        """`_chief_line`'s body, at its turn. The fast track's one-shot mark
+        (`_fast_wrote`: the next prompt is not the person's) is made here,
+        after the draft check and right before the typing, so a prompt sent
+        ahead in the lane cannot spend it; a line that left nothing on the
+        input line takes it back."""
+        if not await self._input_line_ready(sid, route=route):
+            return False, session_io.PTY_DRAFT_REFUSAL
+        # A dialog or an answer in flight refuses it below: no mark then.
+        blocked = (sid in self._prompts_by_session()
+                   or self._question_open(sid) or sid in self._answering)
+        marks = self._fast_marks(sid)
+        if not blocked:
+            self._fast_wrote(sid)
+        with steering.composing():
+            answer = await self._reply_to_hosted_terminal(sid, text)
+        ok, detail = answer if answer is not None else (False, "")
+        if not blocked and not ok and detail not in (
+                session_io.PTY_TYPED_NOT_SENT_REFUSAL,
+                session_io.PTY_BUSY_REFUSAL):
+            self._fast_unwrote(sid, marks)
+        return ok, detail
+
+    async def _chief_line(self, kind: str, sid: str, text: str,
+                          route: str) -> tuple:
+        """One line of Dark Army's own, typed at its turn in the session's
+        steering lane, so the person's keys wait behind its Enter. Waits for
+        the typing itself: a "queued" answer would call a briefing delivered
+        that was not typed. A full lane is a refusal."""
+        routes = self.__dict__.setdefault("_draft_routes", {})
+        routes[sid] = route
+        try:
+            future = self._steer_nowait(
+                kind, sid, lambda: self._chief_line_now(sid, text, route))
+            if future is None:
+                return False, steering.STEER_FULL_REFUSAL
+            return await asyncio.shield(future)
+        finally:
+            routes.pop(sid, None)
 
     async def _delegate_queued(self, session_id: str, target: str,
                                tab: str) -> None:
@@ -1944,7 +2097,10 @@ class ChiefMixin:
                     e.get("at") or time.time()) > chief.QUEUED_WAIT_SECONDS]
                 if late:
                     line[:] = [e for e in line if e not in late]
-                    self._chief_held_back(target, label, "stayed_busy", late)
+                    held_by = state.get("holds", {}).get(tab) or {}
+                    self._chief_held_back(
+                        target, label, "draft" if held_by.get("why") == "draft"
+                        else "stayed_busy", late)
                     self._chief_save_lines()
                     continue
                 entry = next((p for p in self._delegate_pool(target)
@@ -2001,22 +2157,28 @@ class ChiefMixin:
                     # nor behind a running hand-off; never over a dialog.
                     before = len(line)
                     if (self._input_line_still_clear(sid)
-                            and not self._delegate_limit_stopped(sid)):
+                            and not self._delegate_limit_stopped(sid)
+                            and not self._delegate_draft(sid)):
                         await self._delegate_mid_turn(
                             session_id, sid, target, label, line)
                     if len(line) < before:              # one was read
                         state.setdefault("holds", {}).pop(tab, None)
                     if line:
-                        self._chief_note_hold(
-                            tab, await self._delegate_hold_why(tab, sid))
+                        why_held = await self._delegate_hold_why(tab, sid)
+                        if why_held == "draft":
+                            self._note_draft_held(sid, route="handoff")
+                        self._chief_note_hold(tab, why_held)
                     await self._delegate_rebalance(session_id, target, tab,
                                                    line, label)
                     continue
                 if sid in state["delegations"] or not self._delegate_ready(
                         sid, addressed=True):
-                    self._chief_note_hold(
-                        tab, "note" if line[0].get("noted_at")
-                        else await self._delegate_hold_why(tab, sid))
+                    why_held = await self._delegate_hold_why(tab, sid)
+                    if why_held == "draft":
+                        self._note_draft_held(sid, route="handoff")
+                    elif line and line[0].get("noted_at"):
+                        why_held = "note"
+                    self._chief_note_hold(tab, why_held)
                     await self._delegate_rebalance(session_id, target, tab,
                                                    line, label)
                     if target == "mission" and not self._turn_over(sid):
@@ -2028,6 +2190,13 @@ class ChiefMixin:
                     continue
                 if tab in taking:          # taken during the awaits above
                     continue
+                if (line[0].get("handover") and not line[0].get("new_job")
+                        or line[0].get("handed_over")):
+                    head = line[0]
+                    if await self._line_handover(sid, head):
+                        continue
+                    if not line or line[0] is not head:
+                        continue             # withdrawn during the await
                 if (target == "mission" and line[0].get("new_job")
                         and line[0].get("kind", "handoff") == "handoff"):
                     item = line[0]
@@ -2037,6 +2206,7 @@ class ChiefMixin:
                         await self._delegate_rebalance(session_id, target, tab,
                                                        line, label)
                     continue
+                stamp = self._permission_stamp(tab)
                 item = line.pop(0)
                 state.setdefault("holds", {}).pop(tab, None)
                 self._chief_save_lines()
@@ -2053,6 +2223,16 @@ class ChiefMixin:
                         **routed)
                 finally:
                     taking.discard(tab)
+                if not ok and reason == session_io.PTY_DRAFT_REFUSAL:
+                    # Typed into nothing: back at its place, behind a
+                    # replacing hand-off that arrived meanwhile.
+                    self._permission_restamp(item, tab, stamp)
+                    place = 1 if (line and line[0].get("now")
+                                  and not item.get("now")) else 0
+                    line.insert(place, item)
+                    self._chief_note_hold(tab, "draft")
+                    self._chief_save_lines()
+                    continue
                 if (ok and item.get("now")
                         and item.get("kind", "handoff") == "handoff"):
                     self._chief_replaced(item.get("withdrawn", 0), "idle",
@@ -2454,10 +2634,16 @@ class ChiefMixin:
                                "its cards stay with it"
                                + ("" if ready else
                                   " (once it finishes what it is doing)"))))
+                stamp = self._permission_stamp(tab)
                 ok, detail = await self._delegate_send(
                     session_id, entry["session_id"], target, text,
                     entry["label"], kind="handoff", cards=cards,
                     job=self._lead_job("fresh", "none", True, tab))
+                if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+                    return self._with_states(target, self._delegate_queue(
+                        session_id, target, tab, text, entry["label"],
+                        cards=self._permission_since(cards, tab, stamp),
+                        new_job=True))
                 if not ok:
                     return False, f"{who} could not be reached: {detail}"
                 return self._with_states(target, (True, f"handed to {where}"))
@@ -2465,9 +2651,14 @@ class ChiefMixin:
                 queued = self._delegate_queue(session_id, target, tab, text,
                                               entry["label"], cards=cards)
                 return self._with_states(target, queued)
+            stamp = self._permission_stamp(tab)
             ok, detail = await self._delegate_send(
                 session_id, entry["session_id"], target, text, entry["label"],
                 kind="handoff", cards=cards)
+            if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+                return self._with_states(target, self._delegate_queue(
+                    session_id, target, tab, text, entry["label"],
+                    cards=self._permission_since(cards, tab, stamp)))
             if not ok:
                 return False, f"{who} could not be reached: {detail}"
             return self._with_states(target, (
@@ -4567,12 +4758,14 @@ class ChiefMixin:
             if not bob:
                 return False, "the Chief Agent is not open"
             if item.get("questions"):
-                ok, detail = await self.reply_to_session(
-                    bob, chief.multi_reply_text(len(item["questions"]),
-                                                answer))
+                with steering.composing():
+                    ok, detail = await self.reply_to_session(
+                        bob, chief.multi_reply_text(len(item["questions"]),
+                                                    answer))
             else:
-                ok, detail = await self.reply_to_session(
-                    bob, chief.next_answer_text(question, answer))
+                with steering.composing():
+                    ok, detail = await self.reply_to_session(
+                        bob, chief.next_answer_text(question, answer))
             if ok and give_back:
                 self._lead_route_back_to_chief(routed)
             return ok, detail
@@ -4580,8 +4773,9 @@ class ChiefMixin:
         if chief.DELEGATE_ANSWER_ROUTE == "chief":
             if not bob:
                 return False, "the Chief Agent is not open"
-            ok, detail = await self.reply_to_session(
-                bob, chief.relay_answer_text(who, question, answer))
+            with steering.composing():
+                ok, detail = await self.reply_to_session(
+                    bob, chief.relay_answer_text(who, question, answer))
             if ok and give_back:
                 self._lead_route_back_to_chief(routed)
             return ok, detail
@@ -4592,8 +4786,9 @@ class ChiefMixin:
                 or self._asker_clearing(entry["tab"])):
             if not bob:
                 return False, GONE_AND_NO_CHIEF_REFUSAL
-            ok, detail = await self.reply_to_session(
-                bob, chief.relay_answer_text(who, question, answer))
+            with steering.composing():
+                ok, detail = await self.reply_to_session(
+                    bob, chief.relay_answer_text(who, question, answer))
             if ok and give_back:
                 self._lead_route_back_to_chief(routed)
             return ok, detail
@@ -4608,12 +4803,19 @@ class ChiefMixin:
             # between the check and the add.
             taking = self._chief_state().setdefault("taking", set())
             taking.add(entry["tab"])
+            stamp = self._permission_stamp(entry["tab"])
             try:
                 ok, detail = await self._delegate_send(
                     bob, sid, target, text, entry["label"], kind="answer",
                     **again)
             finally:
                 taking.discard(entry["tab"])
+            if not ok and detail == session_io.PTY_DRAFT_REFUSAL:
+                ok, detail = self._delegate_queue(
+                    bob, target, entry["tab"], text, entry["label"],
+                    kind="answer",
+                    cards=self._permission_since(None, entry["tab"], stamp),
+                    **again)
         else:
             ok, detail = self._delegate_queue(
                 bob, target, entry["tab"], text, entry["label"],
@@ -5017,11 +5219,8 @@ class ChiefMixin:
         on the next tick: the lines stay gathered."""
         if await self.push_channel_event(bob, text, {"kind": "fleet"}):
             return True
-        self._fast_wrote(bob)
-        typed = await self._reply_to_hosted_terminal(bob, text)
-        if typed is None:
-            return False
-        ok, detail = typed
+        ok, detail = await self._chief_line(
+            "chief_briefing", bob, text, "briefing")
         if not ok:
             logger.info("the Chief Agent's briefing was not typed (%s)", detail)
         return bool(ok)

@@ -3920,7 +3920,7 @@ struct BoardCardSheet: View {
     /// SHA-256 of a plan's text as the daemon hashes it: the UTF-8 bytes,
     /// lowercase hex. `CryptoKit` rather than a hand-rolled digest — the two
     /// sides must agree exactly or every approval is refused.
-    static func digest(_ text: String) -> String {
+    nonisolated static func digest(_ text: String) -> String {
         SHA256.hash(data: Data(text.utf8))
             .map { String(format: "%02x", $0) }.joined()
     }

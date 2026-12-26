@@ -119,3 +119,15 @@ def test_the_picture_tool_uses_the_phone_it_was_given(monkeypatch, tmp_path):
     words = [w for a in ran for w in a]
     for verb in ("boot", "bootstatus", "shutdown", "create", "delete"):
         assert verb not in words, verb
+
+
+def test_the_picture_index_keeps_its_own_copy_of_each_drawing(tmp_path):
+    """The drawings come from a scratch folder that is cleared later."""
+    tool = _picture_tool()
+    drawings, out = tmp_path / "drawings", tmp_path / "out"
+    drawings.mkdir()
+    out.mkdir()
+    (drawings / "a.webp").write_bytes(b"drawing")
+    link = tool.keep_drawing(drawings / "a.webp", out)
+    (drawings / "a.webp").unlink()
+    assert link == "drawn/a.webp" and (out / link).read_bytes() == b"drawing"
