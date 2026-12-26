@@ -1062,7 +1062,13 @@ the chat's own scroll just before the frame is committed. Where the end comes
 to them (room opening below), the scroll view may take its new size after the
 geometry has reported it, so the arrival waits for those sizes
 (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of
-reach at them, when they scroll, or on a release. A button over the
+reach at them, when they scroll, or on a release. That arrival is only the
+quick way: **where the chat rests decides**. After each settle a reader who
+rests within reach of the end, or whose own last move reached it
+(`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`),
+counts as at the bottom, so the button and its count go and, where the end has
+moved on since, the chat follows. macOS 14 keeps the foot row's signal.
+A button over the
 lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).

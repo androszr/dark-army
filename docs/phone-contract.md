@@ -1333,6 +1333,10 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+That arrival is only the quick way: once no finger or fling moves the chat,
+where it rests decides (`CommChat.restsAtEnd`, `ChatPlaceKeeper.confirmRest`),
+so a reader at the end, or whose own last move reached it, has no button and is
+taken on to whatever landed in that moment.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.

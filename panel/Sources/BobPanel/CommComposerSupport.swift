@@ -309,6 +309,10 @@ enum CommDrop {
 final class CommPlaceKeeper {
     /// Whether the reader is scrolled up: only then is the place held.
     var reading: () -> Bool = { false }
+    /// A reader scrolled up whose chat has come to rest at the end, whatever
+    /// was heard on the way; `behind` when the end has moved on since
+    /// (`confirmRest`). Unset before macOS 15.
+    var rested: ((_ behind: Bool) -> Void)?
 
     private final class Held {
         weak var mark: CommPlaceMarkView?
@@ -339,6 +343,11 @@ final class CommPlaceKeeper {
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
+    /// Whether the reader's own moves have reached the end
+    /// (`CommChat.reachedEnd`), and where the chat was last seen.
+    private var reachedEnd = false
+    private var lastGap: CGFloat = 0
+    private var lastTop: CGFloat = 0
     private var boundsWatch: NSObjectProtocol?
     private var commitWatch: CFRunLoopObserver?
 
@@ -372,12 +381,14 @@ final class CommPlaceKeeper {
         scroll = nil
         held = []
         arrival = nil
+        reachedEnd = false
     }
 
     /// Forget the place: the pane is about to scroll on purpose.
     func release() {
         held = []
         arrival = nil
+        reachedEnd = false
     }
 
     /// The geometry says a reader who was not following has reached the
@@ -394,8 +405,24 @@ final class CommPlaceKeeper {
         DispatchQueue.main.async {}
     }
 
+    /// How far the reader is from the end.
+    private var gap: CGFloat {
+        guard let scroll, let document = scroll.documentView else { return 0 }
+        return document.frame.height - scroll.contentView.bounds.maxY
+    }
+
     private func scrolled() {
-        guard !correcting, measure() == shape else { return }
+        guard !correcting else { return }
+        let own = measure() == shape
+        // A new size alone tells the bounds too, and is no move.
+        let at = scroll?.contentView.bounds.origin.y ?? 0
+        if own || abs(at - lastTop) > 0.25 {
+            reachedEnd = CommChat.reachedEnd(reachedEnd, gap: Double(gap), from: Double(lastGap),
+                                             resized: !own)
+        }
+        lastGap = gap
+        lastTop = at
+        guard own else { return }
         arrival = nil
         capture()
     }
@@ -412,9 +439,30 @@ final class CommPlaceKeeper {
         }
     }
 
+    /// The chat has settled: where it rests decides, so an arrival that was
+    /// missed (a message or a resize in the same turn) is put right. Asked
+    /// again a turn later, outside the layout pass.
+    private func confirmRest() {
+        lastGap = gap
+        lastTop = scroll?.contentView.bounds.origin.y ?? 0
+        guard rested != nil, restsAtEnd else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.restsAtEnd else { return }
+            self.rested?(Double(self.gap) > CommChat.bottomSlack)
+        }
+    }
+
+    private var restsAtEnd: Bool {
+        scroll?.window != nil && reading()
+            && CommChat.restsAtEnd(gap: Double(gap), reachedEnd: reachedEnd)
+    }
+
     private func settle() {
         guard let scroll, let window = scroll.window else { return }
-        defer { confirmArrival() }
+        defer {
+            confirmArrival()
+            confirmRest()
+        }
         guard reading(), !held.isEmpty else {
             let now = [scroll.documentView?.frame.height ?? 0, scroll.contentView.bounds.height,
                        scroll.contentView.bounds.origin.y, top(of: scroll)]
@@ -575,6 +623,18 @@ struct CommFollowsBottom: ViewModifier {
                     break
                 }
             }
+            // The arrival above is only the quick way: once the chat has
+            // settled, where it rests decides.
+            .onAppear {
+                keeper.rested = { behind in
+                    guard !atBottom else { return }
+                    atBottom = true
+                    if unseen != 0 { unseen = 0 }
+                    if behind { follow() }
+                }
+            }
+            // The closure holds this view, and so the keeper: let it go.
+            .onDisappear { keeper.rested = nil }
         } else {
             content
         }
