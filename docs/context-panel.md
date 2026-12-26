@@ -269,7 +269,7 @@ queueReason:)` is **Dark Army's own words or nothing** (refusal, then queue
 reason), drawn only where non-empty.
 
 **What can be answered is answered where it is read, on both surfaces**
-(the Mac: `docs/panel-window-contract.md`, *Answering in place*; the phone:
+(the Mac: `docs/answering-in-place.md`; the phone:
 `docs/phone-contract.md`). The rest opens: a session entry calls `show(_
 row:)`, a card entry `showCard(card:)`; every board verb and the answer box
 live on the destination. **One verb,
