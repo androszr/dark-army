@@ -851,9 +851,10 @@ def needs_plan(card) -> bool:
 
 def card_marks(cards) -> dict:
     """`{id: (column, link_state, health, title, project, review_phase,
-    merge_state, review_verdict, needs_plan, awaits_press)}` for every card
-    the board snapshot carries. Positions 5–7 follow a Review & merge press
-    step by step; then `needs_plan` and `merges.awaits_press`."""
+    merge_state, review_verdict, needs_plan, awaits_press, unjudged)}` for
+    every card the board snapshot carries. Positions 5–7 follow a Review &
+    merge press step by step; then `needs_plan`, `merges.awaits_press` and
+    why a blocked review ended with no verdict (`merge_unjudged`)."""
     out = {}
     for card in cards or ():
         if not isinstance(card, dict):
@@ -871,7 +872,8 @@ def card_marks(cards) -> dict:
                     str(card.get("merge_state") or ""),
                     str(card.get("review_verdict") or ""),
                     needs_plan(card),
-                    merges.awaits_press(card))
+                    merges.awaits_press(card),
+                    str(card.get("merge_unjudged") or ""))
     return out
 
 def latch_pressable(prev, cards: dict) -> dict:
@@ -889,7 +891,7 @@ def latch_pressable(prev, cards: dict) -> dict:
             seen = bool(before and len(before) > 9 and before[9]
                         and mark[0] == "done" and before[0] == "done"
                         and mark[6] == before[6] and mark[7] == before[7])
-        out[cid] = mark[:9] + (True,) if seen else mark
+        out[cid] = mark[:9] + (True,) + mark[10:] if seen else mark
     return out
 
 
@@ -936,6 +938,17 @@ _REVIEW_PHASE_LINES = {
 #: person's call, so it is urgent.
 _MERGE_STOP_WORDS = {"conflict": "a conflict", "checks_failed": "a failed check",
                      "blocked": "blocked"}
+#: What a `blocked` merge says instead when the review ended with no verdict
+#: (`merges.unjudged_cause`).
+_UNJUDGED_STOP_WORDS = {"usage limit": "a usage limit",
+                        "no verdict": "a review with no verdict"}
+
+
+def merge_stop_words(merge: str, cause: str = "") -> str:
+    """What a stopped merge stopped on; "" when `merge` is not a stop."""
+    if merge == "blocked" and cause in _UNJUDGED_STOP_WORDS:
+        return _UNJUDGED_STOP_WORDS[cause]
+    return _MERGE_STOP_WORDS.get(merge, "")
 
 
 def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
@@ -951,7 +964,8 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
             lines.append(f"\u2934 Merged: {label}")
         elif merge in _MERGE_STOP_WORDS:
             urgent = True
-            lines.append(f"\u26d4 Merge stopped on {_MERGE_STOP_WORDS[merge]}: "
+            words = merge_stop_words(merge, mark[10] if len(mark) > 10 else "")
+            lines.append(f"\u26d4 Merge stopped on {words}: "
                          f"{label} \u2014 the person's call")
     if verdict == "stop" and was[2] != "stop":
         urgent = True

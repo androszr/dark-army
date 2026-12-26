@@ -13,7 +13,7 @@ final class SettingsSearchTests: XCTestCase {
     ) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: settings, context: context, enrollment: enrollment,
-            devices: devices, recordingShortcut: false, unenrolArmed: nil)
+            devices: devices, recordingShortcut: false)
     }
 
     private func groups(_ rows: [SettingsRow]) -> [SettingsGroup] {

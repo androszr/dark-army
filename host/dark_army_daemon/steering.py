@@ -160,7 +160,7 @@ TYPING_SITES = frozenset({
     "_input_line_ready",
     "_message_card_now",
     "_ask_card_push_now",
-    "_decision_push_now",
+    "_lead_line_now",
     "_goal_wake_now",
     "_goal_thread_wake_now",
     "_analytics_review_now",
@@ -173,6 +173,8 @@ LANE_BODIES = frozenset({
     "_terminal_line_now",
     "_reply_to_hosted_terminal",
     "_lead_answer_now",
+    "_decision_deliver_now",
+    "_decision_push_now",
 })
 
 
@@ -365,6 +367,13 @@ def mark_touched() -> None:
     entry = _ENTRY.get()
     if entry is not None:
         entry.touched = True
+
+
+def was_touched() -> bool:
+    """Whether the entry running now has begun a write towards its session,
+    so its words may have arrived. False outside a lane."""
+    entry = _ENTRY.get()
+    return bool(entry is not None and entry.touched)
 
 
 class Lanes:
