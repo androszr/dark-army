@@ -10,13 +10,16 @@ import re
 from typing import Optional
 
 
-GROK_ALLOW_ONCE = "Allow once"
-GROK_REJECT_ONCE = "Reject once"
+# Older Grok's label, then 1.0.116's (recorded live, 26 Dec 2026).
+GROK_ALLOW_ONCE = ("Allow once", "Yes, proceed")
+GROK_REJECT_ONCE = ("Reject once", "No, reject (type to add feedback)")
 CODEX_YES_ONCE = "Yes, just this once"
 CODEX_NO = "No, and tell Codex what to do differently"
-NEVER_ROWS = ("always", "all edits", "always-approve")
 
-_GROK_ROW = re.compile(r"^\s*(?:[>❯›]\s*)?([1-9])(?:[.)]|\s)\s*(.*?)\s*$")
+# Grok 1.0.116 draws `┃  3 (●) Yes, proceed`: a rule on the left and a radio
+# mark after the digit. Digits are not consecutive there (1, 3, 4, 5).
+_GROK_ROW = re.compile(
+    r"^\s*(?:┃\s*)?(?:[>❯›]\s*)?([1-9])(?:[.)]|\s)\s*(?:\([●○]\)\s*)?(.*?)\s*$")
 
 
 def grok_choice(lines, verdict: str) -> Optional[str]:
@@ -24,24 +27,33 @@ def grok_choice(lines, verdict: str) -> Optional[str]:
 
     ``lines`` is the screen as `vtgrid.Screen.text()` gives it — a list of
     rows — or one string of them."""
-    wanted = {"allow": GROK_ALLOW_ONCE, "deny": GROK_REJECT_ONCE}.get(verdict)
-    if wanted is None:
+    if verdict not in ("allow", "deny"):
         return None
     if isinstance(lines, str):
         lines = lines.splitlines()
-    rows: list[tuple[str, str]] = []
-    for line in lines:
+    rows: list[tuple[int, str, str]] = []
+    for at, line in enumerate(lines):
         match = _GROK_ROW.match(line)
         if match:
-            rows.append((match.group(1), match.group(2).strip()))
-    matches = [digit for digit, label in rows if label.casefold() == wanted.casefold()]
-    if len(matches) != 1:
+            rows.append((at, match.group(1), match.group(2).strip().casefold()))
+    # Both once-only rows of one layout, each exactly once. 1.0.116 draws them
+    # on neighbouring lines, so words elsewhere on the screen that happen to
+    # spell one ("2. Yes, proceed" in a reply) never complete a pair.
+    pairs = []
+    for allow, deny in zip(GROK_ALLOW_ONCE, GROK_REJECT_ONCE):
+        yes = [r for r in rows if r[2] == allow.casefold()]
+        no = [r for r in rows if r[2] == deny.casefold()]
+        if not yes and not no:
+            continue
+        if len(yes) != 1 or len(no) != 1:
+            return None
+        if allow == "Yes, proceed" and no[0][0] != yes[0][0] + 1:
+            return None
+        pairs.append((yes[0][1], no[0][1]))
+    if len(pairs) != 1:
         return None
-    digit = matches[0]
-    if any(any(word in label.casefold() for word in NEVER_ROWS)
-           for row_digit, label in rows if row_digit == digit):
-        return None
-    if len([1 for row_digit, _ in rows if row_digit == digit]) != 1:
+    digit = pairs[0][0 if verdict == "allow" else 1]
+    if len([1 for _, row_digit, _ in rows if row_digit == digit]) != 1:
         return None
     return digit
 

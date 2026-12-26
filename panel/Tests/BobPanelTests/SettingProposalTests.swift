@@ -179,4 +179,15 @@ final class SettingProposalTests: XCTestCase {
         XCTAssertEqual(SettingProposalBar.proposals(all, rows: tree,
                                                     section: .general).count, 0)
     }
+
+    func testAChangedSettingBringsTheBookedLookForwardAndALiveUpdateNeverDoes() {
+        let now = Date()
+        let slow = now.addingTimeInterval(SettingsInventoryPublisher.snapshotInterval)
+        let soon = now.addingTimeInterval(SettingsInventoryPublisher.minInterval)
+        XCTAssertTrue(SettingsInventoryPublisher.rebooks(due: nil, wanted: slow))
+        XCTAssertTrue(SettingsInventoryPublisher.rebooks(due: slow, wanted: soon))
+        XCTAssertFalse(SettingsInventoryPublisher.rebooks(due: soon, wanted: slow))
+        XCTAssertFalse(SettingsInventoryPublisher.rebooks(
+            due: slow, wanted: slow.addingTimeInterval(1)))
+    }
 }

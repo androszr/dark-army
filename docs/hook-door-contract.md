@@ -155,7 +155,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > text and is not a lock on the file. Protected: `key` in a `.dark-army` or
 > `.bob-companion` folder anywhere but directly under home, and `api-token`,
 > `relay.json`, `devices.json`, `grok-bot.json`, `grok-bot.secrets`,
-> `grok-bot-mcp-token` and `offsite.env` in Dark Army's own. **Refused:** a `Read` of one (a
+> `grok-bot-mcp-token`, `offsite.env`, `router-settings.json` and
+> `analytics.json` in Dark Army's own. **Refused:** a `Read` of one (a
 > link followed); a shell command whose argument or `<` source names an
 > existing one, spelled out or with a wildcard matched against that short
 > list (no folder is ever listed, a leading dot must be typed and letter case
@@ -173,7 +174,21 @@ handler's `ps` listing is read with the bad bytes replaced.
 > `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
 > `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`, or `grep --exclude` names `key`. The Codex rule follows its published hook
+> `-g` globs cannot match `key`, or `grep --exclude` names `key`. **Dark
+> Army's own folder** has its own check, run before those early passes: a
+> recursive search (and, in a Claude session, its own `grep` naming the
+> folder without `-r`) is refused when a listed secret exists there, it prints
+> lines (`-l`, `-c`, `-q` and the like pass; `--json` does not), it reaches
+> the folder (the folder itself, or from above when it goes into dot folders,
+> as an `rg` inclusion matching the folder makes it, and no folder exclusion
+> names it as typed, which no `rg` glob does when the command runs in the
+> folder itself; `!…/.dark-army/**` drops the files only until a later
+> inclusion, and through the `.bob-companion` link only
+> when links are followed; a subfolder never counts), and some secret's name
+> survives its file filters (the last matching filter wins; unsure means read,
+> and so does `git` pathspec magic the guard does not know).
+> So one file, one subfolder, only the logs (`--include='*.jsonl'`,
+> `rg -g '*.jsonl'`) or exclusions covering every secret pass. The Codex rule follows its published hook
 > fields and has not been tried live.
 > **Allowed:** commands that only name a file (`ls`, `stat`, `test`,
 > `rm`, `chmod`, `git status` and the like), a search pattern that spells a
@@ -184,8 +199,10 @@ handler's `ps` listing is read with the bad bytes replaced.
 > a relative path, is allowed. **It cannot see** a name built from a
 > variable, a script file the agent wrote, a heredoc fed to an interpreter,
 > an archive of the whole project, a search of a parent folder holding
-> several projects or of Dark Army's own folder, or what an already-allowed
-> test or build runs. These also still print a key: a path built by a
+> several projects, or what an already-allowed
+> test or build runs. A plain `grep -r` also prints a project's key in a
+> Claude session whose shell has no `grep` function of Claude's own (the
+> Mac's own `grep` then runs, and it reads ignored files). These also still print a key: a path built by a
 > substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
 > no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
 > unquoted heredoc.

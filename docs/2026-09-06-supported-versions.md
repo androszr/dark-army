@@ -18,7 +18,7 @@ back here as its reason.
 |---|---|---|---|
 | Claude Code | Required | 2.1.280; broker floor 2.1.239 | `host/dark_army_daemon/dispatch.py` `installed_tools`; `docs/2026-09-07-permission-hold-verification.md` |
 | Codex | Optional | 0.155.1; watching from 0.147.0 | `host/dark_army_menubar/hooks.py` `CODEX_HOOKS_PATH`; `docs/cli-permission-modes.md` |
-| Grok | Optional | 1.0.41 | `host/dark_army_daemon/dispatch.py` `installed_tools`; `docs/cli-permission-modes.md` |
+| Grok | Optional | 1.0.116 | `host/dark_army_daemon/dispatch.py` `installed_tools`; `docs/cli-permission-modes.md` |
 
 Dark Army publishes whether each CLI is installed; an absent optional
 assistant stays visible in the picker with a reason.

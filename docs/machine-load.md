@@ -92,11 +92,20 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A custom layout answers for its alignment.** `BoardBeside` returns nil;
   SwiftUI's default measured the whole Board to answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
-  again when its project moved, or after 30 seconds, not on every pass.
+  again when its project moved, or after 60 seconds, not on every pass.
 - **Git is asked once per change.** The merge lanes remember branch tips by the
   repository's fingerprint: 1,150 git processes a minute became 26.
 - **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
   at twice the cards; a smaller one rewrote its file 2,500 times a minute.
+- **An index never holds what every pass moves.** `lifecycle_span_join` held
+  the end of every open span; 91 open reviews rewrote about 110 pages every
+  5 seconds, 94% of the 0.3 MB/s Dark Army wrote all day. See
+  `docs/lifecycle-timing.md`.
+- **The map's clock draws only what flies.** `FleetMapPane` has a still layer,
+  a moving one and the stations over it; in one they were all drawn again
+  30 times a second, 23% of the window's work.
+- **A closed Settings window is empty**, and the list published for Lead Agents
+  is looked at 2 s after a setting moved but 15 s after any other live update.
 - **The panel suite is split and its windows stay hidden**, below.
 
 ## One suite at a time
@@ -637,6 +646,27 @@ take `after.json` after a minute, and `compare`.
    or choose the Terminal launcher in Settings so the editor is optional
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
+
+## A test that failed on an overloaded Mac
+
+The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test
+again instead of stopping the merge, only when all of this holds: the busiest
+minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
+more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
+card changed neither the test's file nor a source file the test names. Each is
+then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+chance. *Why three:* on the same day an iPhone test that looked like bad luck
+was a real bug, red on 8 of 12 cold starts.
+It is never silent: the card gets a note naming the tests, `merge_check_ran`
+counts them (`rerun_tests`), and each is a line in
+`~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
+week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
+helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
+runs down as `review` and counts none of them against the card's 20 runs or 8
+phone runs. The stuck rule still stops it.
 
 ## The phone's simulator tests
 
