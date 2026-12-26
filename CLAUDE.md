@@ -195,8 +195,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Lead builds repairs with no card,
-  on main only behind a switch (`docs/delivery-lead.md`). Only the
-  person starts a card Scout ordered (`docs/scout-agent.md`). The Chief Agent is the person's standing
+  on main only behind a switch (`docs/delivery-lead.md`). Only a
+  person starts Scout's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of theirs: he decides, a Lead presses, and a STOP, a
