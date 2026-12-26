@@ -579,6 +579,40 @@ extension DecodeToleranceTests {
         XCTAssertFalse(held.decisionDue)
     }
 
+    func testTheUndeliveredSentenceDecodesTolerantly() throws {
+        let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
+        XCTAssertEqual(absent.decisionUndelivered, "")
+        let empty = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_undelivered": ""}"#)
+        XCTAssertEqual(empty.decisionUndelivered, "")
+        let present = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_undelivered": "This answer did not reach the agent."}"#)
+        XCTAssertEqual(present.decisionUndelivered,
+                       "This answer did not reach the agent.")
+    }
+
+    /// Send again shows only with the Mac's sentence, on a Mac that takes the
+    /// answer verb, and repeats the stored answer under the `resend` mark.
+    func testSendAgainShowsOnlyWithASentenceAndEchoesTheStoredAnswer() throws {
+        let takes = try decode(Board.self, #"{"decision_answer_writable": true}"#)
+        let older = try decode(Board.self, #"{}"#)
+        let quiet = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes"}"#)
+        let lost = try decode(
+            BoardCard.self,
+            #"{"id": "a", "title": "t", "decision_question": "Drop it?", "decision_answer": "Yes", "decision_undelivered": "This answer did not reach the agent."}"#)
+        XCTAssertFalse(PhoneCardAck.showsDecisionResend(card: quiet, board: takes))
+        XCTAssertFalse(PhoneCardAck.showsDecisionResend(card: lost, board: older))
+        XCTAssertTrue(PhoneCardAck.showsDecisionResend(card: lost, board: takes))
+        XCTAssertEqual(PhoneCardAck.decisionResendFields(lost),
+                       ["card_id": "a", "answer": "Yes",
+                        "expected_decision_question": "Drop it?",
+                        "resend": "1"])
+    }
+
     func testANoWorkNoteDecodesTolerantlyAndIsDueOnPrepOnly() throws {
         let absent = try decode(BoardCard.self, #"{"id": "a", "title": "t"}"#)
         XCTAssertEqual(absent.noWorkNote, "")
@@ -929,9 +963,9 @@ extension DecodeToleranceTests {
         XCTAssertFalse(section.chiefAsks[1].groupBulk)
     }
 
-    func testTheQueuePaneOpensOnQueueOnlyWhenSomethingWaits() {
-        XCTAssertEqual(ChiefQueuePane.initial(count: 0), .chat)
-        XCTAssertEqual(ChiefQueuePane.initial(count: 2), .queue)
+    func testTheQueueNeverTakesTheLabelUnlessSomethingWaits() {
+        XCTAssertFalse(PillRule.chief(.clear, questions: 0).questions)
+        XCTAssertEqual(PillRule.chief(.clear, questions: 2).state, .needsYou(2))
         XCTAssertEqual(ChiefQueuePane.queueLabel(count: 3), "Queue \u{00B7} 3")
     }
 
@@ -1019,9 +1053,10 @@ extension DecodeToleranceTests {
                        ["blocking", "next", "snoozed"])
         XCTAssertEqual(ChiefQueuePane.awakeCount(items), 2)
         XCTAssertEqual(ChiefQueuePane.snoozedCount(items), 1)
-        XCTAssertEqual(ChiefQueuePane.initial(count: ChiefQueuePane.awakeCount(items)), .queue)
-        XCTAssertEqual(ChiefQueuePane.initial(
-            count: ChiefQueuePane.awakeCount([items[0]])), .chat)
+        XCTAssertEqual(PillRule.chief(
+            .clear, questions: ChiefQueuePane.awakeCount(items)).state, .needsYou(2))
+        XCTAssertFalse(PillRule.chief(
+            .clear, questions: ChiefQueuePane.awakeCount([items[0]])).questions)
         XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 1),
                        "Queue \u{00B7} 2 queued \u{00B7} 1 snoozed")
         XCTAssertEqual(ChiefQueuePane.queueLabel(awake: 2, snoozed: 0), "Queue \u{00B7} 2")

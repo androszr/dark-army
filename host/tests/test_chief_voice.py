@@ -213,10 +213,10 @@ def test_the_router_reads_the_talk_link_and_consumes_it_once():
 
 def test_the_chief_composer_names_him_not_lead_agents():
     view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
-    dock = view.split("private var composerRow: some View", 1)[1].split("private func upload", 1)[0]
+    dock = view.split("private var dock: some View", 1)[1].split("private func upload", 1)[0]
     assert "Lead Agents" not in dock
     assert "CommChat.title" not in dock
-    assert "if !chief { pageHeader(id) }" in view
+    assert "if !chief { leadBar }" in view
 
 
 def test_no_persona_literal_in_the_new_files():
@@ -270,7 +270,7 @@ def test_armed_talk_acts_only_on_the_persons_own_stop():
 
 def test_a_spoken_pick_keeps_what_was_typed_before_the_hold():
     view = (PHONE / "CommView.swift").read_text(encoding="utf-8")
-    assert "draft = preHold" in view
+    assert "drafts.setText(preHold, for: draftKey)" in view
     mac = (PANEL / "ChiefTalk.swift").read_text(encoding="utf-8")
     assert "saved = draft" in mac and "draft = before" in mac
     assert "guard began else { return }" in mac

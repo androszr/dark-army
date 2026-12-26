@@ -25,12 +25,13 @@ def test_the_retention_is_the_phone_marks_own():
     assert steering.STEER_RETENTION_SECONDS == command_receipts.RECEIPT_SECONDS
 
 
-def test_the_kinds_are_exactly_the_sixteen_and_six_replay():
+def test_the_kinds_are_exactly_the_eighteen_and_six_replay():
     assert list(steering.KINDS) == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
         "low_priority", "answer", "autocompact", "limit_resume",
         "account_handoff", "goal_wake", "goal_thread_wake",
-        "analytics_review", "stuck_nudge", "permission_key", "raw"]
+        "analytics_review", "stuck_nudge", "chief_briefing", "lead_nudge",
+        "permission_key", "raw"]
     assert [k for k, v in steering.KINDS.items() if v.replay] == [
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
         "low_priority"]
@@ -38,6 +39,9 @@ def test_the_kinds_are_exactly_the_sixteen_and_six_replay():
         "reply", "card_message", "card_ask", "terminal_line", "wrap_up",
         "low_priority", "answer"]
     assert steering.KINDS["stuck_nudge"] == steering.Kind(False, False, "")
+    for kind in ("chief_briefing", "lead_nudge"):
+        assert steering.KINDS[kind] == steering.Kind(False, False, "")
+        assert kind in steering.DETAIL_HIDDEN_KINDS
     assert steering.KINDS["answer"].journal == "own"
     assert steering.KINDS["autocompact"].journal == "own"
     assert steering.KINDS["reply"].journal == "steer"

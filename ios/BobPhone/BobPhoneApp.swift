@@ -139,6 +139,7 @@ struct BobPhoneApp: App {
                     outbox.flushDraftNow()
                     // And where the person was, for the same reason.
                     place.flushNow()
+                    client.chatDrafts.flushNow()
                     client.flushMagpieRecent()
                     // The open screen closes and the usage notes are written,
                     // for the same reason.
@@ -177,6 +178,7 @@ struct BobPhoneApp: App {
                     let consenting = DictationEngine.shared.requestingConsent
                         || PushRegistrar.shared.requestingConsent
                         || RemoteAuth.shared.prompting
+                        || CameraAsk.shared.requestingConsent
                     if !lock.busy && !scannerUp && !consenting {
                         // Held presses that go through `enqueue` or
                         // `enqueueHeld` are written down on the unlock still
@@ -188,6 +190,7 @@ struct BobPhoneApp: App {
                             ChatAnswerHold.shared.flush()
                             LookPresses.shared.flush()
                         }
+                        client.chatDrafts.flushNow()
                         outbox.locking = true
                         PhoneRouter.shared.forgetSheets()
                         lock.lock()
@@ -206,6 +209,7 @@ struct BobPhoneApp: App {
                     // it. This ordering is the fix; the debounce is comfort.
                     outbox.flushDraftNow()
                     place.flushNow()
+                    client.chatDrafts.flushNow()
                     client.flushMagpieRecent()
                     PhoneAnalytics.shared.setForeground(false)
                     PhoneAnalytics.shared.backgrounded()
@@ -530,8 +534,8 @@ struct LockedView: View {
 /// lands on it.
 enum PhoneTab: String, CaseIterable, Hashable {
     case dashboard, fleet, board, chief, menu
-    /// Comm is a page of the Menu; the value stays so a draft, a link or a
-    /// jump naming `comm` still lands. Like `menu`, never a tab item.
+    /// The leads' chat is pushed over Agents; the value stays so a draft, a
+    /// link or a jump naming `comm` still lands. Like `menu`, never a tab item.
     case comm
     case search
 
@@ -540,7 +544,7 @@ enum PhoneTab: String, CaseIterable, Hashable {
     static let launch: PhoneTab = .dashboard
 
     /// A tab as a draft or a deep link spells it. `PhoneTab(rawValue:)` is
-    /// tried first, so `comm` is matched before the Menu's sections and lands on the Menu's Comm. Usage
+    /// tried first, so `comm` is matched before the Menu's sections. Usage
     /// was a tab of its own until the Menu gathered it, so the widget's
     /// `bobphone://usage` still lands — on the Menu — and any other menu
     /// section's name does too, and a retired section's name lands on the
@@ -585,8 +589,12 @@ struct ContentView: View {
     @State private var menuOpen: MenuSection?
     /// Settings, pushed from the Menu.
     @State private var menuSettings = false
+    /// The leads' chat, pushed over Agents.
+    @State private var leadsOpen = false
     /// The section a landing is about to open, one turn after the Menu.
     @State private var menuPending: MenuSection?
+    /// The page under Your Mac a landing asked for, taken by that page.
+    @State private var macPart: String?
     @Environment(\.phoneClassicTabs) private var forcedOldBar
     @StateObject private var sheets = PhoneSheetRouter()
     /// The lost pairing's sheet (`UnpairedSheet`).
@@ -708,6 +716,7 @@ struct ContentView: View {
         // A tab change retires the Mac's last refusal of a project show or hide.
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
         .onChange(of: menuState) { menuMoved() }
+        .onChange(of: leadsOpen) { stashPlace() }
         .onChange(of: frontScreen) {
             PhoneAnalytics.shared.setTab(frontScreen.tab)
             PhoneAnalytics.shared.setMenu(frontScreen.menu)
@@ -793,7 +802,11 @@ struct ContentView: View {
     /// The `fleet` tab, labelled Agents: every link and saved place says
     /// `fleet`.
     private var agentsPage: some View {
-        page(.fleet) { FleetView(client: client, headline: "Agents") }
+        page(.fleet) {
+            FleetView(client: client, headline: "Agents", openLeads: { leadsOpen = true })
+                .modifier(LeadsPush(open: $leadsOpen, client: client,
+                                    front: selectedTab == .fleet))
+        }
     }
 
     private var searchPage: some View {
@@ -819,7 +832,7 @@ struct ContentView: View {
     private func menuPage(on tab: PhoneTab) -> MenuView {
         MenuView(client: client, pairing: pairing, outbox: outbox, onForget: forget,
                  open: $menuOpen, settings: $menuSettings, front: $selectedTab,
-                 host: tab, close: { closeMenu() })
+                 host: tab, close: { closeMenu() }, part: $macPart)
     }
 
     // MARK: - the Menu
@@ -841,14 +854,18 @@ struct ContentView: View {
         menuOpen = nil
         menuSettings = false
         menuPending = nil
+        macPart = nil
         projectChoice.open[.menu] = nil
     }
 
     /// The Menu over `tab`, with a section or Settings open on it.
-    private func openMenu(section: MenuSection?, settings: Bool, over tab: PhoneTab) {
+    private func openMenu(section: MenuSection?, part: String = "", settings: Bool,
+                          over tab: PhoneTab) {
+        let wanted = section == .yourMac ? part : nil
         let host = PhoneLanding.hosts.contains(tab.rawValue) ? tab : .dashboard
         selectedTab = host
         if menuHost == host {
+            macPart = wanted
             menuOpen = section
             menuSettings = settings
             return
@@ -860,6 +877,7 @@ struct ContentView: View {
         Task { @MainActor in
             guard menuHost == host else { return }
             menuPending = nil
+            macPart = wanted
             menuOpen = section
             menuSettings = settings
         }
@@ -868,8 +886,10 @@ struct ContentView: View {
     /// Where `PhoneLanding` said to go. The Menu closes before a tab changes.
     private func apply(_ spot: PhoneLanding.Spot) {
         let tab = spot.tab.flatMap(PhoneTab.init(rawValue:))
+        leadsOpen = spot.leads
         if spot.menu {
-            openMenu(section: MenuSection(rawValue: spot.section), settings: spot.settings,
+            openMenu(section: MenuSection(rawValue: spot.section), part: spot.part,
+                     settings: spot.settings,
                      over: tab ?? selectedTab)
         } else {
             closeMenu()
@@ -959,7 +979,10 @@ struct ContentView: View {
         let settings = menu && place.profileShowing(on: PhoneTab.menu.rawValue)
         return PhonePlace(pairing: place.identity,
                           tab: menu ? PhoneTab.menu.rawValue : selectedTab.rawValue,
-                          menuSection: section,
+                          // The leads keep the section word they had, so an
+                          // older build still opens a page.
+                          menuSection: !menu && selectedTab == .fleet && leadsOpen
+                              ? MenuSection.comm.rawValue : section,
                           push: settings ? "profile" : "",
                           trail: pendingTrail ?? sheets.placeTrail(),
                           magpieLink: place.magpieLink,
@@ -996,11 +1019,7 @@ struct ContentView: View {
             // has no label and reads as a tap.
             PhoneAnalytics.shared.arrive(PhoneAnalytics.shared.takeRouterArrival() ?? .tap)
             sheets.close()
-            let word = router.takeWord() ?? router.takeSection()?.rawValue ?? tab.rawValue
-            if let spot = PhoneLanding.link(
-                word, sections: Set(MenuSection.allCases.map(\.rawValue))) {
-                apply(spot)
-            }
+            if let spot = router.takeLanding(for: tab) { apply(spot) }
         }
         if let route = router.pendingReceipt {
             PhoneAnalytics.shared.arrive(.notification)
@@ -1173,4 +1192,19 @@ struct ClockReader<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View { content() }
+}
+
+extension PhoneRouter {
+    /// Where the link just consumed lands. `open` keeps only the section a
+    /// moved word names (Your Mac) and holds its page beside the Library's
+    /// part, so that page is put back onto the spot here. An open Library
+    /// takes its own part a turn later, so it never takes this one first.
+    func takeLanding(for tab: PhoneTab) -> PhoneLanding.Spot? {
+        let word = takeWord()
+        let section = takeSection()
+        var spot = PhoneLanding.link(word ?? section?.rawValue ?? tab.rawValue,
+                                     sections: Set(MenuSection.allCases.map(\.rawValue)))
+        if section == .yourMac, let part = takeLibraryPart() { spot?.part = part }
+        return spot
+    }
 }

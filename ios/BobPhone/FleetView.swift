@@ -171,6 +171,8 @@ struct FleetView: View {
     @ObservedObject var client: PhoneClient
     /// The page's headline where this list is a tab's root.
     var headline: String? = nil
+    /// Opens the leads' chat; `nil` where this list is not the way in.
+    var openLeads: (() -> Void)? = nil
     private var snapshot: Snapshot { client.snapshot }
     /// The `>` line's words (`ListSearch`): a filter over the rows already
     /// held, no request.
@@ -197,38 +199,16 @@ struct FleetView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)
             }
+            if let openLeads {
+                LookRow(symbol: "person.2.wave.2", title: "Lead Agents",
+                        detail: "Talk to your leads", opens: openLeads)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Theme.bg)
+            }
             if client.refreshing {
                 AgentChatterView(.line, wait: .refreshing, seed: "refresh",
                                  spoken: "Checking with the Mac")
                     .id("refresh")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            // The host Mac's battery: a label, never a control. Absent on
-            // a desktop and on an older Mac.
-            if let line = MacPower.line(available: snapshot.power.available,
-                                        present: snapshot.power.present,
-                                        percent: snapshot.power.percent,
-                                        source: snapshot.power.source,
-                                        charge: snapshot.power.charge) {
-                CommentLine(text: line)
-                    .accessibilityLabel(line)
-                    .id("power")
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            // CPU, GPU, memory and the internet round trip: a label too.
-            if let line = MacVitals.line(available: snapshot.vitals.available,
-                                         cpuPct: snapshot.vitals.cpuPct,
-                                         gpuPct: snapshot.vitals.gpuPct,
-                                         ramPct: snapshot.vitals.ramPct,
-                                         pingMs: snapshot.vitals.pingMs,
-                                         online: snapshot.vitals.online) {
-                CommentLine(text: line)
-                    .accessibilityLabel(line)
-                    .id("vitals")
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     .listRowBackground(Theme.bg)

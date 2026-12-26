@@ -66,6 +66,16 @@ A choice naming an account that has gone reads **Main**, never Automatic: a
 pinned account that vanished must not silently become a policy the person
 did not pick. `launch_accounts.choose` is the whole rule, pure.
 
+**A Review & merge never opens on a spent account**
+(`launch_accounts.choose_unspent`, pure; `docs/card-worktrees.md`, *Review and
+merge*). Spent is a reading at its limit, or a reviewer's limit stop whose
+reset is still ahead. No reading counts as room, and a full reading with no
+reset time counts only for 30 minutes. Off or Main: Main unless spent. Pinned:
+that account or none, never another (one that is not ready falls to Main, as
+above). Automatic: `choose`'s answer, else the unspent ready account with the
+smallest share used, Main on a tie. With none, the press
+waits in the merge line. Every other launch still uses `choose`.
+
 **Ready** means the folder reads `current` (`account_setup.status`, read on
 the menu bar's limits worker) **and** a session from it has reported at
 least once (`seen_at` in the ledger) — the credential-free sign that the
@@ -110,7 +120,9 @@ tool's argv comes back untouched. It is called at:
 5. `open_adhoc_terminal` — + TERMINAL with Claude.
 6. `_spawn_merge_fix_locked` — Fix, when its tool is Claude.
 7. `_spawn_card_review_locked` — Run review.
-8. `_spawn_review_merge_locked` — Review & merge.
+8. `_spawn_review_merge_locked` — Review & merge, through
+   `_review_account_wrap`: it chooses among unspent accounts only and refuses
+   when there are none (*The three choices*).
 9. `start_review` (`daemon_review.py`) — review runs, deploys and branch
    merges, when their tool is Claude.
 10. `open_account_login` — the sign-in terminal, always the named account.
@@ -419,21 +431,21 @@ and recovery never asks, spawns or closes again.
 
 ## The phone's Accounts page
 
-Menu ▸ Accounts (`AccountsView.swift`), lit when the Mac publishes the
-`accounts` section with the switch on and more than Main registered
-(`AccountsScreen.published`). It draws three rounded `Theme.card` blocks:
-Sessions start on, Switch accounts at (both limits as chips from the
-section's own `five_hour_choices` / `seven_day_choices`, and the hand-off
-switch), and one tile per account by name with an outlined badge, the two
-readings and the sessions line. Every word is the daemon's
+Menu ▸ Your Mac (`AccountsView.swift`), which the word `accounts` opens too.
+`AccountsCard` is drawn when the Mac publishes the `accounts` section with the
+switch on (`AccountsScreen.listed`): which account sessions start on, each
+account by name with its state word, its reading, a five-hour bar and the
+sessions line. With more than Main registered (`AccountsScreen.published`)
+`AccountDials`, under Advanced, holds both limits (from the section's own
+`five_hour_choices` / `seven_day_choices`) and the hand-off switch. Every word is the daemon's
 (`accounts_section`). A press posts one of three verbs, on both
 `LAN_ACTIONS` and `REMOTE_ACTIONS` and in `BOT_NEVER_ACTIONS`:
 `set_launch_account_choice` (`choice`: `auto`, `main` or an id),
 `set_account_thresholds` (`five_hour` and/or `seven_day`, digits from the
 closed lists) and `set_account_handoff` (`enabled`: `on` / `off`). Each goes
 through `request_preference` to the menu-bar app's setters; a 200 means
-accepted and the phone holds its value until a snapshot shows it. A Mac that
-sends no section keeps the page that says so. Adding, removing, repairing,
+accepted and the phone holds its value until a snapshot shows it. With no
+section from the Mac, Your Mac draws no accounts. Adding, removing, repairing,
 signing in and the master switch stay at the desk; "Hand off running
 sessions now" is a Mac button (`account_handoff_now`).
 

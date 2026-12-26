@@ -105,7 +105,7 @@ refused with `detail` in words and `current` (the flag as stored).
   answers) or `GET /api/flags?root=<root>` (that project's file body; 400 for a
   root that is not enrolled). Both serve the held composition: no git and no
   file read on the request path.
-- **The phone's Flags screen** (Menu -> Flags): reads the section the check-in
+- **The phone's flag rows** (Menu -> Your Mac -> Advanced): reads the section the check-in
   already carries and draws each flag's `summary` and each project's `why`
   verbatim; it writes nothing and computes nothing.
 - A card runs in `<root>/.worktrees/card-<id8>/`, which has no flags file: the

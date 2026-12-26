@@ -208,7 +208,8 @@ clear replaces him (*New rules at a clear*).
   Lead gets it at once. Otherwise it goes to the **front** of the line with
   `now`, and is typed **mid-turn** (`_delegate_mid_turn`): Claude Code
   reads a typed line at the next tool boundary. Never over a permission
-  prompt or a question (it waits, first in line), never into a tab stopped
+  prompt, a question or unsent words in the input box (it waits, first in
+  line), never into a tab stopped
   on its usage limit; a typed-but-not-sent line is never typed twice; a
   `/clear` hands it back. Its report counts only once the turn has stayed
   over for `ANSWER_SETTLE_SECONDS`, so the old turn's last words are not
@@ -549,7 +550,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`) |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -726,6 +727,14 @@ person's answer, handed on by <Lead>:* and only the quote for theirs, *Answer
 from <Lead>, not from the person:* before a Lead's answer on the card. A
 Lead's answer is pushed as Dark Army's (`kind="fleet"`), never as the user's,
 and the next run's brief does not call it the person's. A handed-on quote, the picks and the Lead's name go on the card's thread.
+
+**A Lead's answer that did not arrive** is on the card all the same, so the
+Lead's reply stays a success but says so: it did not reach the agent, why, and
+that the person can send it again from the card (where the agent has ended,
+that the next start carries it). The tab is credited and the card's thread
+written only once the line was accepted. Sent again by the person it is still
+the Lead's words; no Lead has Send again
+(`docs/steering-queue.md`, *An answer on a card*).
 
 **Judged again as it is typed.** The act carries a `lead` record (the Lead,
 the row, the pop-up's id, the question's stamp, the turn stamp) in the
@@ -954,7 +963,9 @@ cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
 `since` moves when the reason changes, except between `loop` and `turn`, which
 are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
-`question`, `limit`, `answer` (the last answer not yet taken), `loop` (the
+`question`, `draft` (somebody's unsent words sit in the input box; named only
+where it is what blocks, the turn over or the first message replacing;
+`docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
 more `HELD_LINE_AGAIN_SECONDS` (1800) later; a delivery starts a new spell. It
@@ -962,6 +973,13 @@ says how long, how many messages, why, the oldest's first words and, for `loop`
 and `turn`, that a hand-off with `replaces` reaches the tab now. The same
 reason, shorter, rides `Leads now` and each waiting item's `why` on the Mac and
 the phone. It types nothing into any session.
+A tab with a draft is not free and not ready, so untargeted work goes to
+another Lead; a named one, a new job, a milestone and a relayed answer wait
+in its line and are typed once the box is empty. Work handed back after three
+hours of this says the box held unsent words, not that the tab stayed busy. A
+hand-off waiting on a `/clear` or a new tab's opening is never dropped for a
+draft: past `DELIVERY_WAIT_SECONDS` it goes first in that tab's line with its
+hand-over, under the same three hours.
 
 **Idle Leads** (`⏸`, 21 Dec 2026). A Lead Agents tab on Claude is idle when
 its turn is over (`_delegate_ready(addressed=True)`, a parked turn included),
@@ -1036,6 +1054,12 @@ question.
 **What stays the person's.** A STOP, a conflict or a failed check the review
 helper could not repair, and a card they asked to see first. A Lead does not
 press such a card again by itself.
+
+**A review that ended without a verdict** and will not repeat reaches him
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
+review with no verdict (`merges.unjudged_cause`, position 10 of
+`chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
+that is requeued or waiting for room sends no stop line.
 
 **Whose question it is.** A Lead's closing block that only asks whether to
 merge is his (`chief.merge_owned`, asked first by `chief.question_owner`;
@@ -1281,12 +1305,11 @@ prompt keeps its name.
 - **Phone.** The bottom bar is Dashboard, **Chief** (a briefcase,
   `ChiefAgent.tabSymbol`), Board, Agents, Search (`PhoneTab.chief`). His tab is
   `CommView(chief: true)`: his one conversation with his header, opened
-  once per visit with `chief_open`, and a **Queue · N | Chat** switch under
-  the header (`ChiefQueuePane`; Queue when anything waits at the visit's
-  start).
-  - Comm moved into the Menu (`MenuSection.comm`).
+  once per visit with `chief_open`; his waiting questions are counted on the
+  bar's label, which opens the **Questions** page.
+  - The leads are a **Lead Agents** row on Agents.
   - `PhoneTab.comm` stays as a case, so a draft, a link or a jump naming
-    `comm` lands on the Menu's Comm (`PhoneLanding`).
+    `comm` lands there (`PhoneLanding`).
 - **Voice (21 Dec 2026).** The Mac's talk key goes to him by default
   (`talk_to_chief`); his chat has a hold-to-talk microphone on the Mac and the
   phone; the phone has a *Talk to Chief Agent* control and widget that open
@@ -1582,7 +1605,7 @@ waiting (`tileBadge`), the top bar shows a `queued` tally beside
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 
-**The phone.** The Chief Agent tab's **Queue · N | Chat** switch draws the
+**The phone.** The Chief Agent tab's **Questions** page draws the
 same list, with Snooze, the Snoozed group and the several-part Send (`ChiefQueueView`; `docs/phone-contract.md`).
 
 **A Lead's question and the briefing.** A question goes in `state["carrying"]`

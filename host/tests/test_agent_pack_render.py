@@ -689,6 +689,17 @@ def test_template_close_out_is_the_repo_script():
     assert rendered == repo.read_bytes()
 
 
+def test_template_preflight_is_the_repo_script():
+    """One plan check for Dark Army and every other project, byte for byte,
+    so a fix can never land in only one."""
+    template = (_REPO / "host" / "dark_army_menubar" / "agent_pack" / "template"
+                / ".claude" / "skills" / "buildidea" / "preflight.sh")
+    repo = _REPO / ".claude" / "skills" / "buildidea" / "preflight.sh"
+    assert template.read_bytes() == repo.read_bytes()
+    rendered = _mapping("both")[".claude/skills/buildidea/preflight.sh"]
+    assert rendered == repo.read_bytes()
+
+
 @pytest.mark.parametrize("profile", ["web", "ios", "both"])
 def test_template_settings_allow_both_close_out_rows(profile):
     settings = json.loads(_mapping(profile)[".claude/settings.json"])

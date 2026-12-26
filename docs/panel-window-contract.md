@@ -73,9 +73,11 @@ lets every ⌘ chord through except the line-editing keys, copy, paste and
 select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
 terminal**. Escape climbs one ladder, `RailLayout.escapeRung`: end typing,
 close the list under the coral label (the palette steers its own Escape, and
-a popover of the window closes itself), close the floating column, close a
-report, close the open agent, leave a drill, then go Back. It never puts the
-window away. `RailLayout.pane(for:)` turns the spot into the pane
+a popover of the window closes itself), close the floating column, close the
+open agent, leave a drill, then go Back. It never puts the
+window away. **One press delivers one intent** (`KeyRouter.escapeText`): with a
+caret it ends typing, the next press clears the search on show (the
+Library's, or the Board's on the Board). `RailLayout.pane(for:)` turns the spot into the pane
 `ChiefPlacement` and the usage rules read.
 
 **An agent beside the Board.** On the Board, where the wide pane keeps 420
@@ -325,8 +327,8 @@ those keys itself through `onKeyPress`. The monitor's guard is
 keyboard** (`nil` for none), `searchFocused`'s route with an identity in
 place of a bool — and it sits **below** the terminal guard and **above**
 Escape and the letter verbs, returning the event untouched. It is
-deliberately not `keys.editing`: Escape on `editing` sends `.clearFilter`,
-which empties the board search, and a focused switcher must not. Every card
+deliberately not `keys.editing`: Escape on `editing` ends typing and the
+next press empties the search, and a focused switcher must not. Every card
 face reports through `noteSwitcherFocus(card:focused:)`: a claim always
 lands, a release lands only from the card holding the slot — a snapshot
 that rebinds or recycles *another* card's tile fires that tile's
@@ -842,36 +844,36 @@ page to keep open: it shows the rail's project choice and keeps time.
 **The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 
-**The layout (21 Dec 2026).** Headline; a 56pt strip of five counts (needs
-you, working, to review, spend, machine; `DashboardDense.cells`); the Map
+**The layout.** The answer band (*Answering in place*); a 56pt strip of five
+counts (needs you, working, to review, spend, machine;
+`DashboardDense.cells`); the Map
 (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
 stack; then machine and the five sessions using this Mac most; below the fold
-the census and the local model. The stack is Needs you, Under way, Recently
+the census and the local model. The stack is Under way, Recently
 landed and the limits, drawn in the lists' own box, with a list's "show all" on
 its title line. The bottom row is three equal parts (`DashThirds`): machine
 takes two, one line per reading in two columns of at least 220pt (cpu, gpu,
 ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`),
 else one; under 744pt it sits above using this Mac. The chip and fan figures
 come from `machine_sensors.py` through the vitals history alone, never the
-`vitals` section. It fits a
-1440×900 window with the column at 400pt (`DashboardDense.foldBudget`); more
-than fits lengthens the page's one scroll. Needs you, Under way and Recently
-landed are back beside the Map (option A, 21 Dec 2026); the live fleet, Lead
-Agents, the pipeline and the jumps stay gone. **Needs you lists** the same
-`Inbox.items` the top bar counts, Under way the In-progress cards not queued, with the
-daemon's `run_estimate`, Recently landed at most four cards (finished ones
-awaiting review, then planned Backlog ones). Answer on the strip opens the
-ask that has waited longest (`DashboardDense.oldestAsk`). Every card verb
+`vitals` section. The band and the counts stand above the fold of a 1440×900
+window and the Map starts under them (`DashboardDense.bandHeight`,
+`foldBudget`); the rest is the page's one scroll. Under way and Recently
+landed stand beside the Map; the live fleet, Lead
+Agents, the pipeline and the jumps stay gone. Under way lists the In-progress
+cards not queued, with the daemon's `run_estimate`, Recently landed at most
+four cards (finished ones awaiting review, then planned Backlog ones). The
+needs-you cell keeps its number, and its press is ⌘J's (`NeedsYou.next`). Every card verb
 opens the card window, armed where the board arms (`CardVerbRoute`,
-`PanelView.dashboardCardVerb`), and the dashboard never writes (Dismiss on its
-Needs you box is closures the panel hands in); a Done that
+`PanelView.dashboardCardVerb`), and the dashboard's only writes are the band's
+answers, through `AskPresses` (its Dismiss is closures the panel hands in); a Done that
 arms nothing is drawn in that window's header, and a Delete armed there is
 dropped. Recently landed offers Start only where the tile would
 (`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
 2026): a `DashboardDense.verbBox` (24pt) square, a 1pt border, no fill, the
-symbol from `CardActionWeight.icon` (`needsIcon(for:)` on Needs you rows),
+symbol from `CardActionWeight.icon`,
 the action and the card in the tooltip and the accessible name; amber only on
-Needs you rows and Answer, grey otherwise. A worked-on card (`being_worked`)
+Answer, grey otherwise. A worked-on card (`being_worked`)
 draws the words "in progress" and no button. Where the words no longer fit, the strip takes two
 lines. A strip list holds 8 rows, then
 "N more on the board". Presses count `dashboard_item_pressed`.
@@ -889,12 +891,11 @@ copy and never the source. The top bar's prompt names the scope as on the
 board, `~/dashboard/` + `ProjectScopeLabel`.
 
 **What stays fleet-wide, and says so.** The machine charts, the limits, the
-spend cell, Lead Agents and the live pulse have no project on the wire
-(spend is priced store-wide, limits are per account). While a scope narrows
-the page (`DashboardRules.scopeLabel` is not "All projects") each carries
-the small words "all projects", and the pulse reads `live · N working across
-all projects`. The working cell counts the scoped rows and their helpers
-(Lead Agents' under All only).
+spend cell and Lead Agents have no project on the wire (spend is priced
+store-wide, limits are per account). While a scope narrows the page
+(`DashboardRules.scopeLabel` is not "All projects") each carries the small
+words "all projects". The working cell counts the scoped rows and their
+helpers (Lead Agents' under All only).
 
 **The limits are dials, and the top bar carries their rings (21 Dec 2026).**
 The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
@@ -923,20 +924,17 @@ fits, else one glyph); there the tally shortens, Rebuild becomes a glyph and
 the speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off
 or run under the window's own buttons.
 
-**Nothing waiting is hidden silently.** The needs-you cell counts the scope
-and, with nothing waiting in it, says "+2 elsewhere"; it
-stays amber while anything waits anywhere, and the bar's count stays fleet-wide.
+**Nothing waiting is hidden silently.** The band lists the chosen project's
+asks and says "+2 elsewhere", whose press shows all projects; the needs-you
+cell counts every project and says "2 elsewhere", stays amber while anything
+waits anywhere, and the bar's count stays fleet-wide.
 
-**The clock is a leaf.** Each wait (Decide now, from `InboxItem.since`; undated
-draws nothing), each running age (the fleet, from `Agent.startedAt`; undated
-draws the table's dash) and the headline's `DashboardRules.lastChange` stamp
-("last change 14:03:07 · 12s ago", `en_US_POSIX`, local time, from
-`Snapshot.generatedAt`, drawn only while connected) is one `Text` inside its
-own `TimelineView(Clocks.SecondHand())`, drawn only while `client.visible` —
-`TimelineView` keeps firing behind a hidden window — and a single `Date()`
-reading otherwise. Never a `ForEach`, a panel or `body`
-(`plans/2026-12-05-panel-redraw-speed.md`). Worded *last change*, never
-*updated*: a quiet fleet sends no frame.
+**The clock is a leaf.** Each wait (a card's age from `InboxItem.since`;
+undated draws nothing), each running age (the fleet, from `Agent.startedAt`;
+undated draws the table's dash) and each held answer's seconds left are one
+`Text` inside its own `TimelineView`; a card's age stands still while the
+window cannot be seen. Never a `ForEach`, a panel or `body`
+(`plans/2026-12-05-panel-redraw-speed.md`).
 
 **Every press leaves a way back.** A press on the dashboard (a tile, a row,
 Lead Agents, a pipeline box, a jump, the elsewhere line) sets
@@ -955,12 +953,12 @@ press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
 Needs you block (heading, **Dismiss all**, one row per entry) and
 `InboxView.swift` are gone; the column reads header, counts, his
 delegates' questions, his chat. `Inbox.swift` stays: it feeds the tally,
-the dashboard's cell and list (the Mac's one Needs you list), `open(item:)`
+the Dashboard's band and the coral count's list, `open(item:)`
 and the phone's byte-pins.
 
 - **Where a waiter is reached on the Mac:** the menu-bar strip's count,
-  banners (a tap opens the agent), the Map's faces, the dashboard's strip
-  and Needs you list,
+  banners (a tap opens the agent), the Map's faces, the Dashboard's band
+  and needs-you cell, the coral count's list,
   the rail tile's `!`, the board card's live-agent row, the Terminals tabs'
   `!`, and the top bar's tally.
 - **The tally's rule:** `BrandBarRules.tallyTarget(inboxItems)` is the ranked
@@ -1013,6 +1011,10 @@ Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also
 absent without `queue_writable`.
 
+## Answering in place
+
+In full: `docs/answering-in-place.md`.
+
 ## The new look's shared parts
 
 Step 1 of the Mac redesign: the parts every later step composes, and one window
@@ -1030,7 +1032,7 @@ Mac's new look*.
 | `Look.swift` | `LookColor`, `LookOptions`, `LookType` / `lookFont`, `lookGlass`, `LookGlassGroup`, `lookContrastEdge`, `lookFocusRing` |
 | `LookControls.swift` | `LookButtonStyle` (main, outlined, plain, quiet, destructive; 24, 28, 34 points), `LookVerb`, `LookSegments`, `LookTag`, `LookKeys`, `LookFace` |
 | `LookToolbar.swift` | `LookBarGroup`, `LookPillView`, `LookRings`, `LookSearchField`, `LookToolbar` |
-| `LookCards.swift` | `LookCard`, `LookQuestionCard`, `LookEmptyPage`, `LookLoading`, `LookFailed`, `LookRefused` |
+| `LookCards.swift` | `LookCard`, `LookQuestionCard`, `LookCardKeys`, `LookEmptyPage`, `LookLoading`, `LookFailed`, `LookRefused` |
 | `LookPress.swift` | `LookPresses` and `LookUndoToast`, `LookAsk` / `lookAsk`, `LookChord` |
 
 **Rules the parts keep.**
@@ -1075,3 +1077,46 @@ flushed by both hide paths and by Quit.
 **Later steps** add the board tile (4), the agent tile (6), the message field
 (7) and light for the whole app (12). The sidebar and banners are built
 (*The window's frame*).
+
+## The Library
+
+The sidebar's **Library** draws `LibraryView` in the wide pane: three `PageSplit` columns (sources, list,
+reader) over `LibraryState`, which `PanelView` holds unobserved; the page and the toolbar's line
+(`LibraryWatch`) observe it, so a keystroke or an arrow never redraws the panel.
+
+- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**. A count shows only
+  where it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list
+  stands above the reader. The choice is remembered (`library_source`).
+- **Waiting first.** A plan waits by `LibraryRules.waits` (byte-pinned with the phone). *Plans* opens with the
+  waiting group (three, then *Show all*), then one group per project (eight, then *Show all*); a waiting plan
+  is never listed twice. A waiting card the list does not carry is built from the card, so it never vanishes.
+  Scout reports carry one quiet row naming the waiting plans. The sidebar's project choice narrows everything.
+- **Reading a plan.** The text is read from its file once (`PlanDocument.load`), never through `/api/plan`;
+  the hash is of that same whole text. A missing or too large file is refused by name.
+- **Approve the plan** is the one filled button, offered only where the board says `plan_approval_supported`,
+  the card still waits and its plan is the file on screen. It is held five seconds with Undo (`LookPresses`),
+  checks the card again at the send and sends nothing when it moved on.
+- **A report** is titled by its answer, the question under it; the reader draws Answer, Why, the follow-ups
+  (**File as card** into Prep, the same create token on a second try) and Confidence over the full text.
+- **Reads** happen when a source is opened, on **Refresh** (⇧⌘R), after the page's own presses, when a card
+  attaches a report and when a silent link comes back. No timer. Refresh, the link's return and a refused
+  approval also re-read the chosen plan or report; the old text stays until the new one arrives.
+- **Never blank.** A project with no plans or reports draws the page's empty page; narrowing chooses the
+  first row again. A report that failed its shape check says *unchecked* on its row and reader head.
+- **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the
+  path, Escape ends typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list, Find
+  anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a hosted
+  terminal (`WindowCommands.pageKeys`).
+
+## A fetched page loads and fails one way
+
+A page that reads from the daemon holds one `Fetched<Value>` per subject and draws it through `FetchedPage`
+(`FetchedPage.swift`, the iPhone's rule and cases): **loading** (`LookLoading`), **failed** (`LookFailed`, "…
+did not load", the daemon's words or "Dark Army did not answer.", **Try again**), **empty** (the page's own
+`LookEmptyPage` with one verb) and **shown**. A later read that fails keeps what was on screen under one amber
+banner naming when it was read; while the link is silent that banner is withheld, because the window's own
+says it. A search with no match is its own page, *Clear search*, never the empty one.
+
+A page with columns uses `PageSplit` (`PageSplit.swift`): dragged dividers kept in `page_column_widths` as
+`<id>.sources` and `<id>.list`, a width out of range reading as the default, and a reader that never goes
+under 300 points.

@@ -307,15 +307,15 @@ to a stamp. Any other session is untouched.
   (`docs/goal-readiness.md`); it warns and never gates the chores.
 - Markers in `_pipeline_writable()`: `maintenance_supported`,
   `maintenance_writable`; an older Mac sends neither, which decodes false and
-  hides the phone's tile.
+  leaves the phone's page saying the Mac does not have it yet.
 - Actions `set_maintenance` (`enabled`: `on` or `off`) and
   `set_maintenance_chore` (`chore`, `enabled`), on `LAN_ACTIONS` **and**
   `REMOTE_ACTIONS`, handed through `request_preference` to the menu-bar app
   (`PHONE_PREFERENCES`, `PREFERENCE_REQUESTS`). **The start hour stays at the
   desk**: `set_maintenance_hour` is a `PANEL_ACTIONS` verb only.
 - Panel: `MaintenanceModels.swift`, the This Mac page's Night maintenance group
-  (`SettingsMenuModel.maintenanceRows`). Phone: `MaintenanceView.swift`, the
-  Menu's Maintenance tile, a press held as `settlingPreferences` until a
+  (`SettingsMenuModel.maintenanceRows`). Phone: `MaintenanceView.swift`, Your
+  Mac's Night maintenance page, a press held as `settlingPreferences` until a
   snapshot reports it.
 
 ## What is not here

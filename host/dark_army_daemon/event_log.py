@@ -492,6 +492,8 @@ def sentence(kind: str, **fields) -> str:
             text += f" — {reason}"
         return text
     if kind == "session_error":
+        if merged.get("reason") == "usage_limit":
+            return f"{_who(merged)} stopped on its usage limit{_in(project)}"
         return f"{_who(merged)} hit an API error{_in(project)}"
     if kind == "permission_ask":
         tool = str(merged.get("tool") or "a tool")

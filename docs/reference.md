@@ -245,9 +245,28 @@ starts by itself when a place frees if *Start queued cards automatically* is on.
 ## Notifications
 
 A banner fires when a session starts waiting on you, or a usage window goes
-critical: at most once per agent per cooldown. Clicking the banner opens the window on that agent. macOS hides banner buttons in the
+critical: at most once per agent per cooldown. Clicking the banner opens the window on that agent. macOS shows banner buttons when the pointer is over
+the notification, sometimes behind **Options**, and may hide them in the
 Banners style; *Open System Settings…* under **Notifications** switches it to
 Alerts.
+
+You can answer from a notification:
+
+- **A question** with one choice to make, from an agent whose terminal Dark
+  Army can type into: **Answer…**, then type a number, or a sentence for
+  Claude or for named choices, and **Send**.
+- **A permission to run a shell command**: **Allow** or **Deny**, only when
+  the whole command fits in the notification as it will run (plain
+  characters, one line, no run of four or more spaces). Any other command, and every other tool, has
+  **Open** alone.
+- You have five seconds to take an answer back, with **Undo** on the
+  notification that follows. Quitting or restarting Dark Army in those seconds
+  sends it first; **Stop everything** sends nothing.
+- If an answer does not reach the agent, a notification says **Your answer did
+  not arrive** and why. Nothing is sent again by itself.
+
+No button ends a card, and closing a notification only closes it. **Open** and
+**Mute this agent** are on every agent's notification.
 
 ## The channel and the board tools
 

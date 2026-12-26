@@ -2,8 +2,8 @@
 
 `main` moves while a card is being built, so "nothing else changed" written
 against it fails for other cards' work. The merge base is what the card
-changed. The checklist is run the way a planner runs it, through the pack's
-`preflight.sh`.
+changed. The checklist is run the way a planner runs it: Dark Army's own
+`preflight.sh`, handed the plan path alone.
 """
 from __future__ import annotations
 
@@ -15,8 +15,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CHECKLIST = ROOT / ".claude/skills/buildidea/PREFLIGHT-CHECKLIST.md"
 CODEX_CHECKLIST = ROOT / ".agents/skills/buildidea/PREFLIGHT-CHECKLIST.md"
-PREFLIGHT = (ROOT / "host/dark_army_menubar/agent_pack/template"
-             / ".claude/skills/buildidea/preflight.sh")
+PREFLIGHT = ROOT / ".claude/skills/buildidea/preflight.sh"
 WARNING = "compare with main"
 
 
@@ -24,7 +23,7 @@ def _warnings(tmp_path: Path, criteria: str, elsewhere: str = "") -> str:
     plan = tmp_path / "plan.md"
     plan.write_text(f"# Plan\n\n## Steps\n\n{elsewhere}\n\n## Acceptance criteria\n\n"
                     f"{criteria}\n\n## Out of scope\n", encoding="utf-8")
-    done = subprocess.run(["bash", str(PREFLIGHT), str(plan), str(CHECKLIST.parent)],
+    done = subprocess.run(["bash", str(PREFLIGHT), str(plan)],
                           cwd=tmp_path, capture_output=True, text=True, timeout=60)
     return "\n".join(l for l in done.stdout.splitlines() if WARNING in l)
 

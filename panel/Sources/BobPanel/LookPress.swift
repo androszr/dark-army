@@ -91,6 +91,12 @@ final class LookPresses: ObservableObject {
         }
     }
 
+    /// Dropped unsent with nothing counted: another route made the choice.
+    func discard() {
+        guard current != nil else { return }
+        dropUnsent()
+    }
+
     /// The held press is dropped unsent.
     func undo() {
         let action = held?.action
@@ -169,13 +175,18 @@ struct LookUndoToast: View {
     private let undo: () -> Void
     private let emptyFieldUndoes: Bool
 
+    /// False where the window binds ⌘Z itself, over every held press.
+    private let bindsKey: Bool
+
     /// `emptyFieldUndoes`: ⌘Z presses Undo from a field with nothing typed,
     /// for a window whose caret rests in its search box.
     init(press: LookPresses.Press, seconds: Double = BoardUndoOffer.seconds,
-         emptyFieldUndoes: Bool = false, undo: @escaping () -> Void) {
+         emptyFieldUndoes: Bool = false, bindsKey: Bool = true,
+         undo: @escaping () -> Void) {
         self.emptyFieldUndoes = emptyFieldUndoes
         self.press = press
         self.seconds = seconds
+        self.bindsKey = bindsKey
         self.undo = undo
     }
 
@@ -197,10 +208,12 @@ struct LookUndoToast: View {
         .lookGlass(in: shape)
         .fixedSize()
         .background {
-            LookChord(character: "z", emptyFieldIsTyping: !emptyFieldUndoes) { typing in
-                guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
-                undo()
-                return true
+            if bindsKey {
+                LookChord(character: "z", emptyFieldIsTyping: !emptyFieldUndoes) { typing in
+                    guard LookDesk.undoTakesCommandZ(typing: typing) else { return false }
+                    undo()
+                    return true
+                }
             }
         }
     }

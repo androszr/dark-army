@@ -1,0 +1,99 @@
+{
+ "snapshot": {
+  "generated_at": 1785000000,
+  "agents": {
+   "waiting": [
+    {
+     "session_id": "cipher-1",
+     "nickname": "Cipher",
+     "project": "pocket-weather",
+     "card_title": "Weather widget for the Home Screen",
+     "can_type": true,
+     "channel": true,
+     "alive": true,
+     "question": {
+      "id": "q-forecast",
+      "text": "Which forecast source should the widget use first?",
+      "options": [
+       "Open-Meteo (Recommended)",
+       "WeatherKit",
+       "Ask me again after the layout is done"
+      ],
+      "details": [
+       "Free and needs no key. Hourly data is enough for the widget.",
+       "Apple's own service. Needs a paid developer key and a sign-in step.",
+       "Cipher keeps building with sample data until then."
+      ]
+     }
+    },
+    {
+     "session_id": "ledger-1",
+     "nickname": "Ledger",
+     "project": "trailhead-api",
+     "card_title": "Move trip records to the new table",
+     "can_type": true,
+     "channel": true,
+     "alive": true
+    }
+   ],
+   "running": [
+    {
+     "session_id": "vex-1",
+     "nickname": "Vex",
+     "project": "magpie",
+     "card_title": "Failed links get a Retry button",
+     "can_type": true,
+     "channel": true,
+     "alive": true
+    },
+    {
+     "session_id": "relay-1",
+     "nickname": "Relay",
+     "project": "inkwell",
+     "card_title": "Passkeys on the sign-in page",
+     "can_type": true,
+     "channel": true,
+     "alive": true
+    }
+   ],
+   "sleeping": [],
+   "finished": []
+  },
+  "permissions": [
+   {
+    "request_id": "perm-1",
+    "session_id": "ledger-1",
+    "tool_name": "Bash",
+    "description": "npm run migrate -- --env staging",
+    "input_preview": "",
+    "answerable": true,
+    "answer_note": ""
+   }
+  ],
+  "board": {
+   "cards": [
+    {
+     "id": "c-check",
+     "title": "Passkeys on the sign-in page",
+     "project": "inkwell",
+     "column_name": "done"
+    },
+    {
+     "id": "c-retry",
+     "title": "Failed links get a Retry button",
+     "project": "magpie",
+     "column_name": "in_progress",
+     "session_id": "vex-1",
+     "run_estimate": {
+      "progress": 0.6,
+      "remaining_seconds": 720,
+      "expected_seconds": 1800,
+      "basis": 9
+     }
+    }
+   ]
+  }
+ },
+ "long_command": "set -o pipefail && npm run migrate -- --env staging --dry-run=false --from 2024-01-01 --to 2026-12-31 --batch 500 | tee migrate.log && npm run verify-rows -- --table trips --compare legacy_trips --fail-on-difference && echo done",
+ "long_name": "A very long project name for the weather widget rewrite and its follow-ups"
+}

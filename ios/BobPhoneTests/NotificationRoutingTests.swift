@@ -140,7 +140,7 @@ final class NotificationRoutingTests: XCTestCase {
             ("needs", .init(tab: "dashboard")),
             ("usage", .init(tab: "dashboard")),
             ("scouting", .init(menu: true, section: "plans")),
-            ("comm", .init(menu: true, section: "comm")),
+            ("comm", .init(tab: "fleet", leads: true)),
             ("board", .init(tab: "board")),
         ]
         for (link, want) in landings {
@@ -228,7 +228,8 @@ final class NotificationRoutingTests: XCTestCase {
         router.pair(token: "a")
         router.openConnection()
         XCTAssertEqual(router.pendingTab, .dashboard)
-        let spot = PhoneLanding.link(router.takeWord() ?? "", sections: [])
+        let spot = router.takeLanding(for: .dashboard)
+        XCTAssertEqual(spot?.tab, "dashboard")
         XCTAssertEqual(spot?.connection, true)
         XCTAssertNil(router.takeWord(), "consumed on read")
         XCTAssertEqual(PhoneLanding.link("dashboard", sections: [])?.connection, false)
