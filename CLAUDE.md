@@ -3,9 +3,8 @@
 Project guidance for coding agents. **This file is read completely by every
 agent, on every run, and it stays under 30,000 UTF-8 bytes**
 (`host/tests/test_claude_md_size.py`). It states the universal rules, the
-architecture map and where each subject's full contract lives; the detail
-itself is in the subject documents under `docs/`, which `## What to read`
-below selects. Plans hold history; this file states the current contract:
+architecture map and where each contract lives; the detail
+is in the documents `## What to read` selects. Plans hold history; this file states the current contract:
 replace obsolete facts, and put no detail here.
 
 ## Project Overview
