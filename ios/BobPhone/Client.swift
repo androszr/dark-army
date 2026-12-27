@@ -263,8 +263,57 @@ final class PhoneClient: ObservableObject {
     let chatDrafts = ChatDrafts()
 
     /// Read the drafts file, from a view that exists only once unlocked.
+    /// Every screen that reads or writes a draft calls it first; a second
+    /// call costs nothing.
     func openChatDrafts() {
         if let token = record?.token { chatDrafts.open(pairingToken: token) }
+    }
+
+    /// Sessions whose half-typed answer moved to Chat, until their sheet
+    /// says so.
+    @Published private(set) var wordsMoved: Set<String> = []
+    static let wordsMovedLine = "Your words are in Chat."
+
+    /// The line for this session's sheet, once.
+    func takeWordsMoved(session: String) -> String {
+        guard wordsMoved.contains(session) else { return "" }
+        wordsMoved.remove(session)
+        return Self.wordsMovedLine
+    }
+
+    /// "Something else…" as it is typed: beside the picks for the sheet, and
+    /// in the drafts file so neither a lock nor iOS ending the app takes it.
+    func setOwnWords(_ words: String, session: String, question: String) {
+        answerDrafts.setWords(AnswerDrafts.key(sessionId: session, questionId: question), words)
+        chatDrafts.setText(words, for: ChatDrafts.ownKey(session, question))
+    }
+
+    /// The saved words of a question that is still open, back in its box.
+    func restoreOwnWords(session: String, question: String) {
+        openChatDrafts()
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        let saved = chatDrafts.text(ChatDrafts.ownKey(session, question))
+        guard !saved.isEmpty, answerDrafts.entry(key).words.isEmpty else { return }
+        answerDrafts.setWords(key, saved)
+        answerDrafts.setWriting(key, true)
+    }
+
+    /// Sent: gone from both, and from the file at once.
+    func clearOwnWords(session: String, question: String) {
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        answerDrafts.setWords(key, "")
+        answerDrafts.setWriting(key, false)
+        chatDrafts.clear(ChatDrafts.ownKey(session, question))
+        chatDrafts.flushNow()
+    }
+
+    private func gatherOwnWords() {
+        let a = snapshot.agents
+        let open = Set((a.waiting + a.running + a.sleeping).map {
+            ChatDrafts.ownKey($0.sessionId, $0.question.id)
+        })
+        let moved = chatDrafts.gatherOwnWords(keeping: open)
+        if !moved.isEmpty { wordsMoved.formUnion(moved) }
     }
 
     enum Status: Equatable {
@@ -540,6 +589,10 @@ final class PhoneClient: ObservableObject {
     private let catchUpRequests = CatchUpRequests()
     private var historyGeneration = 0
     private var record: PairingRecord?
+
+    /// The pairing's addresses and identity for `ConnectionDetailsPage`; no
+    /// token or key leaves the client.
+    var connectionFacts: ConnectionFacts? { ConnectionFacts(record: record) }
     /// The write currently out, per scope — key: the scope `post` resolved
     /// (the session being written to, else the card, else `verb:<action>`),
     /// value: the action name. Published so a view can dim every acting
@@ -2645,7 +2698,7 @@ final class PhoneClient: ObservableObject {
     /// snapshot-driven cadence as `pruneSettling`. The keys kept are exactly
     /// the ones a live `AnswerBox` could be reading: each listed agent's
     /// current flat question id, which is what the box keys on.
-    private func pruneAnswerDrafts() {
+    func pruneAnswerDrafts() {
         let a = snapshot.agents
         var keys = Set<String>()
         for agent in a.waiting + a.running + a.sleeping {
@@ -2653,6 +2706,7 @@ final class PhoneClient: ObservableObject {
                                          questionId: agent.question.id))
         }
         answerDrafts.prune(keeping: keys)
+        gatherOwnWords()
     }
 
     /// The Mac said where it is. Anything this record does not already hold
@@ -3212,6 +3266,55 @@ final class PhoneClient: ObservableObject {
         }
     }
 
+    /// The finished column read whole, page by page, for History's names.
+    /// Nothing is held or spliced: the board draws what it drew. `complete`
+    /// only when the last page left nothing out; nil when nothing was read.
+    func finishedCards() async -> (cards: [BoardCard], complete: Bool)? {
+        guard let record, !backgroundRun, canReadDone else { return nil }
+        var cards: [BoardCard] = []
+        var offset = 0
+        var pages = 0
+        while true {
+            let answer = await doneAnswer(offset: offset, record: record)
+            guard record.token == self.record?.token else { return nil }
+            guard let answer, let page = Self.donePage(answer) else {
+                return pages == 0 ? nil : (cards, false)
+            }
+            cards += page.cards
+            pages += 1
+            switch HistoryRules.finishedStep(offset: offset, next: page.nextOffset,
+                                             more: page.more, pages: pages) {
+            case .fetch(let next): offset = next
+            case .whole: return (cards, true)
+            case .short: return (cards, false)
+            }
+        }
+    }
+
+    private var canReadDone: Bool {
+        (knowsItIsAway && channel != nil) || homeChannel != nil
+    }
+
+    /// One page of the sealed `done` read, `fetchCard`'s ladder.
+    private func doneAnswer(offset: Int,
+                            record: PairingRecord) async -> RelayChannel.Answer? {
+        let body: [String: Any] = ["offset": offset]
+        if knowsItIsAway, let channel {
+            return await channel.request(kind: "done", body: body,
+                                         timeout: Self.relayLegCap)
+        }
+        return await homeChannel?.request(
+            kind: "done", body: body, host: record.host,
+            port: record.port, timeout: 8)
+    }
+
+    private static func donePage(_ answer: RelayChannel.Answer) -> DoneArchivePage? {
+        guard answer.failure.isEmpty, answer.status == 200,
+              let page = try? JSONDecoder().decode(DoneArchivePage.self, from: answer.body),
+              page.available else { return nil }
+        return page
+    }
+
     /// Fetch the finished column and put it on screen.
     ///
     /// `fetchCard`'s ladder exactly — relay first once the last poll went by
@@ -3219,24 +3322,10 @@ final class PhoneClient: ObservableObject {
     /// that misses leaves whatever is held standing rather than blanking a
     /// page.
     func loadDoneArchive() async {
-        guard let record, !backgroundRun else { return }
-        let body: [String: Any] = ["offset": 0]
-        let answer: RelayChannel.Answer?
-        if knowsItIsAway, let channel {
-            answer = await channel.request(kind: "done", body: body,
-                                           timeout: Self.relayLegCap)
-        } else if let home = homeChannel {
-            answer = await home.request(
-                kind: "done", body: body, host: record.host,
-                port: record.port, timeout: 8)
-        } else {
-            return
-        }
+        guard let record, !backgroundRun, canReadDone else { return }
+        let answer = await doneAnswer(offset: 0, record: record)
         guard record.token == self.record?.token else { return }
-        guard let answer, answer.failure.isEmpty, answer.status == 200,
-              let page = try? JSONDecoder().decode(
-                DoneArchivePage.self, from: answer.body), page.available
-        else {
+        guard let answer, let page = Self.donePage(answer) else {
             if heldDoneArchive.isEmpty { doneArchiveState = .failed }
             return
         }
@@ -4661,12 +4750,14 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         chatDrafts.drop()
+        wordsMoved = []
         // A merge's result is about this Mac's cards.
         UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
         // A press held for this pairing is never sent to the next.
         LookPresses.shared.undo()
         AgentPresses.shared.forget()
+        VerdictHold.answers.drop(prefix: SettingsRules.alertScope(""))
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil

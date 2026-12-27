@@ -140,7 +140,9 @@ HELP_SITES = {
 #: pages became parts of Your Mac, which draws no typed line.
 #: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
 #: system's spinner, as the other redesigned pages do.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 21}
+#: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
+#: Then to 17 (step 10c): History is one redesigned page, no typed line.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -151,10 +153,9 @@ PHONE_LINE_LIMIT_CEILING = {
     "Theme.swift": 1,
     "BrandBar.swift": 2,
     "ComposerView.swift": 2,
-    "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "ChatHeader.swift": 2,
-    "AgentDetailView.swift": 1,
+    "AgentFactsView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,
 }
@@ -167,14 +168,15 @@ PHONE_FIXED_SIZE_FLOOR = {
     "UsageView.swift": 2,
     "ComposerView.swift": 2,
     "RecentlyView.swift": 2,
-    "AgentDetailView.swift": 5,
+    "AgentFactsView.swift": 5,
+    "AgentSheetViews.swift": 5,
 }
 
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
-    '"profile"', '"agents"', '"timing"',
-    '"access log"', '"usage"', '"ideas"', '"Checks for you"',
+    '"agents"', '"timing"',
+    '"usage"', '"ideas"', '"Checks for you"',
     '"Design system"', '"history"', '"changes"', '"recently"',
     '"magpie"', '"Decide"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
 

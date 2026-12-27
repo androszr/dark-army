@@ -182,6 +182,8 @@ struct FleetView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var ask: LookAsk?
     @State private var startingTerminal = false
+    /// The new agent to open once the New terminal sheet has gone.
+    @State private var startedSession = ""
     @State private var showingRecently = false
     /// Why a row is held in place (`menu`, `ask`, `undo`), and where.
     @State private var pins: [String: Pin] = [:]
@@ -211,11 +213,16 @@ struct FleetView: View {
         .lookAsk($ask)
         .onChange(of: ask?.id) { _, id in if id == nil { pins["ask"] = nil } }
         .onChange(of: presses.current?.id) { _, id in holdUndo(id) }
-        // Pushed, never a sheet: the phone keeps exactly one.
-        .navigationDestination(isPresented: $startingTerminal) {
+        // A half sheet that is not a route; the router keeps its one.
+        .sheet(isPresented: $startingTerminal, onDismiss: {
+            guard !startedSession.isEmpty else { return }
+            TerminalSwitcher.open(startedSession, client: client, sheets: sheets)
+            startedSession = ""
+        }) {
             NewTerminalSheet(client: client, sheets: sheets,
-                             activeProject: activeProject)
-                .toolbar(.visible, for: .navigationBar)
+                             activeProject: activeProject,
+                             open: { startedSession = $0 })
+                .lookSheet()
         }
         .navigationDestination(isPresented: $showingRecently) {
             RecentlyPage(client: client)

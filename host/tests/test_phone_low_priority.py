@@ -43,11 +43,17 @@ def test_both_notification_models_decode_error_kind_with_an_empty_default():
 
 
 def test_the_button_is_gated_on_the_flag_and_presses_the_verb():
-    view = _read(PHONE / "AgentDetailView.swift")
-    assert "if agent.canLowPriority" in view
-    assert "lowPriorityBox" in view
-    assert "press(.lowPriority, action: PhoneActions.lowPriority" in view
-    assert '"session_id": agent.sessionId' in view
+    rule = _read(PHONE / "NeedsYouView.swift")
+    assert "if agent.canLowPriority { verbs.append(.lowPriority) }" in rule
+    assert "case .lowPriority: return PhoneActions.lowPriority" in rule
+    sheet = _read(PHONE / "AgentSheetViews.swift")
+    offers = sheet.split("private var limitOffers", 1)[1].split("private var latest", 1)[0]
+    assert "if agent.canLowPriority" in offers and "verb: .lowPriority" in offers
+    assert "head.menu.verbs.first(where: { $0.id == verb.rawValue })" in offers
+    detail = _read(PHONE / "AgentDetailView.swift")
+    assert "InboxAgentVerb.offered(" in detail
+    assert "AgentPresses.shared.press(verb" in detail
+
 
 
 def test_the_arm_slot_exists_and_is_cleared_like_the_rest():

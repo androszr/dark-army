@@ -87,7 +87,7 @@ def test_the_section_decodes_through_the_tolerant_helpers():
 
 
 def test_the_hand_off_sentence_is_drawn_verbatim_under_the_origin_line():
-    detail = _read("AgentDetailView.swift")
+    detail = _read("AgentFactsView.swift")
     assert "agent.handoffLine" in detail
     assert detail.index("agent.originLine") < detail.index("agent.handoffLine")
     assert 'case handoffLine = "handoff_line"' in _read("Models.swift")
