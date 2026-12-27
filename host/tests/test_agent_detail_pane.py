@@ -437,7 +437,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
                       ("BoardCardActions.swift", "func jump(_ card: BoardCard)"),
                       ("CardWorkTab.swift", "func jump(_ row: Agent)")):
         hosted = _block(_read(PANEL / name), sig).split("act(\"reveal_session\"")[0]
-        assert 'userInfo: ["terminal": true]' in hosted, name
+        assert 'userInfo: ["terminal": true' in hosted, name
     view = _read(PANEL_VIEW)
     receive = _block(view, "private func receiveNavigation(")
     assert 'note.userInfo?["terminal"] as? Bool == true' in receive

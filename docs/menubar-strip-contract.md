@@ -1,7 +1,7 @@
 # Menu-bar strip contract
 
 This is the full statement of how the menu-bar status item is composed,
-drawn, typeset, measured and collapsed, and of the usage ring that ends it.
+drawn, typeset, measured and collapsed, and of the limit that ends it.
 `CLAUDE.md` restates the invariants and names the tests; the argument and the
 detail live here.
 
@@ -64,7 +64,8 @@ on the next run-loop pass.
 
 Counts are 12pt Medium **monospaced-digit** (`COUNT_PT`); there is **no
 separator glyph** — every group opens with a face. Gaps are kerning
-(`GAP_FROG` 5pt, `GAP_GROUP` 12pt, `GAP_USAGE` 14pt before the usage ring) on
+(`GAP_FROG` 5pt, `GAP_GROUP` 12pt, `GAP_USAGE` 14pt before the usage ring,
+`GAP_RING_FIGURE` 4pt to its number, `GAP_ACCOUNT_RING` 10pt before the second) on
 each run's *last character only*. **Subagents are added into the working
 count** — "2 working, 1 subagent" reads `3`; the old dim superscript `+1`
 footnote was hardly visible, and `_render_strip` still draws a suffix
@@ -90,17 +91,18 @@ must be a real spacer character (`_render_strip`).
 
 `STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt. `_animate_icon` renders a rung,
 measures what `_render_strip` returns, and steps down until it fits — the
-`suffix` rung (now a no-op: there is no footnote), then the usage ring as a whole; the floor is the two live
-figures and their counts. The search runs when the numbers change
-(`_strip_key` / `_strip_level`). The ring is **one** rung: its lanes share one
-circle, so dropping a provider buys no width. The full reading (two faces with
-counts and a footnote, three providers) measures under 120pt.
+`suffix` rung (now a no-op: there is no footnote), then the rings, then the
+working number; the floor is the two live faces and the red number. The search
+runs when the numbers change (`_strip_key` / `_strip_level`). A ring and its
+figure go together. The full reading (two faces with counts, one ring) measures
+under 140pt.
 
-The rungs are named `StripRung` fields (`suffix`, `usage`, `account_ring`),
-not positional booleans: everything → − the footnote → − **the second Claude
-account's ring** → − the usage ring (the floor). The second account's ring
-goes before Main's because Main is the account Dark Army launches on by
-default; with both rings the full reading measures under 145pt. The strip
+The rungs are named `StripRung` fields (`suffix`, `usage`, `account_ring`,
+`work_count`), not positional booleans: everything → − the footnote → − **the
+second Claude account's ring** → − the usage ring → − the working number (the
+floor). The second account's ring goes before Main's because Main is the
+account Dark Army launches on by default; with both rings the full reading
+measures under 185pt. The strip
 measures itself and steps down because macOS never says when neighbours crowd
 it.
 
@@ -110,19 +112,19 @@ The item owns no native menu. **A click shows or hides the window; a right- or
 ⌃-click opens the strip's menu**, which the panel draws under the item
 (`_popup_menu` → `strip_menu` on its stdin; `docs/panel-window-contract.md`,
 *The strip's menu*; decision 0009). VoiceOver's press is the click, so the
-button carries the menu as a custom action, *Show what needs you*. A panel that
-cannot start answers a right-click as it does a click. `self.menu` is
+button carries the menu as a custom action, *Show what needs you*. `self.menu` is
 empty. Preferences live in the panel's settings window (⌘,) over the
 stdin/stdout channel (`PANEL_ACTIONS`, `_push_panel_context`);
-`_install_emergency_menu_if_needed()` puts three rows (Open Log / Restart /
-Quit) back on the status item **when the panel cannot run, or when the
-self-restart cap is spent** — `_health_check` restarts the app through
+**while the window cannot open, either button opens native rows**: why in two
+disabled rows (`MENU_REASONS`), then Open the Log ⌘L, Restart ⌘R, Quit ⌘Q, a
+line, and the kill switch, which arms first. `_menu_reason` says `gave_up`,
+`not_built` or `no_daemon` (once the daemon has run); `would_not_start` comes
+only from a try, and every click tries again. The rows go when the reason does
+and never change under an open menu. There is no alert box. `_health_check` restarts the app through
 `_on_restart` when the daemon thread dies, at most `MAX_AUTO_RESTARTS` (3) per
 hour across processes (`self_restart.py`, `restart-watch.json`), and once that
-cap is spent it stays down with the offline mark, says so once through the
-inert `post_notice`, and calls this, so Open Log,
-Restart and Quit are still reachable. Same three rows either way; the build is
-idempotent, so a second call cannot rebuild them under an open menu.
+cap is spent it stays down with the offline mark and says so once through the
+inert `post_notice`.
 Preferences are
 plain state on the app (`self._settings`), persisted to
 `~/.dark-army/preferences.json` with read-modify-write. Hooks auto-update
@@ -133,31 +135,36 @@ on startup when the installed version is outdated.
 **Rate-limit windows** are on both surfaces, from one reading.
 `_refresh_limits` (a 30s timer) computes `limits.snapshot()` **off the main
 thread** over the statusline metrics in the agents snapshot; polled, not
-pushed. The strip ends with the **usage ring** (`_usage_ring_image`,
-`strip_art.ring_image`): one 16pt circle of up to three concentric arcs, each
-provider in a **fixed lane** — Claude outside, Grok in the middle, Codex
-inside — so the lane is the legend and a missing provider never shifts
-another. Each arc starts at twelve o'clock and runs clockwise; any non-zero
-reading draws at least `RING_MIN_DEGREES`. Only providers with a reading get a
-lane; a stale reading (a window that has reset) is a dashed lane with no arc.
-The lanes are built from the labels `sig` and `_strip_key` already carry.
-**Colour is an exception signal**: neutral ink to
-`menu_format.USAGE_WARN_PERCENT` (75%), amber to `USAGE_CRIT_PERCENT` (90%),
-red above; nothing is colour-alone. The panel's chips draw the same windows
-from `/api/usage`.
+pushed. The strip ends with the **usage ring** and its figure
+(`_usage_ring_image`, `strip_art.ring_image`): the tightest limit of Main's
+Claude, Codex and Grok windows. `menu_format.strip_reading` picks it by the
+window's own rule (`UsageDialRules.busiest(_:room: 1)`: outer and inner windows
+only, the highest live figure, ties keep their order), and
+`host/tests/fixtures/strip_reading_cases.json` holds both to one table. The arc
+starts at twelve o'clock and runs clockwise; any non-zero reading draws at
+least `RING_MIN_DEGREES`. A dot stands where the clock does in that window, in
+**twelfths**, so a quiet strip does not repaint for it; no reset time, no dot.
+With no live figure the ring is dashed and says "–"; with no window reported
+there is none.
+**Colour**: `MacLook`'s accent to `menu_format.USAGE_WARN_PERCENT` (75%),
+amber to `USAGE_CRIT_PERCENT` (90%), red above, the window's own tiers. The
+figure is real text in `labelColor`, without a percent sign, so nothing is
+colour-alone. `sig`, `_strip_key` and the ring cache carry the window, the
+figure, the tier and the twelfth.
 
-**The usage ring has no digits; the percentages are spoken.**
-`menu_format.strip_words` spells the whole strip in words — "3 working · 1
-needs you · Claude 7% · Grok 70% · Codex 95%" — and `_render_strip` sets them
-on the button's tooltip and accessibility label, **only when the sentence
-changes** (`_strip_words`), so hovering reads every number. The counts are in
-the words as well as the percentages because an accessibility label replaces
-the title VoiceOver would read; offline says only "Dark Army is offline".
+**Every other limit is spoken.** `menu_format.strip_words` spells the strip in
+words — "1 needs you · Grok 7 days 70% · 3 working · Claude 7% · Codex 25%" —
+who waits first, then the ring's window by name, and a reading is not said
+twice. `_render_strip` sets them on the button's tooltip and accessibility
+label, **only when the sentence changes** (`_strip_words`). The counts are in
+the words because an accessibility label replaces the title VoiceOver would
+read, and they are the counts themselves, not what a crowded strip still
+draws; offline says only "Dark Army is offline".
 
 **Two Claude accounts, two rings.** With launch accounts switched on
-(`docs/launch-accounts.md`) and another account's reading in hand, a second,
-single-lane Claude ring follows Main's after `GAP_ACCOUNT_RING` (4pt, laid by
-the spacer character: it follows an attachment). Only the **first**
+(`docs/launch-accounts.md`) and another account's reading in hand, a second
+Claude ring with its own figure and dot follows Main's, and only while Main's
+Claude has a reading too. Only the **first**
 registered account with a five-hour reading gets a ring; a third is spoken
 only. The limits worker computes it (`_account_ring_facts`) from
 `limits.other_account_bars` over `launch_account_readings()`, the same bars
@@ -173,13 +180,13 @@ log line. One account, or the switch off: the strip and its words are
 exactly as before.
 
 `menu_format.py` formats the strip's usage ring and its words and nothing
-else: `limit_percent`, `usage_text`, `usage_tier`, `grok_usage_text`,
-`codex_usage_text`, `strip_words`. The panel formats its own rows in Swift.
+else: `strip_reading`, `limit_percent`, `usage_text`, `usage_tier`,
+`grok_usage_text`, `codex_usage_text`, `strip_words`. The panel formats its own rows in Swift.
 
 ## The art the strip draws
 
 The strip's art is code: `host/dark_army_menubar/strip_art.py`, the figure's
-outlines as path commands on a 14 x 18 grid and the ring's lanes, pinned by
+outlines as path commands on a 14 x 18 grid and the ring, pinned by
 `host/tests/test_strip_art.py` as numbers and as sampled pixels. The pixel-art
 PNG frames under `host/dark_army_menubar/icons` (baked by
 `tools/menubar_cast_icons.py` from `assets/cast`) are no longer drawn on the

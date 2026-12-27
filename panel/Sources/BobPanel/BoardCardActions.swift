@@ -896,18 +896,30 @@ struct BoardCardActions {
         }
     }
 
-    /// The session a card's jump reaches: the reviewing helper first, then
-    /// the planner while it is planning, else the session bound to it.
+    /// The session a card's jump reaches (`CardSessionDoors.candidates`).
     func jumpRow(_ card: BoardCard) -> Agent? {
         let agents = client.snapshot.agents
-        for id in [card.reviewSessionId, card.mergeFixSessionId]
-        where card.column == BoardColumn.done.rawValue && !id.isEmpty {
-            if let row = agents.row(session: id)?.0, row.isJumpable { return row }
+        return CardSessionDoors.candidates(card)
+            .compactMap { agents.row(session: $0)?.0 }
+            .first(where: \.isJumpable)
+    }
+
+    /// What the card's window offers: its agent's chat and terminal.
+    func sessionDoors(_ card: BoardCard) -> CardSessionDoors {
+        let agents = client.snapshot.agents
+        return CardSessionDoors.read(card, known: client.snapshot.generatedAt != 0) {
+            agents.row(session: $0)?.0
         }
-        let id = card.isRefining ? card.refineSessionId : card.sessionId
-        guard !id.isEmpty, let row = agents.row(session: id)?.0, row.isJumpable
-        else { return nil }
-        return row
+    }
+
+    /// The agent's Chat in the main window, whatever terminal it runs in.
+    func openChat(_ card: BoardCard) {
+        let doors = sessionDoors(card)
+        guard doors.standing == .open else { return }
+        state.disarm()
+        putAway(card.id)
+        NotificationCenter.default.post(name: .panelShowSession, object: doors.session,
+                                        userInfo: ["chat": true, "front": true])
     }
 
     func jump(_ card: BoardCard) {
@@ -918,7 +930,7 @@ struct BoardCardActions {
             // The agent's full pane, which is the live terminal.
             NotificationCenter.default.post(
                 name: .panelShowSession, object: row.sessionId,
-                userInfo: ["terminal": true])
+                userInfo: ["terminal": true, "front": true])
             return
         }
         Task { @MainActor in

@@ -11,7 +11,7 @@ enum WindowBannerRules {
 
     enum Action: Equatable {
         case restart, openLog, turnOnStarting, stopSpeedUp(root: String)
-        case rebuild, relayAddress, enrol(root: String)
+        case rebuild, relayAddress, enrol(root: String), notificationSettings
         case resume(root: String), showPaused
     }
 
@@ -54,6 +54,8 @@ enum WindowBannerRules {
         /// The shown projects whose automatic starts are paused, on the Board.
         var paused: [MergeTrip] = []
         var pausedOpen = false
+        /// macOS itself refuses them; "not known yet" is not a refusal.
+        var notificationsDenied = false
 
         static func == (a: Facts, b: Facts) -> Bool {
             a.silentSince == b.silentSince && a.startingOff == b.startingOff
@@ -67,6 +69,7 @@ enum WindowBannerRules {
                 && a.reconcilerLine == b.reconcilerLine
                 && a.pendingFolders.map(\.root) == b.pendingFolders.map(\.root)
                 && a.paused == b.paused && a.pausedOpen == b.pausedOpen
+                && a.notificationsDenied == b.notificationsDenied
         }
     }
 
@@ -133,6 +136,14 @@ enum WindowBannerRules {
                 id: "phone_link", kind: "phone_link", tone: .warning, title: facts.phoneLine,
                 detail: facts.phoneSince,
                 buttons: [Button(title: AwayLinkBanner.button, action: .relayAddress,
+                                 verb: "fix")]))
+        }
+        if facts.notificationsDenied {
+            out.append(Banner(
+                id: "notifications_off", kind: "notifications_off", tone: .warning,
+                title: "Notifications are off for Dark Army",
+                detail: "You will not hear when an agent asks.",
+                buttons: [Button(title: "Turn on…", action: .notificationSettings,
                                  verb: "fix")]))
         }
         for (index, signal) in facts.signals.enumerated() {
@@ -217,6 +228,8 @@ struct WindowBanners: View {
         facts.phoneSince = AwayLinkBanner.sinceLine(since: snap.devices.awayOutage?.since ?? 0,
                                                     now: snap.generatedAt)
         facts.openRefusal = openRefusal
+        facts.notificationsDenied = FirstRunChecklist.notificationsDenied(
+            context.settings.notificationStatus)
         facts.signals = snap.signals.map(\.text)
         facts.paused = paused
         facts.pausedOpen = pausedOpen
@@ -273,6 +286,7 @@ struct WindowBanners: View {
         case .openLog: Panel.send(action: "open_log")
         case .turnOnStarting: Panel.send(action: "set_board_dispatch", value: true)
         case .rebuild: Panel.send(action: "rebuild")
+        case .notificationSettings: Panel.send(action: "open_notification_settings")
         case .relayAddress:
             NotificationCenter.default.post(name: .panelOpenSettingsRow,
                                             object: AwayLinkBanner.settingsRow)

@@ -49,7 +49,8 @@ USAGE_EVENTS = (
 )
 EXISTING_EVENTS = (
     "panel_opened", "board_viewed", "composer_opened", "settings_opened",
-    "card_window_opened", "terminals_toggled", "permission_answer_pressed",
+    "card_window_opened", "card_agent_opened", "terminals_toggled",
+    "permission_answer_pressed",
     "ask_answered_in_place",
     "account_handoff_switched", "autopilot_fix_pressed",
     "hard_rules_opened",
@@ -59,6 +60,7 @@ EXISTING_EVENTS = (
 VALID = {
     "panel_opened": {"ui_look": "glass"}, "board_viewed": {}, "composer_opened": {},
     "settings_opened": {}, "card_window_opened": {"column": "backlog"},
+    "card_agent_opened": {"door": "chat", "from": "top_bar", "column": "in_progress"},
     "terminals_toggled": {"open": True},
     "project_selected": {"waiting": True, "working": False},
     "permission_answer_pressed": {"allow": False},

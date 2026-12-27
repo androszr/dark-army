@@ -372,6 +372,7 @@ enum SettingsMenuModel {
     static let toggleActions: [String] = [
         "set_notification_sound",
         "set_notification_banners",
+        "pause_notifications",
         "set_channel",
         "set_auto_compact",
         "set_limit_resume",
@@ -458,14 +459,21 @@ enum SettingsMenuModel {
             danger: true))
         out.append(divider("after-kill"))
 
-        out.append(submenu("Notifications", id: "submenu:notifications", rows: [
+        var alerts = [
             toggle("Sound", action: "set_notification_sound", isOn: s.notificationSound,
                    tooltip: "A sound when a session needs you."),
             toggle("Banners", action: "set_notification_banners", isOn: s.notificationBanners,
                    tooltip: "A notification on screen when a session needs you."),
-            divider("notifications-end"),
-            send("Open System Settings…", action: "open_notification_settings"),
-        ]))
+        ]
+        if !s.notificationButtons {
+            alerts.append(info(noButtonsNote, id: "info:notification-buttons"))
+        }
+        alerts.append(toggle("Pause for an hour", action: "pause_notifications",
+                             isOn: s.notificationsPausedUntil > 0,
+                             tooltip: pauseHint(until: s.notificationsPausedUntil)))
+        alerts.append(divider("notifications-end"))
+        alerts.append(send("Open System Settings…", action: "open_notification_settings"))
+        out.append(submenu("Notifications", id: "submenu:notifications", rows: alerts))
 
         out.append(divider("after-notifications"))
 
@@ -1085,6 +1093,19 @@ enum SettingsMenuModel {
     //
     // Module-internal rather than private: `SettingsProjectRows.swift` and
     // `SettingsDeviceRows.swift` build their rows with the same seven.
+
+    static let noButtonsNote =
+        "This build cannot show buttons on notifications. Click one to open the question."
+
+    /// Under the pause's switch: until when, or what it does.
+    static func pauseHint(until: Double) -> String {
+        guard until > 0 else {
+            return "No sound and no notification from agents on this Mac. What waits "
+                + "is still listed, and security messages still come."
+        }
+        return "Until \(WindowLinkRule.stamp(Date(timeIntervalSince1970: until))). "
+            + "What waits is still listed."
+    }
 
     static func toggle(_ title: String, action: String, isOn: Bool,
                                tooltip: String = "") -> SettingsRow {

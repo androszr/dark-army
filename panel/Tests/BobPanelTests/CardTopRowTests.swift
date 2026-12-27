@@ -22,6 +22,7 @@ final class CardTopRowTests: XCTestCase {
     }
 
     private func desk(_ column: String = "backlog", seconds: Double = 60,
+                      agents: String = "",
                       _ change: (inout BoardCard) -> Void = { _ in }) -> Desk {
         var card = BoardCard()
         card.id = "c"
@@ -37,6 +38,7 @@ final class CardTopRowTests: XCTestCase {
         board.dispatchEnabled = true
         board.tools = ["claude"]
         board.cards = [card]
+        if !agents.isEmpty { client.snapshot = AgentRows.snapshot(agents) }
         client.snapshot.board = board
         client.boardFeed.take(client.snapshot)
         let state = BoardState()
@@ -177,6 +179,104 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertEqual(ids.last, "verb:remove")
     }
 
+    // MARK: - Chat and Terminal
+
+    /// The buttons the row offers, as `chat` and `terminal`.
+    private func offered(_ d: Desk) -> [String] {
+        d.view.doorIcons.filter(\.enabled).map(\.id)
+    }
+
+    func testChatAndTerminalStandForTheCardsAgent() {
+        let near = desk("in_progress", agents: AgentRows.row("s", own: true)) {
+            $0.sessionId = "s"; $0.linkState = "live"
+        }
+        XCTAssertEqual(offered(near), ["chat", "terminal"])
+        let far = desk("in_progress", agents: AgentRows.row("s")) {
+            $0.sessionId = "s"; $0.linkState = "live"
+        }
+        XCTAssertEqual(offered(far), ["chat"], "no terminal to reach, and its chat can be read")
+        XCTAssertFalse(far.view.press(.jump), "the key does nothing without a terminal")
+    }
+
+    func testAnAgentThatIsGoneIsSaidInWords() {
+        let ended = desk("in_progress", agents: AgentRows.row("other")) {
+            $0.sessionId = "s"; $0.linkState = "ended"
+        }
+        XCTAssertEqual(ended.view.doors.standing, .ended)
+        XCTAssertEqual(offered(ended), [])
+        XCTAssertFalse(ended.view.doors.short.isEmpty)
+        XCTAssertFalse(ended.view.doors.sentence.isEmpty)
+        let lost = desk("in_progress", agents: AgentRows.row("other")) {
+            $0.sessionId = "s"; $0.linkState = "live"
+        }
+        XCTAssertEqual(lost.view.doors.standing, .unlisted)
+
+        let untouched = desk("backlog", agents: AgentRows.row("other"))
+        XCTAssertEqual(untouched.view.doors, CardSessionDoors(), "never started: nothing at all")
+        let starting = desk("in_progress", agents: AgentRows.row("other")) {
+            $0.sessionId = "s"; $0.linkState = "dispatching"
+        }
+        XCTAssertEqual(starting.view.doors, CardSessionDoors(), "on its way is not ended")
+        let unread = desk("in_progress") { $0.sessionId = "s"; $0.linkState = "ended" }
+        XCTAssertEqual(unread.view.doors, CardSessionDoors(), "before the first picture")
+    }
+
+    func testBothOpenTheSameAgent() {
+        let both = [AgentRows.row("own", own: true), AgentRows.row("helper", own: true)]
+            .joined(separator: ",")
+        let done = desk("done", agents: both) { $0.sessionId = "own"; $0.reviewSessionId = "helper" }
+        XCTAssertEqual(done.view.doors.session, "helper", "the reviewer first, in Done")
+        let working = desk("in_progress", agents: both) {
+            $0.sessionId = "own"; $0.reviewSessionId = "helper"
+        }
+        XCTAssertEqual(working.view.doors.session, "own")
+        let planning = desk("prep", agents: both) {
+            $0.sessionId = "own"; $0.refineSessionId = "helper"; $0.refineState = "live"
+        }
+        XCTAssertEqual(planning.view.doors.session, "helper", "the planner while it plans")
+        let reachable = desk("done", agents: [AgentRows.row("own", own: true),
+                                              AgentRows.row("helper")].joined(separator: ",")) {
+            $0.sessionId = "own"; $0.reviewSessionId = "helper"
+        }
+        XCTAssertEqual(reachable.view.doors.session, "own", "the one with a terminal, as Jump does")
+    }
+
+    func testEitherPressBringsTheAgentForwardAndLeavesTheCard() {
+        let d = desk("in_progress", agents: AgentRows.row("s", own: true)) {
+            $0.sessionId = "s"; $0.linkState = "live"
+        }
+        var heard: [(String?, [String: Bool])] = []
+        let token = NotificationCenter.default.addObserver(
+            forName: .panelShowSession, object: nil, queue: nil) { note in
+                heard.append((note.object as? String, note.userInfo as? [String: Bool] ?? [:]))
+            }
+        defer { NotificationCenter.default.removeObserver(token) }
+        d.view.openDoor(.chat, from: .topBar)
+        XCTAssertTrue(d.view.press(.jump))
+        XCTAssertEqual(heard.map(\.0), ["s", "s"])
+        XCTAssertEqual(heard.map(\.1), [["chat": true, "front": true],
+                                        ["terminal": true, "front": true]])
+        XCTAssertTrue(d.state.isOpen("c"), "the card's window stays")
+    }
+
+    /// The words outlive the title and the verb's words; icons come last.
+    func testTheWordsGoLastInANarrowRow() {
+        XCTAssertEqual(CardRowFit.allCases.map(\.writesDoors), [true, true, false])
+        XCTAssertEqual(CardRowFit.allCases.map(\.shortWords), [false, true, true])
+        let d = desk("done", agents: AgentRows.row("s", own: true)) {
+            $0.title = String(repeating: "Long name ", count: 9)
+            $0.sessionId = "s"
+            $0.worktreeBranch = "card/b"
+            $0.reviewMergeOffered = true
+        }
+        func least(_ fit: CardRowFit) -> CGFloat {
+            NSHostingView(rootView: d.view.row(fit).fixedSize()).fittingSize.width
+        }
+        XCTAssertLessThanOrEqual(least(.full), 900, "in words in a window of 900")
+        XCTAssertLessThanOrEqual(least(.icons), CardWindowMetrics.minWidth)
+        XCTAssertLessThan(least(.icons), least(.short))
+    }
+
     /// At the narrowest window and every text size the row's button and the
     /// tabs are inside it, whatever the card is called.
     func testTheRowFitsTheNarrowestWindow() {
@@ -185,5 +285,23 @@ final class CardTopRowTests: XCTestCase {
             .frame(width: CardWindowMetrics.minWidth))
         host.layoutSubtreeIfNeeded()
         XCTAssertLessThanOrEqual(host.fittingSize.width, CardWindowMetrics.minWidth)
+    }
+}
+
+/// Made-up agents in the shape the board's agents arrive in.
+enum AgentRows {
+    /// `own`: its terminal is one Dark Army hosts.
+    static func row(_ id: String, name: String = "Vex", own: Bool = false) -> String {
+        """
+        {"session_id": "\(id)", "nickname": "\(name)", "alive": true, "own_terminal": \(own)}
+        """
+    }
+
+    @MainActor
+    static func snapshot(_ running: String) -> Snapshot {
+        let text = "{\"generated_at\": 5, \"agents\": {\"running\": [\(running)]}}"
+        guard let snap = try? JSONDecoder().decode(Snapshot.self, from: Data(text.utf8))
+        else { XCTFail("the made-up agents did not decode"); return Snapshot() }
+        return snap
     }
 }

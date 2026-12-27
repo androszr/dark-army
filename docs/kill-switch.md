@@ -105,8 +105,8 @@ something that happened to the person.
   (`docs/panel-window-contract.md`, *The strip's menu*). The first press
   retitles the row, the second within `KILL_SWITCH_ARM_SECONDS` sends the same
   `kill_all`, and an answer still held there is dropped unsent.
-- **The emergency menu's leading row** — it leads because that menu exists for
-  exactly the state this button is for. A menu item has no second surface to
+- **The last of the native rows** a click opens while the window cannot
+  (`_menu_reason`), after a line. A menu item has no second surface to
   arm on, so the first click retitles the row and the second one goes;
   `KILL_SWITCH_ARM_SECONDS` later it disarms itself, because an armed row left
   armed for ever is a trap. rumps keys an item by the title it was *built*

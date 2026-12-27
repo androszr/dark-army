@@ -193,6 +193,10 @@ final class StripMenuTests: XCTestCase {
         XCTAssertEqual(StripMenuRules.working(4, nextFinish: 720),
                        "4 working · next done in 12 min")
         XCTAssertEqual(StripMenuRules.working(0, nextFinish: 0), "Nobody is working")
+        XCTAssertEqual(StripMenuRules.pauseTitle(until: 0), "Pause notifications for an hour")
+        XCTAssertEqual(StripMenuRules.pauseNote(until: 0), "")
+        XCTAssertEqual(StripMenuRules.pauseTitle(until: 1_000), "Resume notifications")
+        XCTAssertTrue(StripMenuRules.pauseNote(until: 1_000).hasPrefix("until "))
     }
 
     func testTheListIsTheWindowsOwn() throws {

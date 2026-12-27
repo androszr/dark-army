@@ -36,7 +36,7 @@ SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
               "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
 WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
-                    "strip_menu", "other")
+                    "strip_menu", "dock_menu", "other")
 WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
@@ -81,7 +81,7 @@ SHORTCUTS = (
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
 BANNERS = ("not_answering", "cannot_start", "speed_up", "build", "phone_link",
-           "not_enrolled")
+           "not_enrolled", "notifications_off")
 BANNER_VERBS = ("fix", "open_log")
 SETTINGS_SECTIONS = (
     "general", "board", "accounts", "models", "projects", "devices",
@@ -171,6 +171,9 @@ PANEL_EVENTS: dict = {
     "composer_opened": {},
     "settings_opened": {},
     "card_window_opened": {"column": _COLUMN, "open_windows": (1, 10)},
+    "card_agent_opened": {"door": _set(("chat", "terminal")),
+                          "from": _set(("top_bar", "summary", "key")),
+                          "column": _COLUMN},
     "terminals_toggled": {"open": bool},
     "panel_banner_pressed": {"banner": _set(BANNERS),
                              "verb": _set(BANNER_VERBS)},

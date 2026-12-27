@@ -259,6 +259,21 @@ final class DaemonClient: ObservableObject {
     /// stream's own teardown. One slot: they supersede each other, and a queue
     /// would replay a fleet's whole afternoon on open.
     private var pending: Snapshot?
+
+    /// The newest picture there is, on screen or held.
+    var newest: Snapshot { pending ?? snapshot }
+
+    private var readingOnce = false
+    /// One read while no stream is open, for the Dock's menu: when the badge
+    /// moves and after the menu was opened. The answer waits in `pending`.
+    func readOnce() {
+        guard started, !watched, !readingOnce else { return }
+        readingOnce = true
+        Task { [weak self] in
+            await self?.refresh()
+            self?.readingOnce = false
+        }
+    }
     /// The last version of every omittable section the daemon actually sent,
     /// carried forward into slim frames that omitted an unchanged one. Held as
     /// a whole `Snapshot` so each section keeps its own type; only the sections

@@ -121,15 +121,25 @@ A click shows or hides the window. A right-click opens a small menu under the
 strip: what needs you, answered there with five seconds to undo, who is
 working, your limits, and Settings, Quit and Stop everything. The strip shows a face
 and a count for the agents working (their helpers counted in), a red count
-for the agents waiting on you, then one usage ring with a lane each for
-Claude, Grok and Codex, amber past 75% and red past 90% — hover the strip to
-read the percentages (and every other number) in words. A second Claude
-account adds a ring of its own, and the hover names each account's email.
+for the agents waiting on you, then your tightest limit of Claude, Codex and
+Grok: a ring with its number, green, amber from 75 and red from 90, and a dot
+where the clock stands in that limit's window. Hover the strip to read every
+limit in words. A second Claude account adds a ring and a number of its own,
+and the hover names each account's email.
 Resting sessions are not drawn; when nothing is working and nobody needs you,
 one resting face holds the place. The cards still to do are on the board, not
 the strip. When the menu bar is crowded the strip measures itself and drops
-the second account's ring, then the usage ring. The contract is
-[docs/menubar-strip-contract.md](menubar-strip-contract.md).
+the second account's ring, then the first one, then the working number. The
+contract is [docs/menubar-strip-contract.md](menubar-strip-contract.md).
+
+When the window cannot open, either button says why in two lines, with the
+log, Restart, Quit and the kill switch under them.
+
+**The Dock icon** shows how many things need you. A click brings the window
+forward and never hides it; a right-click lists what waits, and each line opens
+that item. **Pause for an hour**, in Settings → General → Notifications and in
+the strip's menu, holds this Mac's agent notifications and their sound; what
+waits is still counted, and security messages still come. A restart ends it.
 
 ## The window
 

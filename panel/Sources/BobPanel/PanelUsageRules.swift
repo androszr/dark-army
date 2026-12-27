@@ -57,6 +57,7 @@ enum WindowShownHow: String {
     case boardRequest = "board_request"
     case launch = "launch"
     case stripMenu = "strip_menu"
+    case dockMenu = "dock_menu"
     case other = "other"
 }
 

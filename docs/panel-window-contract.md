@@ -130,9 +130,8 @@ drawn off screen) asks port 0, never the running Dark Army.
 `.regular` activation policy, a titled/closable/miniaturizable/resizable `NSWindow` (`.fullSizeContentView`, hidden title: the toolbar row sits under it) at
 `.normal` level with `.moveToActiveSpace`, in Cmd-Tab and Lead Agents, with a real menu bar and Dock icon. The red close button and ⌘W put the window away
 exactly as the strip's toggle does (`windowWillClose` mirrors `hide()`; `isReleasedWhenClosed = false` keeps the object for the next `show`). App-menu Quit
-routes through `PanelExit.requested`; a Dock-tile quit with a sheet up is refused by AppKit, accepted as residual. A Dock-icon click toggles like the strip
-(`DockToggle`): it shows a hidden or covered window and hides one already in front, but a click that has just activated the app (within
-`DockToggle.activationWindow`) only fronts it.
+routes through `PanelExit.requested`; a Dock-tile quit with a sheet up is refused by AppKit, accepted as residual. A Dock-icon click only ever shows the window;
+⌘H, the red button and the strip hide it.
 
 **One Dock icon, whichever build.** The panel's nested `Dark Army.app` is the Dock app, so the menu bar starts it hidden at launch (`_warm_panel_for_dock`) and
 a pinned icon lights up rather than a second tile appearing on the first strip click. A pinned icon clicked with no panel running launches a lone panel (parent
@@ -147,6 +146,11 @@ Appearance stays `.darkAqua`.
 number, never `snapshot` (which freezes while `hide()` has stopped the SSE client). The menu bar sends it over stdin as `badge` from `on_needs_you_change`'s
 `callAfter` hop (`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead panel is skipped, not respawned) and as `dock_badge` on every
 context push, so it stays current with the window closed; blank at zero, `99+` above 99.
+
+**A right-click on it lists what waits** (`DockMenuRules`, `applicationDockMenu`): the first eight entries of `NeedsYou.waiting(in: client.newest)` with their
+time, each opening its own entry through `NeedsYouDoor`, then Show all, Show Dark Army and Next Waiting. It is built from memory at once: hidden, the panel
+reads the state once when the badge moves and once after the menu was opened (`DaemonClient.readOnce`), with no timer and no second stream. Before the first
+picture it claims nothing.
 
 ## A frame per screen
 
@@ -550,11 +554,15 @@ The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on th
   empty (`test_phone_theme_drift.py`).
 - **The card window's row** (`CardToolbarRule`, `CardWindowView`): the title and its column, the three tabs, then one place that is the first of these to hold:
   Cancel and Save while editing; the held verb, dim, with Undo in the toast; Approve on the Plan page while the plan waits for it; the tile's own main verb
-  (`CardMainVerb`); a line for a place in the queue; a ring and words while something runs; plain words for a finished card. Then Jump, Messages and `⋯`
-  (`BoardCardMenu` plus Edit, without what already stands in the window). In a narrow window the title gives way first, then the words shorten; tabs and verb
-  are never cut. A refusal stands under the row, with Try again where offered, until that verb is pressed again or it is put away. Keys: ⌘⏎ the row's verb, ⌘E
-  Edit, ⌘S Save, ⌥⏎ Jump, ⌘⌫ Remove, Escape one thing at a time (question, Edit, window). Edit's Cancel puts the card's words back at once and Undo brings the
-  typed ones again.
+  (`CardMainVerb`); a line for a place in the queue; a ring and words while something runs; plain words for a finished card. Then Chat and Terminal, Messages
+  and `⋯` (`BoardCardMenu` plus Edit, without what already stands in the window). In a narrow window the title gives way first, then the words shorten, then
+  Chat and Terminal become icons with tooltips (`CardRowFit`); tabs and verb are never cut. A refusal stands under the row, with Try again where offered, until
+  that verb is pressed again or it is put away. Keys: ⌘⏎ the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Terminal, ⌘⌫ Remove, Escape one thing at a time (question, Edit,
+  window). Edit's Cancel puts the card's words back at once and Undo brings the typed ones again.
+- **Chat and Terminal** (`CardSessionDoors`): in the row on every page but Edit, and beside the agent's name in Summary's state block. Both open one agent: the
+  first of the card's sessions with a reachable terminal (in Done the reviewer, then the merge's helper; the planner while it plans; else the card's own), or
+  else the first still listed, with Chat alone. The card's window stays; the main window comes in front of it on that agent (`userInfo["front"]`), or its
+  editor's terminal does. A session that ended or is not listed is said in words there; a card no agent worked on shows neither.
 
 ## A window for each card
 
@@ -949,7 +957,8 @@ that can be key, so the app in front stays in front. The left click is unchanged
 
 **What stands in it.** "2 need you" or "All clear"; the first three entries of `NeedsYou.waiting(in:)` as `AskCard`s, whole,
 and "Show all 5" for the rest; who works, with the daemon's own estimate where there is one; the toolbar's rings, which open
-the window with the limits; Show Dark Army, Settings…, Quit, and *Stop everything…*, which arms first
+the window with the limits; Show Dark Army, Settings…, the hour's pause for notifications (it says "until 15:20" once the
+menu bar app has answered), Quit, and *Stop everything…*, which arms first
 (`docs/kill-switch.md`). It has no text field: "Something else…" and whatever cannot be answered here open that entry in the
 window (`NeedsYouDoor`, kept until the window has its first live picture). **It never says "All clear" from an old
 picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…", and after five seconds why not, with Try

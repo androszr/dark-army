@@ -8,7 +8,8 @@ PANEL = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
 FILES = ("CardWindowView.swift", "CardSummaryTab.swift", "CardWorkTab.swift",
          "CardPlanTab.swift", "CardConversation.swift", "CardEditMode.swift",
          "CardWindowModel.swift", "CardToolbarRule.swift", "CardWindows.swift",
-         "CardStateViews.swift", "CardCheckBlock.swift", "CardPlanBody.swift")
+         "CardStateViews.swift", "CardCheckBlock.swift", "CardPlanBody.swift",
+         "CardSessionDoors.swift")
 
 
 def source() -> str:

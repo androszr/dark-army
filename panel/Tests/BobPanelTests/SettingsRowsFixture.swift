@@ -2,7 +2,7 @@
 // from the inventories in `SettingsInventories` on the last build before
 // the change. Never regenerated: a row that goes missing must be seen.
 // Taken out on purpose since: the switch that read answers aloud
-// (25 Dec 2026), removed with the feature.
+// (25 Dec 2026), removed with the feature. Added since: the hour's pause.
 //
 // One line a row, in the order the inventory flattens: `id`, the section
 // word the panel sent (`footer` for the sidebar's foot) and the kind.
@@ -15,6 +15,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),
@@ -171,6 +172,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),
@@ -328,6 +330,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),
@@ -486,6 +489,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),
@@ -679,6 +683,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),
@@ -978,6 +983,7 @@ enum SettingsRowsFixture {
         (#"submenu:notifications"#, "general", "group"),
         (#"toggle:set_notification_sound"#, "general", "toggle"),
         (#"toggle:set_notification_banners"#, "general", "toggle"),
+        (#"toggle:pause_notifications"#, "general", "toggle"),
         (#"send:open_notification_settings"#, "general", "send"),
         (#"submenu:panel-size"#, "general", "group"),
         (#"pick:set_panel_scale:100"#, "general", "pick"),

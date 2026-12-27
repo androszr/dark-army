@@ -122,12 +122,13 @@ def test_a_panel_that_cannot_open_the_menu_goes_the_windows_way(app):
     assert app._panel.calls[-1][0] == "toggle"
 
 
-def test_the_native_rows_win_while_they_are_up(app):
+def test_the_native_rows_win_while_there_is_a_reason_for_them(app):
     shown = []
     item = SimpleNamespace(setMenu_=shown.append,
                            button=lambda: SimpleNamespace(performClick_=lambda _s: None))
     app._nsapp = SimpleNamespace(nsstatusitem=item)
-    app._menu = SimpleNamespace(keys=lambda: ["Open Log"], _menu="rows")
+    app._menu = SimpleNamespace(update=lambda _rows: None, _menu="rows")
+    app._restart_gave_up = True
     app._popup_menu()
     assert shown == ["rows", None]
     assert app._panel.calls == []
@@ -267,7 +268,8 @@ def test_the_menu_adds_no_write_of_its_own():
                    for part in ("Rules", "Window", "View")) + _swift("NeedsYouDoor.swift")
     code = re.sub(r"(?m)//.*$", "", text)
     assert set(re.findall(r'send\("(\w+)"', code)) == {
-        "held_press", "held_press_ended", "quit_app", "kill_all"}
+        "held_press", "held_press_ended", "quit_app", "kill_all",
+        "pause_notifications"}
     for door in ("URLSession", "client.request", "deskToken", "Panel.send(action: \"",
                  "answerQuestion", "sendAnswer", "sendPermission", "UserDefaults"):
         assert door not in code, door

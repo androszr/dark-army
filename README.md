@@ -27,8 +27,8 @@ minutes; Dark Army answers each one where you already look.
 
 - **Who is working?** The menu-bar strip: one face and a count for the agents
   working (their helpers included), a red count for the ones waiting on you,
-  and a ring showing how full each assistant's usage window is, one lane per
-  assistant (a second Claude account gets a ring of its own).
+  and your tightest usage limit as a ring with its number (a second Claude
+  account gets one of its own).
 
   <img src="docs/images/menubar-strip.png" alt="The menu-bar strip: five agents working, one waiting on you in red, and the usage ring." width="217">
 
@@ -110,7 +110,7 @@ picture when you are away from the desk.
    clone's own Python and enrols the clone itself as a project (its
    `.dark-army/key`), until the installed app repoints the login item at
    itself on its first launch. [Uninstall](#uninstall) removes it. Click the
-   face in the menu bar (either button) to open the window. **You'll see:** a
+   face in the menu bar to open the window. **You'll see:** a
    resting face in the menu bar, and the window with a two-step checklist at
    the top of its rail.
 
@@ -199,9 +199,9 @@ rather than made for you.
 
 ## Cost and usage
 
-- **The strip's ring** shows the Claude, Grok and Codex usage windows, one
-  lane each; the window's rail shows the same readings as bars with their
-  reset times. Both turn amber past 75% and red past 90%.
+- **The strip's ring** shows the tightest of the Claude, Codex and Grok usage
+  windows with its number, and its hover names the others; the window shows
+  every one with its reset time. Both turn amber past 75% and red past 90%.
 - **Every running card** carries cost so far, working minutes, context and
   attempts, plus a one-line reading of how the run is going (typical, large or
   worrying), on the board and in the card's window, and a progress ring
@@ -370,8 +370,8 @@ What each part opens, sends and stores is in [SECURITY.md](SECURITY.md).
 **Nothing in the menu bar.** Check the log,
 `~/Library/Logs/DarkArmy/dark-army.log` (rotated nightly, kept 7 days).
 
-**The window does not open.** If the panel cannot run, an emergency menu
-appears on the menu-bar item with Open Log, Restart and Quit. From source,
+**The window does not open.** Click the menu-bar strip: it says why, with the
+log, Restart, Quit and the kill switch under it. From source,
 rebuild it with `cd panel && swift build -c release`.
 
 **No sessions appear.** Most often the project is not enrolled: enrol it from
