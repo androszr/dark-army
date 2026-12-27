@@ -363,13 +363,13 @@ struct FleetMapPane: View {
                     .position(x: layout.you.x + 20, y: (layout.you.y + layout.chief.y) / 2 - 8)
             }
             if !plan.hasChief {
-                Text("chief agent · not open")
+                Text(FleetMap.emptyTierWords(.chief, mission: mission))
                     .font(Theme.mono(9))
                     .foregroundStyle(Theme.faint)
                     .position(x: layout.chief.x, y: layout.chief.y + 30)
             }
             if plan.leadIds.isEmpty {
-                Text("lead agents · none open")
+                Text(FleetMap.emptyTierWords(.lead, mission: mission))
                     .font(Theme.mono(9))
                     .foregroundStyle(Theme.faint)
                     .position(x: layout.chief.x, y: layout.leadBus + 16)
@@ -411,7 +411,7 @@ struct FleetMapPane: View {
                         : (kind == .agent ? layout.portrait : layout.leadPortrait)
                     portrait(row, size: edge, role: kind,
                              labelWidth: kind == .agent ? noteWidth(sid, plan) : 68,
-                             note: kind == .agent ? agentNote(sid) : (runningStation(sid) ?? ""))
+                             note: kind == .agent ? agentNote(sid) : tierNote(row))
                         .position(x: at.x,
                                   y: at.y + (compact && kind == .agent
                                              // Face and note alone: no name line.
@@ -504,6 +504,12 @@ struct FleetMapPane: View {
         guard let call = activity.sessions[sid]?.calls.last(where: { $0.end == .running })
         else { return "" }
         return FleetMap.agentNote(stationLabel: runningStation(sid) ?? "", tool: call.tool)
+    }
+
+    /// The note under a Chief, Lead, Support or Delivery face.
+    private func tierNote(_ row: SectionRow) -> String {
+        FleetMap.tierNote(category: row.category,
+                          station: runningStation(row.agent.sessionId) ?? "")
     }
 
     /// The ring state of a row, from the bucket and the standing error count.
@@ -860,7 +866,9 @@ struct FleetMapPane: View {
                 }
                 if let note {
                     // Compact drops the arrow: a 70pt tile needs its room.
-                    Text(note.isEmpty ? " " : compact ? note : "→ \(note)")
+                    // A finished face points nowhere.
+                    Text(note.isEmpty ? " " : compact || row.category == .finished
+                         ? note : "→ \(note)")
                         .font(Theme.mono(8))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
@@ -880,10 +888,16 @@ struct FleetMapPane: View {
         }
         .buttonStyle(.plain)
         .clickable()
-        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(FleetMap.ringWord(ring))"
+        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(stateWord(row))"
                             + (isWaiting ? ", needs you" : "")
                             + (helpers > 0 ? ", \(helpers) helpers" : ""))
         .accessibilityValue(ctx)
+    }
+
+    /// The word spoken for a face (`FleetMap.stateWord`).
+    private func stateWord(_ row: SectionRow) -> String {
+        FleetMap.stateWord(category: row.category,
+                           errors: activity.sessions[row.agent.sessionId]?.errors ?? 0)
     }
 
     private static func rolePrefix(_ role: FleetRole) -> String {
