@@ -341,9 +341,12 @@ final class TabsPicturesTests: XCTestCase {
         PhoneRouter.shared.go(.dashboard)
         wait(0.5)
         PhoneRouter.shared.go(.search)
-        wait(2.5)
+        // Until it is so, not a fixed pause: a CI runner is slower than a Mac.
+        wait(upTo: 20) { !fields(window).isEmpty }
+        wait(1.0)
         let field = try XCTUnwrap(fields(window).first, "no search field")
         XCTAssertTrue(field.isFirstResponder || field.becomeFirstResponder())
+        wait(upTo: 20) { field.isFirstResponder && searchIsOpen(window) }
         wait(1.0)
         for letter in ["t", "r", "a"] {
             field.insertText(letter)
@@ -666,6 +669,11 @@ final class TabsPicturesTests: XCTestCase {
 
     private func wait(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    private func wait(upTo limit: TimeInterval, until ready: () -> Bool) {
+        let end = Date().addingTimeInterval(limit)
+        while !ready(), Date() < end { wait(0.1) }
     }
 
     private func scrolls(in view: UIView) -> [UIScrollView] {
