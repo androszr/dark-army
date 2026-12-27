@@ -11,6 +11,7 @@ import asyncio
 import inspect
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -149,8 +150,12 @@ def world(tmp_path, monkeypatch):
         w.store.close()
 
 
-async def _until(check, seconds=5.0):
-    for _ in range(int(seconds / 0.005)):
+async def _until(check, seconds=60.0):
+    """Wait by the clock. A guard against a hang, never a speed check: a press
+    runs some twenty real git processes before its build, and a loaded Mac
+    took over 5 s for them."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
         if check():
             return
         await asyncio.sleep(0.005)
