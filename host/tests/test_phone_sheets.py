@@ -83,7 +83,9 @@ def test_one_sheet_and_one_full_screen_terminal():
     # button. And About's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
-    assert sorted(covers) == ["AgentDetailView.swift", "MessageField.swift",
+    # And a chat's full-size picture (`picturePopup`).
+    assert sorted(covers) == ["AgentDetailView.swift", "ConversationView.swift",
+                              "MessageField.swift",
                               "SettingsPages.swift"]
     # The composer links to the key's page ("Add a key"); Settings pushes by
     # state, not by link.

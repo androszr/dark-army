@@ -258,6 +258,33 @@ final class LookRulesTests: XCTestCase {
         XCTAssertNil(presses.current)
     }
 
+    // MARK: - bars over a page that stays dark
+
+    func testBarsOverADarkPageWearTheAppsLookAndAreSolidOnlyInLight() {
+        XCTAssertTrue(LookOptions().overDark(app: .light).solidBars)
+        XCTAssertEqual(LookOptions().overDark(app: .dark), LookOptions())
+        let more = LookOptions(solidBars: false, moreContrast: true)
+        XCTAssertTrue(more.overDark(app: .light).moreContrast)
+        XCTAssertEqual(more.overDark(app: .dark), more)
+
+        struct Seen: View {
+            @Environment(\.colorScheme) var scheme
+            @Environment(\.lookOptions) var options
+            let note: (ColorScheme, Bool) -> Void
+            var body: some View {
+                note(scheme, options.solidBars)
+                return Color.clear
+            }
+        }
+        for app in [ColorScheme.light, .dark] {
+            var seen: (ColorScheme, Bool)?
+            _ = size(Seen { seen = ($0, $1) }.lookBarsOverDark(app: app)
+                .environment(\.colorScheme, .dark))
+            XCTAssertEqual(seen?.0, app)
+            XCTAssertEqual(seen?.1, app == .light)
+        }
+    }
+
     // MARK: - sizes
 
     private func size<V: View>(_ view: V) -> CGSize {
