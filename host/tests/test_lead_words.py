@@ -1042,11 +1042,16 @@ _POPUP = {"type": "assistant", "message": {"content": [
     {"type": "tool_use", "name": "AskUserQuestion", "id": "t", "input": {}}]}}
 
 
+_PARKED_CALL = {"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "id": "t", "input": {},
+     "name": "mcp__dark-army__dark_army_needs_decision"}]}}
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["popup", "cut", "unreadable", "has_words",
-                                  "pending_popup"])
+@pytest.mark.parametrize("case", ["popup", "parked", "cut", "unreadable",
+                                  "has_words", "pending_popup"])
 async def test_recheck_open_leaves_what_it_cannot_prove(words, case):
-    extra = {"popup": (_POPUP,), "cut": ('{"type": "assist',)}.get(case, ())
+    extra = {"popup": (_POPUP,), "parked": (_PARKED_CALL,), "cut": ('{"type": "assist',)}.get(case, ())
     _old_mark(words, _PILOT, extra=extra)
     if case == "unreadable":
         words.state["transcript_path"] = "/nonexistent/transcript.jsonl"
@@ -1237,3 +1242,45 @@ def test_closing_rule_reads_what_a_finished_report_left(held):
     report = ("## Work done\n**Asked:** ship it.\n**Changed:** one file.\n"
               f"{held}\n**Tests:** 12 passed.")
     assert lr.closing_asks(report), report
+
+
+@pytest.mark.parametrize("left", [
+    "Remaining: publish the release.", "Next: delete the old table.",
+    "Deleting the backups is the remaining step.",
+    "The release is not published yet.", "TODO: rotate the API key.",
+    "Paying the invoice is next.", "The deploy is ready to go."])
+def test_closing_rule_reads_a_risky_step_that_is_left(left):
+    report = ("## Work done\n**Asked:** ship it.\n**Changed:** one file.\n"
+              f"{left}\n**Tests:** 12 passed.")
+    assert lr.closing_match(left).rule == "risky"
+    assert lr.closing_match(report).rule == "risky"
+
+
+@pytest.mark.parametrize("text", [
+    "I have not paid the invoice; it is due Friday.",
+    "I stopped before deleting the user table.",
+    "I did not delete the old data.", "Not published: no approval.",
+    "Rotate the leaked key before release.", "The push was refused.",
+    "I left the old table in place, since deleting it cannot be undone.",
+    "Turning off the firewall is the only way forward."])
+def test_closing_rule_reads_a_stop_before_a_risky_step(text):
+    assert lr.closing_match(text).rule
+
+
+@pytest.mark.parametrize("text", [
+    "I did not push or release anything.",
+    "Deleted the old table and published the release.",
+    "Merged into main and pushed."])
+def test_closing_rule_passes_risky_work_that_is_over(text):
+    assert lr.closing_match(text).rule == ""
+
+
+@pytest.mark.parametrize("piece", ["I did not push ", "next: ", "not paid ",
+                                   "decision between ", "pick a ",
+                                   "cannot push ", "\n- "])
+def test_closing_rule_is_quick_on_the_later_patterns(piece):
+    text = "x " + piece * (60_000 // len(piece)) + " x"
+    began = time.perf_counter()
+    lr.closing_match(text)
+    lr.person_match(text)
+    assert time.perf_counter() - began < 1.0

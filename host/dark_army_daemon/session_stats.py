@@ -1452,7 +1452,7 @@ def turn_closings(transcript_path: str,
     `standing_closing`'s record rules, or `None` when that cannot prove what
     was asked: the file is missing, longer than `limit`, holds a line that
     does not parse or an assistant record whose content is not a list, or
-    holds an `AskUserQuestion` call."""
+    holds an `AskUserQuestion` call or one that parks a card's question."""
     if not transcript_path:
         return None
     data = _read_tail_bytes(transcript_path, limit + 1)
@@ -1481,7 +1481,9 @@ def turn_closings(transcript_path: str,
         if obj.get("type") == "assistant" and not isinstance(content, list):
             return None
         tools = [i for i in blocks if i.get("type") == "tool_use"]
-        if any(i.get("name") in _QUESTION_TOOLS for i in tools):
+        if any(i.get("name") in _QUESTION_TOOLS
+               or str(i.get("name") or "").endswith("_needs_decision")
+               for i in tools):
             return None
         if obj.get("isSidechain"):
             continue

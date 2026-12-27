@@ -766,7 +766,7 @@ open", "approve or reject"), a "nothing is waiting" taken back by *except* or *a
 a *but* whose remainder is about money, deleting, publishing or security), or
 that a step about one of those four is left (`risky`, the word screen
 `screen_text` over the sentences there: something *is needed*, or an "I'll
-push" or "I'll remove"). A finished report is read for all of that; one that
+push" or "I'll remove", or a step named as next, remaining or not done yet). A finished report is read for all of that; one that
 is not finished is also risky where the agent stopped before such a step, or
 says something is still blocked, pending, missing or waited for (a wait on a
 test run or a review does not count). The report's `**Asked:**` line, "nothing
@@ -785,7 +785,7 @@ review keeps it like a card's own session. **A mark without its sentence is
 rechecked once at start-up** (`_lead_recheck_open_asks`, after the board is
 read, and not at all without one): the whole transcript is read, and the mark is cleared only when no ended turn ever asked anything.
 It stays, now naming the last one that did; a file that is missing, cut, over
-32 MiB, holds a pop-up call or an unreadable record, or whose last turn's words
+32 MiB, holds a pop-up call, a call that parked a card's question or an unreadable record, or whose last turn's words
 cannot be read is left alone.
 
 **A refusal quotes its match** as *It matched: “…”*, one line of at most 120

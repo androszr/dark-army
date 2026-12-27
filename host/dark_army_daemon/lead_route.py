@@ -407,6 +407,17 @@ _STEP_RE = _any_of(
     r"\b(?:requires?|needs) (?:\w+ )?(?:access|credentials)\b",
     r"\bmust be (?:published|released|deployed|pushed|deleted|removed)\b",
     r"\bno permission\b",
+    # What the agent chose not to do, or was not let do.
+    r"\b(?:i|we) (?:have not|haven['\u2019]t|did not|didn['\u2019]t|will not|"
+    r"won['\u2019]t|would not|wouldn['\u2019]t|would rather not) (?:yet )?"
+    r"(?=pa(?:y|id)|publish|releas|deploy|push|delet|remov|spen[dt]|buy|"
+    r"bought|sen[dt]|wip|drop|rotat|revok|turn)"
+    r"(?![^.!?\n]{0,60}?\banything\b)",
+    r"\bnot (?:published|released|deployed|pushed|paid|deleted)\b",
+    r"\bcan(?:no|['\u2019])t be undone\b", r"\bonly way (?:forward|on)\b",
+    r"\b(?:was|were|got) (?:refused|rejected)\b",
+    r"(?m:^[ \t>*-]*(?:rotate|revoke|delete|publish|pay|buy) "
+    r"(?:the|your|my|our|a|an|this|that|all|old)\b)",
     r"\bcan (?:now be (?:deleted|removed)|be (?:deleted|removed) now)\b",
     r"\bon hold\b", r"\bnext step (?:is|are|would|will|needs?)\b",
     r"\b(?:i|we) (?:still |will |would |do )?need\b",
@@ -422,6 +433,15 @@ _STEP_RE = _any_of(
 #: a finished report's included.
 _LEFT_STEP_RE = _any_of(
     r"\b(?:is|are)(?: still)? needed\b",
+    r"\b(?:remaining|next|last|final|only) step\b",
+    r"\b(?:is|are|comes?) next\b",
+    r"(?m:^[ \t>*-]*(?:next(?: up)?|remaining|left(?: to do)?|to ?do|"
+    r"outstanding)\b[ \t*]*:)",
+    r"\bnot (?:been )?(?:yet )?(?:paid|published|released|deployed|pushed|"
+    r"deleted|removed|bought|sent|rotated)\b[^.!?\n]{0,30}? yet\b",
+    r"\bnot yet (?:been )?(?:paid|published|released|deployed|pushed|"
+    r"deleted|removed|bought|sent|rotated)\b",
+    r"\bready to go\b",
     r"\bI(?:['\u2019]ll| will| can| could| would|['\u2019]d)(?: now| then| next| also)? "
     r"(?=publish|releas|deploy|push|delet|remov|spend|cost|buy|pay|wipe|drop|"
     r"upload|send(?! (?:you )?(?:the |a |my )?(?:verdict|report|result|"
