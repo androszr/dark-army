@@ -1377,7 +1377,8 @@ reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
 That arrival is only the quick way: once no finger or fling moves the chat,
 where it rests decides (`CommChat.restsAtEnd`, `ChatPlaceKeeper.confirmRest`),
 so a reader at the end, or whose own last move reached it, has no button and is
-taken on to whatever landed in that moment.
+taken on to whatever landed in that moment. With a finger down at the very end,
+a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.

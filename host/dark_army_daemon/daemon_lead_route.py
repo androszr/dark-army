@@ -31,12 +31,15 @@ logger = logging.getLogger(__name__)
 #: The row's word for the second step.
 CHIEF_WORD = "Chief"
 
-#: What a Lead is told when the question is not its to answer.
-PERSONS_ONLY_REFUSAL = (
-    "That is the person's to answer. A Lead may answer or pick only what its "
-    "agent marked routine, may message an agent that is working or one that "
-    "stopped with no question open, and may hand on the person's own answer "
-    "(persons_word and question). Leave it and tell them it is waiting.")
+#: Who a note says it is from when the Chief Agent sends it himself.
+CHIEF_LABEL = "the Chief Agent"
+
+#: The refusals that mean a question of the person's is behind them.
+_QUESTION_REASONS = ("question_open", "asked_earlier", "unmarked",
+                     "person_turn", "persons", "security")
+
+#: The stamped origins of a card's review sessions.
+_REVIEW_ORIGINS = ("card-review", "card-review-merge")
 
 #: How long after a stop whose words could not be read they are read again.
 STOP_REREAD_SECONDS = 2.0
@@ -210,7 +213,7 @@ class LeadRouteMixin:
             if sid in self._prompts_by_session():
                 return "permission"
             if self._lead_dialog_open(sid):
-                return "dialog"
+                return "question_open"
             return lr.screen_decision(str(card.get("decision_question") or ""),
                                       MAX_DECISION_CHARS)
         except Exception:
@@ -236,23 +239,61 @@ class LeadRouteMixin:
         state = (self._session_states.get(session_id) or {}).get("state")
         return state in _LIVE_STATES and not self._turn_parked_over(session_id)
 
+    def _lead_parked(self, session_id: str) -> bool:
+        """A live agent whose turn ended only to wait on its own background
+        work."""
+        state = (self._session_states.get(session_id) or {}).get("state")
+        return state in _LIVE_STATES and self._turn_parked_over(session_id)
+
+    def _lead_review_session(self, card_id: str) -> str:
+        """The session reviewing or merging this card now, `""` for none:
+        the map `review_session_id` is published from, never the board. A
+        joined card's reviewer is held under its group's first card."""
+        cid = self._batch_head_id(card_id)
+        entry = (getattr(self, "_consults", None) or {}).get(cid) or {}
+        if (entry.get("purpose") not in ("review", "review_merge")
+                or entry.get("ended") or entry.get("answering")):
+            return ""
+        sid = str(entry.get("session_id") or "")
+        return sid if sid in self._session_states else ""
+
+    def _lead_target(self, card: dict, target: str) -> tuple:
+        """`(session id, run)` of the card's agent a message is for."""
+        if target == lr.RUN_REVIEW:
+            return (self._lead_review_session(str((card or {}).get("id")
+                                                  or "")), lr.RUN_REVIEW)
+        return lr.card_session(card)
+
     def _lead_act_record(self, lead_sid: str, action: str, card: dict,
                      args: dict) -> dict:
         """What one Lead act is bound to, as read at the press. It travels
         with the words and is saved with them."""
-        sid = lr.card_session(card)[0]
+        target = (lr.RUN_REVIEW if action == "message"
+                  and str(args.get("target") or "") == lr.RUN_REVIEW
+                  else lr.TARGETS[0])
+        sid = self._lead_target(card, target)[0]
         state = self._session_states.get(sid) or {}
         lead = self._lead_of(lead_sid)
+        label = (str((lead or ("", "", ""))[2] or "")
+                 or (CHIEF_LABEL if self._is_chief_session(lead_sid)
+                     else "a Lead"))
         quote = str(args.get("persons_word") or "").strip()[:300]
+        said = ""
+        # A quote naming no question answers nothing: it goes with a note.
+        if quote and action == "message" and not str(
+                args.get("question") or "").strip():
+            said, quote = quote, ""
         if quote:
             row = "word"
         elif action == "message":
-            row = "fact" if self._lead_at_work(sid) else "work"
+            row = ("fact" if self._lead_at_work(sid) or self._lead_parked(sid)
+                   else "work")
         else:
             row = action
         return {
             "act": action, "row": row, "lead": lead_sid,
-            "label": str((lead or ("", "", ""))[2] or "") or "a Lead",
+            "target": target, "said": said,
+            "label": label,
             "card_id": str((card or {}).get("id") or ""), "session": sid,
             "dialog": self._lead_dialog_id(sid),
             "stamp": board_queue.routine_stamp(
@@ -263,9 +304,9 @@ class LeadRouteMixin:
         }
 
     def _lead_may_deliver(self, act, card=None) -> str:
-        """Why a Lead's act is refused **now**, `""` to let it through. One of
-        `question_open`, `stopped`, `changed`, `unmarked`, `permission`,
-        `unreadable`; any failure to read is a refusal."""
+        """Why a Lead's act is refused **now**, `""` to let it through, else a
+        key of `lead_route.REFUSAL_WORDS`; any failure to read is a
+        refusal."""
         try:
             return self._lead_may_deliver_now(act, card)
         except Exception:
@@ -282,29 +323,36 @@ class LeadRouteMixin:
                          and str(c.get("id")) == act["card_id"]), None)
         if card is None:
             return "changed"
-        session, run = lr.card_session(card)
+        target = act.get("target") or lr.TARGETS[0]
+        session, run = self._lead_target(card, target)
         if session != sid:
             return "changed"
         if run == lr.RUN_PLAN and kind != "pick":
             return "unreadable"               # only `pick` reaches a planner
         if (self._session_provider(sid) in ("grok", "codex")
                 or sid.startswith("codex:")):
-            return "unmarked"
+            return "provider"
         if sid in self._prompts_by_session():
             return "permission"
         state = self._session_states.get(sid) or {}
         if row in ("pick", "answer") and state.get("turn_by") == "person":
-            return "question_open"                # he is talking to it
+            return "person_turn"
         if row == "word":
             return self._lead_word_reason(act, card, state)
         if int(state.get("turn_no") or 0) != act["turn"]:
             return "changed"
+        if row == "fact" and self._lead_errored(sid):
+            return "failed"
         if row in ("pick", "answer", "fact"):
             if self._lead_row_red(sid) or sid in self._lead_route_persons():
                 return "question_open"
-            if self._turn_parked_over(sid):
+            if row != "fact" and self._turn_parked_over(sid):
                 return "stopped"
-        if self._lead_unmarked_pending(sid, card):
+        # A card's parked question is the building agent's: its review is
+        # judged on its own, unless the review parked it.
+        own = card if (target != lr.RUN_REVIEW or str(
+            card.get("decision_session_id") or "") == sid) else None
+        if self._lead_unmarked_pending(sid, own):
             return "unmarked"
         if row == "pick":
             return self._lead_dialog_reason(sid, str(act["dialog"]))
@@ -318,15 +366,23 @@ class LeadRouteMixin:
                 return "changed"
             return self._lead_decision_reason(card)
         if row == "fact":
+            if self._turn_parked_over(sid):
+                return self._lead_question_open(sid, state, own, parked=True)
             if self._lead_dialog_open(sid):
                 return "question_open"
             return "" if state.get("state") in _LIVE_STATES else "stopped"
         if row == "work" and kind == "message":
-            return self._lead_question_open(sid, state, card)
+            why = self._lead_question_open(sid, state, own)
+            # A review takes a note or the person's answer, never work.
+            if not why and target == lr.RUN_REVIEW:
+                return "stopped"
+            return why
         return "unreadable"
 
-    def _lead_question_open(self, sid: str, state: dict, card: dict) -> str:
-        """R4a: why work for a stopped agent is refused."""
+    def _lead_question_open(self, sid: str, state: dict, card,
+                            parked: bool = False) -> str:
+        """R4a: why words for a stopped agent, or a parked one, are
+        refused."""
         if self._lead_at_work(sid):
             return "changed"
         if state.get("state") == "confused" and state.get("tool_snag"):
@@ -337,12 +393,13 @@ class LeadRouteMixin:
                 "permission": sid in self._prompts_by_session(),
                 "dialog": self._lead_dialog_open(sid),
                 "pending": any(board_queue.decision_pending(c)
-                               for c in self._lead_session_cards(sid) + [card]),
+                               for c in self._lead_session_cards(sid)
+                               + ([card] if card else [])),
                 "failed": (state.get("state") == "error"
                            or limit_resume.is_limit_card(notification)
                            or (notification or {}).get("hook")
                            == "StopFailure"),
-                "open_ask": state.get("open_ask")})
+                "open_ask": state.get("open_ask")}, parked=parked)
 
     def _lead_word_reason(self, act: dict, card: dict, state: dict) -> str:
         """R3: the person's quoted answer goes only to the question they
@@ -351,7 +408,7 @@ class LeadRouteMixin:
         quote = str(act.get("quote") or "")
         if (not quote.strip() or lr.has_control(quote)
                 or len(question) < lr.MIN_QUESTION_CHARS):
-            return "unreadable"
+            return "quote"
         asked: list = []
         if act["act"] == "pick":
             if act["dialog"] and self._lead_dialog_id(sid) == act["dialog"]:
@@ -366,7 +423,7 @@ class LeadRouteMixin:
                 if len(asked) > 1 and not all(
                         lr.squash(t) and lr.squash(t) in question
                         for t in asked):
-                    return "changed"
+                    return "quote"
                 if len(asked) > 1:
                     return ""
         elif act["act"] == "answer":
@@ -376,18 +433,22 @@ class LeadRouteMixin:
                 asked = [card.get("decision_question")]
         elif not self._lead_at_work(sid) and not self._lead_dialog_open(sid):
             asked = [standing_closing(str(state.get("transcript_path") or ""))]
-        return "" if any(question in lr.squash(t) for t in asked) else "changed"
+        return "" if any(question in lr.squash(t) for t in asked) else "quote"
 
     def _lead_act_line(self, act: dict, text: str) -> str:
         """The words Dark Army types for a Lead: its own fixed line first."""
         label = act.get("label") or "a Lead"
+        review = (f" {lr.REVIEW_NOTE}"
+                  if act.get("target") == lr.RUN_REVIEW else "")
         if act.get("row") == "word":
             return (f"{lr.PERSONS_LINE.format(lead=label)} "
-                    f"\u201c{lr.squash(act.get('quote'))}\u201d")
+                    f"\u201c{lr.squash(act.get('quote'))}\u201d{review}")
         if act.get("act") == "answer":
             return f"Answer from {label}, not from the person: {text}"
         line = lr.FACT_LINE if act.get("row") == "fact" else lr.WORK_LINE
-        return f"{line.format(lead=label)} {text}"
+        said = str(act.get("said") or "")
+        said = f" The person said: \u201c{said}\u201d" if said else ""
+        return f"{line.format(lead=label)}{review} {text}{said}"
 
     async def _lead_delivered(self, act: dict, picks: str = "") -> None:
         """A Lead's words reached the agent. The person's own answer, handed
@@ -415,10 +476,15 @@ class LeadRouteMixin:
         kind = str(act.get("act") or "message")
         self._lead_route_count("lead_words_dropped", {
             "act": kind, "why": why})
+        self._lead_log_refusal(act, why)
         fate = "typed but not sent" if left else "not typed"
+        sentence = lr.refusal_words(why)
         told = (f"Your {kind} on card {act.get('card_id') or '?'} was "
-                f"{fate}: something changed after you pressed. It will not be "
-                "sent later; the question stays the person's.")
+                f"{fate}. {sentence} It will not be sent later")
+        # A note or work may have had no question behind it at all.
+        told += ("; the question stays the person's."
+                 if kind in ("pick", "answer") or why in _QUESTION_REASONS
+                 else ".")
         try:
             if act.get("lead"):
                 await self.push_channel_event(
@@ -426,11 +492,20 @@ class LeadRouteMixin:
             if act.get("card_id") and self._board is not None:
                 await self._lead_note(
                     str(act["card_id"]),
-                    f"{act.get('label') or 'A Lead'}'s {kind} was {fate}: "
-                    "something changed after it was pressed.")
+                    f"{act.get('label') or 'A Lead'}'s {kind} was {fate}. "
+                    f"{sentence}")
         except Exception:
             logger.debug("could not say a Lead's words were dropped",
                          exc_info=True)
+
+    def _lead_log_refusal(self, act: dict, why: str) -> None:
+        """One line a refusal, so the next case can be looked up. Never the
+        words."""
+        logger.info("Lead words refused: act=%s card=%s target=%s row=%s "
+                    "why=%s", act.get("act") or "-",
+                    str(act.get("card_id") or "")[:8],
+                    act.get("target") or lr.TARGETS[0],
+                    act.get("row") or "-", why)
 
     # --- what the agent has asked -------------------------------------------
 
@@ -444,14 +519,17 @@ class LeadRouteMixin:
             return
         self._lead_own_stopped(session_id)
         cards = self._lead_session_cards(session_id)
-        if not cards:
+        reviewing = origin.parse(str(state.get("origin") or "")).get(
+            "by") in _REVIEW_ORIGINS
+        if not cards and not reviewing:
             state.pop("open_ask", None)           # unknown counts as open
             return
         pending = [str(c.get("decision_question") or "") for c in cards
                    if board_queue.decision_pending(c)]
+        before = (state.get("open_ask"), state.get("asked_since"))
+        self._lead_stops[session_id] = (state.get("turn_no"), before, pending)
         if self._lead_read_stop(state, pending):
             return
-        before = (state.get("open_ask"), state.get("asked_since"))
         state["open_ask"], state["asked_since"] = True, True
         try:
             loop = asyncio.get_running_loop()
@@ -460,11 +538,28 @@ class LeadRouteMixin:
         loop.call_later(STOP_REREAD_SECONDS, self._lead_reread_stop,
                         session_id, state.get("turn_no"), before, pending)
 
+    @property
+    def _lead_stops(self) -> dict:
+        """`{session id: (turn, what was open before it, parked questions)}`
+        for the last stop read. Memory only."""
+        return self.__dict__.setdefault("_lead_stop_map", {})
+
+    def _lead_stop_was_parked(self, session_id: str) -> None:
+        """The grace re-check found the last stop parked after all: its words
+        were read as an ended turn's, so read them again as a parked one's."""
+        stop = self._lead_stops.get(session_id)
+        if stop is not None:
+            self._lead_reread_stop(session_id, *stop)
+
     def _lead_read_stop(self, state: dict, pending: list) -> bool:
         words = standing_closing(str(state.get("transcript_path") or ""))
         if words is None:
             return False
-        if lr.closing_asks(words):
+        # A turn parked on background work says its progress; only a real
+        # question in it leaves one open.
+        asks = (lr.asks_person if state.get("turn_parked_at")
+                else lr.closing_asks)
+        if asks(words):
             state["open_ask"] = True
         rest = words
         for question in pending:
@@ -987,21 +1082,27 @@ class LeadRouteMixin:
         self._lead_drop(route.session_id, "answered")
         self._lead_quiet(route)
 
-    def _lead_act(self, session_id: str, card_id: str):
+    def _lead_act(self, session_id: str, card_id: str, target: str = ""):
         """A Lead is about to press on a card: stamp the act on the card's
         session (before the press, so the turn it starts reads as the
         Lead's) and on the route it holds. Returns what `_lead_act_done`
         needs, or `None`."""
         lead = self._lead_of(session_id)
+        if not lead and self._is_chief_session(session_id):
+            # The Chief Agent's own message: it holds no route.
+            lead = ("chief", session_id, CHIEF_LABEL)
         if not lead:
             return None
-        route = self._lead_card_route(card_id, lead[0])
+        route = (self._lead_card_route(card_id, lead[0])
+                 if target != lr.RUN_REVIEW else None)
         if route is not None and route.stage != lr.STAGE_LEAD:
             route = None
-        card_sid = route.session_id if route else lr.card_session(next(
+        card = next(
             (c for c in
              (getattr(self, "_board_state", None) or {}).get("cards") or ()
-             if isinstance(c, dict) and str(c.get("id")) == card_id), None))[0]
+             if isinstance(c, dict) and str(c.get("id")) == card_id), None)
+        card_sid = route.session_id if route else (
+            self._lead_target(card or {"id": card_id}, target)[0])
         if not card_sid:
             return None
         before = self._lead_acts.get(card_sid)
@@ -1118,6 +1219,7 @@ class LeadRouteMixin:
         self.__dict__.get("_lead_route_rounds", {}).pop(session_id, None)
         self._lead_dialogs.pop(session_id, None)
         self._lead_acts.pop(session_id, None)
+        self._lead_stops.pop(session_id, None)
         self._lead_own_untyped(session_id)
 
     # --- the briefing's pass ---------------------------------------------------

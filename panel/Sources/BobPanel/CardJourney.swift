@@ -494,8 +494,8 @@ enum CardJourney {
 /// faint — each passed stop's time under its name, and the daemon's open
 /// line ("Waiting for your review · 2d 4h") under the rail.
 ///
-/// Drawn on the card a person opened from its line (`face == .opened`):
-/// one card at a time, so one timeline read at a time. The stage comes
+/// Drawn in the card window and an agent's detail: one card at a time, so
+/// one timeline read at a time. The stage comes
 /// from the board card at once; the times arrive with the card's timeline,
 /// read again only when `CardJourney.fetchKey` changes, never on a clock.
 ///

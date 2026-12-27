@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+import re
 import time
 from typing import Optional
 
@@ -147,11 +149,76 @@ class ReviewLimitsMixin:
             until = None  # a blind retry's time is not one to promise
         return account, reason, until
 
-    async def _review_account_wrap(self, argv: list) -> Optional[list]:
+    def _reviewer_account(self, account_id: str) -> Optional[dict]:
+        """The account an ended reviewer ran on, when a launch may use it now:
+        with room, ready, and not against the person's own choice."""
+        now = time.time()
+        main = str(launch_accounts.main_account().get("id") or "")
+        enabled = bool(self.launch_accounts_enabled)
+        if not enabled and account_id != main:
+            return None
+        if enabled and self.launch_account_choice not in (
+                launch_accounts.CHOICE_AUTO, account_id):
+            return None
+        readings = self.launch_account_readings(now)
+        mine = [] if account_id == main else [
+            a for a in self._launch_accounts_ready(readings)
+            if a.get("id") == account_id]
+        if account_id != main and not mine:
+            return None
+        account, reason, _until = launch_accounts.choose_unspent(
+            mine, readings, enabled=bool(mine), choice=account_id,
+            ceiling=float(self.launch_account_five_hour_percent),
+            seven_day_ceiling=float(self.launch_account_seven_day_percent),
+            spent={a: u for a, (u, _known) in self._review_spent(now).items()},
+            now=now)
+        if account is None or account.get("id") != account_id \
+                or (mine and reason != "pinned"):
+            return None
+        return account
+
+    def _reviewer_transcript_sync(self, sid: str, path: str) -> bool:
+        """Whether Claude Code would find this session from `path`: it looks
+        under the folder named after the one it is opened in. **Executor.**"""
+        found = self._claude_transcript(sid)
+        return bool(found) and os.path.basename(os.path.dirname(found)) == \
+            re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(path))
+
+    async def _reviewer_to_continue(self, cid: str, path: str) -> tuple:
+        """`(session id, account)` of the reviewer whose SHIP this round
+        repairs, when it can be opened again in the card's folder, else
+        `("", None)`: a new one is opened, as before."""
+        was = self._lane_meta(cid).get("reviewer")
+        if not isinstance(was, dict) or not path:
+            return "", None
+        sid = str(was.get("session_id") or "")
+        if not sid or sid in self._review_limit_stops \
+                or sid in self._session_states \
+                or sid in self._board_live_ids(
+                    self._agents_snapshot_cache or {}):
+            return "", None
+        account = self._reviewer_account(str(was.get("account") or ""))
+        if account is None:
+            return "", None
+        try:
+            there = await asyncio.get_running_loop().run_in_executor(
+                None, self._reviewer_transcript_sync, sid, path)
+        except Exception:
+            logger.debug("could not look for a reviewer's session",
+                         exc_info=True)
+            there = False
+        return (sid, account) if there else ("", None)
+
+    async def _review_account_wrap(self, argv: list,
+                                   account: Optional[dict] = None
+                                   ) -> Optional[list]:
         """The review's argv on an account with room, chosen at the launch
         instant; None when there is none. With the accounts switch off, the
-        argv is `_account_wrap`'s own."""
-        account, reason, _until = self._review_account()
+        argv is `_account_wrap`'s own. `account` is a continued reviewer's
+        own, already judged."""
+        reason = "the reviewer's own"
+        if account is None:
+            account, reason, _until = self._review_account()
         if account is None:
             return None
         if not self.launch_accounts_enabled:
@@ -204,6 +271,8 @@ class ReviewLimitsMixin:
         card = await self._board_call("get", cid)
         if not self._review_entry_current(cid, entry):
             return False
+        if entry.get("batch"):
+            return await self._batch_review_ended(cid, entry, card)
         if self._review_card_gone(card):
             self._pop_review(cid)
             return True
@@ -211,6 +280,19 @@ class ReviewLimitsMixin:
         stop = self._review_limit_stops.get(sid) if sid else None
         if stop:
             return await self._repeat_stopped_review(cid, entry, sid, stop)
+        if entry.get("continued") and not entry.get("seen") \
+                and await self._reopened_is_gone(entry):
+            if not self._review_entry_current(cid, entry):
+                return False
+            # The reopened reviewer never came: the same round again with a
+            # new one, once.
+            self._pop_review(cid)
+            self._lane_meta_set(cid, reviewer=None)
+            logger.info("card %s: the reopened reviewer never appeared; "
+                        "starting a new one", cid[:8])
+            await self._review_merge_next_round(
+                cid, int(entry.get("round") or 0), stop_if_refused=True)
+            return True
         repeats = int(self._lane_meta(cid).get("limit_stops") or 0)
         note = ("no helper session appeared — check the terminal that opened"
                 if entry.get("ended") == "never_appeared"
@@ -227,6 +309,24 @@ class ReviewLimitsMixin:
             return True
         return await self._stop_ended_review(
             cid, entry, merges.REVIEW_UNJUDGED_NOTE, note, "other", repeats)
+
+    async def _reopened_is_gone(self, entry: dict) -> bool:
+        """Whether the terminal a reviewer was reopened in is closed now, and
+        closing it first where it is not: two reviewers in one folder would
+        undo each other's work. False when nobody can tell."""
+        pid = int(entry.get("shell_pid") or 0)
+        if pid <= 1:
+            return False
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        ok, detail = await self._close_terminal_by_pid(pid)
+        if not ok:
+            logger.info("a reopened reviewer's terminal stays open: %s", detail)
+        return ok
 
     async def _left_to_its_goal(self, card: dict) -> bool:
         """Whether this card's running (or finishing) goal decides what
@@ -264,7 +364,13 @@ class ReviewLimitsMixin:
                                  note: str, cause: str,
                                  repeats: int) -> bool:
         """Record `blocked` while the consult still holds the card, then let
-        it go."""
+        it go. A group's reviewer stops every card of the group."""
+        batch = self._review_batches.get(str(entry.get("batch") or ""))
+        if batch is not None:
+            self._pop_review(cid)
+            await self._batch_stop_all(batch, "blocked", stored)
+            self._track_review_unjudged(cause, "stopped", repeats)
+            return True
         await self._board_call("record_merge", cid, "blocked", stored)
         if not self._review_entry_current(cid, entry):
             return False  # an answer arrived; it clears the stop

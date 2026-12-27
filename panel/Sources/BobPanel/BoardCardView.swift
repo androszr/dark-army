@@ -99,7 +99,7 @@ struct BoardCardView: View {
     /// The state as the card says it: the held word, a press just made, else
     /// the rule's reading. A card that calls for the person says the detail
     /// here, its short words standing above.
-    private var stateWords: String {
+    private func stateWords(at now: Date = Date()) -> String {
         var parts: [String] = []
         if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         if facts.starting && reading.kind != .starting {
@@ -107,7 +107,8 @@ struct BoardCardView: View {
         } else if facts.refiningPressed && reading.kind != .planning {
             parts.append("Planning")
         } else if calling {
-            if !reading.detail.isEmpty { parts.append(reading.detail) }
+            let detail = facts.detail(card, at: now)
+            if !detail.isEmpty { parts.append(detail) }
         } else {
             parts.append(reading.short)
         }
@@ -128,7 +129,8 @@ struct BoardCardView: View {
         if !card.project.isEmpty { parts.append(card.project) }
         if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         parts.append(reading.short)
-        if !reading.detail.isEmpty { parts.append(reading.detail) }
+        let detail = facts.detail(card, at: Date())
+        if !detail.isEmpty { parts.append(detail) }
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
         if let held = facts.held { parts.append(held.words) }
         if !facts.refusal.isEmpty { parts.append(facts.refusal) }
@@ -393,14 +395,26 @@ struct BoardCardView: View {
                                      spoken: "Refining this card")
                         .id(card.id)
                 }
-                Text(stateWords)
-                    .lookFont(.detail)
-                    .foregroundStyle(calling ? Look.muted : reading.tone.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if facts.waitingSince > 0 {
+                    // The wait grows while nothing else about the card moves.
+                    TimelineView(.periodic(
+                        from: Date(timeIntervalSince1970: facts.waitingSince), by: 60)) {
+                        stateText(stateWords(at: $0.date))
+                    }
+                } else {
+                    stateText(stateWords())
+                }
             }
             .accessibilityHidden(true)
         }
+    }
+
+    private func stateText(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(calling ? Look.muted : reading.tone.ink)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
     /// Jump to terminal and the three dots, in a slot that is always there.

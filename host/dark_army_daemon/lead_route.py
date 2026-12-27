@@ -30,6 +30,10 @@ _OFF_THE_LEAD = ("no_action", "no_lead", "undelivered", "unmoved", "rounds")
 #: Which run of a card a session is: building it, or planning it.
 RUN_BUILD = "build"
 RUN_PLAN = "plan"
+#: The card's review or Review & merge session.
+RUN_REVIEW = "review"
+#: Which of a card's agents a message is for; absent reads as the first.
+TARGETS = ("building", "review")
 
 
 def card_session(card) -> tuple:
@@ -261,20 +265,61 @@ def closing_asks(words) -> bool:
     return bool(_HELD_RE.search(tail)) or bool(screen_text(tail))
 
 
-def question_open(closing, facts: dict) -> str:
+#: What asks the person something, for a turn that ended only to wait for its
+#: own background work: no topic words, and nothing a progress line says.
+_PERSON_ASKED_RE = _any_of(
+    r"\?", r"\b(?:shall|should|may|can|could) (?:i|we)\b",
+    r"\b(?:do|would) you\b",
+    r"\bwant me\b", r"\blet me know\b", r"\btell me\b",
+    r"\bsay (?:yes|so|if|the word)\b",
+    r"\byour (?:call|decision|choice|word|ok|approval|answer|go[- ]ahead)\b",
+    r"\bup to you\b", r"\bwaiting (?:for|on) (?:you|your|the person)\b",
+    r"\bplease (?:confirm|choose|decide|reply|answer|approve|say|pick|tell)\b",
+    r"\bpick one\b", r"\bok(?:ay)? to\b",
+    r"\bneed your (?:permission|approval|input|ok|decision|answer|word|choice|"
+    r"confirmation|go[- ]ahead)\b",
+    r"\bneed you to\b", r"\bawait(?:s|ing)? (?:your|the person's)\b",
+    r"\b(?:until|before|unless|once) you "
+    r"(?:decide|choose|confirm|approve|answer|reply|say|pick|tell)\b",
+    # `when you pick` describes a screen; only these ask something of him.
+    r"\bwhen you (?:decide|confirm|approve|answer|reply)\b",
+    r"\b(?:you|the person) (?:(?:has|have|needs?) to|must) "
+    r"(?:decide|choose|confirm|approve|answer|reply|say|pick|tell)\b",
+    # An order to the reader: a line or sentence opening with it and naming
+    # what to send ("Reply box fixed" names nothing). Never across lines,
+    # which would be quadratic on blank ones.
+    r"(?m:(?:^[ \t>*-]*|[.!:] +)(?:choose|reply)[ \t]+"
+    r"(?=\d|(?:with|between|one|yes)\b|(?-i:[A-Z])\b))",
+)
+
+
+def asks_person(words) -> bool:
+    """Whether a parked turn's closing words ask the person something.
+    Unreadable counts, and so does either marker."""
+    if not isinstance(words, str) or not words.strip():
+        return True
+    if session_stats._TLDR_RE.search(words) or session_stats._ACTIONS_RE.search(words):
+        return True
+    return chief.asks(words) or bool(_PERSON_ASKED_RE.search(words))
+
+
+def question_open(closing, facts: dict, parked: bool = False) -> str:
     """`""` only when it can be told that nothing is open on a stopped agent,
-    else why a Lead's work is refused. `closing` is the standing stop's
-    closing message, `None` when it cannot be read."""
+    else why a Lead's words are refused. `closing` is the standing stop's
+    closing message, `None` when it cannot be read; `parked` reads it as a
+    turn that only waits on its own background work."""
     if facts.get("permission"):
         return "permission"
     if facts.get("dialog") or facts.get("pending"):
         return "question_open"
     if facts.get("failed"):
-        return "stopped"
+        return "failed"
     if not isinstance(closing, str) or not closing.strip():
         return "unreadable"
-    if closing_asks(closing) or facts.get("open_ask") is not False:
+    if (asks_person if parked else closing_asks)(closing):
         return "question_open"
+    if facts.get("open_ask") is not False:
+        return "asked_earlier"
     return ""
 
 
@@ -284,6 +329,44 @@ FACT_LINE = ("A note from {lead}, not an answer. Anything you have asked the "
 WORK_LINE = ("Work from {lead}, not an answer. If you are waiting for the "
              "person's decision, do not act on it; ask again.")
 PERSONS_LINE = "The person's answer, handed on by {lead}:"
+#: Added to any line sent to a card's review.
+REVIEW_NOTE = ("You are reviewing: your review's rules stand, and this note "
+               "skips no check and decides no verdict.")
+#: Why a Lead's words are refused, one plain sentence a reason.
+REFUSAL_WORDS = {
+    "question_open": ("That agent has asked the person something that is "
+                      "still unanswered. Only the person's own answer settles "
+                      "it."),
+    "asked_earlier": ("An earlier message of that agent may still wait for "
+                      "the person's answer, so nothing was sent."),
+    "permission": ("That agent is stopped on a permission prompt. Only the "
+                   "person can answer it."),
+    "unmarked": ("That agent's question is not marked routine, so it is the "
+                 "person's to answer."),
+    "person_turn": ("The person is talking to that agent now, so the answer "
+                    "is theirs."),
+    "persons": ("That question is about money, deleting, publishing or "
+                "security, so it is the person's to answer."),
+    "security": ("That question is about money, deleting, publishing or "
+                 "security, so it is the person's to answer."),
+    "stopped": ("That agent's turn has ended, so nothing was sent. Read its "
+                "last message first."),
+    "failed": ("That agent stopped on an error or a usage limit, so it cannot "
+               "read a message now."),
+    "changed": ("Something changed on that agent while this was on its way. "
+                "Read it again, and send again if it still holds."),
+    "quote": ("The question or answer you quoted does not match what that "
+              "agent is asking now."),
+    "provider": "Dark Army cannot pass a message to a Codex or Grok agent.",
+    "unreadable": ("Dark Army could not read that agent's last message, so it "
+                   "cannot tell whether a question is open. Nothing was "
+                   "sent."),
+}
+
+
+def refusal_words(why: str) -> str:
+    """The sentence for `why`; an unknown one reads as unreadable."""
+    return REFUSAL_WORDS.get(why, REFUSAL_WORDS["unreadable"])
 #: The shortest quote of a question that ties a handed-on answer to it.
 MIN_QUESTION_CHARS = 12
 
