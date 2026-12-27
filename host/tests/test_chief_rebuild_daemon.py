@@ -21,6 +21,7 @@ from dark_army_daemon import (channel_server, chief_rebuild as cr, daemon_board,
                               paths, rebuild_state)
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
+from tests.gate_setup import commit_all, copy_repo
 
 
 def _git(root, *args) -> str:
@@ -70,15 +71,12 @@ class _App:
 
 
 class _World:
-    def __init__(self, tmp_path, monkeypatch):
+    def __init__(self, tmp_path, monkeypatch, template):
         self.tmp = tmp_path
         self.clock = _Clock()
         self.mp = monkeypatch
-        self.root = tmp_path / "checkout"
-        self.root.mkdir()
-        _git(self.root, "init", "-q", "-b", "main")
-        _commit(self.root, "host/dark_army_daemon/a.py", "one\n", "base")
-        self.running = _git(self.root, "rev-parse", "--short", "HEAD")
+        template, self.running = template
+        self.root = copy_repo(template, tmp_path / "checkout")
         monkeypatch.setattr(paths, "CHIEF_REBUILD_PATH",
                             tmp_path / "chief-rebuild.json")
         monkeypatch.setattr(paths, "REBUILD_STAMP_PATH",
@@ -138,9 +136,18 @@ class _World:
         return _git(self.root, "rev-parse", "HEAD")
 
 
+@pytest.fixture(scope="module")
+def _checkout(tmp_path_factory):
+    """The checkout every test starts from, built once and copied, and its commit."""
+    root = tmp_path_factory.mktemp("rebuild-template")
+    _write(root, "host/dark_army_daemon/a.py", "one\n")
+    commit_all(root)
+    return root, _git(root, "rev-parse", "--short", "HEAD")
+
+
 @pytest.fixture
-def world(tmp_path, monkeypatch):
-    w = _World(tmp_path, monkeypatch)
+def world(tmp_path, monkeypatch, _checkout):
+    w = _World(tmp_path, monkeypatch, _checkout)
     try:
         yield w
     finally:
