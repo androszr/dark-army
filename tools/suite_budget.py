@@ -1037,12 +1037,34 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
 _READING = re.compile(r"\s*([\d.]+)s (?:setup|call|teardown)\s+(tests/[^\[\s]+)")
 
 
-def time_again(root, keys, python=None):
+def clean_git():
+    """This environment with nothing in it that points git at another
+    repository, nor the person's own git settings."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def own_repository(tree):
+    """Makes an unpacked tree a repository: many tests ask git about theirs."""
+    for args in (["init", "-q", "--template="], ["add", "-A", "-f"],
+                 ["commit", "-q", "--no-verify", "-m", "base"]):
+        done = subprocess.run(
+            ["git", "-C", str(tree), "-c", "user.name=t",
+             "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
+             "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
+            env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=120)
+        if done.returncode:
+            return False
+    return True
+
+
+def time_again(root, keys, python=None, env=None):
     """`{key: seconds}` of these host tests run alone, or {} when they could not
     be: too many for the time, or one is red."""
     if not keys:
         return {}
-    env = {k: v for k, v in os.environ.items()
+    env = {k: v for k, v in (os.environ if env is None else env).items()
            if k != "DARK_ARMY_BUDGET_TIMES" and not k.startswith("PYTEST_")}
     try:
         done = subprocess.run(
@@ -1072,16 +1094,13 @@ def read_again(root, found, measured, before, base, known):
     was = {}
     if unpriced:
         with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
-            if base_tree(root, base, dest):
-                for args in (("init", "-q"), ("add", "-A", "-f"),
-                             ("-c", "user.name=t", "-c", "user.email=t@example.com",
-                              "commit", "-q", "--no-verify", "-m", "base")):
-                    _git(dest, *args)  # many tests ask git about their tree
-                was = time_again(dest, unpriced, _python(root))
+            if base_tree(root, base, dest) and own_repository(dest):
+                python, env = _python(root), clean_git()
+                was = time_again(dest, unpriced, python, env)
                 until = time.monotonic() + (0 if was else AGAIN_SECONDS)
                 for key in unpriced:  # one of them red there: each by itself
                     if time.monotonic() < until:
-                        was.update(time_again(dest, [key], _python(root)))
+                        was.update(time_again(dest, [key], python, env))
     measured, lines = dict(measured), []
     for key in dearest:
         if key in again and (key in was or key not in unpriced):

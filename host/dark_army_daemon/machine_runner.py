@@ -441,7 +441,8 @@ def pip(argv: list, ear_gone: list) -> None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             proc.wait(timeout=0.2)
         if ear_gone:
-            os.killpg(proc.pid, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):  # it just ended
+                os.killpg(proc.pid, signal.SIGKILL)
             raise Stop("lost")
     if proc.returncode:
         raise Stop("tools")

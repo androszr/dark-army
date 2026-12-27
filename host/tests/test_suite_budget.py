@@ -352,14 +352,26 @@ def test_what_cannot_be_counted_is_red_or_collected(repo, monkeypatch):
     assert "still owes 2 tests" in "\n".join(sb.judge(repo)[1])
 
 
-def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
+def test_a_test_made_slower_in_place_is_added_time(repo, tmp_path_factory, monkeypatch):
     """Edited, or its file's helper edited: charged. Only slower: said."""
     monkeypatch.setitem(BASE, A, BASE[A] + "def helper():\n    pass\n")
     again = {"tests/test_a.py::test_one": 2.0}  # as slow when it runs alone
     was = {}  # before the change, in a tree of its own: no price is held for it
-    monkeypatch.setattr(sb, "base_tree", lambda *_: True)
-    monkeypatch.setattr(sb, "time_again", lambda root, keys, python=None:
-                        again if root == repo else dict.fromkeys(keys, 0.1) | was)
+    real, together = tmp_path_factory.mktemp("real"), [True]
+    _git(real, "init", "-q")
+    _commit(real, {"kept": "x"})
+    monkeypatch.setenv("GIT_DIR", str(real / ".git"))  # as in a hook of git's
+
+    def timed(root, keys, python=None, env=None):
+        if root == repo:
+            return again
+        head = subprocess.run(["git", "-C", root, "log", "--format=%s"], env=env,
+                              capture_output=True, text=True).stdout
+        assert head == "base\n" and "GIT_DIR" not in env
+        return dict.fromkeys(keys, 0.1) | was if together[0] or len(keys) == 1 else {}
+    monkeypatch.setattr(sb, "base_tree", lambda root, base, dest: not _write(
+        Path(dest), {"a": "x"}))
+    monkeypatch.setattr(sb, "time_again", timed)
     ids = ["tests/test_a.py::test_one", KNOWN]
     for text, red in ((BASE[A] + "# a word\n", False),
                       (BASE[A].replace("one():\n    pass", "one():\n    go()"),
@@ -371,7 +383,11 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
             measured = {ids[0]: took, KNOWN: 1.0}
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
     was[ids[0]] = 1.9  # it took that long before the change
-    assert not _red(repo, ids=ids, measured=measured)
+    for together[0] in (True, False):
+        assert not _red(repo, ids=ids, measured=measured)
+    monkeypatch.delenv("GIT_DIR")
+    assert subprocess.run(["git", "-C", str(real), "log", "--format=%s"],
+                          capture_output=True, text=True).stdout == "c\n"
     was.clear()
     with monkeypatch.context() as lost:  # how it was cannot be timed
         lost.setattr(sb, "base_tree", lambda *_: False)
