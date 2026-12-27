@@ -177,10 +177,10 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   that press lent to Lead Agents on a Chief Agent hand-off (below),
   or a fast track.
   An account hand-off continues a session a person started, under its switch,
-  and re-runs its guard under `_dispatch_lock`. The one exception:
-  the daily analytics review types one line into an already-open, idle Lead
-  Agents once a local day, behind its own Settings switch and analytics consent, and
-  only Prep cards can come of it (`docs/analytics.md`, *The daily review*).
+  and re-runs its guard under `_dispatch_lock`. One exception:
+  the analytics review types one line into an open, idle Lead
+  Agents once a local day, behind its own switch and analytics consent,
+  and files only Prep cards (`docs/analytics.md`, *The daily review*).
   A goal card's START is a standing gesture for the cards its pilot files,
   bounded by its charter's deadline (a loop's: the week its last
   **Keep going for a week** press opened) and five-hour budget and by its
@@ -191,10 +191,11 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
-  standing gesture for its chores, bounded by the Light share, once a day per
-  chore, one Prep card a day per chore and Dark Army's own checkout
+  standing gesture for its chores, bounded by the Light share, one run and one Prep card
+  a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Agent repairs with no card,
-  on main only behind a switch (`docs/delivery-lead.md`). Only a
+  on main only behind a switch; it and the Scout Agent open idle at a start
+  (`docs/delivery-lead.md`). Only a
   person starts the Scout Agent's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge

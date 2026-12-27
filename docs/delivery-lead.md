@@ -11,6 +11,7 @@ areas (`docs/area-leads.md`).
 | Reading them, the `factory` section, the wake, read-only | `daemon_factory.py` |
 | What it is: name, grant, brief, the lines it gets (pure) | `delivery.py` |
 | The repair rules, limits, record and result (pure) | `factory_fix.py` |
+| Opening it and the Scout Agent at a start | `daemon_standing_open.py` |
 | Start, yes, land, measure, take back | `daemon_factory_fix.py` |
 | Its brief | `docs/delivery-lead-brief.md` |
 
@@ -69,8 +70,18 @@ stopping anybody.
 
   `_person_wrote_last` is that record: the latest prompt came through a person's
   door. After a restart nothing is known, which is no.
-- With no Delivery Agent open, a stuck step is told to the Chief Agent. Dark
-  Army never opens the tab itself: a press on its row or his hand-off does.
+- With no Delivery Agent open, a stuck step is told to the Chief Agent. It
+  opens on a press on its row, on his hand-off, and at a start (below).
+
+## Open at a start
+
+The Delivery Agent and the Scout Agent **open by themselves at a start** of
+Dark Army and when a fresh Chief Agent opens (27 Dec 2026,
+`daemon_standing_open.py`): one of each, with a greeting (`QUIET_PROMPT`) and no
+work, no banner and no line to the Chief Agent. One that is open is left alone.
+They wait while Dark Army may not start sessions, while the terminals are not
+back and while no account has room, and then open. One that is closed, or stops,
+stays closed until the next start. Every setting stays as it was.
 
 `AskUserQuestion` and every channel verb but its own, `add_card`,
 `report_papercut` and `knowledge_read` are denied to it.

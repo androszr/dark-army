@@ -10237,7 +10237,8 @@ class BoardVerbsMixin:
                                       router: str = "",
                                       extra_tab: bool = False,
                                       delivery: bool = False,
-                                      scout: bool = False) -> tuple:
+                                      scout: bool = False,
+                                      quiet: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -10329,7 +10330,8 @@ class BoardVerbsMixin:
                     who.AGENT_NAME, who.AGENT_DESCRIPTION, brief),
                 who.allowed_tools(canonical, sorted(roots)),
                 who.AGENT_NAME,
-                prompt if prompt is not None else who.OPENING_PROMPT,
+                prompt if prompt is not None
+                else who.QUIET_PROMPT if quiet else who.OPENING_PROMPT,
                 display_name=who.DISPLAY_NAME, session_id=session_id,
                 disallowed_tools=who.DISALLOWED_TOOLS,
                 model=role_model, effort=role_effort, fallback=role_fallback)
@@ -10396,7 +10398,9 @@ class BoardVerbsMixin:
         if not spawned:
             return False, spawn_detail, None
 
-        self._mission_attempt = time.time()
+        if not quiet:
+            # An opening of Dark Army's own holds no press back for the pause.
+            self._mission_attempt = time.time()
         handle = self._pty.owns(pid) or ""
         # The id it was started with goes on the record (never a `bind`: the
         # terminal stays unnamed until the first hook, so the one-per-project
@@ -10449,7 +10453,8 @@ class BoardVerbsMixin:
                                another: bool = False,
                                chief: bool = False,
                                delivery: bool = False,
-                               scout: bool = False) -> tuple:
+                               scout: bool = False,
+                               quiet: bool = False) -> tuple:
         """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -10476,7 +10481,12 @@ class BoardVerbsMixin:
         Claude, at most one — a press while he lives returns his tab's id and
         spawns nothing — and on no other tab's budget. `delivery` is the
         **Delivery Agent** row (`delivery.py`) and `scout` the **Scout Agent** row
-        (`scout_agent.py`), under the same rule."""
+        (`scout_agent.py`), under the same rule.
+
+        `quiet` is the opening Dark Army makes itself at a start
+        (`daemon_standing_open.py`), never a request's: a greeting, no work.
+        A freshly opened Chief Agent asks for the other two there; one found
+        alive does not."""
         single = ("chief" if chief else "delivery" if delivery
                   else "scout" if scout else "")
         if single:
@@ -10495,6 +10505,7 @@ class BoardVerbsMixin:
                         continue
                     term = self._pty.get(str(entry.get("handle") or ""))
                     if term is not None and not term.exited:
+                        self._standing_settle(single, "already_open")
                         return True, str(entry["id"])
             if support:
                 if not another:
@@ -10546,7 +10557,8 @@ class BoardVerbsMixin:
                 return False, MISSION_TABS_FULL_REFUSAL
             if single:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, **{single: True})
+                    least_used=True, **{single: True},
+                    **({"quiet": True} if quiet else {}))
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True, extra_tab=True, router=router,
@@ -10591,6 +10603,12 @@ class BoardVerbsMixin:
                 "project": label, "root": canonical, "handle": handle,
                 "at": now}
             logger.info("opened a Lead Agents tab in %s", canonical)
+            if chief:
+                # Marked, not opened: this still holds `_dispatch_lock`.
+                self._standing_owe("chief")
+            else:
+                self._standing_settle(
+                    single, "opened" if quiet else "already_open")
             try:
                 self._log_event("mission_tab_opened", detail={
                     "kind": (single if single else "support" if support
@@ -10629,6 +10647,10 @@ class BoardVerbsMixin:
                 [e for e in extras if e.get("id") != tab_id])
             await loop.run_in_executor(None, self._save_mission)
             logger.info("closed a Lead Agents tab (%s)", handle)
+            # An opening still owed never undoes a Close.
+            for kind in ("delivery", "scout"):
+                if entry.get(kind):
+                    self._standing_settle(kind, "dropped")
             return True, "closed"
 
     async def rename_mission_tab(self, tab_id: str, name) -> tuple:

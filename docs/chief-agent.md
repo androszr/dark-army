@@ -16,7 +16,9 @@ that happens below him. He never writes code.
   which is also on `LAN_ACTIONS` and `REMOTE_ACTIONS` because the phone's
   Chief Agent tab opens him. The action reads no payload field, and the
   bot is refused it (`BOT_NEVER_ACTIONS`). There is **at most one** Chief
-  Agent: a press while he lives returns his tab's id. He runs on Claude and
+  Agent: a press while he lives returns his tab's id. A fresh opening of his
+  opens the Scout Agent and the Delivery Agent too (`docs/delivery-lead.md`,
+  *Open at a start*). He runs on Claude and
   is not counted against Lead Agents' `MAX_MISSION_TABS` or Support Agents'
   `MAX_SUPPORT_TABS`.
 - **The same terminal identity.** He runs under Lead Agents' `PTY_NAME`, so

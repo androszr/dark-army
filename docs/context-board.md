@@ -1064,7 +1064,9 @@ real columns and to what the prompt builders send.
      re-runs `launch_guard` and `adhoc_guard` under `_dispatch_lock`, and
      never starts a card or moves a column (`docs/launch-accounts.md`). The
      one bounded exception is the daily analytics review, which files only
-     Prep cards (`docs/analytics.md`, *The daily review*).
+     Prep cards (`docs/analytics.md`, *The daily review*). At a start two
+     conversations open with no work in them (`docs/delivery-lead.md`, *Open
+     at a start*).
   2. **A preference removes it entirely** — `board_dispatch`, checked at
      the top of every start verb; `dispatch_enabled` rides the board
      snapshot, so the button is *absent* rather than inert.
