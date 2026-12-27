@@ -107,6 +107,15 @@ def test_a_reused_result_runs_the_guard_set_and_lint(checkout, tmp_path, capsys)
     assert (checkout / "host/.venv/bin/ruff-calls").exists()
 
 
+def test_main_over_its_test_limit_is_red_though_a_run_could_be_reused(
+        checkout, tmp_path, capsys):
+    _reusable(checkout, tmp_path)
+    _script(checkout / "tools/suite_budget.py",
+            "import sys\nsys.exit(sys.argv[1:] == ['check'])\n")
+    assert _run(checkout, tmp_path / "s", "--suite", "host") == 1
+    assert "RED host" in capsys.readouterr().out and not _calls(checkout)
+
+
 def test_a_run_from_another_commit_reruns(checkout, tmp_path):
     _reusable(checkout, tmp_path, head="0" * 40)
     assert _run(checkout, tmp_path / "s", "--suite", "host") == 0

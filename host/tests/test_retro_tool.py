@@ -340,3 +340,12 @@ def test_a_week_that_removed_tests_is_no_base_for_a_rise():
     risen = [t["metric"] for t in retro.trends(week(9), week(3))]
     assert risen == ["tests_added_per_card"]
     assert retro.trends(week(2), week(-30)) == []
+
+
+def test_the_test_budget_figure_and_unavailable_without_one(tmp_path):
+    assert retro.is_unavailable(retro.budget_figure(str(tmp_path)))
+    path = tmp_path / "host/tests/budget/budget.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"suites": {"panel": {"promise": 1, "ceiling": 3}}}')
+    figure = retro.budget_figure(str(tmp_path))
+    assert figure["value"]["panel"] == {"count": 0, "ceiling": 3, "promise": 1}

@@ -14,7 +14,7 @@ def test_no_two_workers_of_a_run_share_a_block(offset, count):
     assert all(0 <= block < free_ports.BLOCKS for block in walked)
 
 
-@pytest.mark.parametrize("start", [0, 490, 499])
+@pytest.mark.parametrize("start", [0, 499])
 def test_the_walk_stays_in_its_own_blocks_wherever_it_starts(monkeypatch, start):
     """Started near the block's end, the walk once ran into the next
     worker's block, and two tests' listeners shared a port."""

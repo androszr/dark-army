@@ -261,7 +261,8 @@ push?"). It authorises commit and push for that run and nothing else.
 only) prints one result line per suite:
 
 - **lint**: `ruff check .`, always.
-- **host**: `gate.sh reuse pytest-full`. A readable `REUSE` of a run on this
+- **host**: red at once when main holds more tests than its limit
+  (`docs/test-budget.md`). Then `gate.sh reuse pytest-full`. A readable `REUSE` of a run on this
   commit prints `REUSED host — passed <time>, <n> tests, same code` and runs
   the guard set alone (`gate.sh run pytest-guard`). Anything else, an error or
   an unreadable answer included, runs the whole suite on eight workers in the

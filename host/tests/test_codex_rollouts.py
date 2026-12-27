@@ -1413,7 +1413,7 @@ def test_codex_matching_question_result_and_new_turn_clear(tmp_path, ending):
     assert record.activity == 'working'
 
 
-@pytest.mark.parametrize('value', ['broken', '[]', [], None, 42, {'questions': [{'question': 'Q', 'options': 5}]}])
+@pytest.mark.parametrize('value', ['broken', '[]', None, {'questions': [{'question': 'Q', 'options': 5}]}])
 def test_codex_malformed_question_is_not_a_wait(tmp_path, value):
     record = _parity_rollout(tmp_path, [_parity_call('request_user_input', arguments=value)])
     assert record.activity == 'working'

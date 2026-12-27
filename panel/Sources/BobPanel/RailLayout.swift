@@ -33,6 +33,8 @@ enum RailLayout {
         /// The Agents page: every session of the projects shown. An agent
         /// opened from it covers it (`detail`), and Back returns to it.
         case agents
+        /// Testing Machines: the other Macs that run tests.
+        case testMachines
     }
 
     /// History and Reports take the board's place whatever is selected. The detail
@@ -65,6 +67,7 @@ enum RailLayout {
     /// `PanelView`, `ChiefPlacement` and `PanelUsageRules` all read.
     static func pane(for spot: WindowSpot) -> LeftPane {
         if spot.place == .sessions, spot.agent == nil { return .agents }
+        if spot.place == .testMachines, spot.agent == nil { return .testMachines }
         return leftPane(tab: page(for: spot.place) ?? .agents, selected: spot.agent,
                  terminals: spot.place.isTerminalPlace)
     }

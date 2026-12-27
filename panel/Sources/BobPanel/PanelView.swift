@@ -2224,6 +2224,7 @@ struct PanelView: View {
                 historyPage
             }
             if case .agents = workspacePane { agentsPage }
+            if case .testMachines = workspacePane { TestMachinesPage(client: client) }
             if case .reports = workspacePane {
                 library(scope: boardMirror.projectFilter)
             }
@@ -2859,7 +2860,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .terminals, .agents: return true
+        case .reports, .autopilot, .terminals, .agents, .testMachines: return true
         case .board: return false
         }
     }
@@ -4128,7 +4129,8 @@ struct PanelView: View {
                 board.holdMergeAll(client: client)
             },
             onNextWaiting: { jumpNextWaiting() },
-            onAllWaiting: { needsShown = true })
+            onAllWaiting: { needsShown = true },
+            onTestMachines: { goPlace(.testMachines, via: .dashboard) })
     }
 
     /// A card verb pressed on the dashboard: the card's window opens, with the

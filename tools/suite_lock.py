@@ -57,6 +57,9 @@ so it stands where it stood. Nobody waits for it while it is away. After
 `WAIT_MOST` seconds since it first joined the closing line says `STILL
 WAITING`: that is no failure.
 
+A whole host run from a work folder may go to another Mac of the person's
+instead of standing here (`tools/other_mac.py`, `docs/testing-machines.md`).
+
 Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
 leave: nothing ran. Exit 77 means nothing ran either: the command was not queued,
 or the card's allowance refused it (`CARD RUNS USED`, `STUCK TWICE ON THIS
@@ -1624,6 +1627,35 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
     return row
 
 
+# --- another Mac ----------------------------------------------------------------
+
+
+def _elsewhere(command: "List[str]", label: str, args, path: Path, at: float):
+    """A whole host run on another Mac of the person's (`tools/other_mac.py`), or
+    None: no machine is listed, or the module is missing or broken. Then
+    nothing is printed and nothing differs (`docs/testing-machines.md`)."""
+    if suite_of(command) != "host" or not (path.parent / "test-machines.json").is_file():
+        return None
+    wrote, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "dark_army_other_mac", Path(__file__).with_name("other_mac.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.go(sys.modules[__name__], command, label, args, path, at)
+    except Exception:  # never the reason a run cannot happen
+        return None
+    finally:
+        sys.dont_write_bytecode = wrote
+
+
+def _ran_here(away, code: int, seconds: float) -> None:
+    try:
+        away.ran_here(code, seconds)
+    except Exception:  # a line for the page, never why a run fails
+        pass
+
+
 # --- the check before the line, and the short lane -----------------------------
 
 
@@ -1925,6 +1957,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     # re-entrant run, which left above.
     if not args.front and not admitted(path, command, label, at, 0.0, False):
         return EXIT_REFUSED
+    away = None if args.front else _elsewhere(command, label, args, path, at)
+    if away is not None and away.code is not None:
+        return away.code
     build, short = "", False
     if phone and only_builds(command):
         short = not overran(path)
@@ -1947,6 +1982,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not (args.front or short):
             key = place_key(command, _cwd())
             back = kept_place(path, key, time.time())
+            if back is None and away is not None and away.tried:
+                back = int(at * 1e9)  # it stands where it would have stood
         mark: dict = {}
 
         def line() -> dict:
@@ -1954,6 +1991,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not (key and mark):
                 return {}
             found = {"key": key, "joined": mark["joined"]}
+            if away is not None:
+                found["elsewhere_why"] = away.why
             if back is not None:
                 found["kept"] = True
             return found
@@ -1986,8 +2025,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.front and not admitted(path, command, label, at, waited, True):
             return EXIT_REFUSED
         folder = run_folder(command)
-        return take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
+        began = time.monotonic()
+        code = take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
                          folder, mine.place, mine.room_s, line())
+        if away is not None:
+            _ran_here(away, code, time.monotonic() - began)
+        return code
     finally:
         # The places first: the next run does not wait for the clearing.
         if mine is not None and mine.fd != fd:

@@ -204,6 +204,18 @@ def main(argv=None):
                 print(line)
     for line in wrong:
         print(f"panel tests: {line}")
+    # For the test budget's time rule (`tools/suite_budget.py`): every class's
+    # seconds, and each test slow enough to be priced on its own.
+    held = {}
+    for test, _outcome, seconds in results:
+        owner, _, name = test.split(".", 1)[-1].partition("/")
+        entry = held.setdefault(owner, [0.0, 0])
+        entry[0] += seconds
+        entry[1] += 1
+        if seconds >= 0.02:
+            print(f"panel time: {owner} {name} {seconds:.3f}")
+    for owner, (seconds, count) in sorted(held.items()):
+        print(f"panel class: {owner} {seconds:.3f} {count}")
     took = time.monotonic() - began
     skipped = sum(1 for _t, o, _s in results if o == "skipped")
     failed = sum(1 for _t, o, _s in results if o == "failed")

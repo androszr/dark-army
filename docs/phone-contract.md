@@ -3228,7 +3228,7 @@ the only outbound traffic: a few dozen bytes every 15 seconds. `MacVitals.line`
 unmeasured figure is left out, never said as zero, and an older Mac draws
 nothing. The Mac panel draws the same section on the dashboard
 (`DashboardRules.gauges`, gpu beside cpu) and keeps `gpu_pct` in the hour's
-history for its own chart (`MachineChartRules.series`). Pinned by `test_machine_vitals.py` and
+history for its own chart (`HeatHourRules.hour`). Pinned by `test_machine_vitals.py` and
 `DashboardRulesTests`.
 
 ## Deliberate interactions have finite decrypt decoration

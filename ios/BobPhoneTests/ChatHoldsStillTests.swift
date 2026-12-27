@@ -998,6 +998,24 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// On a busy phone the last frame of the chat's own scroll lands after the
+    /// correction, on the end as it was before the last row grew. Near enough
+    /// to count as the end, it stayed there, a line short. A reader's own few
+    /// points up are left alone.
+    func testALateFrameOfTheScrollDoesNotLeaveTheChatALineShort() throws {
+        let chat = try open()
+        let keeper = try keeper(chat)
+        keeper.toEnd()
+        chat.scroll.setContentOffset(
+            CGPoint(x: 0, y: chat.scroll.contentOffset.y - 46.0 / 3), animated: false)
+        XCTAssertGreaterThan(gap(chat.scroll), Self.resting, "the late frame did not land")
+        atNewest(chat.scroll, "a late frame")
+        settle(chat.view, 40)
+        drag(chat, to: chat.scroll.contentOffset.y - 25)
+        settle(chat.view, 40)
+        XCTAssertEqual(gap(chat.scroll), 25, accuracy: 1, "the reader's own place was taken")
+    }
+
     /// Reaching the top loads one earlier page, above the words being read.
     func testReachingTheTopLoadsOnePageAndHoldsThePlace() throws {
         let chat = try open(list: mixedTurns(200))

@@ -163,11 +163,10 @@ final class DashboardDenseTests: XCTestCase {
     func testBottomRowPanelsFit() {
         _ = NSApplication.shared
         let widths = DashboardDense.thirds(Self.contentWidth)
-        XCTAssertEqual(MachineChartRules.series(Self.history).count, 8)
-        let machine = DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
+        let machine = DashPanel(title: "this Mac · last hour", symbol: "square.grid.3x3.fill",
                                 ink: Theme.phosphor, tag: "all projects",
                                 trailing: nil, onTrailing: nil) {
-            MachineRows(series: MachineChartRules.series(Self.history))
+            HeatHourView(hour: HeatHourRules.hour(Self.history))
         }
         XCTAssertLessThanOrEqual(fitting(machine, width: widths.machine).height,
                                  DashboardDense.bottomRowHeight)
@@ -221,18 +220,23 @@ final class DashboardDenseTests: XCTestCase {
         return h
     }()
 
+    /// Every name and figure fits its column whole, so a pointer moving over
+    /// the hour never shifts the blocks.
     func testMachineRowsAreNotCut() {
         _ = NSApplication.shared
-        let series = MachineChartRules.series(Self.history)
-        for reading in series {
-            let label = max(88, fitting(MachineRows.labelText(reading.label)).width)
-            for figure in [reading.now, "offline", "7826 rpm", "1000 ms"] {
-                let value = max(MachineRows.figureWidth,
-                                fitting(MachineRows.valueText(figure)).width)
-                let line = MachineRows.columnWidth - label - value - 2 * MachineRows.gap
-                XCTAssertGreaterThanOrEqual(line, 48, "\(reading.label) \(figure)")
-            }
+        let hour = HeatHourRules.hour(Self.history)
+        XCTAssertEqual(hour.rows.count, 6)
+        for row in hour.rows {
+            XCTAssertLessThanOrEqual(fitting(HeatHourView.labelText(row.label)).width,
+                                     HeatHourView.labelWidth, row.label)
         }
+        for figure in ["offline", "7826 rpm", "1000 ms", "125 °C", "100%"] {
+            XCTAssertLessThanOrEqual(fitting(HeatHourView.valueText(figure)).width,
+                                     HeatHourView.figureWidth, figure)
+        }
+        let width = DashboardDense.thirds(Self.contentWidth).machine
+        XCTAssertEqual(fitting(HeatHourView(hour: hour), width: width),
+                       fitting(HeatHourView(hour: hour, hovered: 59), width: width))
     }
 
     func testStripSubtitlesFitTheirCells() {

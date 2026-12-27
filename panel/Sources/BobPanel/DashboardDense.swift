@@ -24,13 +24,13 @@ enum DashboardDense {
     static let bandHeight: CGFloat = 360
     /// A budget the tests check, never a frame on the Map or the stack.
     static let mainRowHeight: CGFloat = 576
-    static let bottomRowHeight: CGFloat = 156
+    static let bottomRowHeight: CGFloat = 236
     static let foldBudget: CGFloat = 868
 
     // MARK: - the bottom row
 
-    /// The least width of the machine box in two thirds: two columns of
-    /// readings.
+    /// The least width of the machine box in two thirds: sixty
+    /// blocks a pointer can tell apart.
     static let machineMinWidth: CGFloat = 480
 
     /// The least the bottom row is set out side by side at: both the machine

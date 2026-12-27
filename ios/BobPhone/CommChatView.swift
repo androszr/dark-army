@@ -1513,6 +1513,7 @@ final class ChatPlaceKeeper {
 
     func detach() {
         endGlide()
+        endLanding()
         offsetWatch?.invalidate()
         offsetWatch = nil
         if let commitWatch { CFRunLoopRemoveObserver(CFRunLoopGetMain(), commitWatch, .commonModes) }
@@ -1551,6 +1552,46 @@ final class ChatPlaceKeeper {
             scroll.layoutIfNeeded()
             if scroll.contentSize.height == height { break }
         }
+        land()
+    }
+
+    private var landing: CADisplayLink?
+    private var landedFrames = 0
+    private var landingFrames = 0
+    /// How many frames in a row the chat must stand at the end.
+    static let landed = 30
+    /// The most frames one watch lasts, should something keep moving it.
+    static let landing = 120
+
+    /// See the chat stay at the end it was put on. A `scrollTo` under way can
+    /// write its last, older place after the correction on a busy phone, a few
+    /// points short, which reads as near enough and was left there. Counted in
+    /// frames, not seconds: after a stall that last write is one frame away.
+    private func land() {
+        landedFrames = 0
+        guard landing == nil, scroll?.window != nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(landStep))
+        link.add(to: .main, forMode: .common)
+        landing = link
+        landingFrames = 0
+    }
+
+    @objc private func landStep() {
+        // Theirs from here: a finger, a reader further up, or VoiceOver.
+        guard scroll?.window != nil, !moving, !reading(),
+              !UIAccessibility.isVoiceOverRunning else { return endLanding() }
+        guard link == nil, ProcessInfo.processInfo.systemUptime >= glideUntil else { return }
+        landingFrames += 1
+        guard landingFrames <= Self.landing else { return endLanding() }
+        // Further off than near enough is `CommChat.bottomStep`'s to judge.
+        if gap > 0.5, Double(gap) <= CommChat.bottomSlack { return toEnd() }
+        landedFrames += 1
+        if landedFrames >= Self.landed { endLanding() }
+    }
+
+    private func endLanding() {
+        landing?.invalidate()
+        landing = nil
     }
 
     /// Whether the person is moving the chat: a finger or its fling.

@@ -30,7 +30,8 @@ PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_chat", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "library_knowledge", "library_rules", "library_magpie",
-    "autopilot", "autopilot_lessons", "scouting", "agents", "other",
+    "autopilot", "autopilot_lessons", "scouting", "agents", "test_machines",
+    "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -68,7 +69,7 @@ SHORTCUTS = (
     # The window's key table (`WindowCommands`, the panel). The names above
     # an older panel still sends stay accepted.
     "go_dashboard", "go_board", "go_terminals", "go_library", "go_autopilot",
-    "go_history", "go_sessions", "map", "project", "all_projects",
+    "go_history", "go_sessions", "go_test_machines", "map", "project", "all_projects",
     "pick_project", "go_chief", "go_delivery", "go_leads", "go_support",
     "go_scout", "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
@@ -293,9 +294,9 @@ PANEL_EVENTS: dict = {
     "dashboard_item_pressed": {
         "place": _set(("needs_you_cell", "working_cell", "review_cell",
                        "spend_cell", "machine_cell", "needs_you_row",
-                       "under_way_row", "landed_row", "list_row")),
+                       "under_way_row", "landed_row", "list_row", "machine_hour")),
         "verb": _set(("open", "list", "scroll", "answer", "review_merge",
-                      "done", "start"))},
+                      "done", "start", "hover"))},
     # A press on the Dashboard's road (`docs/fleet-map-contract.md`, *The
     # road*); `slow` says the stage was the one its headline named.
     "work_road_pressed": {

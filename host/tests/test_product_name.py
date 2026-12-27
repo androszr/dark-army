@@ -312,10 +312,11 @@ def test_the_old_product_check_fires_on_a_doctored_file() -> None:
 
 # --- (d) the old packages survive only in history -------------------------
 #: Exactly the files that may name `bob_companion_daemon` /
-#: `bob_companion_menubar`: the broker contract's dated incident line, and
-#: this guard.
+#: `bob_companion_menubar`: the broker contract's dated incident line, the
+#: test times (a test here has the name in its own) and this guard.
 LEGACY_MODULE_FILES = (
     "docs/pty-broker-contract.md",                   # the 12 Sep 2026 incident
+    "host/tests/budget/times.json",                  # the name of a test below
     SELF,
 )
 

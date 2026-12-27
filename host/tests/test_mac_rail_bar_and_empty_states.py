@@ -54,11 +54,9 @@ def test_the_rail_draws_no_state_mark_of_its_own():
 # --- Q9: one empty state, a mark beside every loading sentence ---------------
 
 
-def test_one_blankslate_is_drawn_by_the_flags():
-    slate = _code(_read("Blankslate.swift"))
-    assert "struct Blankslate<Caption: View>: View {" in slate
-    assert "case portrait(String)" in slate and "case symbol(String)" in slate
-    assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
+def test_one_empty_page_is_drawn_by_the_flags():
+    assert not [p.name for p in PANEL.glob("*.swift")
+                if "struct Blankslate<" in p.read_text(encoding="utf-8")]
     assert "LookEmptyPage(" in _code(_read("FlagsView.swift"))
     assert "LookEmptyPage(" in _code(_read("TerminalsPane.swift"))
 

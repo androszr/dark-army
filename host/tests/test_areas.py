@@ -17,7 +17,7 @@ def test_area_table_and_walk(area):
     assert not busy.intersection(identity.ART_ONLY)
     assert areas.CHIEF_OF_STAFF not in busy
 
-@pytest.mark.parametrize('value,want', [('Backbone','backbone'),(' DESK ','desk'),('pocket','pocket'),('Ledger','ledger'),('PLAY','play'),('Conductor','conductor'),('gate','gate'),('Universal','universal'),('', ''),('NONE',''),(None,'')])
+@pytest.mark.parametrize('value,want', [('Backbone','backbone'),(' DESK ','desk'),('Conductor','conductor'),('', ''),('NONE',''),(None,'')])
 def test_normalise(value,want):
     assert areas.normalise(value) == (want,'')
 

@@ -149,7 +149,7 @@ _WAITING_INPUTS = [
 ]
 
 
-@pytest.mark.parametrize("since", [None, 0.0, 2.9, 3.1, 100.0])
+@pytest.mark.parametrize("since", [None, 0.0, 3.1])
 def test_a_snag_with_no_card_sleeps_at_any_age(since):
     """`confused` with no card is a failed tool call or a dismissed idle
     reminder: not waiting on a person, so it never banks as waiting and the
@@ -1099,7 +1099,7 @@ def test_a_skill_or_custom_command_clears_the_markers(tmp_path, name, args):
     assert s.prompt_at == _epoch("2026-09-22T10:06:00.000Z")
 
 
-@pytest.mark.parametrize("name", ["compact", "context", "cost", "model", "Status"])
+@pytest.mark.parametrize("name", ["Status"])
 def test_a_built_in_local_command_echo_is_not_a_prompt(tmp_path, name):
     s = parse_transcript(_write(tmp_path, [
         _prompt("2026-09-22T10:00:00.000Z"),

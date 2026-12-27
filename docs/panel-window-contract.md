@@ -459,8 +459,8 @@ it is recorded or Dark Army quits.
 Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by `host/tests/test_mac_rail_bar_and_empty_states.py` and `test_inbox_drawing.py`):
 
 - **One empty state.** Inbox (*All clear — nobody is waiting*, **Open board**), Agents (Overwatch's still and quote, *Nothing running*), Terminals and the
-  board's empty (**+ New card**) and unavailable (**Open log**) states draw `Blankslate`: a portrait or SF Symbol, a heading, one line, at most one `.primary`
-  action; the words are `BlankslateCopy`.
+  board's empty (**+ New card**) and unavailable (**Open log**) states draw `LookEmptyPage` (a failed read `LookFailed`): an SF Symbol, a heading,
+  one line, at most one verb; the board's words are `BlankslateCopy`.
 - **A loading sentence wears a live mark** (`LoadingLine`): the house caret (`AgentChatterView(.caret)`), never a spinner — `ProgressView` stays at zero
   (`docs/agent-chatter.md`).
 - **The inbox row** lights `raised` under the pointer, draws its press as one `.primary` verb named by kind (`InboxLayout.verb`: Answer for a question,
@@ -658,8 +658,9 @@ road holds their counts.
 **The layout without it.** The answer band (*Answering in place*); a 56pt strip of five counts (needs you, working, to review, spend, machine;
 `DashboardDense.cells`); the Map (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt stack; then machine and the five sessions using
 this Mac most; below the fold the census and the local model. The stack is Under way, Recently landed and the limits, drawn in the lists' own box, with a list's
-"show all" on its title line. The bottom row is three equal parts (`DashThirds`): machine takes two, one line per reading in two columns of at least 220pt (cpu,
-gpu, ram, chip (hottest) | net, battery, one per fan; `MachineChartRules.columns`), else one; under 744pt it sits above using this Mac. The chip and fan figures
+"show all" on its title line. The bottom row is three equal parts (`DashThirds`): machine takes two, as **the heat hour** (`HeatHour.swift`): a sentence saying whether
+there is room, then a row of sixty blocks a reading, one a minute (its highest reading, offline amber); the pointer on a minute turns every figure into that
+minute's; under 744pt it sits above using this Mac. The chip and fan figures
 come from `machine_sensors.py` through the vitals history alone, never the `vitals` section. The band and the counts stand above the fold of a 1440×900 window
 and the Map starts under them (`DashboardDense.bandHeight`, `foldBudget`); the rest is the page's one scroll. Under way and Recently landed stand beside the
 Map; the live fleet, Lead Agents, the pipeline and the jumps stay gone. Under way lists the In-progress cards not queued, with the daemon's `run_estimate`,

@@ -116,7 +116,9 @@ nothing, and `AskUserQuestion` is denied to him at launch
 (`chief.DISALLOWED_TOOLS`, `--disallowed-tools` in `_spawn_mission_terminal`,
 the account hand-off included). A Chief Agent opened before an update picks up
 new channel tools by itself, but not the pop-up denial or his brief until a
-clear replaces him (*New rules at a clear*).
+clear replaces him (*New rules at a clear*). `card_id` `test-limits` files the
+line `suite_budget.py ask-raise` printed: Dark Army writes that question itself
+(`docs/test-budget.md`, *Raising a limit*).
 
 - **`dark_army_start_card`** (`chief_start_request`) is `dispatch_card(card_id)`
   with every guard: the kill switch, the parallel limit, the one-per-project

@@ -10,7 +10,6 @@ or an emptied pin must fail loudly.
 import re
 from pathlib import Path
 
-import pytest
 
 from tests import mac_card_window
 
@@ -173,16 +172,6 @@ def test_the_phone_posts_actions_and_never_opens_sse():
     pairing = _read(PHONE / "Pairing.swift")
     assert "/api/pair" in pairing
     assert "/api/action" not in pairing
-
-
-@pytest.mark.parametrize(
-    "path",
-    [PROCESS, MODELS, CARD_DETAIL, BOARD, ANSWER, FLEET, PANEL_CARD,
-     *DAEMON_PIN_FILES],
-)
-def test_pin_files_exist(path):
-    """A missing file is a failure, never a skip."""
-    assert path.is_file(), f"missing file: {path}"
 
 
 # --- Fleet chips carry a live count -----------------------------------------

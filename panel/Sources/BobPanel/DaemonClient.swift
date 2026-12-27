@@ -597,6 +597,7 @@ final class DaemonClient: ObservableObject {
         case .localSplit: target.localSplit = source.localSplit
         case .factory: target.factory = source.factory
         case .magpie: target.magpie = source.magpie
+        case .testMachines: target.testMachines = source.testMachines
         }
     }
 

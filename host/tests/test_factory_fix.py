@@ -32,7 +32,7 @@ def test_every_protected_file_named_whole_exists():
 
 
 @pytest.mark.parametrize("path", [
-    "CLAUDE.md", "claude.MD", "tools/landing_check.py",
+    "CLAUDE.md", "claude.MD", "tools/landing_check.py", "tools/other_mac.py",
     "host/tests/guard_tier.py", "host/tests/conftest.py",
     "host/dark_army_daemon/factory_fix.py", "docs/delivery-lead-brief.md",
     "host/dark_army_daemon/api_server.py", "host/dark_army_daemon/ptyhost.py",
@@ -96,6 +96,9 @@ def test_a_fix_that_did_not_land_says_a_fixed_sentence():
 
 
 def test_a_guard_test_is_never_edited():
+    for name in ("tools/suite_budget.py", "host/tests/budget/budget.json",
+                 "host/tests/budget_watch.py"):
+        assert ff.never(name), name
     guard = ff.guard_tests(REPO)
     assert "test_claude_md_size.py" in guard
     change = [Change("host/tests/test_claude_md_size.py", added=("x",))]

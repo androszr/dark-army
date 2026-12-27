@@ -4,23 +4,25 @@ import Foundation
 // (`docs/panel-window-contract.md`, *The window's frame*). Foundation only:
 // no view, no client, no clock of its own.
 
-/// The window's places: the seven views, then the five agent places.
+/// The window's places: the eight views, then the five agent places.
 enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     case dashboard, board, terminals, library, autopilot, history
     /// The Agents page (`AgentsPage`): every session of the projects shown.
     case sessions
+    /// The other Macs that run tests (`TestMachinesPage`).
+    case testMachines = "test_machines"
     case chief, delivery, leads, support, scout
 
-    /// The places the View menu and ⌘1 to ⌘7 name, in the keys' order. The
-    /// Agents page came last, so the others kept the keys they had.
+    /// The places the View menu and ⌘1 to ⌘8 name, in the keys' order. A
+    /// new page comes last, so the others keep the keys they had.
     static let views: [WindowPlace] = [.dashboard, .board, .terminals, .library,
-                                       .autopilot, .history, .sessions]
+                                       .autopilot, .history, .sessions, .testMachines]
     /// The views above the projects in the sidebar, in its order.
     static let sidebarTop: [WindowPlace] = [.dashboard, .board, .sessions, .terminals, .library]
     /// The five conversations under the projects.
     static let agents: [WindowPlace] = [.chief, .delivery, .leads, .support, .scout]
 
-    /// ⌘1 to ⌘7, nil for the agent places.
+    /// ⌘1 to ⌘8, nil for the agent places.
     var number: Int? {
         Self.views.firstIndex(of: self).map { $0 + 1 }
     }
@@ -34,6 +36,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "Autopilot"
         case .history: return "History"
         case .sessions: return "Agents"
+        case .testMachines: return "Testing Machines"
         case .chief: return "Chief Agent"
         case .delivery: return "Delivery Agent"
         case .leads: return "Lead Agents"
@@ -51,6 +54,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "airplane"
         case .history: return "clock.arrow.circlepath"
         case .sessions: return "person.2"
+        case .testMachines: return "desktopcomputer"
         case .chief: return "briefcase"
         case .delivery: return "gauge.with.needle"
         case .leads: return "antenna.radiowaves.left.and.right"

@@ -157,6 +157,10 @@ struct Snapshot: Decodable {
     /// the tiles under Settings ▸ Accounts. Absent from an older
     /// daemon: `available == false`, and no tiles are drawn.
     var accounts = AccountsSection()
+    /// The other Macs that run tests (`test_machines`, loopback-only,
+    /// `TestMachineModels.swift`). Absent from an older daemon:
+    /// `available == false`, and the dashboard draws no tile.
+    var testMachines = TestMachinesSection()
 
     /// The top-level sections a slim frame may omit — `_OMITTABLE_SECTIONS`
     /// in `api_server.py`, in the same order, minus `mesh`: the daemon still
@@ -187,6 +191,7 @@ struct Snapshot: Decodable {
         case localSplit
         case factory
         case magpie
+        case testMachines
     }
 
     enum CodingKeys: String, CodingKey {
@@ -202,6 +207,7 @@ struct Snapshot: Decodable {
         case settingAsks = "setting_asks"
         case modelRouter = "model_router"
         case localSplit = "local_split"
+        case testMachines = "test_machines"
         case fleetFigures = "fleet_figures"
         case reconcilerAvailable = "reconciler_available"
         case reconcilerError = "reconciler_error"
@@ -318,6 +324,9 @@ struct Snapshot: Decodable {
         if c.contains(.magpie) {
             magpie = try c.decode(MagpieSection.self, forKey: .magpie)
         } else { carried.insert(.magpie) }
+        if c.contains(.testMachines) {
+            testMachines = try c.decode(TestMachinesSection.self, forKey: .testMachines)
+        } else { carried.insert(.testMachines) }
     }
 
     init() {}

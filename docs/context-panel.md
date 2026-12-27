@@ -174,7 +174,7 @@ No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
 The view switch, on the bar's left between mask and prompt, decides the left side. Comm is no tab — its door is
 the sidebar's **Lead Agents** row (below).
-Empty states are one `Blankslate`; the bar's prompt is the bare path
+Empty states are one `LookEmptyPage`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
 `LibraryView`) is plans, scout reports, notes, hard rules and Magpie links in one page, the waiting plans on

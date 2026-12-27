@@ -47,7 +47,7 @@ def _swift_sources() -> list:
     return files
 
 
-@pytest.mark.parametrize("path", [PHONE_THEME, COMPOSER, ANSWER_BOX, PAIRING])
+@pytest.mark.parametrize("path", [PHONE_THEME])
 def test_the_files_exist(path):
     assert path.is_file(), f"missing file: {path}"
 

@@ -40,6 +40,7 @@ final class PanelUsageTests: XCTestCase {
         XCTAssertEqual(PanelUsageRules.screen(
             dashboardOpen: false, pane: .autopilot, detailTab: .summary, terminalsMission: false,
             terminalsGit: false, lessons: true), .autopilotLessons)
+        XCTAssertEqual(screen(.testMachines), .testMachines)
         XCTAssertEqual(screen(.terminals), .terminals)
         XCTAssertEqual(screen(.terminals, mission: true), .comm)
         XCTAssertEqual(screen(.terminals, git: true), .terminalsGit)

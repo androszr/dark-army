@@ -1011,7 +1011,9 @@ and the line falls back to `MERGING_NOTE` when the checks end.
 writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
-`tools/landing_check.py` **of the merge commit**: the whole host suite, always
+`tools/landing_check.py` **of the merge commit**: the limit on tests first, which
+starts no suite when it is red (`docs/test-budget.md`); then the whole host suite,
+always
 (the test tools' own tests only when woken: `docs/ship-efficiency.md`, *Tests of
 the test tools*),
 and the Mac and phone suites when `panel/`/`ios/` differ between the old main
@@ -1023,7 +1025,9 @@ queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
 Every merge of the
 checkout runs it, a plain MERGE and the batch included. A failing test is run
-again only on an overloaded Mac (`docs/machine-load.md`).
+again only on an overloaded Mac (`docs/machine-load.md`). Another Mac may run the
+host suite beside it for comparison and decides nothing
+(`docs/testing-machines.md`, *A merge, tested on both*).
 
 **What passed is not run whole again** (26 Dec 2026, `landing_check.carried`).
 Each suite that ran whole on a merge commit is written down in
