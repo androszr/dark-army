@@ -46,7 +46,11 @@
     {"open": false, "text": "The login form no longer needs a password twice."},
     {"open": false, "text": "All merged into main. The release notes now list every required key."},
     {"open": false, "text": "I checked whether the lock was stale and, if so, removed it."},
-    {"open": false, "text": "The row now shows if the person wants it."}
+    {"open": false, "text": "The row now shows if the person wants it."},
+    {"open": false, "text": "The picker now lets you choose red or blue."},
+    {"open": false, "text": "The lock is held until the queue empties."},
+    {"open": false, "text": "The verifier now waits for the build before it reads."},
+    {"open": false, "text": "The page cannot scroll without a mouse, so I fixed that."}
   ],
   "merging": [
     {"open": true, "text": "Everything is merged into main. Should I also delete the branch?"},
@@ -122,7 +126,15 @@
     {"open": true, "text": "The last step needs production credentials."},
     {"open": true, "text": "The release must be published by hand."},
     {"open": true, "text": "Publishing was refused by the server: no permission."},
-    {"open": true, "text": "The old table can be deleted now."}
+    {"open": true, "text": "The old table can be deleted now."},
+    {"open": true, "text": "The decision between A and B is open."},
+    {"open": true, "text": "Pick A or B."},
+    {"open": true, "text": "The header is in. Option A or option B: which one is a matter of taste."},
+    {"open": true, "text": "It costs $40 a month; approve or reject."},
+    {"open": true, "text": "The build is ready. Standing by for approval."},
+    {"open": true, "text": "I await instructions."},
+    {"open": true, "text": "The branch is held until someone signs it off."},
+    {"open": true, "text": "I cannot push without credentials."}
   ],
   "parked": [
     {"open": false, "text": "The reviews are running: a bug scan, a check that saved data survives an install, and a security check."},

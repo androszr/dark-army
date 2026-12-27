@@ -365,6 +365,18 @@ _HELD_RE = _any_of(
     r"\bneeds? (?:confirmation|approval|sign-?off|permission)\b",
     r"\bnot (?:yet )?(?:decided|agreed|settled|approved|answered|chosen)\b",
     r"\b(?:undecided|unsettled|unanswered|unresolved)\b",
+    # The choice itself, named and left standing.
+    r"\b(?:decisions?|choices?) between\b[^.!?\n]{1,80}? (?:is|are) "
+    r"(?:still )?(?:open|needed|pending|left)\b",
+    r"(?m:(?:^[ \t>*-]*|[.!;:] +)(?:(?:pick|choose) [^.!?\n]{1,60}? or |"
+    r"approve or (?:reject|deny|decline)\b|option \w+ or option ))",
+    r"\b(?:standing by|on standby|held|holding) for (?:a |an |the |your )?"
+    r"(?:decision|approval|confirmation|permission|answer|reply|sign-?off|"
+    r"go[- ]ahead|instructions?)\b",
+    r"\bawait(?:s|ing)? (?:your |further |the person['\u2019]s )?"
+    r"instructions?\b",
+    r"\b(?:held|on hold|blocked|parked|paused|waiting) (?:until|till) "
+    r"(?:someone|somebody|anyone|the person|a person)\b",
     r"\bno " + _NOUN + r" (?:yet|so far)\b",
     r"\b(?:hold(?:s|ing)?|held|block(?:s|ed)?|stuck|paused?|stopp?(?:ed|ing)?|"
     r"wait(?:s|ing)?|parked|await(?:s|ing)?)\b[^.!?\n]{0,60}\b(?:decisions?|"
@@ -400,6 +412,8 @@ _STEP_RE = _any_of(
     r"\b(?:i|we) (?:still |will |would |do )?need\b",
     r"\b(?:can(?:no|['\u2019])t|can not|could(?:n['\u2019]t| not)) "
     r"(?:continue|go (?:on|further)|proceed|carry on|finish)\b",
+    r"\b(?:can(?:no|['\u2019])t|can not) (?:publish|releas|deploy|push|delet|"
+    r"remov|send|merg)\w*[^.!?\n]{0,60}? without\b",
     r"\bwould (?:now |then |next |also )?"
     r"(?=publish|releas|deploy|push|delet|remov|spend|cost|buy|send)",
     r"\b(?:ready|left|still) to (?:be )?(?=publish|releas|deploy|push|delet|"

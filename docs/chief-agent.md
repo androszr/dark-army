@@ -761,7 +761,8 @@ closing question block (`mark`); a question mark, or words that ask, an offer
 characters, words that say something is held for the person (`held`: theirs,
 up to or for the person, needs them or an approval, "unless told otherwise",
 "if so" or "if approved" beside an offer to act, a recommendation between
-choices, a "nothing is waiting" taken back by *except* or *apart from*, or by
+choices, a choice named and left standing ("the decision between A and B is
+open", "approve or reject"), a "nothing is waiting" taken back by *except* or *apart from*, or by
 a *but* whose remainder is about money, deleting, publishing or security), or
 that a step about one of those four is left (`risky`, the word screen
 `screen_text` over the sentences there: something *is needed*, or an "I'll
