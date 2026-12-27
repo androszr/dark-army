@@ -418,7 +418,9 @@ in each: finished (silently), a take-back the person has typed after (it holds
 nothing), waiting, queued, then being built or waiting for its merge. A
 take-back the person has not typed after still refuses that tab's direct
 Start, so it counts towards the 96 and goes only when nothing else is left;
-it is never named as a wanted card. Only still-wanted cards are
+it is never named as a wanted card. `chief-lines.json` is
+written and read back in that order too, held cards by age alone because the
+file knows no stages. Only still-wanted cards are
 named, in **one** `⇠` line: the first five by title, the rest by short id, and
 who has room, at most 640 characters (the rooms go first, never a name).
 Measured as `lead_handoff_overflowed` (`outcome` `refused` / `let_go`,

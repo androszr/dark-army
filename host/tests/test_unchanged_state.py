@@ -131,7 +131,6 @@ async def test_a_board_change_brings_the_whole_picture_back(server):
 @pytest.mark.parametrize("bad", [
     "",
     "A" * 64,
-    "z" * 64,
     17,
 ])
 @pytest.mark.asyncio

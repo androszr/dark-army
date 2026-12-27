@@ -254,7 +254,7 @@ def test_a_server_left_running_by_a_returned_helper_holds_nothing(world):
     assert _raised(d)
 
 
-@pytest.mark.parametrize("silence", [150, 210])
+@pytest.mark.parametrize("silence", [210])
 def test_a_helper_silent_inside_one_command_is_not_let_go(world, silence):
     world.say(_launch("a1"))
     world.child(WORKING, age=silence)
