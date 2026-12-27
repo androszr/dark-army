@@ -424,16 +424,16 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
 `BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is five
-stacked rows, **Prep → Backlog → Queue → In progress → Done**, each with
-a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
-`boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
-`DaemonClient.boardFeed`, not the client; no CRT overlay. Done starts
-folded; flips from that default persist in `panel-position.json` as
-`board_row_flips`. The rule is `BoardRowFold`, copied byte-equal into the
+columns, **In progress, Queue, Done, Backlog, Prep**, each scrolling by
+itself; the last become strips as room runs out, a narrow window shows one
+stage, and *Lines* is one list of the same five:
+`docs/panel-window-contract.md`, *The board shows columns or one stage*. It
+draws from `DaemonClient.boardFeed`, not the client. Folds persist in
+`panel-position.json` as `board_column_flips`. The rule is `BoardRowFold`, byte-equal with the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
-fold, and a folded heading takes a drop. **The board never moves under the reader**: eager rows (`TileFlow`), no rebuild on a fold, the pressed heading anchors (`keepInPlace`), headings pin as an overlay. Epics: `BoardEpics`
+fold, and a folded one takes a drop. **The board never moves under the reader**: eager columns, the pressed heading anchors (`keepInPlace`), the order holds under a drag or an open list. Epics: `BoardEpics`
 (`docs/epics.md`). **Autopilot cards draw apart** (`BoardAutopilot`, Mac only): in every
-row a goal card and the cards its pilot filed (`goal_id`) come first, one
+column a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
@@ -445,7 +445,7 @@ rule), then its epic's name, its score, the one button, with the coral hand wher
 person. A tile adds the title whole and a bar where there is an estimate. A
 click opens the card's window. A compact row has no `rowTileCap` and no gap views —
 a release on a line lands before it. **One choice for the whole board**,
-Settings ▸ Board ▸ Compact cards: `board_compact` (on, never renamed,
+Cards or Lines in the toolbar and Settings ▸ Board: `board_compact` (off, never renamed,
 panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
 by `PanelView`. The phone's is `BoardTile`, with no choice.
 

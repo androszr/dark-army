@@ -125,6 +125,15 @@ struct PendingMove: Equatable {
     /// lands. Not published: it is a drop-time latch, not a draw.
     var lastDropTarget: BoardDropTarget?
     var dropHandled = false
+    /// The card picked up, noted as its drag begins. For the words a column
+    /// shows alone: a drop is resolved by its own payload.
+    private(set) var carried: String?
+
+    /// `id`, noted as the card in the hand: what `.draggable` is given.
+    func carry(_ id: String) -> String {
+        carried = id
+        return id
+    }
     /// The row a `.card` target was tagged with; fan-out bookkeeping only.
     private var dropTargetRow: BoardColumn?
     private let rows: [BoardColumn: BoardRowDrag]

@@ -73,7 +73,8 @@ struct BoardVisible: Equatable {
     /// The order in the column is the priority. Project still *filters*; it
     /// does not regroup.
     @MainActor
-    static func compute(board: Board, state: BoardState) -> BoardVisible {
+    static func compute(board: Board, state: BoardState,
+                        waiting: Set<String> = []) -> BoardVisible {
         var out = BoardVisible()
         out.narrowed = !state.projectFilter.isEmpty
             || !state.facets.isEmpty
@@ -105,10 +106,19 @@ struct BoardVisible: Equatable {
                         ? queueOrder(a, b, projects: projects)
                         : cardOrder(a, b, column: column)
                 }
-            out.byColumn[column] = cards
+            // What waits for the person stands first; never in Queue, whose
+            // order is the daemon's places alone.
+            out.byColumn[column] = column == .queue || waiting.isEmpty ? cards
+                : arranged(cards, BoardStageRule.order(cards.map(\.id), waiting: waiting))
             if !cards.isEmpty { out.anyVisible = true }
         }
         return out
+    }
+
+    /// `cards` in the order of `ids`.
+    static func arranged(_ cards: [BoardCard], _ ids: [String]) -> [BoardCard] {
+        let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return ids.compactMap { byId[$0] }
     }
 
     /// Queue's order, top to bottom: by project in the board's order, highest
@@ -173,22 +183,57 @@ struct BoardVisible: Equatable {
         var value = BoardVisible()
         private var inputs: Inputs?
 
+        /// Whether the drawn order is not the live one (`BoardStageRule.steady`).
+        private(set) var heldBack = false
+        private var waitingFrom: (board: Board, rows: [String: FleetRow])?
+
+        /// The cards whose own state waits for the person, worked out again
+        /// only when the board or the fleet rows changed.
+        private func waiting(_ board: Board, rows: [String: FleetRow],
+                             known: Set<String>) -> Set<String> {
+            if let from = waitingFrom, from.board == board, from.rows == rows { return known }
+            waitingFrom = (board, rows)
+            return Set(board.cards.filter { card in
+                CardStateRule.read(
+                    card, facts: BoardTileFacts.stateFacts(
+                        card: card, board: board, row: { rows[$0] }, rowsAt: 0),
+                    now: 0).waitsOnPerson
+            }.map(\.id))
+        }
+
         /// What `compute` reads, and nothing else.
         struct Inputs: Equatable {
             let board: Board
+            let waiting: Set<String>
             let projectFilter: Set<String>
             let facets: BoardFacets.Selection
             let query: String
         }
 
         /// `compute`'s answer for this board and state, reusing the last one
-        /// when its inputs are unchanged.
-        func refresh(board: Board, state: BoardState) {
-            let now = Inputs(board: board, projectFilter: state.projectFilter,
+        /// when its inputs are unchanged. `hold` keeps the order on screen.
+        func refresh(board: Board, state: BoardState, rows: [String: FleetRow] = [:],
+                     hold: Bool = false) {
+            let waits = waiting(board, rows: rows, known: state.waitingCards)
+            state.waitingCards = waits
+            let now = Inputs(board: board, waiting: waits, projectFilter: state.projectFilter,
                              facets: state.facets, query: state.query)
-            guard now != inputs else { return }
+            guard now != inputs || (heldBack && !hold) else { return }
+            var next = BoardVisible.compute(board: board, state: state, waiting: waits)
+            heldBack = false
+            if hold, let was = inputs, was.projectFilter == now.projectFilter,
+               was.facets == now.facets, was.query == now.query {
+                for (column, cards) in next.byColumn where column != .queue {
+                    let live = cards.map(\.id)
+                    let kept = BoardStageRule.steady(live, held: value.cards(column).map(\.id))
+                    if kept != live {
+                        next.byColumn[column] = BoardVisible.arranged(cards, kept)
+                        heldBack = true
+                    }
+                }
+            }
             inputs = now
-            value = BoardVisible.compute(board: board, state: state)
+            value = next
         }
     }
 }

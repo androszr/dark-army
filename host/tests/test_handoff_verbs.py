@@ -184,7 +184,7 @@ async def test_a_setting_press_is_published_for_the_panel(daemon, monkeypatch):
     _lead_on_handoff(d, monkeypatch)
     monkeypatch.setattr(d, "_wake_surfaces", AsyncMock())
     monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [
-        {"id": "toggle:set_board_compact", "title": "Compact cards",
+        {"id": "toggle:set_board_compact", "title": "Show the board as lines",
          "crumb": "Board", "section": "board", "kind": "toggle"},
         {"id": "custom:killSwitch", "title": "Kill switch", "crumb": "",
          "section": "footer", "kind": "custom"},

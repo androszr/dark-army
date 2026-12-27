@@ -39,10 +39,11 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         client.snapshot.board = board
         client.snapshot.generatedAt = 1   // a picture has arrived
+        client.context.settings.boardCompact = true   // lines: every heading on one page
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = ["prep", "backlog", "queue", "in_progress"]   // every row folded
+        state.columnFlips = ["prep", "backlog", "queue", "in_progress"]   // every row folded
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state,
                                                      nav: boardNav()))
@@ -135,10 +136,11 @@ final class BoardFilterRedrawTests: XCTestCase {
         }
         client.snapshot.board = board
         client.snapshot.generatedAt = 1   // a picture has arrived
+        client.context.settings.boardCompact = true   // lines: every heading on one page
         let state = BoardState()
         state.projectFilter = []
         state.query = ""
-        state.rowFlips = ["prep", "backlog", "in_progress", "done"]   // Done open
+        state.columnFlips = ["prep", "backlog", "in_progress", "done"]   // Done open
         let host = NSHostingView(rootView: PanelView(client: client, keys: KeyRouter(),
                                                      focus: FocusRouter(), board: state,
                                                      nav: boardNav()))

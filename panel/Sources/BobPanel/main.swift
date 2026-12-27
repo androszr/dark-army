@@ -34,24 +34,11 @@ enum PanelMetrics {
     /// terminal at the pane's type size with the header's air.
     static let commTerminalWidth: CGFloat = 640
 
-    /// A board tile's **ceiling**. The board is four stacked rows whose
-    /// cards wrap as tiles (`BoardView.rowTiles`, an adaptive `LazyVGrid`),
-    /// and a tile is `boardTileMin`–`boardColumn` wide: the pane decides how
-    /// many share a line, and overflow is answered by wrapping onto the next
-    /// line, never by scrolling sideways. The four side-by-side columns this
-    /// used to size shared the pane (~297pt each at a 1710pt frame), which
-    /// put a card's title and summary through a keyhole; 600pt is twice
-    /// that. Nothing here measures the window.
+    /// A board tile's widest where two stand beside each other, one stage at
+    /// a time (`TileFlow`). In a column the column decides (`BoardColumnsRule`).
     static let boardColumn: CGFloat = 600
-    /// The adaptive grid's minimum tile width, `boardColumn` its maximum.
-    /// A pane narrower than this — the window's floor is the rail alone
-    /// (`PanelPlacement.minWidth`), so it can be — lays one tile this wide
-    /// and the vertical scroll clips its right edge; no sideways scroll is
-    /// added for it, because a board pane that narrow is not a board anybody
-    /// reads. If a real window shows tiles clipped at an ordinary width
-    /// (a 600pt pane or wider), this number is wrong, not the design: lower
-    /// it before reaching for a `GeometryReader`.
-    static let boardTileMin: CGFloat = 420
+    /// Its narrowest: below twice this one tile stands on a line.
+    static let boardTileMin: CGFloat = 300
 
     /// The terminal pane's type size, and the two figures derived from it
     /// and a measured glyph. The hosted terminal lives in the board's place,

@@ -752,6 +752,14 @@ struct PanelView: View {
             content: { content(needs: needs) },
             column: { chiefColumn() })
         .onChange(of: pageCovered) { _, _ in publishCommandState() }
+        // The board counts its coral numbers from this one list, and shows
+        // one stage at a time in a narrow window.
+        .onChange(of: Set(needs.items.compactMap(\.cardId)), initial: true) { _, cards in
+            if board.needsYouCards != cards { board.needsYouCards = cards }
+        }
+        .onChange(of: bands.foldSidebar, initial: true) { _, narrow in
+            if board.windowNarrow != narrow { board.windowNarrow = narrow }
+        }
         .onChange(of: boardMirror.searchFocused) { _, focused in
             keys.editing = focused || filterFocused || stripEditing
         }
@@ -852,7 +860,21 @@ struct PanelView: View {
         var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
             shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
         switch place {
-        case .board: bar.search = .board
+        case .board:
+            bar.search = .board
+            // The first to go where the bar is short of room: Settings has
+            // the same switch.
+            if !nav.toolbarCompact {
+                bar.segments = [("cards", "Cards"), ("lines", "Lines")]
+                bar.segment = Binding(
+                    get: { boardMirror.compactCards ? "lines" : "cards" },
+                    set: { choice in
+                        let lines = choice == "lines"
+                        guard board.compactCards != lines else { return }
+                        board.compactCards = lines
+                        Panel.send(action: "set_board_compact", value: lines)
+                    })
+            }
         case .library:
             bar.search = .page(library.search)
             bar.freshness = library.freshness
@@ -1722,7 +1744,9 @@ struct PanelView: View {
     /// Everything that follows a move, however it was made.
     private func placeChanged(from old: WindowSpot, to now: WindowSpot) {
         if old.place != now.place {
-            if now.place == .board { PanelAnalytics.track("board_viewed") }
+            if now.place == .board {
+                PanelAnalytics.track("board_viewed", ["layout": board.drawnLayout])
+            }
             if old.place.isTerminalPlace != now.place.isTerminalPlace {
                 PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
             }
@@ -1861,7 +1885,7 @@ struct PanelView: View {
                 // Compared by identity, so a client frame that rebuilds this
                 // view does not re-run the board (`BoardView`'s `==`).
                 .equatable()
-                // Settings ▸ Board ▸ Compact cards, carried to the state the
+                // Settings ▸ Board ▸ Show the board as lines, carried to the state the
                 // board observes: the board does not observe the client.
                 .onChange(of: client.context.settings.boardCompact, initial: true) { _, on in
                     if board.compactCards != on { board.compactCards = on }
@@ -3717,7 +3741,7 @@ struct PanelView: View {
             let state = board
             state.disarm()
             state.reviewMergeAllArmed = true
-            if state.rowFolded(.done) { state.toggleRowFold(.done) }
+            state.show(stage: .done)
         case "mission_control":
             goPlace(.leads)
         case "model_router":
@@ -3776,7 +3800,7 @@ struct PanelView: View {
                 nav.go(.board)
                 board.disarm()
                 board.reviewMergeAllArmed = true
-                if board.rowFolded(.done) { board.toggleRowFold(.done) }
+                board.show(stage: .done)
             },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true })

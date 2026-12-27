@@ -372,10 +372,10 @@ DEFAULTS = {
     # chat. The key is never renamed.
     "comm_chat": True,
     # Whether the panel's board draws one line per card (Settings ▸ Board ▸
-    # Compact cards) or every card in full. **On** by default. A panel-only
+    # Show the board as lines) or columns of cards. **Off** by default. A panel-only
     # look: the board reads it off the context push and the daemon never
     # reads it. The key is never renamed.
-    "board_compact": True,
+    "board_compact": False,
     # Whether the phone's Magpie tile works (Magpie must also be installed).
     "magpie_enabled": True,
     # Whether a card arriving in Done disposes the session's terminal tab.

@@ -462,9 +462,8 @@ older daemon. **The limit is published resolved, per card**: `parallel_limit`
 `work_active` / `run_active` — plus the board's scalar `parallel_limit` (the
 *clamped* machine default, never `preferences.json`) and `parallel_overrides`,
 for the picker's tick-state alone and **never a denominator**. The board's
-In progress heading draws a `RUN 2/3` picker (`RunLimitPicker`,
-`BoardProjectControls.swift`), floored at 1, only while the project picker
-names one project with something running or queued — **absent, not empty**
+Queue draws *Agents at once* in each project's group (`BoardAgentsAtOnce`,
+`BoardQueueRow.swift`), with one project chosen even where nothing is queued
 — and derives nothing: `BoardProjectControls.resolvedLimit` is the first
 card whose figure is non-zero, the scalar only where every card reads 0.
 Choosing a rung sends `set_board_parallel_root`

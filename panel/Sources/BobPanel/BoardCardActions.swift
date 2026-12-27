@@ -632,7 +632,10 @@ struct BoardCardActions {
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
         let band = goal(card)
+        let waits = state.waitingCards
         return board.cards(in: card.column)
+            // Those that wait stand above the rest, in a half of their own.
+            .filter { waits.contains($0.id) == waits.contains(card.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
             .filter { goal($0) == band && (band.isEmpty ? epic($0) == epic(card)

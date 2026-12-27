@@ -1115,7 +1115,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "comm_chat": bool(prefs.get("comm_chat", True)),
             # One line per card on the panel's board. On by default; the
             # daemon never reads it.
-            "board_compact": bool(prefs.get("board_compact", True)),
+            "board_compact": bool(prefs.get("board_compact", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),

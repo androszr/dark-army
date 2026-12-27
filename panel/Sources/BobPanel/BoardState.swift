@@ -274,14 +274,30 @@ final class BoardState: ObservableObject {
     @Published var projectFilter: Set<String> {
         didSet { if projectFilter != oldValue { rowBatchArmed = false } }
     }
-    /// The board rows a person has flipped away from their default fold —
-    /// `BoardRowFold`'s `flipped`, never the folded set itself. Seeded from
-    /// the habit file beside `projectFilter`, saved on every toggle.
-    @Published var rowFlips: Set<String>
-    /// Settings ▸ Board ▸ Compact cards (`BoardRowDensity`), as the panel
-    /// last heard it on the context push; `PanelView` keeps it current. On
-    /// until told otherwise, which is the preference's own default.
-    @Published var compactCards = true
+    /// The board columns a person has flipped away from `BoardRowFold`'s
+    /// default, never the folded set itself. Seeded from the habit file
+    /// (never saved is every column open), saved on every toggle.
+    @Published var columnFlips: Set<String>
+    /// The stage a narrow window shows. Kept while the panel runs, not stored.
+    @Published private(set) var stage = BoardColumn.inProgress
+    /// The strip pressed or revealed last: the width rule keeps it open.
+    @Published private(set) var lastOpened: BoardColumn?
+    /// The cards named by the one need-you list (`NeedsYou.items`): every
+    /// column's coral number is counted from these.
+    @Published var needsYouCards: Set<String> = []
+    /// A window too narrow for columns (`WindowLayout.foldBelow`).
+    @Published var windowNarrow = false
+    /// The cards whose own state waits for the person, as the last redraw
+    /// ordered them (`BoardVisible.Slot`); a move up or down stays in its half.
+    var waitingCards: Set<String> = []
+    /// The board's shape as last drawn, for `board_viewed`.
+    var drawnLayout = "columns"
+    /// A queue's order as a drop left it, by project, until the board reports
+    /// it (`BoardQueueRules`).
+    @Published private(set) var queueHeld: [String: BoardQueueRules.Held] = [:]
+    /// Settings ▸ Board ▸ Show the board as lines (`BoardRowDensity`), as the
+    /// panel last heard it on the context push; `PanelView` keeps it current.
+    @Published var compactCards = false
 
     init() {
         // Seed from the panel's own habit file. Deliberately *not* pruned
@@ -290,7 +306,11 @@ final class BoardState: ObservableObject {
         // stays visible (and individually clearable) through the menu's
         // union rule in `projectFilterItems`.
         projectFilter = Set(PanelPlacement.boardProjects() ?? [])
-        rowFlips = BoardRowFold.decode(PanelPlacement.boardRowFlips())
+        // Never saved, or nothing in it is a column: every column stands
+        // open, Done included, which holds cards that wait for the person.
+        let stored = PanelPlacement.boardColumnFlips()
+        let flips = BoardRowFold.decode(stored)
+        columnFlips = stored == nil || (flips.isEmpty && stored != []) ? ["done"] : flips
         epicFolds = Set(PanelPlacement.boardEpicFolds() ?? [])
         // The DRAFTS button has to be right on the first frame, not after the
         // first autosave tick.
@@ -350,7 +370,7 @@ final class BoardState: ObservableObject {
     /// a reveal and the revealed card's row draws open with no
     /// reveal-specific fold code; clearing the search brings the folds back.
     func rowFolded(_ column: BoardColumn) -> Bool {
-        BoardRowFold.drawnFolded(column.rawValue, flipped: rowFlips,
+        BoardRowFold.drawnFolded(column.rawValue, flipped: columnFlips,
                                  searching: !query.isEmpty)
     }
 
@@ -363,8 +383,41 @@ final class BoardState: ObservableObject {
         rowBatchArmed = false
         // Folding keeps select mode and its ticks: the folded heading still
         // draws the batch control, so the count and CANCEL stay in reach.
-        rowFlips = BoardRowFold.toggled(column.rawValue, flipped: rowFlips)
-        PanelPlacement.saveBoardRowFlips(BoardRowFold.encode(rowFlips))
+        columnFlips = BoardRowFold.toggled(column.rawValue, flipped: columnFlips)
+        PanelPlacement.saveBoardColumnFlips(BoardRowFold.encode(columnFlips))
+        // A column folded by hand is no longer the one asked for last.
+        if lastOpened == column, BoardRowFold.folded(column.rawValue, flipped: columnFlips) {
+            lastOpened = nil
+        }
+    }
+
+    /// Put one column in front of the person whatever the board's shape: the
+    /// stage of a narrow window, the open column of a wide one. A fold is
+    /// taken back. A strip's press, a reveal and the map come through here.
+    func show(stage column: BoardColumn) {
+        if BoardRowFold.folded(column.rawValue, flipped: columnFlips) { toggleRowFold(column) }
+        if stage != column { stage = column }
+        if lastOpened != column { lastOpened = column }
+    }
+
+    /// Hold a project's queue as the drop left it until the board reports it,
+    /// the Mac refuses, or the wait is over.
+    func holdQueue(_ project: String, _ held: BoardQueueRules.Held) {
+        queueHeld[project] = held
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(BoardQueueRules.holdSeconds))
+            if self?.queueHeld[project] == held { self?.queueHeld[project] = nil }
+        }
+    }
+
+    /// Let go of the held orders the board now reports or refused.
+    func settleQueue(with board: Board, now: Date = Date()) {
+        let kept = queueHeld.filter { project, held in
+            !BoardQueueRules.released(
+                held, reported: board.queued(in: project).reversed().map(\.id),
+                refused: !(refusals[held.moved] ?? "").isEmpty, now: now)
+        }
+        if kept != queueHeld { queueHeld = kept }
     }
 
     /// A press on an epic heading: fold it or open it, and save the folds for
@@ -375,22 +428,11 @@ final class BoardState: ObservableObject {
         PanelPlacement.saveBoardEpicFolds(BoardEpics.encode(joined: epicFolds).split(separator: ",").map(String.init))
     }
 
-    /// The epic heading's START: first press arms, second fires
-    /// (`pressStartSelected`'s arm-then-confirm).
-    func pressStartEpic(_ epicId: String, client: DaemonClient) {
-        if epicStartArmed == epicId {
-            startEpic(epicId, client: client)
-        } else {
-            disarm()
-            epicStartArmed = epicId
-        }
-    }
-
-    /// One `board_start_epic`; the daemon's words, including what it left
+    /// One `board_start_epic`, once its question is answered
+    /// (`EpicHeading`); the daemon's words, including what it left
     /// behind, are drawn under the heading whether or not the press landed.
     func startEpic(_ epicId: String, client: DaemonClient) {
         PanelUsage.shared.cardVerb(.startEpic, via: .menu, column: nil)
-        epicStartArmed = nil
         refusals[epicId] = ""
         Task { @MainActor in
             let result = await client.boardStartEpic(epicId)
@@ -753,9 +795,6 @@ final class BoardState: ObservableObject {
     /// "show all". View state for this window only: a fresh panel starts
     /// every long row short again.
     @Published var expandedRows: Set<BoardColumn> = []
-    /// Projects whose line in Queue the person opened past the nearest six.
-    /// View state for this window only, as `expandedRows`.
-    @Published var openedQueueLines: Set<String> = []
     /// The cards ticked in that row, by id. Pruned against every snapshot, so
     /// a card that stops being tickable — refined by somebody else, moved,
     /// deleted — falls out of the batch by itself.
@@ -822,10 +861,8 @@ final class BoardState: ObservableObject {
     @Published var retryOffers: [String: RetryOffer] = [:]
     /// The epics a person folded (`BoardEpics`), persisted to the habit file.
     @Published var epicFolds: Set<String> = []
-    /// The epic whose heading is showing its name field, and the epic whose
-    /// START is armed (the first press arms, the second fires).
+    /// The epic whose heading is showing its name field.
     @Published var renamingEpic: String?
-    @Published var epicStartArmed: String?
     /// The drag hover target and its drop-time latch. A plain `let`: its
     /// changes fan out per row (`BoardRowDrag`) and never publish this object.
     let drag = BoardDragState()
@@ -949,7 +986,6 @@ final class BoardState: ObservableObject {
     /// moving on disarms — both gates, because a click elsewhere is not evidence
     /// for either of them.
     func disarm() {
-        epicStartArmed = nil
         armed = nil
         armedHere = nil
         deleteArmed = nil
@@ -1918,6 +1954,7 @@ final class BoardState: ObservableObject {
     /// the daemon has given up on it and sent the card back to Backlog.
     func reconcile(with board: Board) {
         reconcileClearDone(with: board)
+        settleQueue(with: board)
         if !starting.isEmpty {
             // Preparing the card's folder is part of starting it: clearing
             // there re-enabled Start for the seconds the folder took, and

@@ -581,13 +581,9 @@ on the board tile, the card window and the phone alike.
   Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
   Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every
   button verb is sentence case; in-flight marks stay caps.
-- **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
-  (the composer) and a `⋯` holding Select…, Review & merge all and Clear
-  done…, each only where it can act (the menu is absent when none can). The
-  caption (`BoardColumn.caption`) shows only while the row is empty and says
-  what fills it — In progress: "Press Start, or drop a card here"; the
-  phone copies the four verbatim except In progress, "Being worked on now"
-  (`test_phone_theme_drift.py`).
+- **Column headings** (B6) hold `+` on Prep and a `⋯`, each entry only where
+  it can act; the caption (`BoardColumn.caption`) shows only while the column
+  is empty (`test_phone_theme_drift.py`).
 - **The card window** (B1): the header is the card's title (prose title
   role), its column as a chip, the stage's one `CardSections.nextAction` as
   a `.primary` button (the message box stays in the body) and a `⋯` for
@@ -618,9 +614,8 @@ pointer or the keyboard; before the state in the Queue, which has no such slot.
 `PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`
 and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
 window from the window. The Chief column is 340 logical
-points by default and dragged between 300 and 560 (above), while adaptive
-board tiles use 420–600 points in the remaining pane.
-Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
+points by default and dragged between 300 and 560 (above); the board's columns
+share the remaining pane (`BoardColumnsRule`, below);
 ordinary-width usability and native accessibility still require observation
 (see [R24 protocol](research/r24-desktop-usability-protocol.md)).
 
@@ -1054,8 +1049,7 @@ and `board.queue_lines` (queued of the limit, places taken). The order is
 cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
-One group per project, its figures above it, the next card at the bottom; six
-lines are drawn and `Show N more, later in line` holds the rest
+One group per project, the next card at the bottom, every card drawn
 (`BoardQueueLine`, byte-equal on both clients, which also works out every
 move's `before_id`). A line says its place, `Next`, the card's marks and, for a
 card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out,
@@ -1063,6 +1057,26 @@ drag and drop, a context menu and VoiceOver actions; a drop from Backlog or
 Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
 `queue_column_supported`, as is the phone's; the phone's move buttons are also
 absent without `queue_writable`.
+
+## The board shows columns or one stage
+
+`BoardColumnsRule` is the whole rule: the order (In progress, Queue, Done, Backlog, Prep), what stands open at a width, and the words of a drop. The columns
+take their width from the room, never from a card, so nothing scrolls sideways. An open column has at least 250 points (In progress, Done) or 220; a strip is
+44. As room runs out Prep becomes a strip, then Backlog, then Queue; below 672 points, or in a window under 1,000, the board shows **one stage** and a row of
+five choices. A strip made by the width and one the person folded are two states: only the fold is stored (`board_column_flips`; absent is every column open, an
+empty list is Done folded). A pressed strip, a reveal and a map link open their column whatever the width says (`BoardState.show(stage:)`), and the next in line
+gives way.
+
+- **What waits for the person stands first** in every column but Queue (`BoardStageRule`, by `CardStateReading.waitsOnPerson`), above goals and epics. While a
+  card is dragged, a menu or question is open or a press is held, the order on screen stands.
+- **Every number on a heading is the cards under it** (`BoardVisible`); the coral one is this column's cards in the one need-you list
+  (`BoardState.needsYouCards`, from `NeedsYou`).
+- **Queue** opens at its foot when it is longer than its column (`BoardFoot`), and a card that joins above moves nothing. Each group says how full it is, how
+  many work of how many places, and has *Agents at once*: presses within a second go as one, and a number not taken in 15 seconds is said. A dropped card stays
+  where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
+- **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
+- **Merged, not sent out** is one line under the columns that opens Deploy and Live over at most half the height; in Lines they end the list.
+- **Cards or Lines** is in the toolbar while it has room, and in Settings.
 
 ## Answering in place
 

@@ -708,15 +708,15 @@ enum SettingsMenuModel {
                 + "(a Terminal window with more than one tab, or an assistant "
                 + "it has no handle on), the tab is left alone."))
 
-        // Compact or standard cards, one choice for the whole board
+        // Lines or cards, one choice for the whole board
         // (13 Nov 2026, `BoardRowDensity`). The key is never renamed; the
         // action rides the stdin/stdout channel, no daemon table.
         out.append(toggle(
-            "Compact cards",
+            "Show the board as lines",
             action: "set_board_compact", isOn: s.boardCompact,
             tooltip: "On, every card on the board is one line: its title, "
                 + "project, state and one button. Click a line to open the "
-                + "card's window. Off is the standard tiles."))
+                + "card's window. Off, the board is columns of cards."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.

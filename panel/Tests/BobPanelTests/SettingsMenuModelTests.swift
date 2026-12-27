@@ -167,7 +167,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Maintenance",
             "Agent models",
             "Close the terminal when a card is done",
-            "Compact cards",
+            "Show the board as lines",
             "Group cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",

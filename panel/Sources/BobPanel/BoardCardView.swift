@@ -240,12 +240,25 @@ struct BoardCardView: View {
                     badge
                     portrait(size: 18)
                     stateLine
-                    Spacer(minLength: 0)
+                        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity,
+                               alignment: .leading)
                 }
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     trailing
                 }
+            }
+            // A column at its narrowest: the marks and the button each get a
+            // row of their own.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    badge
+                    portrait(size: 18)
+                    stateLine
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                hoverControls.frame(maxWidth: .infinity, alignment: .trailing)
+                verbButton.frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }

@@ -114,7 +114,7 @@ anonymous `distinct_id`.
 
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
-| `board_viewed` | the person switches the panel to the board | — | Is the board the panel's main page? | live |
+| `board_viewed` | the person switches the panel to the board | `layout`: columns, stages or lines | Is the board the panel's main page, and in which shape is it looked at? | live |
 | `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |

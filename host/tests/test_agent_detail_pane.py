@@ -345,7 +345,7 @@ def test_show_card_asks_the_board_to_reveal_and_writes_no_query_itself():
     # (`keepInPlace`), with no proxy and no `ScrollViewReader`.
     assert code.count("scrollTo(") == 0
     assert code.count("ScrollViewReader") == 0
-    scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect)")
+    scroll = _block(board_view, "private func scrollRevealed(to frame: CGRect, in scrollView: NSScrollView)")
     assert "clip.animator().setBoundsOrigin(target)" in scroll
     flat = " ".join(scroll.split())
     assert "max(0, doc.height - viewport.height)" in flat

@@ -107,10 +107,10 @@ final class BoardVisibleTests: XCTestCase {
 
     func testAFoldDoesNotNarrowTheCards() {
         let state = openState()
-        state.rowFlips = []                    // Done folded by default
+        state.columnFlips = []                    // Done folded by default
         XCTAssertTrue(state.rowFolded(.done))
         let folded = BoardVisible.compute(board: board, state: state)
-        state.rowFlips = ["done"]              // Done flipped open
+        state.columnFlips = ["done"]              // Done flipped open
         XCTAssertFalse(state.rowFolded(.done))
         let open = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(folded, open, "folding is rowFolded's rule, never this one's")

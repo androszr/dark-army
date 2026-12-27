@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The board's rows, in the order they are read.
+/// The board's columns, in the order work moves through them; on screen
+/// they stand in `BoardColumnsRule.order`.
 ///
 /// **Queue is a view, not a stored column**: it draws the cards whose
 /// `queue_state` is queued (`holding`), whatever column the daemon stores
@@ -75,7 +76,13 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         return BoardColumn(rawValue: card.column) ?? .backlog
     }
 
-    /// The rows a board draws: no Queue row from a daemon that publishes no
+    /// The columns as they stand on screen (`BoardColumnsRule.order`).
+    static func displayed(for board: Board) -> [BoardColumn] {
+        BoardColumnsRule.order.compactMap(BoardColumn.init(rawValue:))
+            .filter { board.queueColumnSupported || $0 != .queue }
+    }
+
+    /// The rows a board has: no Queue row from a daemon that publishes no
     /// places, whose queued cards stay in Backlog and Prep.
     static func shown(for board: Board) -> [BoardColumn] {
         board.queueColumnSupported ? allCases : allCases.filter { $0 != .queue }

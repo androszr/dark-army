@@ -182,7 +182,7 @@ extension DaemonClient {
         /// Whether the board draws one line per card (`BoardRowDensity`).
         /// On by default and when the key is absent (an older menu bar
         /// never sends it); the key is never renamed.
-        var boardCompact = true
+        var boardCompact = false
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true

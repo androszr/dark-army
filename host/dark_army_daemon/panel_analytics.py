@@ -163,7 +163,7 @@ PANEL_EVENTS: dict = {
     # `ui_look`: glass on this launch, or the opaque Classic look (an older
     # macOS, Reduce Transparency or the Classic look switch).
     "panel_opened": {"ui_look": _set(("glass", "classic"))},
-    "board_viewed": {},
+    "board_viewed": {"layout": _set(("columns", "stages", "lines"))},
     "composer_opened": {},
     "settings_opened": {},
     "card_window_opened": {"column": _COLUMN},
