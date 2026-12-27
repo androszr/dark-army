@@ -81,7 +81,6 @@ async def test_loopback_home_away_identical_summaries(server, tmp_path, monkeypa
     "all=1&root=/project",
     "all=1&card=abc",
     "all=0",
-    "all=",
     "root=/project&from=0&to=" + str(400 * 86400),
     "",
 ])

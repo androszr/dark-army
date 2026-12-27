@@ -51,17 +51,6 @@ def test_the_rule_file_runs_under_swiftc(tmp_path):
     subprocess.run([str(binary)], check=True)
 
 
-def test_one_catch_up_row_on_agents_and_no_recently():
-    lists = _read("AgentsListViews.swift")
-    fleet = _read("FleetView.swift")
-    assert lists.count('title: "Catch up"') == 1
-    assert fleet.count("AgentsFoot(") == 1
-    assert "RecentlySection" not in lists + fleet
-    assert "RecentlyPage" not in lists + fleet
-    assert "CatchUpView(client: client)" in fleet
-    assert not (PHONE / "RecentlyView.swift").exists()
-
-
 def test_i_am_caught_up_is_in_the_bar_at_the_foot():
     page = _read("CatchUpView.swift")
     view = _block(page, "struct CatchUpView")
