@@ -40,6 +40,10 @@ run whole again for a small change since (`carried`): an app the change does not
 touch is left out, and the host runs what `tools/touched_tests.py` picks beside
 the tests that were red. Any doubt runs the whole suite.
 
+While a whole host run goes, another Mac of the person's may test the same
+commit (`shadow`, `docs/testing-machines.md`). This Mac alone decides, and
+never waits for it.
+
 A merge train (`DARK_ARMY_LANDS_ON`, the main line's tip under several merge
 commits) is checked whole, once, and judged against that tip. When it is red,
 `blame` says which card's commit is at fault.
@@ -701,6 +705,58 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool, float, float, Pro
     return code, code in seen, 0.0, spent, proof
 
 
+def shadow(root: Path, env: dict) -> "Path | None":
+    """Start `tools/other_mac.py follow` for this commit when a machine of the
+    person's may test merges, and answer the file it waits for. It has its own
+    session and no pipe of ours, everything slow is its own, and no fault of
+    it is one of the check."""
+    try:
+        folder = suite_lock.lock_path().parent
+        listed = json.loads((folder / "test-machines.json").read_text(encoding="utf-8"))
+        if not any(m.get("on") is True and m["kinds"].get("merges") is True
+                   for m in listed["machines"]):
+            return None
+        commit = _git_out(root, "rev-parse", "--verify", "HEAD")
+        home = folder / "test-machines"
+        verdict = home / ("verdict-%s-%d.json" % (commit[:12], os.getpid()))
+        log = os.open(str(home / "follow.log"),
+                      os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            subprocess.Popen(
+                [sys.executable, str(root.resolve() / "tools/other_mac.py"), "follow",
+                 "--commit", commit, "--root", str(root.resolve()),
+                 "--verdict", str(verdict)],
+                env=env, cwd="/", stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                start_new_session=True)
+        finally:
+            os.close(log)
+        return verdict
+    except Exception:  # no machine is ever a reason
+        return None
+
+
+def leave_verdict(path: "Path | None", root: Path, green: bool,
+                  proof: "Proof | None") -> None:
+    """What this Mac said of the commit, for the shadow to compare."""
+    if path is None or proof is None:
+        return
+    try:
+        end = next(line for line in reversed(proof.lines) if re.match(r"^=* ?\d+ ", line))
+        commit, tree = _git_out(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+        spare = path.with_suffix(".tmp")
+        counts = {word: int(n) for n, word in re.findall(
+            r"(\d+) (passed|failed|error|skipped|xfailed|xpassed)", end)}
+        # A green with a red in it passed at its second chance.
+        spare.write_text(json.dumps({
+            "commit": commit, "tree": tree, "green": green,
+            "total": sum(counts.values()), "skipped": counts.get("skipped", 0),
+            "passed": sum(counts.get(k, 0) for k in ("passed", "failed", "error"))}),
+            encoding="utf-8")
+        os.replace(str(spare), str(path))
+    except Exception:  # no machine is ever a reason
+        pass
+
+
 def iphone(env: dict, root: "Path | None" = None) -> str:
     """The iPhone to test on, `""` with none. The gate helper names it, since
     it leaves out a phone that keeps crashing; its refusal is final. Without
@@ -962,6 +1018,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
 
         tests_env = child if fast or left or key != "host_tests" else asleep_env(
             root, child, str(env.get("DARK_ARMY_LANDS_ON") or "HEAD^1"))
+        beside = shadow(root, tests_env) \
+            if key == "host_tests" and not fast and not left else None
         code, queue_ended, waiting, testing, *proof = check(
             key, root, main_root, tests_env, runner,
             (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
@@ -969,11 +1027,13 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
         tested += testing
         whole = not fast and not left and not train
 
-        def passed(key=key, whole=whole, left=left, proof=proof) -> None:
+        def passed(key=key, whole=whole, left=left, proof=proof,
+                   beside=beside) -> None:
             """A green suite is timed before it is written down as green, so a
             second check never carries over a run the budget refused. A fast
             track runs a Swift suite whole too."""
             nonlocal red
+            leave_verdict(beside, root, True, proof[0] if proof else None)
             slow = key != "host_tests" and not left \
                 and over_time(root, key, proof, base)
             red = red or slow
@@ -998,6 +1058,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             continue
         else:
             red = True
+            if not queue_ended:
+                leave_verdict(beside, root, False, proof[0] if proof else None)
             if whole:
                 names = failed_tests(key, proof[0]) if proof \
                     and not queue_ended and key == "host_tests" else None

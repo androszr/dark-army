@@ -160,6 +160,19 @@ def _no_real_system_log(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_screen_or_names(monkeypatch):
+    """Two questions a testing Mac can answer slowly or never: how long the
+    person at the screen has been idle (Quartz waits for a signed-in screen;
+    `test_buzz_ledger.py` puts the real one back) and this Mac's full network
+    name (`http.server` asks at every bind, 35 s with no name service)."""
+    import socket
+
+    from dark_army_daemon import buzz_ledger
+    monkeypatch.setattr(buzz_ledger, "mac_idle_seconds", lambda: None)
+    monkeypatch.setattr(socket, "getfqdn", lambda name="": name or "localhost")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_fleet_load(monkeypatch):
     """The load ceiling reads this machine's processes; a test's daemon
     never does, so the gate stays unknown (and open) unless a test hands

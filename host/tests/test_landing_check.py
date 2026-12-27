@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import importlib
 import fcntl
+import json
+import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -791,6 +795,47 @@ def test_a_red_that_cannot_be_named_takes_the_green_record_away(
     monkeypatch.setattr(lc, "carried", lambda *a: None)
     _run(tree, monkeypatch, capsys, {key: (1, False)})
     assert key not in [r["suite"] for r in lc._carry_rows()]
+
+
+def test_never_late_a_shadow_that_hangs_holds_and_turns_nothing(
+        tree, monkeypatch, capfd):
+    """`docs/testing-machines.md`: another Mac tests the same commit beside
+    this one, for a whole host run only, and the check never waits for it."""
+    folder = tree.parent / "queue"
+    (folder / "test-machines").mkdir()
+    (tree / "tools").mkdir()
+    (tree / "tools/other_mac.py").write_text(
+        "import os, sys, time\nprint(sys.argv[1:], os.getcwd(), flush=True)\n"
+        "open(sys.argv[-1] + '.pid', 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+    monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
+    monkeypatch.setattr(lc, "queued", lambda root, label, argv, left: [
+        "/bin/sh", "-c", "echo '=== 7 passed, 2 skipped in 1.00s ==='"])
+    listed = folder / "test-machines.json"
+
+    def land(env=ENV):
+        code = lc.main(tree, env)
+        return code, [l for l in capfd.readouterr().out.splitlines() if l]
+    quiet = land()
+    assert os.listdir(folder / "test-machines") == []
+    listed.write_text('{"machines": [{"on": true, "kinds": {"merges": false}}]}')
+    assert land() == quiet and os.listdir(folder / "test-machines") == []
+    listed.write_text('{"machines": [{"on": true, "kinds": {"merges": true}}]}')
+    began = time.monotonic()
+    assert land() == quiet
+    assert time.monotonic() - began < 4  # `run` waits 5 s for a pipe left open
+    [verdict] = (folder / "test-machines").glob("verdict-*.json")
+    said = json.loads(verdict.read_text())
+    assert (said["green"], said["total"], said["passed"], said["skipped"],
+            said["commit"]) == (True, 9, 7, 2, lc._git_out(tree, "rev-parse", "HEAD"))
+    pid = Path(str(verdict) + ".pid")
+    while not (pid.exists() and pid.read_text()):
+        assert time.monotonic() - began < 10
+        time.sleep(0.01)
+    os.kill(int(pid.read_text()), signal.SIGKILL)
+    assert "'follow'" in (folder / "test-machines/follow.log").read_text()
+    verdict.unlink()
+    (tree / "tools/other_mac.py").unlink()  # missing: nothing differs
+    assert land() == quiet
 
 
 # -- the test budget (docs/test-budget.md) --
