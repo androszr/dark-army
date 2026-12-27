@@ -141,6 +141,12 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   linked into the test bundle alone, tells the window server to keep each test
   window under the desktop picture, with no opening or closing fade.
   `DARK_ARMY_SHOW_TEST_WINDOWS=1` shows them, to watch a test.
+- **The test process compares views at once.** The same module sets
+  `AG_ASYNC_LAYOUTS=0`. SwiftUI otherwise builds a view type's comparison plan
+  in the background and redraws the view on every update until it is ready,
+  so on a busy Mac a redraw count failed for no fault of the view. The app is
+  not affected. `AG_ASYNC_LAYOUTS=1` turns it back for a look;
+  `testTheFirstFrameIsAlreadyCompared` then fails.
 - **Kinds.** A run is `host` (says `pytest`), `panel` (`swift build`,
   `swift test` or `panel_tests.py`) or `phone` (`xcodebuild`, `simctl`, a simulator; an app build
   too), read from the command. A command that says none of them or several, the
