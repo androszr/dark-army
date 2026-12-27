@@ -4957,6 +4957,11 @@ final class PhoneClient: ObservableObject {
         heldPicture.forget()
         heldLeftOut = []
         heldLeftOutToken = ""
+        // The finished cards too, stamped or half read.
+        heldDoneArchive = []
+        doneArchiveClearStamp = ""
+        doneArchiveViewStamp = ""
+        doneArchiveState = .loading
         magpieStore.forget()
         magpieToken = ""
         magpieLive = false

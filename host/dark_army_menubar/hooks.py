@@ -1297,8 +1297,8 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # the bob-tldr nor the bob-actions marker. A parity test pins the two.
     _REPORT_RE = re.compile(r"^##[ \\t]+Work done[ \\t]*$", re.M)
     _LEFT_OPEN_RE = re.compile(r"^[ \\t>]*close-out: terminal left open\\b", re.M)
-    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*(.*?)\\s*-->", re.I | re.S)
-    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*(.*?)\\s*-->", re.I | re.S)
+    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
+    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
 
 
     def _quiet_report(text):

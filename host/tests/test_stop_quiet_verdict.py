@@ -165,3 +165,13 @@ def test_a_grok_verdict_is_not_trusted(tmp_path):
     d = _daemon(tmp_path)
     asyncio.run(d._handle_message(_stop(quiet_report=True, provider="grok")))
     assert "s" in d._active_notifications
+
+
+def test_repeated_unclosed_markers_are_read_in_no_time():
+    """Two seconds is generous: the old pattern took over twenty here."""
+    script = _script_namespace()["_asks_person"]
+    for opening in ("<!-- bob-tldr: a ", "<!-- bob-actions: a "):
+        text = opening * 10_000
+        started = time.monotonic()
+        assert (ss.asks_person(text), script(text)) == (False, False)
+        assert time.monotonic() - started < 2

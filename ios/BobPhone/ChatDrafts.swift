@@ -351,6 +351,12 @@ final class ChatDrafts: ObservableObject {
                                                  withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(file) {
             try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            // Unsent words stay on this phone, out of its backups. An atomic
+            // write makes a new file, so this is said each time.
+            var kept = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? kept.setResourceValues(values)
         }
     }
 }

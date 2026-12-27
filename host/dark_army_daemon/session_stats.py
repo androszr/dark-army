@@ -193,7 +193,7 @@ def _ends_on_left_open(text: str) -> bool:
 # leads with its point, and anything past the cap is the one-sentence
 # instruction being ignored, not content worth chasing.
 MAX_SUMMARY_CHARS = 200
-_TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
+_TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*((?:(?!<!--).)*?)\s*-->", re.IGNORECASE | re.DOTALL)
 
 # The choices the agent is actually offering, when it is offering any:
 # `<!-- bob-actions: Accept | Iterate | Ship it -->`. Same shape as the summary
@@ -211,7 +211,7 @@ _TLDR_RE = re.compile(r"<!--\s*bob-tldr:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTA
 # answer: the reply field and a Send button can say anything a button can.
 MAX_ACTIONS = 3           # a row is 460pt wide, and a fourth choice is a menu
 MAX_ACTION_CHARS = 24     # a button label, not a sentence
-_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:\s*(.*?)\s*-->",
+_ACTIONS_RE = re.compile(r"<!--\s*bob-actions:\s*((?:(?!<!--).)*?)\s*-->",
                          re.IGNORECASE | re.DOTALL)
 
 
