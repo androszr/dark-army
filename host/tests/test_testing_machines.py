@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import fcntl
 import json
 import os
 import shutil
@@ -85,6 +86,14 @@ async def test_list_empty_is_quiet_and_a_damaged_one_is_put_aside(desk):
     desk.refresh()
     assert desk.section["machines"] == []
     assert (await desk.act("test_machine_add", {"name": "Air", "address": "t@a"}))[0]
+    path = desk.folder / link.LIST_NAME
+    doc = json.loads(path.read_text())
+    doc["machines"][0].update(step="later", on=True, extra=1)
+    odd = {"id": "?", "of": "a newer build"}
+    path.write_text(json.dumps({**doc, "machines": [odd, *doc["machines"]]}))
+    link.write_list(desk.folder, lambda machines: [{**m, "name": "Den"} for m in machines])
+    assert json.loads(path.read_text())["machines"] == [
+        {**doc["machines"][0], "name": "Den"}, odd]
     kept = [n for n in os.listdir(desk.folder) if n.startswith(link.LIST_NAME + ".")]
     assert [(desk.folder / n).read_text() for n in kept] == ["{not json"]
 
@@ -176,6 +185,27 @@ async def test_set_keeps_its_bounds_and_a_new_address_is_trusted_for_nothing(des
 
 
 @pytest.mark.asyncio
+async def test_trust_another_identity_forgets_all_the_first_one_showed(desk, monkeypatch):
+    key = await _ready(desk)
+
+    async def trust(code):
+        return (await desk.act("test_machine_trust", {"id": key, "fingerprint": code}))[0]
+    known = link.key_folder(desk.folder, key) / "known_hosts"
+    known.write_text("%s ssh-ed25519 %s\n" % (key, KEY))
+    link.change_state(desk.folder, key, lambda s: s.update(trust=4, proved=["cards"]))
+    assert await trust(SEEN) and desk.machines[0]["on"]  # the same Mac: nothing changes
+    other = base64.b64encode(BLOB[:-1] + b"x").decode()
+    code = dtm.host_key("air ssh-ed25519 %s" % other)[0]
+    monkeypatch.setattr(dtm, "scan", lambda address: (code, "ssh-ed25519 " + other))
+    fd = link.take_slot(desk.lock, desk.machines[0], {})
+    assert not await trust(code) and KEY in known.read_text()
+    os.close(fd)
+    assert await trust(code) and other in known.read_text()
+    assert (desk.machines[0]["step"], desk.machines[0]["on"]) == ("checks", False)
+    assert link.state_of(link.read_state(desk.folder), key)["proved"] == []
+
+
+@pytest.mark.asyncio
 async def test_remove_takes_the_key_and_says_what_is_left_there(desk):
     key = await _ready(desk)
     fd = link.take_slot(desk.lock, desk.machines[0], {})
@@ -200,6 +230,15 @@ async def test_section_a_run_there_and_nothing_private(desk):
     assert row["state"] == "testing"
     assert (row["runs"][0]["title"], row["runs"][0]["percent"]) == ("A card", 40)
     os.close(fd)
+    line = json.dumps({"pid": os.getpid(), "front": True, "since": 7})
+    with open(desk.lock, "w+") as here:  # its line alone says nothing: the lock does
+        here.write(line)
+        here.flush()
+        desk.refresh()
+        assert desk.section["here"]["runs"] == []
+        fcntl.flock(here, fcntl.LOCK_EX)
+        desk.refresh()
+        assert [r["kind"] for r in desk.section["here"]["runs"]] == ["merges"]
     before = desk.section["serial"]
     link.add_row(desk.folder, machine=key, kind="cards", card="0123abcd", result="passed",
                  seconds=130)
@@ -258,6 +297,34 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     assert desk.watches == {} and desk.section["machines"][0]["state"] == "paused"
     await asyncio.wait_for(proc.wait(), 5)
     await desk.stop()
+
+
+@pytest.mark.asyncio
+async def test_hang_a_machine_that_floods_is_dropped_and_ends_at_once(desk, monkeypatch):
+    key = await _ready(desk)
+    writes = []
+    monkeypatch.setattr(link, "change_state", lambda *args: writes.append(args))
+    monkeypatch.setattr(link, "program", lambda *_: b"")
+
+    def says(line):
+        monkeypatch.setattr(link, "ssh_argv", lambda *_: [
+            "/usr/bin/yes", line])
+        return desk._listen(dtm.Watch(), desk.machines[0])
+    began = time.monotonic()
+    assert await says('{"thermal": "%s", "cpu": 1e999}' % ("x" * 9000)) == "unclear"
+    assert len(writes) == 1
+    with pytest.raises((RecursionError, ValueError)):
+        await says("[" * 60000)
+    desk.reconcile(time.time())
+    watch = desk.watches[key]
+    while not watch.dropped:
+        await asyncio.sleep(0.005)
+    desk.refresh()
+    assert desk.section["machines"][0]["state"] == "offline" and not watch.task.done()
+    await desk.stop()
+    assert time.monotonic() - began < 4
+    assert dtm.known({"thermal": ["hot"], "cpu": float("nan"), "disk_gb": True, "screen": 1}) \
+        == dtm.known({})
 
 
 # --- the doors -----------------------------------------------------------------------

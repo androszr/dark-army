@@ -197,10 +197,26 @@ def write_list(folder: Path, change) -> list:
     daemon alone calls this, on a person's press."""
     path = folder / LIST_NAME
     doc, damaged = read_doc(path)
-    if damaged:  # set aside, never written over
+    rows = doc.get("machines", [])
+    if damaged or not isinstance(rows, list):  # set aside, never written over
         os.replace(str(path), "%s.damaged-%d" % (path, int(time.time())))
-    machines = change(read_list(folder))
-    write_private(path, json.dumps({**doc, "v": 1, "machines": machines}, indent=1))
+        doc, rows = {}, []
+    before = {m["id"]: m for m in read_list(folder)}
+    raws: dict = {}
+    strange = []  # an entry this copy cannot read stays as it is
+    for raw in rows:
+        machine = clean(raw)
+        if machine is None or machine["id"] in raws or machine["id"] not in before:
+            strange.append(raw)
+        else:
+            raws[machine["id"]] = raw
+    machines = change(list(before.values()))
+    # Only what the press changed is written: a step or a word of a newer build
+    # is not turned into this one's.
+    kept = [{**m, **raws.get(m["id"], {}), **{
+        k: v for k, v in m.items() if k not in before.get(m["id"], {})
+        or before[m["id"]][k] != v}} for m in machines]
+    write_private(path, json.dumps({**doc, "v": 1, "machines": kept + strange}, indent=1))
     return machines
 
 
@@ -339,25 +355,45 @@ def write_slot(fd: int, line: dict) -> None:
     os.ftruncate(fd, len(data))
 
 
+def _hold(lock: Path, machine_id: str, number: int, line: dict) -> "int | None":
+    fd = os.open(slot_path(lock, machine_id, number), os.O_RDWR | os.O_CREAT, 0o600)
+    for _look in range(3):  # a reader holds it for a moment
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            write_slot(fd, line)
+            return fd
+        except BlockingIOError:
+            time.sleep(0.02)
+    os.close(fd)
+    return None
+
+
 def take_slot(lock: Path, machine: dict, line: dict) -> "int | None":
     """A held slot of this machine, its line written, or None when every one is
     taken. The kernel frees it when its holder ends."""
     for number in range(1, machine["runs_at_once"] + 1):
-        fd = os.open(slot_path(lock, machine["id"], number),
-                     os.O_RDWR | os.O_CREAT, 0o600)
-        for _look in range(3):  # a reader holds it for a moment
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                write_slot(fd, line)
-                return fd
-            except BlockingIOError:
-                time.sleep(0.02)
-        os.close(fd)
+        fd = _hold(lock, machine["id"], number, line)
+        if fd is not None:
+            return fd
     return None
 
 
-def read_slots(lock: Path, machine_id: str) -> list:
-    """The lines of the runs going on this machine now, in the closed words."""
+def take_all(lock: Path, machine_id: str) -> list:
+    """Every slot, for Prepare, or none of them."""
+    held: list = []
+    for number in range(1, MOST_SLOTS + 1):
+        fd = _hold(lock, machine_id, number, {"v": 1, "pid": os.getpid(), "prepare": True})
+        if fd is None:
+            for other in held:
+                os.close(other)
+            return []
+        held.append(fd)
+    return held
+
+
+def read_slots(lock: Path, machine_id: str, prepares: bool = False) -> list:
+    """The lines of the runs going on this machine now, in the closed words;
+    with `prepares`, a Prepare that holds them too."""
     out = []
     for number in range(1, MOST_SLOTS + 1):
         try:
@@ -377,9 +413,11 @@ def read_slots(lock: Path, machine_id: str) -> list:
             os.close(fd)
         try:
             line = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):
             line = {}
         line = line if isinstance(line, dict) else {}
+        if line.get("prepare") is True and not prepares:
+            continue
         since, percent = line.get("since"), line.get("percent")
         out.append({
             "kind": line["kind"] if line.get("kind") in KINDS else "cards",

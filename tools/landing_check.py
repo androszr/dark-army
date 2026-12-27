@@ -731,10 +731,13 @@ def leave_verdict(path: "Path | None", root: Path, green: bool,
         end = next(line for line in reversed(proof.lines) if re.match(r"^=* ?\d+ ", line))
         commit, tree = _git_out(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
         spare = path.with_suffix(".tmp")
+        counts = {word: int(n) for n, word in re.findall(
+            r"(\d+) (passed|failed|error|skipped|xfailed|xpassed)", end)}
+        # A green with a red in it passed at its second chance.
         spare.write_text(json.dumps({
             "commit": commit, "tree": tree, "green": green,
-            "total": sum(int(n) for n in re.findall(
-                r"(\d+) (?:passed|failed|errors?|skipped|xfailed|xpassed)\b", end))}),
+            "total": sum(counts.values()), "skipped": counts.get("skipped", 0),
+            "passed": sum(counts.get(k, 0) for k in ("passed", "failed", "error"))}),
             encoding="utf-8")
         os.replace(str(spare), str(path))
     except Exception:  # no machine is ever a reason

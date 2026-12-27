@@ -41,7 +41,7 @@ round-trip min/avg/max/stddev = 12.345/12.345/12.345/0.000 ms
 
 
 @pytest.mark.parametrize("raw,want", [
-    (None, None), (2.4, 0), (2.6, 5), (99.9, 100),
+    (None, None), (0, 0), (2.4, 0), (2.6, 5), (99.9, 100),
     (140, 100), (-3, 0), ("x", None),
 ])
 def test_cpu_rounds_to_five(raw, want):

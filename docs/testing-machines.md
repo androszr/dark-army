@@ -41,15 +41,16 @@ review's, a run with limits of its own and every other command stay here.
    under 10 GB or nobody signed in. Of the rest the smallest median time goes
    first. Two are asked at most, 20 s each.
 2. What is sent is one commit made in a throwaway repository: the folder as it
-   stands, new files included, ignored ones not. A new file that looks like a
-   secret keeps the run here. Nothing is written in the real repository.
+   stands, new files included, ignored ones not. A file the branch has added
+   since `main` with a secret's name anywhere in its path keeps the run here. Nothing is written in the real repository.
 3. There the code is checked out anew, its ids are compared before and after,
    and the folder is removed. Closing the connection ends everything there.
 4. **Only a clear answer counts**: these ids, whole numbers, at least one test
-   passed. Anything else runs here, in the place in the line it would have had.
+   passed, and about as many tests as this Mac's last merge check had, when one
+   is known. Anything else runs here, in the place in the line it would have had.
 5. **Red there is never red.** Up to 25 failed tests run again here, and only
-   this Mac's answer counts. More than that, or a folder that has changed since,
-   runs whole here.
+   this Mac's answer counts. More than that runs whole here and leaves the machine
+   alone for a while; so does, without the rest, a folder that has changed since.
 
 The last two lines are `suite lock: tested on the other Mac: commit …, tree …`
 and pytest's own shape of summary. `tools/suite_line_report.py --elsewhere` says
@@ -63,12 +64,12 @@ With *Checks before a merge* on, `tools/landing_check.py` starts
 follower has its own session and its own log, shares no pipe with the check, is
 never waited for, and everything slow (the bundle too) is its own. When this
 Mac's verdict is final the check leaves one small file with the commit, the tree,
-the verdict and the number of tests; the follower compares and ends within 32
-minutes.
+the verdict and the numbers of tests; the follower compares. Its run there ends
+within 32 minutes, and it waits for the verdict as long as the check lives.
 
 | There | Here | `trust.matching` |
 |---|---|---|
-| green, same commit, tree and number of tests | green | +1 |
+| green, same commit, tree and numbers of tests: all, passed, skipped | green | +1 |
 | green | red | 0 |
 | red | green | unchanged; `only_there` +1 |
 | anything else, or no answer | any | unchanged |
@@ -82,11 +83,20 @@ word.
 One helper a machine that is on: one ssh, held open. It is asked every 30 s
 while somebody looks (the page, or the dashboard) or a run goes there, else every
 5 minutes. No word from this Mac for 11 minutes ends it there. After a drop it
-is tried again after 30 s, 2 minutes, then every 5 minutes.
+is tried again after 30 s, 2 minutes, then every 5 minutes. One that sends more
+than about a reading a second is dropped, and only known words, yes or no and
+numbers in range are kept of what it says.
 
 Every figure in the section is rounded and stays until it has moved a whole
 step, and is shown at most every 30 s, so a quiet machine resends nothing. No age
 is in it; `old_since` appears once, after three missing readings.
+
+## Prepare and a change of identity
+
+Prepare holds every place of the machine, so no run is there while its test tools
+are swapped; with a run there it answers busy. Trusting a different identity on a
+machine that was set up forgets all it has shown, switches it off and goes back to
+the checks, as a new address does.
 
 ## Doors
 

@@ -490,6 +490,10 @@ def prepare(head: dict, ear: Ear) -> None:
         for old in (base / "venvs").iterdir():
             if old.name != fresh.name:
                 shutil.rmtree(str(old), ignore_errors=True)
+        try:  # what earlier runs left; no run is there now
+            git("gc", "-q", "--prune=now", timeout=600)
+        except (Stop, subprocess.SubprocessError):
+            pass
         say(done=True, digest=digest(fresh), stamp=stamp)
     finally:
         stop.set()

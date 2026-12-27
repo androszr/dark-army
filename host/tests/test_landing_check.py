@@ -821,8 +821,8 @@ def test_never_late_a_shadow_that_hangs_holds_and_turns_nothing(
     assert time.monotonic() - began < 4  # `run` waits 5 s for a pipe left open
     [verdict] = (folder / "test-machines").glob("verdict-*.json")
     said = json.loads(verdict.read_text())
-    assert (said["green"], said["total"], said["commit"]) == (
-        True, 9, lc._git_out(tree, "rev-parse", "HEAD"))
+    assert (said["green"], said["total"], said["passed"], said["skipped"],
+            said["commit"]) == (True, 9, 7, 2, lc._git_out(tree, "rev-parse", "HEAD"))
     pid = Path(str(verdict) + ".pid")
     while not (pid.exists() and pid.read_text()):
         assert time.monotonic() - began < 10

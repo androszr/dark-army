@@ -60,6 +60,12 @@ link = _load("dark_army_machine_link", SOURCES / "machine_link.py")
 
 #: Reaching and asking together; sending; silence; one run in all.
 ASK, SEND, SILENT, MOST = 20.0, 300.0, 30.0, 1920.0
+#: How long the shadow waits for this Mac's verdict, its wait in the line
+#: included. It holds no place there meanwhile and ends with the check.
+VERDICT = 4 * 3600.0
+#: A card's run there with a number of tests outside these shares of this Mac's
+#: last merge check is no answer.
+FEWEST, MOST_TESTS = 0.9, 1.25
 BEAT = 5.0
 GRACE = 5.0
 #: How many machines are asked for one run.
@@ -69,9 +75,10 @@ RED_MOST = 25
 KNOWN = 200
 PREPARE_MOST = 1800.0
 #: New files with such a name never leave this Mac (`enrollment._SECRET_GLOBS`
-#: and three more).
+#: and four more), in any part of the path.
 SECRET_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
-                "*.p12", "*.keystore", "*.p8", ".netrc", "*.mobileprovision")
+                "*.p12", "*.keystore", "*.p8", ".netrc", "*.mobileprovision",
+                "credentials*.json")
 REQUIREMENTS = ("host/requirements.txt", "host/requirements-dev.txt")
 #: Reasons nobody needs to read again for each run.
 QUIET = ("off", "kind_off", "not_now", "resting")
@@ -160,10 +167,12 @@ class Copy:
         real = _names(_git("-C", str(self.root), "ls-files", "-z"))
         if any(os.path.lexists(str(self.root / name)) for name in real - there):
             raise Nothing("unclear")  # added by force: the copy would lack it
+        # What this branch has added since main, committed or not.
+        since = self.git("merge-base", head, _main_commit(self.root))
         new = _names(self.git("diff", "--cached", "--name-only", "--no-renames",
-                              "--diff-filter=A", "-z", head))
-        if any(fnmatch.fnmatchcase(os.path.basename(name).lower(), glob)
-               for name in new for glob in SECRET_GLOBS):
+                              "--diff-filter=A", "-z", since))
+        if any(fnmatch.fnmatchcase(part, glob) for name in new
+               for part in name.lower().split("/") for glob in SECRET_GLOBS):
             raise Nothing("secret_file")
         tree = self.git("write-tree")
         if tree == self.git("rev-parse", head + "^{tree}"):
@@ -410,7 +419,13 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
         try:
             got = test_there(machine, state, folder, copy, list(asleep),
                              kind == "merges", exists, tell, told)
+            usual = state.get("here_total")
+            if kind == "cards" and type(usual) is int and usual > 0 \
+                    and not FEWEST * usual <= got["total"] <= MOST_TESTS * usual:
+                raise _unclear()
         except Nothing as nothing:
+            if told:  # a stop also ends what this program was waiting for
+                raise Told() from None
             why = str(nothing)
             if why != "not_ready" or not _asks_other_tools(copy, state):
                 link.rest(folder, machine["id"], why)
@@ -516,6 +531,13 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
 
     said = [began]
 
+    def left() -> None:
+        _say("left the other Mac after %s; nothing was proved — not a test failure"
+             % tool._span(time.monotonic() - began))
+        went.code = tool.EXIT_TIMEOUT
+        tool.record(path, dict(tool._row(label, at, 0.0, "left", went.code,
+                                         time.monotonic() - began, command=command), **more))
+
     def note() -> None:
         if time.monotonic() - said[0] >= 60:
             said[0] = time.monotonic()
@@ -530,7 +552,10 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
         more.update(machine=machine["id"], commit=copy.commit, tree=copy.tree)
         code = 0
         if not got["green"]:
-            code = confirm(tool, command, root, copy, got)
+            if got["failed"] > RED_MOST or len(got["names"]) != got["failed"]:
+                link.rest(folder, machine["id"], "unclear")
+                raise _unclear()
+            code = confirm(tool, command, args, root, copy, got, told)
             only = 0 if code else got["failed"]
         if only:
             _say("%d failed only on the other Mac and pass here" % only)
@@ -549,12 +574,11 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             print("%d passed%s in %.2fs" % (got["passed"] + only, skipped, got["seconds"]),
                   flush=True)
     except Told:
-        _say("left the other Mac after %s; nothing was proved — not a test failure"
-             % tool._span(time.monotonic() - began))
-        went.code = tool.EXIT_TIMEOUT
-        tool.record(path, dict(tool._row(label, at, 0.0, "left", went.code,
-                                         time.monotonic() - began, command=command), **more))
+        left()
     except Nothing as nothing:
+        if told:
+            left()
+            return went
         went.why = str(nothing)
         went.tried = nothing.started
         if "machine" in more:  # it answered, and its answer settled nothing
@@ -570,16 +594,23 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             copy.close()
         for signum, handler in previous.items():
             signal.signal(signum, handler)
+    if told and went.code is None:
+        left()
     return went
 
 
-def confirm(tool, command: list, root: Path, copy: Copy, got: dict) -> int:
-    """A few red tests from there, run here: only this Mac's red counts. 0 or
-    1, or `Nothing` when it says neither."""
+def _unclear() -> Nothing:
+    """An answer that settles nothing, after a run there."""
     nothing = Nothing("unclear")
     nothing.started = True
-    if got["failed"] > RED_MOST or len(got["names"]) != got["failed"]:
-        raise nothing
+    return nothing
+
+
+def confirm(tool, command: list, args, root: Path, copy: Copy, got: dict,
+            told: list) -> int:
+    """A few red tests from there, run here: only this Mac's red counts. 0 or
+    1, or `Nothing` when it says neither."""
+    nothing = _unclear()
     again = Copy(root)
     try:
         if again.freeze().tree != copy.tree:
@@ -589,9 +620,14 @@ def confirm(tool, command: list, root: Path, copy: Copy, got: dict) -> int:
     finally:
         again.close()
     _say("%d failed on the other Mac; running them here" % got["failed"])
-    code = tool.run_child([command[0], "-q", "-p", "no:cacheprovider", *got["names"]],
-                          None)[0]
-    if code not in (0, 1):
+    if told:
+        raise Told()
+    code, reason, _watch, signalled = tool.run_child(
+        [tool._unwrapped(command)[0], "-q", "-p", "no:cacheprovider", *got["names"]], None,
+        (args.idle_limit, tool.run_limit_for(command), args.memory_limit), time.monotonic())
+    if signalled:
+        raise Told()
+    if reason is not None or code not in (0, 1):
         raise nothing
     return code
 
@@ -606,7 +642,8 @@ def compared(there: "dict | None", here: "dict | None") -> str:
     if there["green"]:
         if not here["green"]:
             return "wrong_yes"
-        return "matched" if there["total"] == here["total"] else ""
+        return "matched" if all(there[k] == here[k] for k in (
+            "total", "passed", "skipped")) else ""
     return "only_there" if here["green"] else ""
 
 
@@ -624,7 +661,8 @@ def _verdict(path: Path, copy: Copy) -> "dict | None":
     try:
         said = json.loads(path.read_text(encoding="utf-8"))
         if [said["commit"], said["tree"]] == [copy.commit, copy.tree] \
-                and type(said["green"]) is bool and type(said["total"]) is int:
+                and type(said["green"]) is bool and all(
+                    type(said[k]) is int for k in ("total", "passed", "skipped")):
             return said
     except (OSError, ValueError, KeyError, TypeError):
         pass
@@ -658,15 +696,19 @@ def follow(tool, lock: Path, commit: str, root: Path, verdict: Path) -> int:
             "card": card, "label": "merge", "compare": True, "trial": False},
             asleep=asleep, would_wait=True, told=told)
         here = _verdict(verdict, copies[0])
-        while here is None and not told and time.monotonic() - began < MOST:
+        while here is None and not told and time.monotonic() - began < VERDICT:
             alone = os.getppid() != parent  # the check is over: one last look
             here = _verdict(verdict, copies[0])
             if alone:
                 break
             time.sleep(1.0)
         word = compared(got, here)
-        if word:
-            link.change_state(folder, machine["id"], lambda s: count_trust(s, word))
+        if here is not None:
+            def learn(state: dict) -> None:
+                count_trust(state, word)
+                if here["green"]:
+                    state["here_total"] = here["total"]
+            link.change_state(folder, machine["id"], learn)
         link.add_row(folder, machine=machine["id"], kind="merges", card=card,
                      commit=commit, seconds=got["seconds"],
                      result="passed" if got["green"] else "failed",
@@ -783,10 +825,13 @@ def _failed(why: str) -> int:
     return 1
 
 
-def prepare(folder: Path, machine_id: str, told: list) -> int:
-    copy = None
+def prepare(folder: Path, lock: Path, machine_id: str, told: list) -> int:
+    copy, held = None, []
     try:
         machine = _machine(folder, machine_id)
+        held = link.take_all(lock, machine_id)  # no run may lose its test tools
+        if not held:
+            raise Nothing("busy")
         tell(percent=0, words="Copying the project")
         copy = Copy(ROOT).take(_main_commit(ROOT))
         path = copy.bundle("")
@@ -823,6 +868,8 @@ def prepare(folder: Path, machine_id: str, told: list) -> int:
     except Nothing as nothing:
         return _failed(str(nothing))
     finally:
+        for fd in held:
+            os.close(fd)
         if copy is not None:
             copy.close()
 
@@ -899,7 +946,7 @@ def main(argv=None) -> int:
     if args.do == "check":
         return check(lock.parent, args.id)
     if args.do == "prepare":
-        return prepare(lock.parent, args.id, told)
+        return prepare(lock.parent, lock, args.id, told)
     return trial(lock.parent, lock, args.id, told)
 
 

@@ -311,6 +311,11 @@ def test_lost_in_the_middle_it_runs_here_in_its_first_place(ground, away, said, 
     assert abs(row["joined"] / 1e9 - began) < 5 and row["kept"] is True
     assert "the other Mac proved nothing" in capfd.readouterr().err
     assert om.link.read_state(folder)[ID]["rest_until"] > began + 1000
+    # Nor do 5 tests count where this Mac's last merge check had a hundred.
+    (folder / "test-machines-state.json").write_text(json.dumps(
+        {"machines": {ID: {"here_total": 100}}}))
+    said({"ready": True, "have": ""}, _done())
+    assert _run(tool, ground[0]) == 0 and _rows(folder)[-1]["elsewhere_why"] == "unclear"
 
 
 @pytest.mark.parametrize("here, code", [("green", 0), ("red", 1)])
@@ -329,18 +334,37 @@ def test_red_there_only_this_macs_red_counts(ground, away, said, capfd, here, co
         assert out[-1] == "5 passed in 9.00s"
 
 
+def test_red_a_stop_while_they_run_here_or_while_copying_starts_no_whole_run(
+        ground, away, said, monkeypatch):
+    om, tool, folder, _says = away
+    stop = "kill -TERM %d" % os.getpid()
+    _script(ground[0] / "host/.venv/bin/pytest", stop + "; sleep 1; exit 0")
+    said({"ready": True, "have": ""}, _done(code=1, failed=1, names=["tests/test_a.py::t"]))
+    assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
+
+    def freeze(self):
+        os.kill(os.getpid(), 15)
+        raise om.Nothing("unclear")
+    monkeypatch.setattr(om.Copy, "freeze", freeze)
+    assert _run(tool, ground[0]) == tool.EXIT_TIMEOUT
+    assert [(r["ended"], r["code"]) for r in _rows(folder)] == [("left", tool.EXIT_TIMEOUT)] * 2
+    assert om.link.read_state(folder)[ID]["rest_until"] == 0
+
+
 def test_red_many_or_of_a_folder_that_moved_on_runs_whole_here(ground, away, said, capfd):
     root = ground[0]
-    _om, tool, folder, _says = away
+    om, tool, folder, _says = away
     many = ["tests/test_a.py::t%d" % n for n in range(26)]
 
     def moved(head):
         (root / "later.txt").write_text("an edit meanwhile")
         return _done(code=1, failed=1, names=many[:1])(head)
-    for answer in (_done(code=1, failed=26, names=many), moved):
+    for answer, rests in ((_done(code=1, failed=26, names=many), True), (moved, False)):
+        (folder / "test-machines-state.json").unlink(missing_ok=True)
         said({"ready": True, "have": ""}, answer)
         assert _run(tool, root) == 0
         assert "elsewhere" not in _rows(folder)[-1]
+        assert (om.link.read_state(folder)[ID]["rest_until"] > time.time()) is rests
 
 
 def test_frozen_a_new_file_like_a_key_keeps_the_run_here(ground, away):
@@ -348,13 +372,26 @@ def test_frozen_a_new_file_like_a_key_keeps_the_run_here(ground, away):
     om, _tool, _folder, _says = away
     assert set(enrollment._SECRET_GLOBS) <= set(om.SECRET_GLOBS)
     (root / "secret").write_text("ignored: it stays here and stops nothing")
-    for name in (".env.local", "a.pem", "ID_RSA", "app.p8", ".netrc"):
+    for name in (".env.local", ".ENV/plain", "ID_RSA", "Credentials-x.json", "a.pem"):
+        (root / name).parent.mkdir(exist_ok=True)
         (root / name).write_text("x")
         copy = om.Copy(root)
         with pytest.raises(om.Nothing, match="secret_file"):
             copy.freeze()
         copy.close()
-        (root / name).unlink()
+        if name != "a.pem":
+            (root / name).unlink()
+    _git(root, "checkout", "-q", "-b", "side")
+    _git(root, "add", "a.pem")
+    _git(root, "commit", "-q", "-m", "a key, committed on the branch")
+    copy = om.Copy(root)
+    try:
+        with pytest.raises(om.Nothing, match="secret_file"):
+            copy.freeze()
+    finally:
+        copy.close()
+        _git(root, "checkout", "-q", "main")
+        _git(root, "branch", "-q", "-D", "side")
     _git(root, "add", "-f", "secret")  # the copy would lack it
     copy = om.Copy(root)
     with pytest.raises(om.Nothing, match="unclear"):
@@ -474,7 +511,16 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     monkeypatch.setattr(om, "SOURCES", mine)
     monkeypatch.setattr(om.link, "ssh_argv", lambda *_: [
         "/usr/bin/env", "HOME=%s" % home, "/bin/sh", "-c", om.link.REMOTE])
-    assert om.prepare(folder, ID, []) == 0
+    lock = folder / "l"
+    fd = om.link.take_slot(lock, om.link.clean(_machine()), {})
+    assert om.prepare(folder, lock, ID, []) == 1 and "it is busy" in capfd.readouterr().out
+    os.close(fd)
+    held = om.link.take_all(lock, ID)
+    assert om.link.take_slot(lock, om.link.clean(_machine()), {}) is None
+    assert om.link.read_slots(lock, ID) == [] and om.link.read_slots(lock, ID, True)
+    for fd in held:
+        os.close(fd)
+    assert om.prepare(folder, lock, ID, []) == 0
     assert json.loads(capfd.readouterr().out.splitlines()[-1]) == {"ok": True, "words": "Prepared"}
     assert os.readlink(home / ".dark-army-tests") == ".dark-army-tests.noindex"
     assert om.trial(folder, folder / "l", ID, []) == 0
@@ -494,11 +540,13 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
 def test_matching_only_two_same_greens_count_and_one_wrong_yes_ends_it(away):
     om, _tool, _folder, _says = away
 
-    def said(green, total=9):
-        return {"green": green, "total": total}
+    def said(green, total=9, skipped=1):
+        return {"green": green, "total": total, "skipped": skipped,
+                "passed": total - skipped}
     state = {"trust": 4}
     for there, here, word, trust in (
             (said(True), said(True), "matched", 5), (said(True), said(True, 8), "", 5),
+            (said(True), said(True, 9, 2), "", 5),
             (said(False), said(True), "only_there", 5), (said(False), said(False), "", 5),
             (None, said(True), "", 5), (said(True), None, "", 5),
             (said(True), said(False), "wrong_yes", 0)):
@@ -523,7 +571,8 @@ def test_matching_the_shadow_tests_the_commit_and_reads_the_verdict(ground, away
 
     def follow(green=True, total=6):
         verdict.write_text(json.dumps({"commit": commit, "tree": tree, "green": green,
-                                       "total": total}))
+                                       "total": total, "passed": total - 1,
+                                       "skipped": 1}))
         assert om.follow(tool, folder / "l", commit, root, verdict) == 0
         assert not verdict.exists()
         return om.link.state_of(om.link.read_state(folder), ID)["trust"]
@@ -536,6 +585,7 @@ def test_matching_the_shadow_tests_the_commit_and_reads_the_verdict(ground, away
         capture_output=True, text=True, check=True).stdout.strip()
     (folder / "test-machines-state.json").unlink(missing_ok=True)
     assert follow() == 1
+    assert om.link.read_state(folder)[ID]["here_total"] == 6
     assert follow(green=False) == 0
     assert [r["compared"] for r in _rows(folder, "test-machine-runs.jsonl")[-2:]] == [
         "matched", "wrong_yes"]

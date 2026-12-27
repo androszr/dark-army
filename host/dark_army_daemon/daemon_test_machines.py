@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import fcntl
 import hashlib
 import json
 import logging
@@ -45,6 +46,9 @@ LOOKING = 60.0
 SHOW_EVERY = 30.0
 #: After a drop: try again after these seconds, the last one from then on.
 AGAIN = (30.0, 120.0, 300.0)
+#: Readings beyond one a second that end a connection; how long an end may take.
+BURST = 10
+ENDING = 5.0
 #: One figure shown moves only by a whole step, so a wobble resends nothing.
 STEPS = {"cpu": 5, "chip_c": 2, "memory": 5, "battery": 5}
 CHECKOUT_EVERY = 600.0
@@ -62,21 +66,35 @@ class No(Exception):
 def rounded(raw: dict, shown: "dict | None") -> dict:
     """A reading as it is published. A figure within one step of what is on
     show stays what it is."""
-    out = dict(BLANK)
+    raw, out = known(raw), dict(BLANK)
     for key, step in STEPS.items():
         value, old = raw.get(key), (shown or {}).get(key)
-        if type(value) in (int, float) and 0 <= value <= 200:
+        if value is not None:
             out[key] = old if old is not None and abs(value - old) < step \
                 else int(round(value / step) * step)
-    if raw.get("thermal") in machine_watch.THERMAL:
-        out["thermal"] = raw["thermal"]
-    for key in ("charging", "lid_closed"):
-        if isinstance(raw.get(key), bool):
-            out[key] = raw[key]
-    if type(raw.get("disk_gb")) is int:
+    for key in ("thermal", "charging", "lid_closed"):
+        out[key] = raw[key]
+    if raw["disk_gb"] is not None:
         old = (shown or {}).get("disk_gb")
         out["disk_gb"] = old if old is not None and abs(old - raw["disk_gb"]) < 2 \
             else raw["disk_gb"]
+    return out
+
+
+def known(raw: dict) -> dict:
+    """What a reading may hold: numbers in their range, yes or no, and a closed
+    word. Everything else the other Mac said is dropped here."""
+    out: dict = {}
+    for key, most in (("cpu", 200), ("chip_c", 200), ("memory", 200), ("battery", 200),
+                      ("disk_gb", 10 ** 6)):
+        value = raw.get(key)
+        out[key] = value if type(value) in (int, float) and 0 <= value <= most else None
+    out["disk_gb"] = None if out["disk_gb"] is None else int(out["disk_gb"])
+    for key in ("charging", "lid_closed", "screen"):
+        out[key] = raw[key] if isinstance(raw.get(key), bool) else None
+    thermal = raw.get("thermal")
+    out["thermal"] = thermal if isinstance(thermal, str) \
+        and thermal in machine_watch.THERMAL else ""
     return out
 
 
@@ -194,7 +212,7 @@ class MachineDesk:
     def __init__(self, folder: Path, *, checkout, vitals, titles, changed, track) -> None:
         self.folder, self.lock = folder, folder / "heavy-suite.lock"
         self._checkout, self._vitals, self._titles = checkout, vitals, titles
-        self._changed, self._track = changed, track
+        self._changed, self.track = changed, track
         self.machines: list = []
         self.states: dict = {}
         self.rows: list = []
@@ -261,7 +279,7 @@ class MachineDesk:
         newest = max((r["at"] for r in self.rows), default=0.0)
         for row in self.rows if self._counted is not None else ():
             if row["at"] > self._counted and row["machine"]:
-                self._track("test_machine_run_ended", {
+                self.track("test_machine_run_ended", {
                     "kind": row["kind"], "result": row["result"],
                     "why": row["why_here"] or "none",
                     "compared": row["compared"] or "none",
@@ -325,14 +343,17 @@ class MachineDesk:
                     {**r, "title": titles.get(r["card"], "")} for r in going]}
 
     def _going_here(self) -> list:
-        """The runs that hold this Mac's own places, from their holder lines."""
+        """The runs that hold this Mac's own places, from their holder lines. The
+        kernel's lock says that one is held (`suite_lock.going_places`)."""
         out = []
         for name in (str(self.lock), str(self.lock) + ".2"):
             try:
                 with open(name, encoding="utf-8") as handle:
-                    line = json.loads(handle.read(4096))
-                if not _alive(int(line["pid"])):
-                    continue
+                    try:
+                        fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        continue
+                    except BlockingIOError:
+                        line = json.loads(handle.read(4096))
                 kind = {"panel": "panel", "phone": "phone"}.get(
                     line.get("kind"), "merges" if line.get("front") is True else "cards")
                 card = str(line.get("cwd") or "").partition("/.worktrees/card-")[2][:8]
@@ -340,15 +361,14 @@ class MachineDesk:
                             "since": line["since"] if type(line.get("since"))
                             in (int, float) else 0, "percent": None, "commit": "",
                             "compare": False, "trial": False})
-            except (OSError, ValueError, KeyError, TypeError, AttributeError,
-                    OverflowError):
+            except (OSError, ValueError, TypeError, AttributeError, RecursionError):
                 continue
         return out
 
     def page(self) -> dict:
         """The page's answer. **Executor only.**"""
-        self.refresh()
         with self._files:
+            self.refresh()
             titles = self._titles()
             rows = {r["id"]: r for r in self.section["machines"]}
             machines = []
@@ -423,7 +443,8 @@ class MachineDesk:
             began = time.monotonic()
             try:
                 watch.dropped = await self._listen(watch, machine)
-            except (OSError, ValueError):
+            except Exception as error:  # noqa: BLE001 - whatever it sent, it waits
+                logger.warning("a testing machine was not read (%s)", type(error).__name__)
                 watch.dropped = "unreachable"
             tries = 0 if time.monotonic() - began > 600 else tries
             await self._again()
@@ -443,7 +464,7 @@ class MachineDesk:
         try:
             proc.stdin.write(program)
             watch.speak()
-            spoke = time.time()
+            spoke, began, heard = time.time(), time.monotonic(), 0
             while True:
                 try:
                     line = await asyncio.wait_for(proc.stdout.readline(), 30.0)
@@ -453,10 +474,13 @@ class MachineDesk:
                     continue
                 if not line:
                     break
+                heard += 1
+                if heard > BURST + time.monotonic() - began:
+                    return "unclear"
                 got = json.loads(line)
                 if not isinstance(got, dict):
                     raise ValueError("not a reading")
-                spoke = time.time()
+                got, spoke = known(got), time.time()
                 watch.speak()
                 back = bool(watch.dropped)
                 if watch.hear(got, spoke) or back:
@@ -470,12 +494,15 @@ class MachineDesk:
             watch.proc = None
             with contextlib.suppress(ProcessLookupError):
                 proc.kill()
-            await proc.wait()
+            # `wait` also waits for the pipes, and one that is full is paused.
+            proc._transport.close()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(proc.wait(), ENDING)
 
     async def _keep_reading(self, watch: Watch, key: str, now: float) -> None:
         """What keeps runs away, where the test tool can read it."""
         kept = {k: watch.raw.get(k) for k in ("charging", "thermal", "disk_gb", "screen")}
-        if kept == watch.kept and now - watch.kept_at < 60:
+        if now - watch.kept_at < (60 if kept == watch.kept else 10):
             return
         watch.kept, watch.kept_at = kept, now
 
@@ -496,7 +523,8 @@ class MachineDesk:
         self.watches, tasks = {}, [t for t in tasks if t is not None]
         for task in tasks:
             task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        if tasks:
+            await asyncio.wait(tasks, timeout=2 * ENDING)
 
     # -- the person's verbs (loop) -----------------------------------------------------------
 
@@ -533,7 +561,7 @@ class MachineDesk:
         return await asyncio.get_running_loop().run_in_executor(None, work, *args)
 
     def _step(self, step: str, ok: bool) -> None:
-        self._track("test_machine_step", {"step": step, "ok": ok,
+        self.track("test_machine_step", {"step": step, "ok": ok,
                                           "machines": len(self.machines)})
 
     def _write(self, key: str, **fields) -> None:
@@ -587,14 +615,27 @@ class MachineDesk:
         if found is None or not secrets.compare_digest(found[0], told):
             self._step("trust", False)
             raise No("That Mac shows a different code now, so nothing was trusted")
-        self.seen[machine["id"]] = found[0]
+        key = machine["id"]
+        self.seen[key] = found[0]
+        path, line = link.key_folder(self.folder, key) / "known_hosts", \
+            "%s %s\n" % (key, found[1])
+        new = machine["step"] in ("address", "trust")
 
-        def write() -> None:
-            link.write_private(link.key_folder(self.folder, machine["id"]) / "known_hosts",
-                               "%s %s\n" % (machine["id"], found[1]))
-            if machine["step"] in ("address", "trust"):
-                self._write(machine["id"], step="checks")
-        await self._off(write)
+        def write() -> bool:
+            try:
+                other = path.read_text(encoding="utf-8") != line
+            except (OSError, ValueError):
+                other = True
+            if other and not new:  # another Mac has shown nothing yet
+                self._idle(key, "Trust another Mac here")
+                link.change_state(self.folder, key, None)
+            if other or new:
+                self._write(key, step="checks", on=False)
+            link.write_private(path, line)
+            return other and not new
+        if await self._off(write):
+            self.checks.pop(key, None)
+            self.notes.pop(key, None)
         self._step("trust", True)
 
     async def _do_check(self, machine: dict, _payload: dict) -> None:
@@ -682,7 +723,7 @@ class MachineDesk:
 
     def _idle(self, key: str, what: str) -> None:
         """Refuse while a run is there: asked of the slots themselves."""
-        if link.read_slots(self.lock, key) or key in self.jobs:
+        if link.read_slots(self.lock, key, True) or key in self.jobs:
             raise No("%s when nothing is running there" % what)
 
     async def _do_remove(self, machine: dict, _payload: dict) -> None:
@@ -704,7 +745,8 @@ class MachineDesk:
         self.leftovers = [{
             "words": "%s still has its login for tests, the test folder and one line in "
                      "its list of keys. This line, pasted in Terminal there, clears the "
-                     "last two." % machine["name"],
+                     "last two. It deletes the whole test folder, also for another "
+                     "Mac that sends its tests to the same login." % machine["name"],
             "copy": "rm -rf ~/.dark-army-tests ~/.dark-army-tests.noindex; "
                     "sed -i '' '/ dark-army:%s$/d' ~/.ssh/authorized_keys" % key}]
         self._step("removed", True)
@@ -752,7 +794,7 @@ class MachineDesk:
                     with contextlib.suppress(ProcessLookupError):
                         proc.terminate()
             await self._ended(key, job, last)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             logger.warning("a testing machine's %s did not finish", job["kind"])
             self._note(key, job["kind"], False, "Not finished: something went wrong")
         finally:
