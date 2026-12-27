@@ -12,8 +12,8 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from .session_stats import (asks_person, clip, questions_from_tool_input,
-                            quiet_report)
+from .session_stats import (asks_outright, asks_person, clip,
+                            questions_from_tool_input, quiet_report)
 
 #: The notify script's broker caps (`hooks.NOTIFY_SCRIPT`), mirrored.
 MAX_BROKER_DESCRIPTION_CHARS = 300
@@ -305,6 +305,7 @@ def _on_stop(hook: dict, seen: dict) -> dict:
     if isinstance(last, str) and last:
         extra["quiet_report"] = quiet_report(last)
         extra["asks_person"] = asks_person(last)
+        extra["asks_outright"] = asks_outright(last)
     return _card(seen, "Stop", "Waiting for input", **extra)
 
 
