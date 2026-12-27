@@ -97,6 +97,12 @@ chat takes words. What it offers, says and leaves out is `MessageFieldDesk`
 - **The two keys** are rows of `WindowCommands`, on only while a message
   field has the caret (`MessageFieldFocus`), no sheet is up and no terminal
   holds the keyboard.
+- **The microphone's last second**: let go, the field and Send stay locked
+  (`MessageMicModel.finishing`) until the last words are in, then it goes once.
+  Escape, another agent or tab, or a field that goes meanwhile sends nothing:
+  the words are that chat's draft (`CommDrafts.keepSpoken`). A hold ends, and
+  takes nothing back, when another part writes the draft (**Edit**, a quote, a
+  drop).
 - **The count** shows once the field scrolls and turns to `1,840 / 2,000` near
   the limit; over it, Send waits and the field points at the briefcase.
 - Events `comm_field_expanded {surface}` and `comm_attach_used {how}`.
@@ -468,6 +474,14 @@ reason, through a relaunch.
   Lead Agents is opened only by its own button (`ClosedChatPage`). Until a
   session exists the words are kept under `chief` or `lead:<tab>` and move to
   the session when it appears.
+- **A standing chat outlives its sessions** (`ChatUnsent.stands`, the place
+  each was last seen in under `comm.places`): the Chief Agent back from off
+  duty, a lead's fresh start or a cleared chat brings the messages not sent and
+  the draft along, and his off-duty page shows them meanwhile. None of them is
+  sent by it: **Try again** is a press.
+- An agent that is gone has no chat to show them in, so every other chat's
+  briefcase lists them under **Not sent** (`ofGone`, up to five, also those an
+  older build kept); picking one puts it in that field and sends nothing.
 - Under it stand the messages Dark Army itself holds (`MessageQueueBand`,
   `docs/steering-queue.md`).
 

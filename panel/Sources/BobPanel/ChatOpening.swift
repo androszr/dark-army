@@ -229,6 +229,11 @@ struct ClosedChatPage: View {
         .onGeometryChange(for: Double.self) { $0.size.height.rounded() } action: { height = $0 }
         .modifier(ChatDrop(handle: handle))
         .background(Theme.bg)
+        // What was left in the session that ended waits here meanwhile.
+        .onChange(of: page.target, initial: true) { _, target in
+            guard let target else { return }
+            ChatUnsent.shared.stands(key(target), in: key(target))
+        }
     }
 
     private var words: some View {
@@ -359,18 +364,37 @@ enum ChatNames {
     static func who(_ id: String, client: DaemonClient) -> String? {
         let mission = client.snapshot.mission
         if id == ChatUnsent.chief { return ChiefAgent.title }
-        if id == mission.sessionId || id.hasPrefix(ChatUnsent.lead("")) { return CommChat.title }
+        if id == mission.sessionId || id == ChatUnsent.lead("")
+            || mission.tabs.contains(where: { ChatUnsent.lead($0.id) == id }) { return CommChat.title }
         if let tab = mission.tabs.first(where: { $0.sessionId == id }) {
             return tab.chief ? ChiefAgent.title : tab.scout ? "Scout Agent"
                 : tab.delivery ? DeliveryLead.title : tab.name.isEmpty ? CommChat.title : tab.name
         }
-        guard let agent = client.snapshot.agents.row(session: id)?.0 else { return nil }
+        guard let agent = client.snapshot.agents.row(session: id)?.0 else {
+            // The session a standing conversation had before, or a tab's own key.
+            return standing(id, mission: mission).flatMap { who($0, client: client) }
+        }
         return agent.nickname.isEmpty ? ProviderMark.displayName(agent.provider) : agent.nickname
+    }
+
+    /// The chat that is now the standing conversation `id` was, nil for none.
+    private static func standing(_ id: String, mission: MissionSection) -> String? {
+        let place = id.hasPrefix(ChatUnsent.lead("")) ? id : ChatUnsent.shared.home(id)
+        guard let place else { return nil }
+        if place == ChatUnsent.chief || place == ChatUnsent.lead("") { return place }
+        return mission.tabs.first {
+            !$0.sessionId.isEmpty && $0.sessionId != id
+                && (ChatUnsent.place(of: $0.sessionId, in: mission) == place
+                    || ChatUnsent.lead($0.id) == place)
+        }?.sessionId
     }
 
     /// The chat an unsent message was written in.
     static func open(_ id: String, client: DaemonClient) {
         let mission = client.snapshot.mission
+        let known = mission.tabs.contains { $0.sessionId == id }
+            || client.snapshot.agents.row(session: id) != nil
+        let id = known ? id : standing(id, mission: mission) ?? id
         CommFocusGesture.arm()
         if id == ChatUnsent.chief || mission.tabs.first(where: { $0.sessionId == id })?.chief == true {
             NotificationCenter.default.post(name: .panelOpenComm, object: "chief")

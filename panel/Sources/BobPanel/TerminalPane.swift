@@ -101,9 +101,11 @@ struct TerminalPane: View {
     private var framed: some View {
         let ask = self.ask
         return TerminalFrameView(
-            facts: facts, caret: caret, uses: presses, queue: agent.messageQueue, ask: ask,
+            facts: facts, session: agent.sessionId, caret: caret, uses: presses, queue: agent.messageQueue, ask: ask,
             parts: AgentAskView.parts(of: agent, ask: ask),
             onCaret: { handle.take() }, onLetGo: { handle.letGo() },
+            onBack: { handle.back() }, nowhere: { handle.nowhere },
+            onNobody: { handle.nobody($0) },
             onHold: {
                 handle.hold($0)
                 onAskHold($0)
@@ -288,6 +290,7 @@ final class PaneTerminalView: TerminalView {
         // application that tracks the mouse is forwarded as a report and
         // returns early, and that click must still take the caret.
         window?.makeFirstResponder(self)
+        TerminalFocus.quiet(false)
         onPress()
         super.mouseDown(with: event)
     }
@@ -983,12 +986,46 @@ enum TerminalFocus {
         handed = event?.type == .keyDown ? event?.keyCode : nil
     }
 
-    /// Whether a press is that same key still held down: Escape on the
-    /// question must not go on as Escape to the agent.
-    static func stillHandedOver(keyCode: UInt16, isRepeat: Bool) -> Bool {
+    /// A question that had the keyboard went away by itself: for this long
+    /// the terminal takes no typed key, so one meant for the question reaches
+    /// nobody. A press on the terminal ends it.
+    static let quietSeconds = 0.5
+    private static var quietUntil: Date?
+
+    static func quiet(_ on: Bool = true, now: Date = Date()) {
+        quietUntil = on ? now.addingTimeInterval(quietSeconds) : nil
+    }
+
+    /// Whether a press is that same key still held down, or one meant for the
+    /// question that just left: Escape on the question must not go on as
+    /// Escape to the agent.
+    static func stillHandedOver(keyCode: UInt16, isRepeat: Bool, command: Bool = false,
+                                now: Date = Date()) -> Bool {
         if isRepeat, keyCode == handed { return true }
         handed = nil
-        return false
+        guard let until = quietUntil else { return false }
+        guard now < until else {
+            quietUntil = nil
+            return false
+        }
+        guard !command else { return false }
+        handed = keyCode
+        return true
+    }
+
+    /// The window whose question let go of the keyboard while nobody has it.
+    private static weak var unclaimed: NSWindow?
+
+    static func nobody(_ on: Bool, in window: NSWindow?) {
+        // A terminal that is gone knows no window any more: an end always ends it.
+        unclaimed = on ? window : nil
+    }
+
+    /// Whether a plain press was meant for that question: no key of the
+    /// window's own then, which would act on the agent. The arrows still walk.
+    static func meantForQuestion(keyCode: UInt16, in window: NSWindow?) -> Bool {
+        guard let unclaimed, unclaimed === window else { return false }
+        return !(123...126).contains(keyCode)
     }
 
     static func holdsCaret(_ window: NSWindow?) -> Bool {

@@ -161,6 +161,73 @@ final class ChatUnsentTests: XCTestCase {
         XCTAssertEqual(CommDrafts.text(ChatUnsent.chief), "")
     }
 
+    /// Off duty and back, a fresh start, a cleared chat: the words follow the
+    /// conversation, not the session, and nothing is sent.
+    func testAStandingChatKeepsItsMessagesThroughANewSession() {
+        store.stands(ChatUnsent.chief, in: "s1")
+        let record = refused("Keep the old wording", chat: "s1")
+        CommDrafts.set("s1", "half a thought")
+        // Off duty: his page shows them.
+        store.stands(ChatUnsent.chief, in: ChatUnsent.chief)
+        XCTAssertEqual(store.records(ChatUnsent.chief).map(\.id), [record.id])
+        // After a relaunch he is another session.
+        let again = ChatUnsent()
+        again.stands(ChatUnsent.chief, in: "s2")
+        XCTAssertEqual(again.records("s2").map(\.text), ["Keep the old wording"])
+        XCTAssertEqual(again.records("s2").first?.state, .unsent)
+        XCTAssertEqual(CommDrafts.text("s2"), "half a thought")
+        // Cleared: straight from one session to the next.
+        again.stands(ChatUnsent.chief, in: "s3")
+        XCTAssertEqual(again.records("s3").count, 1)
+        XCTAssertTrue(again.records("s2").isEmpty)
+        // Another standing chat takes none of it.
+        again.stands(ChatUnsent.lead(""), in: "l1")
+        XCTAssertTrue(again.records("l1").isEmpty)
+    }
+
+    func testAStandingChatHasANameThatOutlivesItsSession() {
+        var mission = MissionSection(available: true, alive: true, sessionId: "m")
+        mission.tabs = [
+            MissionTab(id: "t1", sessionId: "c", alive: true, chief: true),
+            MissionTab(id: "t2", sessionId: "k", alive: true, scout: true),
+            MissionTab(id: "t3", sessionId: "l", alive: true)]
+        XCTAssertEqual(["m", "c", "k", "l", "x", ""].map { ChatUnsent.place(of: $0, in: mission) },
+                       ["lead:", "chief", "scout", "lead:t3", nil, nil])
+    }
+
+    /// An agent that is gone: its messages are listed in every other chat's
+    /// briefcase, those kept by an older build too.
+    func testMessagesToAGoneAgentAreListed() {
+        let gone = refused("to nobody", chat: "gone")
+        _ = refused("to Vex", chat: "vex")
+        store.add(Record(text: "on its way"), chat: "gone")
+        let listed = store.ofGone(than: "here") { $0 == "vex" ? "Vex" : nil }
+        XCTAssertEqual(listed.map(\.id), [gone.id])
+        XCTAssertTrue(store.ofGone(than: "gone") { $0 == "vex" ? "Vex" : nil }.isEmpty)
+        let rows = MessageFieldDesk.briefcase(canPaste: true, drafts: [], unsent: [
+            .init(session: "", text: gone.text, who: "", unsent: gone.id)])
+        XCTAssertEqual(rows.suffix(3).map(\.title),
+                       ["", "Not sent", "\u{201C}to nobody\u{201D} \u{2014} an agent that is gone"])
+    }
+
+    /// Words of a hold whose chat went meanwhile.
+    func testSpokenWordsStayAsTheDraftOfTheirChat() {
+        func keep(_ now: String, written: String) -> String {
+            CommDrafts.set("a", now)
+            CommDrafts.keepSpoken("and the tests", before: "typed", written: written, chat: "a")
+            return CommDrafts.text("a")
+        }
+        XCTAssertEqual(keep("typed and the", written: "typed and the"), "typed and the tests")
+        XCTAssertEqual(keep("typed", written: "typed"), "typed and the tests")
+        XCTAssertEqual(keep("typed more", written: "typed"), "typed more\nand the tests")
+        XCTAssertEqual(keep("typed and the more", written: "typed and the"), "typed and the tests more")
+        store.move(from: "a", to: "b")
+        store.move(from: "b", to: "c")
+        XCTAssertEqual(store.whereNow("a"), "c")
+        store.move(from: "c", to: "a")
+        XCTAssertEqual(store.whereNow("b"), "a")
+    }
+
     // MARK: the message that waits
 
     private func opener(paused: @escaping (String) -> Bool = { _ in false },

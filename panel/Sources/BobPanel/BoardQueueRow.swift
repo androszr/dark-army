@@ -650,7 +650,7 @@ struct BoardAgentsAtOnce: View {
                 .fixedSize()
             }
             if refused {
-                Text("The number was not taken. Press again.")
+                Text("The number was not taken. Try again.")
                     .lookFont(.detail)
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)

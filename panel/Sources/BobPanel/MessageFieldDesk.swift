@@ -310,6 +310,8 @@ enum MessageFieldDesk {
         /// Who it is for; empty when that agent is gone, and picking it moves
         /// the words here.
         var who: String
+        /// The message not sent this is (`ChatUnsent.Record.id`), "" for a draft.
+        var unsent = ""
     }
 
     enum Row: Equatable {
@@ -335,10 +337,13 @@ enum MessageFieldDesk {
 
     static let mostDrafts = 5
 
-    static func briefcase(canPaste: Bool, drafts: [Draft]) -> [Row] {
-        let rows: [Row] = [.file, .picture, .paste(on: canPaste)]
-        guard !drafts.isEmpty else { return rows }
-        return rows + [.divider, .heading("Drafts")] + drafts.prefix(mostDrafts).map(Row.draft)
+    /// `unsent`: messages an agent that is gone never got.
+    static func briefcase(canPaste: Bool, drafts: [Draft], unsent: [Draft] = []) -> [Row] {
+        var rows: [Row] = [.file, .picture, .paste(on: canPaste)]
+        for (heading, list) in [("Drafts", drafts), ("Not sent", unsent)] where !list.isEmpty {
+            rows += [.divider, .heading(heading)] + list.prefix(mostDrafts).map(Row.draft)
+        }
+        return rows
     }
 
     /// A draft's first words, on one line.

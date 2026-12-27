@@ -193,7 +193,7 @@ struct AgentTileView: View, Equatable {
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
-    private var faceState: LookFace.State {
+    private var portraitState: LookFace.State {
         switch tile.mark {
         case .failed: return .failed
         case .waiting: return .needsYou
@@ -204,7 +204,7 @@ struct AgentTileView: View, Equatable {
 
     private func portrait(_ size: CGFloat) -> some View {
         LookFace(slug: tile.face.isEmpty ? tile.name.lowercased() : tile.face,
-                 state: faceState, size: size)
+                 state: portraitState, size: size)
             .allowsHitTesting(false)
     }
 

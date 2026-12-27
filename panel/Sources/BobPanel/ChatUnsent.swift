@@ -17,6 +17,18 @@ final class ChatUnsent: ObservableObject {
     nonisolated static let chief = "chief"
     nonisolated static func lead(_ tab: String) -> String { "lead:" + tab }
 
+    /// The standing conversation a session is now, by a name that outlives its
+    /// sessions; nil for any other agent.
+    nonisolated static func place(of session: String, in mission: MissionSection) -> String? {
+        guard !session.isEmpty else { return nil }
+        if session == mission.sessionId { return lead("") }
+        guard let tab = mission.tabs.first(where: { $0.sessionId == session }) else { return nil }
+        return tab.chief ? chief : tab.scout ? "scout" : tab.delivery ? "delivery" : lead(tab.id)
+    }
+
+    /// Which chat each standing conversation was last, by its name.
+    nonisolated static let placesKey = "comm.places"
+
     enum State: String { case sending, waiting, unsent }
     /// Why it was not sent; `rawValue` is the analytics `reason`.
     enum Cause: String { case refused, unreachable, starting }
@@ -258,10 +270,48 @@ final class ChatUnsent: ObservableObject {
 
     // MARK: a session appears
 
+    /// Where a chat's words went since this start (`move`).
+    private var moved: [String: String] = [:]
+
+    /// The chat that words written for `chat` belong to by now.
+    func whereNow(_ chat: String) -> String {
+        var chat = chat
+        while let next = moved[chat] { chat = next }
+        return chat
+    }
+
+    private var places: [String: String] {
+        defaults.dictionary(forKey: Self.placesKey) as? [String: String] ?? [:]
+    }
+
+    /// The standing conversation `chat` was the last one of.
+    func home(_ chat: String) -> String? { places.first { $0.value == chat }?.key }
+
+    /// The standing conversation `place` is `chat` now: what was left in the
+    /// one before comes along. Nothing is sent by it.
+    func stands(_ place: String, in chat: String) {
+        guard !place.isEmpty, !chat.isEmpty else { return }
+        var all = places
+        if let before = all[place] { move(from: before, to: chat) }
+        move(from: place, to: chat)
+        guard all[place] != chat else { return }
+        all[place] = chat
+        defaults.set(all, forKey: Self.placesKey)
+    }
+
+    /// Messages not sent to agents that are gone, the newest first.
+    func ofGone(than chat: String, who: (String) -> String?) -> [Record] {
+        chats.filter { $0.key != chat && who($0.key) == nil }.values
+            .flatMap { $0.filter { $0.state == .unsent } }
+            .sorted { $0.at > $1.at }
+    }
+
     /// What was written while the conversation had no session goes to it, the
     /// new copy first.
     func move(from old: String, to new: String) {
         guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        moved[new] = nil
+        moved[old] = new
         if let list = chats[old] {
             var next = chats
             next[new] = Self.trimmed((next[new] ?? []) + list, keeping: list.last?.id ?? "")
@@ -293,6 +343,26 @@ final class ChatUnsent: ObservableObject {
 }
 
 extension CommDrafts {
+    /// The words of a hold whose field went, or was written in by another part,
+    /// before they were ready: that chat's draft, and never sent. `before` is
+    /// the draft as the hold began, `written` what the hold had put there.
+    static func keepSpoken(_ words: String, before: String, written: String, chat: String) {
+        guard !words.isEmpty else { return }
+        let now = text(chat)
+        if now == written || now == before {
+            set(chat, MessageMicModel.joined(before, words))
+            flush()
+            NotificationCenter.default.post(name: restored, object: chat)
+        } else if written == before {
+            append(chat, words)
+        } else if now.hasPrefix(written) {
+            // Written after them meanwhile: the last words go where they belong.
+            set(chat, MessageMicModel.joined(before, words) + now.dropFirst(written.count))
+            flush()
+            NotificationCenter.default.post(name: restored, object: chat)
+        }
+    }
+
     /// Words put after what is typed, on a line of their own, and on disk at
     /// once. A field on screen takes them over.
     static func append(_ session: String, _ words: String) {

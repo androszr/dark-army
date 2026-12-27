@@ -57,6 +57,8 @@ struct TerminalFrameView<Screen: View>: View {
     static var topInset: CGFloat { TerminalTabRow.rowHeight + TerminalMargin.least + line }
 
     let facts: TerminalFrameFacts
+    /// Whose terminal it is: keys never go on from one to the next.
+    var session = ""
     /// The terminal has the caret.
     let caret: Bool
     /// Steps on each mouse press and typed key in the terminal.
@@ -68,6 +70,14 @@ struct TerminalFrameView<Screen: View>: View {
     var onCaret: () -> Void = {}
     /// Takes the caret from the terminal: the question gets the keys.
     var onLetGo: () -> Void = {}
+    /// The question that had the keys is gone: the terminal takes them back,
+    /// where nobody else has them.
+    var onBack: () -> Void = {}
+    /// Whether the keyboard is nobody's in this window.
+    var nowhere: () -> Bool = { false }
+    /// The question let go of the keyboard and nobody has it yet, or somebody
+    /// has it again.
+    var onNobody: (Bool) -> Void = { _ in }
     var onHold: (Bool) -> Void = { _ in }
     var onField: (Bool) -> Void = { _ in }
     /// The ended row's two ways on, each drawn only where the host has one.
@@ -79,6 +89,13 @@ struct TerminalFrameView<Screen: View>: View {
     /// Someone uses the terminal, so the question steps aside.
     @State private var folded = false
     @State private var wantsKeys = false
+    /// Whose question has the keyboard, or lost it to nobody. A reference:
+    /// it draws nothing.
+    private final class Keys {
+        var on = false
+        var session: String?
+    }
+    @State private var keys = Keys()
     @Environment(\.displayScale) private var displayScale
 
     private var askKey: String { ask.map { "\($0.id)|\($0.proof)" } ?? "" }
@@ -116,13 +133,62 @@ struct TerminalFrameView<Screen: View>: View {
         .background(Look.canvas)
         .onChange(of: uses) { _, _ in
             wantsKeys = false
+            forget()
             if ask != nil { folded = true }
         }
         .onChange(of: askKey) { _, _ in
             folded = false
             wantsKeys = false
+            giveKeysBack()
         }
-        .onChange(of: caret) { _, now in if now { wantsKeys = false } }
+        .onChange(of: caret) { _, now in
+            guard now else { return }
+            wantsKeys = false
+            forget()
+        }
+        .onChange(of: session) { _, _ in onNobody(false) }
+        .onDisappear { onNobody(false) }
+    }
+
+    /// The keyboard is somebody's again: nothing is owed to the terminal.
+    private func forget() {
+        keys.session = nil
+        onNobody(false)
+    }
+
+    private func held(_ on: Bool) {
+        onHold(on)
+        keys.on = on
+        // An answer on its way draws no keyboard stop, so the keys are
+        // nobody's; anywhere else is where the person took them.
+        onNobody(!on && keys.session == session)
+        if on {
+            keys.session = session
+            return
+        }
+        DispatchQueue.main.async { [keys] in
+            if !keys.on, !nowhere() { forget() }
+        }
+    }
+
+    /// The question that had the keyboard is over, so the terminal has it
+    /// back, also when another question follows: that one gets the keyboard
+    /// only by a press, or a key meant for the first would answer it. Left to
+    /// nobody, a typed letter would be a key of the window's own.
+    private func giveKeysBack() {
+        let had = keys.session == session
+        keys.session = nil
+        onNobody(had)
+        guard had else { return }
+        // Once the old question has left the window.
+        DispatchQueue.main.async { onBack() }
+        // It may let go a moment later; taken already, or gone elsewhere,
+        // this does nothing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            onBack()
+            // Another question may have it by now, and lose it in its turn.
+            if keys.session == nil { onNobody(false) }
+        }
     }
 
     /// The keys go to the question, and only by a press on it: the terminal
@@ -186,7 +252,7 @@ struct TerminalFrameView<Screen: View>: View {
                         // counts at once.
                         TerminalAskBar(ask: ask, parts: parts, keyboard: !caret || wantsKeys,
                                        wantsKeys: wantsKeys, room: room.size,
-                                       onHold: onHold, onField: onField, onKeys: takeKeys,
+                                       onHold: held, onField: onField, onKeys: takeKeys,
                                        onLeave: leaveKeys, presses: presses)
                             .id(askKey)
                             .frame(maxWidth: .infinity)
@@ -386,6 +452,27 @@ final class TerminalHandle {
         TerminalFocus.handOver(NSApp.currentEvent)
         view.window?.makeFirstResponder(view)
     }
+
+    /// Whether no view of the window has the keyboard: a card that had it has
+    /// left, and nothing took it since.
+    var nowhere: Bool {
+        guard let view, let window = view.window else { return false }
+        guard let holder = window.firstResponder, holder !== window else { return true }
+        guard let holder = holder as? NSView else { return false }
+        return holder.window !== window || holder !== view && view.isDescendant(of: holder)
+    }
+
+    /// The question went away with the keyboard. A key meant for it is not
+    /// typed at the agent (`TerminalFocus.quiet`).
+    func back() {
+        guard nowhere, let view else { return }
+        TerminalFocus.handOver(NSApp.currentEvent)
+        TerminalFocus.quiet()
+        view.window?.makeFirstResponder(view)
+    }
+
+    /// The keyboard is nobody's in this window for now.
+    func nobody(_ on: Bool) { TerminalFocus.nobody(on, in: view?.window) }
 
     /// Only the terminal's own caret: a field that has it keeps it.
     func letGo() {

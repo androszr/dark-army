@@ -757,11 +757,14 @@ struct MissionChatPane: View {
         .onChange(of: visible) { _, now in if now { pace.touch() } }
         .onAppear {
             ChatNewest.shared.join(reader, handle, column: chief)
-            // Written while this conversation had no session yet.
+            // Written while this conversation had no session yet, or to the
+            // session it had before.
             if chief {
-                ChatUnsent.shared.move(from: ChatUnsent.chief, to: session)
-            } else if canSend == nil, let tab = leadTab {
+                ChatUnsent.shared.stands(ChatUnsent.chief, in: session)
+            } else if canSend == nil, let tab = leadTab,
+                      let place = ChatUnsent.place(of: session, in: client.snapshot.mission) {
                 ChatUnsent.shared.move(from: ChatUnsent.lead(tab), to: session)
+                ChatUnsent.shared.stands(place, in: session)
             }
         }
         .onDisappear {
