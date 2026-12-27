@@ -19,7 +19,7 @@ def commit_all(repo: Path) -> Path:
     sample hooks are left out, which nothing reads. The person's own git
     settings play no part."""
     env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
-    for args in (["init", "-q", "--template=", "."],
+    for args in (["init", "-q", "--template=", "-b", "main", "."],
                  ["config", "core.trustctime", "false"],
                  ["config", "core.checkStat", "minimal"],
                  ["config", "maintenance.auto", "false"],
