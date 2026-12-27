@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 import XCTest
 
+/// Answers as the front window does, so AppKit draws its controls in colour.
+private final class DemoFrontWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    @objc(hasKeyAppearance) var drawsAsKey: Bool { true }
+    @objc(hasMainAppearance) var drawsAsMain: Bool { true }
+}
+
 // MARK: - The harness
 
 /// A borderless window placed far off every screen, never key, holding one
@@ -12,12 +20,16 @@ final class DemoWindow {
     let host: NSView
     let size: NSSize
 
+    /// `active` draws the controls as the front window's (a switch that is on
+    /// is green, not grey); the window still never takes the keyboard.
     init<Content: View>(size: NSSize, appearance: NSAppearance.Name = .darkAqua,
+                        active: Bool = false,
                         @ViewBuilder content: () -> Content) {
         self.size = size
-        window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000,
-                                              width: size.width, height: size.height),
-                          styleMask: [.borderless], backing: .buffered, defer: false)
+        let kind = active ? DemoFrontWindow.self : NSWindow.self
+        window = kind.init(contentRect: NSRect(x: -20_000, y: -20_000,
+                                               width: size.width, height: size.height),
+                           styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.isOpaque = false
         window.backgroundColor = .clear
@@ -66,6 +78,9 @@ final class DemoWindow {
         let data = try XCTUnwrap(srgb.representation(using: .png, properties: [:]))
         try data.write(to: url)
     }
+
+    /// The whole window at the resolution it was drawn at.
+    func picture() -> CGImage? { windowImage(area: host.bounds) }
 
     /// This window's image as the window server composited it, cropped to
     /// `area` (in the host view's coordinates), or nil where that is not
@@ -123,6 +138,22 @@ final class DemoWindow {
                 && (0..<3).allSatisfy { abs(want[$0] - Int(bytes[at + $0])) <= 6 }
             return count + (same ? 1 : 0)
         }
+    }
+
+    /// Scrolls the page's own scroll view: the tallest one in the window.
+    func scroll(to y: CGFloat) {
+        var queue: [NSView] = [host], tallest: NSScrollView?
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if let scroll = view as? NSScrollView,
+               (scroll.documentView?.frame.height ?? 0) > (tallest?.documentView?.frame.height ?? 0) {
+                tallest = scroll
+            }
+            queue += view.subviews
+        }
+        guard let tallest else { return }
+        tallest.contentView.scroll(to: NSPoint(x: 0, y: y))
+        tallest.reflectScrolledClipView(tallest.contentView)
     }
 
     func close() { window.orderOut(nil); window.close() }

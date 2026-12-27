@@ -1,0 +1,3764 @@
+{
+ "metadata": {
+  "synthetic": true,
+  "description": "One made-up working day for the front-page pictures (tools/demo_shots.py). Every name, project and figure is invented.",
+  "projects": [
+   "pocket-weather",
+   "trailhead-api",
+   "inkwell"
+  ],
+  "base_epoch": 1790064000
+ },
+ "frames": {
+  "main": {
+   "generated_at": 1790064000,
+   "counts": {
+    "working": 5,
+    "attention": 0,
+    "idle": 5,
+    "subagents": 2
+   },
+   "agents": {
+    "running": [
+     {
+      "session_id": "demo-vex",
+      "nickname": "Vex",
+      "name": "Adding a unit toggle to the forecast view",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "feature/unit-toggle",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790062620,
+      "last_event": 1790063996,
+      "quiet_since": 1790063996,
+      "idle_seconds": 4,
+      "current_tool": "Edit",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 48200,
+       "total_tool_calls": 61,
+       "files_touched": 7,
+       "duration_seconds": 1380
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 38.0,
+       "cost_usd": 1.84
+      },
+      "subagents": 2,
+      "subagent_rows": [
+       {
+        "agent_id": "a1f0c2d9e8b7a6f5",
+        "subagent_type": "bc-implementer",
+        "description": "Build the unit toggle",
+        "model": "claude-opus-5-5",
+        "activity": "Edit",
+        "depth": 0,
+        "card_title": "Unit toggle in the forecast view"
+       },
+       {
+        "agent_id": "b2e1d3c4f5a6b7c8",
+        "subagent_type": "Explore",
+        "description": "Find every temperature label",
+        "model": "haiku",
+        "activity": "Grep",
+        "depth": 0,
+        "card_title": "Unit toggle in the forecast view"
+       }
+      ],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "agent_activity": "Editing ForecastView.swift",
+      "card_title": "Unit toggle in the forecast view"
+     },
+     {
+      "session_id": "demo-forge",
+      "nickname": "Forge",
+      "name": "Paginating the trails list",
+      "project": "trailhead-api",
+      "cwd": "/Users/you/Code/trailhead-api",
+      "branch": "trails-pagination",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790061540,
+      "last_event": 1790063998,
+      "quiet_since": 1790063998,
+      "idle_seconds": 2,
+      "current_tool": "Bash",
+      "stats": {
+       "model": "claude-sonnet-5",
+       "output_tokens": 61400,
+       "total_tool_calls": 88,
+       "files_touched": 5,
+       "duration_seconds": 2460
+      },
+      "metrics": {
+       "model_id": "claude-sonnet-5",
+       "ctx_used_pct": 55.0,
+       "cost_usd": 2.37
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "agent_activity": "Running the API tests",
+      "card_title": "Paginate the trails list"
+     },
+     {
+      "session_id": "demo-hex",
+      "nickname": "Hex",
+      "name": "Fixing nested lists in the PDF export",
+      "project": "inkwell",
+      "cwd": "/Users/you/Code/inkwell",
+      "branch": "fix/pdf-nested-lists",
+      "kind": "main",
+      "provider": "codex",
+      "started_at": 1790062980,
+      "last_event": 1790063994,
+      "quiet_since": 1790063994,
+      "idle_seconds": 6,
+      "current_tool": "apply_patch",
+      "stats": {
+       "model": "gpt-5.6-sol",
+       "output_tokens": 21800,
+       "total_tool_calls": 34,
+       "files_touched": 3,
+       "duration_seconds": 1020
+      },
+      "metrics": {
+       "model_id": "gpt-5.6-sol",
+       "ctx_used_pct": 22.0
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "agent_activity": "Patching the list renderer",
+      "card_title": "Nested lists in PDF export"
+     },
+     {
+      "session_id": "demo-cipher",
+      "nickname": "Cipher",
+      "name": "Adding the default units to Settings",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "card/default-units",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790063280,
+      "last_event": 1790063993,
+      "quiet_since": 1790063993,
+      "idle_seconds": 7,
+      "current_tool": "Edit",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 0,
+       "total_tool_calls": 19,
+       "files_touched": 1,
+       "duration_seconds": 720
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 27.0,
+       "cost_usd": 0.62
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "card_title": "Default units",
+      "agent_activity": "Writing the units setting"
+     },
+     {
+      "session_id": "demo-nyx",
+      "nickname": "Nyx",
+      "name": "Reviewing the health check endpoint",
+      "project": "trailhead-api",
+      "cwd": "/Users/you/Code/trailhead-api",
+      "branch": "main",
+      "kind": "main",
+      "provider": "grok",
+      "started_at": 1790061720,
+      "last_event": 1790063991,
+      "quiet_since": 1790063991,
+      "idle_seconds": 9,
+      "current_tool": "Read",
+      "stats": {
+       "model": "grok-4.7",
+       "output_tokens": 12800,
+       "total_tool_calls": 22,
+       "files_touched": 2,
+       "duration_seconds": 2280
+      },
+      "metrics": {
+       "model_id": "grok-4.7",
+       "ctx_used_pct": 18.0
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "agent_activity": "Reading the change",
+      "card_title": "Health check endpoint"
+     }
+    ],
+    "waiting": [],
+    "sleeping": [
+     {
+      "session_id": "demo-ledger",
+      "nickname": "Ledger",
+      "name": "Adding a health check endpoint",
+      "project": "trailhead-api",
+      "cwd": "/Users/you/Code/trailhead-api",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790060160,
+      "last_event": 1790063460,
+      "quiet_since": 1790063460,
+      "idle_seconds": 540,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-sonnet-5",
+       "output_tokens": 30500,
+       "total_tool_calls": 47,
+       "files_touched": 4,
+       "duration_seconds": 3840
+      },
+      "metrics": {
+       "model_id": "claude-sonnet-5",
+       "ctx_used_pct": 31.0,
+       "cost_usd": 1.12
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "last_summary": "Added GET /health with a database ping and a test.",
+      "last_report": "## Work done\n\n- Added `GET /health`, which answers 200 with the build and a database ping.\n- One test covers the happy path and a down database.\n- Docs: the endpoint is listed in the API reference."
+     },
+     {
+      "session_id": "demo-chief",
+      "nickname": "Chief",
+      "name": "[Chief]: Today",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790055000,
+      "last_event": 1790063962,
+      "quiet_since": 1790063962,
+      "idle_seconds": 38,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 22100,
+       "total_tool_calls": 58,
+       "files_touched": 0,
+       "duration_seconds": 9000
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 41.0,
+       "cost_usd": 2.05
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "origin_by": "mission",
+      "agent_activity": ""
+     },
+     {
+      "session_id": "demo-delivery",
+      "nickname": "Proxy",
+      "name": "Delivery Lead: work is flowing",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790055000,
+      "last_event": 1790063100,
+      "quiet_since": 1790063100,
+      "idle_seconds": 900,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 22100,
+       "total_tool_calls": 58,
+       "files_touched": 0,
+       "duration_seconds": 9000
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 12.0,
+       "cost_usd": 0.48
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "origin_by": "mission",
+      "agent_activity": ""
+     },
+     {
+      "session_id": "demo-scout",
+      "nickname": "Watch",
+      "name": "Scout: today's reading",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790055000,
+      "last_event": 1790058600,
+      "quiet_since": 1790058600,
+      "idle_seconds": 5400,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 22100,
+       "total_tool_calls": 58,
+       "files_touched": 0,
+       "duration_seconds": 9000
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 19.0,
+       "cost_usd": 0.71
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "origin_by": "mission",
+      "agent_activity": ""
+     },
+     {
+      "session_id": "demo-alpha",
+      "nickname": "Alpha",
+      "name": "LA Alpha: Merged the trail photos",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790055000,
+      "last_event": 1790063400,
+      "quiet_since": 1790063400,
+      "idle_seconds": 600,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 22100,
+       "total_tool_calls": 58,
+       "files_touched": 0,
+       "duration_seconds": 9000
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 34.0,
+       "cost_usd": 1.36
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "origin_by": "mission",
+      "agent_activity": ""
+     }
+    ],
+    "finished": [
+     {
+      "session_id": "demo-relay",
+      "nickname": "Relay",
+      "name": "Reviewing the rate-limit middleware",
+      "project": "trailhead-api",
+      "cwd": "/Users/you/Code/trailhead-api",
+      "branch": "main",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790058300,
+      "last_event": 1790062500,
+      "quiet_since": 1790062500,
+      "idle_seconds": 1500,
+      "current_tool": "",
+      "stats": {
+       "model": "claude-sonnet-5",
+       "output_tokens": 17400,
+       "total_tool_calls": 39,
+       "files_touched": 0,
+       "duration_seconds": 5700
+      },
+      "metrics": {
+       "model_id": "claude-sonnet-5",
+       "ctx_used_pct": 44.0,
+       "cost_usd": 0.96
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": false,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "alive": false,
+      "end_reason": "session ended",
+      "finished_at": 1790062500
+     }
+    ],
+    "abandoned": []
+   },
+   "board": {
+    "available": true,
+    "generated_at": 1790064000,
+    "cards": [
+     {
+      "id": "demo-card-01",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Offline cache for the last forecast",
+      "summary": "Show the last forecast when the phone has no signal, with how old it is.",
+      "prompt": "Show the last forecast when the phone has no signal, with how old it is.",
+      "column_name": "prep",
+      "tool": "claude",
+      "created_at": 1790046000,
+      "session_id": "",
+      "link_state": "",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "58",
+      "area": "",
+      "plan_path": "",
+      "position": 1,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "source": "owner"
+     },
+     {
+      "id": "demo-card-02",
+      "project": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api",
+      "title": "Rate-limit headers on public endpoints",
+      "summary": "Send RateLimit-Remaining and RateLimit-Reset on every public route.",
+      "prompt": "Send RateLimit-Remaining and RateLimit-Reset on every public route.",
+      "column_name": "prep",
+      "tool": "claude",
+      "created_at": 1790049600,
+      "session_id": "",
+      "link_state": "",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "41",
+      "area": "",
+      "plan_path": "",
+      "position": 2,
+      "workflow": "",
+      "author": "demo-relay",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "source": "workflow"
+     },
+     {
+      "id": "demo-card-03",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Widget for tomorrow's forecast",
+      "summary": "A home-screen widget with tomorrow's high, low and chance of rain.",
+      "prompt": "A home-screen widget with tomorrow's high, low and chance of rain.",
+      "column_name": "backlog",
+      "tool": "claude",
+      "created_at": 1790010000,
+      "session_id": "",
+      "link_state": "",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "72",
+      "area": "universal",
+      "plan_path": "plans/2026-09-20-forecast-widget.md",
+      "position": 1,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "source": "owner"
+     },
+     {
+      "id": "demo-card-04",
+      "project": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api",
+      "title": "Search trails by difficulty",
+      "summary": "Filter the trails search by easy, moderate and hard.",
+      "prompt": "Filter the trails search by easy, moderate and hard.",
+      "column_name": "backlog",
+      "tool": "claude",
+      "created_at": 1790016000,
+      "session_id": "",
+      "link_state": "",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "64",
+      "area": "",
+      "plan_path": "plans/2026-09-21-trail-difficulty.md",
+      "position": 2,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "source": "owner"
+     },
+     {
+      "id": "demo-card-05",
+      "project": "inkwell",
+      "root": "/Users/you/Code/inkwell",
+      "title": "Keyboard shortcut cheat sheet",
+      "summary": "A sheet listing every shortcut, opened with Command-slash.",
+      "prompt": "A sheet listing every shortcut, opened with Command-slash.",
+      "column_name": "backlog",
+      "tool": "grok",
+      "created_at": 1790022000,
+      "session_id": "",
+      "link_state": "",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "37",
+      "area": "",
+      "plan_path": "plans/2026-09-21-shortcut-sheet.md",
+      "position": 3,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "source": "owner"
+     },
+     {
+      "id": "demo-card-06",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Unit toggle in the forecast view",
+      "summary": "Let people switch between Celsius and Fahrenheit from the forecast.",
+      "prompt": "Let people switch between Celsius and Fahrenheit from the forecast.",
+      "column_name": "in_progress",
+      "tool": "claude",
+      "created_at": 1790056800,
+      "session_id": "demo-vex",
+      "link_state": "live",
+      "work_active": true,
+      "run_active": true,
+      "revision": 1,
+      "priority": "80",
+      "area": "",
+      "plan_path": "plans/2026-09-19-unit-toggle.md",
+      "position": 1,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "agent_trail": "bc-implementer",
+      "run_figures": {
+       "cost_usd": 1.84,
+       "cost_coverage": "complete",
+       "active_seconds": 1380,
+       "active_ticking": true,
+       "ctx_percent": 38,
+       "attempts": 1
+      },
+      "run_health": {
+       "class": "typical",
+       "basis": "project",
+       "turns": 35,
+       "tokens_k": 180,
+       "ctx_pct": 35,
+       "asks": 0,
+       "refusals": 0,
+       "attempts": 1,
+       "returns": 0,
+       "fix_rounds": 0,
+       "attention": false,
+       "live": true
+      },
+      "source": "owner",
+      "run_estimate": {
+       "progress": 0.64,
+       "expected_seconds": 2160,
+       "remaining_seconds": 780,
+       "over": false,
+       "basis": 9,
+       "similar": 9
+      },
+      "being_worked": true
+     },
+     {
+      "id": "demo-card-07",
+      "project": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api",
+      "title": "Paginate the trails list",
+      "summary": "Cursor pagination on /trails, fifty to a page.",
+      "prompt": "Cursor pagination on /trails, fifty to a page.",
+      "column_name": "in_progress",
+      "tool": "claude",
+      "created_at": 1790052000,
+      "session_id": "demo-forge",
+      "link_state": "live",
+      "work_active": true,
+      "run_active": true,
+      "revision": 1,
+      "priority": "66",
+      "area": "",
+      "plan_path": "plans/2026-09-20-trails-pagination.md",
+      "position": 2,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "run_figures": {
+       "cost_usd": 2.37,
+       "cost_coverage": "complete",
+       "active_seconds": 2460,
+       "active_ticking": true,
+       "ctx_percent": 55,
+       "attempts": 1
+      },
+      "run_health": {
+       "class": "typical",
+       "basis": "project",
+       "turns": 50,
+       "tokens_k": 240,
+       "ctx_pct": 55,
+       "asks": 1,
+       "refusals": 0,
+       "attempts": 1,
+       "returns": 0,
+       "fix_rounds": 1,
+       "attention": false,
+       "live": true
+      },
+      "source": "owner",
+      "decision_question": "",
+      "decision_answer": "",
+      "decision_due": false,
+      "run_estimate": {
+       "progress": 0.78,
+       "expected_seconds": 3150,
+       "remaining_seconds": 690,
+       "over": false,
+       "basis": 9,
+       "similar": 9
+      },
+      "being_worked": true
+     },
+     {
+      "id": "demo-card-08",
+      "project": "inkwell",
+      "root": "/Users/you/Code/inkwell",
+      "title": "Nested lists in PDF export",
+      "summary": "Indented bullets inside numbered lists come out flat in the PDF.",
+      "prompt": "Indented bullets inside numbered lists come out flat in the PDF.",
+      "column_name": "in_progress",
+      "tool": "codex",
+      "created_at": 1790055000,
+      "session_id": "demo-hex",
+      "link_state": "live",
+      "work_active": true,
+      "run_active": true,
+      "revision": 1,
+      "priority": "61",
+      "area": "",
+      "plan_path": "",
+      "position": 3,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "run_figures": {
+       "cost_usd": null,
+       "cost_coverage": "unknown",
+       "active_seconds": 1020,
+       "active_ticking": true,
+       "ctx_percent": 22,
+       "attempts": 1
+      },
+      "source": "owner",
+      "run_estimate": {
+       "progress": 0.41,
+       "expected_seconds": 2520,
+       "remaining_seconds": 1500,
+       "over": false,
+       "basis": 9,
+       "similar": 9
+      },
+      "being_worked": true
+     },
+     {
+      "id": "demo-card-11",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Default units",
+      "summary": "Pick the units a new user sees first, and keep them in the settings.",
+      "prompt": "Pick the units a new user sees first, and keep them in the settings.",
+      "column_name": "in_progress",
+      "tool": "claude",
+      "created_at": 1790049600,
+      "session_id": "demo-cipher",
+      "link_state": "live",
+      "work_active": true,
+      "run_active": true,
+      "revision": 1,
+      "priority": "55",
+      "area": "",
+      "plan_path": "plans/2026-09-21-default-units.md",
+      "position": 4,
+      "workflow": "bc-implementer\nbc-verifier\nbc-bug-auditor",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "",
+      "close_note": "",
+      "agent_trail": "bc-implementer",
+      "run_figures": {
+       "cost_usd": 0.62,
+       "cost_coverage": "complete",
+       "active_seconds": 720,
+       "active_ticking": false,
+       "ctx_percent": 27,
+       "attempts": 1
+      },
+      "run_health": {
+       "class": "typical",
+       "basis": "project",
+       "turns": 19,
+       "tokens_k": 95,
+       "ctx_pct": 27,
+       "asks": 1,
+       "refusals": 0,
+       "attempts": 1,
+       "returns": 0,
+       "fix_rounds": 0,
+       "attention": false,
+       "live": true
+      },
+      "source": "owner",
+      "run_estimate": {
+       "progress": 0.35,
+       "expected_seconds": 2100,
+       "remaining_seconds": 1320,
+       "over": false,
+       "basis": 9,
+       "similar": 9
+      }
+     },
+     {
+      "id": "demo-card-09",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Dark mode in Settings",
+      "summary": "The settings screen follows the system's dark appearance.",
+      "prompt": "The settings screen follows the system's dark appearance.",
+      "column_name": "done",
+      "tool": "claude",
+      "created_at": 1789944000,
+      "session_id": "",
+      "link_state": "ended",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "45",
+      "area": "",
+      "plan_path": "",
+      "position": 1,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "bc-implementer",
+      "close_note": "Settings now follow the system appearance; checked on two screen sizes.",
+      "done_at": 1790060400,
+      "manual_check_due": false,
+      "run_figures": {
+       "cost_usd": 0.91,
+       "cost_coverage": "complete",
+       "active_seconds": 840,
+       "active_ticking": false,
+       "ctx_percent": null,
+       "attempts": 1
+      },
+      "source": "owner",
+      "worktree_branch": "card/demo-09-dark-mode",
+      "merge_state": "",
+      "review_merge_offered": false,
+      "merge_offered": true,
+      "review_merge_running": true,
+      "review_merge_phase": "waiting",
+      "review_merge_place": 1
+     },
+     {
+      "id": "demo-card-10",
+      "project": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api",
+      "title": "Health check endpoint",
+      "summary": "GET /health answers with the build and a database ping.",
+      "prompt": "GET /health answers with the build and a database ping.",
+      "column_name": "done",
+      "tool": "claude",
+      "created_at": 1789956000,
+      "session_id": "demo-ledger",
+      "link_state": "ended",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "50",
+      "area": "",
+      "plan_path": "",
+      "position": 2,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "bc-implementer",
+      "close_note": "Endpoint, test and docs in place.",
+      "done_at": 1790062800,
+      "run_figures": {
+       "cost_usd": 1.12,
+       "cost_coverage": "complete",
+       "active_seconds": 1560,
+       "active_ticking": false,
+       "ctx_percent": null,
+       "attempts": 1
+      },
+      "source": "owner",
+      "worktree_branch": "card/demo-10-health-check",
+      "merge_state": "",
+      "review_verdict": "",
+      "review_merge_running": true,
+      "review_merge_phase": "reviewing",
+      "review_merge_estimate": {
+       "progress": 0.58,
+       "expected_seconds": 840,
+       "remaining_seconds": 360,
+       "over": false,
+       "basis": 9,
+       "similar": 9
+      },
+      "review_running": true,
+      "merge_line": "Testing the merge before it lands on main",
+      "review_session_id": "demo-nyx"
+     },
+     {
+      "id": "demo-card-12",
+      "project": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api",
+      "title": "Trail photos",
+      "summary": "Trail photos.",
+      "prompt": "Trail photos.",
+      "column_name": "done",
+      "tool": "claude",
+      "created_at": 1789944000,
+      "session_id": "",
+      "link_state": "ended",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "44",
+      "area": "",
+      "plan_path": "",
+      "position": 3,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "bc-implementer",
+      "close_note": "Merged.",
+      "done_at": 1790055000,
+      "manual_check_due": false,
+      "run_figures": {
+       "cost_usd": 1.48,
+       "cost_coverage": "complete",
+       "active_seconds": 1920,
+       "active_ticking": false,
+       "ctx_percent": null,
+       "attempts": 1
+      },
+      "source": "owner",
+      "worktree_branch": "",
+      "merge_state": "merged",
+      "review_merge_offered": false,
+      "merge_offered": false,
+      "review_merge_running": false,
+      "review_merge_phase": "",
+      "review_merge_place": 0
+     },
+     {
+      "id": "demo-card-13",
+      "project": "inkwell",
+      "root": "/Users/you/Code/inkwell",
+      "title": "PDF covers",
+      "summary": "PDF covers.",
+      "prompt": "PDF covers.",
+      "column_name": "done",
+      "tool": "claude",
+      "created_at": 1789944000,
+      "session_id": "",
+      "link_state": "ended",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "43",
+      "area": "",
+      "plan_path": "",
+      "position": 4,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "bc-implementer",
+      "close_note": "Merged.",
+      "done_at": 1790052000,
+      "manual_check_due": false,
+      "run_figures": {
+       "cost_usd": 0.86,
+       "cost_coverage": "complete",
+       "active_seconds": 1080,
+       "active_ticking": false,
+       "ctx_percent": null,
+       "attempts": 1
+      },
+      "source": "owner",
+      "worktree_branch": "",
+      "merge_state": "merged",
+      "review_merge_offered": false,
+      "merge_offered": false,
+      "review_merge_running": false,
+      "review_merge_phase": "",
+      "review_merge_place": 0
+     },
+     {
+      "id": "demo-card-14",
+      "project": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather",
+      "title": "Rain chart",
+      "summary": "Rain chart.",
+      "prompt": "Rain chart.",
+      "column_name": "done",
+      "tool": "claude",
+      "created_at": 1789944000,
+      "session_id": "",
+      "link_state": "ended",
+      "work_active": false,
+      "run_active": false,
+      "revision": 1,
+      "priority": "42",
+      "area": "",
+      "plan_path": "",
+      "position": 5,
+      "workflow": "",
+      "author": "user",
+      "dispatch_error": "",
+      "manual_steps": "",
+      "closed_by": "bc-implementer",
+      "close_note": "Merged.",
+      "done_at": 1790049600,
+      "manual_check_due": false,
+      "run_figures": {
+       "cost_usd": 2.05,
+       "cost_coverage": "complete",
+       "active_seconds": 2340,
+       "active_ticking": false,
+       "ctx_percent": null,
+       "attempts": 1
+      },
+      "source": "owner",
+      "worktree_branch": "",
+      "merge_state": "merged",
+      "review_merge_offered": false,
+      "merge_offered": false,
+      "review_merge_running": false,
+      "review_merge_phase": "",
+      "review_merge_place": 0
+     }
+    ],
+    "counts": {
+     "prep": 2,
+     "backlog": 3,
+     "in_progress": 4,
+     "done": 5
+    },
+    "projects": [
+     {
+      "name": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather"
+     },
+     {
+      "name": "trailhead-api",
+      "root": "/Users/you/Code/trailhead-api"
+     },
+     {
+      "name": "inkwell",
+      "root": "/Users/you/Code/inkwell"
+     }
+    ],
+    "tools": [
+     "claude",
+     "codex",
+     "grok"
+    ],
+    "dispatch_enabled": true,
+    "own_terminal_enabled": false,
+    "autostart_enabled": true,
+    "parallel_limit": 2,
+    "card_source_supported": true
+   },
+   "notifications": [],
+   "permissions": [],
+   "signals": [],
+   "devices": {
+    "available": false
+   },
+   "enrollment": {
+    "available": true,
+    "enrolled": [
+     {
+      "root": "/Users/you/Code/pocket-weather",
+      "label": "pocket-weather"
+     },
+     {
+      "root": "/Users/you/Code/trailhead-api",
+      "label": "trailhead-api"
+     },
+     {
+      "root": "/Users/you/Code/inkwell",
+      "label": "inkwell"
+     }
+    ],
+    "pending": [],
+    "other": 0
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "security": {
+    "available": true,
+    "alerts": []
+   },
+   "reconciler_available": true,
+   "mission": {
+    "available": true,
+    "alive": true,
+    "exited": false,
+    "session_id": "demo-alpha",
+    "root": "/Users/you/Code/pocket-weather",
+    "name": "Lead Agents",
+    "opened_at": 1790055000,
+    "main_name": "",
+    "tabs": [
+     {
+      "id": "c1",
+      "session_id": "demo-chief",
+      "alive": true,
+      "opened_at": 1790055000,
+      "name": "",
+      "chief": true
+     },
+     {
+      "id": "d1",
+      "session_id": "demo-delivery",
+      "alive": true,
+      "opened_at": 1790055000,
+      "name": "",
+      "delivery": true
+     },
+     {
+      "id": "s1",
+      "session_id": "demo-scout",
+      "alive": true,
+      "opened_at": 1790055000,
+      "name": "",
+      "scout": true
+     }
+    ],
+    "chief_asks": [],
+    "chief_chain": {
+     "cards": [
+      {
+       "card_id": "demo-card-07",
+       "by": "chief",
+       "tab": "",
+       "at": 1790061540
+      },
+      {
+       "card_id": "demo-card-10",
+       "by": "lead",
+       "tab": "main",
+       "at": 1790062800
+      }
+     ]
+    }
+   },
+   "work_road": {
+    "available": true,
+    "projects": [
+     {
+      "project": "pocket-weather",
+      "slow": "",
+      "title": "Work is flowing",
+      "line": "No stage is holding the others up.",
+      "prep": 1,
+      "queue": {
+       "count": 1,
+       "ready": 1,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-03",
+         "title": "Widget for tomorrow's forecast",
+         "since": 1790044200,
+         "line": ""
+        }
+       ]
+      },
+      "building": {
+       "count": 2,
+       "ready": 0,
+       "limit": 2,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-06",
+         "title": "Unit toggle in the forecast view",
+         "since": 1790062620,
+         "line": ""
+        },
+        {
+         "id": "demo-card-11",
+         "title": "Default units",
+         "since": 1790063280,
+         "line": ""
+        }
+       ]
+      },
+      "merge": {
+       "count": 1,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-09",
+         "title": "Dark mode in Settings",
+         "since": 1790060400,
+         "line": "Waits for Review & merge"
+        }
+       ]
+      },
+      "main": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 4,
+       "finished": 5,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-live-1",
+         "title": "Rain chart",
+         "since": 1790058600,
+         "line": ""
+        },
+        {
+         "id": "demo-live-2",
+         "title": "Faster first launch",
+         "since": 1790050000,
+         "line": ""
+        },
+        {
+         "id": "demo-live-3",
+         "title": "Wind in the daily view",
+         "since": 1790034000,
+         "line": ""
+        },
+        {
+         "id": "demo-live-4",
+         "title": "Larger tap targets",
+         "since": 1790012000,
+         "line": ""
+        }
+       ]
+      }
+     },
+     {
+      "project": "trailhead-api",
+      "slow": "",
+      "title": "Work is flowing",
+      "line": "No stage is holding the others up.",
+      "prep": 1,
+      "queue": {
+       "count": 1,
+       "ready": 1,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-04",
+         "title": "Search trails by difficulty",
+         "since": 1790058600,
+         "line": ""
+        }
+       ]
+      },
+      "building": {
+       "count": 1,
+       "ready": 0,
+       "limit": 2,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-07",
+         "title": "Paginate the trails list",
+         "since": 1790061540,
+         "line": ""
+        }
+       ]
+      },
+      "merge": {
+       "count": 1,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-10",
+         "title": "Health check endpoint",
+         "since": 1790062800,
+         "line": "Being reviewed"
+        }
+       ]
+      },
+      "main": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 3,
+       "finished": 4,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-live-5",
+         "title": "Trail photos upload",
+         "since": 1790055000,
+         "line": ""
+        },
+        {
+         "id": "demo-live-6",
+         "title": "Shorter error messages",
+         "since": 1790038000,
+         "line": ""
+        },
+        {
+         "id": "demo-live-7",
+         "title": "Cache popular trails",
+         "since": 1790003000,
+         "line": ""
+        }
+       ]
+      }
+     },
+     {
+      "project": "inkwell",
+      "slow": "",
+      "title": "Work is flowing",
+      "line": "No stage is holding the others up.",
+      "prep": 0,
+      "queue": {
+       "count": 1,
+       "ready": 1,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-05",
+         "title": "Keyboard shortcut cheat sheet",
+         "since": 1790063100,
+         "line": ""
+        }
+       ]
+      },
+      "building": {
+       "count": 1,
+       "ready": 0,
+       "limit": 1,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-card-08",
+         "title": "Nested lists in PDF export",
+         "since": 1790062980,
+         "line": ""
+        }
+       ]
+      },
+      "merge": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": []
+      },
+      "main": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 2,
+       "finished": 2,
+       "held": "",
+       "cards": [
+        {
+         "id": "demo-live-8",
+         "title": "PDF covers",
+         "since": 1790052000,
+         "line": ""
+        },
+        {
+         "id": "demo-live-9",
+         "title": "Export to Markdown",
+         "since": 1790024000,
+         "line": ""
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "power": {
+    "available": true,
+    "present": true,
+    "percent": 86,
+    "source": "ac",
+    "charge": "charging"
+   },
+   "vitals": {
+    "available": true,
+    "cpu_pct": 45,
+    "gpu_pct": 15,
+    "ram_pct": 62,
+    "ping_ms": 20,
+    "online": true,
+    "top": [
+     {
+      "session_id": "demo-forge",
+      "cpu_pct": 14.2,
+      "cpu_core_pct": 142.0,
+      "ram_mb": 1890,
+      "processes": 9
+     },
+     {
+      "session_id": "demo-vex",
+      "cpu_pct": 9.8,
+      "cpu_core_pct": 98.0,
+      "ram_mb": 2210,
+      "processes": 7
+     },
+     {
+      "session_id": "demo-hex",
+      "cpu_pct": 4.1,
+      "cpu_core_pct": 41.0,
+      "ram_mb": 940,
+      "processes": 4
+     },
+     {
+      "session_id": "",
+      "cpu_pct": 0.9,
+      "cpu_core_pct": 9.0,
+      "ram_mb": 310,
+      "processes": 5
+     }
+    ]
+   },
+   "fleet_figures": {
+    "cost_usd": 18.42,
+    "cost_usd_hour": 3.1,
+    "tokens_k": 2140
+   },
+   "spend": {
+    "available": true,
+    "today_usd": 18.42,
+    "today_turns": 412,
+    "priced": "api",
+    "counting": false,
+    "days": [
+     {
+      "day": "2026-09-18",
+      "cost_usd": 21.4
+     },
+     {
+      "day": "2026-09-19",
+      "cost_usd": 16.2
+     },
+     {
+      "day": "2026-09-20",
+      "cost_usd": 24.8
+     },
+     {
+      "day": "2026-09-21",
+      "cost_usd": 12.9
+     },
+     {
+      "day": "2026-09-22",
+      "cost_usd": 18.42
+     }
+    ]
+   },
+   "test_machines": {
+    "available": true,
+    "usable": true,
+    "serial": 3,
+    "machines": [
+     {
+      "id": "a1b2c3d4",
+      "name": "Studio mini",
+      "on": true,
+      "state": "testing",
+      "why": "",
+      "reading": {
+       "cpu": 85,
+       "chip_c": 74,
+       "memory": 55,
+       "thermal": "normal",
+       "charging": true,
+       "battery": null,
+       "disk_gb": 212,
+       "lid_closed": false,
+       "old_since": null
+      },
+      "runs": [
+       {
+        "kind": "cards",
+        "card": "",
+        "title": "Faster board scrolling",
+        "since": 1790063580,
+        "percent": 60,
+        "commit": "4f2a91c07b3e5d6f8a9b0c1d2e3f4a5b6c7d8e9f",
+        "compare": false,
+        "trial": false
+       }
+      ],
+      "last": {
+       "at": 1790056800,
+       "result": "passed",
+       "seconds": 512
+      },
+      "trust": {
+       "matching": 9,
+       "needed": 10,
+       "alone": false
+      }
+     },
+     {
+      "id": "b2c3d4e5",
+      "name": "Shelf Air",
+      "on": true,
+      "state": "testing",
+      "why": "",
+      "reading": {
+       "cpu": 70,
+       "chip_c": 68,
+       "memory": 60,
+       "thermal": "normal",
+       "charging": true,
+       "battery": 100,
+       "disk_gb": 96,
+       "lid_closed": true,
+       "old_since": null
+      },
+      "runs": [
+       {
+        "kind": "merges",
+        "card": "",
+        "title": "Search in the Library",
+        "since": 1790063760,
+        "percent": 35,
+        "commit": "b83d05e61c9f2a4e7d6b8c0f1a3e5d7c9b2f4a6e",
+        "compare": true,
+        "trial": false
+       }
+      ],
+      "last": {
+       "at": 1790053200,
+       "result": "passed",
+       "seconds": 688
+      },
+      "trust": {
+       "matching": 6,
+       "needed": 10,
+       "alone": false
+      }
+     },
+     {
+      "id": "c3d4e5f6",
+      "name": "Loft Pro",
+      "on": true,
+      "state": "free",
+      "why": "",
+      "reading": {
+       "cpu": 5,
+       "chip_c": 44,
+       "memory": 35,
+       "thermal": "normal",
+       "charging": true,
+       "battery": 95,
+       "disk_gb": 431,
+       "lid_closed": false,
+       "old_since": null
+      },
+      "runs": [],
+      "last": {
+       "at": 1790062200,
+       "result": "passed",
+       "seconds": 447
+      },
+      "trust": {
+       "matching": 8,
+       "needed": 10,
+       "alone": false
+      }
+     }
+    ],
+    "here": {
+     "reading": {
+      "cpu": 45,
+      "chip_c": 61,
+      "memory": 62,
+      "thermal": "normal",
+      "charging": null,
+      "battery": null,
+      "disk_gb": null,
+      "lid_closed": null,
+      "old_since": null
+     },
+     "runs": [
+      {
+       "kind": "merges",
+       "card": "",
+       "title": "Search in the Library",
+       "since": 1790063760,
+       "percent": 30,
+       "commit": "b83d05e61c9f2a4e7d6b8c0f1a3e5d7c9b2f4a6e",
+       "compare": false,
+       "trial": false
+      }
+     ],
+     "waiting": 0
+    }
+   }
+  },
+  "first_run": {
+   "generated_at": 1790064000,
+   "counts": {
+    "working": 0,
+    "attention": 0,
+    "idle": 0,
+    "subagents": 0
+   },
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "board": {
+    "available": true,
+    "generated_at": 1790064000,
+    "cards": [],
+    "counts": {
+     "prep": 0,
+     "backlog": 0,
+     "in_progress": 0,
+     "done": 0
+    },
+    "projects": [
+     {
+      "name": "pocket-weather",
+      "root": "/Users/you/Code/pocket-weather"
+     }
+    ],
+    "tools": [
+     "claude",
+     "codex",
+     "grok"
+    ],
+    "dispatch_enabled": true,
+    "own_terminal_enabled": false,
+    "autostart_enabled": true,
+    "parallel_limit": 2,
+    "card_source_supported": true
+   },
+   "notifications": [],
+   "permissions": [],
+   "signals": [],
+   "devices": {
+    "available": false
+   },
+   "enrollment": {
+    "available": true,
+    "enrolled": [
+     {
+      "root": "/Users/you/Code/pocket-weather",
+      "label": "pocket-weather"
+     }
+    ],
+    "pending": [],
+    "other": 0,
+    "checklist": {
+     "available": true,
+     "roots": [
+      {
+       "root": "/Users/you/Code/pocket-weather",
+       "editor_observed": false,
+       "session_observed": false
+      }
+     ]
+    }
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "security": {
+    "available": true,
+    "alerts": []
+   },
+   "reconciler_available": true,
+   "vitals": {
+    "available": true,
+    "cpu_pct": 45,
+    "gpu_pct": 15,
+    "ram_pct": 62,
+    "ping_ms": 20,
+    "online": true,
+    "top": [
+     {
+      "session_id": "demo-forge",
+      "cpu_pct": 14.2,
+      "cpu_core_pct": 142.0,
+      "ram_mb": 1890,
+      "processes": 9
+     },
+     {
+      "session_id": "demo-vex",
+      "cpu_pct": 9.8,
+      "cpu_core_pct": 98.0,
+      "ram_mb": 2210,
+      "processes": 7
+     },
+     {
+      "session_id": "demo-hex",
+      "cpu_pct": 4.1,
+      "cpu_core_pct": 41.0,
+      "ram_mb": 940,
+      "processes": 4
+     },
+     {
+      "session_id": "",
+      "cpu_pct": 0.9,
+      "cpu_core_pct": 9.0,
+      "ram_mb": 310,
+      "processes": 5
+     }
+    ]
+   },
+   "power": {
+    "available": true,
+    "present": true,
+    "percent": 86,
+    "source": "ac",
+    "charge": "charging"
+   },
+   "spend": {
+    "available": true,
+    "today_usd": 0.0,
+    "today_turns": 0,
+    "priced": "api",
+    "counting": false,
+    "days": []
+   },
+   "fleet_figures": {
+    "cost_usd": 0,
+    "cost_usd_hour": 0,
+    "tokens_k": 0
+   },
+   "work_road": {
+    "available": true,
+    "projects": [
+     {
+      "project": "pocket-weather",
+      "slow": "",
+      "title": "Work is flowing",
+      "line": "Nothing is waiting.",
+      "prep": 0,
+      "queue": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": []
+      },
+      "building": {
+       "count": 0,
+       "ready": 0,
+       "limit": 2,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": []
+      },
+      "merge": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": []
+      },
+      "main": {
+       "count": 0,
+       "ready": 0,
+       "limit": 0,
+       "hours": 0,
+       "landed": 0,
+       "finished": 0,
+       "held": "",
+       "cards": []
+      }
+     }
+    ]
+   }
+  },
+  "asking": {
+   "agents": {
+    "waiting": [
+     {
+      "session_id": "demo-cipher",
+      "nickname": "Cipher",
+      "name": "Choosing the default temperature units",
+      "project": "pocket-weather",
+      "cwd": "/Users/you/Code/pocket-weather",
+      "branch": "card/default-units",
+      "kind": "main",
+      "provider": "claude",
+      "started_at": 1790063280,
+      "last_event": 1790063905,
+      "quiet_since": 1790063905,
+      "idle_seconds": 95,
+      "current_tool": "AskUserQuestion",
+      "stats": {
+       "model": "claude-opus-5-5",
+       "output_tokens": 0,
+       "total_tool_calls": 19,
+       "files_touched": 1,
+       "duration_seconds": 720
+      },
+      "metrics": {
+       "model_id": "claude-opus-5-5",
+       "ctx_used_pct": 27.0,
+       "cost_usd": 0.62
+      },
+      "subagents": 0,
+      "subagent_rows": [],
+      "pid": null,
+      "channel": false,
+      "can_type": true,
+      "can_close": false,
+      "can_stop": false,
+      "can_jump": false,
+      "can_hide": false,
+      "can_resume": false,
+      "can_message": false,
+      "can_low_priority": false,
+      "own_terminal": false,
+      "hosted": false,
+      "can_terminal_input": false,
+      "terminal_stream_supported": false,
+      "addressable": false,
+      "last_text": "Before I wire the settings default: which units should a new user see first?",
+      "question": {
+       "text": "Which units should new users see first?",
+       "header": "Units",
+       "options": [
+        "Follow the phone's region (Recommended)",
+        "Always Celsius",
+        "Always Fahrenheit"
+       ],
+       "details": [
+        "Celsius or Fahrenheit, from the region setting.",
+        "Metric for everybody, whatever region the phone is set to.",
+        "Imperial for everybody, whatever the region."
+       ],
+       "id": "toolu_demo_units"
+      },
+      "questions": [
+       {
+        "text": "Which units should new users see first?",
+        "header": "Units",
+        "options": [
+         "Follow the phone's region (Recommended)",
+         "Always Celsius",
+         "Always Fahrenheit"
+        ],
+        "details": [
+         "Celsius or Fahrenheit, from the region setting.",
+         "Metric for everybody, whatever region the phone is set to.",
+         "Imperial for everybody, whatever the region."
+        ],
+        "id": "toolu_demo_units"
+       }
+      ],
+      "card_title": "Default units"
+     }
+    ]
+   }
+  }
+ },
+ "usage": {
+  "limits": {
+   "bars": [
+    {
+     "kind": "session",
+     "group": "session",
+     "provider": "claude",
+     "title": "Current session",
+     "label": "5h",
+     "percent": 46.0,
+     "resets_at": 1790072400,
+     "stale": false
+    },
+    {
+     "kind": "weekly_all",
+     "group": "weekly",
+     "provider": "claude",
+     "title": "Current week (all models)",
+     "label": "7d",
+     "percent": 31.0,
+     "resets_at": 1790323200,
+     "stale": false
+    },
+    {
+     "kind": "codex_primary",
+     "group": "session",
+     "provider": "codex",
+     "title": "Codex, 5h",
+     "label": "5h",
+     "percent": 57.0,
+     "resets_at": 1790074800,
+     "stale": false
+    },
+    {
+     "kind": "grok_weekly",
+     "group": "weekly",
+     "provider": "grok",
+     "title": "Grok, this week",
+     "label": "7d",
+     "percent": 9.0,
+     "resets_at": 1790409600,
+     "stale": false
+    },
+    {
+     "kind": "session",
+     "group": "session",
+     "provider": "claude",
+     "title": "Current session",
+     "label": "5h",
+     "percent": 22.0,
+     "resets_at": 1790076000,
+     "stale": false,
+     "account": "side",
+     "account_label": "Side"
+    },
+    {
+     "kind": "weekly_all",
+     "group": "weekly",
+     "provider": "claude",
+     "title": "Current week (all models)",
+     "label": "7d",
+     "percent": 64.0,
+     "resets_at": 1790326800,
+     "stale": false,
+     "account": "side",
+     "account_label": "Side"
+    }
+   ]
+  }
+ },
+ "context": {
+  "grokPercent": 9.0,
+  "build": ""
+ },
+ "strip": {
+  "working": 5,
+  "idle": 5,
+  "attention": 0,
+  "subagents": 2,
+  "todo": 5,
+  "limits": {
+   "bars": [
+    {
+     "kind": "session",
+     "percent": 46.0
+    },
+    {
+     "kind": "weekly_all",
+     "percent": 31.0
+    }
+   ]
+  },
+  "grok_limits": {
+   "percent": 9.0
+  },
+  "codex_limits": {
+   "bars": [
+    {
+     "percent": 57.0
+    }
+   ]
+  },
+  "faces": {
+   "work": [],
+   "attn": [
+    "cipher"
+   ]
+  }
+ },
+ "documents": {
+  "plans/2026-09-20-forecast-widget.md": "# A home-screen widget for tomorrow's forecast\n\n- **Date:** 2026-12-26\n\n## What this does\n\nA small home-screen widget shows tomorrow's high, low and chance of rain, so\nnobody has to open the app to decide on a jacket. It reads the forecast the\napp already keeps and refreshes when the app does.\n\n## How I'll build it\n\n1. Share the last forecast with the widget through the app group.\n2. Draw tomorrow's high, low and rain chance in the small and medium sizes.\n3. Refresh the widget whenever the app fetches a new forecast.\n\n## Files to change\n\n| File | Change |\n|---|---|\n| `Widget/TomorrowWidget.swift` | New widget with small and medium layouts. |\n| `App/ForecastStore.swift` | Write the last forecast into the app group. |\n| `App/Refresh.swift` | Ask the widget to reload after a fetch. |\n| `Tests/TomorrowWidgetTests.swift` | Layout and data tests for both sizes. |\n"
+ },
+ "test_machines_page": {
+  "machines": [
+   {
+    "id": "a1b2c3d4",
+    "address": "tests@studio-mini.local",
+    "cores": 10,
+    "runs_at_once": 1,
+    "runs_most": 2,
+    "side_by_side": 0,
+    "side_most": 10,
+    "when": "free",
+    "kinds": {
+     "cards": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "merges": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "panel": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "phone": {
+      "on": false,
+      "tried": false,
+      "words": ""
+     }
+    },
+    "fingerprint_seen": "",
+    "paste_line": "",
+    "step": "done",
+    "checks": [],
+    "job": null,
+    "hour": [
+     [
+      1790060400,
+      62,
+      58
+     ],
+     [
+      1790060520,
+      76,
+      58
+     ],
+     [
+      1790060640,
+      75,
+      58
+     ],
+     [
+      1790060760,
+      76,
+      58
+     ],
+     [
+      1790060880,
+      88,
+      58
+     ],
+     [
+      1790061000,
+      91,
+      58
+     ],
+     [
+      1790061120,
+      80,
+      58
+     ],
+     [
+      1790061240,
+      77,
+      58
+     ],
+     [
+      1790061360,
+      80,
+      58
+     ],
+     [
+      1790061480,
+      70,
+      58
+     ],
+     [
+      1790061600,
+      54,
+      58
+     ],
+     [
+      1790061720,
+      52,
+      58
+     ],
+     [
+      1790061840,
+      52,
+      58
+     ],
+     [
+      1790061960,
+      41,
+      58
+     ],
+     [
+      1790062080,
+      33,
+      58
+     ],
+     [
+      1790062200,
+      40,
+      58
+     ],
+     [
+      1790062320,
+      46,
+      58
+     ],
+     [
+      1790062440,
+      41,
+      58
+     ],
+     [
+      1790062560,
+      47,
+      58
+     ],
+     [
+      1790062680,
+      63,
+      58
+     ],
+     [
+      1790062800,
+      69,
+      58
+     ],
+     [
+      1790062920,
+      68,
+      58
+     ],
+     [
+      1790063040,
+      78,
+      58
+     ],
+     [
+      1790063160,
+      90,
+      58
+     ],
+     [
+      1790063280,
+      86,
+      58
+     ],
+     [
+      1790063400,
+      79,
+      58
+     ],
+     [
+      1790063520,
+      84,
+      58
+     ],
+     [
+      1790063640,
+      83,
+      58
+     ],
+     [
+      1790063760,
+      68,
+      58
+     ],
+     [
+      1790063880,
+      59,
+      58
+     ]
+    ]
+   },
+   {
+    "id": "b2c3d4e5",
+    "address": "tests@shelf-air.local",
+    "cores": 8,
+    "runs_at_once": 1,
+    "runs_most": 2,
+    "side_by_side": 0,
+    "side_most": 8,
+    "when": "free",
+    "kinds": {
+     "cards": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "merges": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "panel": {
+      "on": false,
+      "tried": false,
+      "words": ""
+     },
+     "phone": {
+      "on": false,
+      "tried": false,
+      "words": ""
+     }
+    },
+    "fingerprint_seen": "",
+    "paste_line": "",
+    "step": "done",
+    "checks": [],
+    "job": null,
+    "hour": [
+     [
+      1790060400,
+      48,
+      58
+     ],
+     [
+      1790060520,
+      60,
+      58
+     ],
+     [
+      1790060640,
+      58,
+      58
+     ],
+     [
+      1790060760,
+      59,
+      58
+     ],
+     [
+      1790060880,
+      70,
+      58
+     ],
+     [
+      1790061000,
+      73,
+      58
+     ],
+     [
+      1790061120,
+      62,
+      58
+     ],
+     [
+      1790061240,
+      60,
+      58
+     ],
+     [
+      1790061360,
+      64,
+      58
+     ],
+     [
+      1790061480,
+      55,
+      58
+     ],
+     [
+      1790061600,
+      41,
+      58
+     ],
+     [
+      1790061720,
+      39,
+      58
+     ],
+     [
+      1790061840,
+      41,
+      58
+     ],
+     [
+      1790061960,
+      30,
+      58
+     ],
+     [
+      1790062080,
+      23,
+      58
+     ],
+     [
+      1790062200,
+      30,
+      58
+     ],
+     [
+      1790062320,
+      35,
+      58
+     ],
+     [
+      1790062440,
+      30,
+      58
+     ],
+     [
+      1790062560,
+      34,
+      58
+     ],
+     [
+      1790062680,
+      50,
+      58
+     ],
+     [
+      1790062800,
+      55,
+      58
+     ],
+     [
+      1790062920,
+      52,
+      58
+     ],
+     [
+      1790063040,
+      61,
+      58
+     ],
+     [
+      1790063160,
+      72,
+      58
+     ],
+     [
+      1790063280,
+      68,
+      58
+     ],
+     [
+      1790063400,
+      62,
+      58
+     ],
+     [
+      1790063520,
+      67,
+      58
+     ],
+     [
+      1790063640,
+      67,
+      58
+     ],
+     [
+      1790063760,
+      53,
+      58
+     ],
+     [
+      1790063880,
+      44,
+      58
+     ]
+    ]
+   },
+   {
+    "id": "c3d4e5f6",
+    "address": "tests@loft-pro.local",
+    "cores": 12,
+    "runs_at_once": 1,
+    "runs_most": 3,
+    "side_by_side": 0,
+    "side_most": 12,
+    "when": "free",
+    "kinds": {
+     "cards": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "merges": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "panel": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "phone": {
+      "on": false,
+      "tried": false,
+      "words": ""
+     }
+    },
+    "fingerprint_seen": "",
+    "paste_line": "",
+    "step": "done",
+    "checks": [],
+    "job": null,
+    "hour": [
+     [
+      1790060400,
+      22,
+      58
+     ],
+     [
+      1790060520,
+      33,
+      58
+     ],
+     [
+      1790060640,
+      30,
+      58
+     ],
+     [
+      1790060760,
+      30,
+      58
+     ],
+     [
+      1790060880,
+      40,
+      58
+     ],
+     [
+      1790061000,
+      43,
+      58
+     ],
+     [
+      1790061120,
+      33,
+      58
+     ],
+     [
+      1790061240,
+      31,
+      58
+     ],
+     [
+      1790061360,
+      36,
+      58
+     ],
+     [
+      1790061480,
+      28,
+      58
+     ],
+     [
+      1790061600,
+      15,
+      58
+     ],
+     [
+      1790061720,
+      15,
+      58
+     ],
+     [
+      1790061840,
+      17,
+      58
+     ],
+     [
+      1790061960,
+      7,
+      58
+     ],
+     [
+      1790062080,
+      3,
+      58
+     ],
+     [
+      1790062200,
+      8,
+      58
+     ],
+     [
+      1790062320,
+      13,
+      58
+     ],
+     [
+      1790062440,
+      7,
+      58
+     ],
+     [
+      1790062560,
+      10,
+      58
+     ],
+     [
+      1790062680,
+      24,
+      58
+     ],
+     [
+      1790062800,
+      28,
+      58
+     ],
+     [
+      1790062920,
+      24,
+      58
+     ],
+     [
+      1790063040,
+      32,
+      58
+     ],
+     [
+      1790063160,
+      42,
+      58
+     ],
+     [
+      1790063280,
+      38,
+      58
+     ],
+     [
+      1790063400,
+      32,
+      58
+     ],
+     [
+      1790063520,
+      37,
+      58
+     ],
+     [
+      1790063640,
+      38,
+      58
+     ],
+     [
+      1790063760,
+      25,
+      58
+     ],
+     [
+      1790063880,
+      18,
+      58
+     ]
+    ]
+   }
+  ],
+  "runs": [
+   {
+    "at": 1790062200,
+    "machine": "c3d4e5f6",
+    "kind": "cards",
+    "card": "",
+    "commit": "6b2a91c07b3e",
+    "seconds": 447,
+    "result": "passed",
+    "passed": 1200,
+    "skipped": 3,
+    "why_here": "",
+    "compared": "",
+    "trial": false,
+    "title": "Quieter notifications"
+   },
+   {
+    "at": 1790058800,
+    "machine": "a1b2c3d4",
+    "kind": "merges",
+    "card": "",
+    "commit": "6b2a91c07b3e",
+    "seconds": 512,
+    "result": "passed",
+    "passed": 1200,
+    "skipped": 3,
+    "why_here": "",
+    "compared": "matched",
+    "trial": false,
+    "title": "Drag cards between epics"
+   },
+   {
+    "at": 1790054900,
+    "machine": "b2c3d4e5",
+    "kind": "merges",
+    "card": "",
+    "commit": "6b2a91c07b3e",
+    "seconds": 688,
+    "result": "passed",
+    "passed": 1200,
+    "skipped": 3,
+    "why_here": "",
+    "compared": "matched",
+    "trial": false,
+    "title": "Shorter first launch"
+   },
+   {
+    "at": 1790051400,
+    "machine": "c3d4e5f6",
+    "kind": "cards",
+    "card": "",
+    "commit": "6b2a91c07b3e",
+    "seconds": 431,
+    "result": "passed",
+    "passed": 1200,
+    "skipped": 3,
+    "why_here": "",
+    "compared": "",
+    "trial": false,
+    "title": "Copy button in the chat"
+   }
+  ],
+  "leftovers": []
+ },
+ "vitals_history": {
+  "interval_s": 60,
+  "samples": [
+   {
+    "ts": 1790060400,
+    "cpu_pct": 34,
+    "gpu_pct": 42,
+    "ram_pct": 58,
+    "ping_ms": 22,
+    "online": true,
+    "percent": 72,
+    "source": "ac",
+    "chip_c": 53,
+    "fan_rpm": [
+     1240
+    ]
+   },
+   {
+    "ts": 1790060460,
+    "cpu_pct": 44,
+    "gpu_pct": 47,
+    "ram_pct": 58,
+    "ping_ms": 30,
+    "online": true,
+    "percent": 72,
+    "source": "ac",
+    "chip_c": 54,
+    "fan_rpm": [
+     1297
+    ]
+   },
+   {
+    "ts": 1790060520,
+    "cpu_pct": 42,
+    "gpu_pct": 49,
+    "ram_pct": 59,
+    "ping_ms": 30,
+    "online": true,
+    "percent": 72,
+    "source": "ac",
+    "chip_c": 56,
+    "fan_rpm": [
+     1378
+    ]
+   },
+   {
+    "ts": 1790060580,
+    "cpu_pct": 33,
+    "gpu_pct": 47,
+    "ram_pct": 59,
+    "ping_ms": 20,
+    "online": true,
+    "percent": 72,
+    "source": "ac",
+    "chip_c": 58,
+    "fan_rpm": [
+     1482
+    ]
+   },
+   {
+    "ts": 1790060640,
+    "cpu_pct": 35,
+    "gpu_pct": 43,
+    "ram_pct": 60,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 73,
+    "source": "ac",
+    "chip_c": 60,
+    "fan_rpm": [
+     1604
+    ]
+   },
+   {
+    "ts": 1790060700,
+    "cpu_pct": 48,
+    "gpu_pct": 41,
+    "ram_pct": 61,
+    "ping_ms": 14,
+    "online": true,
+    "percent": 73,
+    "source": "ac",
+    "chip_c": 62,
+    "fan_rpm": [
+     1743
+    ]
+   },
+   {
+    "ts": 1790060760,
+    "cpu_pct": 59,
+    "gpu_pct": 41,
+    "ram_pct": 61,
+    "ping_ms": 25,
+    "online": true,
+    "percent": 73,
+    "source": "ac",
+    "chip_c": 64,
+    "fan_rpm": [
+     1895
+    ]
+   },
+   {
+    "ts": 1790060820,
+    "cpu_pct": 57,
+    "gpu_pct": 45,
+    "ram_pct": 62,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 73,
+    "source": "ac",
+    "chip_c": 67,
+    "fan_rpm": [
+     2056
+    ]
+   },
+   {
+    "ts": 1790060880,
+    "cpu_pct": 50,
+    "gpu_pct": 48,
+    "ram_pct": 62,
+    "ping_ms": 27,
+    "online": true,
+    "percent": 74,
+    "source": "ac",
+    "chip_c": 69,
+    "fan_rpm": [
+     2223
+    ]
+   },
+   {
+    "ts": 1790060940,
+    "cpu_pct": 55,
+    "gpu_pct": 47,
+    "ram_pct": 63,
+    "ping_ms": 17,
+    "online": true,
+    "percent": 74,
+    "source": "ac",
+    "chip_c": 71,
+    "fan_rpm": [
+     2392
+    ]
+   },
+   {
+    "ts": 1790061000,
+    "cpu_pct": 69,
+    "gpu_pct": 43,
+    "ram_pct": 63,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 74,
+    "source": "ac",
+    "chip_c": 73,
+    "fan_rpm": [
+     2559
+    ]
+   },
+   {
+    "ts": 1790061060,
+    "cpu_pct": 77,
+    "gpu_pct": 37,
+    "ram_pct": 64,
+    "ping_ms": 17,
+    "online": true,
+    "percent": 74,
+    "source": "ac",
+    "chip_c": 75,
+    "fan_rpm": [
+     2720
+    ]
+   },
+   {
+    "ts": 1790061120,
+    "cpu_pct": 72,
+    "gpu_pct": 33,
+    "ram_pct": 64,
+    "ping_ms": 27,
+    "online": true,
+    "percent": 75,
+    "source": "ac",
+    "chip_c": 77,
+    "fan_rpm": [
+     2871
+    ]
+   },
+   {
+    "ts": 1790061180,
+    "cpu_pct": 64,
+    "gpu_pct": 32,
+    "ram_pct": 65,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 75,
+    "source": "ac",
+    "chip_c": 78,
+    "fan_rpm": [
+     3008
+    ]
+   },
+   {
+    "ts": 1790061240,
+    "cpu_pct": 69,
+    "gpu_pct": 33,
+    "ram_pct": 65,
+    "ping_ms": 25,
+    "online": true,
+    "percent": 75,
+    "source": "ac",
+    "chip_c": 79,
+    "fan_rpm": [
+     3129
+    ]
+   },
+   {
+    "ts": 1790061300,
+    "cpu_pct": 80,
+    "gpu_pct": 35,
+    "ram_pct": 65,
+    "ping_ms": 14,
+    "online": true,
+    "percent": 75,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3230
+    ]
+   },
+   {
+    "ts": 1790061360,
+    "cpu_pct": 82,
+    "gpu_pct": 33,
+    "ram_pct": 66,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 76,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3309
+    ]
+   },
+   {
+    "ts": 1790061420,
+    "cpu_pct": 72,
+    "gpu_pct": 28,
+    "ram_pct": 66,
+    "ping_ms": 90,
+    "online": true,
+    "percent": 76,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3364
+    ]
+   },
+   {
+    "ts": 1790061480,
+    "cpu_pct": 62,
+    "gpu_pct": 21,
+    "ram_pct": 66,
+    "ping_ms": 100,
+    "online": true,
+    "percent": 76,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3394
+    ]
+   },
+   {
+    "ts": 1790061540,
+    "cpu_pct": 64,
+    "gpu_pct": 16,
+    "ram_pct": 66,
+    "ping_ms": 30,
+    "online": true,
+    "percent": 76,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3398
+    ]
+   },
+   {
+    "ts": 1790061600,
+    "cpu_pct": 72,
+    "gpu_pct": 15,
+    "ram_pct": 66,
+    "ping_ms": 21,
+    "online": true,
+    "percent": 77,
+    "source": "ac",
+    "chip_c": 79,
+    "fan_rpm": [
+     3376
+    ]
+   },
+   {
+    "ts": 1790061660,
+    "cpu_pct": 69,
+    "gpu_pct": 16,
+    "ram_pct": 66,
+    "ping_ms": 13,
+    "online": true,
+    "percent": 77,
+    "source": "ac",
+    "chip_c": 77,
+    "fan_rpm": [
+     3329
+    ]
+   },
+   {
+    "ts": 1790061720,
+    "cpu_pct": 54,
+    "gpu_pct": 18,
+    "ram_pct": 66,
+    "ping_ms": 13,
+    "online": true,
+    "percent": 77,
+    "source": "ac",
+    "chip_c": 76,
+    "fan_rpm": [
+     3257
+    ]
+   },
+   {
+    "ts": 1790061780,
+    "cpu_pct": 44,
+    "gpu_pct": 17,
+    "ram_pct": 66,
+    "ping_ms": 23,
+    "online": true,
+    "percent": 77,
+    "source": "ac",
+    "chip_c": 74,
+    "fan_rpm": [
+     3163
+    ]
+   },
+   {
+    "ts": 1790061840,
+    "cpu_pct": 47,
+    "gpu_pct": 12,
+    "ram_pct": 66,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 78,
+    "source": "ac",
+    "chip_c": 72,
+    "fan_rpm": [
+     3049
+    ]
+   },
+   {
+    "ts": 1790061900,
+    "cpu_pct": 52,
+    "gpu_pct": 6,
+    "ram_pct": 66,
+    "ping_ms": 28,
+    "online": true,
+    "percent": 78,
+    "source": "ac",
+    "chip_c": 70,
+    "fan_rpm": [
+     2916
+    ]
+   },
+   {
+    "ts": 1790061960,
+    "cpu_pct": 47,
+    "gpu_pct": 3,
+    "ram_pct": 66,
+    "ping_ms": 18,
+    "online": true,
+    "percent": 78,
+    "source": "ac",
+    "chip_c": 68,
+    "fan_rpm": [
+     2770
+    ]
+   },
+   {
+    "ts": 1790062020,
+    "cpu_pct": 32,
+    "gpu_pct": 3,
+    "ram_pct": 66,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 78,
+    "source": "ac",
+    "chip_c": 65,
+    "fan_rpm": [
+     2612
+    ]
+   },
+   {
+    "ts": 1790062080,
+    "cpu_pct": 25,
+    "gpu_pct": 6,
+    "ram_pct": 66,
+    "ping_ms": 16,
+    "online": true,
+    "percent": 79,
+    "source": "ac",
+    "chip_c": 63,
+    "fan_rpm": [
+     2446
+    ]
+   },
+   {
+    "ts": 1790062140,
+    "cpu_pct": 32,
+    "gpu_pct": 10,
+    "ram_pct": 65,
+    "ping_ms": 26,
+    "online": true,
+    "percent": 79,
+    "source": "ac",
+    "chip_c": 61,
+    "fan_rpm": [
+     2278
+    ]
+   },
+   {
+    "ts": 1790062200,
+    "cpu_pct": 38,
+    "gpu_pct": 10,
+    "ram_pct": 65,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 79,
+    "source": "ac",
+    "chip_c": 59,
+    "fan_rpm": [
+     2109
+    ]
+   },
+   {
+    "ts": 1790062260,
+    "cpu_pct": 33,
+    "gpu_pct": 8,
+    "ram_pct": 65,
+    "ping_ms": 26,
+    "online": true,
+    "percent": 79,
+    "source": "ac",
+    "chip_c": 57,
+    "fan_rpm": [
+     1946
+    ]
+   },
+   {
+    "ts": 1790062320,
+    "cpu_pct": 22,
+    "gpu_pct": 4,
+    "ram_pct": 64,
+    "ping_ms": 16,
+    "online": true,
+    "percent": 80,
+    "source": "ac",
+    "chip_c": 55,
+    "fan_rpm": [
+     1790
+    ]
+   },
+   {
+    "ts": 1790062380,
+    "cpu_pct": 21,
+    "gpu_pct": 2,
+    "ram_pct": 64,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 80,
+    "source": "ac",
+    "chip_c": 53,
+    "fan_rpm": [
+     1647
+    ]
+   },
+   {
+    "ts": 1790062440,
+    "cpu_pct": 31,
+    "gpu_pct": 5,
+    "ram_pct": 63,
+    "ping_ms": 19,
+    "online": true,
+    "percent": 80,
+    "source": "ac",
+    "chip_c": 52,
+    "fan_rpm": [
+     1519
+    ]
+   },
+   {
+    "ts": 1790062500,
+    "cpu_pct": 40,
+    "gpu_pct": 10,
+    "ram_pct": 63,
+    "ping_ms": 29,
+    "online": true,
+    "percent": 80,
+    "source": "ac",
+    "chip_c": 51,
+    "fan_rpm": [
+     1409
+    ]
+   },
+   {
+    "ts": 1790062560,
+    "cpu_pct": 35,
+    "gpu_pct": 16,
+    "ram_pct": 62,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 81,
+    "source": "ac",
+    "chip_c": 51,
+    "fan_rpm": [
+     1321
+    ]
+   },
+   {
+    "ts": 1790062620,
+    "cpu_pct": 27,
+    "gpu_pct": 18,
+    "ram_pct": 62,
+    "ping_ms": 23,
+    "online": true,
+    "percent": 81,
+    "source": "ac",
+    "chip_c": 51,
+    "fan_rpm": [
+     1255
+    ]
+   },
+   {
+    "ts": 1790062680,
+    "cpu_pct": 29,
+    "gpu_pct": 17,
+    "ram_pct": 61,
+    "ping_ms": 13,
+    "online": true,
+    "percent": 81,
+    "source": "ac",
+    "chip_c": 51,
+    "fan_rpm": [
+     1215
+    ]
+   },
+   {
+    "ts": 1790062740,
+    "cpu_pct": 42,
+    "gpu_pct": 15,
+    "ram_pct": 61,
+    "ping_ms": 13,
+    "online": true,
+    "percent": 81,
+    "source": "ac",
+    "chip_c": 51,
+    "fan_rpm": [
+     1200
+    ]
+   },
+   {
+    "ts": 1790062800,
+    "cpu_pct": 49,
+    "gpu_pct": 15,
+    "ram_pct": 60,
+    "ping_ms": 22,
+    "online": true,
+    "percent": 82,
+    "source": "ac",
+    "chip_c": 52,
+    "fan_rpm": [
+     1210
+    ]
+   },
+   {
+    "ts": 1790062860,
+    "cpu_pct": 43,
+    "gpu_pct": 19,
+    "ram_pct": 59,
+    "ping_ms": 100,
+    "online": true,
+    "percent": 82,
+    "source": "ac",
+    "chip_c": 53,
+    "fan_rpm": [
+     1247
+    ]
+   },
+   {
+    "ts": 1790062920,
+    "cpu_pct": 35,
+    "gpu_pct": 25,
+    "ram_pct": 59,
+    "ping_ms": 29,
+    "online": true,
+    "percent": 82,
+    "source": "ac",
+    "chip_c": 55,
+    "fan_rpm": [
+     1309
+    ]
+   },
+   {
+    "ts": 1790062980,
+    "cpu_pct": 39,
+    "gpu_pct": 32,
+    "ram_pct": 58,
+    "ping_ms": 20,
+    "online": true,
+    "percent": 82,
+    "source": "ac",
+    "chip_c": 56,
+    "fan_rpm": [
+     1393
+    ]
+   },
+   {
+    "ts": 1790063040,
+    "cpu_pct": 50,
+    "gpu_pct": 35,
+    "ram_pct": 57,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 83,
+    "source": "ac",
+    "chip_c": 58,
+    "fan_rpm": [
+     1500
+    ]
+   },
+   {
+    "ts": 1790063100,
+    "cpu_pct": 53,
+    "gpu_pct": 34,
+    "ram_pct": 57,
+    "ping_ms": 15,
+    "online": true,
+    "percent": 83,
+    "source": "ac",
+    "chip_c": 60,
+    "fan_rpm": [
+     1625
+    ]
+   },
+   {
+    "ts": 1790063160,
+    "cpu_pct": 43,
+    "gpu_pct": 32,
+    "ram_pct": 56,
+    "ping_ms": 25,
+    "online": true,
+    "percent": 83,
+    "source": "ac",
+    "chip_c": 62,
+    "fan_rpm": [
+     1766
+    ]
+   },
+   {
+    "ts": 1790063220,
+    "cpu_pct": 34,
+    "gpu_pct": 32,
+    "ram_pct": 56,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 83,
+    "source": "ac",
+    "chip_c": 65,
+    "fan_rpm": [
+     1920
+    ]
+   },
+   {
+    "ts": 1790063280,
+    "cpu_pct": 37,
+    "gpu_pct": 35,
+    "ram_pct": 55,
+    "ping_ms": 27,
+    "online": true,
+    "percent": 84,
+    "source": "ac",
+    "chip_c": 67,
+    "fan_rpm": [
+     2083
+    ]
+   },
+   {
+    "ts": 1790063340,
+    "cpu_pct": 46,
+    "gpu_pct": 41,
+    "ram_pct": 54,
+    "ping_ms": 17,
+    "online": true,
+    "percent": 84,
+    "source": "ac",
+    "chip_c": 69,
+    "fan_rpm": [
+     2250
+    ]
+   },
+   {
+    "ts": 1790063400,
+    "cpu_pct": 44,
+    "gpu_pct": 46,
+    "ram_pct": 54,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 84,
+    "source": "ac",
+    "chip_c": 71,
+    "fan_rpm": [
+     2419
+    ]
+   },
+   {
+    "ts": 1790063460,
+    "cpu_pct": 32,
+    "gpu_pct": 48,
+    "ram_pct": 53,
+    "ping_ms": 17,
+    "online": true,
+    "percent": 84,
+    "source": "ac",
+    "chip_c": 74,
+    "fan_rpm": [
+     2585
+    ]
+   },
+   {
+    "ts": 1790063520,
+    "cpu_pct": 23,
+    "gpu_pct": 46,
+    "ram_pct": 53,
+    "ping_ms": 28,
+    "online": true,
+    "percent": 85,
+    "source": "ac",
+    "chip_c": 75,
+    "fan_rpm": [
+     2745
+    ]
+   },
+   {
+    "ts": 1790063580,
+    "cpu_pct": 28,
+    "gpu_pct": 42,
+    "ram_pct": 52,
+    "ping_ms": 31,
+    "online": true,
+    "percent": 85,
+    "source": "ac",
+    "chip_c": 77,
+    "fan_rpm": [
+     2894
+    ]
+   },
+   {
+    "ts": 1790063640,
+    "cpu_pct": 35,
+    "gpu_pct": 40,
+    "ram_pct": 52,
+    "ping_ms": 24,
+    "online": true,
+    "percent": 85,
+    "source": "ac",
+    "chip_c": 78,
+    "fan_rpm": [
+     3029
+    ]
+   },
+   {
+    "ts": 1790063700,
+    "cpu_pct": 32,
+    "gpu_pct": 42,
+    "ram_pct": 51,
+    "ping_ms": 14,
+    "online": true,
+    "percent": 85,
+    "source": "ac",
+    "chip_c": 79,
+    "fan_rpm": [
+     3146
+    ]
+   },
+   {
+    "ts": 1790063760,
+    "cpu_pct": 19,
+    "gpu_pct": 46,
+    "ram_pct": 51,
+    "ping_ms": 12,
+    "online": true,
+    "percent": 86,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3244
+    ]
+   },
+   {
+    "ts": 1790063820,
+    "cpu_pct": 15,
+    "gpu_pct": 49,
+    "ram_pct": 50,
+    "ping_ms": 20,
+    "online": true,
+    "percent": 86,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3319
+    ]
+   },
+   {
+    "ts": 1790063880,
+    "cpu_pct": 23,
+    "gpu_pct": 49,
+    "ram_pct": 50,
+    "ping_ms": 30,
+    "online": true,
+    "percent": 86,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3370
+    ]
+   },
+   {
+    "ts": 1790063940,
+    "cpu_pct": 32,
+    "gpu_pct": 44,
+    "ram_pct": 50,
+    "ping_ms": 30,
+    "online": true,
+    "percent": 86,
+    "source": "ac",
+    "chip_c": 80,
+    "fan_rpm": [
+     3396
+    ]
+   },
+   {
+    "ts": 1790064000,
+    "cpu_pct": 45,
+    "gpu_pct": 39,
+    "ram_pct": 62,
+    "ping_ms": 21,
+    "online": true,
+    "percent": 86,
+    "source": "ac",
+    "chip_c": 79,
+    "fan_rpm": [
+     3396
+    ]
+   }
+  ]
+ },
+ "conversations": {
+  "demo-chief": {
+   "available": true,
+   "key": "demo",
+   "reset": false,
+   "turns": [
+    {
+     "kind": "user",
+     "ts": 1790063580,
+     "text": "Morning. What landed since yesterday?",
+     "seq": 0
+    },
+    {
+     "kind": "agent",
+     "ts": 1790063640,
+     "text": "Nine cards reached main, each one read by a second agent first. Four more are being built, and one is in review.",
+     "shape": {
+      "kind": "report",
+      "verdicts": [],
+      "commits": [
+       {
+        "hash": "5c1e0d92",
+        "state": "merged",
+        "title": "Trail photos",
+        "verdict": "SHIP"
+       },
+       {
+        "hash": "a83f27c1",
+        "state": "merged",
+        "title": "Rain chart",
+        "verdict": "SHIP"
+       },
+       {
+        "hash": "0d94be6f",
+        "state": "merged",
+        "title": "PDF covers",
+        "verdict": "SHIP"
+       }
+      ],
+      "cards": [
+       {
+        "id": "demo-card-10",
+        "title": "Health check endpoint"
+       }
+      ],
+      "checks": [
+       "All 212 tests pass on trailhead-api"
+      ]
+     },
+     "seq": 1
+    },
+    {
+     "kind": "user",
+     "ts": 1790063910,
+     "text": "Good. What's next?",
+     "seq": 2
+    },
+    {
+     "kind": "agent",
+     "ts": 1790063962,
+     "text": "**Health check endpoint** is in review now and merges next. Then I start **Search trails by difficulty**: its plan is ready and there is a free place.\n\nNothing needs you.",
+     "seq": 3
+    }
+   ],
+   "next_seq": 4,
+   "total": 4,
+   "more": false
+  },
+  "demo-cipher": {
+   "available": true,
+   "key": "demo",
+   "reset": false,
+   "turns": [
+    {
+     "kind": "user",
+     "ts": 1790063300,
+     "text": "Pick the units a new user sees first, and keep them in the settings.",
+     "seq": 0
+    },
+    {
+     "kind": "tool",
+     "ts": 1790063310,
+     "text": "",
+     "tool": "Read",
+     "brief": "plans/2026-09-21-default-units.md",
+     "seq": 1
+    },
+    {
+     "kind": "tool",
+     "ts": 1790063360,
+     "text": "",
+     "tool": "Grep",
+     "brief": "temperatureUnit",
+     "seq": 2
+    },
+    {
+     "kind": "agent",
+     "ts": 1790063440,
+     "text": "The forecast already converts both ways, so this is one setting and its default. I'll add **Units** to Settings, keep the choice on the phone, and cover both units with tests.",
+     "seq": 3
+    },
+    {
+     "kind": "tool",
+     "ts": 1790063580,
+     "text": "",
+     "tool": "Edit",
+     "brief": "App/SettingsView.swift",
+     "files": [
+      "App/SettingsView.swift"
+     ],
+     "seq": 4
+    },
+    {
+     "kind": "tool",
+     "ts": 1790063700,
+     "text": "",
+     "tool": "Bash",
+     "brief": "swift test --filter UnitsTests",
+     "seq": 5
+    },
+    {
+     "kind": "agent",
+     "ts": 1790063890,
+     "text": "The setting works and its 6 tests pass. One thing is yours to decide before I set the default.",
+     "seq": 6
+    }
+   ],
+   "next_seq": 7,
+   "total": 7,
+   "more": false
+  }
+ },
+ "processes": {
+  "available": false
+ }
+}
