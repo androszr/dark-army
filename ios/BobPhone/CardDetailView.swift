@@ -265,7 +265,9 @@ struct PhoneCardDetailView: View {
     var cached: CachedCard? { client.cardCache.card(seed.id) }
 
     var card: BoardCard {
-        client.boardCard(id: seed.id) ?? seed
+        let row = client.boardCard(id: seed.id) ?? seed
+        guard let listed = cardFull?.listed else { return row }
+        return ShortRow.completed(row, with: listed)
     }
 
     /// Whether `card` is the live frame's copy rather than the `seed`
@@ -1751,6 +1753,12 @@ struct PhoneCardDetailView: View {
         // state.
         .onChange(of: stage) { _, _ in returnToSummary() }
         .task(id: seed.id) { await loadFull() }
+        // A short row is completed from the full card, so an edit made
+        // elsewhere asks for that card again.
+        .onChange(of: client.boardCard(id: seed.id)?.revision) { old, new in
+            guard old != nil, new != nil, cardFull?.listed != nil else { return }
+            Task { await loadFull(force: true) }
+        }
         // A goal's thread stays current while its card is open.
         .onChange(of: card.threadCount) { _, _ in
             if card.kind == "goal" { Task { await loadFull(force: true) } }

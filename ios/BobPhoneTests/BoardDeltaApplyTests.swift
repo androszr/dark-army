@@ -154,4 +154,61 @@ final class BoardDeltaApplyTests: XCTestCase {
         }
         XCTAssertEqual(client.heldPicture.restore(for: rec.token)?.body, heldBefore)
     }
+
+    // MARK: - A board too big for one check-in (`ShortRow.swift`)
+
+    private func board(_ json: String) throws -> Board {
+        try JSONDecoder().decode(Board.self, from: Data(json.utf8))
+    }
+
+    func testCardsKeptBackAreCountedPerProjectAndNeverReadAsZero() throws {
+        var held = try board(#"""
+        {"available": true, "cards_withheld": 3, "counts": {"prep": 4, "done": 5},
+         "cards_left_out": {"token": "t", "counts": {"p": {"prep": 2}, "q": {"prep": 1}}},
+         "done_scopes": [{"root": "/p", "project": "p", "count": 5, "token": "x"}],
+         "cards": [{"id": "a", "title": "a", "column_name": "prep", "project": "p"},
+                   {"id": "d", "title": "d", "column_name": "done", "project": "p"}]}
+        """#)
+        XCTAssertEqual(held.missing(in: "prep", project: ""), .cards(3))
+        XCTAssertEqual(held.missing(in: "prep", project: "q"), .cards(1))
+        XCTAssertEqual(held.missing(in: "backlog", project: ""), .none)
+        XCTAssertEqual(held.missingOpenProjects.sorted(), ["p", "p", "q"])
+        XCTAssertTrue(held.isMissingCards)
+        held.leftOutHere = ["p": ["prep": 2], "q": ["prep": 1]]
+        XCTAssertEqual(held.missing(in: "prep", project: ""), .none)
+    }
+
+    func testAnOlderMacsMissingCardsAreSaidWithoutAProjectsNumber() throws {
+        let old = try board(#"""
+        {"available": true, "cards_withheld": 9, "counts": {"prep": 9}, "cards": []}
+        """#)
+        XCTAssertEqual(old.missing(in: "prep", project: ""), .cards(9))
+        XCTAssertEqual(old.missing(in: "prep", project: "p"), .unknown)
+        XCTAssertEqual(ShortRow.number(0, .unknown), "0+")
+        XCTAssertEqual(ShortRow.line("Prep", .cards(1)), "1 more Prep card is not here yet")
+        XCTAssertEqual(ShortRow.line("Prep", .cards(112)),
+                       "112 more Prep cards are not here yet")
+        XCTAssertEqual(ShortRow.line("Prep", .none), "")
+        XCTAssertEqual(BoardStageRule.empty(.prep, elsewhere: false, missing: .failed).action,
+                       .retryMissing)
+    }
+
+    func testAShortRowKeepsItsOwnStateAndTakesTheTextItLacks() throws {
+        let decode = { (json: String) in
+            try JSONDecoder().decode(BoardCard.self, from: Data(json.utf8))
+        }
+        let row = try decode(#"{"id": "a", "title": "new", "prompt_truncated": true}"#)
+        let full = try decode(#"""
+        {"id": "a", "title": "old", "prompt": "words", "summary": "s",
+         "run_active": false, "dependents_line": "2 cards wait on this"}
+        """#)
+        XCTAssertTrue(ShortRow.isShort(row))
+        let done = ShortRow.completed(row, with: full)
+        XCTAssertEqual(done.title, "new")
+        XCTAssertEqual(done.prompt, "words")
+        XCTAssertFalse(done.runActive)
+        XCTAssertEqual(done.dependentsLine, "2 cards wait on this")
+        XCTAssertFalse(ShortRow.isShort(full))
+        XCTAssertEqual(ShortRow.completed(full, with: row).prompt, "words")
+    }
 }

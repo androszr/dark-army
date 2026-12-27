@@ -326,7 +326,12 @@ screen.
 Done, a number under each, spoken "Queue, 8 cards"; they stack where the
 names do not fit on one line. A Mac that publishes no places has no Queue
 stage and its queued cards stay in Backlog and Prep. The number is the Mac's
-tally under ALL and the drawn cards under a project.
+tally under ALL and the drawn cards under a project, plus the ones known
+to be missing: a big board arrives in parts (`ShortRow.swift`,
+`docs/transport-contract.md`), so a stage is never drawn as 0 or as empty
+while the Mac holds cards of it. A line under the list says how many are not
+here yet, with Try again where the read failed; an older Mac that cannot
+split them by project reads "12+". The card cache keeps its copies meanwhile.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`): the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each

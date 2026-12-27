@@ -120,7 +120,9 @@ def test_history_reads_the_finished_column_whole_and_only_for_itself():
     it is spliced into the board, and only History asks."""
     client = _code("Client.swift")
     look = client.split("func finishedCards() async", 1)[1].split("\n    }\n", 1)[0]
-    assert "HistoryRules.finishedStep(" in look and "!backgroundRun" in look
+    assert "readFinished()" in look
+    read = client.split("private func readFinished(", 1)[1].split("\n    }\n", 1)[0]
+    assert "HistoryRules.finishedStep(" in read and "!backgroundRun" in read
     assert "spliceDone" not in look and "snapshot.board" not in look
     callers = [p.name for p in PHONE.glob("*.swift")
                if "client.finishedCards()" in _code(p.name)]
