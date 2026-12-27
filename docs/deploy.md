@@ -56,7 +56,8 @@ is the last fetch's tracking ref.
 The entry: `root, project, branch, remote, remote_url, visibility, ahead,
 cards [{id, title, sha}], other [{sha, subject}], more, changed, offered,
 reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
-the rest. A project is listed while it has something unpushed or uncommitted,
+the rest. A project is listed while it has something unpushed or uncommitted
+(one with no remote at all, only once a `Merge card/` commit exists),
 while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
 that run finished. A live run makes the entry `offered: false` with
 `BUSY_REFUSAL`; a finished run whose terminal is still open **and whose

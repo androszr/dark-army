@@ -513,6 +513,17 @@ def test_with_no_upstream_and_no_setting_nothing_is_guessed(daemon, project):
     daemon.set_deploy_remote(root, {"remote": "origin"})
     assert daemon._deploy_reading_sync(root)["offered"]
 
+    # No remote at all: unsaved edits are not a deploy to offer until a card
+    # has been merged, and the advice names a way to get a remote.
+    daemon.set_deploy_remote(root, {})
+    _git(project, "remote", "remove", "origin")
+    (project / "unsaved.txt").write_text("x", encoding="utf-8")
+    entry = daemon._deploy_reading_sync(root)
+    assert entry["changed"] and not deploys.has_news(entry)
+    assert "Make a private GitHub repository" in entry["reason"]
+    _git(project, "commit", "-q", "--allow-empty", "-m", "Merge card/ab12: x")
+    assert deploys.has_news(daemon._deploy_reading_sync(root))
+
 
 @pytest.mark.asyncio
 async def test_a_project_whose_review_steps_leave_push_out_is_never_pushed(

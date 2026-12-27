@@ -337,10 +337,16 @@ def _append_gitignore(root: Path) -> str:
     Only where the project is a git repository: a `.gitignore` created in a
     folder that has no `.git` is litter in somebody's directory. Idempotent —
     a line that already equals ours after stripping is left alone, so enrolling
-    twice does not add it twice.
+    twice does not add it twice. A repository that already has a commit is not
+    touched: `.dark-army/.gitignore` is `*`, and a new line would leave a
+    clean project with an unsaved change. Without one, the first commit takes
+    the line with it.
     """
     if not (root / ".git").exists():
         return "no .gitignore written (this folder is not a git repository)"
+    head = _run_git(root, ["rev-parse", "--verify", "-q", "HEAD"])
+    if head is not None and not _timed_out(head) and head[0] == 0:
+        return ""
     path = root / ".gitignore"
     try:
         existing = path.read_text(encoding="utf-8") if path.exists() else ""
