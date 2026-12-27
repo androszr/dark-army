@@ -365,8 +365,8 @@ final class WindowFlowTests: XCTestCase {
 
         // The tiles beside the Chief Agent: everybody but himself.
         if !nav.column.isOpen(.chief) { nav.column.toggle(.chief, overlay: false) }
-        ChiefTeamChoice.shared.openBands = Set(FleetTileBand.allCases)
-        defer { ChiefTeamChoice.shared.openBands = [] }
+        AgentsColumnState.shared.open = Set(AgentGroup.allCases)
+        defer { AgentsColumnState.shared.open = [] }
         // A tile tells a Lead, a Support Agent and any other session apart.
         for one in Self.named where ["Charlie", "Helpdesk", "Scoutly", "Cardy"].contains(one.name) {
             nav.go(.chief)

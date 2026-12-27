@@ -78,7 +78,7 @@ with no open tab (`open` when his tab has no row yet), the Lead row `none open`
 only with no open Lead, Support or Delivery Agent tab, else `N open`. The Chief's dashed circle stays wherever his
 face is not drawn. Under a finished face the note reads `finished`
 (`tierNote`) and the spoken word is `stateWord`'s. The four-argument `mapRows`
-keeps every bucket it is given and is for `FleetTiles` alone. The "needs you"
+keeps every bucket it is given and is for `AgentOrder` alone. The "needs you"
 set and the working count read live rows only.
 
 **One portrait per session, one Lead per tab.** Both maps pass their rows

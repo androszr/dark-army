@@ -54,9 +54,9 @@ final class ChatCardTests: XCTestCase {
         XCTAssertTrue(env.cardsNamed(in: "Push now?").isEmpty)
     }
 
-    func testTheButtonsAreTheQueueItemsOptions() throws {
+    func testTheButtonsAreTheQueueItemsOptionsInOnePlace() throws {
         let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data("""
-            {"id": "a", "who": "Lead Agents (Alpha)", "question": "What next?",
+            {"id": "a", "who": "Lead Agents (Alpha)", "question": "What next?", "lane": "blocking",
              "options": [{"label": "Push", "detail": "push main"}]}
             """.utf8))
         let entries = ChatCardEnv.entries([ask])
@@ -64,6 +64,33 @@ final class ChatCardTests: XCTestCase {
                                         among: entries)
         XCTAssertEqual(found?.options,
                        [CommChat.ShapeOption(label: "Push", detail: "push main")])
+
+        // On a page the queue leads where it draws the answers, then the work
+        // card's row, then this card.
+        let places = QuestionPlaces()
+        func away(_ kind: String) -> String? { ChatQuestionBox.elsewhere("a", kind: kind, places) }
+        XCTAssertNil(away("question"))
+        let row = UUID()
+        places.claim(["a"], at: .work, by: row)
+        XCTAssertEqual(away("question"), ChatQuestionBox.answerBelow)
+        XCTAssertNil(away("work"))
+
+        // The queue itself says what it answers: all of it, or nothing while
+        // it is folded behind his own question.
+        for (behindHis, line) in [(false, CommChat.answerInQueueLine), (true, nil)] as [(Bool, String?)] {
+            let window = DemoWindow(size: NSSize(width: 360, height: 400)) {
+                ChiefQueueList(asks: [ask], snoozeChoices: [], behindHis: behindHis,
+                               onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
+                               presses: AskPresses(), places: places)
+            }
+            window.settle(0.2)
+            XCTAssertEqual(away("work"), line)
+            window.window.contentView = nil
+            window.window.close()
+            XCTAssertTrue(PumpWait.until { away("work") == nil }, "the column closed")
+        }
+        places.claim([], at: .work, by: row)
+        XCTAssertNil(away("question"), "answered here again")
     }
 
     func testAPageTurnCarriesItsShape() throws {

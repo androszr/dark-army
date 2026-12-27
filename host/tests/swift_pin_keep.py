@@ -59,6 +59,8 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "BoardQueueLine": (_T + "test_board_queue_column.py",),
     "BoardQueueRules": (_T + "test_mac_board_columns.py",),
     "MergeRunRule": (_T + "test_mac_board_lines.py",),
+    "ShipWords": (_T + "test_mac_board_lines.py",),
+    "IdeaCard": (_T + "test_mac_board_lines.py",),
     # The other invariants a Swift-reading test guards.
     "DetailTab": (_T + "test_detail_tabs.py",),
     "CardActionWeight": (_T + "test_card_action_weight.py",

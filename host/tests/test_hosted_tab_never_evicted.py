@@ -394,9 +394,9 @@ def test_pool_labels_are_all_different(daemon, tmp_path, monkeypatch):
 
 
 def test_the_panels_launch_window_is_the_daemons_delivery_wait():
-    swift = (REPO / "panel/Sources/BobPanel/ChiefTeam.swift").read_text()
+    swift = (REPO / "panel/Sources/BobPanel/LeadTabs.swift").read_text()
     hit = re.search(r"launchWindowSeconds(?::\s*Double)?\s*=\s*(\d+)", swift)
-    assert hit, "ChiefTeamRules states no launch window"
+    assert hit, "LeadTabs states no launch window"
     assert int(hit.group(1)) == chief.DELIVERY_WAIT_SECONDS
 
 
@@ -404,13 +404,13 @@ def test_the_panel_ages_the_launch_window_against_its_own_clock():
     """The snapshot's clock stands still while nothing changes, so a quiet
     fleet's rowless tab read "starting" long past the window."""
     panel = REPO / "panel/Sources/BobPanel"
-    view = (panel / "FleetTileView.swift").read_text()
+    view = (panel / "AgentsColumn.swift").read_text()
     calls = re.findall(r"rowlessWords\(\s*openedAt:[^)]*asOf:([^)]*\)?)", view)
     assert calls, "the Lead tile draws no resting words"
     assert all("generatedAt" not in c for c in calls), calls
     assert "TimelineView(.periodic" in view
-    rules = (panel / "FleetTiles.swift").read_text()
-    assert "ChiefTeamRules.restingWords(openedAt: openedAt, asOf: asOf)" in rules
+    rules = (panel / "AgentOrder.swift").read_text()
+    assert "LeadTabs.restingWords(openedAt: openedAt, asOf: asOf)" in rules
 
 
 # --- a leftover registry file in another account's folder -------------------

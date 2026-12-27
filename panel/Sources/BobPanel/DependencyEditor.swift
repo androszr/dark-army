@@ -88,17 +88,17 @@ struct DependencyEditor: View {
                 let title = dep?.title ?? cards.first { $0.id == id }?.title ?? ""
                 HStack(spacing: 8) {
                     Text(title.isEmpty ? "untitled" : title)
-                        .font(.system(size: 11))
+                        .lookFont(.body)
+                        .foregroundStyle(Look.text)
                         .fixedSize(horizontal: false, vertical: true)
                     if let dep {
                         Text(Self.word(dep))
-                            .font(.system(size: 10))
-                            .foregroundStyle(dep.met ? Theme.phosphor : Theme.dim)
+                            .lookFont(.detail)
+                            .foregroundStyle(dep.met ? Look.accent : Look.muted)
                     }
                     if let onOpen, cards.contains(where: { $0.id == id }) {
                         Button("Open \u{2197}") { onOpen(id) }
-                            .buttonStyle(.link)
-                            .font(.system(size: 10))
+                            .buttonStyle(.look(.quiet, .small))
                             .disabled(!canOpen)
                             .help(canOpen ? "Open this card"
                                   : "Save or discard your changes first")
@@ -106,12 +106,9 @@ struct DependencyEditor: View {
                             .clickable(canOpen)
                     }
                     Spacer(minLength: 8)
-                    Button("\u{2715}") {
+                    BoardLineClose(words: "Stop waiting on \(title)") {
                         write(ids.filter { $0 != id })
                     }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Stop waiting on \(title)")
-                    .clickable()
                 }
             }
             let options = Self.choices(root: root, selfId: selfId,
@@ -124,15 +121,16 @@ struct DependencyEditor: View {
                         }
                     }
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.look(.plain, .small))
+                .menuIndicator(.hidden)
                 .fixedSize()
-                .controlSize(.small)
                 .accessibilityLabel("Add a card this one waits on")
                 .clickable()
             } else if ids.isEmpty, !emptyNote.isEmpty {
                 Text(emptyNote)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
             }
         }
     }

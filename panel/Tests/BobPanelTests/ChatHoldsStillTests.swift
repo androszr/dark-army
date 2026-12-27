@@ -498,7 +498,6 @@ final class ChatHoldsStillTests: XCTestCase {
     /// The column on the dashboard: a question joining his queue above the
     /// chat moves the chat's own scroll, never the column's.
     func testAQueuedQuestionAboveTheColumnsChatLeavesTheWordsWhereTheyAre() throws {
-        ChiefTeamChoice.shared.chatHere = false
         MissionTabChoice.shared.selected = "chief"
         MissionTabChoice.shared.flipped = false
         defer { MissionTabChoice.shared.selected = "" }
@@ -509,12 +508,12 @@ final class ChatHoldsStillTests: XCTestCase {
         let above = Above()
         let session = self.session
         let column = ChiefColumn<AnyView, AnyView, AnyView>(
-            client: client, missionShown: false, missionOpen: false,
+            client: client, missionShown: false,
             hasOwnQuestion: false, onOpenChief: {},
             asks: { AnyView(QueueStandIn(above: above)) },
             chat: { AnyView(MissionChatPane(session: session, client: client, status: "ready",
                                             name: "Holds", canSend: true, chips: false)) },
-            team: { AnyView(Color.clear.frame(height: 100)) })
+            agents: { _, _ in AnyView(Color.clear.frame(height: 100)) })
         above.height = 40
         let (host, window) = mount(column, width: 400, height: 900)
         XCTAssertTrue(PumpWait.until {

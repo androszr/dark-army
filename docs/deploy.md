@@ -1,7 +1,7 @@
 # Deploy
 
-The board's **Deploy** group sits in the Mac's Ship panel (the box in the
-Board's toolbar) and under Done on the phone. It lists, per project, what is merged to main but not yet on the
+The board's **Deploy** group is the Mac's Ship panel (the box in the
+Board's toolbar) and the phone's Ship page, where its press reads **Ship**. It lists, per project, what is merged to main but not yet on the
 project's remote: the cards whose merge commit is unpushed, the other commits
 beside them and the files nobody has committed. One press, **DEPLOY** on a
 project or **DEPLOY ALL**, reviews it, fixes what the review finds, checks it
@@ -583,8 +583,11 @@ Face ID and the receipt token like every write.
 counts, the run line and its tone). It is Foundation-only and **the whole
 file** is byte-equal between `panel/Sources/BobPanel/` and `ios/BobPhone/`,
 pinned and run by `test_deploy_rules.py`. The Mac draws `DeployGroupView`
-under the last row of the board's row stack, observing `BoardFeed`; a card
-row reveals the card. The phone draws the same group on its Ship page
+in the Ship panel, one card for each project, observing `BoardFeed`, with the
+phone's words (`ShipWords`, byte-equal); a card row reveals the card. Each
+press opens one question with the destination in it, *Ship all* sends exactly
+the projects its question named, and an answer to a question whose facts have
+moved sends nothing. The phone draws the same group on its Ship page
 (`ShipView`, pushed from Done), with `deploy_writable` for the presses and
 each asked once; a card row opens the card. Neither client derives a fact. An
 armed press or an open question goes, and old refusals clear, whenever

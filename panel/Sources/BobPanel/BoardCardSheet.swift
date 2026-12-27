@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The new-card form, in a window of its own. A saved card's window is
-/// `CardWindowView`; the two share nothing but the draft's shape.
+/// `CardWindowView`; the two share the draft's shape and the form parts.
 struct BoardCardSheet: View {
     /// Not observed: the sheet redrew on every 2–4 s frame while it watched
     /// the whole client. It reads the board through `boardFeed` and the few
@@ -50,41 +50,44 @@ struct BoardCardSheet: View {
 
     @State private var revealReason: ComposerPhase.Reveal = .resumed
 
-    @FocusState private var ideaFocused: Bool
+    /// The press whose answer is awaited; Stop forgets it.
+    @State private var preparePress = 0
 
-    @FocusState private var titleFocused: Bool
-
-    @FocusState private var summaryFocused: Bool
-
-    @FocusState private var promptFocused: Bool
+    /// The window's width, which stands the choices beside the words or
+    /// under them.
+    @State private var room: CGFloat = CardWindowMetrics.defaultWidth
 
     private var board: Board { boardFeed.board }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
                 Text("New card")
-                    .font(Theme.Text.title.prose(.semibold))
-                    .foregroundStyle(Theme.text)
+                    .lookFont(.lead)
+                    .foregroundStyle(Look.text)
+                    .accessibilityAddTraits(.isHeader)
+                if phaseTwoVisible, revealReason == .prepared {
+                    LookTag(words: "Prepared by Dark Army", symbol: "checkmark", tone: .good)
+                }
                 Spacer(minLength: 8)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
             refusalBanner
-            Divider()
+            Rectangle().fill(Look.line).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    fields
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .dropDestination(for: URL.self) { urls, _ in
-                    guard !state.composerSaving else { return false }
-                    attach(urls: urls)
-                    return true
-                }
+                fields
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dropDestination(for: URL.self) { urls, _ in
+                        guard !state.composerSaving else { return false }
+                        attach(urls: urls)
+                        return true
+                    }
             }
-            GlassReader { on in if !on { Divider() } }
+            GlassReader { on in
+                if !on { Rectangle().fill(Look.line).frame(height: 1) }
+            }
             footer
                 .floatingGlassBar()
         }
@@ -92,21 +95,19 @@ struct BoardCardSheet: View {
         // never a frame here: that floor is capped to the screen at a large
         // panel scale, and a view minimum inside a shorter window overflowed it.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        .background(Look.canvas)
         .preferredColorScheme(.dark)
         .onAppear {
-            // New card opens with no first responder. Holding right Command
-            // then hits MacWhisper's noActiveTextFieldFound and types nowhere.
+            // Holding right Command with no box focused hits MacWhisper's
+            // noActiveTextFieldFound and types nowhere; the idea box takes
+            // the keys itself (`LookField`'s `starts`).
             let s = feed.dictation
             DictationFocus.logGate(
                 whisper: s.macwhisperInstalled,
                 trusted: s.accessibilityTrusted,
                 label: s.shortcutLabel)
-            summaryFocused = true
-            DispatchQueue.main.async {
-                summaryFocused = true
-                DictationFocus.promote(reason: "new-card")
-            }
+            DispatchQueue.main.async { DictationFocus.promote(reason: "new-card") }
         }
     }
 
@@ -115,148 +116,40 @@ struct BoardCardSheet: View {
     @ViewBuilder
     private var refusalBanner: some View {
         if let note = state.refusals[BoardState.newCard], !note.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(Theme.attention)
-                    .accessibilityHidden(true)
-                Text(note)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.attention)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
-            .background(Theme.attention.opacity(0.12))
+            LookBanner(tone: .warning, title: "The card was not added", detail: note)
+                .textSelection(.enabled)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
         }
     }
 
     private var phaseTwoVisible: Bool { state.composerExpanded }
 
+    private var dictates: Bool { feed.dictation.available }
+
+    /// The words on the left, the choices beside them, or under them in a
+    /// narrow window. One layout, so a box keeps its caret while the window
+    /// is resized.
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Composer-only, and first: the one box you can fill instead of
-            // the four below it. Deliberately not on an existing card — this
-            // is scratch for writing a card, not a field a card carries.
-            field("Your idea",
-                  "Type the whole thought here and press Prepare — Dark Army "
-                  + "drafts the title, the plain words, the instructions "
-                  + "and the specialists below, all still yours to "
-                  + "correct. Or press fill in myself below.",
-                  accessory: {
-                if feed.dictation.available {
-                    DictateButton(focus: { ideaFocused = true })
-                }
-            }) {
-                TextEditor(text: $editor.draft.idea)
-                    .focused($ideaFocused)
-                    .font(.system(size: 12))
-                    .frame(height: 72)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .overlay(Rectangle()
-                        .strokeBorder(Theme.control, lineWidth: 1))
-            }
-            // Directly under the box it reads, so the fields it writes sit
-            // below the press. The phone's composer already does this; the
-            // button used to live under Assistant / Project, which hid the
-            // flow the idea field's own hint describes.
-            VStack(alignment: .leading, spacing: 3) {
+        let across = room >= 860
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        return across {
+            VStack(alignment: .leading, spacing: 14) {
+                // First: the one box you can fill instead of the ones below
+                // it. Scratch for writing a card, not a field a card carries.
+                LookField("Your idea", text: $editor.draft.idea,
+                          hint: "Write what you want in your own words.",
+                          dictates: dictates, tall: phaseTwoVisible ? 72 : 130, starts: true)
+                // Directly under the box it reads, so the fields it writes
+                // sit below the press.
                 prepareRow
-                if !prepareNote.isEmpty {
-                    Text(prepareNote)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !preparing,
-                   let missing = PrepareGate.missing(
-                        summaryEmpty: prepareInputEmpty,
-                        toolEmpty: editor.draft.tool.isEmpty,
-                        rootEmpty: editor.draft.root.isEmpty) {
-                    Text(missing)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !phaseTwoVisible {
-                    Button(ComposerPhase.fillMyselfLabel) {
-                        revealReason = .manual
-                        state.revealPhaseTwo()
-                    }
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .clickable()
-                }
+                composerAttachments
+                if phaseTwoVisible { composerPhaseTwo }
             }
-            composerAttachments
-            // Composer only: a saved card draws this same block in its
-            // lead (`identityLine`, search `field("Assistant"` there), so
-            // the editor under MORE does not draw the row twice. Two call
-            // sites on purpose, not one helper: two pins read them by
-            // their opening line. Change both together.
-            field("Assistant", "Who takes it when it starts.") {
-                // The same mark row the card face draws, so the choice
-                // looks identical in both places — plus the labelled route
-                // back to unassigned, which lives here and only here: it
-                // costs the model choice too, so it is a deliberate act
-                // rather than something a stray click on a card can do.
-                //
-                // Never a menu: where the row cannot tell the truth — nothing
-                // offered, or a card naming an assistant no longer offered —
-                // an inert word chip says so and answers no press.
-                if ProviderChoice.wordChipOnly(tools: composerOffered,
-                                               selected: composerShown) {
-                    Text(editor.draft.tool.isEmpty ? ProviderChoice.nobody
-                                                  : editor.draft.tool)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-                        .accessibilityLabel(ProviderChoice.groupLabel)
-                        .accessibilityValue(ProviderChoice.value(
-                            selected: editor.draft.tool,
-                            name: ProviderMark.displayName))
-                } else {
-                    ProviderSwitch(tools: composerOffered, installed: board.installed,
-                                   selected: composerShown,
-                                   interactive: true,
-                                   showsNobody: true,
-                                   pick: { picked in
-                                       if let write = ProviderChoice.write(
-                                           picked: picked, tool: editor.draft.tool,
-                                           model: editor.draft.model,
-                                           localModels: board.localModels) {
-                                           editor.draft.tool = write.tool
-                                           editor.draft.model = write.model
-                                           if ProviderChoice.isLocalModel(write.model) {
-                                               PanelAnalytics.track("local_model_chosen",
-                                                                    ["surface": "card",
-                                                                     "backend": "ollama"])
-                                           }
-                                       }
-                                   })
-                }
-            }
-            if composerShown == ProviderChoice.local {
-                localModelField(selection: Binding(
-                    get: { editor.draft.model },
-                    set: { picked in
-                        if picked != editor.draft.model {
-                            PanelAnalytics.track("local_model_chosen",
-                                                 ["surface": "card",
-                                                  "backend": "ollama"])
-                        }
-                        editor.draft.model = picked
-                    }))
-            }
-            field("Kind", "Build writes code; Scout investigates and writes a report.") {
-                kindControl
-            }
-            if phaseTwoVisible { composerPhaseTwo }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            choices
+                .frame(maxWidth: room >= 860 ? 340 : .infinity)
         }
         // The view-side half of the store's clear-on-retool: switching
         // assistant re-narrows the menu and puts the choice back to
@@ -276,13 +169,7 @@ struct BoardCardSheet: View {
         // list no longer offers the chosen level puts it back to Default.
         // The store judges the (tool, model, effort) triple itself.
         .onChange(of: editor.draft.model) {
-            if !editor.draft.effort.isEmpty,
-               !Board.effortOptions(efforts: board.efforts,
-                                    tool: editor.draft.tool,
-                                    model: editor.draft.model)
-                    .contains(editor.draft.effort) {
-                editor.draft.effort = ""
-            }
+            if !effortLevels.contains(editor.draft.effort) { editor.draft.effort = "" }
         }
         // Every route that opens or replaces the composer bumps the
         // generation, and this view keeps its identity (and its `@State`)
@@ -294,123 +181,256 @@ struct BoardCardSheet: View {
             suggestedRoot = ""
             revertRoot = ""
             revealReason = .resumed
+            prepareNote = ""
+            attachNote = ""
+            forgetPrepare()
         }
     }
 
-    /// The composer's second phase, in the order Prepare fills it: the
-    /// project first (Prepare needs one), then what the card says, then
-    /// the objective and the faces. Unchanged in substance from before the
-    /// saved-card editor was regrouped; only lifted into a var of its own.
+    // MARK: - The choices
+
+    private var choices: some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: 12) {
+                projectRow
+                assistantField
+                if composerShown == ProviderChoice.local { localModelRow }
+                HStack {
+                    LookFormLabel("Kind")
+                    Spacer(minLength: 8)
+                    LookSegments(items: [(id: "", title: "Build"),
+                                         (id: "scout", title: "Scout")],
+                                 choice: $editor.draft.kind)
+                }
+                fine("Build writes code; Scout investigates and writes a report.")
+                if phaseTwoVisible {
+                    modelRow
+                    effortRow
+                    priorityRow
+                    areaRow
+                }
+            }
+        }
+    }
+
+    private func fine(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.fine)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The dispatch guard refuses any root but these, so offering one here
+    /// would be a card that cannot be started and does not say why.
+    @ViewBuilder
+    private var projectRow: some View {
+        LookChoiceRow("Project", value: projectBinding, choices: projectChoices)
+        // Gated on the revert slot, not on `offer`: while the line is up
+        // `suggestedRoot` *is* the picker's root.
+        if !revertRoot.isEmpty { suggestionRow() }
+        if editor.draft.root.isEmpty {
+            fine("Only folders Dark Army has an open window for.")
+        }
+    }
+
+    private var projectChoices: [(id: String, title: String)] {
+        let listed = board.projects.map { (id: $0.root, title: $0.name) }
+        let root = editor.draft.root
+        guard !root.isEmpty, !listed.contains(where: { $0.id == root }) else {
+            return [(id: "", title: "None")] + listed
+        }
+        return [(id: "", title: "None"),
+                (id: root, title: editor.draft.project.isEmpty ? root : editor.draft.project)]
+            + listed
+    }
+
+    /// The same mark row the card draws, so the choice looks identical in
+    /// both places — plus the labelled route back to unassigned, which costs
+    /// the model choice too. Never a menu: where the row cannot tell the
+    /// truth — nothing offered, or a card naming an assistant no longer
+    /// offered — an inert word says so and answers no press.
+    private var assistantField: some View {
+        HStack(spacing: 8) {
+            LookFormLabel("Assistant")
+            Spacer(minLength: 8)
+            if ProviderChoice.wordChipOnly(tools: composerOffered,
+                                           selected: composerShown) {
+                LookTag(words: editor.draft.tool.isEmpty ? ProviderChoice.nobody
+                                                         : editor.draft.tool)
+                    .accessibilityLabel(ProviderChoice.groupLabel)
+                    .accessibilityValue(ProviderChoice.value(
+                        selected: editor.draft.tool,
+                        name: ProviderMark.displayName))
+            } else {
+                ProviderSwitch(tools: composerOffered, installed: board.installed,
+                               selected: composerShown,
+                               interactive: true,
+                               showsNobody: true,
+                               pick: { picked in
+                                   guard let write = ProviderChoice.write(
+                                       picked: picked, tool: editor.draft.tool,
+                                       model: editor.draft.model,
+                                       localModels: board.localModels) else { return }
+                                   editor.draft.tool = write.tool
+                                   editor.draft.model = write.model
+                                   if ProviderChoice.isLocalModel(write.model) {
+                                       countLocal(write.model)
+                                   }
+                               })
+            }
+        }
+        .frame(minHeight: Look.Size.row)
+    }
+
+    /// Counted anonymously when a person picks a local or routed model;
+    /// opening a draft that already names one counts nothing.
+    private func countLocal(_ picked: String) {
+        if board.isRouter(picked) {
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "card", "backend": "router"])
+        } else if ProviderChoice.isLocalModel(picked) || board.isLocal(picked) {
+            PanelAnalytics.track("local_model_chosen",
+                                 ["surface": "card", "backend": "ollama"])
+        }
+    }
+
+    private var modelChoice: Binding<String> {
+        Binding(get: { editor.draft.model }, set: { picked in
+            if picked != editor.draft.model { countLocal(picked) }
+            editor.draft.model = picked
+        })
+    }
+
+    /// Which local model runs a card on Local — the models Ollama listed on
+    /// this Mac, with no Default (a local card always names one) — and the
+    /// daemon's caveat under it.
+    @ViewBuilder
+    private var localModelRow: some View {
+        let listed = board.localModels
+        let model = editor.draft.model
+        LookChoiceRow("Local model", value: modelChoice,
+                      choices: (listed.contains(model) || model.isEmpty
+                                ? listed : [model] + listed)
+                        .map { (id: $0, title: Board.modelLabel($0)) })
+        if !board.localNote.isEmpty { fine(board.localNote) }
+    }
+
+    /// Absent, not empty, when there is nothing to choose from: an older
+    /// daemon sends no catalogue, no assistant is chosen yet, or the
+    /// assistant has no models Dark Army ships. Under Local the model is
+    /// chosen right under the assistant (`localModelRow`).
+    @ViewBuilder
+    private var modelRow: some View {
+        if composerShown != ProviderChoice.local, !shownModelOptions.isEmpty {
+            LookChoiceRow("Model", value: modelChoice,
+                          choices: [(id: "", title: "Default")]
+                            + shownModelOptions.map { (id: $0, title: Board.modelLabel($0)) })
+            fine("An alias like \"opus\" always means the newest of that family; a full "
+                 + "name pins one exactly. Default lets the assistant decide.")
+            // The one honest warning, in the daemon's words: free and
+            // private, but much weaker and slower. A caveat, not an error.
+            if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
+                fine(board.localNote)
+            }
+            if board.isRouter(editor.draft.model), !board.routerNote.isEmpty {
+                fine(board.routerNote)
+            }
+        }
+    }
+
+    private var effortLevels: [String] {
+        Board.effortOptions(efforts: board.efforts, tool: editor.draft.tool,
+                            model: editor.draft.model)
+    }
+
+    /// Only the levels the chosen assistant **and model** accept are offered,
+    /// so the choice cannot name one the store would refuse.
+    @ViewBuilder
+    private var effortRow: some View {
+        if !effortLevels.isEmpty {
+            LookChoiceRow("Effort", value: $editor.draft.effort,
+                          choices: [(id: "", title: "Default")]
+                            + effortLevels.map { (id: $0, title: $0) })
+            fine("How hard the model thinks: lower is quicker and cheaper, higher is slower "
+                 + "and more thorough. Default lets the assistant decide.")
+        }
+    }
+
+    /// A number outside 0 to 100 is said under the box the moment it is
+    /// typed, in the store's own words, rather than found out at Save.
+    @ViewBuilder
+    private var priorityRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            LookField("How soon, 0 to 100", text: $editor.draft.priority,
+                      problem: PriorityInput.problem(editor.draft.priority) ?? "")
+                .frame(maxWidth: 170)
+            Text(HowSoonRule.words(editor.draft.priority))
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+        }
+        fine("Empty means no opinion, and sorts with the zeroes at the bottom of the column. "
+             + "The number decides the order; dragging only rearranges cards that share one.")
+    }
+
+    private var areaRow: some View {
+        LookChoiceRow("Area", value: Areas.all.first { $0.slug == editor.draft.area }?.name
+                      ?? "None") {
+            LookChoiceList(label: "Area", value: $editor.draft.area,
+                           choices: [(id: "", title: "None")]
+                            + Areas.all.map { (id: $0.slug, title: AreaGrid.label($0)) })
+        }
+    }
+
+    // MARK: - The words
+
+    /// The composer's second phase, in the order Prepare fills it: what the
+    /// card says, what it waits on, then the objective and the faces.
     @ViewBuilder
     private var composerPhaseTwo: some View {
         if let words = ComposerPhase.caption(for: revealReason) {
             Text(words)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        projectField
-        titleField
-        summaryField
-        modelField
-        effortField
-        areaPicker
-        dependencyPicker
-        priorityField
+        LookField("Title", text: $editor.draft.title, hint: "One line naming the work.",
+                  many: true, dictates: dictates)
+        // Above the instructions: this is the half of the card that gets
+        // shown on the board, to whoever walks past. Neither box takes keys
+        // while it holds a preview: saving that would replace the whole of
+        // somebody's words with their opening.
+        LookField("In plain words", text: $editor.draft.summary,
+                  hint: editor.draft.summaryTruncated ? "Fetching the whole text\u{2026}"
+                    : "What this is for, so somebody who will never read the instructions "
+                    + "can tell what the board is saying.",
+                  dictates: dictates, tall: 72)
+            .disabled(editor.draft.summaryTruncated)
         instructionsField
-        // The objective, typed before the card exists. Composer only:
-        // a saved card edits these in `OutcomeEditor` under the
-        // revision guard, and a second box here would be a second
-        // writer. Prepare fills an *empty* box and never a typed one
-        // — the one place a suggestion is not allowed to win.
-        field("Who benefits",
-              "Who this work is for. Dark Army suggests one on "
-              + "Prepare; a box you have filled keeps your words.") {
-            WrappingField("", text: $editor.draft.outcome.beneficiary, lines: 1...4)
-                .font(Theme.Text.body.prose())
-        }
-        field("Intended benefit",
-              "What good it should do for them, in a sentence or "
-              + "three. Handed to the assistant under the instructions.") {
-            WrappingField("", text: $editor.draft.outcome.intendedBenefit, lines: 2...8)
-                .font(Theme.Text.body.prose())
-        }
-        field("Success criterion",
-              "One observable sentence a person could check. The plan "
-              + "answers it, the checker reports against it, and only "
-              + "you accept the outcome.") {
-            WrappingField("", text: $editor.draft.outcome.successCriterion, lines: 2...8)
-                .font(Theme.Text.body.prose())
-        }
+        dependencyPicker
+        // The objective, typed before the card exists. A saved card edits
+        // these in `OutcomeEditor` under the revision guard. Prepare fills
+        // an *empty* box and never a typed one.
+        LookField("Who benefits", text: $editor.draft.outcome.beneficiary,
+                  hint: "Who this work is for. A box you have filled keeps your words.",
+                  many: true)
+        LookField("Intended benefit", text: $editor.draft.outcome.intendedBenefit,
+                  hint: "What good it should do for them, in a sentence or three.",
+                  many: true)
+        LookField("Success criterion", text: $editor.draft.outcome.successCriterion,
+                  hint: "One observable sentence a person could check. The plan answers it, "
+                    + "the checker reports against it, and only you accept the outcome.",
+                  many: true)
         composerSpecialists
         specialistObservation
     }
 
-    private var projectField: some View {
-        field("Project", "Only folders Dark Army has an open window for.") {
-            Picker("", selection: projectBinding) {
-                // The dispatch guard refuses any other root, so offering
-                // one here would be a card that cannot be started and
-                // does not say why until it is dropped into In progress.
-                Text("—").tag("")
-                ForEach(board.projects) { project in
-                    Text(project.name).tag(project.root)
-                }
-            }
-            .clickable()
-            .labelsHidden()
-            .font(.system(size: 12))
-            // Gated on the revert slot, not on `offer`: while the
-            // line is up `suggestedRoot` *is* the picker's root, so
-            // the offer guard would read the live state as nothing.
-            if !revertRoot.isEmpty { suggestionRow() }
-        }
-    }
-
-    private var titleField: some View {
-        field("Title", "One line naming the work.", accessory: {
-            if feed.dictation.available {
-                DictateButton(focus: { titleFocused = true })
-            }
-        }) {
-            TextField("", text: $editor.draft.title, axis: .vertical)
-                .wrappingBox(lines: 1...3)
-                .font(.system(size: 13))
-                .focused($titleFocused)
-        }
-    }
-
-    /// Deliberately above the instructions, and deliberately the wider
-    /// box of the two on first read: this is the half of the card that
-    /// gets shown in the column, on the board, to whoever walks past.
-    private var summaryField: some View {
-        field("In plain words",
-              "What this is for, so somebody who will never read the "
-              + "instructions can tell what the board is saying."
-              + (feed.dictation.available
-                 ? " Hold, speak, release — the words land in this box." : ""),
-              accessory: {
-            if feed.dictation.available {
-                DictateButton(focus: { summaryFocused = true })
-            }
-        }) {
-            TextEditor(text: $editor.draft.summary)
-                // Not editable while this is a preview. The board's live
-                // payload carries only the first part of a long description,
-                // and typing into that and saving would replace the whole of
-                // somebody's paragraph with its opening — no warning, no
-                // undo. Disabled rather than hidden, so the text that *is*
-                // here can still be read while the rest arrives.
-                .disabled(editor.draft.summaryTruncated)
-                .opacity(editor.draft.summaryTruncated ? 0.55 : 1)
-                .focused($summaryFocused)
-                .font(.system(size: 12))
-                .frame(height: 56)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .overlay(Rectangle()
-                    .strokeBorder(Theme.hair, lineWidth: 1))
-        }
+    private var instructionsField: some View {
+        LookField("Instructions", text: $editor.draft.prompt,
+                  hint: editor.draft.promptTruncated
+                    ? "Loading the full text — Save is held until it arrives."
+                    : "Handed to the assistant exactly as written here.",
+                  mono: true, dictates: dictates, tall: 180)
+            .disabled(editor.draft.promptTruncated)
     }
 
     /// The draft's row: the daemon's tools with Local beside Claude, and the
@@ -431,223 +451,26 @@ struct BoardCardSheet: View {
                                                           tool: editor.draft.tool))
     }
 
-    /// Which local model runs a card on Local — the models Ollama listed on
-    /// this Mac, with no Default (a local card always names one) — and the
-    /// daemon's caveat under it.
-    @ViewBuilder
-    private func localModelField(selection: Binding<String>) -> some View {
-        let listed = board.localModels
-        let choices = listed.contains(selection.wrappedValue)
-            || selection.wrappedValue.isEmpty
-            ? listed : [selection.wrappedValue] + listed
-        field("Local model", "Which model Ollama runs on this Mac.") {
-            Picker("", selection: selection) {
-                ForEach(choices, id: \.self) { model in
-                    Text(Board.modelLabel(model)).tag(model)
-                }
-            }
-            .clickable()
-            .labelsHidden()
-            .font(.system(size: 12))
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        if !board.localNote.isEmpty {
-            Text(board.localNote)
-                .font(Theme.Text.micro.prose())
-                .foregroundStyle(Theme.subtle)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// A **full-width row of its own**, directly under the assistant it
-    /// belongs to, rather than a third column beside it. A pinned model
-    /// id is long (`claude-sonnet-5[1m]`), and a third of the sheet's
-    /// width truncated exactly the part that distinguishes one entry
-    /// from the next — which is the whole choice.
-    ///
-    /// Absent, not empty, when there is nothing to choose from: an
-    /// older daemon sends no catalogue, no assistant is chosen yet, or
-    /// the assistant has no models Dark Army ships. A picker whose only row
-    /// is "Default" is a promise with nothing behind it.
-    @ViewBuilder
-    private var modelField: some View {
-        // Under Local the model is chosen right under the assistant row
-        // (`localModelField`); here the list holds every other model.
-        if composerShown != ProviderChoice.local,
-           !shownModelOptions.isEmpty {
-            field("Model",
-                  "Which model the assistant runs on. An alias like "
-                  + "\"opus\" always means the newest of that family; a "
-                  + "full name pins one exactly. Default lets the "
-                  + "assistant decide.") {
-                Picker("", selection: $editor.draft.model) {
-                    Text("Default").tag("")
-                    ForEach(shownModelOptions, id: \.self) { model in
-                        Text(Board.modelLabel(model)).tag(model)
-                    }
-                }
-                .clickable()
-                .labelsHidden()
-                .font(.system(size: 12))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Counted anonymously when a person picks a local choice;
-                // opening a card that already names one (the draft equals
-                // what the window was opened with) counts nothing.
-                .onChange(of: editor.draft.model) { _, picked in
-                    if board.isLocal(picked) {
-                        PanelAnalytics.track("local_model_chosen",
-                                             ["surface": "card",
-                                              "backend": "ollama"])
-                    }
-                    if board.isRouter(picked) {
-                        PanelAnalytics.track("local_model_chosen",
-                                             ["surface": "card",
-                                              "backend": "router"])
-                    }
-                }
-            }
-            // The one honest warning, in the daemon's words, under a picker
-            // holding a local choice: free and private, but much weaker and
-            // slower. Amber-free on purpose — a caveat, not an error.
-            if board.isLocal(editor.draft.model), !board.localNote.isEmpty {
-                Text(board.localNote)
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.subtle)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if board.isRouter(editor.draft.model), !board.routerNote.isEmpty {
-                Text(board.routerNote)
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.subtle)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// The reasoning effort, directly under the model it depends on. Absent,
-    /// not empty, on the same terms as `modelField`: an older daemon sends no
-    /// catalogue, no assistant is chosen, or the assistant has no levels. Only
-    /// the levels the chosen assistant **and model** accept are offered, so
-    /// the choice cannot name one the store would refuse.
-    @ViewBuilder
-    private var effortField: some View {
-        let levels = Board.effortOptions(efforts: board.efforts,
-                                         tool: editor.draft.tool,
-                                         model: editor.draft.model)
-        if !levels.isEmpty {
-            field("Effort",
-                  "How hard the model thinks on each answer: lower is "
-                  + "quicker and cheaper, higher is slower and more "
-                  + "thorough. Default lets the assistant decide.") {
-                Picker("", selection: $editor.draft.effort) {
-                    Text("Default").tag("")
-                    ForEach(levels, id: \.self) { level in
-                        Text(level).tag(level)
-                    }
-                }
-                .clickable()
-                .labelsHidden()
-                .font(.system(size: 12))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-
-    /// The importance number. **Absent, never inert**, against a
-    /// daemon that does not know the column: it would drop the field
-    /// and then 400 an update whose only named field was dropped.
-    ///
-    /// A plain number box rather than a stepper or bands: the scale is
-    /// the helper's, a person correcting a 60 to a 75 is typing two
-    /// characters, bands would quantise the helper's own answers, and
-    /// a stepper needs thirty presses. A number outside 0–100 is said
-    /// beside the box the moment it is typed, in the store's own words,
-    /// rather than found out at Save.
-    /// Drawn on the composer too: there it rides `boardCreate`'s
-    /// named `priority` argument (sent only when typed), on the
-    /// editor it rides `board_update`'s field dict.
-    private var priorityField: some View {
-        field("Priority",
-              "How important this work is, 0–100. Dark Army suggests one "
-              + "when the card is written; empty means no opinion, "
-              + "and sorts with the zeroes at the bottom of the "
-              + "column. The number decides the order, so dragging "
-              + "only rearranges cards that share one.") {
-            HStack(spacing: 8) {
-                TextField("0–100", text: $editor.draft.priority)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Theme.mono(12))
-                    .frame(width: 90, alignment: .leading)
-                if let problem = PriorityInput.problem(editor.draft.priority) {
-                    Text(problem)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.amber)
-                        .accessibilityLabel("Priority problem: " + problem)
-                }
-            }
-        }
-    }
-
-    private var instructionsField: some View {
-        field("Instructions",
-              editor.draft.promptTruncated
-              ? "Loading the full text — Save is held until it arrives."
-              : "Handed to the assistant verbatim, as one argument. No "
-              + "shell sees it.",
-              accessory: {
-            if feed.dictation.available {
-                DictateButton(focus: { promptFocused = true })
-            }
-        }) {
-            TextEditor(text: $editor.draft.prompt)
-                // Not editable while this is a preview. The board's live
-                // payload carries only the first part of a long prompt, and
-                // typing into that and saving would replace the whole of
-                // somebody's instructions with its opening — no warning, no
-                // undo. Disabled rather than hidden, so the text that *is*
-                // here can still be read while the rest arrives.
-                .disabled(editor.draft.promptTruncated)
-                .opacity(editor.draft.promptTruncated ? 0.55 : 1)
-                .focused($promptFocused)
-                .font(.system(size: 12, design: .monospaced))
-                .frame(minHeight: 150)
-                .scrollContentBackground(.hidden)
-                .padding(4)
-                .overlay(Rectangle()
-                    .strokeBorder(Theme.hair, lineWidth: 1))
-        }
-    }
-
-    /// Area is card metadata and stays editable independently of the stages.
-    @ViewBuilder private var areaPicker: some View {
-        Text("Area").font(Theme.mono(11, weight: .semibold))
-        AreaGrid(selected: $editor.draft.area)
-    }
-
-    /// The waits-on box, composer only and only once the draft names a
-    /// project (the choices are that project's unfinished cards). The saved
-    /// card's WAITS ON section draws the same `DependencyEditor`. Prepare
-    /// fills it only while empty; Create sends it.
+    /// Only once the draft names a project (the choices are that project's
+    /// unfinished cards). Prepare fills it only while empty; Create sends it.
     @ViewBuilder private var dependencyPicker: some View {
         if !editor.draft.root.isEmpty {
-            Text("Waits on").font(Theme.mono(11, weight: .semibold))
-            DependencyEditor(selected: $editor.draft.blockedBy,
-                             root: editor.draft.root, cards: board.cards)
+            VStack(alignment: .leading, spacing: 5) {
+                LookFormLabel("Waits on")
+                DependencyEditor(selected: $editor.draft.blockedBy,
+                                 root: editor.draft.root, cards: board.cards,
+                                 emptyNote: "Waits on nothing.")
+            }
         }
     }
 
-    /// Composer only: on a real card the declared stages already have
-    /// `specialistObservation` and `CrewBand` speaking for them, and a face
-    /// there would read as a stage that ran. Nothing at all is drawn while no
-    /// stage parses — the grid's own rule — so an unprepared composer never
-    /// shows a lone caption over nothing.
+    /// Nothing at all is drawn while no stage parses — the grid's own rule —
+    /// so an unprepared composer never shows a lone caption over nothing.
     @ViewBuilder
     private var composerSpecialists: some View {
         if !Specialists.parse(editor.draft.workflow).isEmpty {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Expected specialists")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
+            VStack(alignment: .leading, spacing: 5) {
+                LookFormLabel("Expected specialists")
                 SpecialistGrid(stages: Specialists.parse(editor.draft.workflow))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -655,69 +478,68 @@ struct BoardCardSheet: View {
     }
 
     private var specialistObservation: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Observed by Dark Army")
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            Text("Observed specialists appear only after the card starts.")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.subtle)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        fine("Observed specialists appear only after the card starts.")
     }
 
-    private func field<Content: View>(_ label: String, _ hint: String,
-                                      @ViewBuilder _ content: () -> Content)
-        -> some View {
-        field(label, hint, accessory: { EmptyView() }) {
-            content()
-        }
-    }
-
-    private func field<Content: View, Accessory: View>(
-        _ label: String, _ hint: String,
-        @ViewBuilder accessory: () -> Accessory,
-        @ViewBuilder _ content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(label).font(Theme.prose(13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Spacer(minLength: 0)
-                accessory()
-            }
-            // The words beside the box are its name and its help for a
-            // screen reader too: a bare `TextField("")` under a `Text`
-            // label reads as "text field", which is every box on the
-            // card sounding the same.
-            content()
-                .accessibilityLabel(label)
-                .accessibilityHint(hint)
-            Text(hint)
-                .font(Theme.prose(11))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
+    /// Prepare under the idea it reads, why it waits, and the way past it.
     @ViewBuilder
     private var prepareRow: some View {
-        HStack(spacing: 8) {
-            Button("Prepare") { prepare() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .disabled(preparing || !canPrepare || state.composerSaving)
-                // The exact negation of the line above: `.disabled` stops
-                // SwiftUI hit-testing but not the cursor overlay's tracking
-                // area, so the hand has to be gated by hand.
-                .clickable(!preparing && canPrepare && !state.composerSaving)
-            if preparing {
-                Text("Dark Army is writing…")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.muted)
+        if preparing {
+            LookCard {
+                HStack(spacing: 6) {
+                    Text("Dark Army is writing the card")
+                        .lookFont(.body, .semibold)
+                        .foregroundStyle(Look.text)
+                    LookCaret()
+                    Spacer(minLength: 8)
+                    LookVerbButton(verb: LookVerb(id: "stop", title: "Stop", role: .plain,
+                                                  key: "\u{21E7}\u{2318}\u{21A9}") {
+                        forgetPrepare()
+                    })
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 8) {
+                    LookVerbButton(verb: LookVerb(
+                        id: "prepare", title: "Prepare the card", symbol: "sparkles",
+                        role: .outlined,
+                        key: phaseTwoVisible ? nil : "\u{21E7}\u{2318}\u{21A9}") { prepare() })
+                        .disabled(!canPrepare || state.composerSaving)
+                        .keyboardShortcut(phaseTwoVisible ? nil
+                            : KeyboardShortcut(.return, modifiers: [.command, .shift]))
+                    if !phaseTwoVisible {
+                        LookVerbButton(verb: LookVerb(
+                            id: "myself", title: "Fill it in myself", role: .quiet,
+                            spoken: ComposerPhase.fillMyselfLabel) {
+                            revealReason = .manual
+                            state.revealPhaseTwo()
+                        })
+                    }
+                }
+                if let missing = PrepareGate.missing(
+                    summaryEmpty: prepareInputEmpty,
+                    toolEmpty: editor.draft.tool.isEmpty,
+                    rootEmpty: editor.draft.root.isEmpty) {
+                    fine(missing)
+                }
+                if !prepareNote.isEmpty {
+                    Text(prepareNote)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
         }
+    }
+
+    /// Lets go of the answer still out: it is dropped when it comes, and the
+    /// boxes stay as they are.
+    private func forgetPrepare() {
+        preparePress += 1
+        preparing = false
     }
 
     /// There has to be something to prepare *from* — either box will do —
@@ -735,42 +557,35 @@ struct BoardCardSheet: View {
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    @ViewBuilder
     private var composerAttachments: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Attachments")
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
+        VStack(alignment: .leading, spacing: 5) {
             ForEach(editor.stagedAttachments, id: \.self) { rel in
                 HStack(spacing: 8) {
+                    Image(systemName: "paperclip")
+                        .foregroundStyle(Look.muted)
+                        .accessibilityHidden(true)
                     Text(CardAttachments.display(rel))
-                        .font(.system(size: 11, design: .monospaced))
-                        .lineLimit(1)
-                    Button {
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    BoardLineClose(words: "Remove \(CardAttachments.display(rel))") {
                         state.unstageAttachment(rel)
-                    } label: {
-                        Text("×")
-                            .font(.system(size: 12, weight: .semibold))
                     }
-                    .buttonStyle(.plain)
                     .disabled(state.composerSaving)
-                    .clickable(!state.composerSaving)
-                    .accessibilityLabel("Remove \(CardAttachments.display(rel))")
-                    Spacer()
                 }
+                .lookFont(.detail)
             }
-            Button("Attach…") { pickAttachments() }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                LookVerbButton(verb: LookVerb(id: "attach", title: "Attach\u{2026}",
+                                              symbol: "paperclip", role: .plain) {
+                    pickAttachments()
+                })
                 .disabled(state.composerSaving)
-                .clickable(!state.composerSaving)
-            Text("Drop files here, or press Attach. Dark Army keeps its own copies.")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
+                fine("Or drop files anywhere here. Dark Army keeps its own copies.")
+            }
             if !attachNote.isEmpty {
                 Text(attachNote)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.muted)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -828,10 +643,14 @@ struct BoardCardSheet: View {
         revertRoot = ""
         let draft = editor.draft
         let generation = state.prepareGeneration
+        preparePress += 1
+        let press = preparePress
         Task { @MainActor in
             // A drop that has not finished writing must not be omitted
             // from the list Prepare sends — join, then snapshot.
             await state.waitForStaging()
+            // Stopped, or another press since: its answer is nobody's.
+            guard preparePress == press else { return }
             guard state.editing == BoardState.newCard,
                   state.prepareGeneration == generation else {
                 preparing = false
@@ -852,6 +671,7 @@ struct BoardCardSheet: View {
                 tool: draft.tool, project: draft.project, root: draft.root,
                 attachments: attached,
                 idea: idea)
+            guard preparePress == press else { return }
             preparing = false
             // Still the composer *this* press opened: every composer shares
             // `newCard`, so a close/reopen (or a second New card) while this
@@ -924,97 +744,71 @@ struct BoardCardSheet: View {
         }
     }
 
-    // MARK: - Who said this was finished
-
-    /// Two-state segmented text control: Build (`""`) / Scout (`"scout"`).
-    @ViewBuilder
-    private var kindControl: some View {
-        HStack(spacing: 0) {
-            kindChip("Build", selected: editor.draft.kind != "scout") {
-                editor.draft.kind = ""
-            }
-            kindChip("Scout", selected: editor.draft.kind == "scout") {
-                editor.draft.kind = "scout"
-            }
-        }
-        .font(Theme.mono(10))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Kind")
-    }
-
-    private func kindChip(_ title: String, selected: Bool,
-                          _ action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .foregroundStyle(selected ? Theme.phosphorBright : Theme.faint)
-            .overlay(Rectangle().strokeBorder(
-                selected ? Theme.phosphor : Theme.hair, lineWidth: 1))
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .clickable()
-    }
+    // MARK: - The way out
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            // The refusal itself is the amber banner under the header
-            // (`headerBanners`); the one press out of a refused Save stays here.
-            Spacer()
-            // Two pieces of news, both of which can be true at once, so they
-            // take opposite ends rather than one branch. The orange text on
-            // the leading edge is the daemon's report about the *last* press;
-            // this is a local statement about *this* one — a refused create
-            // leaves the composer open with the refusal drawn, and clearing
-            // the title then holds the button again. `layoutPriority` makes
-            // the two-line refusal give way first: this line is short and
-            // names the control six points to its right.
-            if let reason = saveHoldReason {
-                Text(reason)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
-                    .layoutPriority(1)
-            }
-            Button("Close") { state.closeEditor() }
-                .keyboardShortcut(.cancelAction)
-                .disabled(state.composerSaving)
-            // The composer's second exit: the same create, with the
-            // daemon's Refine on the end of it. Absent rather than inert
-            // when Dark Army may not start sessions — `BoardCardView.canRefine`'s
-            // first term. One click and no arm, `refineButton`'s argument
-            // restated: the session it opens is an interview, not a
-            // destruction. Held by exactly the conditions that hold Add to
-            // Prep; Enter stays on that button.
-            if board.dispatchEnabled {
-                // A scout has no plan to refine, so neither the tick nor
-                // Add & Refine — Start is its Prep verb.
-                if editor.draft.kind != "scout" {
-                    // A draft tick rather than an immediate write — the card does
-                    // not exist yet, so it rides the create.
+        VStack(alignment: .leading, spacing: 8) {
+            // A scout has no plan to make, so neither the tick nor Add and
+            // plan it — Start is its Prep verb. A draft tick rather than an
+            // immediate write: the card does not exist yet, so it rides the
+            // create.
+            if board.dispatchEnabled, editor.draft.kind != "scout" {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Toggle("Start when planned", isOn: $editor.draft.startWhenPlanned)
                         .toggleStyle(.checkbox)
-                        .font(Theme.Text.meta.prose())
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.text)
+                        .fixedSize()
                         .clickable()
                     if let rules = feed.rules(for: editor.draft.root) {
                         HardRulesLine(rules: rules) {
                             requestHardRules(root: editor.draft.root, via: "composer")
                         }
                     }
-                    Button("Add & Refine") { saveAndRefine() }
-                        .buttonStyle(GlassOutlineButtonStyle(outline: AlarmOutline(color: Theme.phosphor)))
-                        .disabled(saveHeld)
-                        .clickable(!saveHeld)
                 }
             }
-            Button("Add to Prep") { saveComposer() }
-                .buttonStyle(GlassOutlineButtonStyle(prominent: true,
-                                                     outline: AlarmOutline(color: Theme.phosphor)))
-                .keyboardShortcut(.defaultAction)
-                .disabled(saveHeld)
-                // One condition, two consumers: the gate and the hand cannot
-                // drift apart. `.disabled` does not stop the cursor overlay's
-                // tracking area, so the hand needs its own say.
-                .clickable(!saveHeld)
+            HStack(spacing: 10) {
+                // The refusal is the banner under the heading; this is a local
+                // statement about *this* press.
+                Text(saveHoldReason ?? (phaseTwoVisible
+                    ? "Every field is yours to correct. Nothing is added until you press Add."
+                    : "Save keeps the idea as it is. Prepare fills in the title, the summary and "
+                        + "the instructions first; you correct them before anything is added."))
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) {
+                    // What was typed is kept as a draft (`closeEditor`).
+                    LookVerbButton(verb: LookVerb(id: "close", title: "Close", role: .plain,
+                                                  key: "esc") { state.closeEditor() })
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(state.composerSaving)
+                    // The composer's second exit: the same create, with the
+                    // daemon's planning on the end of it. Absent rather than inert
+                    // when Dark Army may not start sessions. One click and no
+                    // question: the session it opens is an interview.
+                    if phaseTwoVisible, board.dispatchEnabled, editor.draft.kind != "scout" {
+                        LookVerbButton(verb: LookVerb(id: "plan", title: "Add and plan it",
+                                                      role: .outlined,
+                                                      key: "\u{21E7}\u{2318}\u{21A9}") {
+                            saveAndRefine()
+                        })
+                        .keyboardShortcut(.return, modifiers: [.command, .shift])
+                        .disabled(saveHeld)
+                    }
+                    LookVerbButton(verb: LookVerb(id: "add",
+                                                  title: phaseTwoVisible ? "Add to Prep"
+                                                    : "Save to Prep",
+                                                  role: .main, key: "\u{2318}\u{21A9}") {
+                        saveComposer()
+                    })
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(saveHeld)
+                }
+                // No button wraps; the words beside them do.
+                .fixedSize()
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -1042,19 +836,17 @@ struct BoardCardSheet: View {
     private func suggestionRow() -> some View {
         if let picked = board.projects.first(where: { $0.root == suggestedRoot }),
            let previous = board.projects.first(where: { $0.root == revertRoot }) {
-            HStack(spacing: 8) {
-                Text("Dark Army picked \(picked.name.isEmpty ? picked.root : picked.name)")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Use \(previous.name.isEmpty ? previous.root : previous.name) instead") {
+            VStack(alignment: .leading, spacing: 4) {
+                fine("Dark Army picked \(picked.name.isEmpty ? picked.root : picked.name)")
+                LookVerbButton(verb: LookVerb(
+                    id: "revert",
+                    title: "Use \(previous.name.isEmpty ? previous.root : previous.name) instead",
+                    role: .quiet) {
                     // Through the binding, so `draft.project` and `draft.root`
                     // stay in step exactly as the picker keeps them — and its
                     // setter clears both slots, which takes the line down.
                     projectBinding.wrappedValue = previous.root
-                }
-                .font(Theme.mono(10))
-                .clickable(true)
+                }, size: .small)
             }
         }
     }
@@ -1107,9 +899,16 @@ struct BoardCardSheet: View {
 
     private func saveComposer(refine: Bool = false) {
         guard !state.composerSaving else { return }
+        // Every word is on disk before the request leaves; the answer takes
+        // the row away.
+        state.autosaveDraftIfNeeded()
         state.composerSaving = true
         state.refusals[BoardState.newCard] = ""
         let draft = editor.draft
+        // An idea alone names the card and is its instructions; a box that
+        // was filled always wins.
+        let words = IdeaCard.words(title: draft.title, prompt: draft.prompt,
+                                   idea: draft.idea, writtenFrom: draft.idea)
         let generation = state.prepareGeneration
         let id = state.stagingId
         Task { @MainActor in
@@ -1126,8 +925,8 @@ struct BoardCardSheet: View {
             // somebody makes on the board, not a dropdown in a form —
             // see `BoardView.drop(_:into:)`.
             let result = await client.boardCreate(
-                title: draft.title, summary: draft.summary,
-                prompt: draft.prompt, project: draft.project,
+                title: words.title, summary: draft.summary,
+                prompt: words.prompt, project: draft.project,
                 root: draft.root, tool: draft.tool,
                 column: BoardColumn.prep.rawValue,
                 workflow: draft.workflow,
@@ -1346,13 +1145,13 @@ private struct SpecialistGrid: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(stage)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.phosphor)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
                 if let role {
                     Text(role)
-                        .font(Theme.Text.micro.mono())
-                        .foregroundStyle(Theme.faint)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

@@ -540,6 +540,9 @@ struct MissionChatPane: View {
     /// What the question and the verbs above the message field are built from
     /// (`AgentAskView`, `AgentVerbBars`), in place of the plain ask card. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
+    /// False while his question stands as a card above this chat (the Chief
+    /// Agent's column), so it is asked once.
+    var showsAskDock = true
     /// The Delivery Agent's and the Scout Agent's: one quiet line above the
     /// message box and this press. It never stops a message.
     var askChief: (() -> Void)? = nil
@@ -639,7 +642,7 @@ struct MissionChatPane: View {
     private var askKey: String { questions.first?.id ?? permissions.first?.requestId ?? "" }
 
     private func trackDock(_ key: String, bubbles: [CommChat.Bubble] = []) {
-        guard !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
+        guard showsAskDock, !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
         PanelAnalytics.track("comm_ask_dock_shown", [
             "surface": "mac",
             "kind": permissions.isEmpty ? "question" : "permission",
@@ -659,7 +662,9 @@ struct MissionChatPane: View {
          chief: Bool = false,
          askChief: (() -> Void)? = nil,
          answers: CommAnswers? = nil,
-         onAskHold: @escaping (Bool) -> Void = { _ in }) {
+         onAskHold: @escaping (Bool) -> Void = { _ in },
+         showsAskDock: Bool = true) {
+        self.showsAskDock = showsAskDock
         self.onAskHold = onAskHold
         self.askChief = askChief
         self.session = session
@@ -788,7 +793,7 @@ struct MissionChatPane: View {
         let route = self.route
         return ChatFoot(handle: handle, column: chief,
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
-            if let answers, permissions.isEmpty, questions.isEmpty {
+            if let answers, !asking, showsAskDock || answers.agent.replyOptions.isEmpty {
                 answerBars(answers)
             }
         } line: {
@@ -796,7 +801,7 @@ struct MissionChatPane: View {
                          status: MessageFieldDesk.showsStatus(chat: chat, empty: true, asking: asking,
                                                               route: route, silent: silent),
                          options: MessageFieldDesk.answers(
-                            answers?.agent.replyOptions ?? [], empty: true, asking: asking,
+                            showsAskDock ? answers?.agent.replyOptions ?? [] : [], empty: true, asking: asking,
                             stopped: !running, route: route),
                          send: { send($0) })
         } unsent: {
@@ -810,7 +815,7 @@ struct MissionChatPane: View {
             // One fixed place, always in the layout: it holds its height from
             // one question to the next, so the messages above never jump
             // (`CommChat.askDockShows`, 21 Dec 2026).
-            ChatAskBar(hasAsk: asking, cap: dockCap, key: askKey) { askDockContent }
+            ChatAskBar(hasAsk: showsAskDock && asking, cap: dockCap, key: askKey) { askDockContent }
         } field: {
             if let askChief { AskChiefAdvice(ask: askChief) }
             field
@@ -1339,7 +1344,8 @@ struct MissionChatPane: View {
                 selection: selection,
                 openCard: { [client] id in Self.showCard(id, client: client) },
                 ask: { [client] id in
-                    client.snapshot.mission.chiefAsks.first { $0.id == id }.map(AskModel.ask(queue:))
+                    client.snapshot.mission.chiefAsks.first { $0.id == id }
+                        .map { AskModel.ask(queue: $0) }
                 },
                 names: bubble.names,
                 titles: titles(for: bubble.names),
@@ -2026,6 +2032,7 @@ extension MissionChatPane: Equatable {
             && l.chief == r.chief
             && (l.askChief == nil) == (r.askChief == nil)
             && l.answers == r.answers
+            && l.showsAskDock == r.showsAskDock
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }

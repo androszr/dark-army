@@ -296,6 +296,7 @@ struct WorkInHandCard: View {
                     key: "work|\(row.askId)", question: row.title, written: [],
                     entry: Self.entry(for: row.askId, among: env.entries),
                     note: WorkInHand.answerElsewhere, kind: "work", env: env)
+                    .answersQuestions([row.askId], at: .work)
             }
         }
         .padding(.vertical, 3)

@@ -46,6 +46,15 @@ enum BoardShip {
         }
     }
 
+    static let nothing = "Nothing to ship"
+    static func nothingDetail(days: Int) -> String {
+        "Every merged change is out. Live changes stay listed for \(days) days."
+    }
+
+    /// What one Ship does on the way out, in its question.
+    static let road = "Dark Army reviews it, fixes what the review finds, checks for secrets, "
+        + "commits and pushes. A push cannot be taken back from here."
+
     static let width: CGFloat = 340
 
     /// Under this much left for the columns the panel lies over them.
@@ -114,7 +123,11 @@ struct ShipPanel<Groups: View>: View {
                 .accessibilityLabel("Close Ship")
             }
             .padding(12)
-            ScrollView(.vertical) { groups }
+            ScrollView(.vertical) {
+                groups
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, Look.Size.edge)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Look.raised)

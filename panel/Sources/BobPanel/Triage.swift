@@ -230,6 +230,9 @@ final class RowActions: ObservableObject {
 
     private var disarmTask: Task<Void, Never>?
 
+    /// The words are put away unanswered.
+    func putAwayRefusal(_ session: String) { refusals[session] = nil }
+
     func refusal(for agent: Agent) -> String { refusals[agent.id] ?? "" }
 
     /// A failed Jump leaves the screen exactly as it was, which is what a dead

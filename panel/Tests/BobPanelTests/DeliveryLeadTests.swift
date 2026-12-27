@@ -59,7 +59,7 @@ final class DeliveryLeadTests: XCTestCase {
     }
 
     func testItIsNeverListedAsALead() {
-        XCTAssertEqual(ChiefTeamRules.leads(mission: mission).map(\.tabId), ["main", "t1"])
+        XCTAssertEqual(LeadTabs.leads(mission: mission).map(\.tabId), ["main", "t1"])
         XCTAssertEqual(FleetMap.role(sessionId: "del", originBy: "mission", mission: mission),
                        .delivery)
     }

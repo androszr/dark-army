@@ -208,6 +208,20 @@ enum PanelPlacement {
         writeBody(body)
     }
 
+    /// How the list beside the Chief Agent is drawn; missing or unknown is
+    /// tiles.
+    static let agentsLookKey = "agents_look"
+
+    static func agentsLook() -> AgentsLook {
+        (readBody()[agentsLookKey] as? String).flatMap(AgentsLook.init) ?? .tiles
+    }
+
+    static func saveAgentsLook(_ look: AgentsLook) {
+        var body = readBody()
+        body[agentsLookKey] = look.rawValue
+        writeBody(body)
+    }
+
     // MARK: - The fleet rail (UI audit B4)
 
     /// The key the fleet rail's dragged width is kept under. New, never a

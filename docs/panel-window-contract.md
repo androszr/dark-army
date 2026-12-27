@@ -67,8 +67,7 @@ greys the menus. Full screen puts the empty `NSToolbar` away. A quit sends the h
 one-second backstop). Before the first picture the label says *Connecting…*, never *All clear* or *live*.
 
 **Widths that give way.** A docked column is drawn no wider than leaves the toolbar 508 points (never under 260, `WindowLayout.dockedColumn`), the toolbar's
-title is cut last, its search field keeps 170 points and one limit ring stays. The column draws the Chief Agent's office from 380 points, so his name is whole
-at the standard 340. The shortcut sheet's groups scroll.
+title is cut last, its search field keeps 170 points and one limit ring stays. The shortcut sheet's groups scroll.
 
 **An old picture never looks live.** `DaemonClient.link` (`WindowLinkRule`: 12 seconds unheard and 2 since the window asked) dims the content and the column's
 head and turns the label into *As of 14:02*; nothing is disabled. Before the first picture the content says it is connecting. The line under the toolbar's title
@@ -355,7 +354,8 @@ The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on th
   window). Edit's Cancel puts the card's words back at once and Undo brings the typed ones again.
 - **Chat and Terminal** (`CardSessionDoors`): in the row on every page but Edit, and beside the agent's name in Summary's state block. Both open one agent: the
   first of the card's sessions with a reachable terminal (in Done the reviewer, then the merge's helper; the planner while it plans; else the card's own), or
-  else the first still listed, with Chat alone. The card's window stays; the main window comes in front of it on that agent (`userInfo["front"]`), on the tab the press named (`CardSessionDoors.tab`), or its
+  else the first still listed, with the first button alone. That one reads Open agent where the agent has no terminal of Dark Army's own, because its page has no
+  chat (`firstTitle`). The card's window stays; the main window comes in front of it on that agent (`userInfo["front"]`), on the tab the press named (`CardSessionDoors.tab`), or its
   editor's terminal does. A session that ended or is not listed is said in words there; a card no agent worked on shows neither.
 
 ## A window for each card
@@ -507,7 +507,8 @@ question below, and, with a `workReport`, *Open the report*.
 **The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
 project* opens Settings ▸ Projects), and git with no project chosen, each in its own words. **Git** is one toolbar button that says whether it is on: `ProjectGitPane` under
 the same tabs, for the shown tab's project, else the sidebar's one: the checkout's branch, upstream counts, operation in progress, changed files and one file's diff against
-`HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). A press on a tab goes back to its terminal. **New terminal**'s own tab is shown when
+`HEAD` with its line numbers (`ProjectGitDiffRows`; `GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). *Open in editor* hands the file to VS Code, else the Mac's text
+editor, and never runs it. The page is called *Changes*. A press on a tab goes back to its terminal. **New terminal**'s own tab is shown when
 its row comes, unless another was chosen meanwhile (`AdhocArrival`).
 
 **One voice.** The daemon keeps one session as "being read" (`panel_terminal`), so `TerminalBeat.shared` alone sends it: panes and the standing chats
@@ -583,11 +584,12 @@ accessibility-hidden everywhere: each surface's spoken sentence already names th
 
 **The fourth mark.** **`✗`** / *failed*, in `Theme.needsYou`, is the waiting bucket wearing the daemon's `waiting_reason: failure`
 (`docs/session-state-contract.md`, *The waiting row says why*). Only `AgentStateMark(bucket:waitingReason:)` yields it; `AgentStateMark(bucket:)` does not, so
-the row still counts and sorts as needing you. The Mac's terminal tabs and Lead Agents' tabs draw it. The rule ships to the phone, and none of the phone's
+the row still counts and sorts as needing you. The Mac's terminal tabs, Lead Agents' tabs and the list beside the Chief Agent draw it, and a
+face there wears the coral ring (`LookFace.State.failed`). The rule ships to the phone, and none of the phone's
 screens draws it yet.
 
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the STATE word, the header reserving the same), the project tab strip and the Terminals
-project tab (`!` when a tab holds an agent that needs you), the fleet tiles beside the Chief Agent (`FleetTileView`), the fleet map (beside the name), the agent
+project tab (`!` when a tab holds an agent that needs you), the list beside the Chief Agent (`AgentsColumn`), the fleet map (beside the name), the agent
 detail header (mark and the shared word), and the board card: the live agent row, the compact line's `NEEDS YOU` / `WORKING` (decorated at the `Text` only, so
 the pinned word order and the spoken sentence stay plain), the opened card and the card window, and the project rail's tile (`!` beside the waiting number, `▸`
 for work, on a `Theme.bar` notch in place of the red disc and the green dot). Phone: the Agents rows, Needs you's rows and ask cards (the face's own ring,
@@ -696,10 +698,31 @@ dashboard" on hover and to VoiceOver (`BrandBarRules.showsBackToDashboard`: came
 `returnToDashboard()`, the same path as Escape and each view's ‹ Dashboard. Any bar press ends the way back, and so does the board coming back by its own route
 — except the pane change the press itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
 
+## The list beside the Chief Agent
+
+`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page.
+
+- **Groups, empty ones left out:** *Needs you* (every live agent the Needs you
+  list has an entry for, Leads too; longest wait first, unknown last), *Leads*
+  (tab order), *Working on cards* and *Reviews and others* (newest start
+  first), *Idle* (last quiet first) and *Recently finished* (the daemon's
+  order); the last two fold, for the window's life. A group's number is what
+  it holds. Hand-checks and cards are not agents and are not here.
+- **What it asks** is its first line: the question's own words, or *Wants to
+  run a command*.
+- **Nothing moves while somebody aims at it** (`OrderHold`): the pointer over
+  the list, a menu or a scroll begun there, its own Undo. A held agent that
+  starts to wait turns coral in its place.
+- **Tiles or Rows** is `agents_look` in `panel-position.json` (missing or
+  unknown: tiles); two columns of tiles from 380 points. Over the page, under
+  1,100 points, it opens as rows and saves nothing.
+- **The filter** shows one project (a Lead stands under each of its own), says
+  who waits outside it, and is not saved.
+
 ## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's Needs you block (heading, **Dismiss all**, one row per entry) and `InboxView.swift` are
-gone; the column reads header, counts, his delegates' questions, his chat. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
+gone; the column reads his head, his own question, the queue, his chat. `Inbox.swift` stays: it feeds the tally, the Dashboard's band and the coral count's
 list, `open(item:)` and the phone's byte-pins.
 
 - **Where a waiter is reached on the Mac:** the menu-bar strip's count, banners (a tap opens the agent), the Map's faces, the Dashboard's band and needs-you
@@ -767,7 +790,8 @@ Every line is absent where it has nothing to say, and none repeats another.
   `MergeRunRule`) stays until the person closes it.
 - **Done ends in** *Branches with no card* (`BoardBranches`; a closed Done says how many), then Merged today and the older ones, folded (`BoardDoneTail`), a line
   each; a search opens them. A close nobody read, or a card with a button left, stays on top. *Clear finished cards* asks once, naming the count.
-- **Ship** (`ShipPanel`) is the toolbar's box: Deploy and Live, beside the columns or over them; Escape or leaving the Board closes it.
+- **Ship** (`ShipPanel`) is the toolbar's box: a card for each project with something to send, the releases, then Live, beside the columns or over them; Escape or leaving
+  the Board closes it. Ship, Ship all, End that run and Clear each ask once; the answer counts only while what was read still stands (`docs/deploy.md`).
   What a press there came to (`ShipNote`) stays until its × or the next such press.
 - **An empty column** says one sentence and where its next card comes from, never under a search, before the first answer or while Dark Army is silent.
 

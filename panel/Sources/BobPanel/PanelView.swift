@@ -871,6 +871,10 @@ struct PanelView: View {
         let shown = boardMirror.projectFilter
         var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
             shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
+        if place == .chief {
+            bar.detail = ChiefColumnRules.headline(ChiefBannerRules.mood(in: client.snapshot))
+                + " \u{00B7} " + bar.detail
+        }
         switch place {
         case .board:
             bar.search = .board
@@ -2575,41 +2579,22 @@ struct PanelView: View {
         }
     }
 
-    /// The column's queue: everything waiting on the person, in the daemon's
-    /// order. His own question to the person is not drawn here: with the
-    /// pop-up denied to him, only a permission prompt opens his dock, and
-    /// that has its own place (`ChiefColumnRules.chiefLine`).
-    private var chiefAsksPane: some View {
-        VStack(spacing: 0) {
-            chiefQueueList
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// The person's question queue (`mission.chief_asks`). A press goes to the
-    /// daemon, which delivers the answer to whoever asked.
+    /// The person's question queue (`mission.chief_asks`), in the daemon's
+    /// order, under his own question. Every answer goes through `AskPresses`;
+    /// the daemon delivers it to whoever asked.
     private var chiefQueueList: some View {
         ChiefQueueList(
             asks: snapshot.mission.chiefAsks,
             snoozeChoices: snapshot.mission.chiefQueueSnoozeChoices,
+            behindHis: chiefOwnQuestionShown,
+            known: client.link == .live,
             onSnooze: { ask, choice in
                 let result = await client.chiefQueueSnooze(id: ask.id, choice: choice)
                 return result.ok ? "" : result.detail
             },
-            onParts: { ask, picks in
-                let result = await client.chiefQueueAnswerParts(id: ask.id, picks: picks)
-                return result.ok ? "" : result.detail
-            },
-            onOption: { ask, option in
-                let result = await client.chiefQueueAnswer(id: ask.id, option: option)
-                return result.ok ? "" : result.detail
-            },
-            onText: { ask, text in
-                let result = await client.chiefQueueAnswer(id: ask.id, text: text)
-                return result.ok ? "" : result.detail
-            },
-            onGroup: { group in
-                let result = await client.chiefQueueAnswerGroup(group)
+            onDismiss: { ask in
+                PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
+                let result = await client.chiefAskDismiss(ask.id)
                 return result.ok ? "" : result.detail
             },
             onChat: { ask in
@@ -2617,10 +2602,6 @@ struct PanelView: View {
                 openChiefConversation(prefill: ChiefAsks.prefix(ask)) {
                     Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
                 }
-            },
-            onDismiss: { ask in
-                PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
-                Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
             },
             cardIds: Set(snapshot.board.cards.map(\.id)),
             onOpenCard: { id in
@@ -3554,58 +3535,52 @@ struct PanelView: View {
     /// The Chief column — the right side on every top view
     /// (`ChiefColumn.swift`). BrandBar and the board sit outside it.
     private func chiefColumn() -> some View {
-        let needsYou = Set((liveRows + missionLiveRows).filter(inAttention)
-            .map(\.agent.sessionId))
-        ChiefTeamChoice.shared.needsYou = needsYou
-        return ChiefColumn(
+        ChiefColumn(
             client: client,
             missionShown: missionOnScreen,
-            missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
-            asks: { chiefAsksPane },
+            onTerminal: ProjectRailRules.chiefTab(in: client.snapshot.mission) == nil
+                ? nil : { showChiefTerminal() },
+            onHide: { perform(.column) },
+            asks: { chiefQueueList },
             chat: { chiefColumnChat },
-            team: {
-                ChiefTeamPanel(
-                    client: client,
-                    needsYou: needsYou,
+            agents: { width, chat in
+                AgentsColumn(
+                    client: client, board: board, needs: needs,
                     sessionCards: sessionCards,
                     refusals: actions.refusals,
-                    onPress: { tile in pressFleetTile(tile) },
+                    width: width, overlay: bands.overlayColumn, middleShowsChat: chat,
+                    onOpen: { pressAgentTile($0) },
                     onShowCard: { sid in showCard(session: sid) },
                     onJump: { sid in
                         if let row = focusableRow(sid) {
-                            jumpFromFleet(row)
+                            jumpFromList(row)
                         } else {
-                            Trace.log("fleet jump — gone \(sid.prefix(8))")
+                            Trace.log("list jump — gone \(sid.prefix(8))")
                         }
                     },
-                    onRestartCard: { card in board.startCard(card, client: client) },
-                    onBringChatHere: {
-                        // His chat to the right, his terminal in the middle.
-                        ChiefTeamChoice.shared.chatHere = true
-                        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                            preference: client.context.settings.commChat)
-                    })
+                    onPutAway: { actions.putAwayRefusal($0) },
+                    onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil)
             })
     }
 
-    /// A fleet tile's press: a Lead or Support tab, a session or a gone card.
-    private func pressFleetTile(_ tile: FleetTile) {
-        switch FleetTilePress.target(tile) {
+    /// A press on an agent: a Lead or Support tab, a session or a gone card.
+    private func pressAgentTile(_ tile: AgentTile) {
+        switch AgentPress.target(tile) {
         case .missionTab(let id):
             pressSupport(id)
         case .session(let sid):
             if let row = focusableRow(sid) {
-                openFleetRow(row)
+                openAgentRow(row)
             } else {
-                Trace.log("fleet press — gone \(sid.prefix(8))")
+                Trace.log("list press — gone \(sid.prefix(8))")
             }
         case .card(let id):
             if let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
                 board.openEditor(card, client: client)
             } else {
-                Trace.log("fleet press — card gone \(id.prefix(8))")
+                Trace.log("list press — card gone \(id.prefix(8))")
             }
         }
     }
@@ -3613,7 +3588,7 @@ struct PanelView: View {
     /// Open one agent in the middle. The Terminals view is routed here and
     /// not left to `onChange(of: selected)`: a second press on the same tile
     /// changes nothing there.
-    private func openFleetRow(_ row: SectionRow) {
+    private func openAgentRow(_ row: SectionRow) {
         if isMission(row) {
             pressMissionRow(row)
             return
@@ -3624,7 +3599,7 @@ struct PanelView: View {
 
     /// A tile's `↗`: the process table's own jump. A Lead or Support tab
     /// belongs to no project, so the board's filter stays where it is.
-    private func jumpFromFleet(_ row: SectionRow) {
+    private func jumpFromList(_ row: SectionRow) {
         if !isMissionSession(row.agent.sessionId) { followProject(of: row.agent) }
         actions.jump(row.agent, client: client)
     }
@@ -3633,12 +3608,18 @@ struct PanelView: View {
         FleetMapPress.tab(of: sessionId, mission: client.snapshot.mission) != nil
     }
 
-    /// His own question to the person is on the board of the column.
+    /// He asks the person something of his own.
     private var chiefOwnQuestionShown: Bool {
-        let chiefIds = Set(snapshot.mission.tabs.filter(\.chief).map(\.sessionId)
-            .filter { !$0.isEmpty })
-        return ChiefOwnQuestionRules.row(waiting: snapshot.agents.waiting,
-                                         chiefIds: chiefIds) != nil
+        ChiefOwnQuestionRules.row(in: snapshot) != nil
+    }
+
+    /// His raw terminal in the middle, whatever the chat | terminal setting
+    /// says.
+    private func showChiefTerminal() {
+        guard let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) else { return }
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+            preference: client.context.settings.commChat)
+        pressSupport(tab.id)
     }
 
     /// The Chief Agent's chat, mounted in the column and nowhere else: his
@@ -3655,17 +3636,12 @@ struct PanelView: View {
             MissionChatPane(session: tab.sessionId, client: client,
                             status: status,
                             onInputFocus: { setStripEditing($0) },
-                            onShowTerminal: {
-                                // "Answer in the terminal" means the terminal,
-                                // whatever the chat | terminal setting says.
-                                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                                    preference: client.context.settings.commChat)
-                                pressSupport(tab.id)
-                            },
+                            onShowTerminal: { showChiefTerminal() },
                             name: ChiefAgent.title,
                             chief: true,
                             answers: missionAnswers(tab.sessionId),
-                            onAskHold: { keys.askHeld = $0 })
+                            onAskHold: { keys.askHeld = $0 },
+                            showsAskDock: !chiefOwnQuestionShown)
                 .equatable()
                 .id(tab.sessionId)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

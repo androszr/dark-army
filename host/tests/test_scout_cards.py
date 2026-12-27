@@ -904,8 +904,8 @@ def test_composer_hides_refine_for_a_scout_draft():
     end = sheet.index("private var saveHeld: Bool {", start)
     footer = sheet[start:end]
     assert 'editor.draft.kind != "scout"' in footer
-    assert footer.index('editor.draft.kind != "scout"') < footer.index(
-        'Button("Add & Refine")')
+    plan = 'if phaseTwoVisible, board.dispatchEnabled, editor.draft.kind != "scout" {'
+    assert footer.index(plan) < footer.index('title: "Add and plan it"')
     assert footer.index('editor.draft.kind != "scout"') < footer.index(
         "isOn: $editor.draft.startWhenPlanned")
 

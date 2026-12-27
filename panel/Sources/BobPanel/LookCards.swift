@@ -34,7 +34,7 @@ struct LookCard<Content: View>: View {
 }
 
 /// The soft coral that marks a card waiting for the person.
-private struct LookNeedsWash: View {
+struct LookNeedsWash: View {
     @Environment(\.self) private var environment
 
     var body: some View {
@@ -71,7 +71,13 @@ struct LookOptionButton: View {
     var checked = false
     /// False on a card that takes no keyboard: no number cap.
     var keyed = true
+    /// The question it answers, where its words can be selected.
+    var subject = ""
     let action: () -> Void
+
+    @Environment(\.lookWordsSelect) private var selects
+    @Environment(\.isEnabled) private var enabled
+    @State private var pressing = false
 
     /// The first recommended option is filled; a second is drawn plain. Once
     /// one is chosen it wears a check mark and the others step back.
@@ -91,46 +97,95 @@ struct LookOptionButton: View {
         }
     }
 
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Look.Radius.option, style: .continuous)
+        if selects { overButton } else { inButton }
+    }
+
+    private var inButton: some View {
         DecryptButton(action: action) {
-            HStack(alignment: .top, spacing: 9) {
-                if keyed {
-                    LookKeys("\(number)", onFill: look == .filled)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    if look == .filled {
-                        Text(LookWords.recommended)
-                            .lookFont(.fine, .bold)
-                    }
-                    Text(option.label)
-                        .lookFont(.body, .semibold)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !option.detail.isEmpty {
-                        Text(option.detail)
-                            .lookFont(.detail)
-                            .foregroundStyle(look == .filled ? Look.accentInk : Look.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if checked {
-                    Image(systemName: "checkmark")
-                        .accessibilityHidden(true)
-                        .lookFont(.strong)
-                }
-            }
-            .foregroundStyle(ink)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(minHeight: Look.Size.row)
-            .background { ground(shape) }
-            .lookContrastEdge(shape)
-            .lookFocusRing(shape, on: marked)
+            row
+                .background { ground(shape) }
+                .lookContrastEdge(shape)
+                .lookFocusRing(shape, on: marked)
         }
         .buttonStyle(LookBareStyle(shape: shape))
         .accessibilityAddTraits(checked || marked ? .isSelected : [])
+    }
+
+    /// Words inside a button cannot be selected, so here the button is the
+    /// ground behind them. A plain click on the words answers too, once the
+    /// time for a second click has passed (`ColumnPress`).
+    private var overButton: some View {
+        row
+            .background {
+                DecryptButton(action: {
+                    ColumnPress.settle([subject])
+                    action()
+                }) { ground(shape) }
+                    .buttonStyle(LookBareStyle(shape: shape))
+                    .accessibilityLabel([look == .filled ? LookWords.recommended : "",
+                                         option.label, option.detail]
+                        .filter { !$0.isEmpty }.joined(separator: ". "))
+                    .accessibilityAddTraits(checked || marked ? .isSelected : [])
+            }
+            .lookContrastEdge(shape)
+            .lookFocusRing(shape, on: marked)
+            .opacity(pressing ? 0.7 : 1)
+            .clickable(enabled)
+    }
+
+    private var row: some View {
+        HStack(alignment: .top, spacing: 9) {
+            if keyed {
+                LookKeys("\(number)", onFill: look == .filled)
+                    .allowsHitTesting(!selects)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                if look == .filled {
+                    Text(LookWords.recommended)
+                        .lookFont(.fine, .bold)
+                        .allowsHitTesting(!selects)
+                }
+                words(option.label, .body, .semibold, ink)
+                if !option.detail.isEmpty {
+                    words(option.detail, .detail, .regular,
+                          look == .filled ? Look.accentInk : Look.muted)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if checked {
+                Image(systemName: "checkmark")
+                    .accessibilityHidden(true)
+                    .lookFont(.strong)
+                    .allowsHitTesting(!selects)
+            }
+        }
+        .foregroundStyle(ink)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(minHeight: Look.Size.row)
+    }
+
+    @ViewBuilder
+    private func words(_ text: String, _ role: LookType, _ weight: Font.Weight,
+                       _ color: LookColor) -> some View {
+        if selects {
+            LookPressWords(text: text, size: role.size,
+                           weight: weight == .semibold ? .semibold : .regular,
+                           color: color, onFill: look == .filled, subject: subject,
+                           onPressing: { pressing = $0 },
+                           onPress: { if enabled { action() } })
+        } else {
+            Text(text)
+                .lookFont(role, weight)
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
@@ -141,6 +196,26 @@ struct LookOptionButton: View {
         case .chosen: shape.fill(Look.accentSoft)
         case .steppedBack: shape.strokeBorder(Look.line, lineWidth: 1)
         }
+    }
+}
+
+/// An answer's words where they can be selected (`ColumnText`).
+private struct LookPressWords: View {
+    let text: String
+    let size: CGFloat
+    let weight: NSFont.Weight
+    let color: LookColor
+    let onFill: Bool
+    let subject: String
+    let onPressing: (Bool) -> Void
+    let onPress: () -> Void
+    @Environment(\.self) private var environment
+
+    var body: some View {
+        let ink = color.color(in: environment)
+        ColumnText(text: text, size: size, weight: weight, color: ink, face: .prose,
+                   linkColor: onFill ? ink : nil,
+                   onPress: onPress, onPressing: onPressing, pressSubject: subject)
     }
 }
 
@@ -266,10 +341,11 @@ struct LookAskHead: View {
     let place: String
     var since: Double = 0
     var corner: AnyView?
+    var state = LookFace.State.needsYou
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            LookFace(slug: face, state: .needsYou)
+            LookFace(slug: face, state: state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(who)
                     .lookFont(.body, .semibold)
@@ -310,6 +386,8 @@ struct LookQuestionCard: View {
     private let about: String
     private let corner: AnyView?
     private let below: AnyView?
+    /// What a press on its answers' words is about (`ColumnPress`).
+    private let subject: String
     @State private var marked: Int?
 
     init(face: String, who: String, place: String, question: String,
@@ -321,7 +399,9 @@ struct LookQuestionCard: View {
          framed: Bool = true, keyboard: Bool = true, wantsKeys: Bool = false,
          guardSeconds: Double = 0, onHold: ((Bool) -> Void)? = nil,
          pickByKey: ((LookOption) -> Void)? = nil, since: Double = 0,
-         about: String = "", corner: AnyView? = nil, below: AnyView? = nil) {
+         about: String = "", corner: AnyView? = nil, below: AnyView? = nil,
+         subject: String = "") {
+        self.subject = subject
         self.framed = framed
         self.keyboard = keyboard
         self.wantsKeys = wantsKeys
@@ -365,12 +445,12 @@ struct LookQuestionCard: View {
         VStack(alignment: .leading, spacing: 9) {
             LookAskHead(face: face, who: who, place: place, since: since, corner: corner)
             if !about.isEmpty {
-                Text(about)
+                LookReadWords(about)
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(question)
+            LookReadWords(question)
                 .lookFont(.strong)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -386,7 +466,7 @@ struct LookQuestionCard: View {
                                      number: index + 1,
                                      marked: chosen == nil && marked == index,
                                      checked: chosen == option.id,
-                                     keyed: keyboard) { pick(option) }
+                                     keyed: keyboard, subject: subject) { pick(option) }
                 }
             }
             if let below { below }
@@ -394,16 +474,23 @@ struct LookQuestionCard: View {
         }
     }
 
+    /// A newer press about this question: a click on an answer's words that
+    /// still waits is not sent.
+    private func settled(_ act: () -> Void) {
+        ColumnPress.settle([subject])
+        act()
+    }
+
     private var foot: some View {
         HStack(spacing: 6) {
             if let writeOwn {
                 LookVerbButton(verb: LookVerb(id: "other", title: other, role: .quiet,
-                                              action: writeOwn))
+                                              action: { settled(writeOwn) }))
             }
             if let snooze {
                 LookVerbButton(verb: LookVerb(id: "snooze", title: LookWords.snooze,
                                               symbol: "moon.fill", role: .quiet,
-                                              action: snooze))
+                                              action: { settled(snooze) }))
             }
             Spacer(minLength: 0)
             if keyboard {
@@ -422,11 +509,11 @@ struct LookQuestionCard: View {
                   let index = LookDesk.toSend(marked: marked,
                                               recommended: options.firstIndex { $0.recommended }),
                   options.indices.contains(index) else { return .ignored }
-            (pickByKey ?? pick)(options[index])
+            settled { (pickByKey ?? pick)(options[index]) }
             return .handled
         }
         if press.characters.lowercased() == "o", let writeOwn {
-            writeOwn()
+            settled(writeOwn)
             return .handled
         }
         guard chosen == nil, let character = press.characters.first,
@@ -488,6 +575,46 @@ private struct LookStateMark: View {
             .frame(width: 52, height: 52)
             .background(shape.fill(ground))
             .lookContrastEdge(shape)
+    }
+}
+
+/// Words somebody may want to copy: where `lookWordsSelect` is on they can be
+/// selected and their web addresses open.
+struct LookReadWords: View {
+    private let words: String
+    @Environment(\.lookWordsSelect) private var selects
+
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        if selects {
+            Text(Self.linked(words)).textSelection(.enabled)
+        } else {
+            Text(words)
+        }
+    }
+
+    static func linked(_ words: String) -> AttributedString {
+        var out = AttributedString(words)
+        for link in WebAddresses.find(in: words) {
+            guard let range = Range(link.range, in: words),
+                  let from = AttributedString.Index(range.lowerBound, within: out),
+                  let to = AttributedString.Index(range.upperBound, within: out)
+            else { continue }
+            out[from..<to].link = link.url
+        }
+        return out
+    }
+}
+
+private struct LookWordsSelectKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var lookWordsSelect: Bool {
+        get { self[LookWordsSelectKey.self] }
+        set { self[LookWordsSelectKey.self] = newValue }
     }
 }
 

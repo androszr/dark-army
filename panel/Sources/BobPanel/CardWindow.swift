@@ -26,7 +26,7 @@ struct CardWindowRoot: View {
     var body: some View {
         BoardCardSheet(client: client, state: state, feed: feed)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.bg)
+            .background(Look.canvas)
             // A press held here shows its Undo here as well.
             .overlay(alignment: .bottom) { WindowToast(card: BoardState.newCard) }
             .preferredColorScheme(.dark)

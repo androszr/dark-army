@@ -99,6 +99,16 @@ final class ComposerPhaseTests: XCTestCase {
                            offeredTools: ["claude"])
         XCTAssertEqual(state.saveHoldReason(preparing: false),
                        ComposerPhase.holdReason)
+        // An idea alone is a card: nothing else has to be filled in.
+        state.editor.draft.idea = "Label the seeds. Each packet gets its month."
+        XCTAssertNil(state.saveHoldReason(preparing: false))
+        XCTAssertNotNil(state.saveHoldReason(preparing: true))
+        let sent = IdeaCard.words(title: "", prompt: "", idea: state.editor.draft.idea,
+                                  writtenFrom: state.editor.draft.idea)
+        XCTAssertEqual(sent.title, "Label the seeds")
+        XCTAssertEqual(sent.prompt, state.editor.draft.idea, "the whole thought goes with it")
+        state.closeEditor()
+        XCTAssertEqual(state.drafts.first?.idea, "Label the seeds. Each packet gets its month.")
     }
 
     @MainActor

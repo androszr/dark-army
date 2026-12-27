@@ -1087,7 +1087,7 @@ struct BoardView: View {
     /// Not a column: no card moves into either. A row that names a card finds
     /// it on the board, or opens it once it is live.
     private var shipGroups: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Look.Size.gap) {
             DeployGroupView(client: client, feed: feed, state: state,
                             onCard: { id in
                                 if let card = board.cards.first(where: { $0.id == id }) {

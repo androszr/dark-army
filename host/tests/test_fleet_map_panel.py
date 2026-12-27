@@ -158,7 +158,11 @@ def test_a_press_is_aimed_by_its_target_not_by_the_live_mission_rows():
     body = body[:body.index("private func trackMapPress")]
     assert "FleetMapPress.target(" in body
     assert "missionLiveRows" not in body
-    assert "Set((liveRows + missionLiveRows).filter(inAttention)" in view
+    # Who waits in the list beside the Chief Agent is the Needs you list's,
+    # which reads live rows alone.
+    assert "client: client, board: board, needs: needs," in view
+    needs = _code("NeedsYou.swift")
+    assert "Category.live.flatMap" in needs[needs.index("static func rows("):][:900]
     assert "missions: missionLiveRows," in view
     live = view[view.index("private var missionLiveRows"):][:700]
     assert "Category.live" in live

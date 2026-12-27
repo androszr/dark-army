@@ -32,13 +32,14 @@ struct OrderHold<ID: Hashable>: Equatable {
         var placed = Set<ID>()
         var keys = Set<String>()
         var next: [Group] = []
+        // An id that changed its group meanwhile stays where it is drawn.
+        let present = Set(live.flatMap(\.ids))
+        let held = Set(drawn.flatMap(\.ids))
         for group in drawn {
-            guard let now = live.first(where: { $0.key == group.key }) else { continue }
-            let present = Set(now.ids)
             var ids = group.ids.filter { present.contains($0) && !placed.contains($0) }
             placed.formUnion(ids)
-            let held = Set(group.ids)
-            let joined = now.ids.filter { !held.contains($0) && !placed.contains($0) }
+            let now = live.first { $0.key == group.key }?.ids ?? []
+            let joined = now.filter { !held.contains($0) && !placed.contains($0) }
             placed.formUnion(joined)
             ids += joined
             keys.insert(group.key)

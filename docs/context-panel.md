@@ -22,9 +22,9 @@ menu bar (`panel_process.py`), not respawned per click.
 **The right side is the Chief column** (`ChiefColumn.swift`; no Inbox / Agents /
 Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
-his question queue (one scroll), then his chat; no Needs you list (the toolbar's
-coral label lists it, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+his own question, the queue (one scroll), then his chat; no Needs you list (the toolbar's
+coral label lists it, `docs/panel-window-contract.md`). His question shows once, the
+dock (`CommAskStub`) on his page; his chat mounts once (`ChiefPlacement`); his page has the list of agents there (`AgentsColumn`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
 agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).
@@ -491,8 +491,8 @@ does not publish `clear_done_writable`. One project: `docs/card-worktrees.md`.
 `session_title.py`'s pattern with two departures: its **cwd is an empty folder
 under the state directory**, never the project, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
-draft): idea, Prepare, assistant and attachments first; the rest after
-Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes
+draft): the idea first, the rest after Prepare answers or the person fills
+it in. An idea alone saves (`IdeaCard`). Without `idea` — the legacy press, byte-identical argv — it writes
 `prompt` and `workflow` only and never rewrites the person's title and
 description. With `idea` — the composers' one box — it drafts seven answers: `title`,
 `summary`, `prompt` and `workflow` (`MODE_HEAD_IDEA`, `parse_idea`,

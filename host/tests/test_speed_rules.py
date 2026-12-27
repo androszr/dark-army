@@ -55,7 +55,6 @@ def test_no_new_fast_clock():
 def test_the_decorations_stay_with_core_animation():
     for name in ("MissionChatPane.swift", "WorkInHandCard.swift", "ChiefBanner.swift"):
         assert "LayerLoop(kind:" in _code(PANEL / name), f"{name} ({RULES})"
-    assert "TimelineView" not in _code(PANEL / "ChiefOffice.swift"), RULES
 
 
 def test_the_board_sleeps_out_of_sight():

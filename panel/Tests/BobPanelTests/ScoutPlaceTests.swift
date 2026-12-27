@@ -16,7 +16,7 @@ final class ScoutPlaceTests: XCTestCase {
         XCTAssertFalse(ProjectRailRules.isScout("t1", mission: mission))
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "", mission: mission), ["", "t1"])
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "t2", mission: mission), ["t2"])
-        XCTAssertEqual(ChiefTeamRules.leads(mission: mission).map(\.sessionId), ["main", "lead"])
+        XCTAssertEqual(LeadTabs.leads(mission: mission).map(\.sessionId), ["main", "lead"])
         XCTAssertEqual(FleetMap.role(sessionId: "sc", originBy: "mission", mission: mission),
                        .agent)
     }

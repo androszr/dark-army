@@ -392,6 +392,25 @@ final class TerminalFrameTests: XCTestCase {
         XCTAssertEqual(failed?.detail, "Dark Army did not answer.")
         answer.available = true
         XCTAssertNil(ProjectGitPane.failure(answer, project: "magpie"))
+
+        // What could be read has its line numbers, and a removed line that
+        // starts with dashes is a line, not a heading.
+        let rows = ProjectGitDiffRows.rows("""
+            --- a/seeds.sql
+            +++ b/seeds.sql
+            @@ -4,3 +9,3 @@ shelf
+             one
+            --- old note
+            +new note
+             three
+            """ + "\n")
+        XCTAssertEqual(rows.map(\.kind), [.meta, .meta, .hunk, .plain, .removed, .added, .plain])
+        XCTAssertEqual(rows.map(\.old), [nil, nil, nil, 4, 5, nil, 6])
+        XCTAssertEqual(rows.map(\.new), [nil, nil, nil, 9, nil, 10, 11])
+        XCTAssertEqual(rows[4].text, "-- old note")
+        let fresh = ProjectGitDiffRows.rows("new file, 2 lines\n+++i\n+two")
+        XCTAssertEqual(fresh.map(\.kind), [.meta, .added, .added])
+        XCTAssertEqual(fresh.map(\.new), [nil, 1, 2])
     }
 
     func testTheToolbarsLine() {
