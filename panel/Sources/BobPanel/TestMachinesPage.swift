@@ -274,8 +274,30 @@ struct TestMachinesPage: View {
                 ForEach(Array(here.runs.enumerated()), id: \.offset) { _, run in
                     TestMachineRunLine(run: run)
                 }
+                if !here.line.isEmpty {
+                    Text(TestMachineWords.waiting(here.line))
+                        .lookFont(.body).foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !here.stays.isEmpty { stays(here.stays) }
             }
         }
+    }
+
+    /// Why runs are here while another Mac is free.
+    private func stays(_ rows: [TestMachinesHere.Stay]) -> some View {
+        let name = { (id: String) in section.machines.first { $0.id == id }?.name ?? "the other Mac" }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Why not on \(name(rows[0].machine)), which is free")
+                .lookFont(.detail, .semibold).foregroundStyle(Look.muted)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Text("\(TestMachineWords.capital(TestMachineWords.kind(row.kind))): "
+                     + TestMachineWords.stays(row.why, name(row.machine)))
+                    .lookFont(.body).foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - recent runs
@@ -354,8 +376,12 @@ private struct TestMachinePastRow: View {
                     .lookFont(.detail).monospacedDigit().foregroundStyle(Look.muted)
                     .lineLimit(1)
             }
-            if row.machine.isEmpty, !why.isEmpty {
-                Text("Here, because \(why)")
+            let here = row.machine.isEmpty && !why.isEmpty ? "here, because \(why)" : ""
+            // The title says the kind where a run has no card, or is a trial.
+            let kind = row.title.isEmpty || row.trial ? "" : TestMachineWords.kind(row.kind)
+            let detail = [kind, here].filter { !$0.isEmpty }.joined(separator: ", ")
+            if !detail.isEmpty {
+                Text(TestMachineWords.capital(detail))
                     .lookFont(.detail).foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }

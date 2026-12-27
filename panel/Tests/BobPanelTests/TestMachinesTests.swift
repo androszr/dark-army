@@ -65,6 +65,9 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(air.runs.first?.percent, 60)
         XCTAssertEqual(air.trust.matching, 7)
         XCTAssertEqual(whole.here.waiting, 2)
+        XCTAssertEqual(whole.here.stays.map(\.why), ["not_tried"])
+        XCTAssertEqual(TestMachineWords.waiting(whole.here.line + ["panel"]),
+                       "Waiting: Mac app tests (2), iPhone tests")
         let page = try answer()
         let detail = try XCTUnwrap(page.detail(air.id))
         XCTAssertEqual(detail.runsMost, 2)
@@ -95,6 +98,19 @@ final class TestMachinesTests: XCTestCase {
         // rejects its frame, like every section (`SnapshotStreamTests`).
         let frame: Wire = ["generated_at": 5, "test_machines": ["odd": [1]]]
         XCTAssertFalse(try AskFixtures.decode(frame, as: Snapshot.self).testMachines.available)
+        let room = TestMachineWords.room(air.reading)
+        XCTAssertEqual(room.free, "76 GB free of 228 GB")
+        XCTAssertTrue(room.tests.hasPrefix("Dark Army's tests use 14 GB. Leftovers last cleared "))
+        XCTAssertTrue(room.tests.hasSuffix(", freed 3.4 GB"))
+        // On its battery it is as good as on its charger; the plug is a sign.
+        let power = TestMachineFacts.facts(air.reading).first { $0.id == "power" }
+        XCTAssertEqual([power?.value, power?.symbol], ["95%", "powerplug.fill"])
+        func lines(_ disk: Int) throws -> TestMachinesTile.Line {
+            let low = try section { Self.edit(&$0) { $0["reading"] = ["disk_gb": disk] } }
+            return TestMachinesTile.lines(low, vitals: VitalsSection(), power: PowerSection())[0]
+        }
+        XCTAssertEqual([try lines(20).room, try lines(9).room], ["", "9 GB free"])
+        XCTAssertTrue(TestMachineWords.room(try lines(9).reading).free.contains("No tests go there"))
         // Not known is never nought.
         let bare = try section { Self.edit(&$0) { $0["reading"] = Wire() } }.machines[0]
         XCTAssertNil(bare.reading.cpu)
@@ -111,7 +127,8 @@ final class TestMachinesTests: XCTestCase {
     }
 
     func testEveryReasonHasItsOwnPlainWords() {
-        let reasons = ["off", "not_ready", "unreachable", "untrusted", "unplugged", "hot", "disk",
+        let reasons = ["off", "not_ready", "unreachable", "untrusted", "battery",
+                       "would_sleep", "unplugged", "hot", "disk",
                        "asleep", "signed_out", "busy", "resting", "not_now", "kind_off",
                        "secret_file", "test_tools_changed", "spot_check", "lost", "unclear"]
         let here = reasons.map(TestMachineWords.whyHere)
@@ -120,6 +137,10 @@ final class TestMachinesTests: XCTestCase {
             XCTAssertFalse(words.isEmpty || words.contains("_"), words)
         }
         XCTAssertEqual(TestMachineWords.whyHere("") + TestMachineWords.whyNow(""), "")
+        let stays = ["not_tried", "kind_off", "not_now", "decides", "no_suite", "no_folder",
+                     "earlier", "moon"].map { TestMachineWords.stays($0, "Air") }
+        XCTAssertEqual(Set(stays).count, 8)
+        XCTAssertFalse(stays.joined().contains("_"))
     }
 
     /// 93 degrees with a calm system is plain; the word stands beside colour.
@@ -158,13 +179,13 @@ final class TestMachinesTests: XCTestCase {
         var sent: [Wire] = []
         let state = state(try answer()) { action in
             sent.append(action.body)
-            return ActionResult(ok: false, detail: "Not tried on this Mac yet.")
+            return ActionResult(ok: false, detail: "Not tried on that Mac yet.")
         }
         let refused = await state.press("a1b2c3d4:panel",
                                         .set("a1b2c3d4", .kinds(["panel": true])), wanted: "on")
         try await pressOutlastsAnOlderRead()
         XCTAssertFalse(refused.ok)
-        XCTAssertEqual(state.refusals, ["a1b2c3d4:panel": "Not tried on this Mac yet."])
+        XCTAssertEqual(state.refusals, ["a1b2c3d4:panel": "Not tried on that Mac yet."])
         XCTAssertEqual(state.wanted, [:])
         XCTAssertEqual(state.busy, [])
         XCTAssertEqual(sent.first?["action"] as? String, "test_machine_set")
@@ -172,6 +193,9 @@ final class TestMachinesTests: XCTestCase {
                        ["panel": true])
         let both = TestMachineChange.name("Air").and(.address("t@air.local")).wire
         XCTAssertEqual(both as? [String: String], ["name": "Air", "address": "t@air.local"])
+
+        let trial = TestMachineAction.trial("a", kind: "phone").body
+        XCTAssertEqual(trial["kind"] as? String, "phone")
 
         // Another step of the sheet is a fresh start; the card keeps its own.
         await state.press("a1b2c3d4:step3", .look("a1b2c3d4"))
@@ -246,6 +270,21 @@ final class TestMachinesTests: XCTestCase {
         }
         XCTAssertNil(first.machines[0].job)
         XCTAssertTrue(state(first).isChecking(first.machines[0].id))
+        // Nor is a trial of the iPhone's tests a step of the sheet.
+        let trying = try answer { wire in
+            Self.edit(&wire) { $0["job"] = ["kind": "trial", "test": "phone", "since": 1] as Wire }
+        }.machines[0]
+        XCTAssertNil(trying.job)
+        XCTAssertEqual(trying.trying?.test, "phone")
+        // Never tried, tried and failed, and proved but still off, each in words.
+        func trials(_ wire: Wire) throws -> String {
+            TestMachineWords.trials(try AskFixtures.decode(wire, as: TestMachineDetail.Kind.self), "Air")
+        }
+        XCTAssertEqual(try trials([:]), "Never tried on Air")
+        XCTAssertTrue(try trials(["last": ["at": 5, "result": "failed"] as Wire])
+            .hasPrefix("Last trial failed"))
+        XCTAssertTrue(try trials(["tried": true, "last": ["at": 5, "result": "passed"] as Wire])
+            .hasSuffix("Switch it on to send them there"))
         XCTAssertEqual(try open("prepare", read: true, advice), .prepare)
         XCTAssertEqual(try open("trial", good), .trial)
         XCTAssertEqual(try open("done", asked: .which), .which)
@@ -289,6 +328,18 @@ final class TestMachinesTests: XCTestCase {
 
     private func pages() throws -> [(String, TestMachinesSection, TestMachinesAnswer?)] {
         let whole = try answer()
+        // One kind on trial, one proved and off. The others show what is missing.
+        let kinds = try answer { wire in
+            let now = Date().timeIntervalSince1970
+            Self.edit(&wire) {
+                var kinds = $0["kinds"] as? Wire ?? Wire()
+                kinds["phone"] = ["tried": true, "last": ["at": now - 4000, "result": "passed",
+                                                          "seconds": 1500] as Wire] as Wire
+                $0["kinds"] = kinds
+                $0["job"] = ["kind": "trial", "test": "panel", "percent": 35, "words": "Testing",
+                             "since": now - 400] as Wire
+            }
+        }
         let all = try answer { wire in
             let first = (wire["machines"] as? [Wire] ?? [Wire()])[0]
             wire["machines"] = ["a1b2c3d4", "b2", "c3"].map { id in
@@ -300,16 +351,30 @@ final class TestMachinesTests: XCTestCase {
         }
         return [
             ("none", try section { $0["machines"] = [Wire]() }, whole),
-            ("one-testing", try section(), whole),
-            ("one-free", try one {
-                $0["state"] = "free"; $0["runs"] = [Wire]()
-                $0["reading"] = ["cpu": 5, "chip_c": 40, "memory": 30, "thermal": "normal",
-                                 "charging": true, "battery": 100, "disk_gb": 76, "lid_closed": false]
+            ("one-testing", try section { wire in
+                var here = wire["here"] as? Wire ?? Wire()
+                here["stays"] = [Wire]()
+                wire["here"] = here
             }, whole),
+            // Free, while Mac app tests go and wait here: the reason is said.
+            ("one-free", try section { wire in
+                Self.edit(&wire) {
+                    $0["state"] = "free"; $0["runs"] = [Wire]()
+                    $0["reading"] = ["cpu": 5, "chip_c": 40, "memory": 30, "thermal": "normal",
+                                     "charging": true, "battery": 100, "disk_gb": 76,
+                                     "lid_closed": false]
+                }
+                var here = wire["here"] as? Wire ?? Wire()
+                here["stays"] = [["kind": "panel", "why": "not_tried", "machine": "a1b2c3d4"],
+                                 ["kind": "phone", "why": "kind_off", "machine": "a1b2c3d4"],
+                                 ["kind": "merges", "why": "decides", "machine": "a1b2c3d4"]]
+                wire["here"] = here
+            }, kinds),
             ("one-hot", try one {
                 $0["state"] = "not_ready"; $0["why"] = "hot"; $0["runs"] = [Wire]()
                 $0["reading"] = ["cpu": 95, "chip_c": 104, "memory": 85, "thermal": "hot",
-                                 "charging": false, "battery": 40, "disk_gb": 12, "lid_closed": true]
+                                 "charging": false, "battery": 40, "disk_gb": 12,
+                                 "disk_total_gb": 228, "lid_closed": true]
             }, whole),
             ("one-setting-up", try one {
                 $0["state"] = "setting_up"; $0["on"] = false; $0["runs"] = [Wire]()
@@ -366,8 +431,8 @@ final class TestMachinesTests: XCTestCase {
         let refused = state(settings)
         for (suffix, width) in [("", 860.0), ("--narrow", Self.narrow.width)] {
             shots.append(Shot(
-                name: "card-settings-open\(suffix)", size: NSSize(width: width, height: 640),
-                says: ["Send tests", "iPhone tests"],
+                name: "card-settings-open\(suffix)", size: NSSize(width: width, height: 760),
+                says: ["Send tests", "Mac app tests", "need one more part of Xcode there", "again for the iPhone tests"],
                 view: AnyView(TestMachineCard(machine: try section().machines[0], state: refused,
                                               open: true)
                     .padding(16).frame(maxHeight: .infinity, alignment: .top)

@@ -50,13 +50,30 @@ AGAIN = (30.0, 120.0, 300.0)
 BURST = 10
 ENDING = 5.0
 #: One figure shown moves only by a whole step, so a wobble resends nothing.
-STEPS = {"cpu": 5, "chip_c": 2, "memory": 5, "battery": 5}
+#: The battery alone is exact, for runs stop at one percent of it.
+STEPS = {"cpu": 5, "chip_c": 2, "memory": 5, "battery": 1}
+#: Free room under which the figure is exact and the page warns.
+DISK_LOW = 20
+#: The rest of what is known of its disk: its whole size, the tests' own folder,
+#: and when leftovers were last cleared and how much that freed. In GB.
+DISK = ("disk_total_gb", "tests_gb", "cleared_at", "cleared_gb")
 CHECKOUT_EVERY = 600.0
-NOT_TRIED = "not tried on this Mac yet"
+NOT_TRIED = "not tried on that Mac yet"
+#: What a trial may be of, and the kind its row is kept under. Setting a Mac up
+#: ends with the first; the others are tried from its card.
+TRIALS = {"host": "cards", "panel": "panel", "phone": "phone"}
+#: The checks each of the last two needs on top of the Python tests' own, and what
+#: is said of one that is not right. They stop that kind alone.
+NEEDS = {"panel": ("xcode_same", "metal"), "phone": ("xcode_same", "metal", "simulator")}
+LACKS = {"xcode_same": "need the same Xcode there as on this Mac",
+         "metal": "need one more part of Xcode there",
+         "simulator": "need an iPhone simulator there with the iOS that is tested here"}
+NAMED = {"panel": "Mac app tests", "phone": "iPhone tests"}
 NO_CHECKOUT = "Dark Army's own code is not on this Mac, so there are no tests to send"
 GONE = "That Mac is not on the list any more"
 BLANK = {"cpu": None, "chip_c": None, "memory": None, "thermal": "", "charging": None,
-         "battery": None, "disk_gb": None, "lid_closed": None, "old_since": None}
+         "battery": None, "disk_gb": None, "lid_closed": None, "old_since": None,
+         **{k: None for k in DISK}}
 
 
 class No(Exception):
@@ -77,7 +94,12 @@ def rounded(raw: dict, shown: "dict | None") -> dict:
     if raw["disk_gb"] is not None:
         old = (shown or {}).get("disk_gb")
         out["disk_gb"] = old if old is not None and abs(old - raw["disk_gb"]) < 2 \
-            else raw["disk_gb"]
+            and raw["disk_gb"] >= DISK_LOW else raw["disk_gb"]
+    for key in DISK:
+        old = (shown or {}).get(key)
+        if raw[key] is not None:
+            out[key] = old if key == "tests_gb" and old is not None \
+                and abs(old - raw[key]) < 1 else round(raw[key], 1)
     return out
 
 
@@ -86,11 +108,13 @@ def known(raw: dict) -> dict:
     word. Everything else the other Mac said is dropped here."""
     out: dict = {}
     for key, most in (("cpu", 200), ("chip_c", 200), ("memory", 200), ("battery", 200),
-                      ("disk_gb", 10 ** 6)):
+                      ("disk_gb", 10 ** 6), ("disk_total_gb", 10 ** 6),
+                      ("tests_gb", 10 ** 6), ("cleared_gb", 10 ** 6),
+                      ("cleared_at", 10 ** 11)):
         value = raw.get(key)
         out[key] = value if type(value) in (int, float) and 0 <= value <= most else None
     out["disk_gb"] = None if out["disk_gb"] is None else int(out["disk_gb"])
-    for key in ("charging", "lid_closed", "screen"):
+    for key in ("charging", "lid_closed", "stays_awake", "screen"):
         out[key] = raw[key] if isinstance(raw.get(key), bool) else None
     thermal = raw.get("thermal")
     out["thermal"] = thermal if isinstance(thermal, str) \
@@ -242,7 +266,7 @@ class MachineDesk:
 
     @staticmethod
     def _nothing_here() -> dict:
-        return {"reading": dict(BLANK), "runs": [], "waiting": 0}
+        return {"reading": dict(BLANK), "runs": [], "waiting": 0, "line": [], "stays": []}
 
     def refresh(self) -> None:
         """Read the files again and compose the section. **Executor only.** With
@@ -290,10 +314,11 @@ class MachineDesk:
         going = self._going_here() if self.machines else []
         titles = self._titles() if any(self.slots.values()) or any(
             r["card"] for r in going) else {}
+        rows = [self._row(m, titles, now) for m in self.machines]
         self.section = {
             "available": True, "usable": bool(self.root), "serial": self.serial,
-            "machines": [self._row(m, titles, now) for m in self.machines],
-            "here": self._here(going, titles, now) if self.machines else self._nothing_here()}
+            "machines": rows,
+            "here": self._here(going, titles, rows, now) if rows else self._nothing_here()}
 
     def _row(self, machine: dict, titles: dict, now: float) -> dict:
         key = machine["id"]
@@ -331,16 +356,63 @@ class MachineDesk:
             why = state["rest_why"] or "resting"
         return ("not_ready", why) if why else ("free", "")
 
-    def _here(self, going: list, titles: dict, now: float) -> dict:
+    def _here(self, going: list, titles: dict, rows: list, now: float) -> dict:
         self.here.hear(self._vitals() or {}, now)
-        waiting = 0
-        with contextlib.suppress(OSError):
-            for name in os.listdir("%s.queue" % self.lock):
-                tail = name.rsplit("-", 1)[-1]
-                waiting += tail.isdigit() and _alive(int(tail))
+        line = self._line()
+        free = next((r["id"] for r in rows if r["state"] == "free"), "")
+        stays: list = []
+        for run, waits in [(r, True) for r in line] + [(r, False) for r in going]:
+            why = {"kind": run["kind"], "machine": free,
+                   "why": self._stays(run, free, waits, now)} if free else None
+            if why and why not in stays:
+                stays.append(why)
         return {"reading": {**(self.here.shown or BLANK), "old_since": None},
-                "waiting": waiting, "runs": [
-                    {**r, "title": titles.get(r["card"], "")} for r in going]}
+                "waiting": len(line), "line": [r["kind"] for r in line], "stays": stays,
+                "runs": [{**{k: v for k, v in r.items() if k not in ("front", "folder")},
+                          "title": titles.get(r["card"], "")} for r in going]}
+
+    def _stays(self, run: dict, key: str, waits: bool, now: float) -> str:
+        """Why a run is on this Mac while the machine `key` is free, in a closed
+        word: the first of `tools/other_mac.py`'s own rules that keeps it."""
+        machine = next(m for m in self.machines if m["id"] == key)
+        state = self.states.get(key) or link.state_of({}, key)
+        if run["kind"] == "other":
+            return "no_suite"
+        if run["front"]:
+            return "decides"
+        if run["kind"] not in self._proved(machine, state):
+            return "not_tried"
+        if not machine["kinds"][run["kind"]]:
+            return "kind_off"
+        if link.not_now(machine, state, run["kind"], now, waits) == "not_now":
+            return "not_now"
+        return "earlier" if run["folder"] else "no_folder"
+
+    @staticmethod
+    def _run_here(line: dict, front: bool) -> dict:
+        """What a holder line or a ticket says of its run. An older copy's line
+        has no kind and was a host run; an empty kind is a build or a picture."""
+        kind, cwd = line.get("kind", "host"), str(line.get("cwd") or "")
+        kind = kind if kind in ("panel", "phone") else "other" if kind != "host" \
+            else "merges" if front else "cards"
+        return {"kind": kind, "front": front, "folder": "/.worktrees/" in cwd}
+
+    def _line(self) -> list:
+        """The runs that wait in this Mac's line, the first one first."""
+        out = []
+        with contextlib.suppress(OSError):
+            for name in sorted(os.listdir("%s.queue" % self.lock)):
+                tail = name.rsplit("-", 1)[-1]
+                if not tail.isdigit() or not _alive(int(tail)):
+                    continue
+                try:
+                    ticket = json.loads(Path("%s.queue" % self.lock, name).read_text(
+                        encoding="utf-8"))
+                except (OSError, ValueError, RecursionError):
+                    ticket = {}
+                out.append(self._run_here(ticket if isinstance(ticket, dict) else {},
+                                          "-front-" in name))
+        return out
 
     def _going_here(self) -> list:
         """The runs that hold this Mac's own places, from their holder lines. The
@@ -354,10 +426,9 @@ class MachineDesk:
                         continue
                     except BlockingIOError:
                         line = json.loads(handle.read(4096))
-                kind = {"panel": "panel", "phone": "phone"}.get(
-                    line.get("kind"), "merges" if line.get("front") is True else "cards")
                 card = str(line.get("cwd") or "").partition("/.worktrees/card-")[2][:8]
-                out.append({"kind": kind, "card": card if link.valid_id(card) else "",
+                out.append({**self._run_here(line, line.get("front") is True),
+                            "card": card if link.valid_id(card) else "",
                             "since": line["since"] if type(line.get("since"))
                             in (int, float) else 0, "percent": None, "commit": "",
                             "compare": False, "trial": False})
@@ -383,18 +454,37 @@ class MachineDesk:
                     "cores": machine["cores"] or None, "when": machine["when"],
                     "runs_at_once": machine["runs_at_once"], "runs_most": runs_most,
                     "side_by_side": machine["side_by_side"], "side_most": side_most,
-                    "kinds": {k: {"on": machine["kinds"][k], "tried": k in proved,
-                                  "words": "" if k in proved else NOT_TRIED}
-                              for k in link.KINDS},
+                    "kinds": {k: self._kind(k, machine, k in proved) for k in link.KINDS},
                     "fingerprint_seen": self.seen.get(key, ""),
                     "paste_line": paste_line(self.folder, key),
-                    "checks": self.checks.get(key, []) + list(
-                        self.notes.get(key, {}).values()),
-                    "job": {k: job[k] for k in ("kind", "percent", "words", "since")}
+                    "checks": self.checks.get(key, []) + [
+                        n for n in self.notes.get(key, {}).values()
+                        if n["id"] in ("prepare", "trial")],
+                    "job": {k: job[k] for k in ("kind", "test", "percent", "words", "since")}
                     if job else None,
                     "hour": list(watch.hour) if watch else []})
             return {"machines": machines, "leftovers": list(self.leftovers), "runs": [
                 {**r, "title": titles.get(r["card"], "")} for r in self.rows[-30:]]}
+
+    def _kind(self, kind: str, machine: dict, tried: bool) -> dict:
+        """One kind of tests on one machine: its switch, how its last trial went
+        and what is missing there for it."""
+        key = machine["id"]
+        last = next((r for r in reversed(self.rows) if r["trial"] and r["machine"] == key
+                     and r["kind"] == kind), None)
+        said = self.notes.get(key, {}).get("trial_" + kind) or {"state": "ok"}
+        lacks = self._lacks(key, kind)
+        return {"on": machine["kinds"][kind], "tried": tried,
+                "said": "" if said["state"] == "ok" else said["words"],
+                "last": {k: last[k] for k in ("at", "result", "seconds")} if last else None,
+                "missing": "%s %s." % (NAMED[kind], LACKS[lacks["id"]]) if lacks else "",
+                "fix": str(lacks.get("fix") or ""), "copy": str(lacks.get("copy") or "")}
+
+    def _lacks(self, key: str, kind: str) -> dict:
+        """The first check that is not right of those this kind needs, or {}."""
+        return next((c for name in NEEDS.get(kind, ()) for c in self.checks.get(key, ())
+                     if isinstance(c, dict) and c.get("id") == name
+                     and c.get("state") in ("warn", "bad")), {})
 
     @staticmethod
     def _proved(machine: dict, state: dict) -> set:
@@ -501,7 +591,9 @@ class MachineDesk:
 
     async def _keep_reading(self, watch: Watch, key: str, now: float) -> None:
         """What keeps runs away, where the test tool can read it."""
-        kept = {k: watch.raw.get(k) for k in ("charging", "thermal", "disk_gb", "screen")}
+        kept = {k: watch.raw.get(k) for k in (
+            "charging", "battery", "lid_closed", "stays_awake", "thermal", "disk_gb",
+            "screen")}
         if now - watch.kept_at < (60 if kept == watch.kept else 10):
             return
         watch.kept, watch.kept_at = kept, now
@@ -560,8 +652,8 @@ class MachineDesk:
         """`work` on the executor."""
         return await asyncio.get_running_loop().run_in_executor(None, work, *args)
 
-    def _step(self, step: str, ok: bool) -> None:
-        self.track("test_machine_step", {"step": step, "ok": ok,
+    def _step(self, step: str, ok: bool, test: str = "") -> None:
+        self.track("test_machine_step", {"step": step, "ok": ok, "tests": test or "none",
                                           "machines": len(self.machines)})
 
     def _write(self, key: str, **fields) -> None:
@@ -655,11 +747,15 @@ class MachineDesk:
         self._begin(machine, "prepare")
 
     async def _do_trial(self, machine: dict, payload: dict) -> None:
-        if payload.get("kind") not in (None, "", "host", *link.HOST_KINDS):
-            raise No("Tests of that kind cannot be tried yet")
+        test = payload.get("kind") or "host"
+        if not isinstance(test, str) or test not in (*TRIALS, *link.HOST_KINDS):
+            raise No("Dark Army does not know tests of that kind")
+        test = "host" if test in link.HOST_KINDS else test
         if machine["step"] not in ("trial", "done"):
             raise No("Prepare it first")
-        self._begin(machine, "trial")
+        if test != "host" and machine["step"] != "done":
+            raise No("Finish setting it up first")
+        self._begin(machine, "trial", test)
 
     async def _do_stop(self, machine: dict, _payload: dict) -> None:
         job = self.jobs.get(machine["id"])
@@ -718,6 +814,9 @@ class MachineDesk:
                 link.change_state(self.folder, key, None)
             self._write(key, **new)
         await self._off(write)
+        for kind, on in (asked.get("kinds") or {}).items():
+            if on != machine["kinds"][kind]:
+                self.track("test_machine_kind_set", {"kind": kind, "on": on})
         if moved:
             for held in (self.seen, self.checks, self.notes):
                 held.pop(key, None)
@@ -754,55 +853,78 @@ class MachineDesk:
 
     # -- check, prepare and trial: a child of ours, read line by line --------------------------
 
-    def _begin(self, machine: dict, kind: str) -> None:
+    def _begin(self, machine: dict, kind: str, test: str = "") -> None:
         if machine["id"] in self.jobs:
             raise No("Wait until the last press has finished")
         if not self.root:
             raise No(NO_CHECKOUT)
-        self.notes.get(machine["id"], {}).pop(kind, None)
-        job = {"kind": kind, "percent": None, "words": "", "since": round(time.time()),
+        self.notes.get(machine["id"], {}).pop(self._noted(kind, test), None)
+        job = {"kind": kind, "test": test, "percent": None, "words": "", "since": round(time.time()),
                "proc": None, "stopped": False}
         self.jobs[machine["id"]] = job
         job["task"] = asyncio.create_task(self._work(machine["id"], job))
 
     async def _work(self, key: str, job: dict) -> None:
-        last: dict = {}
         try:
-            env = {**link.ssh_env(), "DARK_ARMY_SUITE_LOCK": str(self.lock)}
-            if "TMPDIR" in os.environ:
-                env["TMPDIR"] = os.environ["TMPDIR"]
-            proc = job["proc"] = await asyncio.create_subprocess_exec(
-                "/usr/bin/python3", os.path.join(self.root, "tools/other_mac.py"),
-                job["kind"], "--id", key, env=env, cwd="/", limit=1 << 16,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, start_new_session=True)
-            try:
-                if job["stopped"]:
-                    proc.terminate()
-                while line := await proc.stdout.readline():
-                    got = json.loads(line)
-                    last = got if isinstance(got, dict) else {}
-                    percent, words = last.get("percent"), last.get("words")
-                    moved = (percent, words) != (job["percent"], job["words"])
-                    job["percent"] = percent if type(percent) is int else None
-                    job["words"] = words if isinstance(words, str) else ""
-                    if moved and "ok" not in last:
-                        self.serial += 1
-                        await self._again()
-                await proc.wait()
-            finally:
-                if proc.returncode is None:  # it clears up there by itself
-                    with contextlib.suppress(ProcessLookupError):
-                        proc.terminate()
-            await self._ended(key, job, last)
+            if job["test"] in NEEDS:
+                # Looked at anew, for what it needs may have come or gone since;
+                # what is missing then is said on its row and nothing is sent.
+                job["words"] = "Looking at that Mac first"
+                found = (await self._child(key, job, "check")).get("checks")
+                if isinstance(found, list) and not job["stopped"]:
+                    self.checks[key] = found
+            if self._lacks(key, job["test"]) and not job["stopped"]:
+                self._step("checks", False, job["test"])
+            else:
+                more = ("--kind", job["test"]) if job["test"] in NEEDS else ()
+                await self._ended(key, job, await self._child(key, job, job["kind"], *more))
         except (OSError, ValueError, RecursionError):
             logger.warning("a testing machine's %s did not finish", job["kind"])
-            self._note(key, job["kind"], False, "Not finished: something went wrong")
+            self._note(key, self._noted(job["kind"], job["test"]), False,
+                       "Not finished: something went wrong")
         finally:
             self.jobs.pop(key, None)
         self.serial += 1
         self._poke.set()
         await self._again()
+
+    async def _child(self, key: str, job: dict, *what: str) -> dict:
+        """One run of the tool, its progress shown as the job's; its last line."""
+        last: dict = {}
+        env = {**link.ssh_env(), "DARK_ARMY_SUITE_LOCK": str(self.lock)}
+        if "TMPDIR" in os.environ:
+            env["TMPDIR"] = os.environ["TMPDIR"]
+        proc = job["proc"] = await asyncio.create_subprocess_exec(
+            "/usr/bin/python3", os.path.join(self.root, "tools/other_mac.py"),
+            what[0], "--id", key, *what[1:], env=env, cwd="/", limit=1 << 16,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            if job["stopped"]:
+                proc.terminate()
+            while line := await proc.stdout.readline():
+                got = json.loads(line)
+                last = got if isinstance(got, dict) else {}
+                percent, words = last.get("percent"), last.get("words")
+                moved = (percent, words) != (job["percent"], job["words"])
+                if "ok" not in last or what[0] == job["kind"]:
+                    job["percent"] = percent if type(percent) is int else None
+                    job["words"] = words if isinstance(words, str) else ""
+                if moved and "ok" not in last:
+                    self.serial += 1
+                    await self._again()
+            await proc.wait()
+        finally:
+            if proc.returncode is None:  # it clears up there by itself
+                with contextlib.suppress(ProcessLookupError):
+                    proc.terminate()
+        return last
+
+    @staticmethod
+    def _noted(kind: str, test: str) -> str:
+        """The name how a job went is kept under: a trial of one more kind is
+        said on that kind's row, never among the steps of setting up."""
+        return kind if test in ("", "host") else "trial_" + test
 
     def _note(self, key: str, kind: str, ok: bool, words: str) -> None:
         """How it went, as one more line under the checks: never one that
@@ -829,15 +951,19 @@ class MachineDesk:
         elif ok and kind == "prepare" and machine["step"] == "prepare":
             new["step"] = "trial"
         elif ok and kind == "trial" and machine["step"] == "trial":
-            new.update(step="done", on=True, kinds={
-                **machine["kinds"], **{k: True for k in link.HOST_KINDS}})
+            # Of the others only what this Mac has proved: it may be another one
+            # than the switches were set for.
+            proved = (self.states.get(key) or link.state_of({}, key))["proved"]
+            new.update(step="done", on=True, kinds={**machine["kinds"], **{
+                k: k in link.HOST_KINDS or machine["kinds"][k] and k in proved
+                for k in link.KINDS}})
         if kind != "check" or not self.checks[key]:
             words = "Stopped" if job["stopped"] and not ok else str(
                 last.get("words") or "Not finished: something went wrong")
-            self._note(key, kind, ok, words)
+            self._note(key, self._noted(kind, job["test"]), ok, words)
         if new:
             await self._off(lambda: self._write(key, **new))
-        self._step("checks" if kind == "check" else kind, ok)
+        self._step("checks" if kind == "check" else kind, ok, job["test"])
 
 
 def _alive(pid: int) -> bool:

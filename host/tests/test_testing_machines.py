@@ -32,6 +32,9 @@ SEEN = dtm.host_key("air ssh-ed25519 %s\n" % KEY)[0]
 TOOL = '''
 import json, sys
 kind = sys.argv[1]
+if "--kind" in sys.argv and kind == "trial":
+    print(json.dumps({"ok": False, "words": "2 failed of " + sys.argv[-1]}))
+    raise SystemExit
 print(json.dumps({"percent": 40, "words": "Working"}), flush=True)
 if kind == "check":
     print(json.dumps({"checks": [{"id": "power", "state": "ok", "words": "w", "fix": "",
@@ -84,7 +87,8 @@ async def test_list_empty_is_quiet_and_a_damaged_one_is_put_aside(desk):
     assert os.listdir(desk.folder) == [] and desk.watches == {}
     section = desk.section
     assert (section["available"], section["usable"], section["machines"]) == (True, True, [])
-    assert section["here"] == {"reading": dtm.BLANK, "runs": [], "waiting": 0}
+    assert section["here"] == {"reading": dtm.BLANK, "runs": [], "waiting": 0, "line": [],
+                               "stays": []}
     (desk.folder / link.LIST_NAME).write_text("{not json")
     desk.refresh()
     assert desk.section["machines"] == []
@@ -143,8 +147,33 @@ async def test_trust_every_step_from_the_address_to_the_first_run(desk):
     assert {k: v["on"] for k, v in row["kinds"].items()} == {
         "cards": True, "merges": True, "panel": False, "phone": False}
     assert [c["id"] for c in row["checks"]] == ["power", "prepare", "trial"]
-    assert [p["step"] for e, p in desk.events if e == "test_machine_step"] == [
-        "address", "trust", "trust", "checks", "prepare", "trial"]
+    assert [(p["step"], p["tests"]) for e, p in desk.events
+            if e == "test_machine_step"] == [
+        ("address", "none"), ("trust", "none"), ("trust", "none"), ("checks", "none"),
+        ("prepare", "none"), ("trial", "host")]
+    # A trial of one more kind is said on its own row and switches nothing on;
+    # what is missing there for a kind stands beside it.
+    link.add_row(desk.folder, machine=key, kind="phone", trial=True, result="failed", seconds=9)
+    assert (await press("trial", key, kind="phone"))[0]
+    assert not (await press("trial", key, kind="relay"))[0]
+    [row] = desk.page()["machines"]
+    phone, panel = row["kinds"]["phone"], row["kinds"]["panel"]
+    assert (phone["said"], phone["missing"], phone["last"]["result"], phone["on"]) == (
+        "2 failed of phone", "", "failed", False)
+    assert panel == {"on": False, "tried": False, "said": "", "last": None, "missing": "",
+                     "fix": "", "copy": ""}
+    assert row["checks"][-2]["words"] == "Good" and desk.events[-1][1] == {
+        "step": "trial", "ok": False, "tests": "phone", "machines": 1}
+    (Path(desk.root) / "tools/other_mac.py").write_text(TOOL.replace(
+        '"power", "state": "ok"', '"metal", "state": "warn"').replace(
+        '"copy": ""', '"copy": "paste me"'))
+    assert (await press("trial", key, kind="panel"))[0]  # looked at first, and not sent
+    kinds = desk.page()["machines"][0]["kinds"]
+    assert (kinds["panel"]["missing"], kinds["panel"]["copy"], kinds["panel"]["said"]) == (
+        "Mac app tests need one more part of Xcode there.", "paste me", "")
+    assert kinds["phone"]["missing"] and not kinds["cards"]["missing"]
+    assert desk.events[-1][1]["step"] == "checks"
+    assert (await press("trial", key))[0] and desk.events[-1][1]["ok"]  # Python as before
 
 
 def test_trust_the_line_to_paste_adds_one_restricted_key_once(desk, tmp_path):
@@ -180,7 +209,10 @@ async def test_set_keeps_its_bounds_and_a_new_address_is_trusted_for_nothing(des
     assert (m["name"], m["runs_at_once"], m["when"], m["kinds"]["cards"]) == (
         "Den", 2, "night", False)
     assert m["side_by_side"] == link.bounds(m)[1]
-    assert await change(kinds={"phone": True}) == (False, "Not tried on this Mac yet")
+    assert await change(kinds={"phone": True}) == (False, "Not tried on that Mac yet")
+    link.change_state(desk.folder, key, lambda s: s.update(proved=["panel"]))
+    assert (await change(kinds={"panel": True, "merges": True}))[0]
+    assert desk.events[-1] == ("test_machine_kind_set", {"kind": "panel", "on": True})
     for bad in ({}, {"id": "x"}, {"on": 1}, {"runs_at_once": True}, {"when": "never"},
                 {"address": "a b@c"}):
         assert not (await change(**bad))[0], bad
@@ -259,7 +291,28 @@ async def test_section_a_run_there_and_nothing_private(desk):
         fcntl.flock(here, fcntl.LOCK_EX)
         desk.refresh()
         assert [r["kind"] for r in desk.section["here"]["runs"]] == ["merges"]
+        # Why each run is here while the other Mac is free, first in line first.
+        queue = Path("%s.queue" % desk.lock)
+        queue.mkdir()
+        card = "/x/.worktrees/card-0123abcd/host"
+        for at, (kind, cwd) in enumerate((("panel", card), ("phone", card), ("", card),
+                                          ("host", "/x/host"), ("host", card))):
+            (queue / ("%020d-%d" % (at, os.getpid()))).write_text(
+                json.dumps({"kind": kind, "cwd": cwd}))
+        link.change_state(desk.folder, key, lambda s: s.update(proved=["phone"]))
+        desk.watches[key] = watch = dtm.Watch()
+        watch.hear({"cpu": 5}, time.time())
+        desk.refresh()
+        here = desk.section["here"]
+        assert (here["line"], here["waiting"]) == (
+            ["panel", "phone", "other", "cards", "cards"], 5)
+        assert [(s["kind"], s["why"]) for s in here["stays"]] == [
+            ("panel", "not_tried"), ("phone", "kind_off"), ("other", "no_suite"),
+            ("cards", "no_folder"), ("cards", "earlier"), ("merges", "decides")]
+        assert "/x/" not in json.dumps(here) and "front" not in here["runs"][0]
         seen |= _shape(desk.section, "section")
+    del desk.watches[key]
+    desk.refresh()
     before = desk.section["serial"]
     link.add_row(desk.folder, machine=key, kind="cards", card="0123abcd", result="passed",
                  seconds=130)
@@ -270,6 +323,7 @@ async def test_section_a_run_there_and_nothing_private(desk):
     # What the panel's tests read is what is really sent, name for name.
     # The page repeats a machine's row of the section, which nobody reads there.
     desk._note(key, "trial", True, "Good")
+    desk.rows[-1]["trial"] = True
     page = desk.page()
     page["machines"] = [{k: v for k, v in m.items() if k == "id" or k not in row}
                         for m in page["machines"]]
@@ -294,6 +348,13 @@ def test_quiet_a_wobble_shows_nothing_and_silence_is_told_once():
     assert not watch.hear({"cpu": 90.0}, 1010)  # too soon after the last frame
     assert watch.hear({"cpu": 90.0, "thermal": "boiling", "chip_c": True}, 1200)
     assert watch.reading(1200) == {**dtm.BLANK, "cpu": 90}
+    # Near a limit a figure is exact, and what is known of the disk is kept.
+    raw = {"battery": 24, "disk_gb": 9, "disk_total_gb": 228, "tests_gb": 14.24,
+           "cleared_at": 5, "cleared_gb": 3.4, "stays_awake": True}
+    assert dtm.rounded(raw, {"battery": 25, "disk_gb": 10, "tests_gb": 14.0}) == {
+        **dtm.BLANK, "battery": 24, "disk_gb": 9, "disk_total_gb": 228, "tests_gb": 14.0,
+        "cleared_at": 5, "cleared_gb": 3.4}
+    assert dtm.known(raw)["stays_awake"] is True
     assert watch.reading(1200 + 899)["old_since"] is None
     assert watch.reading(1200 + 901)["old_since"] == watch.reading(9000)["old_since"] == 1200
 
@@ -321,7 +382,9 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     desk.refresh()
     [row] = desk.section["machines"]
     assert (row["state"], row["why"], row["reading"]["battery"]) == ("not_ready", "unplugged", 40)
-    assert link.read_state(desk.folder)[key]["seen"]["charging"] is False
+    seen = link.read_state(desk.folder)[key]["seen"]
+    assert (seen["charging"], seen["battery"], seen["lid_closed"]) == (False, 40, False)
+    assert "stays_awake" in seen
     await desk.act("test_machine_set", {"id": key, "changes": {"on": False}})
     desk.reconcile(time.time())
     assert desk.watches == {} and desk.section["machines"][0]["state"] == "paused"
