@@ -2427,6 +2427,20 @@ def goal_check_orders(card: dict) -> str:
     return "\n".join(lines)
 
 
+#: What a slow test line means to a reviewer, at the end of both test orders
+#: (`docs/machine-load.md`, *A slow line is never a failure*). "Three hours" is
+#: the line tool's
+#: `WAIT_MOST`.
+SLOW_LINE_ORDERS = (
+    "A run that only waited for its turn did not run, and a slow queue is no "
+    "fault of the change: never answer STOP for it, whatever the queue's own "
+    "message says. Start the same command again at once, as often as it "
+    "takes. When one run has waited three hours in all and never had its "
+    "turn, commit everything and answer `VERDICT: WAIT — the test queue is "
+    "slow`, saying which run is left. This is for waiting alone: a red test, "
+    "a run the queue ended, or a test that cannot start is judged as before.")
+
+
 #: When the Review & merge helper tests, in words that hold for any project:
 #: the commands themselves live in that project's CLAUDE.md. Both rounds carry
 #: it (`docs/card-worktrees.md`, *Review & merge*).
@@ -2440,9 +2454,8 @@ REVIEW_TEST_ORDERS = (
     "its workers and its queue. Anything you commit after that, a repair "
     "of a red run included, makes that run stale: run the covering files, "
     "commit, then run the whole suites again. Answer SHIP only for a "
-    "commit whose own whole run passed. A run that only waited for its "
-    "turn did not run: start it again, and STOP if a third wait runs out "
-    "too. ")
+    "commit whose own whole run passed. "
+    + SLOW_LINE_ORDERS + " ")
 
 
 #: In place of `REVIEW_TEST_ORDERS` where Dark Army itself runs the whole
@@ -2463,9 +2476,11 @@ LANDING_TEST_ORDERS = (
     "(`SCRATCH=<that folder> bash .claude/skills/buildidea/gate.sh run "
     "swift-targeted 1 -- <Class>…`, or `phone-targeted`). Commit after that "
     "and only the tests covering the new commit run again. "
-    "A test the queue or a used-up allowance kept you from running is no "
-    "STOP: name it in your answer; the merge's own check runs every test "
-    "the change can affect. ")
+    "A test a used-up allowance, or a run the queue ended, kept you from "
+    "running is no STOP: name it in your answer; the merge's own check runs "
+    "every test the change can affect. A run still waiting for its turn is "
+    "not that: follow the next rule. "
+    + SLOW_LINE_ORDERS + " ")
 
 #: A red test is the reviewer's to repair, whoever broke it: a STOP sends the
 #: card back to a person and to the end of the work already done.
@@ -2480,7 +2495,8 @@ REVIEW_REPAIR_ORDERS = (
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
                         worktree: str, retry_note: str = "",
                         plan_rubric=None, landing_runs_all: bool = False,
-                        red_note: str = "", resumed_note: str = "") -> str:
+                        red_note: str = "", resumed_note: str = "",
+                        waited_note: str = "") -> str:
     """The prompt the Review & merge helper opens with: the main line brought
     into the card branch first (so the review judges what will land and the
     merge that follows a SHIP has nothing left to conflict on), the review
@@ -2498,7 +2514,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     `REVIEW_TEST_ORDERS`; `red_note`, when given, is the check that failed on
     the merge commit of an earlier SHIP, for this round to repair.
     `resumed_note` is added when an earlier review of the card stopped on a
-    usage limit."""
+    usage limit, `waited_note` when one answered that the test queue was
+    slow."""
     card = card or {}
     title = str(card.get("title") or "").strip()
     parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
@@ -2525,11 +2542,13 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "package manager itself is not on PATH. Restoring the locked set is "
         "expected; adding, removing or upgrading a package is not. "
         + ("" if landing_runs_all else
-           "A test you could not run is a STOP, never a SHIP. ") +
+           "A test you could not run for any other reason is a STOP, never a "
+           "SHIP. ") +
         f"Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
-        "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
-        "words>`, then a short account of the findings and the fixes. "
+        "pass, ready to merge), `VERDICT: STOP — <the reason in a few "
+        "words>` or, only for waiting as above, `VERDICT: WAIT — the test "
+        "queue is slow`, then a short account of the findings and the fixes. "
         + rubric_orders(plan_rubric))
     if red_note:
         parts.append(
@@ -2557,9 +2576,10 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
             f"folder, comparing the branch against {trunk}. Fix every BLOCK "
             f"and FIX finding on the card branch ({branch}) in this folder. "
             + answer)
-    if resumed_note:
-        parts.append("")
-        parts.append(resumed_note.strip())
+    for note in (resumed_note, waited_note):
+        if note:
+            parts.append("")
+            parts.append(note.strip())
     goal_check = goal_check_orders(card)
     if goal_check:
         parts.append("")
@@ -2578,7 +2598,8 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
 def review_batch_prompt(items: list, *, branch: str, trunk: str,
                         worktree: str, round_: int = 0, retry_note: str = "",
                         red_note: str = "", kept=(),
-                        resumed_note: str = "") -> str:
+                        resumed_note: str = "",
+                        waited_note: str = "") -> str:
     """The prompt of the one reviewer of several joined cards
     (`docs/card-worktrees.md`, *Several cards as one review*). `items` is one
     dict a card: `id8`, `title`, `plan`, `tip`, `rubric` (its own
@@ -2631,10 +2652,13 @@ def review_batch_prompt(items: list, *, branch: str, trunk: str,
         "blank line, and that card's form (where its orders say 'under the "
         "VERDICT line', write them under its CARD line). Otherwise the first "
         "line is `VERDICT: STOP — <why>`, then one line `AT FAULT: <id8> — "
-        "<why>` for each card to blame; name none when you cannot blame one.")
-    if resumed_note:
-        parts.append("")
-        parts.append(resumed_note.strip())
+        "<why>` for each card to blame; name none when you cannot blame one. "
+        "Only for waiting as above, the first line is instead `VERDICT: WAIT "
+        "— the test queue is slow`.")
+    for note in (resumed_note, waited_note):
+        if note:
+            parts.append("")
+            parts.append(note.strip())
     parts.append("")
     parts.append(
         f"Standing orders, again: commit on {branch} only. Never switch to "

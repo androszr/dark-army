@@ -272,6 +272,35 @@ def test_parse_verdict_reads_the_first_non_empty_line_only(text, want):
     assert merges.parse_verdict(text) == want
 
 
+@pytest.mark.parametrize("text,verdict,wait", [
+    ("VERDICT: SHIP\n\nfine", "ship", False),
+    ("VERDICT: STOP — red", "stop", False),
+    ("VERDICT: WAIT — the test queue is slow", "", True),
+    ("\n  verdict: wait", "", True),
+    ("VERDICT: WAITING", "", False),
+    ("Looks fine.\nVERDICT: WAIT", "", False),
+    ("", "", False),
+])
+def test_asked_to_wait_is_read_off_the_first_line_and_is_no_verdict(text, verdict,
+                                                                    wait):
+    assert merges.parse_verdict(text) == verdict
+    assert merges.asked_to_wait(text) is wait
+    if wait:
+        assert merges.answer_unusable(text) == ""
+
+
+def test_an_unreadable_answer_is_offered_all_three_forms():
+    said = merges.answer_unusable("The queue is slow.\n**VERDICT: WAIT**")
+    assert said == merges.REVIEW_NO_VERDICT_REFUSAL
+    for words in ("`VERDICT: SHIP`", "`VERDICT: STOP`", "`VERDICT: WAIT`",
+                  "only when a run never had its turn"):
+        assert words in said
+
+
+def test_a_slow_line_stop_has_its_own_cause():
+    assert merges.unjudged_cause(merges.REVIEW_SLOW_LINE_NOTE) == "slow test line"
+
+
 def test_review_current_and_notes():
     tip = "c" * 40
     assert merges.review_current(tip, tip)
