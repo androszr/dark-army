@@ -609,7 +609,9 @@ In `docs/context-panel.md`, the board's drawing. A line's title and state share
 the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
 the shorter is drawn whole and the other gets the rest, so nothing is cut
 beside empty room. Short states share a column (112pt; 48 in the Queue, where
-the short one is "Ready"). Resting the pointer on a title shows it whole.
+the short one is "Ready"). In a narrow line the project's name goes first and
+its two letters stay, and the words after the red hand are whole or absent.
+Resting the pointer on a title shows it whole, with both of those.
 
 **The score is on every form** as a quiet "P 97": in the slot Jump and the
 three dots appear in, so it costs the words nothing and gives way under the

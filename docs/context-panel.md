@@ -478,7 +478,7 @@ plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
 dropped into In progress is **held** as the card's question
 (`BoardState.cardAsk`) — nothing is sent — and confirm replays with
 `skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
-Start button, and every board write goes through `BoardCardActions`.
+Start button, and every board write goes through `BoardCardActions`. The card window's header carries **Chat** and **Terminal** (`CardSessionButtons`) on every page while the snapshot lists the card's session; one in an editor reads **Open agent**, and Terminal goes where Jump does.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to

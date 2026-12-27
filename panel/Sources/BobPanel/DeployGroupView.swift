@@ -504,7 +504,7 @@ struct DeployBranchLine: View {
                     .foregroundStyle(Look.muted)
                     .frame(width: 24)
                     .accessibilityHidden(true)
-                BoardLineRoom {
+                BoardLineRoom(stateAlignment: .trailing) {
                     Text(DeployRules.branchTitle(branch))
                         .lookFont(.body, .semibold)
                         .foregroundStyle(Look.text)

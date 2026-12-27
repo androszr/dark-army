@@ -14,6 +14,13 @@ enum HistoryRules {
         finishedKnown ? gone : notYet
     }
 
+    /// Whether the last whole read looked for this card. One that joined the
+    /// week after that read is not known to be gone. `checked` is nil where
+    /// nothing was looked up (a picture).
+    static func lookedFor(_ id: String, known: Bool, checked: Set<String>?) -> Bool {
+        known && (checked?.contains(id) ?? true)
+    }
+
     // MARK: - The finished column, whole
 
     enum FinishedStep: Equatable {
