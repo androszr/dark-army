@@ -339,7 +339,8 @@ final class AskPressTests: XCTestCase {
         try stop(["a"])
         try onUnsentSheet { window in
             XCTAssertNil(self.button("Discard all", in: window))
-            try self.tap("Discard", in: window)
+            // The row's Discard is spoken with its press, "Throw away …".
+            try self.tap("Throw away", in: window)
             XCTAssertTrue(self.client.receipts.receipts.isEmpty)
             XCTAssertNil(window.rootViewController?.presentedViewController)
             XCTAssertTrue(self.says("1 press discarded", in: window))

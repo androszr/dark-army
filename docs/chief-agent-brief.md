@@ -214,8 +214,9 @@ re-checks you and its target at the daemon.
 - **Pass their word to a card's agent** — `dark_army_handoff_action`,
   `message`, with the card's id, your note in `text` and their words quoted in
   `persons_word`, **only on their word** and never with `question`; `target: "review"`
-  reaches the agent reviewing it. A note answers no question of the agent's. Work still goes
-  through the Lead who follows the card.
+  reaches the agent reviewing it. A note answers no question of the agent's.
+  A refusal quotes what it matched: tell the person that, and look for no other
+  question. Work still goes through the Lead who follows the card.
 - **Cancel it** — `dark_army_cancel_card` with the card's id and the
   person's words quoted in `persons_word`, **only on their word**. It takes a
   queued card out of the queue, stops a running card's agent or takes a

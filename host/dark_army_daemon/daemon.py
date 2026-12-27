@@ -8334,6 +8334,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and session_id in self._session_states):
             # The turn ended over an unanswered pop-up: still open.
             self._session_states[session_id]["open_ask"] = True
+            reading = self._pending_questions[session_id]
+            item = (reading.get("questions") or [reading])[0]
+            self._session_states[session_id]["open_ask_words"] = (
+                lead_route.clip_match(item.get("text")))
+            self._session_states[session_id]["open_ask_rule"] = "asks"
         if self._pending_questions.pop(session_id, None) is not None:
             capture = getattr(self, "_decisions", None)
             if capture is not None:
@@ -19360,7 +19365,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                          "_prune_task", "_scan_task", "_scratch_task",
                          "_maintenance_task", "_factory_task", "_scout_task",
                          "_standing_open_task",
-                         "_backup_task",
+                         "_recheck_task", "_backup_task",
                          "_offsite_task",
                          "_analytics_review_task")
 
@@ -19806,6 +19811,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.warning("board unavailable; cards will not be shown",
                            exc_info=True)
             self._board = None
+
+        # An open-question mark left without its words is read once more. Only
+        # once the board is read: a card's parked question keeps the mark, and
+        # with no board nothing could say there is none.
+        if self._board is not None:
+            self._recheck_task = asyncio.create_task(
+                self._lead_recheck_open_asks())
 
         # The board's daily copy, only after the board block: `connect` may
         # run the coalesce VACUUM.

@@ -667,9 +667,18 @@ final class ChatHoldsStillTests: XCTestCase {
     /// reader's own says they are there, and it still follows once it lifts.
     func testAFingerThatOnlyRestsAtTheEndIsFollowedOnceItLifts() throws {
         let line = "The part under review is read again here, in plain words, so the row has height."
-        for text in [turns(45)[43].text,
-                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+        let short = turns(45)[43].text
+        let long = "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")
+        // Also down to the phone's own lower edge: the button's line takes the
+        // chat off that edge and its bottom inset with it, and no words move.
+        for (text, toTheEdge) in [(short, false), (long, false), (short, true)] {
             let chat = try open()
+            if toTheEdge {
+                chat.window.frame = try XCTUnwrap(chat.window.windowScene).screen.bounds
+                settle(chat.view, 40)
+                XCTAssertGreaterThan(chat.scroll.adjustedContentInset.bottom, 0,
+                                     "the chat does not reach the phone's edge")
+            }
             atNewest(chat.scroll, "opened")
             let keeper = try keeper(chat)
             keeper.touchedInTest = true

@@ -816,6 +816,14 @@ struct BoardCardActions {
         return row
     }
 
+    /// Whose page the card window opens: the jump's own session, else the one
+    /// the card names while the snapshot still lists it, terminal or not.
+    func sessionRow(_ card: BoardCard) -> Agent? {
+        if let row = jumpRow(card) { return row }
+        let id = card.isRefining ? card.refineSessionId : card.sessionId
+        return id.isEmpty ? nil : client.snapshot.agents.row(session: id)?.0
+    }
+
     func jump(_ card: BoardCard) {
         guard let row = jumpRow(card) else { return }
         state.disarm()
