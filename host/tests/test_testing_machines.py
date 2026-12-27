@@ -560,6 +560,21 @@ def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path
         assert sorted(os.listdir(base / "swift/tree")) == ["sub"]
     (base / "swift/panel").mkdir()
     (base / "room.json.new").symlink_to(theirs / "photos/keep.txt")
+    # The copy of the project is one only with no link anywhere in it, and what
+    # git kept of ended runs goes without following one.
+    repo = base / "repo.git"
+    for part in ("objects", "refs/kept"):
+        (repo / part).mkdir(parents=True)
+    assert watch.plain_repo(base)
+    for link_at in ("worktrees", "worktrees/x", "packed-refs", "refs/kept/1"):
+        (repo / link_at).parent.mkdir(exist_ok=True)
+        (repo / link_at).symlink_to(theirs / "photos")
+        assert not watch.plain_repo(base)
+        (base / "runs" / over).mkdir()
+        (base / "runs" / over / "lock").touch()
+        assert runner.sweep() == 0 and not os.path.lexists(repo / "worktrees") and whole()
+        watch.remove(repo, *link_at.split("/"))
+    assert watch.plain_repo(base)
     # Too big, or too little room on the disk: the build folders go, link or not.
     sizes["gb"] = 16.0
     (base / "swift/panel").rmdir()

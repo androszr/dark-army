@@ -257,7 +257,8 @@ def state_of(rows: dict, machine_id: str) -> dict:
     out["rest_why"] = raw["rest_why"] if raw.get("rest_why") in WHY_HERE else ""
     resting = raw.get("swift_rest")
     resting = resting if isinstance(resting, dict) else {}
-    out["swift_rest"] = {k: float(v) for k, v in resting.items() if type(v) in (int, float)}
+    out["swift_rest"] = {k: float(v) for k, v in resting.items()
+                         if k in SWIFT_KINDS and type(v) in (int, float)}
     digest = raw.get("venv_digest")
     out["venv_digest"] = digest if isinstance(digest, str) else ""
     seen = raw.get("seen")

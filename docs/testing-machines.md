@@ -52,7 +52,8 @@ run with limits of its own and every other command stay here.
    the tree's id is worked out from the files on the disk too, and the folder is
    removed. Before the first git command, and again before the fetch, the copy of
    the project gets our own settings and loses everything else git would read at
-   its top. A copy that has lost a part, or holds a link, takes no run; Prepare
+   its top. A copy that has lost a part, or holds a link anywhere (git
+   writes and deletes through some), takes no run; Prepare
    always makes it anew. Closing the connection ends everything there.
    The code and its tests have the ordinary umask (022) inside a folder that is
    the login's alone (0700). Their environment is small and switches

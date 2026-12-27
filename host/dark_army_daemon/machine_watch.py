@@ -258,6 +258,8 @@ CONFIG = """[core]
 \tprecomposeunicode = true
 [gc]
 \tauto = 0
+[maintenance]
+\tauto = false
 """
 #: All that may stand at the top of it. Git reads other names there too, one of
 #: which (`commondir`) sends it to settings anywhere else.
@@ -267,19 +269,23 @@ REPO = {"HEAD", "config", "objects", "refs", "packed-refs", "worktrees"}
 def plain_repo(base: Path) -> bool:
     """Before any git command there: our own settings again, and nothing else that
     changes how git reads the copy, for a run's tests could write there. False
-    when it is no copy any more: a part is missing, or is a link."""
+    when it is no copy any more: a part is missing, or a link stands anywhere in
+    it. Git makes none, and follows some when it writes or deletes."""
     repo = base / "repo.git"
     try:
         if not all(stat.S_ISDIR(os.lstat(str(p)).st_mode)
                    for p in (repo, repo / "objects", repo / "refs")):
             return False
-        for part in ("objects", "refs"):
-            for where, folders, _files in os.walk(str(repo / part)):
-                if any(os.path.islink(os.path.join(where, f)) for f in folders):
+        for part in ("objects", "refs", "worktrees", "packed-refs"):
+            if (repo / part).is_symlink():
+                return False
+            for where, folders, files in os.walk(str(repo / part)):
+                if any(os.path.islink(os.path.join(where, f)) for f in folders + files):
                     return False
         for name in _names(repo):
             # A lock may be another run's, at this moment.
-            if name not in REPO and not (name.endswith(".lock") and _age(repo / name) < 600):
+            if name not in REPO and not (name.endswith(".lock")
+                                             and 0 <= _age(repo / name) < 600):
                 remove(base, "repo.git", name)
         remove(base, "repo.git", "refs", "replace")
         remove(base, "repo.git", "objects", "info", "alternates")

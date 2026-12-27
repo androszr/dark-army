@@ -333,7 +333,8 @@ def sweep() -> int:
         os.close(fd)
     if entries and not going:
         end_strays(shared_mark())
-        git("worktree", "prune")
+        # Never `git worktree prune`: it empties what a link there names.
+        machine_watch.remove(home().resolve(), "repo.git", "worktrees")
     return going
 
 
@@ -704,11 +705,9 @@ def run(head: dict, ear: Ear) -> None:
             if head["kind"] != "host":
                 end_strays(shared_mark())
         clear(folder)
-        for args in (("worktree", "prune"), ("update-ref", "-d", "refs/runs/" + head["id"])):
-            try:
-                git(*args)
-            except (Stop, OSError, subprocess.SubprocessError):
-                pass
+        with contextlib.suppress(Stop, OSError, subprocess.SubprocessError):
+            if machine_watch.plain_repo(home().resolve()):  # the tests were here
+                git("update-ref", "-d", "refs/runs/" + head["id"])
         if lock is not None:
             os.close(lock)
 
@@ -736,7 +735,8 @@ def stamp_of(texts: list) -> str:
 
 
 def pip(argv: list, ear_gone: list) -> None:
-    proc = subprocess.Popen(argv, env=tool_env(PIP_DISABLE_PIP_VERSION_CHECK="1"),
+    proc = subprocess.Popen(argv, env=tool_env(
+        PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_CONFIG_FILE="/dev/null", PIP_NO_CACHE_DIR="1"),
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     while proc.poll() is None:
