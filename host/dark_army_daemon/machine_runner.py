@@ -2,7 +2,7 @@
 exact commit on it (`docs/testing-machines.md`). Never run on this Mac.
 
 Standard library only, Python 3.9: it runs under the other Mac's own
-`/usr/bin/python3`, after the text of `machine_watch.py`. Everything it keeps is
+`/usr/bin/python3`, after the texts of `machine_watch.py` and `machine_link.py`. Everything it keeps is
 under `~/.dark-army-tests`. It reads a header line, then a bundle of commits,
 then a beat every few seconds; the end of the input, or `SILENT` seconds without
 one, ends what it started. It answers in JSON lines of closed words, numbers and
@@ -18,6 +18,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import stat
@@ -28,17 +29,25 @@ import time
 from pathlib import Path
 
 if __package__:
-    from . import machine_watch
+    from . import machine_link, machine_watch
 else:
+    import machine_link
     import machine_watch
 
 SILENT = 30.0
 BEAT = 5.0
 LOOK = 1.0
+#: How often a run that goes looks at the battery.
+POWER_EVERY = 60.0
 GIT = "/usr/bin/git"
 MOST_BYTES = 500 * 1024 * 1024
 #: Free gigabytes a run needs, and a preparation.
 RUN_GB, PREPARE_GB = 10, 20
+#: A Swift run compiles first, from nothing the first time.
+SWIFT_LIMIT = 1800
+KINDS = ("host", "panel", "phone")
+#: How long a run waits for a clearing that goes on.
+ROOM_WAIT = 10.0
 KEPT = 20
 PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 REQUIREMENTS = ("host/requirements.txt", "host/requirements-dev.txt")
@@ -52,6 +61,23 @@ _RUN = re.compile(r"^[0-9a-f]{16}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _ASLEEP = re.compile(r"^test_[a-z0-9_]+\.py$")
 _PERCENT = re.compile(r"\[ *(\d{1,3})%\]")
+#: A class, or a class and one of its tests, as both tools name them.
+_CLASS = re.compile(r"^[A-Za-z_]\w*(?:/[A-Za-z_]\w*){0,2}$", re.ASCII)
+_PHONE = re.compile(r"^iPhone[A-Za-z0-9 ().-]{0,40}$")
+_RUNTIME = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]{1,10}$")
+_XCODE = re.compile(r"^[0-9A-Za-z]{1,12}$")
+_RED = (re.compile(r"^panel tests: (?:failed|no result): (\S+)$"),
+        re.compile(r"^Test Case '-\[(\S+) (\S+)\]' failed \("))
+#: A test that left itself out. One that was not asked for names the variable
+#: that asks; any other reason is this Mac's, so the test still has to run.
+_SKIPPED = re.compile(r"-\[(\S+) (\S+)\] : Test skipped(?: - |: )?(.*)$")
+_NOT_ASKED = re.compile(r"\b(?:DARK_ARMY|BOB|CHAT|SIGNAL)_[A-Z_]+")
+#: Red that no name of a test explains: then the names are not the whole story.
+_STRANGE = re.compile(r"^panel tests: (?:not in the list: |ran \d+ times: |the built bundle )")
+_DIED = re.compile(r"^panel tests: process \d+ ended with code (?!1$)")
+_BEGAN = re.compile(r"^Test Case '-\[\S+ \S+\]' (started|passed|failed|skipped)")
+_OF = re.compile(r"^panel tests: (\d+) of (\d+) after ")
+_EXECUTED = re.compile(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?")
 _LAST = re.compile(r"^=* ?\d+ (?:passed|failed|skipped|error|deselected|xfailed|xpassed)")
 
 
@@ -59,8 +85,7 @@ class Stop(Exception):
     """Nothing further happens here; its text is the word for why."""
 
 
-def home() -> Path:
-    return Path(os.path.expanduser("~")) / ".dark-army-tests"
+home = machine_watch.home
 
 
 def tool_env(**more: str) -> dict:
@@ -149,19 +174,46 @@ def python() -> str:
     return ""
 
 
+def xcode() -> tuple:
+    """`(version, build)` of the Xcode in use, two empty words with none."""
+    found = re.search(r"^Xcode (\S+)\s+Build version (\S+)",
+                      machine_watch.said("/usr/bin/xcodebuild", "-version"))
+    return found.groups() if found else ("", "")
+
+
+def metal() -> bool:
+    """Whether Xcode's Metal Toolchain is here: a download of its own, and both
+    apps draw their terminals with it."""
+    return bool(machine_watch.said("/usr/bin/xcrun", "metal", "--version").strip())
+
+
+def iphones() -> dict:
+    """The iPhones there are, `{runtime: {name: id}}`."""
+    try:
+        found = json.loads(machine_watch.said(
+            "/usr/bin/xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+        return {runtime: {d["name"]: d["udid"] for d in rows if d["name"].startswith("iPhone")}
+                for runtime, rows in found.items() if _RUNTIME.match(runtime)}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
 def facts() -> dict:
     """What the checks of a new machine look at."""
     settings = machine_watch.said("/usr/bin/pmset", "-g", "custom")
     charger = settings.split("AC Power:", 1)[-1].split("Battery Power:", 1)[0]
     never = re.search(r"^ *sleep +0\b", charger, re.M)
-    kept = re.search(r"SleepDisabled\s+1\b", machine_watch.said("/usr/bin/pmset", "-g"))
-    charging, _percent = machine_watch.power()
+    kept = machine_watch.stays_awake()
+    charging, battery = machine_watch.power()
     groups = machine_watch.said("/usr/bin/id", "-Gn").split()
     return {"admin": "admin" in groups, "screen": machine_watch.on_screen(),
             "xcode": bool(machine_watch.said("/usr/bin/xcrun", "--find", "xctest").strip()),
+            "xcode_version": xcode()[0], "xcode_build": xcode()[1], "metal": metal(),
+            "iphones": sorted(r for r, found in iphones().items() if found),
             "python": bool(python()), "node": bool(find("node")),
             "ruby": bool(find("ruby")), "disk_gb": machine_watch.disk_gb(),
-            "awake": bool(never or kept), "charging": charging,
+            "awake": bool(never or kept), "stays_awake": kept, "charging": charging,
+            "battery": battery, "lid_closed": machine_watch.lid_closed(),
             "cores": os.cpu_count() or 0,
             "memory_gb": round(os.sysconf("SC_PHYS_PAGES")
                                * os.sysconf("SC_PAGE_SIZE") / 2 ** 30)}
@@ -199,12 +251,13 @@ def _locked(path: Path) -> "int | None":
         return None
 
 
-def end_strays(run: str) -> None:
-    """End this login's programs that name the run's own folder."""
+def end_strays(mark: str) -> None:
+    """End this login's programs that name this part of a path: a run's own
+    folder, or the one the Swift runs share."""
     listed = machine_watch.said("/bin/ps", "-x", "-U", str(os.getuid()), "-o", "pid=,command=")
     for line in listed.splitlines():
         pid, _, command = line.strip().partition(" ")
-        if "/runs/%s/" % run in command and pid.isdigit() and int(pid) != os.getpid():
+        if mark in command and pid.isdigit() and int(pid) != os.getpid():
             try:
                 os.kill(int(pid), signal.SIGKILL)
             except OSError:
@@ -212,8 +265,8 @@ def end_strays(run: str) -> None:
 
 
 def clear(folder: Path) -> None:
-    end_strays(folder.name)
-    shutil.rmtree(str(folder), ignore_errors=True)
+    end_strays("/runs/%s/" % folder.name)
+    machine_watch.remove(folder.parents[1].resolve(), "runs", folder.name)
 
 
 def sweep() -> int:
@@ -235,8 +288,81 @@ def sweep() -> int:
         clear(Path(entry.path))
         os.close(fd)
     if entries and not going:
+        end_strays(SHARED)
         git("worktree", "prune")
     return going
+
+
+# --- the Swift tests ---------------------------------------------------------------------
+
+
+#: What every path of a Swift build holds, and nothing else of this login's.
+SHARED = "/.dark-army-tests.noindex/swift/"
+
+
+def shared() -> Path:
+    """The folder that stays between Swift runs: the code at one same path, or
+    nothing compiled before would count, and one build folder a kind."""
+    base = home().resolve() / "swift"
+    base.mkdir(mode=0o700, exist_ok=True)
+    return base
+
+
+def swift_ready(head: dict) -> None:
+    if xcode()[1] != head["xcode"] or not metal():
+        raise Stop("not_ready")
+    if head["kind"] == "phone":
+        name, runtime = head["phone"]
+        head["udid"] = iphones().get(runtime, {}).get(name, "")
+        if not head["udid"]:
+            raise Stop("not_ready")
+
+
+def _same(one: Path, two: Path) -> bool:
+    a, b = os.lstat(str(one)), os.lstat(str(two))
+    if a.st_mode != b.st_mode:
+        return False
+    if stat.S_ISLNK(a.st_mode):
+        return os.readlink(str(one)) == os.readlink(str(two))
+    return a.st_size == b.st_size and one.read_bytes() == two.read_bytes()
+
+
+def mirror(new: Path, kept: Path) -> None:
+    """Make `kept` hold exactly what `new` holds. A file that is the same stays
+    untouched, date and all: only what changed is compiled again."""
+    kept.mkdir(exist_ok=True)
+    kept.chmod(0o755)
+    wanted = {e.name for e in os.scandir(str(new))} - {".git"}
+    for entry in list(os.scandir(str(kept))):
+        path, other = Path(entry.path), new / entry.name
+        folder = entry.is_dir(follow_symlinks=False)
+        if entry.name in wanted and folder == (other.is_dir() and not other.is_symlink()) \
+                and (folder or _same(other, path)):
+            continue
+        if folder:
+            shutil.rmtree(str(path))
+        else:
+            path.unlink()
+    for name in wanted:
+        source, target = new / name, kept / name
+        if source.is_dir() and not source.is_symlink():
+            mirror(source, target)
+        elif not os.path.lexists(str(target)):
+            shutil.copy(str(source), str(target), follow_symlinks=False)
+
+
+def swift_command(kind: str, build: Path, only: list, udid: str) -> str:
+    """What a shell runs in `panel` or in the checkout: the commands of
+    `CLAUDE.md` with the kept build folder, one iPhone and no copies of it."""
+    where = shlex.quote(str(build))
+    if kind == "panel":
+        return "swift build --build-tests --scratch-path %s && " \
+            "python3 ../tools/panel_tests.py --scratch-path %s%s" % (
+                where, where, " --only " + " ".join(only) if only else "")
+    return "cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone " \
+        '-destination "platform=iOS Simulator,id=%s" -skipPackagePluginValidation ' \
+        "-derivedDataPath %s -parallel-testing-enabled NO%s" % (
+            udid, where, "".join(" -only-testing:" + name for name in only))
 
 
 # --- one run -----------------------------------------------------------------------------
@@ -251,17 +377,22 @@ def ready(head: dict) -> None:
     going = sweep()
     if going >= head["most"]:
         raise Stop("busy")
+    if head["kind"] != "host":
+        swift_ready(head)
     try:
         stamp = (base / ".venv" / STAMP).read_text(encoding="utf-8").strip()
     except OSError:
         stamp = ""
-    if stamp != head["stamp"] or not all(map(find, ("node", "ruby"))) \
+    if head["kind"] == "host" and (
+            stamp != head["stamp"] or not all(map(find, ("node", "ruby")))) \
             or not machine_watch.said("/usr/bin/xcrun", "--find", "swiftc").strip():
         raise Stop("not_ready")
     if (machine_watch.disk_gb() or 0) < RUN_GB:
         raise Stop("disk")
-    if machine_watch.power()[0] is not True:
-        raise Stop("unplugged")
+    power = machine_link.power_says(*machine_watch.power(), machine_watch.lid_closed(),
+                                    machine_watch.stays_awake())
+    if power:
+        raise Stop(power)
     if not machine_watch.on_screen():
         raise Stop("signed_out")
     if machine_watch.thermal() in ("hot", "critical"):
@@ -298,28 +429,40 @@ def keep(commit: str) -> None:
 
 
 def testing(tree: Path, folder: Path, head: dict) -> tuple:
-    """The command there is, and its small clean environment. A name that
+    """The command there is, where, and its small clean environment. A name that
     changes what a test sees does not belong here: `DARK_ARMY_ANALYTICS` is
     left out, for no test reads the file that holds a real key."""
-    env = tool_env(DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
+    env = tool_env(TMPDIR=str(home().resolve() / "tmp") + "/", DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
                    PYTHONPYCACHEPREFIX=str(folder / "pycache"))
     if head["asleep"]:
         env["DARK_ARMY_TOOLING_ASLEEP"] = " ".join(head["asleep"])
     env["DARK_ARMY_BUDGET_ELSEWHERE"] = "1"  # judged where main and the limits are
     (folder / "line").mkdir()
-    return (["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10",
-             "/usr/bin/python3", str(tree / "tools/suite_lock.py"), "--",
-             str(home() / ".venv/bin/pytest"), "-q", "-n", str(head["workers"]),
-             "-p", "no:cacheprovider"], env)
+    start = ["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10",
+             "/usr/bin/python3", str(tree / "tools/suite_lock.py")]
+    if head["kind"] == "host":
+        return (start + ["--", str(home() / ".venv/bin/pytest"), "-q", "-n",
+                         str(head["workers"]), "-p", "no:cacheprovider"],
+                tree / "host", env)
+    build = shared() / head["kind"]
+    build.mkdir(mode=0o700, exist_ok=True)
+    os.utime(str(build))  # used now: the oldest goes first when room is short
+    machine_watch.remove(shared(), head["kind"], "Logs")  # each run adds one
+    return (start + ["--run-limit", str(SWIFT_LIMIT), "--", "sh", "-c", swift_command(
+        head["kind"], build, head["only"], head.get("udid", ""))],
+        tree / "panel" if head["kind"] == "panel" else tree, env)
 
 
 class Run:
     """The tests while they go."""
 
     def __init__(self, tree: Path, folder: Path, head: dict) -> None:
-        argv, env = testing(tree, folder, head)
+        argv, cwd, env = testing(tree, folder, head)
+        self.kind = head["kind"]
         self.percent, self.last, self.names, self.why = 0, "", [], ""
-        self.proc = subprocess.Popen(argv, cwd=str(tree / "host"), env=env,
+        self.red, self.unrun, self.top = 0, [], False
+        self.strange, self.open, self.gone = False, 0, False
+        self.proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, start_new_session=True,
                                      umask=OPEN)
@@ -329,6 +472,9 @@ class Run:
     def read(self) -> None:
         for raw in iter(lambda: self.proc.stdout.readline(1 << 16), b""):
             line = raw.decode("utf-8", "replace").rstrip()
+            if self.kind != "host":
+                self.swift(line)
+                continue
             found = _PERCENT.search(line)
             if found:
                 self.percent = min(100, int(found.group(1)))
@@ -338,6 +484,36 @@ class Run:
                     self.names.append(name[:500])
             elif _LAST.match(line):
                 self.last = line
+
+    def swift(self, line: str) -> None:
+        """A line of the Mac app's test tool, or of Xcode."""
+        phone = self.kind == "phone"
+        red, skipped = _RED[phone].search(line), _SKIPPED.search(line)
+        self.gone = self.gone or line.startswith("panel tests: no result: ")
+        if _STRANGE.match(line) or _DIED.match(line) and not self.gone:
+            self.strange = True
+        began = _BEGAN.match(line) if phone else None
+        if began:  # one that crashed starts and never ends
+            self.open += 1 if began.group(1) == "started" else -1
+        if red:
+            name = "/".join(red.groups())[:500]
+            if name not in self.names:
+                self.red += 1
+                if len(self.names) < NAMED:
+                    self.names.append(name)
+        elif skipped and not _NOT_ASKED.search(skipped.group(3)):
+            name = "/".join(skipped.groups()[:2])[:500]
+            if name not in self.unrun and len(self.unrun) < NAMED:
+                self.unrun.append(name)
+        elif line.startswith("Test Suite '"):
+            self.top = line.startswith(("Test Suite 'All tests'", "Test Suite 'Selected tests'"))
+        elif _OF.match(line):
+            done, of = map(int, _OF.match(line).groups())
+            self.percent = min(100, 100 * done // max(1, of))
+        elif _EXECUTED.search(line) and (self.top or not phone):
+            # Xcode's totals nest, and it says one a test bundle.
+            self.last += line + "\n" if phone else ""
+            self.last = self.last if phone else line
 
     def end(self, why: str = "") -> None:
         """End everything the run started; SIGKILL after ten seconds."""
@@ -352,6 +528,13 @@ class Run:
                 time.sleep(0.1)
 
     def counts(self) -> dict:
+        if self.kind != "host":
+            ran = [[int(n or 0) for n in found] for found in _EXECUTED.findall(self.last)]
+            total, skipped = sum(r[0] for r in ran), sum(r[1] for r in ran)
+            failed = max(self.red, sum(r[2] for r in ran) if self.kind == "panel" else 0)
+            return {"passed": max(0, total - skipped - failed), "failed": failed,
+                    "skipped": skipped, "other": 0, "unrun": self.unrun}
+
         def number(words: str) -> int:
             return sum(int(n) for n in re.findall(r"(\d+) (?:%s)\b" % words, self.last))
         return {"passed": number("passed"), "failed": number("failed|errors?"),
@@ -360,6 +543,7 @@ class Run:
 
 def run(head: dict, ear: Ear) -> None:
     ready(head)
+    (home() / "tmp").mkdir(mode=0o700, exist_ok=True)
     seen = set(git("rev-list", "--all").split())
     answer = {"ready": True, "have": next((c for c in head["known"] if c in seen), "")}
     if head["digest"]:
@@ -382,7 +566,9 @@ def run(head: dict, ear: Ear) -> None:
             raise Stop("unclear")
         keep(head["commit"])
         began = time.monotonic()
-        going = Run(tree, folder, head)
+        if head["kind"] != "host":
+            mirror(tree, shared() / "tree")
+        going = Run(tree if head["kind"] == "host" else shared() / "tree", folder, head)
         threading.Thread(target=ear.listen, args=(lambda: going.end("lost"),),
                          daemon=True).start()
         looked = began
@@ -390,19 +576,26 @@ def run(head: dict, ear: Ear) -> None:
             say(beat=True, percent=going.percent)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 going.proc.wait(timeout=BEAT)
-            if time.monotonic() - looked > 60:
+            if time.monotonic() - looked > POWER_EVERY:
                 looked = time.monotonic()
                 charging, percent = machine_watch.power()
-                if charging is False and (percent or 0) <= 15:
+                if charging is False and (percent or 0) <= machine_link.BATTERY_STOP:
                     going.end("lost")
         going.reader.join(timeout=5.0)
         if going.why:
             raise Stop(going.why)
-        say(done=True, code=going.proc.returncode, names=going.names,
+        code = going.proc.returncode
+        if going.strange or going.open:
+            raise Stop("unclear")
+        if code == 65 and going.names:  # Xcode's word for red tests
+            code = 1
+        say(done=True, code=code, names=going.names,
             seconds=int(time.monotonic() - began), ids=here(), **going.counts())
     finally:
         if going is not None:
             going.end()
+            if head["kind"] != "host":
+                end_strays(SHARED)
         clear(folder)
         for args in (("worktree", "prune"), ("update-ref", "-d", "refs/runs/" + head["id"])):
             try:
@@ -423,6 +616,8 @@ def make_home() -> Path:
         real = base.with_name(".dark-army-tests.noindex")
         real.mkdir(mode=0o700, exist_ok=True)
         base.symlink_to(real.name)
+    if machine_watch.own_folder() is None:
+        raise Stop("not_ready")
     base.resolve().chmod(0o700)
     for name in ("runs", "venvs"):
         (base / name).mkdir(mode=0o700, exist_ok=True)
@@ -525,7 +720,19 @@ def valid(head) -> bool:
         and all(_ASLEEP.match(str(n)) for n in asleep)
         and type(head.get("workers")) is int and 2 <= head["workers"] <= 12
         and type(head.get("most")) is int and 1 <= head["most"] <= 4
-        and isinstance(head.get("digest"), bool))
+        and isinstance(head.get("digest"), bool) and _valid_swift(head))
+
+
+def _valid_swift(head: dict) -> bool:
+    """Every word of these ends in a shell's text, so each is of a closed
+    alphabet."""
+    only, phone = head.get("only"), head.get("phone")
+    return bool(
+        head.get("kind") in KINDS and isinstance(only, list) and len(only) <= 200
+        and all(isinstance(n, str) and _CLASS.match(n) for n in only)
+        and (head["kind"] == "host" or _XCODE.match(str(head.get("xcode"))))
+        and (head["kind"] != "phone" or isinstance(phone, list) and len(phone) == 2
+             and _PHONE.match(str(phone[0])) and _RUNTIME.match(str(phone[1]))))
 
 
 def main() -> None:
@@ -538,10 +745,21 @@ def main() -> None:
             raise Stop("unclear")
         if head["do"] == "check":
             say(facts=facts())
-        elif head["do"] == "prepare":
-            prepare(head, ear)
         else:
-            run(head, ear)
+            base = make_home() if head["do"] == "prepare" else machine_watch.own_folder()
+            if base is None:
+                raise Stop("not_ready")
+            if (machine_watch.disk_gb() or 0) < machine_watch.ROOM_GB:
+                machine_watch.clear_up(False)
+            there = machine_watch.hold_room(base, fcntl.LOCK_SH, ROOM_WAIT)
+            if there is None:
+                raise Stop("busy")
+            try:
+                (prepare if head["do"] == "prepare" else run)(head, ear)
+            finally:
+                os.close(there)
+                with contextlib.suppress(OSError):
+                    machine_watch.clear_up(False)
     except Stop as stop:
         why = str(stop)
     except (OSError, ValueError, subprocess.SubprocessError):

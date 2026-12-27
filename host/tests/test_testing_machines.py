@@ -305,7 +305,7 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     for name in ("machine_sensors.py", "machine_watch.py"):
         shutil.copy(dtm.SOURCES / name, sources / name)
     with open(sources / "machine_watch.py", "a") as handle:
-        handle.write("\npower = lambda text=None: (False, 40)\nthermal = lambda: 'normal'\n"
+        handle.write("\npower = lambda text=None: (False, 20)\nthermal = lambda: 'normal'\n"
                      "busy = lambda before, after: 3.0\nticks = lambda: (0, 0, 0, 0)\n"
                      "on_screen = lambda: True\nlid_closed = lambda: False\n")
     monkeypatch.setattr(dtm, "SOURCES", sources)
@@ -320,7 +320,7 @@ async def test_there_one_helper_answers_and_goes_with_the_machine(desk, monkeypa
     proc = watch.proc
     desk.refresh()
     [row] = desk.section["machines"]
-    assert (row["state"], row["why"], row["reading"]["battery"]) == ("not_ready", "unplugged", 40)
+    assert (row["state"], row["why"], row["reading"]["battery"]) == ("not_ready", "battery", 20)
     assert link.read_state(desk.folder)[key]["seen"]["charging"] is False
     await desk.act("test_machine_set", {"id": key, "changes": {"on": False}})
     desk.reconcile(time.time())
@@ -420,3 +420,61 @@ async def test_person_only_the_page_over_a_real_connection():
 def test_private_the_files_and_the_keys_are_the_persons_alone():
     assert {link.LIST_NAME, link.STATE_NAME, link.RUNS_NAME} <= set(paths._PRIVATE_FILES)
     assert paths.TEST_MACHINES_DIR.name == "test-machines"
+
+
+def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path, monkeypatch):
+    """There the program deletes. A link is taken away itself and never followed,
+    wherever it stands; what the tests need stays; nothing goes while a run is
+    there; and with no folder that is surely ours nothing is touched at all."""
+    from dark_army_daemon import machine_watch as watch
+    monkeypatch.setenv("HOME", str(tmp_path))
+    base, theirs = tmp_path / ".dark-army-tests.noindex", tmp_path / "theirs"
+    for folder in ("photos", "swift", "runs"):
+        (theirs / folder).mkdir(parents=True)
+        (theirs / folder / "keep.txt").write_text("the person's")
+    sizes = {"gb": 3.0, "free": 76}
+    monkeypatch.setattr(watch, "size_gb", lambda _base: sizes["gb"])
+    monkeypatch.setattr(watch, "disk_gb", lambda: sizes["free"])
+
+    def whole() -> bool:
+        return sorted(str(p.relative_to(theirs)) for p in theirs.rglob("*.txt")) == [
+            "photos/keep.txt", "runs/keep.txt", "swift/keep.txt"]
+    (tmp_path / ".dark-army-tests").symlink_to("theirs")
+    assert watch.own_folder() is None and not watch.clear_up(True) and whole()
+    (tmp_path / ".dark-army-tests").unlink()
+    (tmp_path / ".dark-army-tests").symlink_to(base.name)
+    over, going = "a" * 16, "b" * 16
+    for folder in ("repo.git", "venvs/now", "venvs/old", "swift/tree", "swift/panel/Logs",
+                   "swift/phone", "tmp/panel-tests-x", "tmp/dark-army-tests-swift", "probe",
+                   "runs/%s/tree" % over, "runs/" + going):
+        (base / folder).mkdir(parents=True)
+        (base / folder / "out").symlink_to(theirs / "photos")
+    (base / ".venv").symlink_to("venvs/now")
+    (base / "runs" / over / "lock").touch()
+    (base / "swift/panel/Logs/read-only").mkdir(mode=0o500)
+    (base / "tmp/link").symlink_to(theirs / "swift")
+    (base / "runs/link").symlink_to(theirs / "runs")
+    old = time.time() - 8 * 86400
+    os.utime(base / "swift/phone", (old, old))
+    os.utime(base / "probe", (old, old))
+    held = os.open(base / "runs" / going / "lock", os.O_RDWR | os.O_CREAT)
+    fcntl.flock(held, fcntl.LOCK_EX)
+    assert not watch.clear_up(True) and (base / "probe").exists()  # a run is there
+    os.close(held)
+    assert watch.clear_up(True) and whole()
+    assert sorted(str(p.relative_to(base)) for p in base.glob("*/*") if p.name != "out") == [
+        "swift/panel", "swift/tree", "tmp/dark-army-tests-swift", "venvs/now"]
+    assert not (base / "probe").exists() and (base / "repo.git").exists()
+    assert set(watch.notes(base)) == {"at", "freed_gb", "whole_at"}
+    # Too big, or too little room on the disk: the build folders go, link or not.
+    sizes["gb"] = 16.0
+    (base / "swift/panel").rmdir()
+    (base / "swift/panel").symlink_to(theirs / "swift")
+    assert watch.clear_up(False) and whole() and list((base / "swift").iterdir()) == []
+    (base / "swift").rmdir()
+    (base / "swift").symlink_to(theirs)  # on the way, not at the end
+    sizes.update(gb=3.0, free=19)
+    watch.remove(base, "swift", "photos")
+    assert watch.clear_up(False) and whole()
+    with pytest.raises(ValueError):
+        watch.remove(base, "..", "theirs")

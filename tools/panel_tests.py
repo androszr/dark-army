@@ -134,6 +134,13 @@ class Part(threading.Thread):
             self.code = self.process.wait()
 
 
+def skip_lines(log):
+    """The tests of one log that left themselves out, each with its reason."""
+    text = Path(log).read_text(encoding="utf-8", errors="replace")
+    return [ln.split(": ", 1)[-1] for ln in text.splitlines()
+            if "] : Test skipped" in ln]
+
+
 def failure_lines(log):
     """The assertion lines of one log, for whoever has to fix them."""
     text = Path(log).read_text(encoding="utf-8", errors="replace")
@@ -202,6 +209,8 @@ def main(argv=None):
         if part.code != 0 or any(o == "failed" for _t, o, _s in part.results):
             for line in failure_lines(part.log):
                 print(line)
+        for line in skip_lines(part.log):
+            print(f"panel skip: {line}")
     for line in wrong:
         print(f"panel tests: {line}")
     # For the test budget's time rule (`tools/suite_budget.py`): every class's
