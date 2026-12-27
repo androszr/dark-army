@@ -20,6 +20,7 @@ import re
 from typing import Optional
 
 from . import deploys
+from . import merges
 from . import work_record
 
 #: The review run's mode for a branch merge.
@@ -109,8 +110,9 @@ def card_short_id(name) -> str:
 # --- the rows ----------------------------------------------------------------------
 
 def build_rows(refs: list, *, trunk: str, current: str, worktrees: dict,
-               ahead_by: dict, owned_shorts) -> tuple:
-    """`(rows, more)`. The trunk and the branch the main checkout is on are
+               ahead_by: dict, owned_shorts, hidden=()) -> tuple:
+    """`(rows, more)`. A `review-batch/` branch in `hidden` (a live group's, or
+    one still to be removed), the trunk and the branch the main checkout is on are
     never rows; a `card/<id8>` branch whose card is on the board is left to
     that card's own Review & merge. `ahead_by` maps a name to its count."""
     owned = set(owned_shorts or ())
@@ -120,6 +122,8 @@ def build_rows(refs: list, *, trunk: str, current: str, worktrees: dict,
         name = ref["name"]
         if name in (trunk, current):
             continue
+        if name in hidden and name.startswith(merges.BATCH_BRANCH_PREFIX):
+            continue  # a group's own branch while it lives
         short = card_short_id(name)
         if short and short in owned:
             continue

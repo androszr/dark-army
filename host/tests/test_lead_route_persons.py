@@ -13,7 +13,6 @@ import pytest
 from dark_army_daemon import board as board_mod
 from dark_army_daemon import board_queue, channel_server, chief
 from dark_army_daemon import lead_route as lr
-from dark_army_daemon.daemon_lead_route import PERSONS_ONLY_REFUSAL
 from tests.test_lead_route_daemon import World
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
@@ -28,6 +27,9 @@ RISKY = {
 #: Every way a question is not a Lead's.
 CASES = ["unmarked", "unknown_mark", "stale_mark", "other_session", "codex",
          "dialog", "permission", "plain_stop", *RISKY]
+#: The reason each case is refused for; the rest are `unmarked`.
+WHY = {"codex": "provider", "dialog": "question_open",
+       "permission": "permission", "plain_stop": "question_open"}
 ACTS = ("message_card", "answer_card_decision", "answer_questions")
 
 
@@ -179,7 +181,9 @@ async def test_no_act_answers_it(world, monkeypatch, case, who):
         ok, detail = await _press(world, sid, action)
         assert not ok, action
         if who != "chief":
-            assert detail == PERSONS_ONLY_REFUSAL
+            assert detail == lr.refusal_words((WHY.get(case, "unmarked")
+                                              if (case, action) != ("plain_stop", "message")
+                                              else "asked_earlier"))
     assert all(mock.await_count == 0 for mock in acts.values())
 
 
@@ -331,7 +335,7 @@ async def test_no_lead_picks_in_a_popup_that_is_the_persons(
     acts = _hand(world, monkeypatch, who)
     ok, detail, _ = await world.d.handoff_action(
         "lead-main", "pick", {"card_id": "c1", "picks": [1]})
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("question_open")
     assert acts["answer_questions"].await_count == 0
 
 
@@ -381,7 +385,7 @@ async def test_no_lead_acts_on_a_finished_report_with_a_question(
     _report(world)
     acts = _hand(world, monkeypatch, who)
     ok, detail = await _press(world, "lead-main", "message")
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("question_open")
     assert not (await _press(world, "lead-main", "answer"))[0]
     ok, _, _ = await world.d.handoff_action(
         "lead-main", "pick", {"card_id": "c1", "picks": [1]})

@@ -46,12 +46,12 @@ func say(_ spot: PhoneLanding.Spot?) -> String {
     if s.settings { parts.append("settings") }
     if s.usage { parts.append("usage") }
     if s.composer { parts.append("composer") }
-    if s.leads { parts.append("leads") }
+    if !s.agents.isEmpty { parts.append(s.agents) }
     return parts.joined(separator: " ")
 }
 var links: [String: String] = [:]
 for word in ["dashboard", "needs", "review", "chief", "board", "search", "worktrees",
-             "compose", "fleet", "usage", "menu", "comm", "plans", "what"] {
+             "compose", "fleet", "usage", "menu", "comm", "terminals", "plans", "what"] {
     links[word] = say(PhoneLanding.link(word, sections: sections))
 }
 out["links"] = links
@@ -63,7 +63,8 @@ func place(_ tab: String, _ section: String = "", _ push: String = "",
 out["places"] = [place("menu", "plans", "", "board"), place("menu", "fleet"),
                  place("menu", "", "profile"), place("board", "", "profile"),
                  place(""), place("comm"),
-                 place("fleet", "comm"), place("menu", "comm", "", "board")]
+                 place("fleet", "comm"), place("menu", "comm", "", "board"),
+                 place("menu", "terminals", "", "board"), place("fleet", "nonsense")]
 out["composer"] = ["dashboard", "chief", "board", "fleet", "menu", "comm", "search", "x"]
     .map { PhoneLanding.composerTab($0) }
 
@@ -135,12 +136,13 @@ def test_words_land_on_their_pages(ran):
     assert links["fleet"] == "fleet"
     assert links["usage"] == "dashboard usage"
     assert links["menu"] == "dashboard menu:"
-    assert links["comm"] == "fleet leads"
+    assert links["comm"] == "fleet comm"
+    assert links["terminals"] == "fleet terminals"
     assert links["plans"] == "front menu:plans"
     assert links["what"] == "none"
     assert ran["places"] == ["board menu:plans", "fleet", "dashboard menu: settings",
-                             "board menu: settings", "dashboard", "fleet leads",
-                             "fleet leads", "fleet leads"]
+                             "board menu: settings", "dashboard", "fleet comm",
+                             "fleet comm", "fleet comm", "fleet terminals", "fleet"]
     assert ran["composer"] == ["dashboard", "chief", "board", "fleet",
                                "dashboard", "dashboard", "dashboard", "dashboard"]
 
@@ -229,8 +231,7 @@ def test_a_project_press_pushes_on_the_page_that_shows_it():
     assert "push(project: trip.project, on: page)" in needs
     assert "NeedsYouView(client: client, page: pushes ?? tab)" in _code(TOP_BAR)
     assert "pushes: .menu" in _code(PHONE / "MenuView.swift")
-    for name in ("NeedsYouView.swift", "TerminalsView.swift"):
-        assert "binding(for: .menu)" in _code(PHONE / name), name
+    assert "binding(for: .menu)" in _code(PHONE / "NeedsYouView.swift")
 
 
 def test_a_lost_pairing_says_so_once_over_whatever_is_in_front():

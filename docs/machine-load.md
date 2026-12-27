@@ -97,6 +97,15 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   repository's fingerprint: 1,150 git processes a minute became 26.
 - **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
   at twice the cards; a smaller one rewrote its file 2,500 times a minute.
+- **An index never holds what every pass moves.** `lifecycle_span_join` held
+  the end of every open span; 91 open reviews rewrote about 110 pages every
+  5 seconds, 94% of the 0.3 MB/s Dark Army wrote all day. See
+  `docs/lifecycle-timing.md`.
+- **The map's clock draws only what flies.** `FleetMapPane` has a still layer,
+  a moving one and the stations over it; in one they were all drawn again
+  30 times a second, 23% of the window's work.
+- **A closed Settings window is empty**, and the list published for Lead Agents
+  is looked at 2 s after a setting moved but 15 s after any other live update.
 - **The panel suite is split and its windows stay hidden**, below.
 
 ## One suite at a time
@@ -637,6 +646,9 @@ take `after.json` after a minute, and `compare`.
    or choose the Terminal launcher in Settings so the editor is optional
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
+
+A repeated merge check of one branch runs only what changed since its last
+whole run (`docs/card-worktrees.md`, *What passed is not run whole again*).
 
 ## A test that failed on an overloaded Mac
 

@@ -74,15 +74,15 @@ def test_the_offline_keep_is_written_as_a_guard() -> None:
 def test_the_phone_reads_the_resolved_project_not_the_stored_one() -> None:
     text = _read(FLEET)
     assert "project == name" not in text, "a chip still lights off the stored name"
-    filtered = _swift_body(text, "private func filtered(", "    ")
-    assert "activeProject" in filtered
+    assert "AgentsRules.filtered(roster, project: activeProject," in text
 
 
 def test_all_stays_reachable_while_a_project_is_selected() -> None:
-    """The strip is the only route back to every agent, so it may not be
-    hidden by the very state that needs it."""
+    """The Filter button always stands in the header, and a filter in force
+    offers Clear beside it."""
     text = _read(FLEET)
-    assert "if !projects.isEmpty || !activeProject.isEmpty {" in text
+    assert "AgentsFilterButton(" in text
+    assert 'DecryptButton("Clear", action: clearFilter)' in text
 
 
 def test_the_phone_forgets_a_project_that_has_gone() -> None:

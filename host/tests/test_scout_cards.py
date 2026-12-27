@@ -855,19 +855,16 @@ def test_both_clients_decode_kind_and_report_path_tolerantly():
 
 def test_starts_unplanned_excludes_a_scout():
     """Start on a scout is not asked 'this card has no plan yet'."""
-    panel_card = (ROOT / "panel/Sources/BobPanel/BoardCardView.swift").read_text()
+    actions = (ROOT / "panel/Sources/BobPanel/BoardCardActions.swift").read_text()
     panel_sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
     panel_board = (ROOT / "panel/Sources/BobPanel/BoardView.swift").read_text()
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
-    assert "card.planPath.isEmpty && !card.isScout" in panel_card
+    # The press and the drop into In progress, then the Queue join.
+    assert actions.count("card.planPath.isEmpty && !card.isScout") == 2
+    assert panel_board.count("card.planPath.isEmpty && !card.isScout") == 1
     assert "live.planPath.isEmpty && !live.isScout" in panel_sheet
-    # Three presses: the two drops into In progress and the Queue join.
-    assert panel_board.count("card.planPath.isEmpty && !card.isScout") == 3
     assert "card.planPath.isEmpty && !card.isScout" in phone
     assert "live.planPath.isEmpty && !live.isScout" in phone
-    # The old planPath-only startsUnplanned / drop-hold forms are gone.
-    assert "private var startsUnplanned: Bool { card.planPath.isEmpty }" \
-        not in panel_card
     assert "private var startsUnplanned: Bool { live?.planPath.isEmpty ?? true }" \
         not in panel_sheet
     assert "private var startsUnplanned: Bool { card.planPath.isEmpty }" \
@@ -886,14 +883,12 @@ def test_phone_can_refine_excludes_a_scout():
     start = rule.index("static func tickable(")
     tick = rule[start:rule.index("\n    }", start)]
     assert "&& !card.isScout" in tick
-    panel = (ROOT / "panel/Sources/BobPanel/BoardCardView.swift").read_text()
-    start = panel.index("var canRefine: Bool {")
-    body = panel[start:panel.index("\n    }", start)]
+    panel = (ROOT / "panel/Sources/BobPanel/BoardCardActions.swift").read_text()
     # The Mac's Refine terms live in `RowSelection` since the Prep row's
     # batch refine (the tick and the button share one rule), so the pin
-    # follows them there: `canRefine` delegates, and the `.prep` case
+    # follows them there: `CardOffers` delegates, and the `.prep` case
     # excludes a scout.
-    assert "RowSelection.tickable(.prep, card: card, chrome: chrome)" in body
+    assert "RowSelection.tickable(.prep, card: card, chrome: board)" in panel
     rule = (ROOT / "panel/Sources/BobPanel/RowSelection.swift").read_text()
     start = rule.index("case .prep:")
     prep = rule[start:rule.index("case .backlog", start)]
@@ -901,14 +896,12 @@ def test_phone_can_refine_excludes_a_scout():
 
 
 def test_can_promote_requires_done():
-    panel_card = (ROOT / "panel/Sources/BobPanel/BoardCardView.swift").read_text()
+    actions = (ROOT / "panel/Sources/BobPanel/BoardCardActions.swift").read_text()
     panel_sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
-    assert "card.column == BoardColumn.done.rawValue" in panel_card
-    assert "live.column == BoardColumn.done.rawValue" in panel_sheet
     # Promote is not offered on an In-progress scout that already has a report.
-    card_start = panel_card.index("private var canPromote: Bool {")
-    card_body = panel_card[card_start:panel_card.index("\n    }", card_start)]
-    assert "BoardColumn.done.rawValue" in card_body
+    assert "let done = column == .done" in actions
+    assert "promote = done && card.isScout && !card.reportPath.isEmpty" in actions
+    assert "live.column == BoardColumn.done.rawValue" in panel_sheet
     sheet_start = panel_sheet.index(
         "private func canPromote(_ live: BoardCard) -> Bool {")
     sheet_body = panel_sheet[sheet_start:panel_sheet.index("\n    }", sheet_start)]
@@ -1307,17 +1300,12 @@ def _block_after(text: str, needle: str, span: int = 700) -> str:
     return text[at:at + span]
 
 
-def test_the_three_surfaces_draw_the_verdict_through_the_shared_rule():
-    tile = (ROOT / "panel/Sources/BobPanel/BoardCardView.swift").read_text()
+def test_both_card_screens_draw_the_verdict_through_the_shared_rule():
     sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
     phone = (ROOT / "ios/BobPhone/CardDetailView.swift").read_text()
-    for text in (tile, sheet, phone):
+    for text in (sheet, phone):
         assert text.count("ScoutVerdictLine.text(") == 1
         assert "ScoutVerdictLine.spoken(" in text
-    # The tile draws one line, cut short at the end.
-    tile_block = _block_after(tile, "ScoutVerdictLine.text(")
-    assert ".lineLimit(1)" in tile_block
-    assert ".truncationMode(.tail)" in tile_block
     # The card window draws it under the heading, before the branches.
     section = sheet[sheet.find("private var reportSection"):]
     assert section.find("ScoutVerdictLine.text(") < section.find(

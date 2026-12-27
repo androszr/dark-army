@@ -254,7 +254,8 @@ class DeployVerbsMixin:
                 owned = set(shorts)
         rows, more = branch_merges.build_rows(
             refs, trunk=trunk, current=current, worktrees=folders,
-            ahead_by={}, owned_shorts=owned)
+            ahead_by={}, owned_shorts=owned,
+            hidden=getattr(self, "_batch_branches", frozenset)())
         for row in rows:
             ok, raw, _why = self._git_blocking(
                 branch_merges.argv_ahead(canonical, trunk, row["name"]),
@@ -381,6 +382,13 @@ class DeployVerbsMixin:
             deploys.argv_unpushed(canonical, remote, branch, bool(tracked)),
             canonical)
         commits = deploys.parse_log(raw) if ok else []
+        shas = deploys.batch_shas(commits)
+        if shas:
+            # A second read, so no group's body can crowd out the subjects.
+            ok, raw, _why = self._git_blocking(
+                deploys.argv_bodies(canonical, shas), canonical)
+            if ok:
+                deploys.add_batch_cards(commits, raw)
         total = len(commits)
         if len(commits) > deploys.MAX_COMMITS:
             ok, raw, _why = self._git_blocking(
@@ -391,8 +399,7 @@ class DeployVerbsMixin:
                     else total
             except ValueError:
                 pass
-        shorts = [deploys.card_short_id(c["subject"]) for c in commits]
-        shorts = [s for s in shorts if s]
+        shorts = [s for c in commits for s in deploys.commit_short_ids(c)]
         cards_by_short = {}
         store = getattr(self, "_board", None)
         if shorts and store is not None:

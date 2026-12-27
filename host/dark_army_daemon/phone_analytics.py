@@ -141,7 +141,11 @@ PHONE_EVENTS: dict = {
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch",
-                       "start_batch", "plan_batch", "start_epic", "other"})},
+                       "start_batch", "plan_batch", "start_epic", "hide",
+                       "low_priority", "other"})},
+    # A filter on the Agents list changed. Never a project's name.
+    "phone_agents_filter_changed": {
+        "kind": frozenset({"project", "terminal", "cleared"}), "on": bool},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),

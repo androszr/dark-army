@@ -11,17 +11,22 @@ goal is running, queued or waiting for the person's MERGE; the start is
 cannot start; the goal card holds no place in its project.
 """
 import os
+import sqlite3
 import time
 
 import pytest
 
+from dark_army_daemon import board as board_mod
 from dark_army_daemon import board_queue
 from dark_army_daemon import channel_server as cs
 from dark_army_daemon import dispatch
 from dark_army_daemon import goals
 from dark_army_daemon import merges
+from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore, normalise_kind
 from dark_army_daemon.daemon import BobDaemon
+
+from tests.test_loop_renew import _post
 
 NOW = time.time()
 CHARTER = """# Goal: Model trains
@@ -846,7 +851,7 @@ ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize("models, view", [
     ("panel/Sources/BobPanel/BoardModels.swift",
-     "panel/Sources/BobPanel/BoardCardView.swift"),
+     "panel/Sources/BobPanel/BoardCardSheet.swift"),
     ("ios/BobPhone/Models.swift", "ios/BobPhone/BoardView.swift"),
 ])
 def test_both_clients_decode_and_draw_the_goal_words(models, view):
@@ -866,9 +871,9 @@ def test_both_clients_decode_and_draw_the_goal_words(models, view):
         assert "words(facts.goalLine" in tile and "words(facts.goalMark" in tile
         assert "facts.goalWarns ? Look.warning" in tile
         return
-    assert "Text(card.goalLine)" in drawn
-    assert "Text(card.goalMark)" in drawn
-    assert 'card.goalMarkTone == "warn" ? Theme.amber' in drawn
+    assert "Text(live.goalLine)" in drawn
+    assert "Text(live.goalMark)" in drawn
+    assert 'live.goalMarkTone == "warn" ? Theme.amber' in drawn
 
 
 # --- the account the next goal card would start on (docs/launch-accounts.md) --
@@ -1891,3 +1896,243 @@ def test_an_ordinary_charter_checks_the_same_and_a_loop_charter_is_fit():
     assert "done when" not in loop and "deadline" not in loop
     assert goals.check_charter(dict(loop, renews="")) == ["no Renews line"]
     assert goals.stop_reason(loop, 400, NOW) == ""
+
+
+# ── the goal's own card limit ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("stored, expected", [
+    ("", 40), (None, 40), ("40", 40), ("60", 60), ("100", 100), ("39", 40),
+    ("250", 100), ("abc", 40), ("６０", 40)])
+def test_card_limit_reads_the_goals_own_number(stored, expected):
+    assert goals.card_limit(_goal(goal_card_limit=stored)) == expected
+
+
+def test_card_limit_of_a_goal_with_no_column_is_the_default():
+    assert goals.card_limit(_goal()) == goals.MAX_GOAL_CARDS
+    assert goals.card_limit(None) == goals.MAX_GOAL_CARDS
+
+
+def test_card_limit_refusal_allows_at_the_limit_and_refuses_one_past():
+    assert goals.limit_refusal(38, 2, "the route", 40) == ""
+    words = goals.limit_refusal(38, 3, "the route", 40)
+    assert "may file 40" in words
+    assert "the route adds 3" in words and "38 cards" in words
+    assert "Only the person" in words
+
+
+@pytest.mark.parametrize("count, stops", [(60, False), (61, True)])
+def test_card_limit_on_the_goal_line(count, stops):
+    goal = _goal(goal_card_limit="60")
+    charter = goals.parse_charter(CHARTER.format(deadline=_deadline(9)))
+    kids = [_kid(f"k{i}") for i in range(count)]
+    line = goals.goal_line(goal, kids, charter, 10, NOW + 3600, now=NOW)
+    assert ("more than the 60 it may file" in line) is stops
+
+
+@pytest.mark.parametrize("stored, limit", [("", 40), ("60", 60)])
+def test_card_limit_at_exactly_the_limit_starts_the_waiting_card(
+        daemon, tmp_path, stored, limit):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), goal_card_limit=stored)
+    done = [_kid(f"k{i}", "done", merge_state="merged")
+            for i in range(limit - 1)]
+    cards = [goal] + done + [_kid("b")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == ["b"]
+
+
+@pytest.mark.parametrize("stored, limit", [("", 40), ("60", 60)])
+def test_card_limit_one_past_the_limit_starts_nothing(
+        daemon, tmp_path, stored, limit):
+    _reading(daemon, 10)
+    goal = _goal(plan_path=_charter_file(tmp_path), goal_card_limit=stored)
+    done = [_kid(f"k{i}", "done", merge_state="merged") for i in range(limit)]
+    cards = [goal] + done + [_kid("b")]
+    assert daemon._goal_decision(cards, active=set(), now=NOW)[0] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored, limit, past, starts", [
+    ("", 40, 0, True), ("", 40, 1, False),
+    ("60", 60, 0, True), ("60", 60, 1, False)])
+async def test_card_limit_the_flush_starts_at_and_not_past_it(
+        daemon, monkeypatch, tmp_path, stored, limit, past, starts):
+    pressed = []
+    _reading(daemon, 10)
+    done = [_kid(f"k{i}", "done", merge_state="merged")
+            for i in range(limit - 1 + past)]
+    _fake_board(daemon, monkeypatch, [
+        _goal(plan_path=_charter_file(tmp_path), goal_card_limit=stored),
+        *done, _kid("b")])
+
+    async def dispatch_card(card_id, **kw):
+        pressed.append(card_id)
+        return True, "started"
+
+    monkeypatch.setattr(daemon, "dispatch_card", dispatch_card)
+    daemon._goal_candidates = ["b"]
+    await daemon._flush_goal_starts()
+    assert pressed == (["b"] if starts else [])
+
+
+def test_card_limit_written_into_the_charter_changes_nothing(
+        daemon, tmp_path):
+    _reading(daemon, 10)
+    path = _charter_file(tmp_path)
+    with open(path) as handle:
+        text = handle.read()
+    with open(path, "w") as handle:
+        handle.write(text.replace(
+            "- **Budget:** half",
+            "- **Budget:** half\n- **Card limit:** 90"))
+    assert goals.read_charter(path, str(tmp_path))["budget"] == "half"
+    goal = _goal(plan_path=path)
+    assert goals.card_limit(goal) == 40
+    done = [_kid(f"k{i}", "done", merge_state="merged") for i in range(40)]
+    assert daemon._goal_decision([goal] + done + [_kid("b")], active=set(),
+                                 now=NOW)[0] == []
+
+
+def test_card_limit_column_is_in_both_spellings():
+    spelled = "goal_card_limit TEXT NOT NULL DEFAULT ''"
+    assert spelled in board_mod._SCHEMA
+    assert ("goal_card_limit", "TEXT NOT NULL DEFAULT ''") in \
+        BoardStore._ADDED_COLUMNS["cards"]
+
+
+def test_card_limit_column_is_single_writer_revised_and_no_surface_field():
+    assert board_mod.SINGLE_WRITER["goal_card_limit"] == "set_goal_card_limit"
+    assert "goal_card_limit" in board_mod.REVISED_COLUMNS
+    assert "goal_card_limit" not in BoardStore._WRITABLE
+    assert "goal_card_limit" not in ApiServer._BOARD_FIELDS
+    assert "goal_card_limit" not in BoardStore._SPLIT_COPIED
+
+
+def test_card_limit_of_an_old_database_reopens_empty(tmp_path):
+    path = tmp_path / "old.db"
+    store = BoardStore(path)
+    store.connect()
+    card, _ = store.create({"title": "G", "kind": "goal", "root": "/tmp"})
+    store.close()
+    conn = sqlite3.connect(path)
+    conn.execute("ALTER TABLE cards DROP COLUMN goal_card_limit")
+    conn.commit()
+    conn.close()
+    reopened = BoardStore(path)
+    reopened.connect()
+    try:
+        assert reopened.get(card["id"])["goal_card_limit"] == ""
+    finally:
+        reopened.close()
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = BoardStore(tmp_path / "limit.db")
+    s.connect()
+    try:
+        yield s
+    finally:
+        s.close()
+
+
+def _store_goal(store, **fields):
+    row = {"title": "Goal: X", "kind": "goal", "root": "/tmp",
+           "column_name": "in_progress"}
+    row.update(fields)
+    card, detail = store.create(row)
+    assert card is not None, detail
+    return store.get(card["id"])
+
+
+def test_card_limit_is_set_put_back_and_repeated(store):
+    card = _store_goal(store)
+    got, detail = store.set_goal_card_limit(card["id"], 60)
+    assert got is not None, detail
+    assert got["goal_card_limit"] == "60"
+    assert got["revision"] == card["revision"] + 1
+    again, detail = store.set_goal_card_limit(card["id"], 60)
+    assert detail == "already set"
+    assert again["revision"] == got["revision"]
+    back, _ = store.set_goal_card_limit(card["id"], 40)
+    assert back["goal_card_limit"] == ""
+
+
+@pytest.mark.parametrize("bad", [39, 101, "60", 60.0, True, None])
+def test_card_limit_setter_refuses_bad_numbers(store, bad):
+    card = _store_goal(store)
+    assert store.set_goal_card_limit(card["id"], bad)[0] is None
+    assert store.get(card["id"])["goal_card_limit"] == ""
+
+
+def test_card_limit_setter_refuses_the_wrong_card(store):
+    done = _store_goal(store, column_name="done")
+    plain, _ = store.create({"title": "A card", "root": "/tmp"})
+    for cid in (done["id"], plain["id"], "nope"):
+        assert store.set_goal_card_limit(cid, 60)[0] is None
+    assert store.get(done["id"])["goal_card_limit"] == ""
+    assert store.get(plain["id"])["goal_card_limit"] == ""
+
+
+def test_card_limit_cannot_be_set_by_create_or_update(store):
+    card = _store_goal(store, goal_card_limit="90")
+    assert card["goal_card_limit"] == ""
+    store.update(card["id"], {"goal_card_limit": "90"})
+    assert store.get(card["id"])["goal_card_limit"] == ""
+
+
+@pytest.mark.asyncio
+async def test_card_limit_cannot_be_set_through_the_door(board_daemon):
+    d, store, root = board_daemon
+    card = _store_goal(store, root=str(root), project="bob")
+    api = ApiServer(d, port=0)
+    api.token = "desk-token"
+    await _post(api, {"action": "board_update", "card_id": card["id"],
+                      "goal_card_limit": "90"}, "desk-token")
+    status, _body = await _post(api, {
+        "action": "board_create", "title": "Another", "root": str(root),
+        "project": "bob", "goal_card_limit": "90"}, "desk-token")
+    assert status == 200
+    assert [c["goal_card_limit"] for c in store.cards()] == ["", ""]
+
+
+def _pilot_with_forty(store, root):
+    goal = _store_goal(store, root=str(root), project="bob")
+    store.update(goal["id"], {"session_id": "s1", "link_state": "live"})
+    for n in range(40):
+        store.create({"title": f"old {n}", "goal_id": goal["id"],
+                      "root": str(root)})
+    plan = root / "goals" / "x" / "plans" / "41.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Level\n")
+    return goal, plan
+
+
+@pytest.mark.asyncio
+async def test_card_limit_refuses_the_pilots_planned_card(board_daemon):
+    d, store, root = board_daemon
+    goal, plan = _pilot_with_forty(store, root)
+    reply = await _file(d, title="One more", plan=str(plan), secret="x")
+    assert reply["ok"] is False
+    assert "may file 40" in reply["detail"]
+    assert len(store.cards()) == 41
+
+
+@pytest.mark.asyncio
+async def test_card_limit_raised_admits_the_pilots_planned_card(board_daemon):
+    d, store, root = board_daemon
+    goal, plan = _pilot_with_forty(store, root)
+    store.set_goal_card_limit(goal["id"], 60)
+    reply = await _file(d, title="One more", plan=str(plan), secret="x")
+    assert reply["ok"] is True, reply
+    assert store.get(reply["card_id"])["goal_id"] == goal["id"]
+
+
+@pytest.mark.asyncio
+async def test_card_limit_leaves_an_unplanned_card_in_prep(board_daemon):
+    d, store, root = board_daemon
+    _pilot_with_forty(store, root)
+    reply = await _file(d, title="A follow-up", secret="x")
+    assert reply["ok"] is True, reply
+    card = store.get(reply["card_id"])
+    assert card["column_name"] == "prep" and card["goal_id"] == ""

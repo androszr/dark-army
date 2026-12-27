@@ -3,6 +3,25 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
+/// What the settings window hosts. The window is reused for the next open, so
+/// a root left in it was built again on every live update, for nobody, from
+/// the first opening until the app quit.
+struct SettingsWindowDoor: View {
+    let client: DaemonClient
+    @ObservedObject var state: SettingsWindowState
+    let actions: SettingsActions
+
+    var body: some View {
+        if state.isOpen {
+            SettingsWindowRoot(client: client, state: state, actions: actions)
+                .signalLook(client)
+        } else {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Look.canvas).ignoresSafeArea()
+        }
+    }
+}
+
 /// The settings window: a sidebar of nine sections beside the selected
 /// section's page, or — while the search box has text — every section's hits.
 /// Every row drawn is read off `SettingsMenuModel.rows`; `SettingsHomes` says

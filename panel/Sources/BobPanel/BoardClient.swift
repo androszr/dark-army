@@ -324,6 +324,11 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
+    /// The **Delivery Lead** row: open its one conversation, or find it alive.
+    func deliveryOpen() async -> ActionResult {
+        await postReporting(["action": "delivery_open"])
+    }
+
     /// Take one question off the Chief column's queue (loopback only).
     func chiefAskDismiss(_ id: String) async -> ActionResult {
         await post(["action": "chief_ask_dismiss", "id": id])

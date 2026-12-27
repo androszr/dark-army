@@ -84,6 +84,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func present() {
+        state.isOpen = true
         let win = ensureWindow()
         // A question a hand-off press left while nobody could see it must not
         // pop up, with Return on its act, at a later opening.
@@ -100,8 +101,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private func ensureWindow() -> NSWindow {
         if let window { return window }
         let win = Self.style.make(
-            content: SettingsWindowRoot(client: client, state: state, actions: actions)
-                .signalLook(client))
+            content: SettingsWindowDoor(client: client, state: state, actions: actions))
         win.delegate = self
         window = win
         return win
@@ -166,6 +166,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         state.undo.keep()
         // A flash left set would not flash again on the next jump to it.
         state.highlightedRowId = nil
+        // After the close, so the window never goes away blank; a re-open in
+        // the same breath keeps its page.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !(self.window?.isVisible ?? false),
+                  !(self.window?.isMiniaturized ?? false) else { return }
+            self.state.isOpen = false
+        }
     }
 
     // MARK: - NSWindowDelegate
