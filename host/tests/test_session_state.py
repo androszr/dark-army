@@ -611,8 +611,7 @@ async def test_after_compact_nothing_is_raised_on_a_settled_turn():
 
 @pytest.mark.asyncio
 async def test_after_compact_the_false_alarm_marks_still_hold():
-    """The reviewer that gave its verdict, "your turn", a standing wait and a
-    turn that asked read the same with and without a compaction."""
+    """The reviewer that gave its verdict and a standing wait read the same with and without a compaction."""
     d = _daemon()
     await _send(d, _prompt())
     d._note_verdict_given("one")
@@ -624,10 +623,6 @@ async def test_after_compact_the_false_alarm_marks_still_hold():
     d._session_states["one"]["last_event_monotonic"] -= 10
     await _send(d, *_compact())
     assert d._reconciled_categories()["one"] == "waiting"
-
-    d = _daemon(one=_now("idle", your_turn_at=time.time(), prompted=True))
-    await _send(d, *_compact(), REMIND)
-    assert d._your_turn("one") and "one" not in d._active_notifications
 
 
 # --- Waiting hysteresis ------------------------------------------------------

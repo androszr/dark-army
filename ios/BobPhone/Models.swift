@@ -2078,9 +2078,6 @@ struct Agent: Decodable, Identifiable {
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
     var withWho = ""
-    /// Its last turn asked nothing: a quiet row says "your turn" and is no
-    /// alarm (`your_turn`, published only there). False on an older daemon.
-    var yourTurn = false
     /// Why a waiting row waits (`question`, `failure`, `turn`), read for a
     /// staff row (`Agent.asked`).
     var waitingReason = ""
@@ -2186,7 +2183,6 @@ struct Agent: Decodable, Identifiable {
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
         case withWho = "with_who"
-        case yourTurn = "your_turn"
         case waitingReason = "waiting_reason"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
@@ -2246,7 +2242,6 @@ struct Agent: Decodable, Identifiable {
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
         withWho = c.value(.withWho, "")
-        yourTurn = c.value(.yourTurn, false)
         waitingReason = c.value(.waitingReason, "")
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())

@@ -1297,8 +1297,8 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     # the bob-tldr nor the bob-actions marker. A parity test pins the two.
     _REPORT_RE = re.compile(r"^##[ \\t]+Work done[ \\t]*$", re.M)
     _LEFT_OPEN_RE = re.compile(r"^[ \\t>]*close-out: terminal left open\\b", re.M)
-    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*(.*?)\\s*-->", re.I | re.S)
-    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*(.*?)\\s*-->", re.I | re.S)
+    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
+    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
 
 
     def _quiet_report(text):
@@ -1309,9 +1309,9 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return not (_TLDR_RE.search(text) or _ACTIONS_RE.search(text))
 
 
-    # session_stats.asks_nothing's and asks_person's rules, pinned the same way.
-    # What a closing message says when it wants something of the person. The
-    # lists only ever add alarms: anything they cannot tell reads as asking.
+    # session_stats.asks_person's rule, pinned the same way.
+    # What a closing message says when it wants something of the person. It
+    # never makes a turn quiet: anything it cannot tell reads as not asking.
     _ASK_RE = re.compile(
         r"[?\\uff1f]"
         r"|\\b(?:shall|should|may|can|could) (?:i|we)\\b|\\b(?:do|would) you\\b"
@@ -1349,38 +1349,6 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         r"(?=`|(?:the|an?|it|this|that|these|those|them|your|one|each|both|me|us|on|off"
         r"|in|at|to|into|out|up|again|for|whether|if|how|which|what|with|yes|no|any"
         r"|all)\\b))", re.I | re.M)
-    # Work that failed, was refused or stopped short: somebody must hear of it.
-    _STOPPED_RE = re.compile(
-        r"\\bcould(?:n['\\u2019]t| not)\\b|\\b(?:un|not |n['\\u2019]t )able to\\b"
-        r"|\\bi can(?:['\\u2019]t|not| not)\\b|\\bstuck\\b|\\bblocked\\b|\\bgave up\\b"
-        r"|\\bcan(?:['\\u2019]t|not| not) (?:continue|go on|proceed)\\b"
-        r"|(?<!\\b0 )(?<!\\bno )(?<!\\bnone )(?<!\\bnothing )(?<!\\bnever )(?<!\\bthat )"
-        r"(?<!\\bwhich )(?<!\\bhad )(?<!\\bif )\\bfailed\\b|\\bstill fails?\\b"
-        r"|\\b(?:still|is|are|keeps?) (?:failing|broken|missing|red)\\b"
-        r"|\\b(?:was|were|been|is|are|got) (?:refused|denied|rejected|cut off)\\b"
-        r"|\\b(?:refused|denied|rejected) (?:to|the|it|my|me|this|access)\\b"
-        r"|\\b(?:permission|access) denied\\b"
-        r"|(?<!\\bno )(?<!\\bnever )\\b(?:crashed|aborted|timed out|ran out|unfinished"
-        r"|incomplete|unauthori[sz]ed)\\b"
-        r"|\\b(?:with|hit|got|threw|returned|gives|shows|are|is) "
-        r"(?:an? |some |[1-9]\\d* )(?:\\w+ )?(?:errors?|failures?)\\b"
-        r"|(?:\\bnot|n['\\u2019]t)(?: yet| been){0,2} (?:fix|finish|complet|succeed|solv"
-        r"|resolv|work|pass|compil|done|ready)\\w*"
-        r"|\\bi(?:['\\u2019]ve| have)? (?:stopped|paused)\\b"
-        r"|\\bstopped (?:there|here|short|before|because)\\b"
-        r"|\\b(?:remains?|left) (?:undone|unfixed|to do)\\b", re.I)
-    # A sign that work was finished. Without one a message is not known to be an
-    # answer: a usage limit, a progress line, another language in plain letters.
-    _DONE_RE = re.compile(
-        r"\\b(?:done|finished|fixed|completed?|passe[sd]|pass|built|added|updated"
-        r"|changed|replaced|merged|committed|pushed|saved|written|wrote|created|made"
-        r"|removed|deleted|renamed|moved|installed|deployed|landed|filed|started"
-        r"|stopped|closed|sent|works|ready|shipped|published|joined|found|restarted"
-        r"|now (?:is|are|has|have|[a-z]{2,}s)"
-        r"|(?:is|are) (?:now|open|live|on|off|up|in|at|there|here|gone|clean|set))\\b",
-        re.I)
-    # A letter outside plain English: the phrases cannot read another language.
-    _FOREIGN_RE = re.compile(r"(?![a-z])[^\\W\\d_]", re.I)
     # A Lead's question to the Chief Agent (`chief.ASK_MARKER`) is not the person's.
     _FOR_CHIEF_RE = re.compile(
         r"^[ \\t>*_#]{0,12}question for the chief agent\\b", re.I | re.M)
@@ -1412,21 +1380,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
             if len(parts) % 2:
                 line = " ".join(parts[::2])
             said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
-        return "\\n".join(line for line in said if line)
+        return "\\n".join(said).strip()
 
 
     def _wants(said) -> bool:
-        return bool(_ASK_RE.search(said.replace("\\n", " ")) or _ORDER_RE.search(said))
-
-
-    def _asks_nothing(text) -> bool:
-        if (not isinstance(text, str) or _TLDR_RE.search(text)
-                or _ACTIONS_RE.search(text)):
-            return False
-        said = _plain_words(text)
-        return (bool(_DONE_RE.search(said)) and not _wants(said)
-                and not _STOPPED_RE.search(said.replace("\\n", " "))
-                and not _FOREIGN_RE.search(said))
+        return bool(_ASK_RE.search(" ".join(said.split())) or _ORDER_RE.search(said))
 
 
     def _asks_person(text) -> bool:
@@ -1448,7 +1406,6 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         last = _get(hook, "last_assistant_message", "lastAssistantMessage")
         if isinstance(last, str) and last:
             extra["quiet_report"] = _quiet_report(last)
-            extra["asks_nothing"] = _asks_nothing(last)
             extra["asks_person"] = _asks_person(last)
         return _card(seen, "Stop", "Waiting for input", extra or None)
 

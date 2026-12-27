@@ -506,54 +506,6 @@
   }
  },
  {
-  "name": "your turn",
-  "picture": {
-   "agents": {
-    "running": [],
-    "waiting": [],
-    "sleeping": [
-     {
-      "session_id": "a",
-      "nickname": "Vex",
-      "project": "Trains",
-      "your_turn": true
-     }
-    ],
-    "finished": [],
-    "abandoned": []
-   },
-   "notifications": [],
-   "permissions": [],
-   "board": {
-    "cards": [],
-    "merge_trips": []
-   },
-   "review": {
-    "available": true,
-    "runs": []
-   },
-   "inbox": {
-    "available": true,
-    "acks": []
-   },
-   "mission": {
-    "available": true,
-    "session_id": "",
-    "tabs": []
-   },
-   "setting_asks": {
-    "available": true,
-    "proposals": []
-   }
-  },
-  "expected": {
-   "count": 0,
-   "mac_only": 0,
-   "projects": [],
-   "keys": []
-  }
- },
- {
   "name": "a question that is with a Lead",
   "picture": {
    "agents": {

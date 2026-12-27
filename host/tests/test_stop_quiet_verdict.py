@@ -53,70 +53,47 @@ def test_the_script_and_the_daemon_agree(name, text, want, tmp_path):
     assert _script_namespace()["_quiet_report"](text) is want
 
 
-YOUR_TURN = {
+#: What a staff chat or a judged reviewer must say to call the person: it
+#: asks. A failure, another language and a question to the Chief Agent do not.
+ASKS = {
     True: [
-        "The film script is open in a new tab.",
-        "Done. When you refresh, the page returns.",
-        "Set.\n```\nwhy? please\n```\nThe `a?b` flag is on.",
-        "Saved at https://x.example/a?b=1 and [it](https://x.example/?q=2).",
-        'The slide now says "Which one?" and \u201cshall we\u201d.',
-        "All done. The tests pass.", "Fixed the two failing tests.",
-        "Done. 30 passed, 0 failed.",
-    ],
-    False: [
-        "Which one should I put on the slide?", "Which one\uff1f",
-        "Tell me which slide.", "I am waiting for your\napproval.",
-        "Let me know.", "Please open it.", "I am blocked: no key.",
-        "I need your password.", "Your call.", "Choose A or B.",
-        "I can\u2019t continue without the file.", "Say the word.",
+        "Which one should I use?", "Which one\uff1f", "Reply with 1 or 2.",
+        "Let me know.", "Done.\n<!-- bob-tldr: pick -->",
+        "Done.\n<!-- bob-actions: A | B -->", "Tell me which slide.",
+        "I am waiting for your\napproval.", "Please open it.", "Your call.",
         "> Which one do we want?", "```\nWhich one?", "Do it `now? or later",
         'A 5" screen or a 6 one?', "Look: https://x.example/a?",
-        "Gotowe. Potwierd\u017a wyb\u00f3r.", "", "  \n", "```\ncode\n```",
-        "Done.\n<!-- bob-tldr: pick -->", "Done.\n<!-- bob-actions: A | B -->",
-        # An order, a wait or a need, with no question in it.
         "Reply `go` to continue.", "Type yes to delete the branch.",
-        "Paste the error here and I will carry on.",
         "Press Allow on the Mac, then I will retry.",
         "Give me the API key and I'll finish the setup.",
-        "Pick one: A keeps the old file, B replaces it.",
-        "Pick one and I will carry on.", "Reply with 1 or 2.",
-        "Awaiting your reply before touching main.", "Awaiting input.",
+        "Pick one and I will carry on.", "Awaiting input.",
         "Run `./build.sh --install` and check the menu bar.",
         "Done. Two steps left:\n1. Open the app\n2. Check the menu bar",
         "I need a password to continue.",
-        "Your permission is required before I delete the bucket.",
-        "Fixed. That leaves one check:\n1. Press **Open in terminal** there.",
-        # No word of finished work: nothing says it is an answer.
-        "You've hit your weekly limit \u00b7 resets 2pm", "Czekam na decyzje.",
-        "See https://x.example/a.", "I am looking at it.",
-        # Work that failed or stopped short.
-        "I could not push: authentication failed. I stopped there.",
-        "The build failed with 3 errors and I did not fix them.",
+    ],
+    False: [
+        "", "  \n", "```\ncode\n```", "The build failed with 3 errors.",
+        "Gotowe, wybra\u0142em.", "You've hit your weekly limit.",
+        "Done.\nQuestion for the Chief Agent: which one?",
+        "Fixed.\n```\nwhy? please\n```\nThe `a?b` flag is added.",
+        "Saved at https://x.example/a?b=1 and [it](https://x.example/?q=2).",
+        'The slide with "Which one?" and \u201cshall we\u201d is updated.',
+        "The film script is open in a new tab.", "Done. Nothing else changed.",
     ],
 }
-#: What a staff chat or a judged reviewer must say to call the person: it
-#: asks. A failure, another language and a question to the Chief Agent do not.
-ASKS_NOBODY = ["", "The build failed with 3 errors.", "Gotowe, wybra\u0142em.",
-               "Done.\nQuestion for the Chief Agent: which one?",
-               "You've hit your weekly limit.", *YOUR_TURN[True]]
-ASKS = ["Which one should I use?", "Reply with 1 or 2.", "Let me know.",
-        "Done.\n<!-- bob-tldr: pick -->"]
 
 
 @pytest.mark.parametrize("want", [True, False])
-def test_your_turn_is_only_what_surely_asks_nothing(want):
-    names = _script_namespace()
-    script, asks = names["_asks_nothing"], names["_asks_person"]
-    for text in ASKS if want else ASKS_NOBODY:
-        assert (ss.asks_person(text), asks(text)) == (want, want), text
-    for text in YOUR_TURN[want]:
-        assert (ss.asks_nothing(text), script(text)) == (want, want), text
+def test_asks_person_is_only_a_clear_question(want):
+    script = _script_namespace()["_asks_person"]
+    for text in ASKS[want]:
+        assert (ss.asks_person(text), script(text)) == (want, want), text
     began = time.monotonic()
     for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for ", "- ",
-                  "* 1. ", "then ", "not yet "):
+                  "* 1. ", "then "):
         script(piece * (200_000 // len(piece)))
     assert time.monotonic() - began < 2.0
-    assert ss.asks_nothing(None) is False
+    assert ss.asks_person(None) is False
 
 
 def _seen():
@@ -130,17 +107,17 @@ def test_protocol_sends_the_verdict_not_the_words(key):
     hook = {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x",
             key: REPORT}
     msg = protocol.hook_payload_to_daemon_message(hook)
-    assert msg["quiet_report"] is True and msg["asks_nothing"] is True
+    assert msg["quiet_report"] is True and "asks_nothing" not in msg
     sent = _script_namespace()["_on_stop"](hook, _seen())
     assert sent["asks_person"] is msg["asks_person"] is False
-    assert sent["asks_nothing"] is True and "Work done" not in json.dumps(sent)
+    assert "Work done" not in json.dumps(sent)
     assert "Work done" not in json.dumps(msg)
 
 
 def test_no_message_means_no_key():
     msg = protocol.hook_payload_to_daemon_message(
         {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x"})
-    assert "quiet_report" not in msg and "asks_nothing" not in msg
+    assert "quiet_report" not in msg and "asks_person" not in msg
 
 
 def _stop(**extra):
@@ -188,3 +165,13 @@ def test_a_grok_verdict_is_not_trusted(tmp_path):
     d = _daemon(tmp_path)
     asyncio.run(d._handle_message(_stop(quiet_report=True, provider="grok")))
     assert "s" in d._active_notifications
+
+
+def test_repeated_unclosed_markers_are_read_in_no_time():
+    """Two seconds is generous: the old pattern took over twenty here."""
+    script = _script_namespace()["_asks_person"]
+    for opening in ("<!-- bob-tldr: a ", "<!-- bob-actions: a "):
+        text = opening * 10_000
+        started = time.monotonic()
+        assert (ss.asks_person(text), script(text)) == (False, False)
+        assert time.monotonic() - started < 2

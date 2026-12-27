@@ -83,7 +83,7 @@ import stat as stat_mod
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Iterable, Mapping, Optional, Union
+from typing import Iterable, Mapping, Optional, Union
 
 from . import background_watch
 from . import session_stats
@@ -512,21 +512,18 @@ class BackgroundSpawns:
                     pass
 
     def running(self, transcript_path: str, now: Optional[float] = None,
-                catch_up: bool = False,
-                in_line: Optional[Callable[[], bool]] = None) -> "list[str]":
+                catch_up: bool = False) -> "list[str]":
         """The async children of this transcript still out, in launch order.
         Empty for anything but a Claude Code transcript.
 
         `catch_up` reads on until the parent stops yielding more (at most
         `CATCH_UP_WINDOWS`), so a card decision never judges a half-read
-        parent; the enrich pass reads one window per look. `in_line` says
-        whether this session's own run is in the test line; it is asked only
-        about a child whose launches are past the ceiling."""
+        parent; the enrich pass reads one window per look."""
         if not transcript_path or "\x00" in transcript_path:
             return []
         now = time.time() if now is None else now
         with self._lock:
-            return self._running(transcript_path, now, catch_up, in_line)
+            return self._running(transcript_path, now, catch_up)
 
     def names(self, transcript_path: str) -> "set[str]":
         """Every child this parent's transcript has been seen to launch,
@@ -535,10 +532,9 @@ class BackgroundSpawns:
             seen = self._seen.get(transcript_path)
             return set(seen[3]) if seen else set()
 
-    def _running(self, transcript_path: str, now: float, catch_up: bool,
-                 in_line: Optional[Callable[[], bool]] = None) -> "list[str]":
+    def _running(self, transcript_path: str, now: float,
+                 catch_up: bool) -> "list[str]":
         out: "list[str]" = []
-        line: Optional[bool] = None  # asked once a look, and only if needed
         memo = self._tails.get(transcript_path) or {}
         fresh: "dict[str, tuple]" = {}
         pending = self._advance(transcript_path, now)
@@ -561,11 +557,9 @@ class BackgroundSpawns:
                 # at that name is read whole.
                 continue
             st, last, key = got
-            # Two reads of one file, never one for the other: the ceiling's
-            # launches and the test line's longer ones.
-            launches, wide = (prior[2:] if prior is not None
-                              and prior[0] == key else (None, None))
-            fresh[aid] = (key, last, launches, wide)
+            launches = (prior[2] if prior is not None and prior[0] == key
+                        else None)
+            fresh[aid] = (key, last, launches)
             if last is None:
                 continue
             # Judged on the fresh `st` every look, never the memo's: a child
@@ -580,28 +574,14 @@ class BackgroundSpawns:
                 continue
             if launches is None:
                 launches = background_watch.launched(str(child))
-                fresh[aid] = (key, last, launches, wide)
+                fresh[aid] = (key, last, launches)
             running, saw_any, newest = background_watch.judge_launches(
                 launches, now)
             if running:
                 # Its turn ended while its own command runs on.
                 if quiet <= PARKED_STALE_SECONDS:
                     out.append(aid)
-                continue
-            if in_line is not None and (not launches or any(
-                    at is None or now - at > background_watch.PARK_MAX_SECONDS
-                    for _path, at in launches.values())):
-                line = in_line() if line is None else line
-                if line:
-                    ceiling = background_watch.LINE_PARK_MAX_SECONDS
-                    if wide is None:
-                        wide = background_watch.launched(str(child), ceiling)
-                        fresh[aid] = (key, last, launches, wide)
-                    if (quiet <= ceiling and background_watch.judge_launches(
-                            wide, now, ceiling)[0]):
-                        out.append(aid)
-                        continue
-            if saw_any:
+            elif saw_any:
                 # The command is over; the harness is about to resume it.
                 if now - max(st.st_mtime, newest or 0.0) <= PARKED_SETTLE_SECONDS:
                     out.append(aid)
@@ -628,15 +608,14 @@ class BackgroundSpawns:
 def helpers_out(live: Iterable[str], stamped_at: Optional[float],
                 transcript_path: str, spawns: BackgroundSpawns,
                 now: Optional[float] = None, catch_up: bool = False,
-                *, park_max: float,
-                in_line: Optional[Callable[[], bool]] = None) -> "list[str]":
+                *, park_max: float) -> "list[str]":
     """The one answer to "which of this Claude session's helpers are out",
     asked by the row and by the card rung alike.
 
     The hook-fed live set while its clock (`stamped_at`) is within `park_max`
     or it has no stamp; past that, only live ids whose own transcript still
     reads as mid-turn. Then the children the parent's transcript has not had
-    back (`BackgroundSpawns`; `in_line` is its)."""
+    back (`BackgroundSpawns`)."""
     now = time.time() if now is None else now
     held = (not isinstance(stamped_at, (int, float))
             or now - stamped_at <= park_max)
@@ -644,7 +623,6 @@ def helpers_out(live: Iterable[str], stamped_at: Optional[float],
            if held or still_running(transcript_for(transcript_path, aid),
                                     None, now) is not None]
     listed = set(out)
-    out.extend(aid for aid in spawns.running(
-                   transcript_path, now, catch_up, in_line)
+    out.extend(aid for aid in spawns.running(transcript_path, now, catch_up)
                if aid not in listed)
     return out

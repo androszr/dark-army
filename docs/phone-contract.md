@@ -2398,12 +2398,6 @@ The phone decodes it tolerantly and draws `with` in the STATE column, the name
 at the head of the work line and `with <name>` to VoiceOver
 (`WithWhoTests.swift`). An older phone draws `slp`.
 
-A quiet row with `your_turn` (its last turn asked nothing,
-`docs/session-state-contract.md`, *A turn that asked nothing is your turn*)
-stays in Resting and says "Your turn" at its end, in the plain tone, and at the
-head of its sheet; it is never listed, counted or buzzed. The Mac says the same
-words on the row, the tile and the header (`ProcessRow.quietWords`).
-
 ## A refusal names its kind
 
 **A refusal names its kind.** `refusals.py` (pure, stdlib-only) sorts every
