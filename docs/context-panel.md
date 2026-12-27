@@ -786,17 +786,16 @@ stay out of the chat (`CommChat.chatBubbles`).
 
 ## Card window: Plan, Messages and Work tabs
 
-The Plan tab draws the plan's markdown straight into the tab's own scroll:
-no inner `ScrollView`, no fixed height, no box. The messages stand in a
+Summary, Work and Plan: *A card's three pages* in
+`docs/panel-window-contract.md`. The messages stand in a
 column beside the page (`CardConversation.swift`; *A window for each card* in
 `docs/panel-window-contract.md`): who, when, `CardText.parts` label/value
 rows plus the shared `MarkdownText`; a question stays plain text. A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
 its author face (`LookFace`, `Cast.character(forNickname:)`), the name, the
 word "posted", the time, the text and the daemon's `delivery` words verbatim
 (`goalPostRow`, which asks `GoalThreadRule` what is a post and what name to show); `CardMessage.delivery` decodes with `c.value`, `""` on an
-older daemon. The Work tab runs the daemon's report through `CardText.separated`
-so each `**Label:**` line is its own block, and lists changed files with the
-whole path wrapped and the counts in one right-aligned column.
+older daemon. The Work page runs the daemon's report through `CardText.separated`
+so each `**Label:**` line is its own block.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
 `Markdown`, not a change to it; the phone copy is `PhoneCardText` in
 `ios/BobPhone/WorkRecordView.swift` (the phone draws a goal card's thread through the pinned `GoalThreadRule`,

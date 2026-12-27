@@ -121,6 +121,6 @@ enum DiffNotes {
     }
 
     static func buttonTitle(count: Int) -> String {
-        "SEND \(count) NOTE\(count == 1 ? "" : "S")"
+        "Send \(count) note\(count == 1 ? "" : "s")"
     }
 }

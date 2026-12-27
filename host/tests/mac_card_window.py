@@ -7,7 +7,8 @@ PANEL = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
 #: The window's row, its pages and what they hold.
 FILES = ("CardWindowView.swift", "CardSummaryTab.swift", "CardWorkTab.swift",
          "CardPlanTab.swift", "CardConversation.swift", "CardEditMode.swift",
-         "CardWindowModel.swift", "CardToolbarRule.swift", "CardWindows.swift")
+         "CardWindowModel.swift", "CardToolbarRule.swift", "CardWindows.swift",
+         "CardStateViews.swift", "CardCheckBlock.swift", "CardPlanBody.swift")
 
 
 def source() -> str:

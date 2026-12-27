@@ -21,8 +21,8 @@ enum CardToolbarRule {
         case .verbs: return .toolbar
         case .otherVerbs, .danger: return .menu
         case .status, .decision, .manualCheck, .closeSignature, .report, .objective,
-             .queue, .dependencies: return .summary
-        case .workRecord, .changes, .run, .session, .collaboration, .timeline: return .work
+             .queue, .dependencies, .collaboration: return .summary
+        case .workRecord, .changes, .run, .session, .timeline: return .work
         case .plan, .decisions, .instructions, .crew, .documents, .attachments: return .plan
         case .thread: return .messages
         case .editor: return .edit
@@ -114,15 +114,16 @@ enum CardToolbarRule {
 
     // MARK: - The window's own keys
 
-    enum Key: Equatable { case main, edit, save, jump, remove, escape }
+    enum Key: Equatable { case main, edit, save, jump, remove, sendNotes, escape }
 
     /// The key a press is, or nil where it belongs to the field or to nobody.
     /// `typing` is whether a text field holds the caret: Command-Delete and
     /// Option-Return are the field's there.
     static func key(code: UInt16, characters: String?, command: Bool, option: Bool,
                     control: Bool, shift: Bool, typing: Bool) -> Key? {
-        guard !control, !shift else { return nil }
+        guard !control else { return nil }
         let isReturn = code == 36 || code == 76
+        if shift { return isReturn && command && !option ? .sendNotes : nil }
         if command, !option {
             if isReturn { return .main }
             if code == 51 { return typing ? nil : .remove }

@@ -74,7 +74,6 @@ DAEMON_PIN_FILES = (
     DAEMON / "session_stats.py",
 )
 
-BADGE = "MANUAL CHECK NEEDED"
 
 
 def _read(path: Path) -> str:
@@ -145,8 +144,8 @@ def test_a_due_manual_check_is_named_on_both():
     # The card window keeps the heading; tiles and phone say it in
     # `CardStateRule`'s words.
     sheet = _read(mac_card_window.VIEW)
-    assert f'CardSectionTitle("{BADGE}"' in sheet, (
-        f"panel card window no longer carries {BADGE!r}")
+    assert '"A check for you"' in sheet
+    assert "case .check: manualCheckSection" in sheet
     for folder in (PANEL_CARD.parent, BOARD.parent):
         rule = _read(folder / "CardStateRule.swift")
         assert 'say(.check, headline, "Your check"' in rule

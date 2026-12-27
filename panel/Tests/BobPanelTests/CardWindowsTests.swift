@@ -83,8 +83,9 @@ final class CardWindowsTests: XCTestCase {
             ("message", { $0.message = "x" }),
             ("answer", { $0.answer = "x" }),
             ("check note", { $0.checkNote = "x" }),
-            ("evidence", { $0.outcomeEvidence = "x" }),
-            ("reason", { $0.outcomeReason = "x" }),
+            ("outcome", { $0.outcomeNote = "x" }),
+            ("line note", {
+                $0.noteAt = NoteSpot(path: "a", side: "new", line: 1); $0.noteWords = "x" }),
             ("title", { $0.editor.draft.title = "x" }),
             ("waits on", { $0.editor.draft.blockedBy = "b" }),
         ]

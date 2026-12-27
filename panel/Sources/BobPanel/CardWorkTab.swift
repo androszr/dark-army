@@ -1,84 +1,495 @@
 import AppKit
 import SwiftUI
 
-// The Work page of a card window: what changed, what ran and how it went.
+// The Work page of a card window: what changed, what ran and when
+// (`docs/panel-window-contract.md`, *A card's three pages*).
+
+/// The three parts of the Work page.
+enum CardWorkPart: String, CaseIterable {
+    case changes, ran, timeline
+
+    var title: String {
+        switch self {
+        case .changes: return "Changes"
+        case .ran: return "What ran"
+        case .timeline: return "Timeline"
+        }
+    }
+}
+
+/// What the Work page says about changes it cannot show, one sentence each.
+enum CardWorkWords {
+    static let reading = "Reading the branch\u{2026}"
+    static let unreadable = "Dark Army could not read this branch's changes."
+    static let cutShort = "Only the first part of this file's changes is shown: they are cut short."
+    static let binary = "This file is not text, so there are no lines to show."
+    static let none = "No changes yet"
+    static let readingFile = "Reading that file\u{2026}"
+    static let choose = "Choose a file to read its changes."
+    static let watched = "Dark Army watched this run and wrote this down; nothing here is the assistant's own claim. The files are what changed in this project since the work started, which can include another agent working in the same folder."
+
+    static func files(_ count: Int) -> String {
+        count == 1 ? "1 file changed" : "\(count) files changed"
+    }
+
+    /// The bar under the diff.
+    static func notes(_ count: Int, for name: String) -> String {
+        count == 1 ? "1 note for \(name)"
+            : "\(count) notes for \(name) \u{2014} they go as one message"
+    }
+}
+
+/// One file of a list of changes, whichever read it came from.
+struct CardWorkFile: Identifiable, Equatable {
+    let id: Int
+    let path: String
+    let counts: String
+    /// `new` or `changed`; empty where the read does not say.
+    var tag = ""
+    var isTest = false
+
+    static func rows(_ files: [CardChangeFile]) -> [CardWorkFile] {
+        files.enumerated().map { index, file in
+            CardWorkFile(id: index, path: file.path,
+                         counts: file.binary ? "binary"
+                            : "+\(file.added) \u{2212}\(file.removed)",
+                         isTest: file.isTest)
+        }
+    }
+
+    static func rows(_ files: [WorkRecordFile]) -> [CardWorkFile] {
+        files.enumerated().map { index, file in
+            CardWorkFile(id: index, path: file.path, counts: WorkRecordFormat.counts(file),
+                         tag: file.isNew ? "new" : "changed")
+        }
+    }
+}
 
 extension CardWindowView {
-    /// The moments in the card's life, in the daemon's order, three columns:
-    /// when / what (and its note) / the time since the previous row. Words
-    /// only — a moment the daemon never saw reads "not observed" in the
-    /// time column and the gap after it says so too. Beneath a hairline,
-    /// one line saying where the card is now, formatted once against the
-    /// report's own clock so nothing here ticks.
+    // MARK: - The page
+
     @ViewBuilder
-    var timelineSection: some View {
-        if let report = timeline {
+    var workPage: some View {
+        if hasWork {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(workHeadline)
+                            .lookFont(.lead)
+                            .foregroundStyle(Look.text)
+                            .accessibilityAddTraits(.isHeader)
+                        if !workDetail.isEmpty { CardLine(workDetail) }
+                    }
+                    Spacer(minLength: 8)
+                    LookSegments(items: CardWorkPart.allCases.map { ($0.rawValue, $0.title) },
+                                 choice: Binding(
+                                    get: { model.workPart.rawValue },
+                                    set: { model.workPart = CardWorkPart(rawValue: $0) ?? .changes }))
+                }
+                switch model.workPart {
+                case .changes: changesPart
+                case .ran: ranPart
+                case .timeline: timelineSection
+                }
+            }
+        } else {
+            LookEmptyPage(symbol: "hammer", title: "No work yet",
+                          detail: "What the agent does stands here once the card starts.")
+            if timeline != nil { timelineSection }
+        }
+    }
+
+    private var hasWork: Bool {
+        guard let live else { return false }
+        return showsChanges(live) || live.workRecord != nil || !live.sessionId.isEmpty
+    }
+
+    /// The branch's own list; nil where the run's record stands in for it.
+    private var branchReport: CardChangesReport? {
+        guard let live, showsChanges(live), let changes, changes.available else { return nil }
+        return changes
+    }
+
+    private var workHeadline: String {
+        if let branchReport {
+            return branchReport.filesTotal == 0 ? CardWorkWords.none
+                : CardWorkWords.files(branchReport.filesTotal)
+        }
+        if let head = live?.workRecord, head.filesAvailable, head.filesTotal > 0 {
+            return CardWorkWords.files(head.filesTotal)
+        }
+        return CardWorkWords.none
+    }
+
+    /// What the checks said and how many lines, in one line.
+    private var workDetail: String {
+        var parts: [String] = []
+        let marks = CardJourney.checkMarks(timeline)
+        if let tests = marks.last(where: { $0.step.contains("test") }), !tests.label.isEmpty {
+            parts.append(tests.label)
+        }
+        if let branchReport, !branchReport.files.isEmpty {
+            let added = branchReport.files.reduce(0) { $0 + $1.added }
+            let removed = branchReport.files.reduce(0) { $0 + $1.removed }
+            parts.append("+\(added) \u{2212}\(removed)")
+        }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    // MARK: - Changes
+
+    /// The branch wins where it can be read, else the run's own record.
+    @ViewBuilder
+    private var changesPart: some View {
+        if let live {
+            if showsChanges(live), changes == nil, !changesFailed {
+                LookLoading(CardWorkWords.reading)
+            } else if let branchReport {
+                branchChanges(branchReport)
+            } else {
+                if showsChanges(live) {
+                    let why = changes?.reason ?? ""
+                    CardLine(why.isEmpty ? CardWorkWords.unreadable : why, ink: Look.warning)
+                }
+                recordChanges(live)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func branchChanges(_ report: CardChangesReport) -> some View {
+        CardFold("The branch",
+                 note: "\(report.ahead) ahead of \(report.trunk), \(report.behind) behind",
+                 open: fold("branch")) {
             VStack(alignment: .leading, spacing: 6) {
-                if !report.available {
-                    Text(report.reason.isEmpty ? "the timeline could not be read"
-                                               : report.reason)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.amber)
-                        .fixedSize(horizontal: false, vertical: true)
+                // The review's rubric, the daemon's words verbatim, only
+                // while the verdict is for the branch as it stands.
+                if report.review.current {
+                    ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
+                        CardLine(pair.element)
+                    }
+                }
+                ForEach(report.commits) { commit in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(commit.sha8).lookFont(.fine).monospaced()
+                            .foregroundStyle(Look.muted)
+                        CardLine(commit.subject, ink: Look.text)
+                    }
+                }
+                if report.commitsTruncated {
+                    CardLine("More commits than are listed.", style: .fine)
+                }
+            }
+        }
+        if report.files.isEmpty {
+            CardLine(CardWorkWords.none)
+        } else {
+            CardWorkFiles(files: CardWorkFile.rows(report.files), chosen: changeFile,
+                          wide: wide, tests: true, more: report.filesTruncated
+                            ? "\(report.filesTotal) files changed, not all listed" : "",
+                          pick: openChange) { branchDiff(report) }
+        }
+        lineNotesBar
+        if !report.mergeOffered, !report.mergeRefusal.isEmpty { CardLine(report.mergeRefusal) }
+    }
+
+    @ViewBuilder
+    private func branchDiff(_ report: CardChangesReport) -> some View {
+        if let at = changeFile, at < report.files.count {
+            let file = report.files[at]
+            if file.binary {
+                CardLine(CardWorkWords.binary)
+            } else if let diff = changeDiff {
+                if diff.available {
+                    ChangeDiffNotesView(path: file.path, tip: report.branchTip,
+                                        lines: changeLines, notes: $model.lineNotes,
+                                        at: $model.noteAt, words: model.noteWords,
+                                        write: { model.noteWords = $0 })
+                    if diff.truncated { CardLine(CardWorkWords.cutShort, style: .fine) }
                 } else {
-                    let rows = CardTimeline.rows(report)
-                    if rows.isEmpty {
-                        Text("nothing recorded yet")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
+                    CardLine(diff.reason, ink: Look.warning)
+                }
+            } else {
+                LookLoading(CardWorkWords.readingFile)
+            }
+        } else {
+            CardLine(CardWorkWords.choose)
+        }
+    }
+
+    @ViewBuilder
+    private func recordChanges(_ live: BoardCard) -> some View {
+        if live.workRecord == nil {
+            CardLine(CardWorkWords.none)
+        } else if let record = workRecord {
+            CardLine(CardWorkWords.watched, style: .fine)
+            CardLine(WorkRecordFormat.summary(record),
+                     ink: record.filesAvailable ? Look.muted : Look.warning)
+            if !record.files.isEmpty {
+                CardWorkFiles(files: CardWorkFile.rows(record.files), chosen: openFile,
+                              wide: wide, tests: false, more: "",
+                              pick: openDiff) { recordDiff(record) }
+            }
+        } else {
+            LookLoading("Dark Army is fetching what it wrote down\u{2026}")
+        }
+    }
+
+    @ViewBuilder
+    private func recordDiff(_ record: WorkRecord) -> some View {
+        if let at = openFile, at < record.files.count {
+            if record.files[at].binary {
+                CardLine(CardWorkWords.binary)
+            } else if let diff = fileDiff {
+                if diff.available {
+                    ChangeDiffNotesView(path: record.files[at].path, tip: "",
+                                        lines: fileLines, notes: .constant([]),
+                                        at: .constant(nil), words: "", write: { _ in },
+                                        takesNotes: false)
+                    if diff.truncated { CardLine(CardWorkWords.cutShort, style: .fine) }
+                } else {
+                    CardLine(diff.reason, ink: Look.warning)
+                }
+            } else {
+                LookLoading(CardWorkWords.readingFile)
+            }
+        } else {
+            CardLine(CardWorkWords.choose)
+        }
+    }
+
+    func openDiff(_ index: Int) {
+        guard let live else { return }
+        fileDiff = nil
+        fileLines = []
+        if openFile == index {
+            openFile = nil
+            return
+        }
+        openFile = index
+        Task {
+            let fetched = await client.workRecordDiff(live.id, file: index)
+            guard openFile == index else { return }
+            var diff = fetched ?? WorkRecordDiff()
+            if fetched == nil { diff.reason = CardChangeDiff.unreadable.reason }
+            fileLines = diff.available ? DiffNotes.lines(diff.text) : []
+            fileDiff = diff
+        }
+    }
+
+    /// The notes not sent yet, whom they go to and their one button. A
+    /// success clears the ones that went and re-reads the thread, where the
+    /// daemon says whether they were typed or are waiting.
+    @ViewBuilder
+    var lineNotesBar: some View {
+        if !model.lineNotes.isEmpty {
+            LookCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 10) {
+                        CardLine(CardWorkWords.notes(model.lineNotes.count, for: workerName),
+                                 ink: Look.text)
+                        Spacer(minLength: 8)
+                        LookVerbButton(verb: LookVerb(
+                            id: "send-notes",
+                            title: DiffNotes.buttonTitle(count: model.lineNotes.count),
+                            symbol: "paperplane", role: .main,
+                            key: WindowCommands.row(.sendNotes)?.key.glyph) { sendLineNotes() })
+                            .disabled(lineNotesSending)
                     }
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
-                        ForEach(rows) { row in
-                            GridRow {
-                                Text(row.when)
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(row.when == CardTimeline.notObserved
-                                                     ? Theme.dim : Theme.phosphor)
-                                    .gridColumnAlignment(.leading)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(row.label)
-                                        .font(Theme.mono(11, weight: row.durable ? .medium : .regular))
-                                        .foregroundStyle(Theme.phosphor)
-                                    if !row.note.isEmpty {
-                                        Text(row.note)
-                                            .font(Theme.mono(10))
-                                            .foregroundStyle(Theme.dim)
-                                    }
-                                }
-                                .fixedSize(horizontal: false, vertical: true)
-                                Text(row.gap ?? "")
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.dim)
-                                    .gridColumnAlignment(.trailing)
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(timelineSpoken(row))
-                        }
-                    }
-                    if report.truncated {
-                        Text("older moments not listed")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                    }
-                    if !report.recentOnlyNote.isEmpty {
-                        Text(report.recentOnlyNote)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let line = CardTimeline.openLine(report, now: report.generatedAt) {
-                        Rectangle().fill(Theme.hair).frame(height: 1)
-                            .padding(.vertical, 2)
-                        Text(line)
-                            .font(Theme.mono(11, weight: .medium))
-                            .foregroundStyle(Theme.phosphor)
-                            .fixedSize(horizontal: false, vertical: true)
+                    if !lineNotesRefusal.isEmpty {
+                        LookRefused(words: lineNotesRefusal, retry: { sendLineNotes() })
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    /// Who reads the notes.
+    var workerName: String {
+        guard let live else { return "the assistant" }
+        if let (row, _) = agent(for: live.sessionId), !row.nickname.isEmpty { return row.nickname }
+        return live.closedByName.isEmpty ? "the assistant" : live.closedByName
+    }
+
+    // MARK: - What ran
+
+    @ViewBuilder
+    private var ranPart: some View {
+        if let live {
+            if !live.sessionId.isEmpty { runSection }
+            if live.workRecord != nil { workRecordSection }
+            if hasContent(.session) {
+                CardPart("Who works on it") { sessionSection }
+            }
+            if live.sessionId.isEmpty, live.workRecord == nil {
+                CardLine("Nothing ran yet.")
+            }
+        }
+    }
+
+    /// Durable record of the bound session, fetched once per open. Absence
+    /// is words, never a blank pane or a zero standing in for unknown.
+    private var runSection: some View {
+        CardPart("The run") {
+            if let line = SessionRecordFormat.absenceLine(
+                report: runReport, fetchFailed: runFetchFailed) {
+                if runReport == nil && !runFetchFailed { LookLoading(line) } else { CardLine(line) }
+            } else if let rec = runReport?.session {
+                runRecordRows(rec, live: runReport?.live == true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func runRecordRows(_ rec: SessionRecord, live: Bool) -> some View {
+        if live { CardLine("Still working — figures so far.") }
+        property("Duration", SessionRecordFormat.durationText(
+            firstSeen: rec.firstSeen, endedAt: rec.endedAt, lastSeen: rec.lastSeen))
+        property("Steps", rec.turns > 0 ? "\(rec.turns)" : "—")
+        property("Cost", SessionRecordFormat.costText(usd: rec.costUsd, source: rec.costSource))
+        property("Tokens", rec.tokens.map(Format.count) ?? "—")
+        if let model = runModelLine(rec) { property("Model", model) }
+        if rec.subagents > 0 { property("Helpers", "\(rec.subagents)") }
+        if !SessionRecordFormat.toolsLine(rec.tools).isEmpty {
+            CardLine(SessionRecordFormat.toolsLine(rec.tools))
+        }
+        if !rec.attribution.isEmpty { CardLine(rec.attribution.joined(separator: " · ")) }
+        if !rec.title.isEmpty { CardLine(rec.title) }
+    }
+
+    /// What Dark Army observed the run do. Every sentence is the daemon's,
+    /// drawn verbatim, so the Mac and the phone say the same thing about the
+    /// same record.
+    private var workRecordSection: some View {
+        CardPart("What Dark Army wrote down") {
+            CardLine(CardWorkWords.watched, style: .fine)
+            if let record = workRecord {
+                workRecordBody(record)
+            } else {
+                LookLoading("Dark Army is fetching what it wrote down\u{2026}")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func workRecordBody(_ record: WorkRecord) -> some View {
+        if !verdictWords(record.verdict).isEmpty { CardLine(verdictWords(record.verdict)) }
+        if !record.report.isEmpty {
+            // Somebody else's words: rendered with their links stripped,
+            // never parsed and never used to decide anything.
+            LookProse(CardText.separated(record.report), reader: .cardWork)
+        }
+        CardLine(WorkRecordFormat.summary(record),
+                 ink: record.filesAvailable ? Look.muted : Look.warning)
+        // The helper, the partner and the procedure rules: the daemon's own
+        // sentences, only where there is something to say.
+        if record.shuntDelegations > 0 && !record.shuntWords.isEmpty { CardLine(record.shuntWords) }
+        if record.partnerHandoffs > 0 && !record.partnerWords.isEmpty { CardLine(record.partnerWords) }
+        if !record.procedureWords.isEmpty { CardLine(record.procedureWords) }
+    }
+
+    // MARK: - Who works on it
+
+    /// The subject ladder, matching the card face's one-chip rule: the session
+    /// doing the work first, the one refining it second, and the one that
+    /// filed the card only while neither of the others exists and it still
+    /// resolves in the fleet.
+    @ViewBuilder
+    var sessionSection: some View {
+        if let live, !live.sessionId.isEmpty {
+            sessionDetails(for: live.sessionId, heading: "The assistant on this card")
+        } else if let live, live.refineState == "live", !live.refineSessionId.isEmpty {
+            sessionDetails(for: live.refineSessionId, heading: "The session refining this card")
+        } else if let live, live.isAgentAuthored, agent(for: live.author) != nil {
+            sessionDetails(for: live.author, heading: "The session that added this card")
+        }
+    }
+
+    @ViewBuilder
+    private func sessionDetails(for sessionId: String, heading: String) -> some View {
+        HStack(spacing: 10) {
+            if let (row, bucket) = agent(for: sessionId) {
+                let name = row.nickname.isEmpty ? String(row.sessionId.prefix(8)) : row.nickname
+                LookFace(slug: Cast.character(for: row),
+                         state: bucket == "running" ? .working
+                            : bucket == "waiting" ? .needsYou : .quiet)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    CardLine(name, ink: Look.text, style: .body)
+                    CardLine(heading, style: .fine)
+                }
+                Spacer(minLength: 8)
+                StateMarkView(mark: AgentStateMark(bucket: bucket), size: 11)
+                CardLine(bucketLabel(row, bucket))
+                if row.isJumpable {
+                    LookVerbButton(verb: LookVerb(id: "jump-\(sessionId)", title: "Jump to it",
+                                                  role: .plain) { jump(row) })
+                }
+            } else {
+                CardLine("session \(String(sessionId.prefix(8))) — the fleet no longer lists it")
+            }
+        }
+    }
+
+    // MARK: - Timeline
+
+    /// The moments in the card's life, in the daemon's order: when, what and
+    /// its note, and the time since the row before. A moment the daemon never
+    /// saw reads "not observed". Under them, where the card is now, against
+    /// the report's own clock, so nothing here ticks.
+    @ViewBuilder
+    var timelineSection: some View {
+        if let report = timeline {
+            LookCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !report.available {
+                        CardLine(report.reason.isEmpty ? "the timeline could not be read"
+                                                       : report.reason, ink: Look.warning)
+                    } else {
+                        timelineRows(report)
+                    }
+                }
+            }
+        } else {
+            LookLoading("Reading the timeline\u{2026}")
+        }
+    }
+
+    @ViewBuilder
+    private func timelineRows(_ report: CardTimelineReport) -> some View {
+        let rows = CardTimeline.rows(report)
+        if rows.isEmpty { CardLine("nothing recorded yet") }
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 8) {
+            ForEach(rows) { row in
+                GridRow {
+                    Text(row.when)
+                        .foregroundStyle(row.when == CardTimeline.notObserved
+                                         ? Look.subtle : Look.muted)
+                        .monospacedDigit()
+                    VStack(alignment: .leading, spacing: 1) {
+                        CardLine(row.label, ink: Look.text, style: .body)
+                        if !row.note.isEmpty { CardLine(row.note, style: .fine) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(row.gap ?? "")
+                        .foregroundStyle(Look.muted)
+                        .monospacedDigit()
+                        .gridColumnAlignment(.trailing)
+                }
+                .lookFont(.detail)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(timelineSpoken(row))
+            }
+        }
+        if report.truncated { CardLine("older moments not listed", style: .fine) }
+        if !report.recentOnlyNote.isEmpty { CardLine(report.recentOnlyNote, style: .fine) }
+        if let line = CardTimeline.openLine(report, now: report.generatedAt) {
+            Rectangle().fill(Look.line).frame(height: 1)
+            CardLine(line, ink: Look.text)
+        }
+    }
+
+    // MARK: - The reads
 
     func timelineSpoken(_ row: CardTimeline.Row) -> String {
         var parts = [row.label]
@@ -105,90 +516,11 @@ extension CardWindowView {
         if !Task.isCancelled { timeline = fresh }
     }
 
-    /// Durable record of the bound session, fetched once per open. Absence
-    /// is words, never a blank pane or a zero standing in for unknown.
-    @ViewBuilder
-    var runSection: some View {
-        if let live, !live.sessionId.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                CardSectionTitle("WHAT RAN", tint: Theme.phosphor)
-                if let line = SessionRecordFormat.absenceLine(
-                    report: runReport, fetchFailed: runFetchFailed) {
-                    // Still loading: the sentence wears `LoadingLine`'s
-                    // caret (Q9); every other absence is a plain fact.
-                    if runReport == nil && !runFetchFailed {
-                        LoadingLine(text: line, font: .system(size: 12), color: Theme.muted)
-                    } else {
-                        Text(line)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.muted)
-                    }
-                } else if let rec = runReport?.session {
-                    runRecordRows(rec, live: runReport?.live == true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    func runRecordRows(_ rec: SessionRecord, live: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if live {
-                Text("Still working — figures so far.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-            }
-            runDetail("Duration", SessionRecordFormat.durationText(
-                firstSeen: rec.firstSeen, endedAt: rec.endedAt,
-                lastSeen: rec.lastSeen))
-            runDetail("Steps", rec.turns > 0 ? "\(rec.turns)" : "—")
-            runDetail("Cost", SessionRecordFormat.costText(
-                usd: rec.costUsd, source: rec.costSource))
-            runDetail("Tokens", rec.tokens.map(Format.count) ?? "—")
-            if let model = runModelLine(rec) {
-                runDetail("Model", model)
-            }
-            if rec.subagents > 0 {
-                runDetail("Helpers", "\(rec.subagents)")
-            }
-            if !SessionRecordFormat.toolsLine(rec.tools).isEmpty {
-                Text(SessionRecordFormat.toolsLine(rec.tools))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !rec.attribution.isEmpty {
-                Text(rec.attribution.joined(separator: " · "))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !rec.title.isEmpty {
-                Text(rec.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
     func runModelLine(_ rec: SessionRecord) -> String? {
         let bits = [rec.provider,
                     rec.primaryModel.isEmpty ? "" : Format.model(rec.primaryModel)]
             .filter { !$0.isEmpty }
         return bits.isEmpty ? nil : bits.joined(separator: " · ")
-    }
-
-    func runDetail(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.subtle)
-                .frame(width: 72, alignment: .leading)
-            Text(value)
-                .font(.system(size: 12))
-        }
     }
 
     /// CHANGES is drawn on a Done or ended card that remembers a branch.
@@ -205,6 +537,87 @@ extension CardWindowView {
     var changesFetchKey: String {
         guard changesOpen, let live else { return "closed" }
         return "\(live.id)-\(live.mergeState)-\(live.reviewVerdict)-\(live.reviewRunning)-\(live.reviewMergeRunning)"
+    }
+
+    func sendLineNotes() {
+        guard let live, !model.lineNotes.isEmpty, !lineNotesSending else { return }
+        let sentId = live.id
+        let sent = model.lineNotes
+        lineNotesSending = true
+        lineNotesRefusal = ""
+        Task { @MainActor in
+            let result = await client.boardLineNotes(cardId: sentId, notes: sent)
+            lineNotesSending = false
+            // The window is reused: a swap already cleared the notes, and the
+            // outcome belongs to the card it was sent for.
+            if result.ok {
+                model.lineNotes.removeAll { held in sent.contains(held) }
+                await loadThread()
+            } else {
+                lineNotesRefusal = result.detail
+            }
+        }
+    }
+
+    /// One named session's terminal; a refusal in words lands under the row.
+    func jump(_ row: Agent) {
+        if row.ownTerminal {
+            NotificationCenter.default.post(
+                name: .panelShowSession, object: row.sessionId,
+                userInfo: ["terminal": true])
+            return
+        }
+        let id = card.id
+        Task { @MainActor in
+            let result = await client.act("reveal_session", session: row.sessionId)
+            if result.ok {
+                NotificationCenter.default.post(name: .panelDidJump, object: nil)
+            } else {
+                state.refuse(id, result.detail.isEmpty ? "No terminal to jump to."
+                                                       : result.detail)
+            }
+        }
+    }
+
+    /// One request per open and per stage change, not per frame: a card
+    /// that moved has a new moment to list.
+    var timelineFetchKey: String {
+        "\(live?.id ?? "")-\(stage)-\(live?.runStepCount ?? 0)"
+    }
+
+    /// Re-fetched when the record changes, not on every frame: the headline
+    /// on the snapshot carries the stamp of when Dark Army wrote it down, so the
+    /// key moves exactly once per finished run.
+    var workRecordFetchKey: String {
+        "\(live?.id ?? "")-\(live?.workRecord?.at ?? 0)"
+    }
+
+    /// The daemon's own sentence for a verdict. Kept here rather than fetched
+    /// so an older daemon's record still reads as words; a verdict this build
+    /// does not know draws **nothing** rather than an invented line.
+    func verdictWords(_ verdict: String) -> String {
+        switch verdict {
+        case "closed": return "The assistant said it had finished this card."
+        case "manual": return "The assistant left a check for somebody to do by hand."
+        case "quiet": return "The run ended without the assistant saying anything."
+        default: return ""
+        }
+    }
+
+    func loadRunRecord() async {
+        runReport = nil
+        runFetchFailed = false
+        guard let sid = live?.sessionId, !sid.isEmpty else { return }
+        // Held answer first (`CardFetchHold`); a failed read keeps it and
+        // says nothing was lost.
+        let held = client.cardHold.runRecord.value(for: sid)
+        runReport = held
+        if let report = await client.sessionRecord(sid) {
+            client.cardHold.runRecord.store(report, for: sid)
+            if !Task.isCancelled { runReport = report }
+        } else if held == nil {
+            runFetchFailed = true
+        }
     }
 
     func loadChanges() async {
@@ -253,285 +666,6 @@ extension CardWindowView {
         }
     }
 
-    /// The branch against the main line: commits, then files with their
-    /// added and removed lines, a file's changes on a tap, the review's
-    /// verdict and the three buttons. Every sentence is the daemon's or the
-    /// rule's; this view composes none.
-    @ViewBuilder
-    var changesSection: some View {
-        if let live, showsChanges(live) {
-            VStack(alignment: .leading, spacing: 6) {
-                CardSectionTitle("CHANGES", tint: Theme.phosphor)
-                if let report = changes {
-                    changesBody(report)
-                } else if changesFailed {
-                    Text("Dark Army could not read this branch's changes.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.attention)
-                } else {
-                    LoadingLine(text: "Reading the branch…",
-                                font: .system(size: 12), color: Theme.muted)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    func changesBody(_ report: CardChangesReport) -> some View {
-        if !report.available {
-            Text(report.reason)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            // The review's pull-request rubric, the daemon's words verbatim,
-            // only while the verdict is for the branch as it stands.
-            if report.review.current {
-                ForEach(Array(report.review.rubricLines.enumerated()), id: \.offset) { pair in
-                    Text(pair.element)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-            }
-            Text("\(report.ahead) ahead of \(report.trunk), \(report.behind) behind")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.muted)
-            ForEach(report.commits) { commit in
-                HStack(spacing: 8) {
-                    Text(commit.sha8)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.muted)
-                    Text(commit.subject)
-                        .font(.system(size: 12))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            if report.commitsTruncated {
-                Text("· more commits than are listed")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
-            }
-            changeGroups(report)
-            if report.filesTruncated {
-                Text("· \(report.filesTotal) files changed, not all listed")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
-            }
-            lineNotesBar
-            if !report.mergeOffered, !report.mergeRefusal.isEmpty {
-                Text(report.mergeRefusal)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// Tests first under their own heading, everything else under a second;
-    /// no tests says so once. Every row keeps its listing index.
-    @ViewBuilder
-    func changeGroups(_ report: CardChangesReport) -> some View {
-        let groups = CardChangeGroups.split(report.files)
-        if !groups.tests.isEmpty {
-            Text(CardChangeGroups.testsTitle(groups.tests.count))
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.muted)
-            ForEach(groups.tests, id: \.index) { row in
-                changeFileRow(row.index, row.file)
-            }
-            if !groups.rest.isEmpty {
-                Text(CardChangeGroups.restTitle(groups.rest.count))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.muted)
-            }
-        } else if !report.files.isEmpty {
-            Text(CardChangeGroups.noTestsLine)
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.muted)
-        }
-        ForEach(groups.rest, id: \.index) { row in
-            changeFileRow(row.index, row.file)
-        }
-    }
-
-    @ViewBuilder
-    func changeFileRow(_ index: Int, _ file: CardChangeFile) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(file.path)
-                    .font(Theme.mono(11))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(file.binary ? "binary" : "+\(file.added) \u{2212}\(file.removed)")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.muted)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { openChange(index) }
-            .clickable()
-            if changeFile == index {
-                if let diff = changeDiff {
-                    if diff.available {
-                        ChangeDiffNotesView(
-                            path: file.path, tip: changes?.branchTip ?? "",
-                            lines: changeLines, notes: $model.lineNotes)
-                        if diff.truncated {
-                            Text("· cut short")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.subtle)
-                        }
-                    } else {
-                        Text(diff.reason)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.attention)
-                    }
-                } else {
-                    LoadingLine(text: "Reading that file…",
-                                font: .system(size: 11), color: Theme.muted)
-                }
-            }
-        }
-    }
-
-    /// The held notes' one button, under the file list, and the daemon's own
-    /// words when it refuses. A success clears the notes and re-reads the
-    /// thread, where the daemon says whether they were typed or are waiting.
-    @ViewBuilder
-    var lineNotesBar: some View {
-        if !model.lineNotes.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Button(DiffNotes.buttonTitle(count: model.lineNotes.count)) { sendLineNotes() }
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(lineNotesSending ? Theme.faint : Theme.phosphorBright)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
-                    .disabled(lineNotesSending)
-                    .clickable(!lineNotesSending)
-                if !lineNotesRefusal.isEmpty {
-                    Text(lineNotesRefusal)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    func sendLineNotes() {
-        guard let live, !model.lineNotes.isEmpty, !lineNotesSending else { return }
-        let sentId = live.id
-        let sent = model.lineNotes
-        lineNotesSending = true
-        lineNotesRefusal = ""
-        Task { @MainActor in
-            let result = await client.boardLineNotes(cardId: sentId, notes: sent)
-            lineNotesSending = false
-            // The window is reused: a swap already cleared the notes, and the
-            // outcome belongs to the card it was sent for.
-            if result.ok {
-                model.lineNotes.removeAll { held in sent.contains(held) }
-                await loadThread()
-            } else {
-                lineNotesRefusal = result.detail
-            }
-        }
-    }
-
-    /// The assistant, if one is bound — identity and Jump only. Asking a
-    /// question about the card is the thread below, not a one-way send at
-    /// the session.
-    /// The subject ladder, matching the card face's one-chip rule: the session
-    /// doing the work first, the one refining it second, and the one that
-    /// filed the card only while neither of the others exists. The author
-    /// variant is drawn only when the author still resolves in the fleet, so
-    /// every old card whose author is long gone adds no noise.
-    @ViewBuilder
-    var sessionSection: some View {
-        if let live, !live.sessionId.isEmpty {
-            sessionDetails(for: live.sessionId,
-                           heading: "The assistant on this card")
-        } else if let live, live.refineState == "live",
-                  !live.refineSessionId.isEmpty {
-            sessionDetails(for: live.refineSessionId,
-                           heading: "The session refining this card")
-        } else if let live, live.isAgentAuthored,
-                  agent(for: live.author) != nil {
-            sessionDetails(for: live.author,
-                           heading: "The session that added this card")
-        }
-    }
-
-    /// One named session's terminal; a refusal in words lands under the row.
-    func jump(_ row: Agent) {
-        if row.ownTerminal {
-            NotificationCenter.default.post(
-                name: .panelShowSession, object: row.sessionId,
-                userInfo: ["terminal": true])
-            return
-        }
-        let id = card.id
-        Task { @MainActor in
-            let result = await client.act("reveal_session", session: row.sessionId)
-            if result.ok {
-                NotificationCenter.default.post(name: .panelDidJump, object: nil)
-            } else {
-                state.refuse(id, result.detail.isEmpty ? "No terminal to jump to."
-                                                       : result.detail)
-            }
-        }
-    }
-
-    @ViewBuilder
-    func sessionDetails(for sessionId: String, heading: String) -> some View {
-        let found = agent(for: sessionId)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(heading)
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            HStack(spacing: 8) {
-                if let (row, bucket) = found {
-                    Text(row.nickname.isEmpty
-                         ? String(row.sessionId.prefix(8)) : row.nickname)
-                        .font(.system(size: 12, weight: .medium))
-                    StateMarkView(mark: AgentStateMark(bucket: bucket), size: 11)
-                    Text(bucketLabel(row, bucket))
-                        .font(.system(size: 11))
-                        .foregroundStyle(AgentStateMark(bucket: bucket)
-                            .map(StateMarkView.colour) ?? Theme.muted)
-                    Spacer()
-                    if row.isJumpable {
-                        Button("Jump to it") { jump(row) }
-                            .controlSize(.small)
-                            .clickable()
-                    }
-                } else {
-                    Text("session \(String(sessionId.prefix(8))) — "
-                         + "the fleet no longer lists it")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                    Spacer()
-                }
-            }
-        }
-    }
-
-    /// One request per open and per stage change, not per frame: a card
-    /// that moved has a new moment to list.
-    var timelineFetchKey: String {
-        "\(live?.id ?? "")-\(stage)-\(live?.runStepCount ?? 0)"
-    }
-
-    /// Re-fetched when the record changes, not on every frame: the headline
-    /// on the snapshot carries the stamp of when Dark Army wrote it down, so the
-    /// key moves exactly once per finished run.
-    var workRecordFetchKey: String {
-        "\(live?.id ?? "")-\(live?.workRecord?.at ?? 0)"
-    }
-
     func loadWorkRecord() async {
         workRecord = nil
         openFile = nil
@@ -559,201 +693,131 @@ extension CardWindowView {
             if !Task.isCancelled { workRecord = fresh }
         }
     }
+}
 
-    func openDiff(_ index: Int) {
-        guard let live else { return }
-        if openFile == index {
-            openFile = nil
-            fileDiff = nil
-            return
-        }
-        openFile = index
-        fileDiff = nil
-        Task {
-            let fetched = await client.workRecordDiff(live.id, file: index)
-            guard openFile == index else { return }
-            fileDiff = fetched
-        }
+/// The files beside the open one's changes: a column in a wide page, a list
+/// to press above them in a narrow one. Tests stand first, under their own
+/// heading; one file is open at a time.
+struct CardWorkFiles<Diff: View>: View {
+    static var listWidth: CGFloat { 240 }
+    static var height: CGFloat { 460 }
+    let files: [CardWorkFile]
+    let chosen: Int?
+    let wide: Bool
+    /// Whether the read says which files are tests.
+    let tests: Bool
+    let more: String
+    let pick: (Int) -> Void
+    @ViewBuilder let diff: Diff
+
+    private struct Group: Identifiable {
+        let id: String
+        let files: [CardWorkFile]
     }
 
-    /// What Dark Army observed the run do, under WHAT RAN.
-    ///
-    /// Every sentence here is the daemon's, drawn verbatim: the caption, the
-    /// verdict line and the reason a file list is missing. This view composes
-    /// no wording of its own about what happened — that rule is what keeps
-    /// the Mac and the phone saying the same thing about the same record.
-    @ViewBuilder
-    var workRecordSection: some View {
-        if let live, live.workRecord != nil {
+    private var groups: [Group] {
+        guard tests else { return [Group(id: "", files: files)] }
+        let checks = files.filter(\.isTest), rest = files.filter { !$0.isTest }
+        return [Group(id: checks.isEmpty ? CardChangeGroups.noTestsLine
+                        : CardChangeGroups.testsTitle(checks.count), files: checks),
+                Group(id: checks.isEmpty ? "" : CardChangeGroups.restTitle(rest.count),
+                      files: rest)]
+            .filter { !$0.files.isEmpty || !$0.id.isEmpty && checks.isEmpty }
+    }
+
+    var body: some View {
+        if wide {
+            HStack(alignment: .top, spacing: 14) {
+                LookCard {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(groups) { group in
+                                if !group.id.isEmpty { heading(group.id) }
+                                ForEach(group.files) { row($0) }
+                            }
+                            if !more.isEmpty { heading(more) }
+                        }
+                    }
+                    .frame(maxHeight: Self.height)
+                }
+                .frame(width: Self.listWidth)
+                open
+            }
+        } else {
             VStack(alignment: .leading, spacing: 10) {
-                CardSectionTitle("WHAT CHANGED", tint: Theme.phosphor)
-                Text("Dark Army watched this run and wrote this down; nothing here is the assistant's own claim. The files are what changed in this project since the work started, which can include another agent working in the same folder.")
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.subtle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let record = workRecord {
-                    workRecordBody(record)
-                } else {
-                    LoadingLine(text: "Dark Army is fetching what it wrote down…",
-                                font: .system(size: 12), color: Theme.muted)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    func workRecordBody(_ record: WorkRecord) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !verdictWords(record.verdict).isEmpty {
-                Text(verdictWords(record.verdict))
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !record.report.isEmpty {
-                // The report is somebody else's words: rendered through the
-                // existing markdown copy with its link-stripping rule intact,
-                // never parsed and never used to decide anything. Each
-                // labelled line (**Asked:**, **Changed:** …) is its own block.
-                VStack(alignment: .leading, spacing: 6) {
-                    workRecordLabel("Report")
-                    DocumentProseView(source: CardText.separated(record.report), base: 13,
-                                      reader: .cardWork)
-                        .equatable()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            Text(WorkRecordFormat.summary(record))
-                .font(Theme.Text.body.prose())
-                .foregroundStyle(record.filesAvailable
-                                 ? Theme.muted : Theme.attention)
-                .fixedSize(horizontal: false, vertical: true)
-            // What the shunt helper did — the daemon's own sentence
-            // (`shuntWords`), drawn only where something was delegated.
-            if record.shuntDelegations > 0 && !record.shuntWords.isEmpty {
-                Text(record.shuntWords)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // What the partner did, apart from the helper's line: the
-            // daemon's sentence, drawn only where a hand-off ran.
-            if record.partnerHandoffs > 0 && !record.partnerWords.isEmpty {
-                Text(record.partnerWords)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // Which procedure rules the run kept: the daemon's sentence,
-            // one quiet line, absent for a run that was not checked.
-            if !record.procedureWords.isEmpty {
-                Text(record.procedureWords)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !record.files.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    workRecordLabel("Files changed")
-                        .padding(.bottom, 6)
-                    ForEach(Array(record.files.enumerated()), id: \.offset) { pair in
-                        if pair.offset > 0 {
-                            Rectangle().fill(Theme.hair).frame(height: 1)
+                Menu {
+                    ForEach(groups) { group in
+                        Section(group.id) {
+                            ForEach(group.files) { file in
+                                Button("\(file.path)  \(file.counts)") { choose(file.id) }
+                            }
                         }
-                        workRecordFileRow(pair.offset, pair.element)
-                            .padding(.vertical, 5)
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(files.first { $0.id == chosen }?.path ?? CardWorkWords.files(files.count))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .foregroundStyle(Look.muted)
+                            .accessibilityHidden(true)
+                    }
+                    .lookFont(.detail, .medium)
+                    .foregroundStyle(Look.text)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: Look.Size.control)
+                    .background(Capsule().fill(Look.raised))
+                    .contentShape(Capsule())
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .clickable()
+                .accessibilityLabel("The changed files")
+                if !more.isEmpty { heading(more) }
+                open
             }
         }
     }
 
-    func workRecordLabel(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.Text.meta.prose(.semibold))
-            .foregroundStyle(Theme.dim)
+    private var open: some View {
+        VStack(alignment: .leading, spacing: 8) { diff }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 
-    @ViewBuilder
-    func workRecordFileRow(_ index: Int, _ file: WorkRecordFile) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                // The whole path, wrapped rather than clipped; the counts
-                // keep one right-aligned column.
+    private func heading(_ words: String) -> some View {
+        CardLine(words, style: .fine).padding(.top, 4)
+    }
+
+    /// Pressing the open one again leaves it open.
+    private func choose(_ id: Int) { if id != chosen { pick(id) } }
+
+    private func row(_ file: CardWorkFile) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.icon, style: .continuous)
+        return DecryptButton { choose(file.id) } label: {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(file.path)
-                    .font(Theme.mono(11))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(WorkRecordFormat.counts(file))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.muted)
+                    .lookFont(.detail, chosen == file.id ? .semibold : .regular)
+                    .foregroundStyle(Look.text)
                     .lineLimit(1)
-                    .fixedSize()
-                    .frame(minWidth: 72, alignment: .trailing)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { openDiff(index) }
-            .clickable()
-            if openFile == index {
-                if let diff = fileDiff {
-                    if diff.available {
-                        // A diff is not markdown. Plain monospaced text, and
-                        // its own horizontal scroll so a long line never makes
-                        // the sheet scroll sideways.
-                        ScrollView(.horizontal) {
-                            Text(diff.text)
-                                .font(Theme.mono(10))
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxHeight: 320)
-                        if diff.truncated {
-                            Text("· cut short")
-                                .font(.system(size: 10))
-                                .foregroundStyle(Theme.subtle)
-                        }
-                    } else {
-                        Text(diff.reason)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.attention)
-                    }
-                } else {
-                    LoadingLine(text: "Reading that file…",
-                                font: .system(size: 11), color: Theme.muted)
+                    .truncationMode(.middle)
+                HStack(spacing: 6) {
+                    if !file.tag.isEmpty { Text(file.tag) }
+                    Text(file.counts).monospacedDigit()
                 }
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { if chosen == file.id { shape.fill(Look.selected) } }
+            .contentShape(shape)
         }
+        .buttonStyle(LookBareStyle(shape: shape))
+        .help(file.path)
+        .accessibilityLabel([file.path, file.tag, file.counts].filter { !$0.isEmpty }
+            .joined(separator: ", "))
+        .accessibilityAddTraits(chosen == file.id ? .isSelected : [])
     }
-
-    /// The daemon's own sentence for a verdict. Kept here rather than fetched
-    /// so an older daemon's record still reads as words; a verdict this build
-    /// does not know draws **nothing** rather than an invented line.
-    func verdictWords(_ verdict: String) -> String {
-        switch verdict {
-        case "closed": return "The assistant said it had finished this card."
-        case "manual": return "The assistant left a check for somebody to do by hand."
-        case "quiet": return "The run ended without the assistant saying anything."
-        default: return ""
-        }
-    }
-
-    func loadRunRecord() async {
-        runReport = nil
-        runFetchFailed = false
-        guard let sid = live?.sessionId, !sid.isEmpty else { return }
-        // Held answer first (`CardFetchHold`); a failed read keeps it and
-        // says nothing was lost.
-        let held = client.cardHold.runRecord.value(for: sid)
-        runReport = held
-        if let report = await client.sessionRecord(sid) {
-            client.cardHold.runRecord.store(report, for: sid)
-            if !Task.isCancelled { runReport = report }
-        } else if held == nil {
-            runFetchFailed = true
-        }
-    }
-
-    // MARK: - The queue
 }

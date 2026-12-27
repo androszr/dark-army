@@ -74,10 +74,10 @@ def test_the_marker_is_the_templates_heading():
 
 
 def test_both_plan_sections_fold():
-    section = _member(_read(PANEL_VIEW), "var planSection")
-    assert "PlanSplit.split(" in section
-    assert "planDetailOpen" in section
-    assert '"TECHNICAL DETAIL"' in section
+    mac = (ROOT / "panel" / "Sources" / "BobPanel" / "CardPlanBody.swift").read_text()
+    assert "PlanSplit.split(source)" in mac
+    assert 'CardFold("For the builder", note: "Technical detail", open: $detailOpen)' in mac
+    assert "detailOpen: $planDetailOpen" in _member(_read(PANEL_VIEW), "var planSection")
     # The phone folds through `PlanSplitMemo` (one fold per plan text, not
     # one per redraw), which calls `PlanSplit.split`.
     phone = (ROOT / "ios" / "BobPhone" / "CardPlanBody.swift").read_text()

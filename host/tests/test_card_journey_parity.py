@@ -30,7 +30,7 @@ def test_a_doctored_copy_is_noticed():
 
 def test_the_card_window_draws_the_rail():
     view = _read(mac_card_window.VIEW)
-    assert "CardJourneyRail(" in view
+    assert "CardRoad(stops: CardRoad.stops(steps, marks: marks)" in view
 
 
 def test_the_run_rails_ride_inside_the_pinned_rule():
@@ -54,13 +54,12 @@ def test_a_doctored_rail_label_is_noticed():
 
 
 def test_every_surface_draws_the_run_rails():
-    """Mac: the opened tile and the card window through `CardJourneyRail`,
+    """Mac: the card window through its own `CardRoad`,
     the agent detail through its `runRails`; phone: the agent screen and
     the card screen."""
     mac = ROOT / "panel" / "Sources" / "BobPanel"
     assert "ForEach(CardJourney.runRails(" in _read(PANEL)
-    assert "CardJourneyRail(client: client, card: live, held: timeline, fetches: false)" \
-        in _read(mac_card_window.VIEW)
+    assert "ForEach(CardJourney.runRails(card: live," in _read(mac_card_window.VIEW)
     pane = _read(mac / "AgentDetailPane.swift")
     assert "CardJourneyRail(client: client, card: card)" in pane
     assert "CardJourney.deployRail(runId: agent.originCard" in pane

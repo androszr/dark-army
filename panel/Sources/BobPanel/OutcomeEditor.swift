@@ -14,17 +14,29 @@ struct OutcomeEditor: View {
     let part: Part
 
     init(client: DaemonClient, state: BoardState, model: CardWindowModel,
-         card: BoardCard, part: Part) {
+         card: BoardCard, part: Part, shown: OutcomeReport? = nil) {
         _client = ObservedObject(wrappedValue: client)
         _state = ObservedObject(wrappedValue: state)
         _editor = ObservedObject(wrappedValue: model.editor)
         _model = ObservedObject(wrappedValue: model)
         self.card = card
         self.part = part
+        // A report already read, for a picture.
+        var requests = OutcomeRequestState()
+        if let shown {
+            let request = requests.begin(cardId: card.id, revision: card.outcomeRevision)
+            requests.apply(shown, request: request, currentCardId: card.id,
+                           currentRevision: card.outcomeRevision)
+        }
+        _requests = State(initialValue: requests)
     }
-    @State private var requests = OutcomeRequestState()
+    @State private var requests: OutcomeRequestState
     private var report: OutcomeReport? { requests.report }
     @State private var note = ""
+    /// Not quite was pressed: it needs words.
+    @State private var refusing = false
+    @State private var history = false
+    @FocusState private var noting: Bool
     @State private var key = UUID().uuidString
     @State private var lastFetch = Date.distantPast
     private var draftMatches: Bool { editor.draft.outcomeRevision == report?.card?.revision }
@@ -41,35 +53,9 @@ struct OutcomeEditor: View {
                     Toggle("Confirm objective change and remove current acceptance", isOn: $editor.draft.confirmOutcomeScopeChange)
                         .clickable()
                 }
-            } else if let report, report.available {
-                Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.")
-                    .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-                OutcomeReadView(report: report)
-                if let next = report.nextOffset {
-                    Button("Earlier decisions") { Task { await load(offset: next) } }
-                        .clickable()
-                }
-                if !draftMatches {
-                    Text("The outcome changed. Your draft is preserved. Review the current objective and evidence above.").foregroundStyle(Theme.attention)
-                    Button("Use current revision, keep my draft") {
-                        if let revision = report.card?.revision { editor.draft.outcomeRevision = revision }
-                        key = UUID().uuidString
-                    }
-                    .clickable()
-                }
-                labelled("Evidence of success", "Required to accept", $model.outcomeEvidence, lines: 2...8)
-                Button("Accept outcome") { Task { await decide(accept: true) } }
-                    .clickable()
-                    .disabled(model.outcomeEvidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
-                labelled("Reason for revision", "Required to request a revision", $model.outcomeReason, lines: 2...8)
-                Button("Request revision") { Task { await decide(accept: false) } }
-                    .clickable()
-                    .disabled(model.outcomeReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
-                Text("These decisions change no column and start no work.")
-                    .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else { Text("Outcome information unavailable").foregroundStyle(Theme.attention) }
+            } else if let report, report.available, report.card != nil {
+                reading(report)
+            } else { CardLine("Outcome information unavailable", ink: Look.warning) }
             if !note.isEmpty { Text(note).foregroundStyle(Theme.attention).fixedSize(horizontal: false, vertical: true) }
         }
         .font(Theme.Text.body.prose())
@@ -78,6 +64,107 @@ struct OutcomeEditor: View {
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             if Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
         }
+    }
+
+    // MARK: - Is this what you wanted?
+
+    /// What was wanted beside what was shown, one note, and the two answers.
+    @ViewBuilder
+    private func reading(_ report: OutcomeReport) -> some View {
+        let objective = report.card?.objective ?? OutcomeObjective()
+        CardFact("Wanted") {
+            CardLine(Self.wanted(objective), ink: Look.text)
+        }
+        CardFact("Shown") {
+            CardLine(Self.shown(report), ink: Look.text)
+        }
+        if report.card?.accepted == true {
+            LookTag(words: "Accepted", symbol: "checkmark", tone: .good)
+        }
+        if hasObjectiveEdits {
+            CardLine("Save the card first: what is wanted was edited and not saved.",
+                     ink: Look.warning)
+        }
+        if !draftMatches {
+            LookBanner(tone: .warning, title: "This changed while you wrote",
+                       detail: "Your note is kept. Read what is wanted and shown above again.",
+                       verb: LookVerb(id: "use-current", title: "Go on with this one",
+                                      role: .plain) {
+                           if let revision = report.card?.revision {
+                               editor.draft.outcomeRevision = revision
+                           }
+                           key = UUID().uuidString
+                       })
+        }
+        TextField("", text: $model.outcomeNote,
+                  prompt: Text(refusing ? "What is not right yet?" : "A note (optional)")
+                    .foregroundStyle(Look.muted), axis: .vertical)
+            .lineLimit(1...6)
+            .focused($noting)
+            .modifier(CardBox(on: noting))
+            .accessibilityLabel(refusing ? "What is not right yet?" : "A note")
+        HStack(spacing: 8) {
+            if refusing {
+                LookVerbButton(verb: LookVerb(id: "not-quite", title: "Not quite",
+                                              role: .outlined) {
+                    Task { await decide(accept: false) }
+                })
+                .disabled(!Self.mayRefuse(model.outcomeNote) || blocked)
+                LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .quiet) {
+                    refusing = false
+                })
+            } else {
+                LookVerbButton(verb: LookVerb(id: "refusing", title: "Not quite\u{2026}",
+                                              role: .plain) {
+                    refusing = true
+                    noting = true
+                })
+                .disabled(blocked)
+                LookVerbButton(verb: LookVerb(id: "yes", title: "Yes", symbol: "checkmark",
+                                              role: .outlined) {
+                    Task { await decide(accept: true) }
+                })
+                .disabled(blocked)
+            }
+        }
+        CardLine("Accepting or asking for changes moves no card and starts no work.",
+                 style: .fine)
+        CardFold("Earlier decisions and figures", open: $history) {
+            VStack(alignment: .leading, spacing: 8) {
+                OutcomeReadView(report: report)
+                if let next = report.nextOffset {
+                    LookVerbButton(verb: LookVerb(id: "earlier", title: "Earlier decisions",
+                                                  role: .plain) {
+                        Task { await load(offset: next) }
+                    })
+                }
+            }
+        }
+    }
+
+    private var blocked: Bool { !draftMatches || hasObjectiveEdits }
+
+    /// The daemon refuses an empty note, so a bare Yes says so in words.
+    static let acceptedWithoutNote = "Accepted on the Mac, without a note."
+
+    static func acceptNote(_ typed: String) -> String {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? acceptedWithoutNote : typed
+    }
+
+    static func mayRefuse(_ typed: String) -> Bool {
+        !typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    static func wanted(_ objective: OutcomeObjective) -> String {
+        let words = objective.successCriterion.isEmpty ? objective.intendedBenefit
+            : objective.successCriterion
+        return words.isEmpty ? "Not stated" : words
+    }
+
+    /// The newest evidence anybody recorded.
+    static func shown(_ report: OutcomeReport) -> String {
+        report.events.filter { !$0.evidence.isEmpty }.max { $0.ts < $1.ts }?.evidence
+            ?? "Nothing recorded yet"
     }
 
     /// One field under its own small label, so a filled box still says what
@@ -117,14 +204,14 @@ struct OutcomeEditor: View {
         let reply = await client.outcomeWrite(
             action: accept ? "board_accept_outcome" : "board_request_revision", cardId: wanted,
             fields: ["expected_outcome_revision": String(submittedRevision),
-                     "request_key": key, "evidence": accept ? model.outcomeEvidence : model.outcomeReason])
+                     "request_key": key, "evidence": accept ? Self.acceptNote(model.outcomeNote) : model.outcomeNote])
         guard model.applyOutcomeDecision(reply, state: state, expectedRevision: submittedRevision) else { return }
         requests.invalidate(cardId: wanted, revision: editor.draft.outcomeRevision)
         note = reply.detail
         if reply.ok, reply.revision != nil {
             key = UUID().uuidString
-            model.outcomeEvidence = ""
-            model.outcomeReason = ""
+            model.outcomeNote = ""
+            refusing = false
         }
         await client.refresh()
         // A stale refusal retains both text drafts, including evidence.

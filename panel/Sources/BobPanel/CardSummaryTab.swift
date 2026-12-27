@@ -1,148 +1,686 @@
 import AppKit
 import SwiftUI
 
-// The Summary page of a card window: where the card stands, what it asks and
-// what it is.
+// The Summary page of a card window: what it needs from the person first,
+// then where it stands, what is wanted, who works on it and what it is
+// (`docs/panel-window-contract.md`, *A card's three pages*).
 
 extension CardWindowView {
-    /// The seven readiness checks of a goal card waiting to start, right
-    /// under the header where START is: the daemon's line, then each check
-    /// as a mark, its label, its state in words, its detail and its fix. A
-    /// warning that never gates; not a `CardSections` section.
-    func readinessBlock(_ readiness: ProjectReadiness) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(readiness.line)
-                .font(Theme.Text.meta.prose(.semibold))
-                .foregroundStyle(readiness.warn ? Theme.amber : Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            ForEach(readiness.items) { item in
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(item.passes ? "✓" : "✗")
-                            .foregroundStyle(item.passes ? Theme.phosphor : Theme.amber)
-                        Text("\(item.label) · \(item.stateWord)")
-                            .foregroundStyle(Theme.text)
-                    }
-                    if !item.detail.isEmpty {
-                        Text(item.detail)
-                            .foregroundStyle(Theme.muted)
-                            .padding(.leading, 18)
-                    }
-                    if !item.passes, !item.fix.isEmpty {
-                        Text(item.fix)
-                            .foregroundStyle(Theme.muted)
-                            .padding(.leading, 18)
+    // MARK: - The page
+
+    /// How wide the page is beside the messages.
+    var pageWidth: CGFloat {
+        windowWidth - (messagesVisible && messagesBeside ? messagesWidth : 0)
+    }
+
+    var wide: Bool { CardRoad.isWide(pageWidth) }
+
+    /// What the page asks for, in the order it is asked.
+    enum Need: Equatable { case reopen, question, decision, check }
+
+    var needs: [Need] {
+        guard let live else { return [] }
+        var out: [Need] = []
+        if state.reopenAsk == live.id { out.append(.reopen) }
+        if feed.ask != nil { out.append(.question) }
+        if live.decisionDue, !live.decisionQuestion.isEmpty { out.append(.decision) }
+        if live.needsManualCheck { out.append(.check) }
+        return out
+    }
+
+    var summaryPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let live {
+                ForEach(needs, id: \.self) { need in
+                    switch need {
+                    case .reopen:
+                        ChangeRequestBox(card: live, state: state, client: client,
+                                         dictation: feed.dictation.available)
+                            .id(live.id)
+                    case .question: questionBlock
+                    case .decision: decisionSection
+                    case .check: manualCheckSection
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
+                CardStatePanel(reading) {
+                    statusSection
+                    road(live)
+                }
+                if live.isGoal { GoalMissionBand(client: client, card: live) }
+                if let readiness = live.readiness { readinessBlock(readiness) }
+                waitingWords(live)
+                if !needs.contains(.decision) { decisionSection }
+                closeSignature
+                reportSection
+                CardPart("Is this what you wanted?") {
+                    OutcomeEditor(client: client, state: state, model: model, card: live,
+                                  part: .reading)
+                }
+                wanted(live)
+                if hasContent(.session) || hasContent(.collaboration) {
+                    CardPart("Who works on it") {
+                        sessionSection
+                        if hasContent(.collaboration) { collaboration }
+                    }
+                }
+                detailsBlock(live)
             }
-            // The hard rules' line and the press that opens the list, the
-            // same count the Settings row and the tile show.
-            if let rules = readiness.rules, rules.hasLine {
-                HardRulesLine(rules: rules) {
-                    requestHardRules(root: readiness.root, via: "card_window")
+        }
+    }
+
+    /// The question the card's own session is stopped on. One holder of the
+    /// answer for every place that draws it (`AskPresses`): the question is
+    /// read again by its id when the press fires.
+    @ViewBuilder
+    private var questionBlock: some View {
+        if let ask = feed.ask {
+            AskCard(ask: ask, from: .agent, keyboard: false, open: { asked in
+                NotificationCenter.default.post(name: .panelShowSession, object: asked.session)
+            })
+        }
+    }
+
+    /// The road the card came, and each other run's (Prep, Review & merge,
+    /// Deploy) under it, timed off the timeline this window already read.
+    @ViewBuilder
+    private func road(_ live: BoardCard) -> some View {
+        if !live.isGoal {
+            let steps = CardJourney.steps(card: live, report: timeline)
+            let marks = CardJourney.checkMarks(timeline)
+            CardRoad(stops: CardRoad.stops(steps, marks: marks), wide: wide,
+                     spoken: CardJourney.spoken(steps)
+                        + (marks.isEmpty ? "" : ". " + CardJourney.spokenMarks(marks)))
+            ForEach(CardJourney.runRails(card: live,
+                                         planner: live.agentTrail.contains("bc-planner"),
+                                         report: timeline, deploy: board.deploy)) { rail in
+                CardRoad(stops: CardRoad.stops(rail), wide: wide,
+                         spoken: CardJourney.spoken(rail),
+                         title: rail.kind.title.capitalized, caption: rail.caption ?? "")
+            }
+        }
+    }
+
+    // MARK: - Where it stands
+
+    /// The daemon's own lines about the state, under its sentence. No
+    /// sentence about the state is written here.
+    @ViewBuilder
+    var statusSection: some View {
+        if let live {
+            if live.noWorkDue {
+                CardLine("Nothing to do — \(live.noWorkNote)", ink: Look.warning)
+            }
+            notDoneCallout(live)
+            // The tile's refining line; the caret is the tile's, and `.id`
+            // pins the wait to the card (`test_agent_chatter.py`).
+            if !live.refiningLine.isEmpty {
+                HStack(spacing: 6) {
+                    AgentChatterView(.caret, wait: .refining, seed: live.id,
+                                     spoken: "Refining this card")
+                        .id(live.id)
+                    CardLine(live.refiningLine)
+                }
+            }
+            if !live.batchPlanningLine.isEmpty { CardLine(live.batchPlanningLine) }
+            if live.isQueued {
+                CardLine(live.queuedLine(autostart: board.autostartEnabled))
+            }
+            if !live.worktreeNote.isEmpty { CardLine(live.worktreeNote) }
+            if !live.goalLine.isEmpty { CardLine(live.goalLine, ink: Look.accent) }
+            if !live.goalMark.isEmpty {
+                CardLine(live.goalMark,
+                         ink: live.goalMarkTone == "warn" ? Look.warning
+                            : live.goalMarkTone == "quiet" ? Look.muted : Look.accent)
+            }
+            if live.mergeFixRunning {
+                CardLine("Fixing… — the card's assistant is settling the merge")
+            }
+            if !live.mergeLine.isEmpty {
+                CardLine(live.mergeLine, ink: CardMerge.stopStates.contains(live.mergeState)
+                         ? Look.warning : Look.muted)
+            }
+            if let verdict = CardMerge.verdictLine(
+                verdict: live.reviewVerdict, running: live.reviewRunning,
+                current: changes?.review.current ?? true) {
+                CardLine(verdict)
+            }
+            // A merge nobody reviewed is a quiet button here and asks first;
+            // the usual way is the row's Review & merge.
+            if CardOffers(card: live, board: BoardChrome(board)).merge {
+                LookVerbButton(verb: LookVerb(
+                    id: "merge",
+                    title: live.reviewVerdict.isEmpty ? "Merge without a review\u{2026}" : "Merge",
+                    role: .plain) { actions.press(.merge, live, via: .cardWindow) })
+            }
+        }
+    }
+
+    /// Why a Done card is not done (`CardMerge.notDoneReasons`): what is
+    /// wrong, why, and what to press.
+    @ViewBuilder
+    func notDoneCallout(_ live: BoardCard) -> some View {
+        let reasons = CardMerge.notDoneReasons(
+            column: live.column, branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind),
+            mergeState: live.mergeState, manualDue: live.manualCheckDue,
+            fixRunning: live.mergeFixRunning,
+            reviewMergeRunning: live.reviewMergeRunning,
+            reviewMergePlace: live.reviewMergePlace,
+            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
+            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
+        ForEach(reasons, id: \.headline) { reason in
+            VStack(alignment: .leading, spacing: 2) {
+                CardLine(reason.headline, ink: Look.warning, style: .strong)
+                CardLine(reason.detail)
+                CardLine("→ " + reason.next, ink: Look.text)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// The seven readiness checks of a goal card waiting to start: the
+    /// daemon's line, then each check, its state in words and its fix. A
+    /// warning that never gates.
+    func readinessBlock(_ readiness: ProjectReadiness) -> some View {
+        LookCard {
+            VStack(alignment: .leading, spacing: 8) {
+                CardLine(readiness.line, ink: readiness.warn ? Look.warning : Look.muted)
+                ForEach(readiness.items) { item in
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(item.passes ? "\u{2713}" : "\u{2717}")
+                                .foregroundStyle(item.passes ? Look.accent : Look.warning)
+                            Text("\(item.label) \u{00B7} \(item.stateWord)")
+                                .foregroundStyle(Look.text)
+                        }
+                        .lookFont(.detail)
+                        if !item.detail.isEmpty {
+                            CardLine(item.detail, style: .fine).padding(.leading, 18)
+                        }
+                        if !item.passes, !item.fix.isEmpty {
+                            CardLine(item.fix, style: .fine).padding(.leading, 18)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                if let rules = readiness.rules, rules.hasLine {
+                    HardRulesLine(rules: rules) {
+                        requestHardRules(root: readiness.root, via: "card_window")
+                    }
                 }
             }
         }
-        .font(Theme.Text.meta.prose())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.vertical, 6)
     }
 
-    /// The question a Reopen asks, or the words already waiting for the next
-    /// Start with their Edit and Remove.
+    /// The words already waiting for the next Start, with their Edit and
+    /// Remove. The question a Reopen asks is `ChangeRequestBox`.
     @ViewBuilder
-    func anotherPass(_ live: BoardCard) -> some View {
-        if state.reopenAsk == live.id {
-            ChangeRequestBox(card: live, state: state, client: client,
-                             dictation: feed.dictation.available)
-                .id(live.id)
-        } else if !live.changeRequest.isEmpty,
-                  live.column != BoardColumn.done.rawValue {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(AnotherPass.waitingHeading)
-                    .font(Theme.Text.meta.prose(.semibold))
-                    .foregroundStyle(Theme.muted)
+    func waitingWords(_ live: BoardCard) -> some View {
+        if state.reopenAsk != live.id, !live.changeRequest.isEmpty,
+           live.column != BoardColumn.done.rawValue {
+            CardPart(AnotherPass.waitingHeading) {
                 WaitingWords(words: live.changeRequest)
-                HStack(spacing: 12) {
-                    Button("Edit") { state.askReopen(live) }
-                        .buttonStyle(.link)
-                        .clickable()
-                        .reportsKeyboardFocus()
-                    Button("Remove") {
+                HStack(spacing: 8) {
+                    LookVerbButton(verb: LookVerb(id: "edit", title: "Edit", role: .plain) {
+                        state.askReopen(live)
+                    })
+                    .reportsKeyboardFocus()
+                    LookVerbButton(verb: LookVerb(id: "remove", title: "Remove", role: .quiet) {
                         state.reopenDrafts[live.id] = nil
                         state.sendChangeRequest(live, text: "", client: client)
-                    }
-                    .buttonStyle(.link)
-                    .clickable()
+                    })
                     .reportsKeyboardFocus()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
         }
     }
 
-    /// Where an agent-filed bug report stands on GitHub: the daemon's own
-    /// sentence verbatim, a link once it is open, and **Open as GitHub issue**
-    /// (armed, then confirmed) while it still waits or failed. Absent for a
-    /// card with no report; nothing here is derived from the card's state.
+    // MARK: - What it needs
+
+    /// The question a session parked on this card, as written, with a box and
+    /// **Answer**. The press carries the question it drew, so an answer to
+    /// one that has since changed is refused. An answered one says what was
+    /// said; an answer that did not arrive carries its sentence and Send
+    /// again.
     @ViewBuilder
-    func issueBlock(_ live: BoardCard, _ issue: CardIssue) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !issue.line.isEmpty {
-                Text(issue.line)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let url = issue.link {
-                Link(issue.number > 0 ? "GitHub issue #\(issue.number)" : "GitHub issue",
-                     destination: url)
-                    .font(Theme.mono(11))
-                    .clickable()
-            }
-            if issue.canOpen {
-                Button("Open as GitHub issue") { model.ask = publishAsk(live) }
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.phosphor)
-                    .clickable()
-                    .lookAsk($model.ask)
-            }
-            if !issueNote.isEmpty {
-                Text(issueNote)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
+    var decisionSection: some View {
+        if let live, !live.decisionQuestion.isEmpty {
+            if live.decisionDue {
+                LookCard(needsYou: true) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        CardLine(live.decisionQuestion, ink: Look.text, style: .strong)
+                        TextField("", text: $model.answer,
+                                  prompt: Text("Your answer").foregroundStyle(Look.muted),
+                                  axis: .vertical)
+                            .lineLimit(2...8)
+                            .focused($answerFocused)
+                            .modifier(CardBox(on: answerFocused))
+                            .accessibilityLabel("Your answer")
+                        HStack(spacing: 10) {
+                            LookVerbButton(verb: LookVerb(id: "answer", title: "Answer",
+                                                          role: .main) { answerDecision(live) })
+                                .disabled(decisionSending
+                                          || model.answer.trimmingCharacters(
+                                              in: .whitespacesAndNewlines).isEmpty)
+                            CardLine("Starts nothing — press Start when you are ready.",
+                                     style: .fine)
+                        }
+                    }
+                }
+            } else if !live.decisionAnswer.isEmpty {
+                CardPart("Decision") {
+                    CardLine(live.decisionQuestion, ink: Look.text, style: .body)
+                    CardLine("You answered: \(live.decisionAnswer)")
+                    if !live.decisionUndelivered.isEmpty {
+                        CardLine(live.decisionUndelivered, ink: Look.warning)
+                        LookVerbButton(verb: LookVerb(id: "again", title: "Send again",
+                                                      role: .plain) { resendDecision(live) })
+                            .disabled(decisionSending)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// The hand-check the session left, first on the page. Drawn on the
+    /// flag itself: a person who opened the card may read and clear a note
+    /// whatever its session is doing.
+    @ViewBuilder
+    var manualCheckSection: some View {
+        if let live, live.needsManualCheck {
+            if !live.manualCheckPath.isEmpty, !manualCheckMissing {
+                manualCheckFile(live)
+            } else {
+                LookCard(needsYou: true) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        CardLine("A check for you", ink: Look.text, style: .strong)
+                        CardCheckSteps(steps: CardCheckRule.steps(live.manualSteps),
+                                       ticked: $checkTicks)
+                        checkReason(live.manualSteps)
+                        if !live.manualCheckPath.isEmpty {
+                            // Passed and Failed would be refused: say why, and
+                            // offer Mark as checked instead.
+                            CardLine(manualCheckReason.isEmpty
+                                     ? "The check file cannot be read."
+                                     : "The check file cannot be read — \(manualCheckReason).",
+                                     ink: Look.warning)
+                        }
+                        HStack(spacing: 10) {
+                            LookVerbButton(verb: LookVerb(
+                                id: "checked", title: CardVerbWords.title(.markChecked),
+                                role: .main) { actions.check(.markChecked, live) })
+                            CardLine("Clears the badge. The card does not move.", style: .fine)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The check with its file: the steps to tick, a note, Failed… and
+    /// Passed, and the file itself behind one row.
+    @ViewBuilder
+    private func manualCheckFile(_ live: BoardCard) -> some View {
+        let text = manualCheckText ?? live.manualSteps
+        VStack(alignment: .leading, spacing: 8) {
+            CardCheckBlock(
+                title: Self.checkName(text), detail: checkDetail(text), steps: CardCheckRule.steps(text),
+                ticked: $checkTicks, note: $model.checkNote,
+                open: { state.onOpenManualCheck?(live.manualCheckPath) },
+                failed: { _ in recordCheck(.failed, live) },
+                passed: { recordCheck(.passed, live) })
+                .disabled(manualCheckLoading)
+            if manualCheckFetchFailed {
+                CardLine(ManualCheckRules.fetchFailedLine, ink: Look.warning)
+            }
+            checkReason(text)
+            if let manualCheckText {
+                CardFold("The whole check",
+                         note: BoardDocuments.display(live.manualCheckPath, root: live.root),
+                         open: fold("check")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        LookProse(manualCheckText, reader: .cardCheck)
+                        openInEditor(live.manualCheckPath)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The file's own heading, or plain words.
+    static func checkName(_ text: String) -> String {
+        guard let line = text.components(separatedBy: "\n").first(where: { $0.hasPrefix("# ") })
+        else { return "A check for you" }
+        return line.dropFirst(2).trimmingCharacters(in: .whitespaces)
+    }
+
+    private func checkDetail(_ text: String) -> String {
+        if manualCheckLoading { return "Reading the check\u{2026}" }
+        let count = CardCheckRule.steps(text).count
+        return count == 1 ? "1 step" : "\(count) steps"
+    }
+
+    @ViewBuilder
+    private func checkReason(_ text: String) -> some View {
+        let reason = CardCheckRule.reason(text)
+        if !reason.isEmpty { CardLine(reason, style: .fine) }
+    }
+
+    /// The check file is still on its way: an outcome must not be recorded
+    /// against steps the person has not been shown yet.
+    var manualCheckLoading: Bool {
+        manualCheckText == nil && !manualCheckFetchFailed
+    }
+
+    func openInEditor(_ path: String) -> some View {
+        LookVerbButton(verb: LookVerb(id: "editor", title: "Open in editor",
+                                      symbol: "arrow.up.forward.square", role: .quiet) {
+            revealInEditor(path)
+        })
+    }
+
+    /// One fold of the window's pages, open for as long as the window is.
+    func fold(_ name: String) -> Binding<Bool> {
+        Binding(get: { openFolds.contains(name) },
+                set: { if $0 { openFolds.insert(name) } else { openFolds.remove(name) } })
+    }
+
+    // MARK: - How it was closed
+
+    /// The assistant's own claim that the work is done, and the sentence it
+    /// made it with: the whole input to a Reopen. Untrusted text: plain
+    /// `Text`, no links and no markdown.
+    @ViewBuilder
+    var closeSignature: some View {
+        if let live, live.isAgentClosed {
+            let name = live.closedByName.isEmpty ? live.closedBy : live.closedByName
+            CardPart("Closed by \(name)") {
+                HStack(alignment: .top, spacing: 10) {
+                    LookFace(slug: Cast.character(forNickname: name), state: .quiet, size: 24)
+                        .accessibilityHidden(true)
+                    CardLine(live.closeNote, ink: Look.text, style: .body)
+                }
+                // The run's own path, the daemon's words.
+                if let line = timeline?.runPath?.line, !line.isEmpty { CardLine(line) }
+                if let evidence, evidence.available { CardEvidenceView(evidence: evidence) }
+                CardLine("The assistant that did this card said so itself. Dark Army "
+                         + "checked nothing — Reopen sends it back and throws the "
+                         + "claim away.", style: .fine)
+                if live.awaitsReview {
+                    LookVerbButton(verb: LookVerb(
+                        id: "read", title: CardVerbWords.title(.markRead), role: .plain) {
+                            actions.press(.markRead, live, via: .cardWindow)
+                        })
+                }
+            }
+        }
+    }
+
+    /// A scout's report with its verdict, and where an agent's bug report
+    /// stands on GitHub. The stored verdict is drawn even where the file has
+    /// moved.
+    @ViewBuilder
+    var reportSection: some View {
+        if let live, live.isScout || live.issue != nil {
+            CardPart("Report") {
+                if live.isScout { scoutReport(live) }
+                if let issue = live.issue { issueBlock(live, issue) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func scoutReport(_ live: BoardCard) -> some View {
+        if !live.reportPath.isEmpty,
+           let verdict = ScoutVerdictLine.text(
+               verdict: live.reportVerdict, recommendation: live.reportRecommendation) {
+            CardLine(verdict, ink: Look.accent, style: .body)
+                .accessibilityLabel(ScoutVerdictLine.spoken(
+                    verdict: live.reportVerdict, recommendation: live.reportRecommendation))
+        }
+        if live.reportPath.isEmpty {
+            CardLine(live.column == BoardColumn.inProgress.rawValue
+                     ? "Scouting — the report lands here when the investigation finishes."
+                     : "No report yet — the scout writes one when it is started.")
+        } else if let reportText {
+            ScrollView {
+                LookProse(reportText, reader: .cardReport)
+            }
+            .frame(height: 320)
+            HStack(spacing: 8) {
+                openInEditor(live.reportPath)
+                if CardOffers(card: live, board: BoardChrome(board)).promote {
+                    LookVerbButton(verb: LookVerb(
+                        id: "promote", title: CardVerbWords.title(.promote), role: .plain,
+                        spoken: "Promote this report to a build card") {
+                            actions.press(.promote, live, via: .cardWindow)
+                        })
+                }
+            }
+            CardLine(BoardDocuments.display(live.reportPath, root: live.root), style: .fine)
+        } else if reportMissing {
+            CardLine("The report file is not where the card says it is.", ink: Look.warning)
+            CardLine(live.reportPath, style: .fine)
+        }
+    }
+
+    /// The daemon's own sentence, a link once the issue is open, and the one
+    /// press while it still waits or failed.
+    @ViewBuilder
+    func issueBlock(_ live: BoardCard, _ issue: CardIssue) -> some View {
+        if !issue.line.isEmpty { CardLine(issue.line) }
+        if let url = issue.link {
+            Link(issue.number > 0 ? "GitHub issue #\(issue.number)" : "GitHub issue",
+                 destination: url)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.accent)
+                .clickable()
+        }
+        if issue.canOpen {
+            LookVerbButton(verb: LookVerb(id: "publish",
+                                          title: "Publish as a GitHub issue\u{2026}",
+                                          symbol: "square.and.arrow.up", role: .plain) {
+                model.ask = publishAsk(live)
+            })
+            .lookAsk($model.ask)
+        }
+        if !issueNote.isEmpty { CardLine(issueNote, ink: Look.warning) }
+    }
+
+    // MARK: - What it is
+
+    /// What the card is for, in full: the row cuts a long title.
+    private func wanted(_ live: BoardCard) -> some View {
+        let objective = editor.draft.outcomeAsLoaded
+        return CardPart("What is wanted") {
+            CardLine(live.title.isEmpty ? "untitled" : live.title, ink: Look.text, style: .body)
+            if !live.summary.isEmpty {
+                CardLine(model.openedDraft(for: live).summary, style: .body)
+            }
+            if !objective.beneficiary.isEmpty {
+                CardFact("Who benefits") { CardLine(objective.beneficiary, ink: Look.text) }
+            }
+            if !objective.successCriterion.isEmpty {
+                CardFact("Success criterion") {
+                    CardLine(objective.successCriterion, ink: Look.text)
+                }
+            }
+        }
+    }
+
+    /// What the card is, at the foot of Summary.
+    func detailsBlock(_ live: BoardCard) -> some View {
+        CardPart("Details") {
+            property("Column", columnLabel(live.column))
+            assistantRow(live)
+            property("Model", live.model.isEmpty ? "Default" : Board.modelLabel(live.model))
+            if !live.accountLine.isEmpty { property("Account", live.accountLine) }
+            if !live.localLine.isEmpty { property("Local model", live.localLine) }
+            property("Priority", live.priority.isEmpty ? "None"
+                     : "\(live.priority) \u{00B7} \(HowSoonRule.words(live.priority))")
+            property("Area", live.area.isEmpty ? "None" : live.area)
+            dependenciesSection
+            if live.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
+                branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind),
+                mergeState: live.mergeState) {
+                property("Branch", line)
+            }
+            if let risk = ChangeRiskLabel.text(live.changeRisk) {
+                CardFact("Risk") {
+                    CardLine(risk, ink: ChangeRiskLabel.warns(live.changeRisk)
+                             ? Look.warning : Look.text)
+                        .accessibilityLabel(ChangeRiskLabel.spoken(live.changeRisk) ?? risk)
+                }
+            }
+            property("Cost and time", RunFigures.line(live.runFigures) ?? "Not run yet")
+            if let health = live.runHealth {
+                CardFact("Run") {
+                    CardLine(RunHealthLine.text(health),
+                             ink: health.attention ? Look.warning : Look.text)
+                        .accessibilityLabel(RunHealthLine.spoken(health))
+                }
+            }
+            if live.isScout { property("Kind", "Scout") }
+            if !writtenLine(live).isEmpty {
+                CardFact("Written by") {
+                    HStack(spacing: 8) {
+                        if live.isAgentAuthored {
+                            LookFace(slug: Cast.character(forAuthor: live.author,
+                                                          name: live.authorName),
+                                     state: .quiet, size: 20)
+                                .accessibilityHidden(true)
+                        }
+                        CardLine(writtenLine(live), ink: Look.text)
+                    }
+                }
+            }
+            if live.column == BoardColumn.prep.rawValue, let rules = feed.rules(for: live.root) {
+                HardRulesLine(rules: rules) {
+                    requestHardRules(root: live.root, via: "start_when_planned")
+                }
+            }
+            partnerRow(live)
+            stepsRow(live)
+        }
+    }
+
+    func property(_ label: String, _ value: String) -> some View {
+        CardFact(label) { CardLine(value, ink: Look.text) }
+            .accessibilityElement(children: .combine)
+    }
+
+    /// The cards this one waits on, one row each — the title, the daemon's
+    /// met bit as a word and Open — then its Unblocks line verbatim. The
+    /// list is changed in the form.
+    @ViewBuilder
+    var dependenciesSection: some View {
+        if let live {
+            CardFact("Waits on") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(live.dependencies) { dep in
+                        HStack(spacing: 8) {
+                            CardLine(dep.title.isEmpty ? "untitled" : dep.title, ink: Look.text)
+                            LookTag(words: DependencyEditor.word(dep),
+                                    tone: dep.met ? .good : .plain)
+                            if board.cards.contains(where: { $0.id == dep.id }) {
+                                LookVerbButton(verb: LookVerb(
+                                    id: "open-\(dep.id)", title: "Open", role: .quiet,
+                                    spoken: "Open \(dep.title)") { openWaited(dep.id) })
+                            }
+                        }
+                    }
+                    if live.dependencies.isEmpty { CardLine("Nothing", ink: Look.text) }
+                    if !live.dependentsLine.isEmpty { CardLine(live.dependentsLine) }
+                }
+            }
+        }
+    }
+
+    /// The tile's assistant row: it writes at once, never through Save, until
+    /// a session is bound; then it is a record of what ran.
+    @ViewBuilder
+    func assistantRow(_ live: BoardCard) -> some View {
+        let offered = ProviderChoice.offered(tools: board.tools, localModels: board.localModels,
+                                             model: live.model)
+        let shown = ProviderChoice.shown(tool: live.tool, model: live.model)
+        CardFact("Assistant") {
+            if canRetool(live), !ProviderChoice.wordChipOnly(tools: offered, selected: shown) {
+                ProviderSwitch(tools: offered, installed: board.installed, selected: shown,
+                               interactive: true, showsNobody: true,
+                               pick: { pickAssistant(live, $0) })
+            } else if !canRetool(live),
+                      let mark = ProviderSwitch.recordMark(selected: live.tool) {
+                ProviderSwitch(tools: [mark], selected: mark, interactive: false,
+                               showsNobody: false)
+            } else {
+                toolRecordChip(live)
+            }
+        }
+        // Local chosen: which model Ollama runs, written at once like the row
+        // above it.
+        if canRetool(live), shown == ProviderChoice.local {
+            let listed = board.localModels
+            LookChoiceRow("Local model", value: Binding(
+                get: { live.model }, set: { setTool(live, "claude", model: $0) }),
+                choices: (listed.contains(live.model) || live.model.isEmpty
+                          ? listed : [live.model] + listed)
+                    .map { (id: $0, title: Board.modelLabel($0)) })
+            if !board.localNote.isEmpty { CardLine(board.localNote, style: .fine) }
+        }
+    }
+
+    /// The word for the assistant where the marks cannot show the truth:
+    /// nothing on offer, or a name no longer offered.
+    func toolRecordChip(_ live: BoardCard) -> some View {
+        LookTag(words: live.tool.isEmpty ? ProviderChoice.nobody : live.tool)
+            .accessibilityLabel(ProviderChoice.groupLabel)
+            .accessibilityValue(ProviderChoice.value(
+                selected: live.tool, name: ProviderMark.displayName))
+    }
+
+    @ViewBuilder
+    func partnerRow(_ live: BoardCard) -> some View {
+        if canPartner(live) {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Run with a partner", isOn: Binding(
+                    get: { live.withPartner },
+                    set: { setWithPartner(live, on: $0) }))
+                    .toggleStyle(.checkbox)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.text)
+                    .disabled(live.tool != "claude")
+                    .clickable(live.tool == "claude")
+                CardLine(live.tool == "claude"
+                         ? "The lead may hand fix-and-check loops to your cheap helper, within a budget."
+                         : "A partner runs on Claude cards only.", style: .fine)
+            }
+        }
+    }
+
+    /// A goal's steps may run on the local model: every step card its pilot
+    /// files takes this choice (`docs/local-model.md`). On a goal card only,
+    /// where the daemon lists a local choice or one is already set.
+    @ViewBuilder
+    func stepsRow(_ live: BoardCard) -> some View {
+        if live.kind == "goal",
+           !board.localModels.isEmpty || !live.stepModel.isEmpty {
+            LookChoiceRow("Steps run on", value: Binding(
+                get: { live.stepModel }, set: { setStepModel(live, to: $0) }),
+                choices: [(id: "", title: "Claude")]
+                    + Array(Set(board.localModels
+                                + (live.stepModel.isEmpty ? [] : [live.stepModel]))).sorted()
+                    .map { (id: $0, title: Board.modelLabel($0)) })
+            if !live.stepModel.isEmpty, !board.localNote.isEmpty {
+                CardLine(board.localNote, style: .fine)
+            }
+        }
+    }
+
+    // MARK: - The writes and the reads
 
     /// `BoardCardView.canRetool`: the assistant is still the person's to
     /// choose until a session is bound or being bound.
     func canRetool(_ live: BoardCard) -> Bool {
         live.sessionId.isEmpty && !live.isDispatching
-    }
-
-    /// The inert word for the assistant where the marks cannot show the
-    /// truth — nothing on offer, or a name no longer offered — and for a
-    /// bound card whose assistant has no mark.
-    func toolRecordChip(_ live: BoardCard) -> some View {
-        Text(live.tool.isEmpty ? ProviderChoice.nobody : live.tool)
-            .font(Theme.mono(10))
-            .foregroundStyle(Theme.faint)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-            .accessibilityLabel(ProviderChoice.groupLabel)
-            .accessibilityValue(ProviderChoice.value(
-                selected: live.tool,
-                name: ProviderMark.displayName))
     }
 
     /// The tile's `setTool`, on the live card: `tool` alone — the store
@@ -216,296 +754,6 @@ extension CardWindowView {
         }
     }
 
-    /// One line about where the card stands, always present: the rule's
-    /// sentence for the stage — the shared check line on a card waiting on
-    /// one — then the session's own state while it runs. The dispatch
-    /// refusal stays in the footer, where it already is.
-    @ViewBuilder
-    var statusSection: some View {
-        if let live {
-            Text(stage == .manualCheck ? CardSections.statusLine
-                                       : CardSections.stateWords(
-                                            for: stage, linked: !live.linkState.isEmpty,
-                                            working: live.beingWorked != false))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(stage == .manualCheck ? Theme.amber : Theme.phosphor)
-                .fixedSize(horizontal: false, vertical: true)
-            if live.noWorkDue {
-                // The planner's own reason, under the state; Delete leads.
-                Text("Nothing to do — \(live.noWorkNote)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // The daemon's words about the card's folder, and about the goal
-            // it belongs to. The tile says one state, so these are read here.
-            if !live.worktreeNote.isEmpty {
-                Text(live.worktreeNote)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !live.goalLine.isEmpty {
-                Text(live.goalLine)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !live.goalMark.isEmpty {
-                Text(live.goalMark)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(live.goalMarkTone == "warn" ? Theme.amber
-                                     : live.goalMarkTone == "quiet" ? Theme.muted
-                                     : Theme.accent)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // In Done but not done: the root cause, first thing under the
-            // state, so the journey's NOT DONE stop is never the only word.
-            notDoneCallout(live)
-            if stage == .running, let (row, bucket) = agent(for: live.sessionId) {
-                HStack(spacing: 5) {
-                    StateMarkView(mark: AgentStateMark(bucket: bucket), size: 12)
-                    Text((row.nickname.isEmpty
-                          ? String(row.sessionId.prefix(8)) : row.nickname)
-                         + " — " + bucketLabel(row, bucket))
-                        .font(.system(size: 12))
-                        .foregroundStyle(AgentStateMark(bucket: bucket)
-                            .map(StateMarkView.colour) ?? Theme.muted)
-                }
-            }
-            // The tile's refining line, from the one rule on the model: the card
-            // stays in Prep for the whole refinement and "Not planned yet" above
-            // says nothing about it. Snapshot only — the window has no
-            // optimistic press to draw. The caret is the tile's; `.id` pins the
-            // wait to the card (`test_agent_chatter.py`).
-            if !live.refiningLine.isEmpty {
-                HStack(spacing: 5) {
-                    AgentChatterView(.caret, wait: .refining, seed: live.id,
-                                     spoken: "Refining this card")
-                        .id(live.id)
-                    Text(live.refiningLine)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            // Which card of a refinement batch this is — the tile's own
-            // `batchPlanningLine`, gated on refining in Prep by the rule itself.
-            // Never beside `batchLine`: the daemon's `batch` mark is absent on a
-            // refining card. The unplanned note is `dispatchError`, drawn once in
-            // the footer, where it already is.
-            if !live.batchPlanningLine.isEmpty {
-                Text(live.batchPlanningLine)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(live.batchPlanningLine)
-            }
-            // What the last MERGE press came to and the review's verdict —
-            // the daemon's words, verbatim, as the card face draws them.
-            // Where the work lives: its branch, or on main (kept or gone).
-            if live.column == BoardColumn.done.rawValue, let line = CardMerge.branchLine(
-                branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind), mergeState: live.mergeState) {
-                Text(line)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(live.mergeState == "merged" ? Theme.phosphor : Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-            }
-            if live.mergeFixRunning {
-                Text("Fixing… — the card's assistant is settling the merge")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.phosphor)
-            }
-            if !live.mergeLine.isEmpty {
-                Text(live.mergeLine)
-                    .font(.system(size: 12))
-                    .foregroundStyle(CardMerge.stopStates
-                        .contains(live.mergeState) ? Theme.amber : Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // A merge nobody reviewed is a quiet button here and asks first;
-            // the usual way is the row's Review & merge.
-            if CardOffers(card: live, board: BoardChrome(board)).merge {
-                Button(live.reviewVerdict.isEmpty ? "Merge without a review\u{2026}" : "Merge") {
-                    actions.press(.merge, live, via: .cardWindow)
-                }
-                .controlSize(.small)
-                .clickable()
-            }
-            if let verdict = CardMerge.verdictLine(
-                verdict: live.reviewVerdict, running: live.reviewRunning,
-                current: changes?.review.current ?? true) {
-                Text(verdict)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // The journey and each other run's own rail (Prep, Review &
-            // merge, Deploy), the opened tile's drawing, timed off the
-            // timeline this window already read; its open line is drawn
-            // in the TIMELINE section, so the rail reads nothing itself.
-            if live.isGoal {
-                // A goal card draws its mission map instead: the route,
-                // what runs now, what was done and what is ahead.
-                GoalMissionBand(client: client, card: live)
-            } else {
-                CardJourneyRail(client: client, card: live, held: timeline, fetches: false)
-                    .glassPlate()
-            }
-            // The card face's cost-and-time line, under the status here:
-            // `RunFigures.line`, absent where the card has never run.
-            // The SCOUT tag is the header's chip.
-            if let figures = RunFigures.line(live.runFigures) {
-                Text(figures)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(figures)
-            }
-            // And the tile's run-health line, for every stage where the
-            // card carries a reading — the same `RunHealthLine.text`, the
-            // same figures, amber on the daemon's `attention` bit.
-            if let health = live.runHealth {
-                Text(RunHealthLine.text(health))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(health.attention ? Theme.amber : Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(RunHealthLine.spoken(health))
-            }
-            // How much the change can hurt — the same `ChangeRiskLabel.text`
-            // as the tile, word first, amber on sensitive; absent when none.
-            if let risk = ChangeRiskLabel.text(live.changeRisk) {
-                Text(risk)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(ChangeRiskLabel.warns(live.changeRisk) ? Theme.amber : Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(ChangeRiskLabel.spoken(live.changeRisk) ?? risk)
-            }
-            // Which Claude account ran it, verbatim; absent on a Main run.
-            if !live.accountLine.isEmpty {
-                Text(live.accountLine)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            // The local model's own line, verbatim; absent on every other card.
-            if !live.localLine.isEmpty {
-                Text(live.localLine)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// Why a Done card is not done (`CardMerge.notDoneReasons`): an amber
-    /// box, one block per cause — what is wrong, why, and what to press.
-    @ViewBuilder
-    func notDoneCallout(_ live: BoardCard) -> some View {
-        let reasons = CardMerge.notDoneReasons(
-            column: live.column, branch: CardMerge.workBranch(live.worktreeBranch, kind: live.kind),
-            mergeState: live.mergeState, manualDue: live.manualCheckDue,
-            fixRunning: live.mergeFixRunning,
-            reviewMergeRunning: live.reviewMergeRunning,
-            reviewMergePlace: live.reviewMergePlace,
-            reviewRunning: live.reviewRunning, verdict: live.reviewVerdict,
-            mergeIsYours: mergeOffered(live) && !reviewMergeOffered(live))
-        if !reasons.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("NOT DONE YET — WHY")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.amber)
-                ForEach(reasons, id: \.headline) { reason in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(reason.headline)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                        Text(reason.detail)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.muted)
-                        Text("→ " + reason.next)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.amber.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Theme.amber.opacity(0.6), lineWidth: 1))
-            .padding(.vertical, 4)
-        }
-    }
-
-    // MARK: - The one next action
-
-    /// The assistant's own claim that the work is done, and the sentence it made
-    /// it with.
-    ///
-    /// The sheet is where somebody goes to decide whether to press **Reopen**,
-    /// and this note is the whole input to that decision — a card that reads
-    /// "closed by a3f1c2d4" in the column and nothing more gives them nothing
-    /// to weigh. Drawn only on a card an assistant closed; one a human dragged
-    /// across shows nothing here, which is the difference worth seeing.
-    ///
-    /// Untrusted text, written by an agent through a socket that authenticates
-    /// nothing: a plain `Text`, no link handling and no markdown, exactly the
-    /// treatment the prompt preview already gets.
-    @ViewBuilder
-    var closeSignature: some View {
-        if let live, live.isAgentClosed {
-            VStack(alignment: .leading, spacing: 3) {
-                let name = live.closedByName.isEmpty ? live.closedBy : live.closedByName
-                HStack(spacing: 6) {
-                    AvatarView(character: Cast.character(forNickname: name),
-                               state: .sleep, size: 20)
-                    Text("Closed by \(name)")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                Text(live.closeNote)
-                    .font(.system(size: 12))
-                    .fixedSize(horizontal: false, vertical: true)
-                // The run's own path, composed by the daemon from closed
-                // words (`card_run_steps.run_path`): verbatim, plain text.
-                if let line = timeline?.runPath?.line, !line.isEmpty {
-                    Text(line)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let evidence, evidence.available {
-                    CardEvidenceView(evidence: evidence)
-                }
-                Text("The assistant that did this card said so itself. Dark Army "
-                     + "checked nothing — Reopen sends it back and throws the "
-                     + "claim away.")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if live.awaitsReview {
-                    // Reading and acting on a close are one surface, like
-                    // Delete and Done: the same Reviewed press the card face
-                    // offers, unarmed for the same reason — nothing is
-                    // destroyed, the name and the note above stay drawn.
-                    // On a Done card the band draws it instead, so this is
-                    // the ended-stage copy under MORE.
-                    Button(CardVerbWords.title(.markRead)) {
-                        actions.press(.markRead, live, via: .cardWindow)
-                    }
-                        .buttonStyle(.link)
-                        .font(.system(size: 11))
-                        .clickable()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
     /// The partner switch shows on a build card that has not started: kind
     /// `""`, in Prep or Backlog, with no session yet.
     func canPartner(_ live: BoardCard) -> Bool {
@@ -539,94 +787,13 @@ extension CardWindowView {
         }
     }
 
-    /// The scout's report, `planSection`'s twin and the reason a scout card
-    /// exists: the rendered document, its path, Open in editor, and — on a
-    /// Done scout — Promote, the one verb a report asks for. Before the
-    /// scout has come back the section says so in a sentence, so the wait
-    /// between Start and the attach reads as expected rather than as a miss
-    /// (the 21 Sep 2026 "Before open report" complaint). Reads through
-    /// `BoardDocuments.resolve` / `read` exactly as the plan does: one rule
-    /// for "read a file a card points at safely".
-    @ViewBuilder
-    var reportSection: some View {
-        if let live, live.isScout {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Report")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                // The verdict the daemon stored at the attach, in full,
-                // above the report — drawn even where the file has moved,
-                // because the stored line is the point. `ScoutVerdictLine`
-                // is the wording the tile and the phone share.
-                if !live.reportPath.isEmpty,
-                   let verdict = ScoutVerdictLine.text(
-                       verdict: live.reportVerdict,
-                       recommendation: live.reportRecommendation) {
-                    Text(verdict)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .accessibilityLabel(ScoutVerdictLine.spoken(
-                            verdict: live.reportVerdict,
-                            recommendation: live.reportRecommendation))
-                }
-                if live.reportPath.isEmpty {
-                    Text(live.column == BoardColumn.inProgress.rawValue
-                         ? "Scouting — the report lands here when the investigation finishes."
-                         : "No report yet — the scout writes one when it is started.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                } else if let reportText {
-                    ScrollView {
-                        DocumentProseView(source: reportText, base: 11, reader: .cardReport)
-                            .equatable()
-                            .padding(8)
-                    }
-                    .frame(height: 240)
-                    .overlay(Rectangle()
-                        .strokeBorder(Theme.hair, lineWidth: 1))
-                    HStack(spacing: 10) {
-                        Button("Open in editor") { revealInEditor(live.reportPath) }
-                            .buttonStyle(.borderless)
-                            .controlSize(.small)
-                            .font(.system(size: 10))
-                            .clickable()
-                        if CardOffers(card: live, board: BoardChrome(board)).promote {
-                            Button(CardVerbWords.title(.promote)) {
-                                actions.press(.promote, live, via: .cardWindow)
-                            }
-                                .buttonStyle(.borderless)
-                                .controlSize(.small)
-                                .font(.system(size: 10))
-                                .clickable()
-                                .accessibilityLabel("Promote this report to a build card")
-                        }
-                        Text(BoardDocuments.display(live.reportPath, root: live.root))
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundStyle(Theme.muted)
-                            .textSelection(.enabled)
-                    }
-                } else if reportMissing {
-                    Text("The report file is not where the card says it is.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.attention)
-                    Text(live.reportPath)
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(Theme.muted)
-                        .textSelection(.enabled)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
     /// Through the daemon (`GET /api/manual-checks?path=`), never a file
     /// read on the main thread: the daemon's read is non-blocking and
     /// refuses a FIFO or a link, and it applies the same place and shape
     /// rule the press does, so "cannot be read" here is exactly "Passed /
     /// Failed would be refused".
     func loadManualCheck() async {
+        checkTicks = []
         manualCheckText = nil
         manualCheckMissing = false
         manualCheckReason = ""
@@ -668,192 +835,6 @@ extension CardWindowView {
         }
     }
 
-    /// Where this card sits in its project's pipeline, and the one way out.
-    ///
-    /// Unarmed, unlike Delete and Stop and Wrap up: taking a card out of the
-    /// queue destroys nothing and the undo is pressing Start again. An arm on
-    /// a reversible verb teaches people to press twice, which is what makes
-    /// the arms on the irreversible ones stop working.
-    ///
-    /// What the card is waiting for is Dark Army's own sentence, through
-    /// `BoardCard.queuedLine(autostart:)` — the one wording, shared with the
-    /// tile, so the window and the board cannot say different things.
-    @ViewBuilder
-    var queueSection: some View {
-        if let live, live.isQueued {
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                CardSectionTitle("QUEUED", tint: Theme.muted)
-                // Take out of line is the row's.
-                Text(live.queuedLine(autostart: board.autostartEnabled))
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    /// The cards this one waits on, one row each — the title, the daemon's
-    /// met bit as a word, and ✕ to stop waiting on it — then the daemon's
-    /// Unblocks line verbatim, then **Add…**: this project's other cards
-    /// that are not Done and not already listed. Every change writes the
-    /// whole list through `setDependencies`; the daemon refuses a loop, a
-    /// self-wait and another project in words, drawn on the refusal line.
-    @ViewBuilder
-    var dependenciesSection: some View {
-        if let live {
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                CardSectionTitle(CardSections.Section.dependencies.rawValue, tint: Theme.muted)
-                ForEach(live.dependencies) { dep in
-                    HStack(spacing: 8) {
-                        Text(dep.title.isEmpty ? "untitled" : dep.title)
-                            .font(.system(size: 11))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(DependencyEditor.word(dep))
-                            .font(.system(size: 10))
-                            .foregroundStyle(dep.met ? Theme.phosphor : Theme.dim)
-                        if board.cards.contains(where: { $0.id == dep.id }) {
-                            Button("Open \u{2197}") { openWaited(dep.id) }
-                                .buttonStyle(.link)
-                                .font(.system(size: 10))
-                                .accessibilityLabel("Open \(dep.title)")
-                                .clickable()
-                        }
-                    }
-                }
-                if !live.dependentsLine.isEmpty {
-                    Text(live.dependentsLine)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if live.dependencies.isEmpty, live.dependents.isEmpty {
-                    Text("Waits on nothing.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.muted)
-                }
-            }
-        }
-    }
-
-    /// The hand-check the session that did the work handed back, and the one
-    /// press that ends it.
-    ///
-    /// Unarmed, `queueSection`'s reason: the person pressing this has just
-    /// done the chore, and an arm on a verb that follows a chore teaches
-    /// people to press twice — which is what makes the arms on Delete and Stop
-    /// stop working. It does destroy a note, and the undo is that the session
-    /// can say it again.
-    ///
-    /// Above the danger zone rather than below it: this is the reason the
-    /// sheet was opened on a flagged card, and Delete stays last on every
-    /// surface that offers it.
-    /// The unconditional flag deliberately, never the card's `manualCheckDue`:
-    /// the card and the rail hide the line while the assistant is working,
-    /// but a person who opened the detail may read and clear a stale note at
-    /// any time. The undo is the same one the button already has — the
-    /// session can say it again.
-    @ViewBuilder
-    var manualCheckSection: some View {
-        if let live, live.needsManualCheck {
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                CardSectionTitle("MANUAL CHECK NEEDED", tint: Theme.amber)
-                // As written, verbatim and unparsed. The steps are somebody's
-                // sentences about their own work — numbering them again here,
-                // or reflowing them into a list, would be this view inventing
-                // structure it cannot know is there.
-                Text(live.manualSteps)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.muted)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !live.manualCheckPath.isEmpty && !manualCheckMissing {
-                    manualCheckFile(live)
-                } else {
-                    if !live.manualCheckPath.isEmpty {
-                        // The file the card names cannot be served any
-                        // more, so Passed / Failed would be refused: say
-                        // why, and offer Mark checked instead.
-                        Text(manualCheckReason.isEmpty
-                             ? "The check file cannot be read."
-                             : "The check file cannot be read — \(manualCheckReason).")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.attention)
-                            .textSelection(.enabled)
-                    }
-                    manualClearRow(live)
-                }
-            }
-        }
-    }
-
-    /// The one-way question a session parked on this card, at the top of the
-    /// card: the question as written (selectable, unparsed), a multi-line
-    /// field and **Answer** — one press, disabled while the field is empty.
-    /// Once answered the section reads "You answered: …" dimmed, with no
-    /// field. The press carries the question it drew, so an answer to a
-    /// question that has since changed is refused rather than misapplied.
-    /// Answering starts nothing: the person still presses Start. An answer the
-    /// daemon says did not arrive carries its sentence and a quiet Send again.
-    @ViewBuilder
-    var decisionSection: some View {
-        if let live, !live.decisionQuestion.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Divider()
-                CardSectionTitle(live.decisionDue ? "DECISION NEEDED" : "DECISION",
-                                 tint: live.decisionDue ? Theme.amber : Theme.dim)
-                Text(live.decisionQuestion)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                if live.decisionDue {
-                    TextEditor(text: $model.answer)
-                        .focused($answerFocused)
-                        .font(.system(size: 12))
-                        .frame(height: 56)
-                        .scrollContentBackground(.hidden)
-                        .padding(4)
-                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-                        .accessibilityLabel("Your answer")
-                    HStack(spacing: 10) {
-                        Button("Answer") { answerDecision(live) }
-                            .buttonStyle(AlarmOutline(variant: live.decisionDue ? .primary : .quiet))
-                            .controlSize(.small)
-                            .disabled(decisionSending
-                                      || model.answer.trimmingCharacters(
-                                          in: .whitespacesAndNewlines).isEmpty)
-                            .clickable()
-                        Text("Starts nothing — press Start when you are ready.")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Theme.muted)
-                        Spacer()
-                    }
-                } else if !live.decisionAnswer.isEmpty {
-                    Text("You answered: \(live.decisionAnswer)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.dim)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !live.decisionUndelivered.isEmpty {
-                        Text(live.decisionUndelivered)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.amber)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("Send again") { resendDecision(live) }
-                            .buttonStyle(AlarmOutline(variant: .quiet))
-                            .controlSize(.small)
-                            .disabled(decisionSending)
-                            .clickable()
-                    }
-                }
-            }
-        }
-    }
-
     func resendDecision(_ live: BoardCard) {
         let id = live.id
         let question = live.decisionQuestion
@@ -887,80 +868,6 @@ extension CardWindowView {
             await client.refresh()
         }
     }
-
-    /// Mark as checked, for a check with no file to pass or fail.
-    func manualClearRow(_ live: BoardCard) -> some View {
-        HStack(spacing: 10) {
-            Button(CardVerbWords.title(.markChecked)) { actions.check(.markChecked, live) }
-                .controlSize(.small)
-                .clickable()
-            Text("Clears the badge. The card does not move.")
-                .font(.system(size: 10))
-                .foregroundStyle(Theme.muted)
-            Spacer()
-        }
-    }
-
-    /// The check file under the card's manual-check section: the document
-    /// (`reportSection`'s frame), Open in editor, Open in Checks, and
-    /// unarmed **Passed** / **Failed** with a one-line note. The daemon
-    /// writes the outcome into the file and clears this card's steps.
-    @ViewBuilder
-    func manualCheckFile(_ live: BoardCard) -> some View {
-        if let manualCheckText {
-            ScrollView {
-                DocumentProseView(source: manualCheckText, base: 11, reader: .cardCheck)
-                    .equatable()
-                    .padding(8)
-            }
-            .frame(height: 200)
-            .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-        } else if manualCheckFetchFailed {
-            Text(ManualCheckRules.fetchFailedLine)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.attention)
-        }
-        HStack(spacing: 10) {
-            ManualCheckButton(action: { revealInEditor(live.manualCheckPath) }) {
-                Text("Open in editor").font(.system(size: 10))
-            }
-            ManualCheckButton(action: {
-                state.onOpenManualCheck?(live.manualCheckPath)
-            }) {
-                Text("Open in Checks").font(.system(size: 10))
-            }
-            Text(BoardDocuments.display(live.manualCheckPath, root: live.root))
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(Theme.muted)
-                .textSelection(.enabled)
-        }
-        HStack(spacing: 10) {
-            TextField("note (optional)", text: $model.checkNote, axis: .vertical)
-                .wrappingBox(lines: 1...4)
-                .controlSize(.small)
-                .font(.system(size: 11))
-            ManualCheckButton(action: { recordCheck(.passed, live) }) {
-                Text("Passed")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-            }
-            .disabled(manualCheckLoading)
-            ManualCheckButton(action: { recordCheck(.failed, live) }) {
-                Text("Failed")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.alarm)
-            }
-            .disabled(manualCheckLoading)
-        }
-    }
-
-    /// The check file is still on its way: an outcome must not be recorded
-    /// against steps the person has not been shown yet.
-    var manualCheckLoading: Bool {
-        manualCheckText == nil && !manualCheckFetchFailed
-    }
-
-    // MARK: - Deleting
 
     /// Publishing cannot be taken back, so it asks once.
     func publishAsk(_ live: BoardCard) -> LookAsk {
@@ -1001,76 +908,6 @@ extension CardWindowView {
                           daemonOffers: live.mergeOffered)
     }
 
-    // MARK: - The page
-
-    var summaryPage: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            if let live {
-                if let readiness = live.readiness { readinessBlock(readiness) }
-                VStack(alignment: .leading, spacing: 14) {
-                    if !live.summary.isEmpty {
-                        Text(live.summary)
-                            .font(Theme.prose(14))
-                            .foregroundStyle(Theme.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .textSelection(.enabled)
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        statusSection
-                        if live.isQueued { queueSection }
-                        if let issue = live.issue { issueBlock(live, issue) }
-                    }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.card))
-                    .overlay(RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(Theme.hair, lineWidth: 1))
-                }
-                anotherPass(live)
-                sections(.summary, without: [.status, .queue])
-                detailsBlock(live)
-            }
-        }
-    }
-
-    // MARK: - Details
-
-    /// What the card is, at the foot of Summary.
-    func detailsBlock(_ live: BoardCard) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CardSectionTitle("Details")
-            property("Column", columnLabel(live.column))
-            assistantRow(live)
-            property("Model", live.model.isEmpty ? "Default" : Board.modelLabel(live.model))
-            property("Priority", live.priority.isEmpty ? "None" : live.priority)
-            property("Area", live.area.isEmpty ? "None" : live.area)
-            property("Waits on", live.dependencies.isEmpty ? "Nothing"
-                     : live.dependencies.map { $0.title.isEmpty ? $0.id : $0.title }
-                        .joined(separator: ", "))
-            property("Cost and time", RunFigures.line(live.runFigures) ?? "Not run yet")
-            if live.isScout { property("Kind", "Scout") }
-            if !writtenLine(live).isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    property("Written by", writtenLine(live))
-                    if live.isAgentAuthored {
-                        AvatarView(character: Cast.character(forAuthor: live.author,
-                                                             name: live.authorName),
-                                   state: .sleep, size: 20)
-                            .accessibilityHidden(true)
-                    }
-                }
-            }
-            if live.column == BoardColumn.prep.rawValue, let rules = feed.rules(for: live.root) {
-                HardRulesLine(rules: rules) {
-                    requestHardRules(root: live.root, via: "start_when_planned")
-                }
-            }
-            partnerRow(live)
-            stepsRow(live)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     /// Who wrote the card, how it came and when.
     func writtenLine(_ live: BoardCard) -> String {
         let name = live.isAgentAuthored
@@ -1082,155 +919,33 @@ extension CardWindowView {
     func columnLabel(_ raw: String) -> String {
         (BoardColumn(rawValue: raw) ?? .backlog).title
     }
-
-    func property(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.muted)
-                .frame(width: 110, alignment: .leading)
-            Text(value)
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The tile's assistant row: it writes at once, never through Save, until
-    /// a session is bound; then it is a record of what ran.
-    @ViewBuilder
-    func assistantRow(_ live: BoardCard) -> some View {
-        let offered = ProviderChoice.offered(tools: board.tools, localModels: board.localModels,
-                                             model: live.model)
-        let shown = ProviderChoice.shown(tool: live.tool, model: live.model)
-        HStack(alignment: .center, spacing: 12) {
-            Text("Assistant")
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.muted)
-                .frame(width: 110, alignment: .leading)
-            if canRetool(live), !ProviderChoice.wordChipOnly(tools: offered, selected: shown) {
-                ProviderSwitch(tools: offered, installed: board.installed, selected: shown,
-                               interactive: true, showsNobody: true,
-                               pick: { pickAssistant(live, $0) })
-            } else if !canRetool(live),
-                      let mark = ProviderSwitch.recordMark(selected: live.tool) {
-                ProviderSwitch(tools: [mark], selected: mark, interactive: false,
-                               showsNobody: false)
-            } else {
-                toolRecordChip(live)
-            }
-        }
-        // Local chosen: which model Ollama runs, written at once like the row
-        // above it.
-        if canRetool(live), shown == ProviderChoice.local {
-            let listed = board.localModels
-            Picker("Local model", selection: Binding(
-                get: { live.model }, set: { setTool(live, "claude", model: $0) })) {
-                ForEach(listed.contains(live.model) || live.model.isEmpty
-                        ? listed : [live.model] + listed, id: \.self) { model in
-                    Text(Board.modelLabel(model)).tag(model)
-                }
-            }
-            .clickable()
-            if !board.localNote.isEmpty { caveat(board.localNote) }
-        }
-    }
-
-    func caveat(_ words: String) -> some View {
-        Text(words)
-            .font(Theme.Text.micro.prose())
-            .foregroundStyle(Theme.subtle)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder
-    func partnerRow(_ live: BoardCard) -> some View {
-        if canPartner(live) {
-            VStack(alignment: .leading, spacing: 6) {
-                Toggle("Run with a partner", isOn: Binding(
-                    get: { live.withPartner },
-                    set: { setWithPartner(live, on: $0) }))
-                    .toggleStyle(.checkbox)
-                    .font(Theme.Text.meta.prose())
-                    .disabled(live.tool != "claude")
-                    .clickable(live.tool == "claude")
-                Text(live.tool == "claude"
-                     ? "The lead may hand fix-and-check loops to your cheap helper, within a budget."
-                     : "A partner runs on Claude cards only.")
-                    .font(Theme.Text.micro.prose())
-                    .foregroundStyle(Theme.subtle)
-            }
-        }
-    }
-
-    @ViewBuilder
-    func stepsRow(_ live: BoardCard) -> some View {
-        // A goal's steps may run on the local model: every step card its
-        // pilot files takes this choice (`docs/local-model.md`). Drawn on a
-        // goal card only, and only where the daemon lists a local choice (or
-        // one is already set, so it can be cleared).
-        if live.kind == "goal",
-           !board.localModels.isEmpty || !live.stepModel.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text("Steps run on")
-                        .font(Theme.Text.meta.prose())
-                    Picker("", selection: Binding(
-                        get: { live.stepModel },
-                        set: { setStepModel(live, to: $0) })) {
-                        Text("Claude").tag("")
-                        ForEach(Array(Set(board.localModels + (live.stepModel.isEmpty
-                                                              ? [] : [live.stepModel]))).sorted(),
-                                id: \.self) { model in
-                            Text(Board.modelLabel(model)).tag(model)
-                        }
-                    }
-                    .labelsHidden()
-                    .clickable()
-                }
-                if !live.stepModel.isEmpty, !board.localNote.isEmpty {
-                    Text(board.localNote)
-                        .font(Theme.Text.micro.prose())
-                        .foregroundStyle(Theme.subtle)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
 }
 
-/// The words waiting for the next Start, in the banner outside the scroll:
-/// five lines at most, the rest scrolled, so long words never push the
-/// window's content and footer away.
+/// The words waiting for the next Start: five lines at most, the rest
+/// scrolled, so long words never push the page away.
 struct WaitingWords: View {
     let words: String
     static let lines = 5
 
     var body: some View {
         Text(words)
-            .font(Theme.Text.meta.prose())
+            .lookFont(.body)
             .lineLimit(Self.lines)
             .frame(maxWidth: .infinity, alignment: .leading)
             .hidden()
             .overlay {
                 ScrollView {
-                    Text(words)
-                        .font(Theme.Text.meta.prose())
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    CardLine(words, ink: Look.text, style: .body)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
     }
 }
 
-/// *What should change?* — one optional box under the card window's header.
-/// The typed text is this view's own, mirrored into the unpublished
-/// `reopenDrafts`, so a closed window keeps it and a keystroke redraws only
-/// here. A refused send leaves it as typed.
+/// *What should change?* — one optional box, first on the page. The typed
+/// text is this view's own, mirrored into the unpublished `reopenDrafts`, so
+/// a closed window keeps it and a keystroke redraws only here. A refused send
+/// leaves it as typed.
 struct ChangeRequestBox: View {
     let card: BoardCard
     let state: BoardState
@@ -1250,50 +965,38 @@ struct ChangeRequestBox: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(AnotherPass.title)
-                .font(Theme.Text.body.prose(.semibold))
-                .foregroundStyle(Theme.text)
+        CardPart(AnotherPass.title) {
             HStack(alignment: .top, spacing: 8) {
-                TextField(AnotherPass.title, text: $text, axis: .vertical)
-                    .labelsHidden()
-                    .wrappingBox(lines: 2...6)
-                    .font(.system(size: 12))
+                TextField("", text: $text, axis: .vertical)
+                    .lineLimit(2...6)
                     .focused($focused)
-                if dictation {
-                    DictateButton(focus: { focused = true })
-                }
+                    .modifier(CardBox(on: focused))
+                    .accessibilityLabel(AnotherPass.title)
+                if dictation { DictateButton(focus: { focused = true }) }
             }
-            Text(AnotherPass.example)
-                .font(Theme.Text.micro.prose())
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+            CardLine(AnotherPass.example, style: .fine)
+            HStack(spacing: 8) {
                 if AnotherPass.over(text) {
-                    Text("Keep it under \(AnotherPass.maxChars) characters.")
-                        .font(Theme.Text.micro.prose())
-                        .foregroundStyle(Theme.attention)
+                    CardLine("Keep it under \(AnotherPass.maxChars) characters.",
+                             ink: Look.warning, style: .fine)
                 }
-                Spacer()
-                Button("Cancel") { state.reopenAsk = nil }
-                    .buttonStyle(AlarmOutline(variant: .quiet))
-                    .keyboardShortcut(.cancelAction)
-                    .clickable()
-                Button(AnotherPass.button(text: text, column: card.column)) {
-                    if card.column == BoardColumn.done.rawValue {
-                        PanelUsage.shared.cardVerb(
-                            .moveBacklog, via: .cardWindow,
-                            column: card.column, source: card.source)
-                    }
-                    state.sendChangeRequest(card, text: text, client: client)
-                }
-                .buttonStyle(AlarmOutline(variant: .secondary))
-                .clickable()
-                .disabled(AnotherPass.over(text))
+                Spacer(minLength: 8)
+                LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .quiet) {
+                    state.reopenAsk = nil
+                })
+                LookVerbButton(verb: LookVerb(
+                    id: "send", title: AnotherPass.button(text: text, column: card.column),
+                    role: .main) {
+                        if card.column == BoardColumn.done.rawValue {
+                            PanelUsage.shared.cardVerb(
+                                .moveBacklog, via: .cardWindow,
+                                column: card.column, source: card.source)
+                        }
+                        state.sendChangeRequest(card, text: text, client: client)
+                    })
+                    .disabled(AnotherPass.over(text))
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 8)
         .onAppear { focused = true }
         .onChange(of: text) { _, new in
             state.reopenDrafts[card.id] = AnotherPass.Draft(
@@ -1316,14 +1019,10 @@ struct HardRulesLine: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(rules.line)
-                .foregroundStyle(rules.proseOnly > 0 ? Theme.amber : Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("See the rules") { open() }
-                .buttonStyle(.plain)
-                .foregroundStyle(Theme.phosphor)
-                .clickable()
+            CardLine(rules.line, ink: rules.proseOnly > 0 ? Look.warning : Look.muted,
+                     style: .fine)
+            LookVerbButton(verb: LookVerb(id: "rules", title: "See the rules", role: .quiet,
+                                          action: open))
         }
-        .font(Theme.Text.micro.prose())
     }
 }

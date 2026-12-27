@@ -29,6 +29,8 @@ final class CardSheetFeed: ObservableObject {
     @Published private(set) var hasCollaboration = false
     /// The open card's own sessions (bound, author, live refinement) by id.
     @Published private(set) var rows: [String: FleetRow] = [:]
+    /// The question the card's session is stopped on (`AskModel`).
+    @Published private(set) var ask: Ask?
     /// The readiness table's `rules` lines for the Start when planned tick
     /// and the card window (`HardRulesModels.swift`): the daemon's words,
     /// drawn verbatim.
@@ -71,6 +73,7 @@ final class CardSheetFeed: ObservableObject {
         dictation = Self.dictation(of: client.context.settings)
         hasCollaboration = client.snapshot.collaboration != nil
         rows = Self.rows(client.snapshot, cardId: cardId)
+        ask = Self.ask(client.snapshot, cardId: cardId)
         readiness = client.snapshot.enrollment.readiness ?? ReadinessTable()
         follow()
         if cardId != nil {
@@ -105,6 +108,12 @@ final class CardSheetFeed: ObservableObject {
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] in self?.rows = $0 }
+            .store(in: &bag)
+        client.$snapshot
+            .map { Self.ask($0, cardId: cardId) }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] in self?.ask = $0 }
             .store(in: &bag)
     }
 
@@ -152,6 +161,16 @@ final class CardSheetFeed: ObservableObject {
         Dictation(macwhisperInstalled: settings.macwhisperInstalled,
                   accessibilityTrusted: settings.accessibilityTrusted,
                   shortcutLabel: settings.dictationShortcutLabel)
+    }
+
+    /// A permission is answered on the agent, so it is no question here.
+    static func ask(_ snap: Snapshot, cardId: String?) -> Ask? {
+        guard let cardId,
+              let card = snap.board.cards.first(where: { $0.id == cardId }),
+              !card.sessionId.isEmpty,
+              !snap.permissions.contains(where: { $0.sessionId == card.sessionId })
+        else { return nil }
+        return AskModel.ask(session: card.sessionId, in: snap)
     }
 
     /// The rows `BoardCardSheet.agent(for:)` is asked about: the card's bound

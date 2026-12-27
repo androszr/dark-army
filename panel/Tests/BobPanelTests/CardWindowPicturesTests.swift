@@ -48,7 +48,7 @@ final class CardWindowPicturesTests: XCTestCase {
                         + "made-up corner of the station twice over")
         for text in [DynamicTypeSize.large, .xxxLarge, .accessibility2] {
             for width in [CardWindowMetrics.minWidth, 900, CardWindowMetrics.defaultWidth] {
-                for page in [CardToolbarRule.Page.tab(.summary), .edit] {
+                for page in [CardToolbarRule.Page.tab(.summary), .tab(.work), .tab(.plan), .edit] {
                     let made = make(long)
                     made.model.page = page
                     let host = NSHostingController(

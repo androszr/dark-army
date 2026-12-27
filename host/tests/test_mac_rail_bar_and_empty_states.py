@@ -87,17 +87,15 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
         ("AccessLogWindow.swift", 'LoadingLine(text: "Loading…"'),
         ("BoardView.swift", 'LoadingLine(text: "Reading the \\(doneCount) finished items…"'),
-        ("CardWorkTab.swift", 'LoadingLine(text: "Reading the branch…"'),
-        ("CardWorkTab.swift", 'LoadingLine(text: "Dark Army is fetching what it wrote down…"'),
-        ("CardWorkTab.swift", "LoadingLine(text: line, font: .system(size: 12), color: Theme.muted)"),
+        ("CardWorkTab.swift", "LookLoading(CardWorkWords.reading)"),
+        ("CardWorkTab.swift", 'LookLoading("Dark Army is fetching what it wrote down\\u{2026}")'),
+        ("CardWorkTab.swift", "LookLoading(line)"),
     ):
         assert words in _code(_read(name)), (name, words)
     # The card sheet's two file reads, and its run record while it loads
     # (`SessionRecordFormat.absenceLine`'s "Loading this run's record…").
     sheet = _code(_read("CardWorkTab.swift"))
-    assert sheet.count('LoadingLine(text: "Reading that file…"') == 2
-    assert 'Text("Reading the branch…")' not in sheet
-    assert 'Text("Reading that file…")' not in sheet
+    assert sheet.count("LookLoading(CardWorkWords.readingFile)") == 2
     assert "if runReport == nil && !runFetchFailed {" in sheet
     for path in sorted(PANEL.glob("*.swift")):
         assert "ProgressView" not in path.read_text(encoding="utf-8"), path.name

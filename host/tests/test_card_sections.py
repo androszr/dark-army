@@ -80,7 +80,7 @@ def test_the_six_stages_and_every_section_label_are_tabled():
 def test_both_card_screens_draw_the_decisions_section_from_the_on_open_read():
     code = " ".join(_code(_read(PANEL_VIEW)).split())
     assert "case .decisions: return !decisionRows.isEmpty" in code
-    assert "case .decisions: decisionsSection" in code
+    assert "if hasContent(.decisions) { CardFold(" in code
     phone = " ".join(_code(_read(PHONE_VIEW)).split())
     assert "return full.decisions ?? []" in phone
     assert ('if !decisionRows.isEmpty { fold("Decisions", open: $decisionsOpen) '
@@ -302,9 +302,8 @@ def test_the_stage_reads_run_active_from_both_views():
         stage = _block(text, head)
         assert (f"runActive: {card}.runActive || {card}.beingWorked == true"
                 in " ".join(stage.split())), card
-    status = _block(panel, "var statusSection: some View {")
-    assert "linked: !live.linkState.isEmpty" in status
-    assert "working: live.beingWorked != false" in status
+    # The sentence is `CardStateRule`'s, the tile's own, on the same facts.
+    assert "CardStatePanel(reading)" in panel
     # The phone's sentence says "stopped" off the Mac's own bit too.
     assert "if card.beingWorked ?? card.runActive {" in _code(_read(PHONE_STATE))
     for text in (panel, phone[: phone.index(ENUM)]):

@@ -122,62 +122,62 @@ enum PlanSplit {
     }
 }
 
-/// The picture above the rendered plan in the card sheet: stages as bordered
-/// tiles joined by arrows, files as an iconed list. Pure view — everything it
-/// knows arrives as the already-read plan text.
+/// The picture of a plan: its steps as chips, or the files it touches. Pure
+/// view: everything it knows arrives as the already-read plan text.
 struct PlanDiagram: View {
+    enum Part { case steps, files }
     let source: String
+    let part: Part
 
     var body: some View {
         let structure = PlanStructure.parse(source)
-        if structure.stages.isEmpty && structure.files.isEmpty {
-            EmptyView()
-        } else {
-            VStack(alignment: .leading, spacing: 8) {
-                if !structure.stages.isEmpty {
-                    stageTrack(structure.stages)
-                }
-                if !structure.files.isEmpty {
-                    fileList(structure.files)
-                }
-            }
+        switch part {
+        case .steps:
+            if !structure.stages.isEmpty || !structure.files.isEmpty { steps(structure) }
+        case .files:
+            if !structure.files.isEmpty { fileList(structure.files) }
         }
     }
 
-    /// The stages, left to right, wrapping when the sheet is narrower than
-    /// the chain. `WrapLayout` below rather than an HStack in a scroll view:
-    /// a diagram that has to be scrolled to be seen is not a diagram.
-    private func stageTrack(_ stages: [String]) -> some View {
-        WrapLayout(spacing: 4, lineSpacing: 6) {
-            ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
+    static func touches(_ count: Int) -> String {
+        count == 1 ? "touches 1 file" : "touches \(count) files"
+    }
+
+    /// Left to right, wrapping where the page is narrower than the chain.
+    private func steps(_ structure: PlanStructure) -> some View {
+        WrapLayout(spacing: 6, lineSpacing: 6) {
+            ForEach(Array(structure.stages.enumerated()), id: \.offset) { index, stage in
                 if index > 0 {
-                    Image(systemName: "arrow.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
+                    Image(systemName: "chevron.right")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .accessibilityHidden(true)
                 }
-                Text(stage)
-                    .font(Theme.mono(9, weight: .medium))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .overlay(Rectangle().strokeBorder(Theme.faint, lineWidth: 1))
+                LookTag(words: stage)
+            }
+            if !structure.files.isEmpty {
+                Text(Self.touches(structure.files.count))
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
             }
         }
     }
 
     private func fileList(_ files: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             ForEach(files, id: \.self) { path in
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     Image(systemName: PlanStructure.icon(for: path))
-                        .font(.system(size: 9))
-                        .foregroundStyle(Theme.faint)
+                        .foregroundStyle(Look.muted)
+                        .accessibilityHidden(true)
                     Text(path)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.dim)
+                        .monospaced()
+                        .foregroundStyle(Look.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(path)
                 }
+                .lookFont(.fine)
             }
         }
     }

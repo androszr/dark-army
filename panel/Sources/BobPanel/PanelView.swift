@@ -1482,7 +1482,7 @@ struct PanelView: View {
             mainPress(for: nav.spot.place)?.action()
         case .copyPath:
             copyChosenPath()
-        case .editCard, .save:
+        case .editCard, .save, .sendNotes:
             // A card's own window performs these.
             break
         case .newCard:

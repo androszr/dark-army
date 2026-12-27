@@ -110,7 +110,9 @@ final class CardToolbarRuleTests: XCTestCase {
     }
 
     func testEverySectionHasTheHomeItsTabSays() {
-        for section in CardSections.Section.allCases {
+        // The team stands on Summary here; the phone keeps it with the work.
+        XCTAssertEqual(CardToolbarRule.home(of: .collaboration), .summary)
+        for section in CardSections.Section.allCases where section != .collaboration {
             let home = CardToolbarRule.home(of: section)
             switch home {
             case .summary: XCTAssertEqual(CardSections.tab(for: section), .summary)
@@ -136,6 +138,7 @@ final class CardToolbarRuleTests: XCTestCase {
         XCTAssertEqual(key(14, "e", command: true), .edit)
         XCTAssertEqual(key(1, "s", command: true, typing: true), .save)
         XCTAssertNil(key(1, "s", command: true, shift: true))
+        XCTAssertEqual(key(36, "\r", command: true, shift: true, typing: true), .sendNotes)
         XCTAssertEqual(key(36, "\r", option: true), .jump)
         XCTAssertNil(key(36, "\r", option: true, typing: true), "a new line in the field")
         XCTAssertEqual(key(51, command: true), .remove)

@@ -36,8 +36,14 @@ final class CardWindowModel: ObservableObject {
     @Published var answer = ""
     @Published var checkNote = ""
     @Published var lineNotes: [DiffNotes.Note] = []
-    @Published var outcomeEvidence = ""
-    @Published var outcomeReason = ""
+    /// The note beside Yes and Not quite.
+    @Published var outcomeNote = ""
+    /// Which part of the Work page is shown.
+    @Published var workPart = CardWorkPart.changes
+    /// The line a note is being written on, and its words. The words are not
+    /// published: a keystroke redraws the box alone.
+    @Published var noteAt: NoteSpot?
+    var noteWords = ""
     /// A page's own question: publish the report.
     @Published var ask: LookAsk?
     /// Steps to ask the question on Summary for the keyboard.
@@ -99,7 +105,7 @@ final class CardWindowModel: ObservableObject {
     /// Any word typed for this card that was not sent or saved.
     var holdsUnsent: Bool {
         guard !gone else { return false }
-        let typed = [message, answer, checkNote, outcomeEvidence, outcomeReason]
+        let typed = [message, answer, checkNote, outcomeNote, noteAt == nil ? "" : noteWords]
         return typed.contains {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         } || !lineNotes.isEmpty || !editedFields(card).isEmpty

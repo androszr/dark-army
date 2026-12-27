@@ -79,10 +79,10 @@ def test_the_window_reads_the_rule_and_the_batch_line():
     sheet = _read(SHEET)
     block = _block(sheet, STATUS)
     assert block.count("live.refiningLine") == 2
-    assert block.count("live.batchPlanningLine") == 3
+    assert block.count("live.batchPlanningLine") == 2
     assert block.count("AgentChatterView(.caret, wait: .refining, seed: live.id,") == 1
     assert block.count(".id(live.id)") == 1
-    assert sheet.count("CardSections.stateWords(") == 1
+    assert sheet.count("CardSections.stateWords(") == 0
 
 
 def test_the_unplanned_note_has_one_home_in_the_window():

@@ -55,6 +55,15 @@ struct CardWindowView: View {
 
     @State var planMissing = false
 
+    /// Try again was pressed and the file is being read.
+    @State var planReading = false
+
+    /// The folds of the pages a person opened.
+    @State var openFolds: Set<String> = []
+
+    /// The check's steps ticked on this screen; nothing is sent.
+    @State var checkTicks: Set<Int> = []
+
     /// A scout's report, read once per path like `planText`, through the
     /// same containment and bounded read. `reportMissing` is the card
     /// naming a report that is not there — words on screen, never a blank.
@@ -124,6 +133,8 @@ struct CardWindowView: View {
     @State var openFile: Int?
 
     @State var fileDiff: WorkRecordDiff?
+
+    @State var fileLines: [DiffNotes.Line] = []
 
     /// The CHANGES section's page: the card's branch against the main line,
     /// fetched when the section opens (never on a poll), and the one file
@@ -220,8 +231,8 @@ struct CardWindowView: View {
             VStack(alignment: .leading, spacing: 22) {
                 switch model.page {
                 case .tab(.summary): summaryPage
-                case .tab(.work): sections(.work)
-                case .tab(.plan): sections(.plan)
+                case .tab(.work): workPage
+                case .tab(.plan): planPage
                 case .edit: editPage
                 }
             }
@@ -372,7 +383,8 @@ struct CardWindowView: View {
     /// The page is asking something, so it holds the filled button.
     var pageAsks: Bool {
         guard let live, model.page == .tab(.summary) else { return false }
-        return live.decisionDue || live.manualCheckDue || state.reopenAsk == live.id
+        return feed.ask != nil || live.decisionDue || live.manualCheckDue
+            || state.reopenAsk == live.id
     }
 
     var slot: CardToolbarRule.Slot {
@@ -495,11 +507,17 @@ struct CardWindowView: View {
         case .remove:
             guard let live else { return false }
             actions.press(.remove, live, via: .cardWindow)
+        case .sendNotes:
+            guard model.page == .tab(.work), !model.lineNotes.isEmpty else { return false }
+            PanelUsage.shared.shortcutUsed("other")
+            sendLineNotes()
         case .escape:
             if let ask = ownAsk {
                 actions.cancelAsk(ask)
             } else if model.ask != nil {
                 model.ask = nil
+            } else if model.noteAt != nil, model.page == .tab(.work) {
+                model.noteAt = nil
             } else if model.messagesOver, messagesVisible, !messagesBeside {
                 model.messagesOver = false
             } else if model.page == .edit {
@@ -634,100 +652,7 @@ struct CardWindowView: View {
         }
     }
 
-    /// Sections whose body already draws its own heading.
-    private static let selfTitled: Set<CardSections.Section> = [
-        .crew, .run, .changes, .workRecord, .queue, .dependencies, .manualCheck,
-        .decision,
-    ]
-
-    /// One tab's sections, in the stage's order, each under its heading.
-    @ViewBuilder
-    func sections(_ tab: CardSections.Tab,
-                  without: Set<CardSections.Section> = []) -> some View {
-        let list = CardSections.sections(in: tab, stage: stage)
-            .filter { !without.contains($0) && hasContent($0) }
-        if list.isEmpty {
-            LookEmptyPage(symbol: tab == .plan ? "doc.text" : "hammer",
-                          title: tab == .plan ? "No plan yet" : "No work yet",
-                          detail: tab == .plan
-                            ? "The plan stands here once the card is planned."
-                            : "What the agent does stands here once the card starts.")
-        }
-        ForEach(list, id: \.self) { s in
-            VStack(alignment: .leading, spacing: 8) {
-                if !Self.selfTitled.contains(s) {
-                    CardSectionTitle(CardSections.rowText(s, facts: tabFacts))
-                }
-                section(s)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    private func section(_ s: CardSections.Section) -> some View {
-        switch s {
-        case .status: statusSection
-        case .manualCheck: manualCheckSection
-        case .decision: decisionSection
-        case .closeSignature: closeSignature
-        case .objective:
-            if let live {
-                OutcomeEditor(client: client, state: state, model: model, card: live,
-                              part: .reading)
-            }
-        case .plan: planSection
-        case .report: reportSection
-        case .workRecord: workRecordSection
-        case .changes: changesSection
-        case .run: runSection
-        case .instructions: instructions
-        case .crew: crewSection
-        case .session: sessionSection
-        case .queue: queueSection
-        case .dependencies: dependenciesSection
-        case .timeline: timelineSection
-        case .decisions: decisionsSection
-        case .documents: documents
-        case .attachments: existingAttachments
-        case .collaboration: collaboration
-        case .verbs, .otherVerbs, .danger, .thread, .editor, .more: EmptyView()
-        }
-    }
-
-    /// The card's full instructions once its own read lands (the snapshot's
-    /// are clipped).
-    @ViewBuilder
-    private var instructions: some View {
-        if let live {
-            let opened = model.openedDraft(for: live)
-            Text(opened.prompt + (opened.promptTruncated ? "\u{2026}" : ""))
-                .font(Theme.prose(13))
-                .foregroundStyle(Theme.text)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
-            PageCopyRow(text: opened.prompt, root: live.root,
-                        place: .instructions, client: client)
-        }
-    }
-
-    /// Who the card expects and who was seen working on it.
-    @ViewBuilder
-    private var crewSection: some View {
-        if let live {
-            CardSectionTitle("CREW", tint: Theme.dim)
-            CrewBand(workflow: live.workflow, trail: live.agentTrail, live: [],
-                     crew: live.crew, lead: live.area, promised: live.leadFace,
-                     style: .grid)
-        }
-    }
-
-    @ViewBuilder
-    private var collaboration: some View {
+    var collaboration: some View {
         CollaborationView(client: client, focus: .card(card.id),
             initiallyExpanded: true,
             onSession: { provider, sid, helper in

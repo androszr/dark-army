@@ -106,7 +106,7 @@ def test_the_phone_decodes_the_markers_and_the_path_false_and_empty():
 def test_the_mac_hides_mark_checked_where_a_file_settles_the_check():
     sheet = mac_card_window.VIEW.read_text()
     assert "if let live, live.needsManualCheck {" in sheet
-    assert "if !live.manualCheckPath.isEmpty && !manualCheckMissing {" in sheet
+    assert "if !live.manualCheckPath.isEmpty, !manualCheckMissing {" in sheet
     assert "client.boardManualOutcome(" in (PANEL / "BoardCardActions.swift").read_text()
     client = (PANEL / "BoardClient.swift").read_text()
     assert '"action": "board_manual_outcome"' in client
@@ -127,7 +127,7 @@ def test_mark_checked_comes_back_when_the_mac_refuses_the_file():
     assert "PhoneCardAck.showsManualClearOverRefusedFile(card: card, board: board)" in view
     assert "&& offersManualClear" in view
     sheet = mac_card_window.VIEW.read_text()
-    assert "if !live.manualCheckPath.isEmpty && !manualCheckMissing {" in sheet
+    assert "if !live.manualCheckPath.isEmpty, !manualCheckMissing {" in sheet
     # The Mac reads the file through the daemon, never on the main thread.
     load = sheet.split("func loadManualCheck() async {", 1)[1]
     load = load.split("\n    }\n", 1)[0]

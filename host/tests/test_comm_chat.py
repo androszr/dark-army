@@ -795,7 +795,8 @@ def test_mac_documents_select_as_one_run():
     one selectable run (`plans/2026-12-21-doc-readers-select-across.md`); a
     card's short messages stay on `MarkdownText`."""
     sheet = mac_card_window.VIEW.read_text()
-    assert sheet.count("DocumentProseView(") == 6
+    assert sheet.count("DocumentProseView(") == 1  # inside `LookProse`
+    assert sheet.count("LookProse(") == 6
     assert sheet.count("MarkdownText(") == 1
     for name in ("ScoutReportsPane.swift", "ManualChecksView.swift"):
         source = (PANEL / name).read_text()

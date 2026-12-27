@@ -1,4 +1,4 @@
-"""The card window's QUEUED section says Dark Army's own wait line.
+"""The card window's state says Dark Army's own wait line.
 
 `plans/2026-12-21-card-window-queued-line.md`. The board tile draws
 `BoardCard.queuedLine(autostart:)`; the window used to write its own sentence,
@@ -21,7 +21,7 @@ RETIRED = ("Waiting for a free launch slot", "queuedExplanation")
 
 
 def test_the_card_windows_queued_section_draws_the_shared_line():
-    section = code(block(read(SHEET), "var queueSection: some View"))
+    section = code(block(read(SHEET), "var statusSection: some View"))
     assert "queuedLine(autostart: board.autostartEnabled)" in section
 
 

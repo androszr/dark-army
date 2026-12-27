@@ -529,107 +529,90 @@ the chat exactly as from Finder. `TerminalDropTests`,
 
 ## Card verbs and one confirmation rule
 
-The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross),
-on the board tile, the card window and the phone alike.
+The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on the board tile, the card window and the phone alike.
 
-- **A board card shows one button**, outlined, in `CardVerbWords`' words: the
-  next step by `CardActionWeight`, or nothing while it cannot be pressed
-  (`CardMainVerb`). The rest are **one list** (`BoardCardMenu`), behind a
-  right-click and the three dots in every row. **Every gate is written once**
-  (`CardOffers`); every board write leaves from `BoardCardActions`, and the
-  daemon re-checks it. Start in a new tab is in the list, never primary.
-- **No Done while a card is being worked on** (22 Dec 2026). The daemon
-  publishes `being_worked` on every In progress card: the link is
-  `dispatching`; or `live` and the session's turn is still open (registered,
-  thinking, working, waiting, a failed tool, the running bucket, an open
-  question or prompt, a usage limit it will continue); or it went quiet
-  mid-turn; or it is a running goal whose pilot is heard. Before the first
-  agents snapshot it answers `run_active`. While it is true `CardActionWeight`
-  outlines nothing there (Answer still leads a waiting decision): the tile,
-  the line and the card window draw no button and Mark as done is in the list.
-  Once it is false Done is primary again, with the status line "The assistant
-  has stopped — not marked done yet". An absent field (an older Mac) never hides Done and never
-  adds one.
-- **A card waiting on a decision outlines Answer** (13 Dec 2026): in any
-  column but Done with `decision_due` (Backlog and Prep since 13 Dec 2026,
-  scouts included; Delete on a no-work Prep card still leads),
-  `CardActionWeight` (`answerOffered`) outlines
-  Answer. Pressed on the tile or line it opens the card window; there it shows
-  Summary with the question's field ready to type, and writes nothing. While
-  the page holds the question, its own Answer is the filled button and the
-  row's is outlined (`CardToolbarRule.filled`).
-- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
-  five seconds with Undo (`LookPresses`, one at a time, the card read again when
-  the wait ends; another next step, a move or a remove drops the card's held
-  press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
-  while a session works, merge nobody reviewed, remove), or **sent** at once
-  (Run review, Take out, Move up and down). Moves to Prep or Backlog and a
-  starting drop are held. The question is drawn at the tile, or the board's top
-  edge where no tile shows it; while it is up the key monitor hands it every
-  key; Return acts once, Escape nothing. A refusal stays under the card, with
-  Try again where `RefusalRecovery` offers it (never for a move), and ✕. **The
-  card window is the same**: `BoardCardActions` sends for both, its question
-  is `BoardState.windowAsk` (`cardAsk` stays the board's), and the toast with
-  Undo stands in the window in front. Clear all done keeps its two confirmations
-  against the exact set, its final confirm one place further right. Off the
-  card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`,
-  Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
-  Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every
-  button verb is sentence case; in-flight marks stay caps.
-- **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
-  (the composer) and a `⋯` holding Select…, Review & merge all and Clear
-  done…, each only where it can act (the menu is absent when none can). The
-  caption (`BoardColumn.caption`) shows only while the row is empty and says
-  what fills it — In progress: "Press Start, or drop a card here"; the
-  phone copies the four verbatim except In progress, "Being worked on now"
-  (`test_phone_theme_drift.py`).
-- **The card window's row** (`CardToolbarRule`, `CardWindowView`): the title
-  and its column, the three tabs, then one place that is the first of these to
-  hold: Cancel and Save while editing; the held verb, dim, with Undo in the
-  toast; Approve on the Plan page while the plan waits for it; the tile's own
-  main verb (`CardMainVerb`); a line for a place in the queue; a ring and
-  words while something runs; plain words for a finished card. Then Jump,
-  Messages and `⋯` (`BoardCardMenu` plus Edit, without what already stands in
-  the window). In a narrow window the title gives way first, then the words
-  shorten; tabs and verb are never cut. A refusal stands under the row, with
-  Try again where offered, until that verb is pressed again or it is put away.
-  Keys: ⌘⏎ the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Jump, ⌘⌫ Remove, Escape one
-  thing at a time (question, Edit, window). Edit's Cancel puts the card's
-  words back at once and Undo brings the typed ones again.
+- **A board card shows one button**, outlined, in `CardVerbWords`' words: the next step by `CardActionWeight`, or nothing while it
+  cannot be pressed (`CardMainVerb`). The rest are **one list** (`BoardCardMenu`), behind a right-click and the three dots in
+  every row. **Every gate is written once** (`CardOffers`); every board write leaves from `BoardCardActions`, and the daemon
+  re-checks it. Start in a new tab is in the list, never primary.
+- **No Done while a card is being worked on** (22 Dec 2026). The daemon publishes `being_worked` on every In progress card: the
+  link is `dispatching`; or `live` and the session's turn is still open (registered, thinking, working, waiting, a failed tool,
+  the running bucket, an open question or prompt, a usage limit it will continue); or it went quiet mid-turn; or it is a running
+  goal whose pilot is heard. Before the first agents snapshot it answers `run_active`. While it is true `CardActionWeight`
+  outlines nothing there (Answer still leads a waiting decision): the tile, the line and the card window draw no button and Mark
+  as done is in the list. Once it is false Done is primary again, with the status line "The assistant has stopped — not marked
+  done yet". An absent field (an older Mac) never hides Done and never adds one.
+- **A card waiting on a decision outlines Answer** (13 Dec 2026): in any column but Done with `decision_due` (Backlog and Prep
+  since 13 Dec 2026, scouts included; Delete on a no-work Prep card still leads), `CardActionWeight` (`answerOffered`) outlines
+  Answer. Pressed on the tile or line it opens the card window; there it shows Summary with the question's field ready to type,
+  and writes nothing. While the page holds the question, its own Answer is the filled button and the row's is outlined
+  (`CardToolbarRule.filled`).
+- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held** five seconds with Undo (`LookPresses`, one at a time,
+  the card read again when the wait ends; another next step, a move or a remove drops the card's held press unsent), **asked
+  about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done while a session works, merge nobody reviewed,
+  remove), or **sent** at once (Run review, Take out, Move up and down). Moves to Prep or Backlog and a starting drop are held.
+  The question is drawn at the tile, or the board's top edge where no tile shows it; while it is up the key monitor hands it every
+  key; Return acts once, Escape nothing. A refusal stays under the card, with Try again where `RefusalRecovery` offers it (never
+  for a move), and ✕. **The card window is the same**: `BoardCardActions` sends for both, its question is `BoardState.windowAsk`
+  (`cardAsk` stays the board's), and the toast with Undo stands in the window in front. Clear all done keeps its two confirmations
+  against the exact set, its final confirm one place further right. Off the card, Stop, Delete and Close terminal arm in place as
+  `[Verb] [Cancel]`, Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's Inbox Dismiss fires at once with a
+  5-second Undo (`NeedsYouView`). Every button verb is sentence case; in-flight marks stay caps.
+- **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep (the composer) and a `⋯` holding Select…, Review & merge
+  all and Clear done…, each only where it can act (the menu is absent when none can). The caption (`BoardColumn.caption`) shows
+  only while the row is empty and says what fills it — In progress: "Press Start, or drop a card here"; the phone copies the four
+  verbatim except In progress, "Being worked on now" (`test_phone_theme_drift.py`).
+- **The card window's row** (`CardToolbarRule`, `CardWindowView`): the title and its column, the three tabs, then one place that
+  is the first of these to hold: Cancel and Save while editing; the held verb, dim, with Undo in the toast; Approve on the Plan
+  page while the plan waits for it; the tile's own main verb (`CardMainVerb`); a line for a place in the queue; a ring and words
+  while something runs; plain words for a finished card. Then Jump, Messages and `⋯` (`BoardCardMenu` plus Edit, without what
+  already stands in the window). In a narrow window the title gives way first, then the words shorten; tabs and verb are never
+  cut. A refusal stands under the row, with Try again where offered, until that verb is pressed again or it is put away. Keys: ⌘⏎
+  the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Jump, ⌘⌫ Remove, Escape one thing at a time (question, Edit, window). Edit's Cancel puts
+  the card's words back at once and Undo brings the typed ones again.
 
 ## A window for each card
 
-`CardWindows` holds a window and a `CardSheetFeed` for each id in
-`BoardState.openCards`; `BoardState` holds the models and says when a window
-is made, fronted or closed (`cardFronted`, `cardClosed`). The same card is one
-window. The new-card form keeps its own (`CardWindowController`,
-`BoardState.editing`), and neither closes or blocks the other.
+`CardWindows` holds a window and a `CardSheetFeed` for each id in `BoardState.openCards`; `BoardState` holds the models and says
+when a window is made, fronted or closed (`cardFronted`, `cardClosed`). The same card is one window. The new-card form keeps its
+own (`CardWindowController`, `BoardState.editing`), and neither closes or blocks the other.
 
-- **Size and place** (`CardWindowPlace`): 1080 x 760, floor 700 x 560, times
-  the panel scale; the next opens at the last one's size, 28 points right of
-  and below it, inside the screen.
-- **Closing asks nothing.** A model that `holdsUnsent` (a message, an answer,
-  a note, a changed box) stays in memory by card id for the next open;
-  nothing goes to disk. A card that left the board says "This card is gone"
-  and its words go with it. A form nobody typed in follows the card.
-- **Both ways the main window is put away** flush the held press, then close
-  every card window. `seenNow()` counts any that is visible. `KeyMonitor`
-  hands keys back for each, its pop-ups (`parent`) and its sheets.
-- **A window redraws for its own card only** (`CardSheetFeed.card`, `facts`),
-  and a covered or miniaturised one takes nothing in until it is seen.
-- **The messages** (`CardConversation`, `CardMessagesRule`) are a column at
-  the right from 1000 points of window width, 320 wide, dragged from 280 to
-  480 (`cardMessagesWidth`), folded by its button or a double click on its
-  edge; narrower, they lie over the page when asked for. A green dot on the
-  button is a message that was not on screen. The list follows only a reader
-  at its end. A line break is sent as a space; the field is emptied only by a
-  confirmed send, and a refusal stands under it.
-- **Escape** closes one thing at a time: a question or pop-up, the messages
-  over the page, the form, the window.
-- **The form** sends one guarded `board_update`, `blocked_by` only where it
-  changed. A save another change turned away keeps every word and offers
-  "Save anyway" and "Show the change", both versions of each field that
-  differs.
+- **Size and place** (`CardWindowPlace`): 1080 x 760, floor 700 x 560, times the panel scale; the next opens at the last one's
+  size, 28 points right of and below it, inside the screen.
+- **Closing asks nothing.** A model that `holdsUnsent` (a message, an answer, a note, a changed box) stays in memory by card id
+  for the next open; nothing goes to disk. A card that left the board says "This card is gone" and its words go with it. A form
+  nobody typed in follows the card.
+- **Both ways the main window is put away** flush the held press, then close every card window. `seenNow()` counts any that is
+  visible. `KeyMonitor` hands keys back for each, its pop-ups (`parent`) and its sheets.
+- **A window redraws for its own card only** (`CardSheetFeed.card`, `facts`), and a covered or miniaturised one takes nothing in
+  until it is seen.
+- **The messages** (`CardConversation`, `CardMessagesRule`) are a column at the right from 1000 points of window width, 320 wide,
+  dragged from 280 to 480 (`cardMessagesWidth`), folded by its button or a double click on its edge; narrower, they lie over the
+  page when asked for. A green dot on the button is a message that was not on screen. The list follows only a reader at its end. A
+  line break is sent as a space; the field is emptied only by a confirmed send, and a refusal stands under it.
+- **Escape** closes one thing at a time: a question or pop-up, the messages over the page, the form, the window.
+- **The form** sends one guarded `board_update`, `blocked_by` only where it changed. A save another change turned away keeps every
+  word and offers "Save anyway" and "Show the change", both versions of each field that differs.
+
+## A card's three pages
+
+No `Theme` colour stands in the page files; a person's typed words live in `CardWindowModel`, never in a page.
+
+- **Summary** (`CardSummaryTab`) asks first (`needs`): the question the card's session is stopped on (`CardSheetFeed.ask`, drawn
+  by `AskCard`; a permission is answered on the agent), the parked question, then the check (`CardCheckBlock`, whose steps are
+  ticked on the screen only and whose Failed needs words). While one stands there its button is the filled one.
+- **The state** (`CardStatePanel`) is `CardStateRule`'s sentence, the tile's own, and nothing else writes one. Under it the
+  daemon's lines, then `CardRoad`: the stops of `CardJourney.steps` and of each `runRails`, across from 760 points and down below
+  that. A stop turned down says why. A goal has `GoalMissionBand` and its readiness instead.
+- Then how it was closed, the report and its GitHub issue, *Is this what you wanted?* (`OutcomeEditor`; a bare Yes sends "Accepted
+  on the Mac, without a note.", Not quite needs words), what is wanted, who works on it, details.
+- **Work** (`CardWorkTab`) has three parts. *Changes* lists the branch where it can be read, else the run's record: a column 240
+  wide beside one open diff, a menu below 760. Tests stand first. The branch read does not say which files are new, so only the
+  record tags them. A note on a line (`ChangeDiffNotesView`) is added by Return, put away by Escape, changed or removed until
+  sent; Shift-Command-Return sends them all as one message. *What ran* has the run, the record's own words and the session.
+  *Timeline* has the moments. Reading, unreadable, cut short, not text and no changes are five sentences (`CardWorkWords`).
+- **Plan** (`CardPlanTab`, `CardPlanBody`) is at most 720 wide. The approval (`PlanApprovalStatus`) is read against the digest of
+  the text on screen. The part after `## Technical detail`, the choices, the instructions, the crew and the files are folds.
 
 ## A card says one state
 
