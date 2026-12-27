@@ -54,21 +54,19 @@ def test_the_rail_draws_no_state_mark_of_its_own():
 # --- Q9: one empty state, a mark beside every loading sentence ---------------
 
 
-def test_one_blankslate_is_drawn_by_terminals_and_board():
+def test_one_blankslate_is_drawn_by_the_terminals():
     slate = _code(_read("Blankslate.swift"))
     assert "struct Blankslate<Caption: View>: View {" in slate
     assert "case portrait(String)" in slate and "case symbol(String)" in slate
     assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
-    for name in ("TerminalsPane.swift", "BoardView.swift"):
-        assert "Blankslate(" in _code(_read(name)), name
+    assert "Blankslate(" in _code(_read("TerminalsPane.swift"))
 
 
 def test_the_empty_states_say_the_plan_s_words():
-    slate = _read("Blankslate.swift")
-    assert 'static let boardUnavailableAction = "Open log"' in slate
     board = _code(_read("BoardView.swift"))
-    unavailable = _between(board, "private var unavailable: some View {", "private var empty")
-    assert "BlankslateCopy.boardUnavailableAction" in unavailable
+    unavailable = _between(board, "private var unavailable: some View {", "private func saysEmpty")
+    assert "LookFailed(" in unavailable
+    assert "BlankslateCopy.boardUnavailableLine" in unavailable
     assert 'Panel.send(action: "open_log")' in unavailable
 
 
@@ -86,7 +84,8 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
         ("AccessLogWindow.swift", 'LoadingLine(text: "Loading…"'),
-        ("BoardView.swift", 'LoadingLine(text: "Reading the \\(doneCount) finished items…"'),
+        ("BoardView.swift", 'LookLoading("Reading the board")'),
+        ("BoardView.swift", "BoardDoneTail.readingWords(missing)"),
         ("BoardCardSheet.swift", 'LoadingLine(text: "Reading the branch…"'),
         ("BoardCardSheet.swift", 'LoadingLine(text: "Dark Army is fetching what it wrote down…"'),
         ("BoardCardSheet.swift", "LoadingLine(text: line, font: .system(size: 12), color: Theme.muted)"),

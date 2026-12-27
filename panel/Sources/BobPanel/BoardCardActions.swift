@@ -619,27 +619,22 @@ struct BoardCardActions {
         await refresh()
     }
 
-    /// The cards drawn in this card's own section of its column (a goal's
-    /// autopilot band, an epic, or the loose cards), top first: a move past a
-    /// card drawn elsewhere would change nothing on screen. A band's goal
-    /// card is drawn first whatever its place, so it takes no part.
+    /// The cards drawn in this card's own section of its column (an epic, or
+    /// the loose cards), top first: a move past a card drawn elsewhere would
+    /// change nothing on screen.
     private func columnPlaces(_ card: BoardCard) -> [BoardCardMenu.Place] {
         let column = BoardColumn(rawValue: card.column) ?? .backlog
-        func goal(_ c: BoardCard) -> String {
-            BoardAutopilot.goal(of: BoardAutopilot.Member(id: c.id, kind: c.kind,
-                                                          goalId: c.goalId))
-        }
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
-        let band = goal(card)
         let waits = state.waitingCards
+        let done = state.finishedCards
         return board.cards(in: card.column)
             // Those that wait stand above the rest, in a half of their own.
             .filter { waits.contains($0.id) == waits.contains(card.id) }
+            .filter { done.contains($0.id) == done.contains(card.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
-            .filter { goal($0) == band && (band.isEmpty ? epic($0) == epic(card)
-                                                        : $0.id != band) }
+            .filter { epic($0) == epic(card) }
             .sorted { BoardVisible.cardOrder($0, $1, column: column) }
             .map { BoardCardMenu.Place(id: $0.id, priority: $0.priority) }
     }
@@ -877,6 +872,8 @@ struct BoardCardActions {
     /// A press of the refused verb (or a refusal that named none) clears it;
     /// another verb's press leaves it standing.
     private func clearRefusal(_ cardId: String, _ verb: CardVerb) {
+        // A card that is tried again keeps no old word in the merge's result.
+        state.mergeRun?.notes[cardId] = nil
         if let refused = state.refusedVerbs[cardId], refused != verb { return }
         putAway(cardId)
     }

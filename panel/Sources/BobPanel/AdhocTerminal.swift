@@ -80,8 +80,7 @@ enum AdhocSpawn {
 
 /// Pick a folder, pick an assistant, press Start.
 ///
-/// A sheet on the panel window (`DraftsSheet`'s pattern) rather than a
-/// popover: this app draws no popovers, and `PanelExit.requested` already
+/// A sheet on the panel window rather than a popover: this app draws no popovers, and `PanelExit.requested` already
 /// ends every attached sheet before terminating, which a popover would not
 /// be covered by.
 struct AdhocTerminalSheet: View {

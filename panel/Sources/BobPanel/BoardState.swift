@@ -137,21 +137,18 @@ struct BulkClearDoneScope: Equatable {
         let ending = " There is no undo. Outcome evidence and measurements "
             + "remain in history."
         guard root != nil else {
-            return "Final confirmation: permanently clear all \(count) Done "
-                + "items across projects, outside this search, and outside the "
-                + "recent-card window." + liveSentence + ending
+            return "This deletes all \(count) finished cards across projects, "
+                + "including ones outside this search." + liveSentence + ending
         }
         return warning + ending
     }
 
-    var confirmWord: String {
-        root == nil ? "Confirm clear all" : "Confirm clear \(displayName)"
+    var question: String {
+        root == nil ? "Clear finished cards in every project?"
+                    : "Clear the finished cards of \(displayName)?"
     }
 
-    var finalWord: String {
-        root == nil ? "Clear all \(count) now"
-                    : "Clear \(count) in \(displayName) now"
-    }
+    var finalWord: String { "Clear \(count)" }
 }
 
 /// The order and names of **Clear done in one project**.
@@ -195,12 +192,11 @@ enum BoardUndoOffer {
     static let seconds: Double = 5
 }
 
-/// Initial intent, two confirmations, the request, then the authoritative
-/// snapshot. The HTTP answer does not remove cards from the view.
+/// The question, the request, then the authoritative snapshot. The HTTP
+/// answer does not remove cards from the view.
 enum BulkClearDoneGate: Equatable {
     case idle
-    case firstConfirmation(BulkClearDoneScope)
-    case finalConfirmation(BulkClearDoneScope)
+    case asking(BulkClearDoneScope)
     case requesting(BulkClearDoneScope)
     case awaitingSnapshot(BulkClearDoneScope)
 }
@@ -287,6 +283,15 @@ final class BoardState: ObservableObject {
     /// The cards whose own state waits for the person, as the last redraw
     /// ordered them (`BoardVisible.Slot`); a move up or down stays in its half.
     var waitingCards: Set<String> = []
+    /// Done's cards that are finished with (`BoardDoneTail`).
+    var finishedCards: Set<String> = []
+    /// The two folds at the end of Done.
+    @Published var mergedOpen = false
+    @Published var olderOpen = false
+    /// The Ship panel beside the columns.
+    @Published var shipOpen = false
+    /// The goal whose line stands in full; empty is the first running one.
+    @Published var goalShown = ""
     /// The board's shape as last drawn, for `board_viewed`.
     var drawnLayout = "columns"
     /// A queue's order as a drop left it, by project, until the board reports
@@ -733,27 +738,19 @@ final class BoardState: ObservableObject {
     @Published var fixArmed: String?
     /// Review & merge pressed once and awaiting the confirm (it ends in a merge).
     @Published var reviewMergeArmed: String?
-    /// The store-wide Done clear is deliberately three presses: intent, first
-    /// confirmation, final confirmation. Count and exact membership ride
-    /// together through every stage and are re-checked in SQLite.
+    /// Clear finished cards asks one question. Count and exact membership ride
+    /// with it and are re-checked in SQLite.
     @Published var clearDoneGate = BulkClearDoneGate.idle
     /// A bulk refusal cannot live on a card: every Done card may be gone, so it
     /// has a line of its own in the column chrome.
     @Published var clearDoneRefusal = ""
-    /// Review & merge all (`ReviewMergeAll`). Here, not in the board view's
-    /// own state: the Done row's heading sits in a lazy stack that redraws
-    /// only on this object's changes (`BoardRowRedraw`), so a press kept in
-    /// the view's state never dimmed the button. Armed and awaiting the
-    /// confirm; the presses still going out; the cards of the press in
-    /// flight (empty: none), the ones seen at work since and the ones the
-    /// daemon refused — what the "x of y" line counts; and the refusals,
-    /// card title first.
-    @Published var reviewMergeAllArmed = false
-    @Published var reviewMergeAllSending = false
-    @Published var reviewMergeAllBatch: [String] = []
-    @Published var reviewMergeAllSeenBusy: Set<String> = []
-    @Published var reviewMergeAllRefusedIds: Set<String> = []
-    @Published var reviewMergeAllRefusals: [String] = []
+    /// Where the question is drawn: at Done's three dots, at its foot, or at
+    /// the board's top edge where neither is on screen.
+    enum ClearDonePlace { case heading, foot, edge }
+    var clearDonePlace = ClearDonePlace.heading
+    /// What became of merging several cards. It stays until the person
+    /// closes it; a board, a page or a minute later it is still here.
+    @Published var mergeRun: BoardMergeRun?
 
     var clearingDone: Bool {
         switch clearDoneGate {
@@ -943,6 +940,8 @@ final class BoardState: ObservableObject {
     /// button reads this list, nothing re-derives draft-ness from a snapshot
     /// field or a join, and the daemon has never heard of any of it.
     @Published var drafts: [CardDraft] = []
+    /// Why deleting the drafts deleted nothing; put away by the person.
+    @Published var draftNotice = ""
     /// Banks the open composer every `CardDrafts.autosaveInterval`. `[weak
     /// self]` in the closure form: a `Timer` holding `self` strongly would
     /// keep `BoardState` alive for the life of the run loop.
@@ -1276,61 +1275,103 @@ final class BoardState: ObservableObject {
 
     // MARK: - Review & merge, several cards
 
-    /// One press for `ids`, each sent in turn; `ReviewMergeAll.progress` counts
-    /// them down under Done.
-    func reviewMergeAll(_ ids: [String], client: DaemonClient,
-                        send: (@MainActor (String) async -> ActionResult)? = nil) async {
-        reviewMergeAllArmed = false
-        reviewMergeAllSending = true
-        reviewMergeAllRefusals = []
-        reviewMergeAllBatch = ids
-        reviewMergeAllSeenBusy = []
-        reviewMergeAllRefusedIds = []
-        let titles = Dictionary(client.snapshot.board.cards.map { ($0.id, $0.title) },
-                                uniquingKeysWith: { a, _ in a })
-        var refused: [String] = []
-        for id in ids {
-            refusals[id] = ""
-            let result: ActionResult
-            if let send { result = await send(id) } else { result = await client.boardReviewMerge(id) }
-            if !result.ok {
-                refusals[id] = result.detail
-                refused.append("\(titles[id] ?? id): \(result.detail)")
-                reviewMergeAllRefusedIds.insert(id)
+    nonisolated static let mergeAllPress = "board:merge_all:"
+
+    /// *Review & merge N*: every card of the shown projects that is offered
+    /// it, held with Undo. The press names its cards, so one that finishes
+    /// during the wait never joins.
+    func holdMergeAll(client: DaemonClient, presses: LookPresses = .shared,
+                      send: (@MainActor (String) async -> ActionResult)? = nil) {
+        let ids = ReviewMergeAll.ids(
+            client.snapshot.board.cards.filter { showsProject($0.project) })
+        guard !ids.isEmpty, mergeRun?.sending != true else { return }
+        let press = Self.mergeAllPress + ids.sorted().joined(separator: ",")
+        guard presses.current?.id != press else { return }
+        disarm()
+        presses.press(id: press,
+                      words: ids.count == 1 ? CardVerbWords.held(.reviewMerge)
+                          : RowSelection.Step.merge.held(ids.count),
+                      counts: .merge) {
+            LastSends.run { [weak self] in
+                PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row,
+                                           column: BoardColumn.done.rawValue)
+                await self?.reviewMergeAll(ids, client: client, send: send)
             }
         }
-        reviewMergeAllRefusals = refused
-        reviewMergeAllSending = false
-        if send == nil { await client.refresh() }
-        endReviewMergeAllIfFinished(client.snapshot.board)
-        // The refusals are news about this press, not a standing state: they
-        // clear on their own unless a newer press replaced them.
-        guard !refused.isEmpty else { return }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(
-                nanoseconds: ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000)
-            if self?.reviewMergeAllRefusals == refused { self?.reviewMergeAllRefusals = [] }
+    }
+
+    /// Sends `ids` one by one. Each card is read again before it goes; one
+    /// that no longer fits is not sent and says so. A second run joins the
+    /// result on screen.
+    func reviewMergeAll(_ ids: [String], client: DaemonClient,
+                        send: (@MainActor (String) async -> ActionResult)? = nil) async {
+        func cards() -> [String: BoardCard] {
+            Dictionary(client.snapshot.board.cards.map { ($0.id, $0) },
+                       uniquingKeysWith: { a, _ in a })
         }
+        let held = cards()
+        let titles = Dictionary(ids.map { ($0, held[$0]?.title ?? "") },
+                                uniquingKeysWith: { a, _ in a })
+        if var run = mergeRun {
+            let left = Set(run.ids.filter {
+                held[$0]?.column == BoardColumn.done.rawValue && held[$0]?.mergeState != "merged"
+            })
+            run.ids = MergeRunRule.carried(run.ids, unmerged: left, new: ids)
+            run.notes = MergeRunRule.without(run.notes, Set(ids))
+            run.titles.merge(titles) { _, new in new }
+            if run.sending {
+                // The loop already running takes these too.
+                run.batch += ids.filter { !run.batch.contains($0) }
+                run.stopped = false
+                mergeRun = run
+                return
+            }
+            run.batch = ids
+            run.sent = 0
+            run.sending = true
+            run.stopped = false
+            mergeRun = run
+        } else {
+            mergeRun = BoardMergeRun(ids: ids, batch: ids, titles: titles)
+        }
+        while let run = mergeRun, !run.stopped, run.sent < run.batch.count {
+            let id = run.batch[run.sent]
+            if let card = cards()[id] {
+                if !ReviewMergeAll.ids([card]).isEmpty {
+                    refusals[id] = ""
+                    let result: ActionResult
+                    if let send { result = await send(id) } else { result = await client.boardReviewMerge(id) }
+                    if result.ok {
+                        mergeRun?.waiting[id] = Self.verbMark(card)
+                    } else {
+                        refusals[id] = result.detail
+                        mergeRun?.notes[id] = result.detail
+                    }
+                } else if !ReviewMergeAll.busy(card), card.mergeState != "merged" {
+                    mergeRun?.notes[id] = "It changed since the press, so it was not sent."
+                }
+            }
+            mergeRun?.sent += 1
+            noteMergeRun(client.snapshot.board)
+        }
+        mergeRun?.sending = false
+        // A press nobody picks up is not at work for ever.
+        let waiting = mergeRun?.waiting ?? [:]
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.verbPressPatience))
+            for (id, mark) in waiting where self?.mergeRun?.waiting[id] == mark {
+                self?.mergeRun?.waiting[id] = nil
+            }
+        }
+        if send == nil { await client.refresh() }
+        noteMergeRun(client.snapshot.board)
     }
 
-    /// Records the batch's cards seen at work, and ends the batch once every
-    /// card in it is finished (and the presses have all gone out).
-    func noteReviewMergeAllBusy(_ board: Board) {
-        guard !reviewMergeAllBatch.isEmpty else { return }
-        let busy = board.cards.filter(ReviewMergeAll.busy).map(\.id)
-        reviewMergeAllSeenBusy.formUnion(busy.filter(reviewMergeAllBatch.contains))
-        endReviewMergeAllIfFinished(board)
-    }
-
-    private func endReviewMergeAllIfFinished(_ board: Board) {
-        guard !reviewMergeAllBatch.isEmpty, !reviewMergeAllSending else { return }
-        let now = ReviewMergeAll.progress(
-            batch: reviewMergeAllBatch, cards: board.cards,
-            seenBusy: reviewMergeAllSeenBusy, refused: reviewMergeAllRefusedIds)
-        guard now.done >= now.total else { return }
-        reviewMergeAllBatch = []
-        reviewMergeAllSeenBusy = []
-        reviewMergeAllRefusedIds = []
+    /// The run against a new board (`BoardMergeRun.note`).
+    func noteMergeRun(_ board: Board) {
+        guard var run = mergeRun else { return }
+        run.note(Dictionary(board.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+        if run != mergeRun { mergeRun = run }
     }
 
     /// **The rule, because we have now been bitten by it twice: every route
@@ -1396,24 +1437,16 @@ final class BoardState: ObservableObject {
         if reopenAsk == id { reopenAsk = nil }
     }
 
-    func armClearDone(scope: BulkClearDoneScope) {
+    func armClearDone(scope: BulkClearDoneScope, at place: ClearDonePlace = .heading) {
         disarm()
-        clearDoneGate = .firstConfirmation(scope)
+        clearDonePlace = place
+        clearDoneGate = .asking(scope)
         clearDoneRefusal = ""
-    }
-
-    func advanceClearDone(currentScope: BulkClearDoneScope) {
-        guard case .firstConfirmation(let expected) = clearDoneGate,
-              expected == currentScope else {
-            noteDoneScopeChanged(currentScope)
-            return
-        }
-        clearDoneGate = .finalConfirmation(expected)
     }
 
     func beginClearDone(currentScope: BulkClearDoneScope)
         -> BulkClearDoneScope? {
-        guard case .finalConfirmation(let expected) = clearDoneGate,
+        guard case .asking(let expected) = clearDoneGate,
               expected == currentScope else {
             noteDoneScopeChanged(currentScope)
             return nil
@@ -1444,12 +1477,11 @@ final class BoardState: ObservableObject {
 
     func noteDoneScopeChanged(_ currentScope: BulkClearDoneScope) {
         switch clearDoneGate {
-        case .firstConfirmation(let expected),
-             .finalConfirmation(let expected):
+        case .asking(let expected):
             guard expected != currentScope else { return }
             resetClearDoneGate()
-            clearDoneRefusal = "Done changed while you were confirming. "
-                + "Nothing was cleared; confirm again against the new set."
+            clearDoneRefusal = "Done changed while you were asked. "
+                + "Nothing was cleared; ask again for the new set."
         default:
             break
         }
@@ -1461,8 +1493,7 @@ final class BoardState: ObservableObject {
 
     private func reconcileClearDone(with board: Board) {
         switch clearDoneGate {
-        case .firstConfirmation(let expected),
-             .finalConfirmation(let expected):
+        case .asking(let expected):
             noteDoneScopeChanged(expected.current(in: board))
         case .awaitingSnapshot(let expected):
             if expected.current(in: board) != expected {
@@ -1684,6 +1715,50 @@ final class BoardState: ObservableObject {
 
     func reloadDrafts() {
         drafts = CardDrafts.all()
+    }
+
+    nonisolated static let dropAllDraftsPress = "drafts:clear"
+    nonisolated static func dropDraftPress(_ id: String) -> String { "draft:\(id)" }
+
+    /// The drafts still there: one whose deletion waits for Undo is gone.
+    func shownDrafts(held press: String?) -> [CardDraft] {
+        guard let press else { return drafts }
+        if press == Self.dropAllDraftsPress { return drafts.filter { $0.id == stagingId } }
+        return drafts.filter { Self.dropDraftPress($0.id) != press }
+    }
+
+    /// Deletes one draft and its files, held with Undo. The one open in the
+    /// composer is never deleted: its files are still on the form.
+    func dropDraft(_ draft: CardDraft, presses: LookPresses = .shared) {
+        let id = draft.id
+        guard id != stagingId else { return }
+        draftNotice = ""
+        presses.press(id: Self.dropDraftPress(id), words: "Draft deleted", counts: .clear) {
+            [weak self] in
+            guard let self, id != self.stagingId else { return }
+            CardDrafts.remove(id)
+            Task.detached { CardAttachments.discard(id) }
+            self.reloadDrafts()
+        }
+    }
+
+    /// Deletes every draft but the open one, held with Undo, if there are
+    /// still as many as were named.
+    func dropAllDrafts(presses: LookPresses = .shared) {
+        let count = drafts.filter { $0.id != stagingId }.count
+        guard count > 0 else { return }
+        draftNotice = ""
+        presses.press(id: Self.dropAllDraftsPress,
+                      words: count == 1 ? "Draft deleted" : "\(count) drafts deleted",
+                      counts: .clear) { [weak self] in
+            guard let self else { return }
+            if let gone = CardDrafts.clearAll(expectedCount: count, excluding: self.stagingId) {
+                for id in gone { Task.detached { CardAttachments.discard(id) } }
+            } else {
+                self.draftNotice = BoardDraftWords.changed
+            }
+            self.reloadDrafts()
+        }
     }
 
     /// The record the open composer would be banked as, or nil when there is

@@ -12,16 +12,23 @@ struct LookBarButton: Identifiable {
     var isOn: Bool
     var waiting: Bool
     var enabled: Bool
+    /// How many it holds, drawn at its corner; 0 is none.
+    var count: Int
+    /// What the arrow beside it lists; nil draws no arrow.
+    var menu: (() -> AnyView)?
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
-         waiting: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+         waiting: Bool = false, enabled: Bool = true, count: Int = 0,
+         menu: (() -> AnyView)? = nil, action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
         self.label = label
         self.isOn = isOn
         self.waiting = waiting
         self.enabled = enabled
+        self.count = count
+        self.menu = menu
         self.action = action
     }
 }
@@ -38,6 +45,7 @@ struct LookBarGroup: View {
         HStack(spacing: 0) {
             ForEach(buttons) { button in
                 face(button)
+                if let menu = button.menu { arrow(button, menu) }
             }
         }
         .padding(.horizontal, 3)
@@ -53,7 +61,19 @@ struct LookBarGroup: View {
                 .foregroundStyle(button.isOn ? Look.accent : Look.text)
                 .frame(width: 32, height: Look.Size.control)
                 .overlay(alignment: .topTrailing) {
-                    if button.waiting {
+                    if button.count > 0 {
+                        Text("\(button.count)")
+                            .lookFont(.fine, .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(Look.text)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 15)
+                            .background(Capsule().fill(Look.raised))
+                            .overlay(Capsule().strokeBorder(Look.line, lineWidth: 1))
+                            .fixedSize()
+                            .offset(x: 2, y: -3)
+                            .accessibilityHidden(true)
+                    } else if button.waiting {
                         Circle().fill(Look.needsFill)
                             .frame(width: 8, height: 8)
                             .padding(.top, 3)
@@ -67,6 +87,22 @@ struct LookBarGroup: View {
         .help(button.label)
         .accessibilityLabel(button.label)
         .accessibilityValue(button.waiting ? "waiting for you" : (button.isOn ? "on" : ""))
+    }
+
+    private func arrow(_ button: LookBarButton, _ menu: () -> AnyView) -> some View {
+        Menu { menu() } label: {
+            Image(systemName: "chevron.down")
+                .lookFont(.fine, .bold)
+                .foregroundStyle(Look.muted)
+                .frame(width: 18, height: Look.Size.control)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("More for \(button.label)")
     }
 }
 

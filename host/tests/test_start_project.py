@@ -476,8 +476,8 @@ def test_both_clients_name_the_press():
     # The phone's press is in Backlog's menu, behind one question.
     assert "PhoneActions.boardStartProject" in _read(PHONE / "BoardView.swift")
     assert '"Start all \\(count) planned in \\(name)' in _read(PHONE / "BoardStage.swift")
-    view = PANEL / "BoardProjectControls.swift"
-    assert "Start project" in _read(view), view  # sentence case, UI audit F6
+    assert "onStartProject" in _read(PANEL / "BoardView.swift")
+    assert "planned cards" in _read(PANEL / "BoardLines.swift")
 
 
 def test_neither_start_project_source_carries_a_second_plan_gate():

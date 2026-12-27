@@ -133,13 +133,15 @@ enum BlankslateCopy {
 
     static let terminalsLine = "Start a card, or open a terminal from a project, and it appears here."
 
-    static let boardEmptyHeading = "Nothing queued yet"
-    static let boardEmptyLine = "Write a card here, or ask a session running Dark Army's channel to "
-        + "add one. Nothing starts until you drag a card into In progress yourself."
-    static let boardEmptyAction = "+ New card"
+    static let boardEmptyHeading = "No cards yet"
+    static let boardEmptyLine = "Write down an idea; Dark Army can plan it with you. Nothing starts until you start it."
+    static let boardEmptyAction = "New card"
 
-    static let boardUnavailableHeading = "The board is not open"
-    static let boardUnavailableLine = "Dark Army could not open board.db. The rest of Dark Army "
+    static let boardProjectHeading = "Nothing here for this project"
+    static let boardProjectLine = "Its cards show here as soon as there is one."
+    static let boardProjectAction = "Show all projects"
+
+    static let boardUnavailableHeading = "The board cannot be read"
+    static let boardUnavailableLine = "Dark Army could not open the board's file. The rest of Dark Army "
         + "is unaffected; the log says why."
-    static let boardUnavailableAction = "Open log"
 }

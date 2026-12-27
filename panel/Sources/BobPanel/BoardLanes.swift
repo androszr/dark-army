@@ -40,17 +40,24 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The one line under an **empty** row's heading (UI audit B6, 6 Dec
-    /// 2026): what fills the row, in the words of the button that does it.
-    /// An occupied row explains itself and draws no caption. The phone copies
-    /// these verbatim except In progress (`test_phone_theme_drift.py`).
+    /// What an **empty** column says: one sentence, the iPhone's own words
+    /// (`test_phone_theme_drift.py`). An occupied one explains itself.
     var caption: String {
         switch self {
-        case .prep: return "Nothing to refine yet — new cards land here"
-        case .backlog: return "Nothing planned yet — a refined card lands here"
-        case .queue: return "Nothing is waiting — a card you start when every place is taken waits here"
-        case .inProgress: return "Press Start, or drop a card here"
+        case .prep: return "No ideas waiting"
+        case .backlog: return "Nothing planned yet"
+        case .queue: return "Nothing is waiting"
+        case .inProgress: return "Nobody is working"
         case .done: return "Nothing finished yet"
+        }
+    }
+
+    /// The column an empty one offers to open: where its next card comes from.
+    var feeder: BoardColumn? {
+        switch self {
+        case .prep, .done: return nil
+        case .backlog: return .prep
+        case .queue, .inProgress: return .backlog
         }
     }
 

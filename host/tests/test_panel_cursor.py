@@ -358,13 +358,3 @@ def test_clickable_call_sites_stay_inside_the_budget():
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
-
-
-def test_board_presentations_turn_cursor_affordances_back_on():
-    board = (PANEL / "BoardView.swift").read_text()
-    # The drafts sheet; a card's questions are the shared pop-up, which
-    # brings its own.
-    assert board.count(".cursorAffordances(true)") >= 1
-    drafts = (PANEL / "DraftsSheet.swift").read_text()
-    assert drafts.count(".cursorAffordances(true)") >= 1
-

@@ -463,7 +463,7 @@ older daemon. **The limit is published resolved, per card**: `parallel_limit`
 *clamped* machine default, never `preferences.json`) and `parallel_overrides`,
 for the picker's tick-state alone and **never a denominator**. The board's
 Queue draws *Agents at once* in each project's group (`BoardAgentsAtOnce`,
-`BoardQueueRow.swift`), with one project chosen even where nothing is queued
+`BoardQueueRow.swift`), or in the line above the columns with one project chosen
 — and derives nothing: `BoardProjectControls.resolvedLimit` is the first
 card whose figure is non-zero, the scalar only where every card reads 0.
 Choosing a rung sends `set_board_parallel_root`

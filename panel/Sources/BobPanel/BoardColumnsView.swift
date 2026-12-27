@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 // The board's columns: what holds them side by side, one column's ground, its
-// heading, the strip it folds to, the choice of one stage in a narrow window
-// and the line under the columns (`docs/panel-window-contract.md`, *The board
-// shows columns or one stage*). What stands in a column is `BoardView`'s.
+// heading, the strip it folds to and the choice of one stage in a narrow
+// window (`docs/panel-window-contract.md`, *The board shows columns or one
+// stage*). What stands in a column is `BoardView`'s.
 
 /// The columns side by side, as wide as the room: `BoardColumnsRule.widths`
 /// is the only thing that sizes one, never a card in it.
@@ -226,44 +226,6 @@ struct BoardStageChoice: View {
     }
 }
 
-/// The line under the columns that opens what is merged and not sent out, and
-/// what is live, at the board's full width.
-struct BoardShipLine: View {
-    let words: String
-    let open: Bool
-    let press: () -> Void
-
-    /// Its words, or nil where there is nothing to open: how many wait to go
-    /// out, else what is live, else what went out lately.
-    static func words(deploy: DeployGroup, live: Int) -> String? {
-        let waiting = deploy.available ? DeployRules.count(deploy) : 0
-        if waiting > 0 { return "Merged, not sent out \u{00B7} \(waiting)" }
-        if live > 0 { return "\(LiveRules.title) \u{00B7} \(live)" }
-        let sent = deploy.available ? deploy.releases.count : 0
-        return sent > 0 ? "Sent out \u{00B7} \(sent)" : nil
-    }
-
-    var body: some View {
-        Button(action: press) {
-            HStack(spacing: 6) {
-                Image(systemName: open ? "chevron.down" : "chevron.right")
-                    .lookFont(.fine, .bold)
-                Text(words)
-                    .lookFont(.detail, .semibold)
-                    .monospacedDigit()
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Look.muted)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: Look.Size.control, alignment: .leading)
-        }
-        .buttonStyle(LookBareStyle(shape: RoundedRectangle(
-            cornerRadius: Look.Radius.field, style: .continuous)))
-        .accessibilityLabel(words)
-        .accessibilityValue(open ? "shown" : "hidden")
-    }
-}
-
 /// Where one scroll of the board is and what it is held to. A reference,
 /// never observed: a frame reported on every scroll step redraws nothing.
 @MainActor
@@ -288,6 +250,8 @@ final class BoardScrolls {
     var landed: (id: String, frame: CGRect)?
     /// The board's width as last laid out, read when its shape is worked out.
     var width: Double = 0
+    /// The board and the Ship panel together.
+    var outer: CGFloat = 0
 
     func at(_ key: String) -> Place {
         if let place = places[key] { return place }
@@ -369,28 +333,5 @@ final class BoardMenuWatch {
                 MainActor.assumeIsolated { self?.open = now }
             }
         }
-    }
-}
-
-/// The board over its Ship line: what the line opens takes at most half the
-/// height, the board the rest.
-struct BoardShipLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
-                      cache: inout ()) -> CGSize {
-        proposal.replacingUnspecifiedDimensions(by: CGSize(width: 600, height: 400))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
-                       subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 2 else { return }
-        let ideal = subviews[1].sizeThatFits(
-            ProposedViewSize(width: bounds.width, height: nil)).height
-        let foot = min(ideal, bounds.height / 2)
-        subviews[0].place(at: bounds.origin, anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width,
-                                                     height: bounds.height - foot))
-        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.maxY - foot),
-                          anchor: .topLeading,
-                          proposal: ProposedViewSize(width: bounds.width, height: foot))
     }
 }

@@ -564,26 +564,16 @@ on the board tile, the card window and the phone alike.
   in the body's DECISION section, never in the header. The tile and line
   Answer opens the card window and writes nothing (the window's `startButton`
   / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
-- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
-  five seconds with Undo (`LookPresses`, one at a time, the card read again when
-  the wait ends; another next step, a move or a remove drops the card's held
-  press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
-  while a session works, merge nobody reviewed, remove), or **sent** at once
-  (Run review, Take out, Move up and down). Moves to Prep or Backlog and a
-  starting drop are held. The question is drawn at the tile, or the board's top
-  edge where no tile shows it; while it is up the key monitor hands it every
-  key; Return acts once, Escape nothing. A refusal stays under the card, with
-  Try again where `RefusalRecovery` offers it (never for a move), and ✕. **The
-  card window keeps its own inline pair** for its other verbs; its Done and
-  Reviewed are the tile's held press. Clear all done keeps its two confirmations
-  against the exact set, its final confirm one place further right. Off the
-  card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`,
-  Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
-  Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every
-  button verb is sentence case; in-flight marks stay caps.
-- **Column headings** (B6) hold `+` on Prep and a `⋯`, each entry only where
-  it can act; the caption (`BoardColumn.caption`) shows only while the column
-  is empty (`test_phone_theme_drift.py`).
+- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held** five seconds with Undo (`LookPresses`, one at a time, the card read again when the
+  wait ends; another next step, a move or a remove drops the card's held press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or
+  changed plan, done while a session works, merge nobody reviewed, remove), or **sent** at once (Run review, Take out, Move up and down). Moves to Prep or
+  Backlog and a starting drop are held. The question is drawn at the tile, or the board's top edge where no tile shows it; while it is up the key monitor hands
+  it every key; Return acts once, Escape nothing. A refusal stays under the card, with Try again where `RefusalRecovery` offers it (never for a move), and ✕.
+  **The card window keeps its own inline pair** for its other verbs; its Done and Reviewed are the tile's held press. Clear finished cards asks once against the
+  exact set. Off the card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`, Cancel on the arming spot (`RowBars.swift`); keys press twice. The
+  phone's Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every button verb is sentence case; in-flight marks stay caps.
+- **Column headings** (B6) hold `+` on Prep and a `⋯`, each entry only where it can act; the caption (`BoardColumn.caption`) shows only while the column is
+  empty (`test_phone_theme_drift.py`).
 - **The card window** (B1): the header is the card's title (prose title
   role), its column as a chip, the stage's one `CardSections.nextAction` as
   a `.primary` button (the message box stays in the body) and a `⋯` for
@@ -1070,16 +1060,30 @@ five choices. A strip made by the width and one the person folded are two states
 empty list is Done folded). A pressed strip, a reveal and a map link open their column whatever the width says (`BoardState.show(stage:)`), and the next in line
 gives way.
 
-- **What waits for the person stands first** in every column but Queue (`BoardStageRule`, by `CardStateReading.waitsOnPerson`), above goals and epics. While a
-  card is dragged, a menu or question is open or a press is held, the order on screen stands.
+- **What waits for the person stands first** in every column but Queue (`BoardStageRule`, by `CardStateReading.waitsOnPerson`), above epics. While a card is
+  dragged, a menu or question is open or a press is held, the order on screen stands.
 - **Every number on a heading is the cards under it** (`BoardVisible`); the coral one is this column's cards in the one need-you list
   (`BoardState.needsYouCards`, from `NeedsYou`).
 - **Queue** opens at its foot when it is longer than its column (`BoardFoot`), and a card that joins above moves nothing. Each group says how full it is, how
   many work of how many places, and has *Agents at once*: presses within a second go as one, and a number not taken in 15 seconds is said. A dropped card stays
   where it was put until the board reports it (`BoardQueueRules`, byte-equal with the iPhone).
 - **A column under a dragged card lights up and says what letting go does**; a strip opens after half a second, and a stage's choice takes a drop too.
-- **Merged, not sent out** is one line under the columns that opens Deploy and Live over at most half the height; in Lines they end the list.
 - **Cards or Lines** is in the toolbar while it has room, and in Settings.
+
+## Above, beside and at the end of the columns
+
+Every line is absent where it has nothing to say, and none repeats another.
+
+- **The project line** (`BoardProjectLine`), with one project chosen: its Queue figures, *Agents at once* (the Queue's own counter), *Separate folders*, *Start
+  the planned cards* behind one question, and Outcomes in the dots. The Queue then draws no heading for it.
+- **The goal line** (`BoardGoalLine`): the running goal, its step and time, *This goal* or *All cards*, and its page. A goal that ends lets go of the board. Its
+  cards stand among the others; the column says nothing more.
+- **Merging several** is held with Undo, then sent one by one, each card read again (`BoardState.reviewMergeAll`). Its result (`BoardMergeRun`, the iPhone's
+  `MergeRunRule`) stays until the person closes it.
+- **Done ends in** Merged today and the older ones, both folded (`BoardDoneTail`), a line each; a search opens them. A close nobody read stays on top. *Clear
+  finished cards* asks once, naming the count.
+- **Ship** (`ShipPanel`) is the toolbar's box: Deploy and Live, beside the columns or over them; Escape closes it, and so does leaving the Board.
+- **An empty column** says one sentence and where its next card comes from, never under a search, before the first answer or while Dark Army is silent.
 
 ## Answering in place
 

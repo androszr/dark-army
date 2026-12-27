@@ -61,7 +61,8 @@ HELP_SITES = {
     "AskCards.swift": 1,
     # A card's title, which its row may cut, whole on hover (27 Dec 2026).
     "BoardCardView.swift": 1,
-    "BoardProjectControls.swift": 1,
+    # The project line's folders switch: what it changes, in one sentence.
+    "BoardLines.swift": 1,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way. The title itself is the second.
     "BoardQueueRow.swift": 2,
@@ -74,7 +75,6 @@ HELP_SITES = {
     # A branch's line in the Deploy group: what it cuts, the hash and the
     # folder (27 Dec 2026).
     "DeployGroupView.swift": 1,
-    "DraftsSheet.swift": 2,
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.
     "FleetTileView.swift": 1,

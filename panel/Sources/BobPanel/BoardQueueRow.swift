@@ -74,8 +74,8 @@ struct BoardQueueRow: View {
     let cards: [BoardCard]
     /// One line each, or a block each.
     let lines: Bool
-    /// The one project chosen. Its group is drawn with no card in it too:
-    /// how many agents may work there is set here.
+    /// The one project chosen: its figures and its counter stand in the line
+    /// above the columns, so its group has no heading here.
     let singleProject: String?
     let revealed: String?
     let refusals: [String: String]
@@ -113,14 +113,10 @@ struct BoardQueueRow: View {
         }
     }
 
-    /// The projects with a group, top to bottom: the ones with a card here,
-    /// or the one chosen.
-    static func groups(_ cards: [BoardCard], chosen: String?, board: Board) -> [String] {
+    /// The projects with a card here, top to bottom.
+    static func groups(_ cards: [BoardCard]) -> [String] {
         var out: [String] = []
         for card in cards where !out.contains(card.project) { out.append(card.project) }
-        if let chosen, out.isEmpty, board.queueLines.contains(where: { $0.project == chosen }) {
-            out = [chosen]
-        }
         return out
     }
 
@@ -148,7 +144,7 @@ struct BoardQueueRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: lines ? 0 : 6) {
-            ForEach(Self.groups(cards, chosen: singleProject, board: board), id: \.self) {
+            ForEach(Self.groups(cards), id: \.self) {
                 section($0)
             }
         }
@@ -157,7 +153,7 @@ struct BoardQueueRow: View {
     @ViewBuilder
     private func section(_ project: String) -> some View {
         let whole = Self.line(project, in: board)
-        groupHeading(project)
+        if project != singleProject { groupHeading(project) }
         ForEach(Self.drawn(cards.filter { $0.project == project }, held: held[project]),
                 id: \.card.id) { one in
             row(one.card, place: one.place, in: whole)

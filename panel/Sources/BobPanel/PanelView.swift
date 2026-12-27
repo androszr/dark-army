@@ -748,7 +748,11 @@ struct PanelView: View {
             banners: { WindowBanners(client: client, openRefusal: sidebarFolded
                               ? nav.agentNotes[.chief] ?? nav.agentNotes[.delivery]
                                   ?? nav.agentNotes[.support] ?? ""
-                              : "") },
+                              : "",
+                              paused: nav.spot.place == .board
+                                  ? client.snapshot.board.mergeTrips.filter {
+                                      board.showsProject($0.project)
+                                  } : []) },
             content: { content(needs: needs) },
             column: { chiefColumn() })
         .onChange(of: pageCovered) { _, _ in publishCommandState() }
@@ -1755,6 +1759,7 @@ struct PanelView: View {
             if now.place == .board {
                 PanelAnalytics.track("board_viewed", ["layout": board.drawnLayout])
             }
+            if old.place == .board { board.shipOpen = false }
             if old.place.isTerminalPlace != now.place.isTerminalPlace {
                 PanelAnalytics.track("terminals_toggled", ["open": terminalsOpen])
             }
@@ -1889,6 +1894,10 @@ struct PanelView: View {
                       onSetIsolation: { root, on in
                           Panel.send(action: "set_board_isolation_root",
                                      value: ["root": root, "enabled": on])
+                      },
+                      onOpenGoal: { id in
+                          autopilot.selected = id
+                          goPlace(.autopilot, via: .chip)
                       })
                 // Compared by identity, so a client frame that rebuilds this
                 // view does not re-run the board (`BoardView`'s `==`).
@@ -3748,8 +3757,8 @@ struct PanelView: View {
             nav.go(.board)
             let state = board
             state.disarm()
-            state.reviewMergeAllArmed = true
             state.show(stage: .done)
+            state.holdMergeAll(client: client)
         case "mission_control":
             goPlace(.leads)
         case "model_router":
@@ -3807,8 +3816,8 @@ struct PanelView: View {
                 PanelUsage.shared.stamp(.dashboard)
                 nav.go(.board)
                 board.disarm()
-                board.reviewMergeAllArmed = true
                 board.show(stage: .done)
+                board.holdMergeAll(client: client)
             },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true })

@@ -270,5 +270,12 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(rung(false, true, true, true), .closeLook)
         XCTAssertEqual(rung(false, false, true, true), .clearSearch)
         XCTAssertEqual(rung(false, false, false, true), .clearChoice)
+        // Ship closes after the quick look, and once.
+        func ship(look: Bool) -> RailLayout.EscapeRung {
+            RailLayout.escapeRung(editing: false, filterActive: false, boardLook: look,
+                                  boardShip: true, boardSearching: true)
+        }
+        XCTAssertEqual(ship(look: true), .closeLook)
+        XCTAssertEqual(ship(look: false), .closeShip)
     }
 }

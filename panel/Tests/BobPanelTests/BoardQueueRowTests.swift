@@ -133,10 +133,8 @@ final class BoardQueueRowTests: XCTestCase {
         let figures = QueueLine(project: "alpha", queued: 3, queueLimit: 7, taken: 2, places: 4)
         XCTAssertEqual(BoardQueueRow.queuedWords(figures), "3 of 7 queued")
         XCTAssertEqual(BoardQueueRow.placeWords(figures), "2 working \u{00B7} 4 places")
-        var empty = board([])
-        empty.queueLines = [figures]
-        XCTAssertEqual(BoardQueueRow.groups([], chosen: "alpha", board: empty), ["alpha"])
-        XCTAssertEqual(BoardQueueRow.groups([], chosen: nil, board: empty), [])
+        XCTAssertEqual(BoardQueueRow.groups([]), [])
+        XCTAssertEqual(BoardQueueRow.groups(queue(2)).count, 1)
         let cards = Array(queue(3).reversed())
         let order = [cards[2].id, cards[0].id, cards[1].id]
         let drawn = BoardQueueRow.drawn(cards, held: .init(order: order, since: Date()))

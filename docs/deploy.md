@@ -1,7 +1,7 @@
 # Deploy
 
-The board's **Deploy** group sits under Done on the Mac's board and the
-phone's. It lists, per project, what is merged to main but not yet on the
+The board's **Deploy** group sits in the Mac's Ship panel (the box in the
+Board's toolbar) and under Done on the phone. It lists, per project, what is merged to main but not yet on the
 project's remote: the cards whose merge commit is unpushed, the other commits
 beside them and the files nobody has committed. One press, **DEPLOY** on a
 project or **DEPLOY ALL**, reviews it, fixes what the review finds, checks it

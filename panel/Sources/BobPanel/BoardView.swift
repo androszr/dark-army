@@ -90,13 +90,13 @@ struct BoardView: View {
     /// What the board draws from: the board, the fleet rows its cards name,
     /// the card faces' board-wide facts — each republished only on change.
     @ObservedObject var feed: BoardFeed
-    /// The Done column's fetch state, which `doneEmptyLine` draws. Its own
+    /// The Done column's fetch state, which `doneEnd` draws. Its own
     /// publisher, observed here because the client no longer is.
     @ObservedObject var doneArchive: DoneArchive
     @ObservedObject var state: BoardState
     /// The held press (`LookPresses`): its card draws the word and seconds.
     @ObservedObject var presses = LookPresses.shared
-    /// START PROJECT on the Backlog heading. **Nil is how the press stays
+    /// *Start the planned cards* in the project's line. **Nil is how it stays
     /// absent** — launching switched off — and it is drawn only while the
     /// project picker names exactly one project, so there is a folder to
     /// aim at. Called with that project's root.
@@ -104,17 +104,20 @@ struct BoardView: View {
     /// *Agents at once* in the Queue: `(root, number)`, 0 for back to the
     /// machine's shared number.
     var onSetLimit: ((String, Int) -> Void)? = nil
-    /// The card-isolation switch on the In progress heading: `(root, on)`.
+    /// *Separate folders* in the project's line: `(root, on)`.
     /// Same single-project rule; drawn only for a git project.
     var onSetIsolation: ((String, Bool) -> Void)? = nil
+    /// *Open its page* in the goal's line: the goal card's id.
+    var onOpenGoal: ((String) -> Void)? = nil
     /// Each scroll of the board: its AppKit view, so a reveal can wait for the
     /// laid-out frame rather than guess a delay, and what a fold holds still.
     @State private var scrolls = BoardScrolls()
     /// Stepped when the width asks for another shape: a wider column is no
     /// reason to run this body again.
     @State private var shapeSteps = 0
-    /// What is merged and what is live, opened under the columns.
-    @State private var shipOpen = false
+    /// Whether Dark Army answers: no empty words before it has or while it
+    /// does not.
+    @State private var link = WindowLink.connecting
     /// The card the next reported frame should scroll to. Set by `reveal`,
     /// spent by the first frame the card reports (`revealLanded`), so the scroll
     /// happens once per reveal and never re-runs on every frame the scroll
@@ -123,8 +126,6 @@ struct BoardView: View {
     /// The question whose card had no tile drawn to ask at (a line scrolled
     /// far away): asked at the board's top edge instead.
     @State private var undrawnAsk: Int?
-    /// The tripped projects whose Resume press is in flight (`resume`).
-    @State private var resumingTrips: Set<String> = []
     /// The row heading drawn pinned over the top of the board, and how far
     /// the next row's heading has pushed it up (`pinnedHeading`). Written
     /// only when it changes, from the headings' reported frames.
@@ -142,11 +143,6 @@ struct BoardView: View {
     @State private var spots = BoardSpots()
     /// The quick look's card on the board, once it has been scrolled to.
     @State private var lookAt: CGRect?
-    /// The drafts list. `@State` on the view is enough — the sheet is modal,
-    /// and its own arms live inside it for `BoardCardSheet`'s stated reason:
-    /// a shared `BoardState` slot would leave something behind it armed after
-    /// it closed.
-    @State private var showingDrafts = false
     /// This redraw's `BoardVisible`, for the row functions — see
     /// `BoardVisible.Slot`.
     @State private var visibleSlot = BoardVisible.Slot()
@@ -156,7 +152,8 @@ struct BoardView: View {
     init(client: DaemonClient, state: BoardState,
          onStartProject: ((String) -> Void)? = nil,
          onSetLimit: ((String, Int) -> Void)? = nil,
-         onSetIsolation: ((String, Bool) -> Void)? = nil) {
+         onSetIsolation: ((String, Bool) -> Void)? = nil,
+         onOpenGoal: ((String) -> Void)? = nil) {
         self.client = client
         _feed = ObservedObject(wrappedValue: client.boardFeed)
         _doneArchive = ObservedObject(wrappedValue: client.doneArchive)
@@ -164,6 +161,7 @@ struct BoardView: View {
         self.onStartProject = onStartProject
         self.onSetLimit = onSetLimit
         self.onSetIsolation = onSetIsolation
+        self.onOpenGoal = onOpenGoal
     }
 
     private var board: Board { feed.board }
@@ -234,26 +232,32 @@ struct BoardView: View {
         _ = shapeSteps
         state.drawnLayout = arrangement == .lines ? "lines"
             : (arrangement == .stage ? "stages" : "columns")
-        return VStack(spacing: 0) {
-            MacOutcomeProjects(client: client)
-            if !board.available {
-                unavailable
-            } else if board.isStoreEmpty {
-                empty
-            } else {
-                createRow
-                mergeTripBanners
-                if visible.anyVisible || board.doneCount > 0 {
-                    boardArea
+        return ShipLayout {
+            VStack(spacing: 0) {
+                if board.available {
+                    linesAbove
+                    if let page = emptyPage { emptyPage(page) } else { boardArea }
+                } else if link == .connecting {
+                    LookLoading("Reading the board")
+                        .frame(maxHeight: .infinity)
                 } else {
-                    noMatches
+                    unavailable
                 }
+            }
+            if shipShown {
+                ShipPanel(count: BoardShip.count(board.deploy, shows: state.showsProject),
+                          close: { state.shipOpen = false }) { shipGroups }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Look.canvas)
-        .onChange(of: board) { _, new in
-            state.noteReviewMergeAllBusy(new)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scrolls.outer = $0 }
+        .onReceive(client.$link.removeDuplicates()) { link = $0 }
+        .onChange(of: board) { old, new in
+            state.noteMergeRun(new)
+            if BoardGoalRule.ends(state.goalFilter, before: old.cards, now: new.cards) {
+                state.setGoal("")
+            }
             state.reconcile(with: new)
             // A card that left the board takes its question with it.
             if let question = state.cardAsk,
@@ -299,6 +303,7 @@ struct BoardView: View {
                 .frame(width: 1, height: 1)
                 .modifier(CardAskPopover(question: askAtEdge ? state.cardAsk : nil,
                                          actions: actions))
+                .lookAsk(clearQuestion(.edge))
                 .allowsHitTesting(false)
         }
         .onChange(of: state.cardAsk) { _, question in
@@ -345,6 +350,7 @@ struct BoardView: View {
         if state.editing != nil || undrawnAsk == question.seq { return true }
         let row = holding(card)
         if !isOpen(row) { return true }
+        if row == .done { return !doneDrawn.contains(card.id) }
         let shown = BoardVisible.shown(
             visible.cards(row), column: row,
             expanded: row == .queue || state.rowCompact(row) || state.expandedRows.contains(row),
@@ -356,7 +362,7 @@ struct BoardView: View {
             waiting: state.waitingCards)
     }
 
-    /// Whether a card's epic, autopilot band or "No epic" section is folded in
+    /// Whether a card's epic or "No epic" section is folded in
     /// its row, so no tile of its own is drawn. `rowTiles`' own sectioning.
     static func foldedAway(_ card: BoardCard, row: BoardColumn, cards: [BoardCard],
                            epicIds: Set<String>, folds: Set<String>,
@@ -364,17 +370,11 @@ struct BoardView: View {
         // What waits for the person stands above every group.
         if waiting.contains(card.id) { return false }
         let cards = cards.filter { !waiting.contains($0.id) }
-        func goal(_ c: BoardCard) -> String {
-            BoardAutopilot.goal(of: BoardAutopilot.Member(id: c.id, kind: c.kind,
-                                                          goalId: c.goalId))
-        }
         let known = BoardEpics.groups(row.rawValue) ? epicIds : []
         let key: String
-        if !goal(card).isEmpty {
-            key = BoardAutopilot.foldKey(goal: goal(card), row: row.rawValue)
-        } else if known.contains(card.epicId) {
+        if known.contains(card.epicId) {
             key = card.epicId
-        } else if cards.contains(where: { !goal($0).isEmpty || known.contains($0.epicId) }) {
+        } else if cards.contains(where: { known.contains($0.epicId) }) {
             key = BoardEpics.looseKey(row.rawValue)
         } else {
             return false
@@ -390,34 +390,6 @@ struct BoardView: View {
         else {
             state.cardAsk = nil
             return
-        }
-    }
-
-    // MARK: - Paused projects
-
-    /// One banner per tripped project the filter shows, above the rows: the
-    /// daemon's line and a Resume button (`MergeTripBanner`).
-    @ViewBuilder
-    private var mergeTripBanners: some View {
-        ForEach(board.mergeTrips.filter { state.showsProject($0.project) }) { trip in
-            MergeTripBanner(trip: trip,
-                            refusal: state.refusals[trip.root] ?? "",
-                            busy: resumingTrips.contains(trip.root)) {
-                resume(trip)
-            }
-        }
-    }
-
-    /// The press: one request, the refusal kept against the project, then a
-    /// fresh reading (`InboxView.write`'s shape).
-    private func resume(_ trip: MergeTrip) {
-        guard !resumingTrips.contains(trip.root) else { return }
-        resumingTrips.insert(trip.root)
-        Task { @MainActor in
-            let result = await client.boardMergeTripResume(root: trip.root)
-            state.refusals[trip.root] = result.ok ? "" : result.detail
-            resumingTrips.remove(trip.root)
-            await client.refresh()
         }
     }
 
@@ -613,130 +585,171 @@ struct BoardView: View {
     }
 
 
-    /// The one empty state (Q9, `Blankslate`), with the log one press away:
-    /// the log is where the reason is.
+    // MARK: - Nothing to draw
+
+    /// A page in the columns' place, or nil while there is a card to show, a
+    /// part still being read, or nobody answering.
+    private enum EmptyPage { case store, search, project }
+
+    private var emptyPage: EmptyPage? {
+        guard !visible.anyVisible, !link.isSilent else { return nil }
+        if board.isStoreEmpty { return .store }
+        if board.doneCount > 0 && doneArchive.state != .ready { return nil }
+        if state.searching { return .search }
+        return state.projectFilter.isEmpty ? nil : .project
+    }
+
+    @ViewBuilder
+    private func emptyPage(_ page: EmptyPage) -> some View {
+        switch page {
+        case .store:
+            LookEmptyPage(symbol: "rectangle.split.3x1", title: BlankslateCopy.boardEmptyHeading,
+                          detail: BlankslateCopy.boardEmptyLine,
+                          verb: LookVerb(id: "board.new_card", title: BlankslateCopy.boardEmptyAction,
+                                         symbol: "plus", role: .main,
+                                         key: WindowCommands.glyph(.newCard),
+                                         action: openNewCard))
+        case .search:
+            LookEmptyPage(symbol: "magnifyingglass", title: "No cards match", detail: noMatchWords,
+                          verb: LookVerb(id: "board.clear_search", title: "Clear search",
+                                         symbol: "xmark", role: .outlined, key: "esc") {
+                              state.clearSearch()
+                          })
+        case .project:
+            LookEmptyPage(symbol: "folder", title: BlankslateCopy.boardProjectHeading,
+                          detail: BlankslateCopy.boardProjectLine,
+                          verb: LookVerb(id: "board.all_projects",
+                                         title: BlankslateCopy.boardProjectAction,
+                                         role: .outlined) { state.clearProjectFilter() })
+        }
+    }
+
+    private var noMatchWords: String {
+        if let named = CardToken.parseAll(state.query) {
+            return named.count > 1 ? "Those cards are no longer on the board."
+                                   : "That card is no longer on the board."
+        }
+        return BoardSearchTokens.typed(state.query)
+            ? "\u{201C}\(state.query)\u{201D} is not in a title or a summary."
+            : "Take a label out of the search field to see more."
+    }
+
+    /// The board's file cannot be read; the log says why.
     private var unavailable: some View {
-        Blankslate(mark: .symbol("exclamationmark.triangle"),
-                   heading: BlankslateCopy.boardUnavailableHeading,
-                   line: BlankslateCopy.boardUnavailableLine,
-                   action: BlankslateAction(title: BlankslateCopy.boardUnavailableAction) {
-                       Panel.send(action: "open_log")
-                   })
-            .background(Theme.well)
+        LookFailed(title: BlankslateCopy.boardUnavailableHeading,
+                   detail: BlankslateCopy.boardUnavailableLine,
+                   retry: { Task { await client.refresh() } },
+                   openLog: { Panel.send(action: "open_log") })
+            .frame(maxHeight: .infinity)
     }
 
-    /// The one empty state (Q9). The absence is explained rather than left
-    /// mysterious: Codex and Grok have no channel, so they cannot author
-    /// cards and there is no second route. Never drawn while nothing is
-    /// enrolled — the first-run checklist covers the board then (B5).
-    private var empty: some View {
-        Blankslate(mark: .symbol("rectangle.split.3x1"),
-                   heading: BlankslateCopy.boardEmptyHeading,
-                   line: BlankslateCopy.boardEmptyLine,
-                   action: BlankslateAction(title: BlankslateCopy.boardEmptyAction) {
-                       state.openComposer(defaultProject: defaultProject,
-                                          defaultRoot: defaultRoot,
-                                          offeredTools: board.tools,
-                               preferredTool: board.defaultTool)
-                   })
-            .background(Theme.well)
+    /// Whether an empty column says so: never under a search, before its
+    /// cards were read or while nobody answers.
+    private func saysEmpty(_ column: BoardColumn) -> Bool {
+        guard visible.cards(column).isEmpty, !state.searching, !link.isSilent else { return false }
+        return column != .done || doneCount == 0 || doneArchive.state == .ready
     }
 
-    /// Hairline lives here so the chrome block has exactly one rule under
-    /// it, not two a band apart.
-    private var createRow: some View {
-        GlassGroup(spacing: 8) {
-        HStack(spacing: 8) {
-            Button {
-                state.openComposer(defaultProject: defaultProject,
-                                   defaultRoot: defaultRoot,
-                                   offeredTools: board.tools,
-                               preferredTool: board.defaultTool)
-            } label: {
-                Text("+ New card")
-            }
-            .buttonStyle(GlassOutlineButtonStyle())
-            .clickable()
-            // Absent rather than inert at zero, the house rule: a button that
-            // can do nothing is a row the ⋯ menu's sweep took four out for.
-            if !state.drafts.isEmpty {
-                Button {
-                    showingDrafts = true
-                } label: {
-                    Text("Drafts (\(state.drafts.count))")
-                }
-                .buttonStyle(GlassOutlineButtonStyle())
-                .clickable()
-            }
-            Spacer()
+    private func columnEmpty(_ column: BoardColumn) -> some View {
+        var verb: LookVerb?
+        if column == .prep {
+            verb = LookVerb(id: "empty.prep", title: "New card", role: .plain, action: openNewCard)
+        } else if let feeder = column.feeder {
+            verb = LookVerb(id: "empty.\(column.rawValue)", title: "Open \(feeder.title)",
+                            role: .plain) { state.show(stage: feeder) }
         }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .backgroundUnlessGlass(Theme.bar)
-        .overlay(alignment: .bottom) {
-            GlassReader { on in
-                if !on { Rectangle().fill(Theme.hair).frame(height: 1) }
-            }
-        }
-        // A sheet on the panel window, not a second `NSWindow`. `CardWindow` became a window so a half-typed card
-        // could be *minimised and left*; a drafts list is pick-one-and-dismiss
-        // with nothing to leave open, and a window would cost a controller, a
-        // key-monitor guard and a widened SSE occlusion gate for a surface
-        // that gains nothing from any of them.
-        .sheet(isPresented: $showingDrafts) {
-            DraftsSheet(client: client, state: state)
-                .cursorAffordances(true)
-        }
+        return BoardColumnEmpty(words: column.caption, verb: verb)
     }
 
-    private var noMatches: some View {
-        VStack(spacing: 8) {
-            Text("No cards match")
-                .lookFont(.lead, .semibold)
-                .foregroundStyle(Look.text)
-            Text(CardToken.parseAll(state.query).map {
-                    $0.count > 1 ? "Those cards are no longer on the board."
-                                 : "That card is no longer on the board."
-                 }
-                 ?? (BoardSearchTokens.typed(state.query)
-                     ? "\u{201C}\(state.query)\u{201D} is not in a title or a summary."
-                     : "Take a label out of the search field to see more."))
-                .lookFont(.body)
-                .foregroundStyle(Look.muted)
-                .multilineTextAlignment(.center)
-            if state.searching {
-                Button("Clear search") { state.clearSearch() }
-                    .buttonStyle(.look(.plain))
-                    .clickable()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
+    private func openNewCard() {
+        state.openComposer(defaultProject: defaultProject, defaultRoot: defaultRoot,
+                           offeredTools: board.tools, preferredTool: board.defaultTool)
     }
 
     private var doneCount: Int { board.doneCount }
 
-    /// Which rows are drawn folded right now, search overrides included —
-    /// the same list the row stack's identity is built from.
-    private var doneScope: BulkClearDoneScope {
-        BulkClearDoneScope(board: board)
+    // MARK: - The lines above the columns
+
+    private func reading(_ card: BoardCard) -> CardStateReading {
+        CardStateRule.read(card, facts: BoardTileFacts.stateFacts(
+            card: card, board: board, row: { feed.rows[$0] }, rowsAt: feed.rowsTime),
+                           now: feed.frameTime)
     }
 
-    /// The scope the open confirmation was armed with: every project or one.
-    private var armedDoneScope: BulkClearDoneScope? {
-        switch state.clearDoneGate {
-        case .firstConfirmation(let scope), .finalConfirmation(let scope),
-             .requesting(let scope), .awaitingSnapshot(let scope):
-            return scope
-        case .idle:
-            return nil
+    /// The chosen project, the running goal and what merging several cards
+    /// came to, in every layout.
+    @ViewBuilder
+    private var linesAbove: some View {
+        let goals = BoardGoalRule.ordered(
+            BoardGoalRule.running(board.cards, shows: state.showsProject), first: state.goalShown)
+        let run = state.mergeRun
+        if state.singleProject != nil || !goals.isEmpty || run != nil || !state.draftNotice.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                if let project = state.singleProject { projectLine(project) }
+                if let goal = goals.first {
+                    BoardGoalLine(
+                        client: client, goal: goal, others: Array(goals.dropFirst()),
+                        filtered: state.goalFilter == goal.id,
+                        only: { on in
+                            if on != (state.goalFilter == goal.id) { state.setGoal(goal.id) }
+                        },
+                        show: { id in
+                            state.goalShown = id
+                            if !state.goalFilter.isEmpty, state.goalFilter != id { state.setGoal(id) }
+                        },
+                        openPage: onOpenGoal)
+                }
+                if let run {
+                    // Done's own column draws the sending while it is open.
+                    if run.sending && !isOpen(.done) { sending(run) }
+                    if !run.sending || run.ids.count > run.batch.count { mergeResult(run) }
+                }
+                if !state.draftNotice.isEmpty {
+                    LookBanner(tone: .plain, title: state.draftNotice,
+                               verb: LookVerb(id: "drafts.notice", title: "Close", role: .quiet) {
+                                   state.draftNotice = ""
+                               })
+                }
+            }
+            .padding(.horizontal, Self.margin)
+            .padding(.top, 10)
         }
     }
 
-    private func armDone(_ scope: BulkClearDoneScope) {
-        state.armClearDone(scope: scope)
-        open(.done)
+    private func projectLine(_ project: String) -> some View {
+        let facts = BoardProjectFacts.read(
+            project, board: board, report: { state.refusals[$0] ?? "" },
+            planned: { reading($0).kind == .planned })
+        return BoardProjectLine(client: client, facts: facts, setLimit: onSetLimit,
+                                setIsolation: onSetIsolation, start: onStartProject,
+                                closeReport: { state.refusals[facts.root] = "" })
+            .id(facts.root)
+    }
+
+    private func sending(_ run: BoardMergeRun) -> some View {
+        BoardMergeSending(run: run) { state.mergeRun?.stopped = true }
+    }
+
+    private func mergeResult(_ run: BoardMergeRun) -> some View {
+        let byId = Dictionary(board.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return BoardMergeResult(
+            rows: run.rows(byId, archiveReady: doneArchive.state == .ready,
+                           refusals: state.refusals, reading: reading),
+            verb: { resultVerb(byId[$0]) },
+            open: { id in if let card = byId[id] { state.openEditor(card, client: client) } },
+            close: { if state.mergeRun?.sending == false { state.mergeRun = nil } })
+    }
+
+    /// The card's own button, away while its press waits for Undo.
+    private func resultVerb(_ card: BoardCard?) -> LookVerb? {
+        guard let card, let main = CardMainVerb.of(card, board: feed.chrome) else { return nil }
+        let verb = CardMainVerb.word(main)
+        let press = BoardCardActions.pressID(card.id, verb.rawValue)
+        guard presses.current?.id != press, !actions.facts(card).taken.contains(verb)
+        else { return nil }
+        return LookVerb(id: press, title: CardVerbWords.title(verb), role: .outlined) {
+            actions.press(verb, card, via: .row)
+        }
     }
 
     // MARK: - Columns, one stage, or lines
@@ -747,10 +760,10 @@ struct BoardView: View {
         Group {
             switch arrangement {
             case .lines: rows
-            case .stage: withShipLine { oneStage }
+            case .stage: oneStage
             case .columns:
                 if case .columns(let open, let strips)? = shape {
-                    withShipLine { columns(open: open, strips: strips) }
+                    columns(open: open, strips: strips)
                 } else {
                     Color.clear
                 }
@@ -790,12 +803,13 @@ struct BoardView: View {
         return displayed.filter(isOpen).map { column in
             let all = visible.cards(column)
             if column == .queue {
-                let ids = BoardQueueRow.groups(all, chosen: nil, board: board).flatMap { project in
+                let ids = BoardQueueRow.groups(all).flatMap { project in
                     BoardQueueRow.drawn(all.filter { $0.project == project },
                                         held: state.queueHeld[project]).map(\.card.id)
                 }
                 return .init(id: column.rawValue, cards: ids)
             }
+            if column == .done { return .init(id: column.rawValue, cards: doneDrawn) }
             let shown = BoardVisible.shown(
                 all, column: column,
                 expanded: state.rowCompact(column) || state.expandedRows.contains(column),
@@ -938,7 +952,8 @@ struct BoardView: View {
     private func cardScroll(_ column: BoardColumn) -> some View {
         cardDrop(column, ScrollView(.vertical) {
             redraw(column) {
-                if column == .queue { queueRow } else { rowTiles(column) }
+                if saysEmpty(column) { columnEmpty(column) }
+                else if column == .queue { queueRow } else { rowTiles(column) }
             }
             .id(RowStackIdentity(revealEpoch: revealEpoch,
                                  projects: state.projectFilter.sorted()))
@@ -1057,27 +1072,6 @@ struct BoardView: View {
             column.rawValue, launching: board.dispatchEnabled && card.sessionId.isEmpty)
     }
 
-    /// The line under the columns, and what it opens over at most half the
-    /// height. Absent where nothing is merged and nothing is live.
-    private func withShipLine<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let words = BoardShipLine.words(
-            deploy: board.deploy,
-            live: board.live.available
-                ? board.live.cards.filter { state.showsProject($0.project) }.count : 0)
-        return BoardShipLayout {
-            content()
-            VStack(spacing: 0) {
-                if let words {
-                    Rectangle().fill(Look.line).frame(height: 1)
-                    BoardShipLine(words: words, open: shipOpen) { shipOpen.toggle() }
-                    if shipOpen {
-                        ScrollView(.vertical) { shipGroups }
-                    }
-                }
-            }
-        }
-    }
-
     /// What is merged but not yet sent out and what is live (docs/deploy.md).
     /// Not a column: no card moves into either. A row that names a card finds
     /// it on the board, or opens it once it is live.
@@ -1086,6 +1080,8 @@ struct BoardView: View {
             DeployGroupView(client: client, feed: feed, state: state,
                             onCard: { id in
                                 if let card = board.cards.first(where: { $0.id == id }) {
+                                    // Over the columns it would hide the card.
+                                    if BoardShip.over(scrolls.outer) { state.shipOpen = false }
                                     reveal(card)
                                 }
                             })
@@ -1156,7 +1152,6 @@ struct BoardView: View {
                 // Where the last part ends: its heading stops pinning here.
                 Color.clear.frame(height: 0)
                     .modifier(anchorProbe(BoardScrollAnchor.rowsEndKey, .done))
-                shipGroups
             }
             // A reveal lays the board out afresh (`revealEpoch`) so the
             // revealed card reports a frame to scroll to even when the search
@@ -1170,41 +1165,6 @@ struct BoardView: View {
         .coordinateSpace(name: Self.scrollSpace)
         .overlay(alignment: .top) { pinnedHeading }
         .clipped()
-    }
-
-    /// What the Done heading says when the row under it draws nothing.
-    ///
-    /// The count this line names is store-wide, so a blank row beneath it is
-    /// the one thing this must never leave unexplained. Until the archive has
-    /// landed the row is *incomplete*, not empty, and it says so; a fetch
-    /// that failed says that and offers to ask again. Only once the archive is
-    /// in hand is the old sentence the honest one — a search that matched
-    /// nothing.
-    @ViewBuilder
-    private var doneEmptyLine: some View {
-        switch doneArchive.state {
-        case .loading:
-            LoadingLine(text: "Reading the \(doneCount) finished items…",
-                        font: Theme.mono(10), color: Theme.faint)
-        case .failed:
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Could not read the finished items.")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Retry") { client.retryDoneArchive() }
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.phosphor)
-                    .clickable()
-            }
-        case .ready:
-            Text("\(doneCount) Done items exist across all projects, "
-                 + "but none are in this search or recent preview.")
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     /// One part's heading in the lines view: the chevron, name, number and
@@ -1273,42 +1233,25 @@ struct BoardView: View {
         .accessibilityAction(.default, fold))
     }
 
-    /// What stands under a heading: what an empty column is for, the one
-    /// project's controls, and Done's questions.
+    /// What stands under a heading: in the lines view what an empty part says,
+    /// and Done's Review & merge and what its clearing came to.
     @ViewBuilder
     private func headingExtras(_ column: BoardColumn, folded: Bool = false) -> some View {
-        // The caption shows only while the column is empty, and says what
-        // its heading does (UI audit B6): an occupied one explains itself.
-        if visible.cards(column).isEmpty {
+        if state.compactCards, saysEmpty(column) {
             Text(column.caption)
                 .lookFont(.detail)
                 .foregroundStyle(Look.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        if !folded { projectControl(column) }
         if column == .done && !folded {
-            reviewMergeAllControl
-            if doneCount > 0 && board.hasSafeDoneClearToken {
-                clearDoneControl(scope: armedDoneScope ?? doneScope)
-            }
-            // Also when a narrowed heading reads "\u{2026}" over a failed fetch:
-            // the heading waits on the finished list, so the Retry that
-            // fetches it must be on screen even with some Done cards shown.
-            if doneCount > 0
-                && (visible.cards(.done).isEmpty
-                    || (visible.narrowed && doneArchive.state == .failed)) {
-                doneEmptyLine
-            }
+            mergeAllControl
+            clearDoneLine
         }
     }
 
     /// `+` on the Prep heading: the composer, whose card lands in Prep.
     private var newCardButton: some View {
         Button {
-            state.openComposer(defaultProject: defaultProject,
-                               defaultRoot: defaultRoot,
-                               offeredTools: board.tools,
-                               preferredTool: board.defaultTool)
+            openNewCard()
         } label: {
             Image(systemName: "plus")
                 .lookFont(.body, .semibold)
@@ -1331,17 +1274,13 @@ struct BoardView: View {
     }
 
     /// What a heading's `⋯` and its right-click list holds, each only where it
-    /// can act: Select…, Review & merge all and Clear done (one project's, or
-    /// every project's), Queue's own switch and number, and Fold column. An
-    /// item that asks draws its question under the heading.
+    /// can act: Select…, Review & merge and Clear finished cards (one
+    /// project's, or every project's), Queue's own switch, and Fold column.
     @ViewBuilder
     private func columnMenuItems(_ column: BoardColumn) -> some View {
         let canSelect = offersSelect(column, chrome: feed.chrome)
             && state.pick.column != column.rawValue
-        let mergeAll = column == .done && state.reviewMergeAllBatch.isEmpty
-            && !ReviewMergeAll.ids(board.cards).isEmpty
-        let clearDone = column == .done && doneCount > 0
-            && board.hasSafeDoneClearToken && state.clearDoneGate == .idle
+        let mergeAll = column == .done ? offeredMerges.count : 0
         if canSelect {
             Button("Select\u{2026}") {
                 open(column)
@@ -1350,24 +1289,23 @@ struct BoardView: View {
             }
             .clickable()
         }
-        if mergeAll {
-            Button("Review & merge all") {
-                state.disarm()
-                state.reviewMergeAllArmed = true
+        if mergeAll > 0 {
+            Button("Review & merge \(mergeAll)") {
                 open(column)
+                state.holdMergeAll(client: client, presses: presses)
             }
             .clickable()
         }
-        if clearDone { clearDoneMenuItems }
+        if column == .done, offersClear {
+            Menu("Clear finished cards") {
+                clearDoneMenuItems(at: arrangement == .lines || !isOpen(.done) ? .edge : .heading)
+            }
+        }
         if column == .queue {
             Toggle("Start queued cards automatically", isOn: Binding(
                 get: { board.autostartEnabled },
                 set: { Panel.send(action: "set_board_autostart", value: $0) }))
                 .clickable()
-            if let root = overriddenRoot, let onSetLimit {
-                Button("Use the shared number of agents") { onSetLimit(root, 0) }
-                    .clickable()
-            }
             if !isOpen(.backlog) {
                 Button("Open Backlog") { open(.backlog) }
                     .clickable()
@@ -1384,14 +1322,6 @@ struct BoardView: View {
         }
     }
 
-    /// The chosen project's folder while it runs on a number of its own.
-    private var overriddenRoot: String? {
-        guard let project = state.singleProject,
-              let root = board.queueLines.first(where: { $0.project == project })?.root,
-              board.parallelOverrides[root] != nil else { return nil }
-        return root
-    }
-
     /// Bring a column's cards on screen, in whatever shape the board has.
     private func open(_ column: BoardColumn) {
         guard !isOpen(column) else { return }
@@ -1403,10 +1333,7 @@ struct BoardView: View {
         arrangement == .columns || column == .queue
             || (offersSelect(column, chrome: feed.chrome)
                 && state.pick.column != column.rawValue)
-            || (column == .done
-                && ((state.reviewMergeAllBatch.isEmpty && !ReviewMergeAll.ids(board.cards).isEmpty)
-                    || (doneCount > 0 && board.hasSafeDoneClearToken
-                        && state.clearDoneGate == .idle)))
+            || (column == .done && (!offeredMerges.isEmpty || offersClear))
     }
 
     @ViewBuilder
@@ -1422,59 +1349,25 @@ struct BoardView: View {
             .fixedSize()
             .clickable()
             .accessibilityLabel("\(column.title) actions")
+            .lookAsk(column == .done ? clearQuestion(.heading) : .constant(nil))
         }
     }
 
-    /// Done's two clears: one project's, listed by name with its number,
+    /// Clear finished cards: one project's, listed by name with its number,
     /// and every project's. Menu rows, so the hand is inert on them.
     @ViewBuilder
-    private var clearDoneMenuItems: some View {
-        if !board.doneScopes.isEmpty {
-            Menu("Clear done in one project") {
-                ForEach(DoneScopeMenu.ordered(
-                    board.doneScopes, filter: state.projectFilter)) { one in
-                    Button(DoneScopeMenu.title(one, among: board.doneScopes)) {
-                        armDone(BulkClearDoneScope(
-                            one, among: board.doneScopes))
-                    }
-                    .clickable()
-                }
+    private func clearDoneMenuItems(at place: BoardState.ClearDonePlace) -> some View {
+        ForEach(DoneScopeMenu.ordered(board.doneScopes, filter: state.projectFilter)) { one in
+            Button("In " + DoneScopeMenu.title(one, among: board.doneScopes)) {
+                state.armClearDone(scope: BulkClearDoneScope(one, among: board.doneScopes),
+                                   at: place)
             }
-        }
-        Button("Clear done in every project…") { armDone(doneScope) }
             .clickable()
-    }
-
-    /// The one project's control a heading carries: Start project under
-    /// Backlog, separate folders under In progress. Drawn only where the
-    /// picker has named **one** project and its cards name a folder.
-    @ViewBuilder
-    private func projectControl(_ column: BoardColumn) -> some View {
-        if let project = state.singleProject {
-            switch column {
-            case .backlog:
-                let ready = board.backlog(in: project)
-                let root = BoardProjectControls.projectRoot(cards: ready)
-                if let onStartProject, !root.isEmpty {
-                    StartProjectButton(report: state.refusals[root] ?? "") {
-                        onStartProject(root)
-                    }
-                    .padding(.top, 4)
-                }
-            case .inProgress:
-                // A project with nothing running still decides where its next
-                // Start works. Its state is the daemon's, off the cards.
-                let cards = board.cards.filter { $0.project == project }
-                let root = BoardProjectControls.projectRoot(cards: cards)
-                let isolation = BoardProjectControls.isolationState(cards: cards)
-                if let onSetIsolation, !root.isEmpty, !isolation.isEmpty {
-                    IsolationSwitch(on: isolation == "on") { onSetIsolation(root, $0) }
-                        .padding(.top, 2)
-                }
-            case .prep, .queue, .done:
-                EmptyView()
-            }
         }
+        Button("In every project (\(doneCount))…") {
+            state.armClearDone(scope: BulkClearDoneScope(board: board), at: place)
+        }
+        .clickable()
     }
 
     /// One tile with its gap, drag and drop — what each row's grid draws,
@@ -1596,13 +1489,12 @@ struct BoardView: View {
     @ViewBuilder
     private func looseSection(_ column: BoardColumn, all: [BoardCard],
                               mine: [BoardTileItem], compact: Bool,
-                              known: Set<String>,
-                              title: String = BoardEpics.looseTitle) -> some View {
+                              known: Set<String>) -> some View {
         let key = BoardEpics.looseKey(column.rawValue)
         let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
                                             searching: !state.query.isEmpty)
         EpicHeading(
-            epicId: key, title: title, count: mine.count, folded: folded,
+            epicId: key, title: BoardEpics.looseTitle, count: mine.count, folded: folded,
             showsStart: false, inPrep: 0, renaming: false,
             showsMenu: false, report: "",
             onToggle: { keepInPlace(key, column) { state.toggleEpicFold(key, known: known) } },
@@ -1620,48 +1512,6 @@ struct BoardView: View {
                 }
             }
         }
-    }
-
-    /// One goal's autopilot band in a row: a tray headed
-    /// `Autopilot · <goal>`, with the goal's stage bar across the whole
-    /// board, folding per goal and per row (`BoardAutopilot.foldKey`). No
-    /// START, no menu and no drop: the pilot decides what belongs to a goal.
-    @ViewBuilder
-    private func autopilotSection(_ goalId: String, column: BoardColumn,
-                                  mine: [BoardTileItem], compact: Bool,
-                                  known: Set<String>) -> some View {
-        let key = BoardAutopilot.foldKey(goal: goalId, row: column.rawValue)
-        let goal = board.cards.first { $0.id == goalId }
-        let slot = Dictionary(uniqueKeysWithValues:
-            BoardEpics.stageRows.enumerated().map { ($0.element, $0.offset) })
-        let stages = board.cards.lazy
-            .filter { $0.goalId == goalId && $0.id != goalId }
-            .reduce(into: BoardEpics.stageRows.map { _ in 0 }) { acc, card in
-                if let at = slot[card.column] { acc[at] += 1 }
-            }
-        let folded = BoardEpics.drawnFolded(key, folds: state.epicFolds,
-                                            searching: !state.query.isEmpty)
-        VStack(alignment: .leading, spacing: 8) {
-            EpicHeading(
-                epicId: key,
-                title: BoardAutopilot.title(goalTitle: goal?.title ?? ""),
-                count: visible.cards(column).filter { $0.goalId == goalId || $0.id == goalId }.count,
-                folded: folded,
-                showsStart: false, inPrep: 0, renaming: false,
-                showsMenu: false, stages: stages, report: "",
-                onToggle: { keepInPlace(key, column) { state.toggleEpicFold(key, known: known) } },
-                onStart: {}, onRename: { _ in }, onBeginRename: {}, onDelete: {},
-                onDropCards: { _ in })
-                .modifier(anchorProbe(key, column))
-            if !folded {
-                RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine) {
-                    ForEach(mine) { item in
-                        tileCell(item, column: column, compact: compact)
-                    }
-                }
-            }
-        }
-        .modifier(BoardGroupEdge(accent: true, tight: arrangement == .columns))
     }
 
     /// One epic's heading and, unless folded, its tiles.
@@ -1715,14 +1565,15 @@ struct BoardView: View {
                 }
             }
         }
-        .modifier(BoardGroupEdge(accent: false, tight: arrangement == .columns))
+        .modifier(BoardGroupEdge(tight: arrangement == .columns))
     }
 
     /// One column's cards: what waits for the person, then its groups. Tiles
     /// one under the other in a column, two beside each other in a stage, a
     /// line each in the lines view. **No scroll of its own**.
     private func rowTiles(_ column: BoardColumn) -> some View {
-        let all = visible.cards(column)
+        // Done's finished cards stand folded at its end (`doneEnd`).
+        let all = column == .done ? doneCards(doneTail.top) : visible.cards(column)
         // A compact row draws every card: a line is cheap to lay out, and
         // a row held back at `rowTileCap` could not be read for what is
         // worth starting, which is what the lines are for.
@@ -1740,31 +1591,10 @@ struct BoardView: View {
         // skips content whose data is unchanged (`BoardTileItem`), and so
         // does `RowCardStack`, which is handed the same items for that
         // reason.
-        let atEdge = askAtEdge
-        let items = cards.map { card in
-            BoardTileItem(card: card,
-                          facts: BoardTileFacts(
-                              card: card, state: state, chrome: feed.chrome,
-                              board: board, row: { feed.rows[$0] },
-                              now: feed.frameTime, rowsAt: feed.rowsTime,
-                              press: presses.current,
-                              askAtEdge: atEdge),
-                          chrome: feed.chrome,
-                          face: BoardRowDensity.face(compact: compact))
-        }
+        let items = tileItems(cards, compact: compact)
         let epicIds = Set(board.epics.map(\.id))
-        // The fold store is shared with the epics and pruned to what is
-        // known, so every autopilot band on the board counts as known.
-        let goalsOnBoard = Set(board.cards.map {
-            BoardAutopilot.goal(of: BoardAutopilot.Member(id: $0.id, kind: $0.kind,
-                                                          goalId: $0.goalId))
-        }.filter { !$0.isEmpty })
-        let known = epicIds.union(goalsOnBoard.flatMap { goal in
-            BoardColumn.allCases.map { BoardAutopilot.foldKey(goal: goal, row: $0.rawValue) }
-        })
         let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
-        // What waits for the person stands above every group; then one band
-        // per goal, and the person's own cards below them.
+        // What waits for the person stands above every group.
         let plan = BoardRowPlan(cards, waiting: state.waitingCards, epicIds: epicIds,
                                 grouped: grouped)
         let sections = plan.sections
@@ -1779,23 +1609,13 @@ struct BoardView: View {
                 }
                 .padding(.bottom, arrangement == .stage ? 8 : 0)
             }
-            ForEach(plan.bands, id: \.goal) { band in
-                autopilotSection(band.goal, column: column,
-                                 mine: band.ids.compactMap { byId[$0] },
-                                 compact: compact, known: known)
-            }
             ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
                 switch section {
                 case .loose(let ids):
                     let mine = ids.compactMap { byId[$0] }
-                    if !plan.bands.isEmpty && !BoardEpics.hasEpics(sections) {
-                        if !mine.isEmpty {
-                            looseSection(column, all: all, mine: mine, compact: compact,
-                                         known: known, title: BoardAutopilot.ownTitle)
-                        }
-                    } else if BoardEpics.hasEpics(sections) {
+                    if BoardEpics.hasEpics(sections) {
                         looseSection(column, all: all, mine: mine, compact: compact,
-                                     known: known)
+                                     known: epicIds)
                     } else {
                         RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: mine) {
                             ForEach(mine) { item in
@@ -1806,7 +1626,7 @@ struct BoardView: View {
                 case .epic(let epicId, let ids):
                     let mine = ids.compactMap { byId[$0] }
                     epicSection(epicId, column: column, all: all, mine: mine,
-                                compact: compact, known: known, tally: tally)
+                                compact: compact, known: epicIds, tally: tally)
                 }
             }
             gapView(column, beforeId: tailBefore, axis: .horizontal)
@@ -1824,6 +1644,7 @@ struct BoardView: View {
                 .clickable()
                 .accessibilityLabel("Show all \(all.count) cards in \(column.title)")
             }
+            if column == .done { doneEnd(compact: compact) }
         }
         .padding(.horizontal, compact ? 12 : 8)
         .padding(.bottom, 8)
@@ -1831,136 +1652,224 @@ struct BoardView: View {
         .background { if targeted { Rectangle().fill(Look.accentSoft) } }
     }
 
-    /// One press for every Done card offered Review & merge — armed, then
-    /// confirmed, because each ends in a merge onto main. Drawn only while at
-    /// least one card is offered (or the presses are still going out).
-    @ViewBuilder
-    private var reviewMergeAllControl: some View {
-        let ids = ReviewMergeAll.ids(board.cards)
-        let inFlight = !state.reviewMergeAllBatch.isEmpty
-        let progress = ReviewMergeAll.progress(
-            batch: state.reviewMergeAllBatch, cards: board.cards,
-            seenBusy: state.reviewMergeAllSeenBusy, refused: state.reviewMergeAllRefusedIds)
-        if (!ids.isEmpty && state.reviewMergeAllArmed) || inFlight
-            || !state.reviewMergeAllRefusals.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                if inFlight {
-                    // Pressed: the button stays, dimmed and inert, and the
-                    // line under it counts the batch down.
-                    Button(ReviewMergeAll.label(count: progress.total, armed: false)) {}
-                        .buttonStyle(AlarmOutline(color: Theme.faint))
-                        .allowsHitTesting(false)
-                        .opacity(0.5)
-                        .accessibilityLabel("Review and merge all, in progress")
-                    Text(ReviewMergeAll.progressLine(done: progress.done,
-                                                     total: progress.total))
-                        .font(Theme.mono(11, weight: .medium))
-                        .foregroundStyle(Theme.faint)
-                } else if !ids.isEmpty && state.reviewMergeAllArmed {
-                    // Armed from the heading's `⋯`: the inline pair (B2).
-                    HStack(spacing: 8) {
-                        Text(ReviewMergeAll.label(count: ids.count, armed: true))
-                            .font(Theme.Text.meta.prose(.medium))
-                            .foregroundStyle(Theme.attention)
-                        Button("Cancel") { state.reviewMergeAllArmed = false }
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
-                            .clickable()
-                        Button("Review & merge \(ids.count)") {
-                            PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row,
-                                                       column: BoardColumn.done.rawValue)
-                            Task { await state.reviewMergeAll(ids, client: client) }
-                        }
-                        .buttonStyle(AlarmOutline(variant: .primary, size: 11))
-                        .clickable()
-                    }
-                }
-                ForEach(state.reviewMergeAllRefusals, id: \.self) { line in
-                    Text(line)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.alarm)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    // MARK: - Done
+
+    /// Done as it is drawn: what still wants somebody, today's and older.
+    private var doneTail: BoardDoneTail {
+        BoardDoneTail.split(
+            visible.cards(.done).map { .init(id: $0.id, finishedAt: $0.knownFinishedAt) },
+            finished: state.finishedCards, now: Date())
+    }
+
+    private func doneCards(_ ids: [String]) -> [BoardCard] {
+        BoardVisible.arranged(visible.cards(.done), ids)
+    }
+
+    /// A search, a goal's cards and a revealed one open what they need.
+    private var todayOpen: Bool { state.mergedOpen || state.searching }
+    private var olderOpen: Bool { state.olderOpen || state.searching }
+
+    /// Done's cards with something drawn of their own, top first: what waits
+    /// stands before the rest.
+    private var doneDrawn: [String] {
+        let tail = doneTail
+        return tail.top.filter(state.waitingCards.contains)
+            + tail.top.filter { !state.waitingCards.contains($0) }
+            + tail.drawn(todayOpen: todayOpen, olderOpen: olderOpen)
+    }
+
+    /// The end of Done: today's, the older ones, and clearing them.
+    private func doneEnd(compact: Bool) -> some View {
+        let tail = doneTail
+        return VStack(alignment: .leading, spacing: 2) {
+            if !tail.today.isEmpty {
+                BoardTailHeading(words: BoardDoneTail.todayWords(tail.today.count),
+                                 open: todayOpen) { state.mergedOpen.toggle() }
+                if todayOpen { tailCards(tail.today, compact: compact) }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 10)
+            if !tail.older.isEmpty {
+                BoardTailHeading(words: BoardDoneTail.olderWords(tail.older.count, open: olderOpen),
+                                 open: olderOpen) { state.olderOpen.toggle() }
+                if olderOpen { tailCards(tail.older, compact: compact) }
+            }
+            archiveLine
+            if offersClear {
+                Menu { clearDoneMenuItems(at: .foot) } label: {
+                    Text("Clear finished cards\u{2026}")
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(minHeight: Look.Size.control)
+                .clickable()
+                .lookAsk(clearQuestion(.foot))
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    /// The finished cards come apart from the rest: until they are here Done
+    /// is incomplete, never empty, and it says so.
+    @ViewBuilder
+    private var archiveLine: some View {
+        let missing = board.doneCount - board.cards.filter { $0.column == "done" }.count
+        if doneCount > 0 && (missing > 0 || visible.narrowed) {
+            switch doneArchive.state {
+            case .ready: EmptyView()
+            case .loading:
+                LookLoading(visible.narrowed ? "Reading the older cards"
+                                             : BoardDoneTail.readingWords(missing))
+                    .padding(.vertical, 6)
+            case .failed:
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Could not read the older cards. Nothing is lost.")
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                    LookVerbButton(verb: LookVerb(id: "done.retry", title: LookWords.tryAgain,
+                                                  symbol: "arrow.clockwise", role: .plain) {
+                        client.retryDoneArchive()
+                    }, size: .small)
+                }
+                .padding(6)
+            }
         }
     }
 
+    /// Finished cards, one line each: the lines view's own there, a short one
+    /// in a column. Lazy, because the older ones are the whole archive.
     @ViewBuilder
-    private func clearDoneControl(scope: BulkClearDoneScope) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if state.clearingDone {
-                HStack(spacing: 7) {
-                    AgentChatterView(.caret, wait: .clearingDone, seed: "clear-done",
-                                     spoken: "Clearing done items")
-                        .id("clear-done")
-                    Text(scope.root == nil ? "Clearing all Done items…"
-                         : "Clearing \(scope.displayName)'s Done items…")
-                        .font(Theme.mono(11, weight: .medium))
-                        .foregroundStyle(Theme.faint)
-                }
-            } else {
-                switch state.clearDoneGate {
-                case .idle:
-                    // The first press is the heading's `⋯` ▸ Clear done…
-                    EmptyView()
-
-                case .firstConfirmation:
-                    Text(scope.warning)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button("Keep done items") { state.cancelClearDone() }
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
-                            .clickable()
-                        Button(scope.confirmWord) {
-                            state.advanceClearDone(
-                                currentScope: scope.current(in: board))
-                        }
-                        .buttonStyle(AlarmOutline(color: Theme.danger))
-                        .clickable()
-                    }
-
-                case .finalConfirmation:
-                    Text(scope.finalWarning)
-                        .font(Theme.mono(10, weight: .medium))
-                        .foregroundStyle(Theme.alarm)
-                        .fixedSize(horizontal: false, vertical: true)
-                    // The final confirm sits one place further right than
-                    // the first, so the two presses never land on one spot.
-                    HStack(spacing: 8) {
-                        Button("Keep done items") { state.cancelClearDone() }
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
-                            .clickable()
-                        Spacer().frame(width: 24)
-                        Button(scope.finalWord) {
-                            clearAllDone(currentScope: scope.current(in: board))
-                        }
-                        .buttonStyle(AlarmOutline(color: Theme.danger))
-                        .clickable()
-                    }
-                case .requesting, .awaitingSnapshot:
-                    EmptyView()
-                }
+    private func tailCards(_ ids: [String], compact: Bool) -> some View {
+        let cards = doneCards(ids)
+        if compact {
+            let items = tileItems(cards, compact: true)
+            RowCardStack(compact: true, oneColumn: false, items: items) {
+                ForEach(items) { tileCell($0, column: .done, compact: true) }
             }
+        } else {
+            let atEdge = askAtEdge
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(cards) { tailLine($0, atEdge: atEdge) }
+            }
+        }
+    }
+
+    private func tailLine(_ card: BoardCard, atEdge: Bool) -> some View {
+        BoardTailLine(
+            card: card, kind: reading(card).kind, showsProject: state.singleProject == nil,
+            marked: state.pick.chosen == card.id || state.pick.ticked.contains(card.id),
+            glows: state.revealedCard == card.id, refusal: state.refusals[card.id] ?? "",
+            asking: !atEdge && state.cardAsk?.cardId == card.id ? state.cardAsk : nil,
+            actions: actions,
+            open: {
+                state.disarm()
+                if state.picks(card.id, NSEvent.modifierFlags) { return }
+                state.pick.choose(card.id)
+                state.openEditor(card, client: client)
+            })
+            .background { revealProbe(card) }
+            .background { BoardSpot(spots: spots, id: card.id) }
+            .modifier(BoardFrameReport(key: card.id))
+            .draggable(state.drag.carry(card.id))
+            .contextMenu {
+                BoardCardMenuItems(card: card, actions: actions, via: .contextMenu)
+            }
+    }
+
+    private func tileItems(_ cards: [BoardCard], compact: Bool) -> [BoardTileItem] {
+        let atEdge = askAtEdge
+        return cards.map { card in
+            BoardTileItem(card: card,
+                          facts: BoardTileFacts(
+                              card: card, state: state, chrome: feed.chrome,
+                              board: board, row: { feed.rows[$0] },
+                              now: feed.frameTime, rowsAt: feed.rowsTime,
+                              press: presses.current,
+                              askAtEdge: atEdge),
+                          chrome: feed.chrome,
+                          face: BoardRowDensity.face(compact: compact))
+        }
+    }
+
+    /// The cards of the shown projects one press reviews and merges; none
+    /// while a run is going out or its press waits for Undo.
+    private var offeredMerges: [String] {
+        guard state.mergeRun?.sending != true,
+              presses.current?.id.hasPrefix(BoardState.mergeAllPress) != true else { return [] }
+        return ReviewMergeAll.ids(board.cards.filter { state.showsProject($0.project) })
+    }
+
+    /// Done's top: one press for every card offered Review & merge, held with
+    /// Undo, or how many of them have gone.
+    @ViewBuilder
+    private var mergeAllControl: some View {
+        if let run = state.mergeRun, run.sending {
+            sending(run)
+        } else {
+            let count = offeredMerges.count
+            if count > 1 {
+                LookVerbButton(verb: LookVerb(id: "board.merge_all", title: "Review & merge \(count)",
+                                              symbol: "arrow.triangle.merge", role: .plain) {
+                    state.holdMergeAll(client: client, presses: presses)
+                }, size: .small)
+                .fixedSize()
+                .padding(.bottom, 4)
+            }
+        }
+    }
+
+    private var offersClear: Bool {
+        doneCount > 0 && board.hasSafeDoneClearToken && !state.clearingDone
+    }
+
+    /// The clearing while it runs, and why one did not.
+    @ViewBuilder
+    private var clearDoneLine: some View {
+        switch state.clearDoneGate {
+        case .requesting(let scope), .awaitingSnapshot(let scope):
+            HStack(spacing: 7) {
+                AgentChatterView(.caret, wait: .clearingDone, seed: "clear-done",
+                                 spoken: "Clearing done items")
+                    .id("clear-done")
+                Text(scope.root == nil ? "Clearing all Done items…"
+                     : "Clearing \(scope.displayName)'s Done items…")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+            }
+        case .idle, .asking:
             if !state.clearDoneRefusal.isEmpty {
                 Text(state.clearDoneRefusal)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.alarm)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
-        .allowsHitTesting(!state.clearingDone)
     }
 
-    private func clearAllDone(currentScope: BulkClearDoneScope) {
-        guard let expected = state.beginClearDone(currentScope: currentScope)
+    /// The one question before finished cards are deleted, drawn where it was
+    /// asked from. It holds the count and the token it named and has no
+    /// clock: a Done that changes closes it, saying so.
+    private func clearQuestion(_ place: BoardState.ClearDonePlace) -> Binding<LookAsk?> {
+        Binding(get: {
+            guard state.clearDonePlace == place,
+                  case .asking(let scope) = state.clearDoneGate else { return nil }
+            return LookAsk(id: "clear_done:\(scope.root ?? "")", title: scope.question,
+                           detail: scope.finalWarning, act: scope.finalWord,
+                           keep: "Keep them") { clearDone(scope, at: place) }
+        }, set: { ask in
+            guard ask == nil, case .asking = state.clearDoneGate else { return }
+            state.cancelClearDone()
+        })
+    }
+
+    private func clearDone(_ asked: BulkClearDoneScope, at place: BoardState.ClearDonePlace) {
+        // The pop-up closes before it acts, and closing keeps.
+        state.armClearDone(scope: asked, at: place)
+        guard let expected = state.beginClearDone(currentScope: asked.current(in: board))
         else { return }
         PanelUsage.shared.cardVerb(.clearDone, via: .row, column: BoardColumn.done.rawValue)
         Task { @MainActor in
@@ -1971,6 +1880,11 @@ struct BoardView: View {
             await client.refresh()
             state.reconcile(with: client.snapshot.board)
         }
+    }
+
+    private var shipShown: Bool {
+        state.shipOpen && BoardShip.offered(deploy: board.deploy, live: board.live,
+                                            shows: state.showsProject)
     }
 
     /// The drop target for order inside a column; hovering it draws the accent
@@ -2185,6 +2099,7 @@ extension BoardView: Equatable {
                 && (lhs.onStartProject == nil) == (rhs.onStartProject == nil)
                 && (lhs.onSetLimit == nil) == (rhs.onSetLimit == nil)
                 && (lhs.onSetIsolation == nil) == (rhs.onSetIsolation == nil)
+                && (lhs.onOpenGoal == nil) == (rhs.onOpenGoal == nil)
         }
     }
 }
@@ -2362,9 +2277,8 @@ struct EpicTally {
     }
 }
 
-/// The edge of an epic's or a goal's group.
+/// The edge of an epic's group.
 private struct BoardGroupEdge: ViewModifier {
-    let accent: Bool
     let tight: Bool
 
     func body(content: Content) -> some View {
@@ -2373,8 +2287,7 @@ private struct BoardGroupEdge: ViewModifier {
             .padding(.horizontal, tight ? 6 : 12)
             .padding(.vertical, 8)
             .overlay {
-                shape.strokeBorder(accent ? Look.accent : Look.line, lineWidth: 1)
-                    .opacity(accent ? 0.5 : 1)
+                shape.strokeBorder(Look.line, lineWidth: 1)
                     .allowsHitTesting(false)
             }
             .padding(.vertical, 4)

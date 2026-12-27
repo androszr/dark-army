@@ -1,12 +1,10 @@
-import SwiftUI
+import Foundation
 
-/// The controls the board's headings carry when the project picker has named
-/// **one** project: Start project under Backlog and separate folders under In
-/// progress; and the figures behind *Agents at once* in the Queue
-/// (`BoardQueueRow`).
+/// The figures behind the line above the columns when the project picker has
+/// named **one** project (`BoardProjectLine`).
 ///
 /// **Absent, never inert.** With zero or several projects ticked there is no
-/// folder to aim a press at, so neither control is drawn.
+/// folder to aim a press at, so the line is not drawn.
 enum BoardProjectControls {
     /// How many agents may work at once in the project these cards belong
     /// to. **The daemon's own answer, picked up rather than computed**: every
@@ -37,57 +35,11 @@ enum BoardProjectControls {
         for card in cards where !card.isolation.isEmpty { return card.isolation }
         return ""
     }
-}
 
-/// `ISOLATE ON` / `ISOLATE OFF` on the In progress heading: whether a Start
-/// in this project works on its own branch in its own `.worktrees/` folder
-/// (`docs/card-worktrees.md`). `ProjectSwitchChip`'s shape; a press sends
-/// `set_board_isolation_root` on the panel's stdin/stdout channel —
-/// `preferences.json` is the menu-bar app's to write. Drawn only for a git
-/// project, so it is absent rather than inert everywhere else.
-struct IsolationSwitch: View {
-    let on: Bool
-    let onToggle: (Bool) -> Void
-
-    var body: some View {
-        ProjectSwitchChip(title: on ? "ISOLATE ON" : "ISOLATE OFF", on: on) {
-            onToggle(!on)
-        }
-        .fixedSize()
-        .accessibilityHint(on
-            ? "Each started card works on its own branch in its own folder; press to work in the main checkout instead"
-            : "Started cards work in the main checkout; press to give each its own branch and folder")
+    /// What separate folders means for the project's next Start
+    /// (`docs/card-worktrees.md`).
+    static func foldersHint(on: Bool) -> String {
+        on ? "Each started card works on its own branch in its own folder; press to work in the main checkout instead"
+           : "Started cards work in the main checkout; press to give each its own branch and folder"
     }
 }
-
-/// One press for the whole project, with the daemon's report of the last
-/// press drawn verbatim beneath it.
-struct StartProjectButton: View {
-    let report: String
-    let fire: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Button(action: fire) {
-                Text("Start project")
-                    .font(Theme.Text.meta.prose(.semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clickable()
-            .help("Start every planned card in this project, one after another")
-            if !report.isEmpty {
-                Text(report)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-

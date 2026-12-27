@@ -369,15 +369,13 @@ final class BoardCardActionsTests: XCTestCase {
 
     func testAQuestionInAFoldedSectionIsNotAtATile() {
         let epic = card("e") { $0.epicId = "ep" }
-        let goal = card("g") { $0.goalId = "goal" }
         let loose = card("l")
-        let all = [epic, goal, loose]
+        let all = [epic, loose]
         func folded(_ card: BoardCard, _ folds: Set<String>, searching: Bool = false) -> Bool {
             BoardView.foldedAway(card, row: .backlog, cards: all, epicIds: ["ep"],
                                  folds: folds, searching: searching)
         }
         XCTAssertTrue(folded(epic, ["ep"]))
-        XCTAssertTrue(folded(goal, [BoardAutopilot.foldKey(goal: "goal", row: "backlog")]))
         XCTAssertTrue(folded(loose, [BoardEpics.looseKey("backlog")]))
         XCTAssertFalse(folded(epic, []))
         XCTAssertFalse(folded(epic, ["ep"], searching: true))

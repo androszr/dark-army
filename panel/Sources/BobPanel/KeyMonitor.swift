@@ -340,6 +340,7 @@ extension AppDelegate {
                                              listOpen: self.keys.listOpen,
                                              columnOpen: self.windowNav.column.overlayOpen,
                                              boardLook: onBoard && self.boardState.look != nil,
+                                             boardShip: onBoard && self.boardState.shipOpen,
                                              boardSearching: onBoard && self.boardState.searching,
                                              boardPicked: onBoard && !self.boardState.pick.isEmpty,
                                              detailOpen: self.keys.detailOpen,
@@ -358,6 +359,8 @@ extension AppDelegate {
                     self.windowNav.column.overlayOpen = false
                 case .closeLook:
                     self.boardState.look = nil
+                case .closeShip:
+                    self.boardState.shipOpen = false
                 case .clearSearch:
                     self.boardState.clearSearch()
                 case .clearChoice:

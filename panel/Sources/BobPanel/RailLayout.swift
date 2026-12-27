@@ -84,6 +84,8 @@ enum RailLayout {
         case closeColumn
         /// Close the board's quick look.
         case closeLook
+        /// Close the Ship panel beside the board.
+        case closeShip
         /// Clear the board's search and filters.
         case clearSearch
         /// Let go of the chosen card and the picked ones.
@@ -98,7 +100,8 @@ enum RailLayout {
 
     static func escapeRung(editing: Bool, filterActive: Bool,
                            listOpen: Bool = false, columnOpen: Bool = false,
-                           boardLook: Bool = false, boardSearching: Bool = false,
+                           boardLook: Bool = false, boardShip: Bool = false,
+                           boardSearching: Bool = false,
                            boardPicked: Bool = false,
                            detailOpen: Bool = false,
                            drilledIn: Bool = false) -> EscapeRung {
@@ -106,6 +109,7 @@ enum RailLayout {
         if listOpen { return .closeList }
         if columnOpen { return .closeColumn }
         if boardLook { return .closeLook }
+        if boardShip { return .closeShip }
         if boardSearching { return .clearSearch }
         if boardPicked { return .clearChoice }
         if detailOpen { return .deselect }

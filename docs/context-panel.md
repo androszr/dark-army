@@ -193,8 +193,8 @@ full-width page in the board's place (`RailLayout.LeftPane.history`), no page co
 headline naming where cards lose time, three figures with their change on the
 previous range, a trend of waiting-for-you against agent-working
 with release lines and shaded rule spans, cards finished per day, **What to do
-next** (each line's one button: Review & merge all arms the Done heading's bulk
-button for the person's confirm, Lead Agents opens the chat, the model router
+next** (each line's one button: Review & merge all is held
+with Undo, its result above the board, Lead Agents opens the chat, the model router
 opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
 per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
 colours only). Then the lower panels (By project, By model,
@@ -432,12 +432,10 @@ draws from `DaemonClient.boardFeed`, not the client. Folds persist in
 `panel-position.json` as `board_column_flips`. The rule is `BoardRowFold`, byte-equal with the
 phone's `BoardView.swift` (`test_board_rows.py`); a search overrides a
 fold, and a folded one takes a drop. **The board never moves under the reader**: eager columns, the pressed heading anchors (`keepInPlace`), the order holds under a drag or an open list. Epics: `BoardEpics`
-(`docs/epics.md`). **Autopilot cards draw apart** (`BoardAutopilot`, Mac only): in every
-column a goal card and the cards its pilot filed (`goal_id`) come first, one
-tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
-per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
-or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+(`docs/epics.md`). The chosen project, the running goal and what merging came
+to are lines above the columns, Done ends in its finished cards folded, and
+**Ship** opens from the toolbar: `docs/panel-window-contract.md`, *Above,
+beside and at the end of the columns*. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
@@ -627,13 +625,13 @@ where `channel` is true. And **deletion**, armed then confirmed; `BoardState`
 keeps `armed` and `deleteArmed` as **separate** slots.
 
 **A half-typed composer survives its own close** (`Drafts.swift`,
-`DraftsSheet.swift`). `BoardState.bankComposerDraft()` writes a row to
+`DraftsMenu.swift`). `BoardState.bankComposerDraft()` writes a row to
 `card-drafts.json` and releases the staging folder *without* removing it;
 autosave every `CardDrafts.autosaveInterval` (10s) covers `PanelExit`'s `now`
 route. An empty composer discards (`worthKeeping`: any typed field, or a staged
 file). A successful create removes the row **before** `keepStagedAttachments()`
-clears `stagingId`. A `DRAFTS (n)` button sits beside + NEW CARD, absent at
-zero. **The store is panel-local and the daemon never reads, serves or
+clears `stagingId`. The arrow beside New card lists them, absent at
+zero; a deletion is held with Undo. **The store is panel-local and the daemon never reads, serves or
 snapshots it** — its entire involvement is `card-drafts.json` in
 `paths._PRIVATE_FILES`.
 

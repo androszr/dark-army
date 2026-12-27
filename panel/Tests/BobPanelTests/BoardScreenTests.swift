@@ -153,6 +153,16 @@ final class BoardScreenTests: XCTestCase {
                 state.select(in: "backlog", holding: Set(ids))
                 for id in ids.prefix(3) { state.pick.toggle(id) }
             }),
+            ("everything", NSSize(width: 1240, height: 820), { state in
+                state.projectFilter = Set(snapshot.board.cards.first.map { [$0.project] } ?? [])
+                let done = snapshot.board.cards.filter { $0.column == "done" }
+                state.mergeRun = BoardMergeRun(
+                    ids: done.prefix(3).map(\.id), batch: done.prefix(3).map(\.id), sent: 3,
+                    sending: false)
+                state.mergedOpen = true
+            }),
+            ("ship", NSSize(width: 1440, height: 900), { $0.shipOpen = true }),
+            ("ship-narrow", NSSize(width: 960, height: 700), { $0.shipOpen = true }),
         ]
         for (name, size, change) in shots {
             let client = DaemonClient()

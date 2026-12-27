@@ -127,36 +127,48 @@ struct OutcomeEditor: View {
     }
 }
 
+/// One project's outcomes, in the pop-up under its line's three dots.
 struct MacOutcomeProjects: View {
     @ObservedObject var client: DaemonClient
-    @State private var root = ""
-    @State private var expanded = false
+    let project: String
+    let root: String
     @State private var report: OutcomeReport?
+    @State private var read = false
     @State private var lastFetch = Date.distantPast
+
     var body: some View {
-        DisclosureGroup("Project outcomes · last 30 UTC days", isExpanded: $expanded) {
-            Picker("Project", selection: $root) {
-                Text("Choose a project").tag("")
-                ForEach(client.snapshot.board.projects, id: \.root) { project in
-                    Text(project.name).tag(project.root)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(project) \u{00B7} outcomes")
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+            Text("The last 30 UTC days")
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+            if let report {
+                OutcomeSummaryView(report: report)
+            } else if read {
+                Text("The outcomes could not be read.")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
+            } else {
+                LookLoading("Reading the outcomes")
             }
-            .clickable()
-            if let report { OutcomeSummaryView(report: report) }
         }
-        .padding(8)
-        .task(id: "\(expanded)-\(root)") { await load() }
-        .onChange(of: client.snapshot.board) { _, _ in if expanded { Task { await load() } } }
+        .padding(14)
+        .frame(width: 360, alignment: .leading)
+        .task(id: root) { await load() }
+        .onChange(of: client.snapshot.board) { _, _ in Task { await load() } }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
-            if expanded && Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
+            if Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
         }
     }
+
     private func load() async {
-        guard expanded, !root.isEmpty else { report = nil; return }
         lastFetch = Date()
         let wanted = root
         let fresh = await client.outcomeReport(root: wanted)
         guard !Task.isCancelled, root == wanted else { return }
-        report = fresh
+        report = fresh ?? report
+        read = true
     }
 }

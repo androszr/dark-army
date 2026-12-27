@@ -78,11 +78,6 @@ final class BoardColumnsTests: XCTestCase {
         XCTAssertEqual(BoardStageRule.steady(["b", "a"], held: nil), ["b", "a"])
     }
 
-    func testTheShipLineSaysWhatItOpens() {
-        XCTAssertNil(BoardShipLine.words(deploy: DeployGroup(), live: 0))
-        XCTAssertEqual(BoardShipLine.words(deploy: DeployGroup(), live: 3), "Live \u{00B7} 3")
-    }
-
     // MARK: - The Queue's drops and its counter
 
     func testADropInTheQueueTradesWithTheNearestReadyCard() {

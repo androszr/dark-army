@@ -351,8 +351,12 @@ struct WindowToolbar: View {
         if showsNewCard {
             out.append(LookBarButton(id: "new_card", symbol: "square.and.pencil",
                                      label: "New Card — \(WindowCommands.glyph(.newCard))",
+                                     menu: board.drafts.isEmpty && board.draftNotice.isEmpty ? nil
+                                         : { AnyView(BoardDraftsMenu(state: board,
+                                                                     newCard: onNewCard)) },
                                      action: onNewCard))
         }
+        if searchesBoard, let ship { out.append(ship) }
         out.append(LookBarButton(id: "column", symbol: "sidebar.right",
                                  label: columnHint, isOn: columnOpen,
                                  waiting: columnWaiting && !columnOpen, action: onColumn))
@@ -361,6 +365,19 @@ struct WindowToolbar: View {
                                      action: { moreShown = true }))
         }
         return out
+    }
+
+    /// The box: what is merged and not sent out, absent where there is
+    /// nothing to send and nothing live.
+    private var ship: LookBarButton? {
+        let shown = client.snapshot.board
+        guard BoardShip.offered(deploy: shown.deploy, live: shown.live,
+                                shows: board.showsProject) else { return nil }
+        let count = BoardShip.count(shown.deploy, shows: board.showsProject)
+        return LookBarButton(id: "ship", symbol: "shippingbox",
+                             label: "Ship — \(BoardShip.words(count))",
+                             isOn: board.shipOpen, count: count,
+                             action: { board.shipOpen.toggle() })
     }
 
     private var moreList: some View {

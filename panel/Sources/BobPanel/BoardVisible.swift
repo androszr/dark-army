@@ -188,20 +188,30 @@ struct BoardVisible: Equatable {
 
         /// Whether the drawn order is not the live one (`BoardStageRule.steady`).
         private(set) var heldBack = false
-        private var waitingFrom: (board: Board, rows: [String: FleetRow])?
+        private var readFrom: (board: Board, rows: [String: FleetRow])?
 
-        /// The cards whose own state waits for the person, worked out again
-        /// only when the board or the fleet rows changed.
-        private func waiting(_ board: Board, rows: [String: FleetRow],
-                             known: Set<String>) -> Set<String> {
-            if let from = waitingFrom, from.board == board, from.rows == rows { return known }
-            waitingFrom = (board, rows)
-            return Set(board.cards.filter { card in
-                CardStateRule.read(
+        /// The cards whose own state waits for the person, and Done's that are
+        /// finished with, worked out again only when the board or the fleet
+        /// rows changed.
+        private func read(_ board: Board, rows: [String: FleetRow], into state: BoardState) {
+            if let from = readFrom, from.board == board, from.rows == rows { return }
+            readFrom = (board, rows)
+            var waiting = Set<String>()
+            var finished = Set<String>()
+            for card in board.cards {
+                let now = CardStateRule.read(
                     card, facts: BoardTileFacts.stateFacts(
                         card: card, board: board, row: { rows[$0] }, rowsAt: 0),
-                    now: 0).waitsOnPerson
-            }.map(\.id))
+                    now: 0)
+                if now.waitsOnPerson { waiting.insert(card.id) }
+                if card.column == BoardColumn.done.rawValue,
+                   BoardDoneTail.finishedWith(now.kind, waits: now.waitsOnPerson,
+                                              unread: card.awaitsReview) {
+                    finished.insert(card.id)
+                }
+            }
+            state.waitingCards = waiting
+            state.finishedCards = finished
         }
 
         /// What `compute` reads, and nothing else.
@@ -218,8 +228,8 @@ struct BoardVisible: Equatable {
         /// when its inputs are unchanged. `hold` keeps the order on screen.
         func refresh(board: Board, state: BoardState, rows: [String: FleetRow] = [:],
                      hold: Bool = false) {
-            let waits = waiting(board, rows: rows, known: state.waitingCards)
-            state.waitingCards = waits
+            read(board, rows: rows, into: state)
+            let waits = state.waitingCards
             let now = Inputs(board: board, waiting: waits, projectFilter: state.projectFilter,
                              facets: state.facets, goal: state.goalFilter,
                              query: state.query)
@@ -243,30 +253,24 @@ struct BoardVisible: Equatable {
     }
 }
 
-/// How one row stands: what waits for the person, one band per goal, then its
-/// epics and the loose cards. The tiles and the arrow keys read the same one.
+/// How one row stands: what waits for the person, then its epics and the
+/// loose cards. The tiles and the arrow keys read the same one.
 struct BoardRowPlan {
     var first: [String] = []
-    var bands: [(goal: String, ids: [String])] = []
     var sections: [BoardEpics.Section] = []
 
     init(_ cards: [BoardCard], waiting: Set<String>, epicIds: Set<String>, grouped: Bool) {
         first = cards.map(\.id).filter(waiting.contains)
         let rest = cards.filter { !waiting.contains($0.id) }
-        bands = BoardAutopilot.split(rest.map {
-            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
-        }).bands
-        let inBands = Set(bands.flatMap(\.ids))
-        let own = rest.filter { !inBands.contains($0.id) }
         sections = grouped
-            ? BoardEpics.sections(own.map {
+            ? BoardEpics.sections(rest.map {
                 BoardEpics.Member(id: $0.id, epic: $0.epicId, rank: BoardEpics.rank($0.epicRank))
             }, known: epicIds)
-            : [.loose(own.map(\.id))]
+            : [.loose(rest.map(\.id))]
     }
 
     /// Whether the loose cards stand under a heading of their own.
-    var looseHeaded: Bool { !bands.isEmpty || BoardEpics.hasEpics(sections) }
+    var looseHeaded: Bool { BoardEpics.hasEpics(sections) }
 
     /// The cards with a tile, top first: a folded group's have none.
     func drawn(column: BoardColumn, folds: Set<String>, searching: Bool) -> [String] {
@@ -274,10 +278,6 @@ struct BoardRowPlan {
             BoardEpics.drawnFolded(key, folds: folds, searching: searching)
         }
         var out = first
-        for band in bands
-        where !folded(BoardAutopilot.foldKey(goal: band.goal, row: column.rawValue)) {
-            out += band.ids
-        }
         for section in sections {
             switch section {
             case .loose(let ids):
