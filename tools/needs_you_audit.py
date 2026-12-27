@@ -242,13 +242,21 @@ def buzzes(ledger, since, rows):
 
 
 def released_holds(lines):
-    """`(cards raised when Dark Army lost sight of a session's work, those it
-    took back because the work was seen going on)`."""
-    raised = back = 0
+    """`(cards raised when Dark Army lost sight of a session's work, those
+    whose session then went on by itself)`: each raise is judged by the next
+    `Needs-you ended` line of its session."""
+    raised = alone = 0
+    waiting = set()
     for _ts, text in lines:
-        raised += text.startswith("Raising the held ")
-        back += text.startswith("Withdrawing the held ")
-    return raised, back
+        if text.startswith("Raising the held "):
+            raised += 1
+            waiting.add(text.rpartition(" card for ")[2][:12])
+            continue
+        m = ENDED.match(text)
+        if m and m.group(1)[:12] in waiting:
+            waiting.discard(m.group(1)[:12])
+            alone += m.group(2) in ("machine_prompt", "self_resumed")
+    return raised, alone
 
 
 def main(argv=None):

@@ -287,7 +287,9 @@ final class FleetTilesTests: XCTestCase {
             sessionCards: shot.board.cardsBySession(), needsYou: [],
             refusals: ["card-s": "no terminal to open"])
         XCTAssertEqual(tiles(refused).filter { !$0.refusal.isEmpty }.map(\.id), ["card-s"])
-        XCTAssertEqual(try tile(refused, "card-s").refusal, "no terminal to open")
+        let host = mount(FleetTileView(tile: try tile(refused, "card-s"), ticking: false),
+                         height: tall)
+        XCTAssertGreaterThan(try words("no terminal to open", in: host).frame.height, 0)
         for id in ["main-s", "lead-s", "card-s", "review-s", "sup-s", "dead-s"] {
             XCTAssertTrue(try tile(sections, id).canJump, id)
         }

@@ -112,11 +112,18 @@ async def test_a_burst_is_one_call_and_a_still_number_is_none(monkeypatch):
     assert told == [1, 0]
     assert [n for n, _ in sent] == ["needs_you_cleared"]
     assert sent[0][1]["peak"] == 1 and sent[0][1]["held_by"] == "both"
-    # A fault keeps the last number, and says so once.
-    _show(d, by_name["a stopped agent"], monkeypatch)
-    assert d.needs_you_snapshot()["count"] == 1
-    monkeypatch.setattr(needs_you, "entries", lambda **_: 1 / 0)
-    assert d.needs_you_snapshot()["count"] == 1
+    # A fault serves no old number: the apps count their own lists, and the
+    # menu bar gets the waiting agents. Over, the count is told again.
+    _show(d, by_name["a check by hand"], monkeypatch)
+    d._needs_you_tell()
+    assert told == [1, 0, 1]
+    with monkeypatch.context() as broken:
+        broken.setattr(needs_you, "entries", lambda **_: 1 / 0)
+        assert d.needs_you_snapshot() == {"available": False}
+        d._needs_you_tell()
+        assert told[3:] == [0]
+    d._needs_you_tell()
+    assert told[4:] == [1]
 
 
 def test_the_section_rides_to_the_phone():

@@ -95,7 +95,11 @@ stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the
 Board with nowhere behind does nothing. The opening rule stands aside when a
 banner, a card, the talk bubble or a menu moved the window while it was away
 (`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
-that agent's tab. A refused Chief or Support open is said under the row, or as
+that agent's tab, and skips a place whose conversation has closed
+(`WindowNav.isOpen`). One that closes while it is on show, or a Lead's that
+Back returns to, says **This conversation has closed.** with a button to open
+it or the main Lead, and draws no composer
+(`PanelView.conversationClosed`): never another agent's conversation. A refused Chief or Support open is said under the row, or as
 a banner while the sidebar is folded. A picked agent chooses its place before
 the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
 terminal place on Terminals when its terminal is hosted, else on the Board;
