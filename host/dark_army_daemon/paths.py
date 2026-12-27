@@ -237,6 +237,10 @@ FAST_TRACKS_PATH = STATE_DIR / 'fast-tracks.json'
 # it is in _PRIVATE_FILES. A missing or damaged file reads as none, which asks
 # the person again and lands nothing more.
 FACTORY_FIXES_PATH = STATE_DIR / 'factory-fixes.json'
+# The raises of the test limits the person was asked for and said yes to
+# (daemon_test_limits.py): card ids and branches, so private. A missing or
+# damaged file reads as no yes.
+TEST_LIMITS_PATH = STATE_DIR / 'test-limits.json'
 # Review & merge in flight (daemon_board.py, `_save_review_merge_state`): the
 # bound reviewer per card, a SHIP waiting to merge and a press waiting its
 # turn, so a restart picks them up instead of offering the card again. Card
@@ -307,6 +311,15 @@ REVIEW_RUNS_DIR = STATE_DIR / "review-runs"
 # one row per run with the broker handle of its terminal, and the day each chore
 # last filed its one Prep card, so 0600 in the ring below like review-runs.json.
 MAINTENANCE_PATH = STATE_DIR / "maintenance.json"
+
+# The other Macs that run our tests (machine_link.py, `docs/testing-machines.md`):
+# the person's list, what each has shown, one line a run; and a folder a
+# machine with its own key, 0700 in ensure_state_dir(). An older build ignores
+# all of them.
+TEST_MACHINES_PATH = STATE_DIR / "test-machines.json"
+TEST_MACHINES_STATE_PATH = STATE_DIR / "test-machines-state.json"
+TEST_MACHINE_RUNS_PATH = STATE_DIR / "test-machine-runs.jsonl"
+TEST_MACHINES_DIR = STATE_DIR / "test-machines"
 
 #: The pilots' shared lessons about running a goal (`pilot_lessons.py`,
 #: `docs/pilot-lessons.md`): the current text and its last 30 versions.
@@ -460,7 +473,10 @@ DASHBOARD_MEMORY_NAME = "dashboard-memory.json"
 #: matter. It holds every project path and the full text of every instruction
 #: anybody queued on the board.
 _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
-                  FACTORY_FIXES_PATH.name,
+                  # The other Macs that run tests: addresses, card ids.
+                  TEST_MACHINES_PATH.name, TEST_MACHINES_STATE_PATH.name,
+                  TEST_MACHINE_RUNS_PATH.name,
+                  FACTORY_FIXES_PATH.name, TEST_LIMITS_PATH.name,
                   PTY_STOPS_PATH.name,
                   OFFSITE_ENV_PATH.name, OFFSITE_STATE_PATH.name,
                   SPEND_LAST_PATH.name,
@@ -712,6 +728,8 @@ def ensure_state_dir() -> Path:
             _restrict(SHUNT_EXEMPT_DIR, 0o700)
         if SHUNT_LEDGER_DIR.exists():
             _restrict(SHUNT_LEDGER_DIR, 0o700)
+        if TEST_MACHINES_DIR.exists():
+            _restrict(TEST_MACHINES_DIR, 0o700)
         if REVIEW_RUNS_DIR.exists():
             _restrict(REVIEW_RUNS_DIR, 0o700)
         if BACKUPS_DIR.exists():

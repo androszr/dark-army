@@ -61,6 +61,8 @@ struct DashboardView: View {
     var onNextWaiting: () -> Void = {}
     /// "All 6": the coral count's list.
     var onAllWaiting: () -> Void = {}
+    /// The testing machines tile: their page.
+    var onTestMachines: () -> Void = {}
 
     /// The last hour of machine readings, polled from
     /// `/api/vitals-history` while the dashboard is on screen.
@@ -174,11 +176,13 @@ struct DashboardView: View {
                             UsageDialRow(client: client, place: .dashboard)
                                 .padding(.horizontal, 12).padding(.vertical, 8)
                         }
+                        TestMachinesTile(snapshot: f.snapshot, open: onTestMachines)
                         bottomRow(f)
                         belowTheFold(f)
                     } else {
                         strip(f, proxy)
                         mainRow(f)
+                        TestMachinesTile(snapshot: f.snapshot, open: onTestMachines)
                         bottomRow(f)
                         belowTheFold(f)
                     }

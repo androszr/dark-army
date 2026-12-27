@@ -15,6 +15,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -2355,3 +2356,29 @@ def test_slowed_run_is_read_from_a_living_helpers_record(lock):
     dead.wait()
     record.write_text(json.dumps({"pid": dead.pid, "slowed": [[os.getpid(), "s"]]}))
     assert tool._slowed_now(lock) is False
+
+
+def test_another_mac_that_cannot_be_asked_changes_nothing(lock):
+    """`tools/other_mac.py` missing, broken or with nothing to say: the run
+    happens here, and not one line differs (`docs/testing-machines.md`)."""
+    tools = lock.parent / "tools"
+    shutil.copytree(REPO / "tools", tools, ignore=lambda _, names: [
+        n for n in names if n not in ("suite_lock.py", "quiet_mac.py", "run_tmp.py",
+                                      "phone_test_guard.py", "phone_run_check.py")])
+    pytest_there = lock.parent / "bin/pytest"
+    pytest_there.parent.mkdir()
+    pytest_there.write_text("#!/bin/sh\necho 3 passed; exit 1\n")
+    pytest_there.chmod(0o755)
+
+    def run():
+        done = subprocess.run(
+            [sys.executable, str(tools / "suite_lock.py"), "--", str(pytest_there),
+             *_load().HOST_SUITE_ARGS], text=True, capture_output=True, timeout=30)
+        return done.returncode, done.stdout, re.sub(r"\d+(\.\d+)?", "N", done.stderr)
+    alone = run()
+    assert alone[0] == 1 and "3 passed" in alone[1]
+    (lock.parent / "test-machines.json").write_text('{"machines": []}')
+    for text in (None, "raise SystemError", "def go(*args): 1 / 0", "def go(*args): pass"):
+        if text is not None:
+            (tools / "other_mac.py").write_text(text)
+        assert run() == alone, text

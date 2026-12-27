@@ -242,6 +242,35 @@ CONFLICT_NOTE = ("Merge needs you: merging {0} into this card's branch stopped "
 #: `.format(code, log)` — the exit code or "timed out", and the log's path.
 CHECKS_FAILED_NOTE = ("Merge needs you: the project's merge checks failed "
                       "({0}) — see {1}.")
+#: The merge check's limit on tests (`docs/test-budget.md`):
+#: `.format(what of, what it is over by, log)`.
+TEST_LIMIT_NOTE = ("Merge needs you: this change adds more {0} than it "
+                   "removes{1}. It goes back to take some out, or the Chief "
+                   "Agent asks you for a yes — see {2}.")
+#: What the assistant who gets it back does about it.
+TEST_LIMIT_ORDERS = (
+    "This is the limit on tests (docs/test-budget.md), not a failing test. The "
+    "`test budget:` lines in that log say what is owed. Bring the main line in "
+    "first; if budget.json conflicts, run `python3 tools/suite_budget.py "
+    "settle`. Then `python3 tools/suite_budget.py card` says what this branch "
+    "still owes and `suggest` lists tests that could go: read each before "
+    "taking it out, never a protected one, or fold new cases into existing "
+    "tests. Only where the work cannot do with fewer, run `ask-raise` and give "
+    "the line it prints in your answer: the Chief Agent asks the person with "
+    "it. merge-check.sh on this branch does not predict the limit's answer.")
+#: Added to a conflict's orders where the project holds the limit's tool.
+TEST_LIMIT_CONFLICT_ORDERS = (
+    "If host/tests/budget/budget.json is in conflict, never edit it by hand: "
+    "`python3 tools/suite_budget.py settle` writes it, then `git add` it. "
+    "Whether the branch is inside the limit on tests, `python3 "
+    "tools/suite_budget.py card` says; merge-check.sh on the branch does not.")
+#: A test can print such a line too, so only these shapes reach a person.
+_LIMIT_OWED_RE = re.compile(
+    r"^(?:merge check: )?test budget: (host|panel|phone|other) is over: "
+    r"still owes ([0-9]{1,6}) tests and ([0-9]{1,6}\.[0-9]{1,2}) s$", re.M)
+LIMIT_PARTS = {"host": "the main part", "panel": "the Mac window",
+               "phone": "the iPhone", "other": "the helper scripts"}
+_FAILED_CHECK_RE = re.compile(r"^merge check: ([A-Za-z0-9_.-]{1,40}) failed\b", re.M)
 #: The fix helper is in the folder / is not.
 HELPER_AT_WORK_SUFFIX = " An assistant is working on it in the card's folder."
 #: Another session (not Dark Army's Fix assistant) holds the folder open.
@@ -802,7 +831,7 @@ _CHECK_SKIP_RE = re.compile(r"^merge check: skipped ([A-Za-z0-9_.-]+)\b")
 #: Words in a gate's key that read better spelled out.
 _CHECK_WORDS = {"ios": "iOS", "a11y": "accessibility", "ui": "UI",
                 "api": "API", "e2e": "end-to-end", "test": "tests",
-                "macos": "macOS", "swift": "Swift", "xcode": "Xcode"}
+                "budget": "limit", "macos": "macOS", "swift": "Swift", "xcode": "Xcode"}
 
 
 def check_label(key) -> str:
@@ -812,6 +841,35 @@ def check_label(key) -> str:
     if words and words[-1] == "gate":
         words = words[:-1]
     return " ".join(_CHECK_WORDS.get(w, w) for w in words) or "a check"
+
+
+def red_notes(text: str, failure, log: str) -> tuple:
+    """What a red merge check says: `(on the card, to the next reviewer)`, from
+    the log's text and its path. Pure."""
+    found = _FAILED_CHECK_RE.findall(text)
+    # Said again at the log's end, so once is enough.
+    owed = [o for o in dict.fromkeys(_LIMIT_OWED_RE.findall(text))
+            if int(o[1]) or float(o[2])]
+    # The gate's own red, or a host run that is red on the limit and no test.
+    alone = not found or found[0] == "test_budget" or found[0] == "host_tests" \
+        and "\ntest budget: red" in text \
+        and not re.search(r"^(?:FAILED|ERROR) ", text, re.M)
+    if owed and alone:
+        # A train's log holds several cards' numbers: none is said then.
+        several = len({o[0] for o in owed}) < len(owed) or len(set(
+            re.findall(r"^merge check: at fault: (\S+)$", text, re.M))) > 1
+        over = "" if several else " (too many: " + "; ".join(
+            "%s, %s" % (LIMIT_PARTS[suite], " and ".join(
+                [f"{tests} tests"] * (int(tests) > 0)
+                + [f"{seconds} seconds"] * (float(seconds) > 0)))
+            for suite, tests, seconds in owed) + ")"
+        what = "tests" if any(int(o[1]) for o in owed) else "tests or test time"
+        return (TEST_LIMIT_NOTE.format(what, over, log),
+                f"the change adds more {what} than it removes{over}; the log is "
+                f"at {log}. {TEST_LIMIT_ORDERS}")
+    label = check_label(found[0]) if found else failure
+    return (CHECKS_FAILED_NOTE.format(failure, log),
+            LANDING_RED_NOTE.format(label, log))
 
 
 class CheckProgress:

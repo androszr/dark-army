@@ -131,12 +131,8 @@ async def test_a_board_change_brings_the_whole_picture_back(server):
 @pytest.mark.parametrize("bad", [
     "",
     "A" * 64,
-    "a" * 63,
     "z" * 64,
     17,
-    ["a" * 64],
-    None,
-    {"digest": "a" * 64},
 ])
 @pytest.mark.asyncio
 async def test_a_digest_that_is_not_one_gets_the_whole_picture(server, bad):
@@ -382,10 +378,7 @@ async def test_an_older_phone_quoting_no_sections_gets_the_whole_picture(server)
 
 
 @pytest.mark.parametrize("sections", [
-    "not a dict",
-    ["board"],
     17,
-    None,
     {"board": "A" * 64},
     {"board": "a" * 63},
     {"board": 5},

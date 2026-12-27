@@ -18830,6 +18830,8 @@ class BoardVerbsMixin:
                     ["/bin/bash", script], cwd=path,
                     env={**worktrees.setup_env(None, root, path, card_id,
                                                branch),
+                         **(self._limits_env(card_id, branch)
+                            if rel == merges.MERGE_CHECK_SCRIPT else {}),
                          **(extra_env or {})},
                     stdin=subprocess.DEVNULL, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=True)
@@ -20747,17 +20749,13 @@ class BoardVerbsMixin:
                 await job.put_back()
                 return
             if failure:
-                await job.abandon(
-                    "checks_failed",
-                    merges.CHECKS_FAILED_NOTE.format(failure, log),
-                    reason="red")
+                said, landing = await loop.run_in_executor(
+                    None, self._lane_red_notes_sync, log, failure)
+                await job.abandon("checks_failed", said, reason="red")
                 # No next round in a folder git would not put back: its
                 # reviewer would commit onto no branch. That stop stands.
                 if lanes and await self._folder_on_branch(path, branch):
-                    label = await loop.run_in_executor(
-                        None, self._lane_failed_check_sync, log, failure)
-                    self._lane_landing_set(cid, (
-                        "red", merges.LANDING_RED_NOTE.format(label, log)))
+                    self._lane_landing_set(cid, ("red", landing))
                 return
             self._landing_checked = {
                 **(getattr(self, "_landing_checked", None) or {}),
@@ -20997,6 +20995,7 @@ class BoardVerbsMixin:
         the tip merged), clear the card's memory of both, and say so. A
         folder the release kept is put back on its branch and keeps it."""
         cid = str(card.get("id") or "")
+        await self._limits_used(branch)
         await self._maybe_release_worktree({"id": cid}, merging=True)
         after = await self._board_call("get", cid) or {}
         folder_kept = bool(str(after.get("worktree_path") or ""))

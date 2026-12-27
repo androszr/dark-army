@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -43,6 +44,11 @@ def _git(cwd: Path, *args: str) -> str:
 def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
           extra_env: dict[str, str] | None = None,
           script: Path = GATE) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["bash", str(script), *args], cwd=cwd or repo,
+                          env=_gate_env(scratch, extra_env), capture_output=True, text=True)
+
+
+def _gate_env(scratch: Path, extra_env: dict[str, str] | None = None) -> dict[str, str]:
     # The helper's pytest boots carry no plugin autoload: the throwaway repo
     # needs none, and each boot was 1.5 s of xdist/asyncio/timeout imports.
     # The suite lock is a scratch file and the re-entry variable is dropped, so
@@ -59,8 +65,7 @@ def _gate(repo: Path, scratch: Path, *args: str, cwd: Path | None = None,
                DARK_ARMY_CRASH_DIR=str(scratch / "crashes"),
                DARK_ARMY_CRASH_WAIT="0")
     env.update(extra_env or {})
-    return subprocess.run(["bash", str(script), *args], cwd=cwd or repo,
-                          env=env, capture_output=True, text=True)
+    return env
 
 
 @pytest.fixture(scope="module")
@@ -2747,6 +2752,88 @@ def test_a_full_run_without_closing_is_refused(touched_env):
     assert [r["gate"] for r in _ledger(scratch)] == ["pytest-full"]
 
 
+# `gate.sh lane` reads two files of its scratch folder and nothing else, so one
+# start of the helper answers every row of a table: each in a subshell and a
+# folder of its own. The first row is also asked the ordinary way, and a table
+# whose two answers differ is not believed. A row with no clean answer (it
+# failed, ended the shell or hung) is asked again alone, as every row once was.
+_LANES_IN_ONE_START = """
+set -- lane
+SCRATCH="$ROWS/000"
+. "$0" >"$ROWS/start" 2>&1
+for row in "$ROWS"/*/; do
+    row="${row%/}"
+    (SCRATCH="$row"; cmd_lane) >"$row/out" 2>"$row/err" </dev/null
+    echo "$?" >"$row/code"
+done
+"""
+_LANES: dict[str, dict] = {}
+
+
+def _write_delta(folder: Path, paths: str, patch: str) -> None:
+    (folder / "ship-delta-paths.txt").write_text(paths, encoding="utf-8")
+    (folder / "ship-delta.patch").write_text(patch, encoding="utf-8")
+
+
+def _read_lanes(folder: Path, repo: Path, deltas: list[tuple[str, str]],
+                script: Path = GATE, limit: float = 120) -> dict[tuple[str, str], list[str]]:
+    """{(paths, patch): the lines the helper prints}, for the rows it answered."""
+    for number, delta in enumerate(deltas):
+        (folder / f"{number:03}").mkdir()
+        _write_delta(folder / f"{number:03}", *delta)
+    started = subprocess.Popen(["bash", "-c", _LANES_IN_ONE_START, str(script)], cwd=repo,
+                               env={**_gate_env(folder / "000"), "ROWS": str(folder)},
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        started.wait(limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(started.pid, signal.SIGKILL)
+        started.wait()
+    answers = {}
+    for number, delta in enumerate(deltas):
+        row = folder / f"{number:03}"
+        if (row / "code").exists() and (row / "code").read_text() == "0\n":
+            answers[delta] = (row / "out").read_text(encoding="utf-8")
+    if not deltas or answers.get(deltas[0]) != (folder / "start").read_text(encoding="utf-8"):
+        return {}
+    return {delta: text.splitlines() for delta, text in answers.items()}
+
+
+def _deltas(of_row):
+    """Marks a table: `of_row(**row)` gives the (paths, patch) pairs it asks about."""
+    def mark(test):
+        test.deltas = lambda row: [("".join(p + "\n" for p in paths), patch)
+                                   for paths, patch in of_row(**row)]
+        return test
+    return mark
+
+
+@pytest.fixture
+def lanes(request, tmp_path_factory, _template_repo):
+    """What `gate.sh lane` prints for each of this row's deltas, once called:
+    a helper that is broken fails the test, not its set-up."""
+    def read() -> list[list[str]]:
+        table, asked = request.node.originalname, request.function.deltas
+        if table not in _LANES:
+            rows = [item.callspec.params for item in request.session.items
+                    if item.path == request.node.path and item.originalname == table]
+            deltas = list(dict.fromkeys(delta for row in rows for delta in asked(row)))
+            _LANES[table] = _read_lanes(tmp_path_factory.mktemp("lanes"), _template_repo[0],
+                                        deltas) if len(deltas) > 1 else {}
+        out = []
+        for delta in asked(request.node.callspec.params):
+            if delta not in _LANES[table]:
+                repo, scratch = request.getfixturevalue("run")
+                _write_delta(scratch, *delta)
+                done = _gate(repo, scratch, "lane")
+                assert done.returncode == 0, done.stderr
+                _LANES[table][delta] = done.stdout.splitlines()
+            out.append(_LANES[table][delta])
+        return out
+    return read
+
+
 def _lane(repo, scratch, paths: list[str], patch: str) -> list[str]:
     (scratch / "ship-delta-paths.txt").write_text("".join(p + "\n" for p in paths), encoding="utf-8")
     (scratch / "ship-delta.patch").write_text(patch, encoding="utf-8")
@@ -2783,9 +2870,9 @@ _KINDS = [
 
 
 @pytest.mark.parametrize("card, path, line", _KINDS, ids=[k[0] for k in _KINDS])
-def test_the_integration_floor_keeps_each_kind_it_found(run, card, path, line):
-    repo, scratch = run
-    out = _lane(repo, scratch, [path], _hunk(path, line))
+@_deltas(lambda card, path, line: [([path], _hunk(path, line))])
+def test_the_integration_floor_keeps_each_kind_it_found(lanes, card, path, line):
+    (out,) = lanes()
     assert _field(out, "integration") != "no", (card, out)
     assert _field(out, "integration") != "", (card, out)
     assert out[0] == "LANE: full"
@@ -2800,9 +2887,9 @@ def test_the_integration_floor_keeps_each_kind_it_found(run, card, path, line):
     ("docs/note.md", "+It calls stop_session and save_all(."),
     ("CLAUDE.md", "+`delete_card` then `kill(`"),
 ], ids=["ordinary-screen", "api-server", "signals", "in-tests", "in-swift-tests", "in-docs", "in-md"])
-def test_the_integration_floor_keeps_quiet_about_the_rest(run, path, line):
-    repo, scratch = run
-    out = _lane(repo, scratch, [path], _hunk(path, line))
+@_deltas(lambda path, line: [([path], _hunk(path, line))])
+def test_the_integration_floor_keeps_quiet_about_the_rest(lanes, path, line):
+    (out,) = lanes()
     assert _field(out, "integration") == "no", out
 
 
@@ -2819,10 +2906,10 @@ def test_the_integration_floor_keeps_reading_a_patch_with_no_headers(run):
     "pressStop", "pressClose", "pressDelete", "rmtree", "unlink(", "removeItem", "SIGTERM",
     "SIGKILL", "os.kill(pid, 0)", "    kill(pid, 0)",
 ])
-def test_the_integration_floor_keeps_every_named_word(run, word):
-    repo, scratch = run
-    out = _lane(repo, scratch, ["host/dark_army_daemon/other.py"],
-                _hunk("host/dark_army_daemon/other.py", "+    " + word))
+@_deltas(lambda word: [(["host/dark_army_daemon/other.py"],
+                        _hunk("host/dark_army_daemon/other.py", "+    " + word))])
+def test_the_integration_floor_keeps_every_named_word(lanes, word):
+    (out,) = lanes()
     assert _field(out, "integration").startswith("content: "), out
 
 
@@ -2842,6 +2929,7 @@ def _view(n: int, extra: str = "") -> str:
 
 
 _VIEW = ["panel/Sources/BobPanel/SettingsView.swift"]
+_SETTINGS = "panel/Sources/BobPanel/Settings.swift"
 
 
 @pytest.mark.parametrize("paths, patch, lane, door", [
@@ -2872,9 +2960,9 @@ _VIEW = ["panel/Sources/BobPanel/SettingsView.swift"]
 ], ids=["at-300", "at-301", "many-test-lines", "tests-and-docs-beside", "sending", "posting",
         "saved-data", "destructive", "security", "models-file", "store-file", "phone-screen",
         "agent-brief", "tools", "analytics", "root-md", "no-drawing-file"])
-def test_the_looks_door(run, paths, patch, lane, door):
-    repo, scratch = run
-    out = _lane(repo, scratch, paths, patch)
+@_deltas(lambda paths, patch, lane, door: [(paths, patch)])
+def test_the_looks_door(lanes, paths, patch, lane, door):
+    (out,) = lanes()
     assert out[0] == f"LANE: {lane}", out
     assert _field(out, "door").startswith(door), out
 
@@ -2892,9 +2980,9 @@ def test_the_looks_door_reads_a_state_name_as_drawing(run):
     "private func startButton(_ live: BoardCard) -> some View {",
     "rail.restart(0)",
 ])
-def test_the_looks_door_leaves_ordinary_drawing_alone(run, line):
-    repo, scratch = run
-    out = _lane(repo, scratch, _VIEW, _view(200, "+    " + line))
+@_deltas(lambda line: [(_VIEW, _view(200, "+    " + line))])
+def test_the_looks_door_leaves_ordinary_drawing_alone(lanes, line):
+    (out,) = lanes()
     assert _field(out, "door").startswith("looks"), out
 
 
@@ -2937,9 +3025,9 @@ _SENDS = [
 
 
 @pytest.mark.parametrize("call", _SENDS, ids=[c.split("\n")[0] for c in _SENDS])
-def test_the_looks_door_refuses_every_line_that_sends(run, call):
-    repo, scratch = run
-    out = _lane(repo, scratch, _VIEW, _view(200, "+    " + call))
+@_deltas(lambda call: [(_VIEW, _view(200, "+    " + call))])
+def test_the_looks_door_refuses_every_line_that_sends(lanes, call):
+    (out,) = lanes()
     assert out[0] == "LANE: full" and _field(out, "door").startswith("none"), out
 
 
@@ -2952,12 +3040,11 @@ def test_the_looks_door_refuses_every_line_that_sends(run, call):
     "panel/Sources/BobPanel/StdinCommands.swift", "panel/Sources/BobPanel/main.swift",
     "panel/Sources/BobPanel/Verbs.swift",
 ])
-def test_the_looks_door_counts_only_drawing_files(run, path):
-    repo, scratch = run
-    patch = _hunk(path, *[f"+l {i}" for i in range(200)])
-    out = _lane(repo, scratch, [path], patch)
+@_deltas(lambda path: [([path], _hunk(path, *[f"+l {i}" for i in range(200)])),
+                       (_VIEW + [path], _view(100) + _hunk(path, *[f"+l {i}" for i in range(200)]))])
+def test_the_looks_door_counts_only_drawing_files(lanes, path):
+    out, beside = lanes()
     assert out[0] == "LANE: full", out
-    beside = _lane(repo, scratch, _VIEW + [path], _view(100) + patch)
     assert beside[0] == "LANE: full", beside
 
 
@@ -2973,18 +3060,16 @@ def test_the_looks_door_counts_only_drawing_files(run, path):
     "send(PhoneActions.reviewEnd)", "send(PhoneActions.boardSpeedUpStop)",
     "send(PhoneActions.missionTabClose)", "send(PhoneActions.deleteAgent)",
 ])
-def test_the_integration_floor_keeps_the_apps_end_and_delete_verbs(run, word):
-    repo, scratch = run
-    path = "panel/Sources/BobPanel/Settings.swift"
-    out = _lane(repo, scratch, [path], _hunk(path, "+    " + word))
+@_deltas(lambda word: [([_SETTINGS], _hunk(_SETTINGS, "+    " + word))])
+def test_the_integration_floor_keeps_the_apps_end_and_delete_verbs(lanes, word):
+    (out,) = lanes()
     assert _field(out, "integration").startswith("content: "), out
 
 
 @pytest.mark.parametrize("word", ["engine.stop()", "stops: [Gradient.Stop]", "isDeleted", "closeButton(x)"])
-def test_the_integration_floor_keeps_quiet_about_drawing_words(run, word):
-    repo, scratch = run
-    path = "panel/Sources/BobPanel/Settings.swift"
-    out = _lane(repo, scratch, [path], _hunk(path, "+    " + word))
+@_deltas(lambda word: [([_SETTINGS], _hunk(_SETTINGS, "+    " + word))])
+def test_the_integration_floor_keeps_quiet_about_drawing_words(lanes, word):
+    (out,) = lanes()
     assert _field(out, "integration") == "no", out
 
 

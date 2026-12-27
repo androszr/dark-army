@@ -32,6 +32,8 @@ open(os.path.join(root, ".dark-army", "seen"), "a").write(
 while told("slow"): time.sleep(0.05)
 if told("move"): git(root, "commit", "-q", "--allow-empty", "-m", "moved")
 if told("red") or os.path.exists(os.path.join(tree, "poison.txt")):
+    for c in base and git(tree, "rev-list", "--first-parent", base + "..HEAD"):
+        print("merge check: at fault: " + c)  # a test's own words: no say
     print("merge check: host_tests failed (exit 1)")
     if base and not told("red"):
         for c in git(tree, "rev-list", "--first-parent", base + "..HEAD"):

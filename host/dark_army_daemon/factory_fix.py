@@ -89,9 +89,12 @@ _NEVER = (
     "host/dark_army_daemon/delivery.py",
     "docs/delivery-lead.md", "docs/delivery-lead-brief.md",
     # How a landing is judged.
-    "tools/landing_check.py", "tools/touched_tests.py",
+    "tools/landing_check.py", "tools/other_mac.py", "tools/touched_tests.py",
+    "tools/train_blame.py",
     "host/tests/guard_tier.py", "host/tests/slow_tier.py",
     "host/tests/ui_counts.py", "host/tests/swift_pin_keep.py",
+    "tools/suite_budget.py", "host/tests/budget/",
+    "host/tests/budget_watch.py", "host/dark_army_daemon/daemon_test_limits.py",
     ".dark-army/", ".claude/skills/buildidea/gate.sh",
     ".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/",
     "docs/agent-context.json", "claude.md", "agents.md", "docs/decisions/",

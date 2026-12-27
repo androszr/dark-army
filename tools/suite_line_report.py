@@ -6,6 +6,7 @@
     python3 tools/suite_line_report.py --merges 10 --since ISO [--record FILE]
     python3 tools/suite_line_report.py --cards [--since ISO] [--record FILE]
     python3 tools/suite_line_report.py --pairs [--since ISO] [--record FILE]
+    python3 tools/suite_line_report.py --elsewhere [--since ISO] [--record FILE]
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
@@ -36,6 +37,11 @@ beside another row): medians, red and ended runs, seconds the room guard held,
 and the slowing `O / (A - H + O)` (O the overlapped seconds, H the held, A the
 alone median). It ends `two at once: SAFE` (0), `NOT SAFE` (1: a kind's median
 slowing over 1.5, or a run together ended by the line) or `TOO FEW` (2).
+
+With `--elsewhere` it reads the record alone: per other Mac (by its id) the runs
+finished there, their minutes and the tests that failed only there, then how
+many whole runs stayed here and why. Such a run held no place here, so the
+other reports leave its time out. It ends `other Mac: <n> runs` (exit 0).
 
 Stdlib only and Python 3.9-compatible.
 """
@@ -347,6 +353,33 @@ def report_pairs(rows: List[dict], since: float) -> int:
     return PAIR_VERDICTS.index(verdict)
 
 
+def _held_here(rows: List[dict]) -> List[dict]:
+    """The rows that stood in this Mac's line."""
+    return [r for r in rows if r.get("elsewhere") is not True]
+
+
+def report_elsewhere(rows: List[dict], since: float) -> int:
+    there: dict = {}
+    here: dict = {}
+    for row in rows:
+        if row["at"] < since:
+            continue
+        if row.get("elsewhere") is True and row.get("ended") == "own":
+            there.setdefault(str(row.get("machine") or "")[:8], []).append(row)
+        elif isinstance(row.get("elsewhere_why"), str) and row["elsewhere_why"]:
+            why = suite_lock.one_line(row["elsewhere_why"])[:20]
+            here[why] = here.get(why, 0) + 1
+    for machine, mine in sorted(there.items()):
+        print("%s  %d runs  %.0f min  red %d  failed only there %d"
+              % (machine, len(mine), sum(_number(r.get("held_s")) for r in mine) / 60.0,
+                 sum(r.get("code") != 0 for r in mine),
+                 sum(int(_number(r.get("there_only"))) for r in mine)))
+    for why, count in sorted(here.items()):
+        print("ran here: %s %d" % (why, count))
+    print("other Mac: %d runs" % sum(map(len, there.values())))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="suite_line_report.py",
                                      description="What the test line cost the latest builds.")
@@ -358,6 +391,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="report each card's test runs against its allowance instead")
     parser.add_argument("--pairs", action="store_true",
                         help="compare whole suites run together with runs alone")
+    parser.add_argument("--elsewhere", action="store_true",
+                        help="report the whole runs tested on another Mac instead")
     parser.add_argument("--root", type=Path, default=None, help="the project's folder")
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--board", type=Path, default=None)
@@ -367,12 +402,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError:
         parser.error("--since is not an ISO time")
     record = args.record or default_record()
+    if args.elsewhere:
+        return report_elsewhere(read_record(record), since)
     if args.pairs:
-        return report_pairs(read_record(record), since)
+        return report_pairs(_held_here(read_record(record)), since)
     if args.cards:
         return report_cards(read_record(record), record.parent, since)
     if args.merges is not None:
-        return report_merges(read_record(record), since, max(1, args.merges))
+        return report_merges(_held_here(read_record(record)), since, max(1, args.merges))
     root = args.root or default_root()
     board = args.board or Path.home() / ".dark-army" / "board.db"
     wanted = max(1, args.builds)
@@ -402,7 +439,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("%s  %.0f min  wait %.0f min  %d runs" % (card[:8], minutes[-1], wait, len(mine)))
 
     # The line is shared by the whole Mac, so holds are read from every row.
-    window = [r for r in rows if r["at"] >= since and (not last_finish or r["at"] <= last_finish)]
+    window = [r for r in _held_here(rows) if r["at"] >= since and (not last_finish or r["at"] <= last_finish)]
     longest = max([_number(r.get("held_s")) for r in window] or [0.0]) / 60.0
     ended = {reason: 0 for reason in ENDED}
     passed, long_ended = 0, 0.0
