@@ -590,6 +590,26 @@ async def test_a_fresh_wait_card_is_withheld_not_dismissed():
     assert d._reconciled_categories()["s1"] == "waiting"
 
 
+@pytest.mark.parametrize("state, msg, stands", [
+    # The 60 s reminder, and a helper's call beside an open question.
+    ("idle", _stop("Notification", "s1"), True),
+    ("waiting", _tool("tool_done", "Bash", "s1", agent_id="a1"), True),
+    # A new wait, and work, start the clock again.
+    ("waiting", _tool("tool_use", "AskUserQuestion", "s1"), False),
+    ("idle", _tool("tool_use", "Bash", "s1"), False),
+])
+@pytest.mark.asyncio
+async def test_a_standing_wait_does_not_leave_and_come_back(state, msg, stands):
+    d = _daemon()
+    d._session_states["s1"] = _mono_session(state, age=20.0)
+    d._active_notifications["s1"] = {"hook": "Stop", "message": "Waiting"}
+    await _send(d, msg)
+    entry = d._session_states["s1"]
+    assert ("wait_stood_monotonic" in entry) is stands
+    assert (d._reconciled_categories()["s1"] == "waiting") is stands
+    assert BobDaemon._seconds_since_event(entry) < 5   # no other reader moves
+
+
 @pytest.mark.asyncio
 async def test_an_error_card_is_never_delayed():
     """Only the generic wait cards are gated. A StopFailure is an API error the

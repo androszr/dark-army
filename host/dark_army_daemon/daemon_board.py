@@ -1944,6 +1944,7 @@ class BoardVerbsMixin:
             out["worktree_prepare"] = prep_view
         # Review and merge (`docs/card-worktrees.md`): the four keys, where
         # non-empty, composed here and drawn verbatim by both clients.
+        reviewed_tip = str(out.get("review_tip") or "")
         self._decorate_merge(out)
         # Lead Agents asked for this card to be started. Published only
         # while the ask is fresh and the card could still take a Start —
@@ -2046,11 +2047,13 @@ class BoardVerbsMixin:
             self._mid_turn_quiet_ids() if mid_turn is None else mid_turn,
             starting=(frozenset(getattr(self, "_worktree_preparing", None)
                                 or ())
-                      if starting is None else starting))
+                      if starting is None else starting),
+            stop_unwatched=self._stop_unwatched(out))
         if out["needs_you"]:
             # Which stop it is, and what to say about it: both published so
             # no client builds either (`board_queue.needs_you_mark`).
-            out["needs_you_mark"] = board_queue.needs_you_mark(out)
+            out["needs_you_mark"] = board_queue.needs_you_mark(
+                out, reviewed_tip)
             out["needs_you_line"] = board_queue.needs_you_line(out)
         # What Dark Army wrote down about this card's last finished run — the
         # headline alone. **Absent where there is no record**, which is the
@@ -11885,12 +11888,34 @@ class BoardVerbsMixin:
                     continue
         return out
 
+    def _stop_unwatched(self, card: dict) -> bool:
+        """A review said STOP and nobody is there to carry it: the Chief Agent
+        is closed and no Lead follows the card, so the card itself asks for
+        the person. The reviewer's own row is quiet (`_verdict_given`)."""
+        cid = str(card.get("id") or "")
+        if (str(card.get("column_name") or "") != "done"
+                or str(card.get("review_verdict") or "") != "stop"
+                or card.get("reviewed_at")
+                or str(card.get("merge_state") or "") in (
+                    "merged", merges.SNAPSHOT_MERGING, merges.SNAPSHOT_QUEUED)):
+            return False
+        if (card.get("lead_label")
+                or (getattr(self, "_card_leads", None) or {}).get(cid)):
+            return False
+        if (self._review_running(cid) or self._review_merge_running(cid)
+                or cid in (getattr(self, "_merging", None) or {})):
+            return False
+        chief_alive = getattr(self, "_chief_session_id", None)
+        return not (chief_alive and chief_alive())
+
     def _needs_you_drifted(self, cards: list,
                            active: Optional[set] = None) -> bool:
         """Buy a board frame when hook freshness alone changes needs_you.
 
         Executor only, sharing the reconcile's active reading. Restrict the
-        map to bound In progress cards so unrelated churn buys no frame.
+        map to bound In progress cards, and to Done cards whose review said
+        STOP (opening or closing the Chief Agent moves those), so unrelated
+        churn buys no frame.
 
         The mid-turn reading is taken here too, and it has to be: comparing
         on a bit the snapshot then decides differently would buy a frame for
@@ -11904,13 +11929,17 @@ class BoardVerbsMixin:
                                  or ())
             due = {}
             for card in cards:
-                if (card.get("column_name") != "in_progress"
+                stopped = (card.get("column_name") == "done"
+                           and card.get("review_verdict") == "stop")
+                if not stopped and (
+                        card.get("column_name") != "in_progress"
                         or not str(card.get("session_id") or "")):
                     continue
                 cid = str(card.get("id") or "")
                 if cid:
-                    due[cid] = board_queue.needs_you(card, active, mid_turn,
-                                                     starting=starting)
+                    due[cid] = board_queue.needs_you(
+                        card, active, mid_turn, starting=starting,
+                        stop_unwatched=stopped and self._stop_unwatched(card))
             if due == self._needs_you_seen:
                 return False
             self._needs_you_seen = due
@@ -22333,12 +22362,15 @@ class BoardVerbsMixin:
         # never "" because the store write failed, which would let a one-way
         # change arm an automatic merge.
         door = "" if missing else str(settled.get("door") or "")
-        await self._board_call("record_review_verdict", card_id, verdict, tip,
-                               stored)
+        wrote = await self._board_call(
+            "record_review_verdict", card_id, verdict, tip, stored)
+        recorded = isinstance(wrote, tuple) and bool(wrote[0])
         if stored:
             self._log_merge_scrub(card, text)
         if verdict == "stop":
             self._chief_review_stopped(card_id)
+        if recorded and (verdict == "stop" or not missing):
+            self._note_verdict_given((entry or {}).get("session_id"))
         # A SHIP stopped for a missing field says so, never "ship it" alone.
         gaps = {"missing": ", ".join(missing)} if missing else {}
         risk = await self._stored_change_risk(card_id)
@@ -22856,10 +22888,13 @@ class BoardVerbsMixin:
             settled = merges.settle_door(rubric, plan_door)
             stored = merges.rubric_json(settled, tip, plan_door)
             door = str(settled.get("door") or "")
-        await self._board_call("record_review_verdict", card_id, verdict, tip,
-                               stored)
+        wrote = await self._board_call(
+            "record_review_verdict", card_id, verdict, tip, stored)
+        recorded = isinstance(wrote, tuple) and bool(wrote[0])
         card = await self._board_call("get", card_id)
         if card is not None:
+            if recorded:
+                self._note_verdict_given((entry or {}).get("session_id"))
             if stored:
                 self._log_merge_scrub(card, text)
             risk = await self._stored_change_risk(card_id)

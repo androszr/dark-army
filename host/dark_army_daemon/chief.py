@@ -986,6 +986,26 @@ def waiting_marks(agents, skip=()) -> dict:
     return out
 
 
+def ask_ids(agents, prompts) -> dict:
+    """`{session_id: the id of what it is stopped on}`: its open permission
+    prompt's, else its question's, else that its turn ended or failed. A wait
+    that says none of these has no id."""
+    out = {}
+    rows = (agents or {}).get("waiting") if isinstance(agents, dict) else None
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        sid = str(row.get("session_id") or "")
+        prompt = (prompts or {}).get(sid) or {}
+        q = row.get("question") if isinstance(row.get("question"), dict) else {}
+        why = str(row.get("waiting_reason") or "")
+        ident = str(prompt.get("request_id") or q.get("id")
+                    or (why if why in ("turn", "failure") else ""))
+        if sid and ident:
+            out[sid] = ident
+    return out
+
+
 _COLUMN_WORDS = {"prep": "Prep", "backlog": "Backlog",
                  "in_progress": "In progress", "done": "Done"}
 
@@ -1037,15 +1057,21 @@ def _review_lines(before: tuple, mark: tuple, label: str) -> tuple[list, bool]:
 
 
 def diff(prev_cards: dict, cur_cards: dict, prev_wait: dict,
-         cur_wait: dict, followed=()) -> tuple[list, bool]:
+         cur_wait: dict, followed=(), asks_before=None,
+         asks_now=None) -> tuple[list, bool]:
     """`(lines, urgent)`: what changed between two looks, in the person's
     words, and whether any of it waits on the person. `followed` are the card
     ids a Lead coordinates; a card outside it that becomes pressable is named
-    as the Chief Agent's to hand on. Pure."""
+    as the Chief Agent's to hand on. `asks_before` / `asks_now` are `ask_ids`
+    at the two looks: one wait is told once, and a session already waiting is
+    told again only for a different ask. Pure."""
+    asks_before, asks_now = asks_before or {}, asks_now or {}
     lines: list = []
     urgent = False
     for sid, (name, project, ask) in cur_wait.items():
-        if sid in prev_wait:
+        if sid in prev_wait and (
+                not asks_before.get(sid) or not asks_now.get(sid)
+                or asks_before[sid] == asks_now[sid]):
             continue
         urgent = True
         where = f" ({project})" if project else ""
@@ -2633,12 +2659,28 @@ _WAITING_KINDS = (("merge", "merge"), ("design", "design"), ("plan", "plan"),
                   ("", "question"))
 
 
-def waiting_line(items) -> str:
+def _open_asks_words(permissions: int, questions: int) -> str:
+    """`1 permission prompt and 2 questions on screen`, or ""."""
+    return " and ".join(
+        f"{count} {word}{'' if count == 1 else 's'}{where}"
+        for count, word, where in (
+            (max(0, int(permissions)), "permission prompt", ""),
+            (max(0, int(questions)), "question", " on screen")) if count)
+
+
+def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
     """How many decisions wait for the person, from the queue's awake items
-    (`chief_queue_awake`)."""
+    (`chief_queue_awake`), and what is open on screen
+    (`BobDaemon.open_asks_for_person`), which only an app can answer."""
     items = list(items or ())
+    asks = _open_asks_words(permissions, questions)
+    it = "it" if permissions + questions == 1 else "them"
+    there = f"answer {it} on the Mac or phone."
     if not items:
-        return "No decisions wait for you."
+        if not asks:
+            return "No decisions wait for you."
+        verb = "waits" if permissions + questions == 1 else "wait"
+        return f"{asks} {verb} for you: {there}"
     ready = [str(i.get("ready") or "") for i in items]
     ready = [r if r in ("merge", "design", "plan") else "" for r in ready]
     kinds = ", ".join(
@@ -2646,7 +2688,8 @@ def waiting_line(items) -> str:
         for key, word in _WAITING_KINDS if key in ready)
     head = ("1 decision waits" if len(items) == 1
             else f"{len(items)} decisions wait")
-    return f"{head} for you: {kinds}. Type /waiting to answer."
+    line = f"{head} for you: {kinds}. Type /waiting to answer."
+    return f"{line} Also {asks}: {there}" if asks else line
 
 
 def compose(lines: list, limit: int = BRIEFING_CHARS,

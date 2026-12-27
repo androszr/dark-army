@@ -605,3 +605,90 @@ def test_a_card_decision_reads_the_whole_parent(world, monkeypatch):
     world.say(*[json.dumps({"type": "user", "pad": "x" * 1000})] * 12,
               _launch("a1"))
     assert spawns.running(str(world.parent), catch_up=True) == ["a1"]
+
+
+# --- the test line, and a card taken back -------------------------------------
+
+HOUR = background_watch.PARK_MAX_SECONDS
+FOUR = background_watch.LINE_PARK_MAX_SECONDS
+
+
+@pytest.mark.parametrize("age, in_line, raised", [
+    (HOUR + 600, True, False),
+    (HOUR + 600, False, True),      # hung, and not in the line
+    (FOUR + 60, True, True),        # the line's own end
+])
+@pytest.mark.parametrize("whose", ["own", "helper"])
+def test_line_a_run_past_the_hour_holds_only_while_it_is_there(
+        world, monkeypatch, whose, age, in_line, raised):
+    at = time.time() - age
+    launch = _bg("bg1", world.output(), at=at)
+    if whose == "own":
+        world.say(launch.replace('"isSidechain": true, ', ""))
+    else:
+        world.say(_launch("a1"))
+        world.child(launch, ENDED, age=age)
+        world.say(_note("a1", parked=True))
+    monkeypatch.setattr(BobDaemon, "_in_test_line",
+                        staticmethod(lambda state: in_line))
+    d = _daemon(world, pid=500)
+    _send(d, _msg())
+    assert _raised(d) is raised
+    if not raised:
+        # It leaves the line (a run that ended or hung): the wait is told.
+        monkeypatch.setattr(BobDaemon, "_in_test_line",
+                            staticmethod(lambda state: False))
+        _release_now(monkeypatch)
+        _recheck(d, 2)
+        assert _raised(d)
+
+
+def _taken_back_world(world, monkeypatch, between=None):
+    """A held turn released because its work was out of sight, then seen."""
+    d = _daemon(world, tool_snag={"n": 2})
+    d._analytics = _Tracker()
+    _parked_helper(world)
+    _held_then_gone(world, monkeypatch, d)
+    assert _raised(d)
+    if between is not None:
+        between(d)
+    world.say(_resume("a1"))
+    world.child(WORKING)
+    _recheck(d)
+    return d
+
+
+def test_withdrawn_when_the_work_is_seen_again(world, monkeypatch):
+    d = _taken_back_world(world, monkeypatch)
+    assert not _raised(d)
+    state = d._session_states["s"]
+    assert state["state"] != "idle" and state["turn_parked_at"]
+    assert [p["outcome"] for e, p in d._analytics.sent
+            if e == "parked_turn_settled"] == ["raised", "withdrawn"]
+    # Still watched: the work ends, and the person is told again.
+    world.say(_note("a1", parked=False))
+    _recheck(d, 2)
+    assert _raised(d)
+
+
+@pytest.mark.parametrize("msg", [
+    _msg("tool_use", "PreToolUse", tool_name="AskUserQuestion"),
+    _msg("permission", "PermissionRequest", tool_name="Bash"),
+    _msg("add", "StopFailure"),
+    _msg("add", "Stop"),
+])
+def test_withdrawn_is_never_a_card_a_later_event_raised(world, monkeypatch,
+                                                        msg):
+    """The proof is the card's own identity: what another event raised, or
+    a state it moved, is left alone."""
+    seen = {}
+
+    def later(d):
+        _send(d, msg)
+        seen["card"] = d._active_notifications.get("s")
+        seen["state"] = d._session_states["s"]["state"]
+
+    d = _taken_back_world(world, monkeypatch, later)
+    assert d._active_notifications.get("s") is seen["card"]
+    assert d._session_states["s"]["state"] == seen["state"]
+    assert seen["card"] is not None or seen["state"] == "waiting"

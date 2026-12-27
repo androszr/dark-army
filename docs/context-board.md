@@ -36,7 +36,9 @@ phone's board — and always on the conservative fallback
   In-progress rule; the snapshot adds `no_work_due`, and both clients list
   *Nothing to do — <reason>* with `CardActionWeight`'s `deleteOffered`
   outlining Delete over Refine. The store clears the note on a Refine or a
-  column write. **Delete closes the planning terminal**
+  column write. A Done card whose review said STOP needs the person too while
+  nobody carries it (`_stop_unwatched`: the Chief Agent closed, no Lead on the
+  card, no review or merge running); its mark names the version judged. **Delete closes the planning terminal**
   (`_close_no_work_terminal`: the session by `refine_session_id`, never
   `refine_state`, through `_close_session_terminal`'s identity re-check; a
   refusal is logged, not blocking), and `delete(no_work_ok=True)` is the one

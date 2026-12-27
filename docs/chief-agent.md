@@ -1765,7 +1765,12 @@ for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
 kind, the rest are questions) is put in **the head** of every briefing, full
 and short, as a line to open the update with, so neither app's fold counts it
 as a change; a changed number alone sends no briefing. The Bearings text
-carries it under the Tally. He never states a number himself.
+carries it under the Tally. Permission prompts and questions open on screen
+are not in the queue, so the sentence names them beside it ("Also 1 question on
+screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
+states a number himself. One wait is told once: a session still waiting is a
+new `⏳ NEEDS YOU` line only when what it is stopped on changed
+(`chief.ask_ids`).
 `chief_queue_file` refuses a question whose folded words are already open
 (`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
 risky second filing raises the open item's lane to `risky` first),

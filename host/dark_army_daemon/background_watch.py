@@ -37,7 +37,9 @@ Three bounds, all deliberate:
 * **`PARK_MAX_SECONDS` is a ceiling on being wrong.** Over the longest thing a
   person here waits on in the background (a TestFlight archive, up to 45
   minutes), under the overnight outlier in the measurement. A task past it
-  no longer holds its session, marker or not.
+  no longer holds its session, marker or not. One exception, on proof: while
+  the session's own run is in the test line (`suite_line`), the caller asks
+  again with `LINE_PARK_MAX_SECONDS`.
 * **Failure means "not running".** An unreadable, missing, oddly named or
   not-a-regular-file output returns nothing, because a hit here *suppresses*
   a card a person would otherwise be shown. This fails open, towards telling
@@ -74,6 +76,9 @@ from typing import Optional
 # TestFlight archive (up to 45 minutes of `gh run watch`), under the
 # overnight outlier in the measurement above.
 PARK_MAX_SECONDS = 60 * 60
+# The ceiling while the session's run is proven to be in the test line: one
+# command stood in it twice and was 1 h 52 min old and at work (26 Dec 2026).
+LINE_PARK_MAX_SECONDS = 4 * 60 * 60
 
 # The two sentences the harness writes. A launch is read only off a
 # `tool_result` block whose text *begins* with the sentence — the harness's
@@ -151,9 +156,10 @@ def _read_tail(path, limit: int) -> Optional[bytes]:
                 pass
 
 
-def _read_window(path, now: Optional[float] = None) -> Optional[bytes]:
+def _read_window(path, now: Optional[float] = None,
+                 ceiling: Optional[float] = None) -> Optional[bytes]:
     """The transcript's tail, wide enough to hold every record of the last
-    `PARK_MAX_SECONDS`, or None.
+    `ceiling` seconds (`PARK_MAX_SECONDS` unless given), or None.
 
     Reads `TAIL_BYTES`, then doubles while the file is longer than the window,
     the window is under `TAIL_MAX_BYTES` and the first complete record is
@@ -161,7 +167,7 @@ def _read_window(path, now: Optional[float] = None) -> Optional[bytes]:
     of a read that did not start at the file's beginning is dropped.
     `_read_tail`'s open and file-type rules.
     """
-    cutoff = (now or time.time()) - PARK_MAX_SECONDS
+    cutoff = (now or time.time()) - (ceiling or PARK_MAX_SECONDS)
     limit = TAIL_BYTES
     while True:
         data = _read_tail(path, limit + 1)
@@ -260,7 +266,8 @@ def _launches(line: bytes):
                 break
 
 
-def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
+def launched(transcript_path: str, ceiling: Optional[float] = None
+             ) -> "dict[str, tuple[str, Optional[float]]]":
     """Every background launch in the transcript's tail that has not been
     notified back: `{task_id: (claimed output path, launch time)}`.
 
@@ -269,7 +276,7 @@ def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
     """
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_window(transcript_path)
+    tail = _read_window(transcript_path, ceiling=ceiling)
     if not tail:
         return {}
     out: "dict[str, tuple[str, Optional[float]]]" = {}
@@ -284,16 +291,17 @@ def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
 
 
 def still_running(task_id: str, claimed: str, launched_at: Optional[float],
-                  now: Optional[float] = None) -> bool:
+                  now: Optional[float] = None,
+                  ceiling: Optional[float] = None) -> bool:
     """Whether the task the transcript announced is still running.
 
     True only where every proof lines up: a launch time inside
-    `PARK_MAX_SECONDS`, an output file at the one name the harness writes,
+    `ceiling` (`PARK_MAX_SECONDS`), an output file at the one name the harness writes,
     and no exit marker on its tail. Everything else is "not running".
     """
     if launched_at is None:
         return False
-    if (now or time.time()) - launched_at > PARK_MAX_SECONDS:
+    if (now or time.time()) - launched_at > (ceiling or PARK_MAX_SECONDS):
         return False
     path = output_path(task_id, claimed)
     if path is None:
@@ -304,23 +312,25 @@ def still_running(task_id: str, claimed: str, launched_at: Optional[float],
     return EXIT_MARKER not in tail
 
 
-def running_tasks(transcript_path: str,
-                  now: Optional[float] = None) -> "list[str]":
+def running_tasks(transcript_path: str, now: Optional[float] = None,
+                  ceiling: Optional[float] = None) -> "list[str]":
     """The ids of this session's background tasks still running, in launch
     order — empty for anything that is not a Claude Code transcript."""
     return [
         task_id
-        for task_id, (claimed, at) in launched(transcript_path).items()
-        if still_running(task_id, claimed, at, now)
+        for task_id, (claimed, at) in launched(
+            transcript_path, ceiling).items()
+        if still_running(task_id, claimed, at, now, ceiling)
     ]
 
 
-def _open_calls(transcript_path: str) -> "dict[str, tuple]":
+def _open_calls(transcript_path: str, ceiling: Optional[float] = None
+                ) -> "dict[str, tuple]":
     """`{tool id: (when, tool_use block)}` for every call in the transcript's
     tail still waiting on its result (`open_tool_call`'s rules)."""
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_window(transcript_path)
+    tail = _read_window(transcript_path, ceiling=ceiling)
     if not tail:
         return {}
     open_calls: "dict[str, tuple]" = {}
@@ -354,26 +364,28 @@ def _open_calls(transcript_path: str) -> "dict[str, tuple]":
 
 
 def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
-                   now: Optional[float] = None
+                   now: Optional[float] = None,
+                   ceiling: Optional[float] = None
                    ) -> "tuple[list[str], bool, Optional[float]]":
     """What `launched()`'s answer says right now: `(running ids, whether any
     launch is visible, newest mtime among the output files that still
-    count)`. An output counts while its launch is inside `PARK_MAX_SECONDS`
-    or once it carries the exit marker: an expired command that goes on
+    count)`. An output counts while its launch is inside `ceiling`
+    (`PARK_MAX_SECONDS`) or once it carries the exit marker: an expired command that goes on
     writing (a server, `tail -f`) is evidence of nothing.
 
     Split from the read so a caller may remember the launches of a file that
     has not changed; the output files are looked at afresh every time."""
     now = now or time.time()
+    ceiling = ceiling or PARK_MAX_SECONDS
     running: "list[str]" = []
     newest: Optional[float] = None
     for task_id, (claimed, at) in launches.items():
-        if still_running(task_id, claimed, at, now):
+        if still_running(task_id, claimed, at, now, ceiling):
             running.append(task_id)
         path = output_path(task_id, claimed)
         if path is None:
             continue
-        if at is None or now - at > PARK_MAX_SECONDS:
+        if at is None or now - at > ceiling:
             tail = _read_tail(path, OUTPUT_TAIL_BYTES)
             if tail is None or EXIT_MARKER not in tail:
                 continue
@@ -393,7 +405,8 @@ def own_work(transcript_path: str, now: Optional[float] = None
     return judge_launches(launched(transcript_path), now)
 
 
-def open_tool_call(transcript_path: str) -> Optional[float]:
+def open_tool_call(transcript_path: str,
+                   ceiling: Optional[float] = None) -> Optional[float]:
     """When the newest tool call still waiting on its result was made, or
     None when every call in the tail has been answered.
 
@@ -411,7 +424,7 @@ def open_tool_call(transcript_path: str) -> Optional[float]:
     neither. Sidechain records are a helper's, not this session's. Any
     doubt is None, which is the evictor's old behaviour exactly.
     """
-    stamps = [at for at, _ in _open_calls(transcript_path).values()
+    stamps = [at for at, _ in _open_calls(transcript_path, ceiling).values()
               if at is not None]
     return max(stamps) if stamps else None
 
