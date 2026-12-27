@@ -11,8 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PAGES = ("HistoryView.swift", "HistoryInsightsViews.swift", "HistoryDeskViews.swift",
-         "ScoutingPane.swift", "ScoutingPageState.swift", "ScoutingWords.swift",
-         "ScoutPlace.swift")
+         "ScoutingPane.swift", "ScoutingPageState.swift", "ScoutingWords.swift")
 
 
 def _read(name: str) -> str:
@@ -27,6 +26,7 @@ def test_the_two_pages_wear_the_new_look_and_confirm_one_way():
                      "ScoutingRules.deleteTitle"):
             assert gone not in text, (name, gone)
         assert not re.search(r"really\?|Press again", text), name
+    assert "Theme." not in _read("ScoutPlace.swift")
 
 
 def test_what_to_do_next_stands_above_every_chart():

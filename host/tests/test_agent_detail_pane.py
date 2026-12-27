@@ -242,8 +242,8 @@ def test_hosted_jump_opens_the_detail_and_does_not_yield_the_panel():
     receive = _block(view, "private func receiveNavigation(")
     # Card notes go to `showCard`; the session else-path is the jump.
     assert "showCard(card:" in receive
-    assert "show(row)" in receive
-    assert receive.index("showCard(card:") < receive.index("show(row)")
+    assert "show(row, chat:" in receive
+    assert receive.index("showCard(card:") < receive.index("show(row, chat:")
     names = _read(PANEL / "BoardState.swift")
     assert "static let panelShowSession" in names
     card = _read(PANEL / "BoardCardActions.swift")
@@ -431,7 +431,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     view = _read(PANEL_VIEW)
     receive = _block(view, "private func receiveNavigation(")
     assert 'note.userInfo?["terminal"] as? Bool == true' in receive
-    assert receive.index("show(row)") < receive.index("terminalRequest = TerminalRequest(")
+    assert receive.index("show(row, chat:") < receive.index("terminalRequest = TerminalRequest(")
     # A Jump steers the open Terminals view itself: a Jump to the row that
     # is already selected changes nothing, so `onChange(of: selected)` alone
     # left Lead Agents on screen.
