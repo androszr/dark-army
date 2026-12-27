@@ -147,6 +147,9 @@ final class CatchUpTimelineTests: XCTestCase {
                        "Since yesterday 22:39")
         XCTAssertEqual(CatchUpTimeline.since(CatchUpMark(cursor: 4), now: date(8),
                                              calendar: calendar), "Since last time")
+        XCTAssertEqual(CatchUpTimeline.since(CatchUpMark(cursor: 4, at: hour(-471.5)),
+                                             now: date(8), calendar: calendar),
+                       "Since 7 Dec 08:30")
         XCTAssertEqual(CatchUpTimeline.summary(count: 0, more: false, mark: CatchUpMark(),
                                                now: date(8), calendar: calendar),
                        "Nothing new")
@@ -355,6 +358,10 @@ final class CatchUpTimelineTests: XCTestCase {
                               "User has answered your questions: \"Which?\"=\"Ink\". You can continue."),
                        "Ink")
         XCTAssertEqual(answer("delivered_unconfirmed", "go with the first"), "go with the first")
+        // Two questions, two choices: neither is listed as one not taken.
+        XCTAssertEqual(PastQuestion.others([["Forest", "Ink"], ["Round", "Square"]],
+                                           answer: "Forest, Round"), ["Ink", "Square"])
+        XCTAssertEqual(PastQuestion.others(options, answer: nil), ["Forest", "Ink"])
         XCTAssertNil(answer("ended_unknown", "Outcome not observed."))
         XCTAssertNil(answer("superseded", "A different question replaced this one."))
     }
@@ -370,6 +377,9 @@ final class CatchUpTimelineTests: XCTestCase {
         XCTAssertFalse(shows(writable: false))
         XCTAssertFalse(shows("permission"))
         XCTAssertFalse(shows("question", "open"))
+        // An agent still here is not called gone.
+        XCTAssertEqual(PastQuestion.cannotChange(present: false), PastQuestion.gone)
+        XCTAssertFalse(PastQuestion.cannotChange(present: true).contains("gone"))
     }
 
     func testChangeMyAnswerLeavesAWrittenFieldAlone() throws {

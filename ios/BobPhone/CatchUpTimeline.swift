@@ -245,10 +245,12 @@ enum CatchUpTimeline {
         var joined: [String: String] = [:]   // line id -> record id
         var taken = Set<String>()
         var pairs: [(gap: Double, line: String, record: String)] = []
+        // Looked up by kind: a long history is not walked against every line.
+        let byKind = Dictionary(grouping: log, by: \.kind)
         for record in decisions {
             let kinds = CatchUpRowKind.diaryKinds(for: record.kind,
                                                   unresolved: stillWaiting(record))
-            for line in log where kinds.contains(line.kind) {
+            for line in kinds.flatMap({ byKind[$0] ?? [] }) {
                 let gap = abs(line.ts - record.updatedAt)
                 if gap <= joinSeconds && same(line, record) {
                     pairs.append((gap, line.id, record.id))
@@ -395,18 +397,18 @@ enum CatchUpTimeline {
         let date = Date(timeIntervalSince1970: at)
         let today = calendar.startOfDay(for: now)
         let hour = calendar.component(.hour, from: now)
-        func clock(_ day: Date, _ h: Int) -> Date {
+        func moment(_ day: Date, _ h: Int) -> Date {
             calendar.date(bySettingHour: h, minute: 0, second: 0, of: day) ?? day
         }
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
         if hour < 12 {
-            if date >= clock(yesterday, 22) && date < clock(today, 7) { return "Tonight" }
+            if date >= moment(yesterday, 22) && date < moment(today, 7) { return "Tonight" }
         } else if hour >= 22 {
-            if date >= clock(today, 22) { return "Tonight" }
+            if date >= moment(today, 22) { return "Tonight" }
         }
         if date >= today { return "Today" }
         if date >= yesterday { return "Yesterday" }
-        return format(date, "d MMMM", calendar)
+        return day(date, calendar)
     }
 
     /// "22:40", "yesterday 22:40", "3 Dec 22:40".
@@ -414,18 +416,27 @@ enum CatchUpTimeline {
         let date = Date(timeIntervalSince1970: at)
         let today = calendar.startOfDay(for: now)
         let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
-        if date >= today { return format(date, "HH:mm", calendar) }
-        if date >= yesterday { return "yesterday " + format(date, "HH:mm", calendar) }
-        return format(date, "d MMM HH:mm", calendar)
+        if date >= today { return clock(date, calendar) }
+        if date >= yesterday { return "yesterday " + clock(date, calendar) }
+        return day(date, calendar, short: true) + " " + clock(date, calendar)
     }
 
-    private static func format(_ date: Date, _ pattern: String, _ calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
+    private static let months = [
+        "January", "February", "March", "April", "May", "June", "July", "August",
+        "September", "October", "November", "December",
+    ]
+
+    // Spelled from the parts: a `DateFormatter` made for every row held the
+    // page for a sixth of a second at a thousand rows.
+    private static func day(_ date: Date, _ calendar: Calendar, short: Bool = false) -> String {
+        let parts = calendar.dateComponents([.day, .month], from: date)
+        let month = months[((parts.month ?? 1) - 1) % months.count]
+        return "\(parts.day ?? 1) \(short ? String(month.prefix(3)) : month)"
+    }
+
+    private static func clock(_ date: Date, _ calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
     static func since(_ mark: CatchUpMark, now: Date, calendar: Calendar) -> String {
@@ -456,7 +467,8 @@ enum CatchUpTimeline {
             out.append("History is incomplete: Dark Army could not save some events.")
         }
         if observationStart > 0 {
-            let day = format(Date(timeIntervalSince1970: observationStart), "d MMM yyyy", calendar)
+            let start = Date(timeIntervalSince1970: observationStart)
+            let day = "\(day(start, calendar, short: true)) \(calendar.component(.year, from: start))"
             out.append("The record begins \(day). Earlier decisions are unavailable.")
         }
         return out
@@ -569,6 +581,18 @@ enum PastQuestion {
     static func canChange(kind: String, status: String, present: Bool, writable: Bool) -> Bool {
         (kind == "question" || kind == "response_request") && status != "open"
             && present && writable
+    }
+
+    /// Why there is no button: gone, or here and with no way to write to it.
+    static func cannotChange(present: Bool) -> String {
+        present ? "This agent cannot be written to from here, so the answer cannot change." : gone
+    }
+
+    /// The choices that were not the answer. An answer to two questions is
+    /// both choices, joined as `answer` joins them.
+    static func others(_ options: [[String]], answer: String?) -> [String] {
+        let given = ", " + (answer ?? "") + ", "
+        return options.flatMap { $0 }.filter { !given.contains(", " + $0 + ", ") }
     }
 
     static func opening(_ question: String) -> String {

@@ -801,7 +801,7 @@ struct DecisionDetailView: View {
                                               symbol: "bubble.left", role: .plain,
                                               action: changeAnswer), wide: true)
             } else {
-                Text(PastQuestion.gone)
+                Text(PastQuestion.cannotChange(present: agent != nil))
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -821,7 +821,7 @@ struct DecisionDetailView: View {
     }
 
     @ViewBuilder private var choices: some View {
-        let others = options.flatMap { $0 }.filter { $0 != answer }
+        let others = PastQuestion.others(options, answer: answer)
         if !others.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text(answer == nil ? "The choices" : "Other choices")

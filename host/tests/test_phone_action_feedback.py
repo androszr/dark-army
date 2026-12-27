@@ -37,7 +37,7 @@ pinned next door in `test_phone_card_write_feedback.py`.
 The app-wide sweep at the bottom is the standing floor: every phone view that
 draws an acting control must say a press was received. Recorded here because
 it is the fact that makes the sweep's negative half meaningful —
-`RecentlyView.swift`, `UsageView.swift`, `FleetView.swift` and
+`UsageView.swift`, `FleetView.swift` and
 `ProcessTable.swift` draw **no** acting control at all, so a `Button(`
 appearing in one of them is a new gap rather than an exception, and the sweep
 fails rather than letting it ship silent.
