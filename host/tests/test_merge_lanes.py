@@ -9,6 +9,8 @@ the code the test set. No test runs a real suite.
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import re
 import time
@@ -16,7 +18,7 @@ import time
 import pytest
 
 from dark_army_daemon import (daemon_merge_lanes, dispatch, enrollment,
-                              merge_overlap, merges, project_scripts)
+                              merge_overlap, merges, paths, project_scripts)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
     daemon, repo)
@@ -1153,3 +1155,482 @@ def test_a_reviewer_is_told_to_repair_and_not_to_stop(landing):
     assert dispatch.REVIEW_REPAIR_ORDERS in said
     assert ("could not run for any other reason is a STOP" in said) is not landing
     assert ("kept you from running is no STOP" in said) is landing
+
+
+# -- a stop that was the machine's keeps the review --
+
+CAUSES = ("lock", "moved", "timed_out")
+KEPT_NOTES = {"lock": merges.LANDING_BUSY_NOTE,
+              "moved": merges.LANDING_MOVED_NOTE,
+              "timed_out": merges.LANDING_TIMED_OUT_NOTE}
+
+
+async def _machine_stop(side, card, cause="lock"):
+    """The landing of a card that is waiting to land stops as `cause`, and
+    the machine is well again afterwards."""
+    if cause == "timed_out":
+        limit = merges.LANDING_CHECK_TIMEOUT_SECONDS
+        side.set("sleep", "20")
+        side.monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 6.0)
+        await side.flush()
+        side.monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS",
+                                 limit)
+        side.set("sleep", "")
+    else:
+        name, value = ("exit", 75) if cause == "lock" else ("move", "1")
+        side.set(name, value)
+        for _try in range(merges.LANDING_RETRIES):
+            await side.flush()
+        side.set(name, "0" if cause == "lock" else "")
+    row = side.row(card)
+    assert (row["merge_state"], row["merge_note"]) == (
+        "blocked", KEPT_NOTES[cause])
+
+
+async def _kept(side, cause="lock", card=None):
+    """A card whose review passed and whose merge only the machine stopped."""
+    card = card or await side.card("alpha")
+    await side.press(card)
+    await side.ship(card)
+    await _machine_stop(side, card, cause)
+    assert side.d._review_merge_kept[card["id"]] == {
+        "cause": cause, "tip": _tip(side, card), "note": KEPT_NOTES[cause]}
+    return side.row(card)
+
+
+async def _press_reviews(side, card):
+    """The next press opens a reviewer and arms nothing."""
+    opened = len(side.opened)
+    side.d._review_attempts.clear()
+    await side.press(card)
+    assert side.reviewing(card) and len(side.opened) == opened + 1
+    assert card["id"] not in side.d._review_merge_pending
+    assert card["id"] not in side.d._review_merge_kept
+
+
+def _tracked(side):
+    seen: list = []
+    side.monkeypatch.setattr(
+        side.d, "track_event",
+        lambda name, props=None, **kw: seen.append((name, props))
+        if "kept" in name else None)
+    return seen
+
+
+def _forget(side):
+    """What a restart loses."""
+    for name in ("_consults", "_review_merge_pending", "_card_press_waiting",
+                 "_review_merge_landing", "_review_merge_kept",
+                 "_review_merge_suite_skipped", "_review_merge_meta"):
+        setattr(side.d, name, {})
+    side.d._review_merge_saved = None
+
+
+def _on_disk():
+    return json.loads(paths.REVIEW_MERGE_STATE_PATH.read_text())
+
+
+def _change_main(side, line):
+    with open(os.path.join(side.repo, "shared.txt"), "w") as handle:
+        handle.write(BODY.replace(f"line {line}\n", f"line {line} on main\n"))
+    _git(side.repo, "commit", "-q", "-am", "main moved on")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", CAUSES)
+async def test_kept_review_lands_on_the_next_press(side, cause):
+    a = await _kept(side, cause)
+    ran = len(side.checks())
+    assert await side.press(a) == merges.KEPT_REVIEW_PRESS_NOTE
+    assert not side.reviewing(a)
+    assert side.row(a)["merge_state"] == ""
+    assert side.line(a) == merges.LANDING_WAITING_LINE.format("1st")
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    assert len(side.opened) == 1 and len(side.checks()) == ran + 1
+    assert side.d._review_merge_kept == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("late", [False, True], ids=["together", "late"])
+async def test_kept_review_lands_once_for_two_presses(side, late):
+    a = await _kept(side)
+    ran, first = len(side.checks()), []
+    if late:
+        # The first press goes all the way while the second, which read the
+        # card before it, is still at the gate.
+        gate = side.d._helper_gate
+
+        async def slow(card_id, **kw):
+            read = await gate(card_id, **kw)
+            if not first:
+                first.append(None)
+                first[0] = await side.d.review_merge_card(a["id"])
+            return read
+
+        side.monkeypatch.setattr(side.d, "_helper_gate", slow)
+        answers = [await side.d.review_merge_card(a["id"]), first[0]]
+    else:
+        answers = await asyncio.gather(
+            *(side.d.review_merge_card(a["id"]) for _ in range(2)))
+    assert sorted(answers) == [
+        (False, merges.REVIEW_MERGE_PENDING_REFUSAL),
+        (True, merges.KEPT_REVIEW_PRESS_NOTE)]
+    await side.flush()
+    await side.flush()
+    assert side.landed() == [a["id"]]
+    assert len(side.opened) == 1 and len(side.checks()) == ran + 1
+
+
+@pytest.mark.asyncio
+async def test_kept_review_lands_only_on_a_press_and_is_kept_again(side):
+    a = await _kept(side)
+    ran = len(side.checks())
+    for _ in range(4):
+        await side.flush()
+        await side.flush_line()
+    assert len(side.checks()) == ran        # Dark Army never presses it
+    await side.press(a)
+    await _machine_stop(side, a)
+    assert side.d._review_merge_kept[a["id"]]["cause"] == "lock"
+    await side.press(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    assert len(side.opened) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", CAUSES)
+async def test_kept_review_tip_moved_before_the_press_is_reviewed(side, cause):
+    a = await _kept(side, cause)
+    seen = _tracked(side)
+    _git(a["worktree_path"], "commit", "-q", "--allow-empty", "-m", "later")
+    await _press_reviews(side, a)
+    assert seen == [("merge_kept_review_pressed",
+                     {"outcome": "reviewed_again", "cause": cause})]
+
+
+@pytest.mark.asyncio
+async def test_kept_review_tip_moved_after_the_press_lands_nothing(side):
+    a = await _kept(side)
+    before, ran = _rev(side.repo), len(side.checks())
+    await side.press(a)
+    _git(a["worktree_path"], "commit", "-q", "--allow-empty", "-m", "later")
+    await side.flush()
+    assert side.row(a)["merge_note"] == merges.REVIEW_MERGE_TIP_MOVED_NOTE
+    assert _rev(side.repo) == before and len(side.checks()) == ran
+
+
+@pytest.mark.asyncio
+async def test_kept_review_tip_that_is_not_the_reviewed_one_is_not_used(side):
+    a = await _kept(side)
+    row = side.d._review_merge_kept[a["id"]]
+    side.d._review_merge_kept = {a["id"]: {**row, "tip": _rev(side.repo)}}
+    opened = len(side.opened)
+    side.d._review_attempts.clear()
+    await side.press(a)
+    assert side.reviewing(a) and len(side.opened) == opened + 1
+    assert side.d._review_merge_pending == {}
+
+
+@pytest.mark.asyncio
+async def test_kept_review_tip_git_cannot_read_leaves_the_record(side):
+    a = await _kept(side)
+    real, asked = side.d._merge_tip, []
+
+    async def silent(root, ref):
+        asked.append(ref)
+        return "" if len(asked) == 1 else await real(root, ref)
+
+    side.monkeypatch.setattr(side.d, "_merge_tip", silent)
+    side.monkeypatch.setattr(side.d, "_review_account",
+                             lambda: (None, None, None))
+    await side.d.review_merge_card(a["id"])
+    assert a["id"] in side.d._review_merge_kept
+    assert side.d._review_merge_pending == {}
+
+
+@pytest.mark.asyncio
+async def test_kept_review_checks_run_whole_on_the_new_merge_commit(side):
+    a = await _kept(side)
+    _git(side.repo, "commit", "-q", "--allow-empty", "-m", "main went on")
+    limits, before = _spy_limit(side), _rev(side.repo)
+    await side.press(a)
+    await side.flush()
+    assert limits == [(merges.LANDING_CHECK_TIMEOUT_SECONDS,
+                       {"DARK_ARMY_CHECK_SECONDS": "6000"})]
+    assert side.checks()[-1] == before == _rev(side.repo, "main^1")
+    assert side.row(a)["merge_state"] == "merged"
+
+
+@pytest.mark.asyncio
+async def test_kept_review_checks_that_go_red_stop_it(side):
+    a = await _kept(side)
+    before = _rev(side.repo)
+    await side.press(a)
+    side.set("exit", 1)
+    side.d._review_attempts.clear()
+    await side.flush()
+    assert _rev(side.repo) == before
+    assert ("card_merge_blocked", a["id"],
+            {"state": "checks_failed", "reason": "red"}) in side.events
+    assert a["id"] not in side.d._review_merge_kept
+    assert side.reviewing(a)                # its own repair round
+    assert side.d._consults[a["id"]]["round"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before_press", "after_press"])
+async def test_kept_review_checks_missing_moves_nothing(side, when):
+    a = await _kept(side)
+    before, ran = _rev(side.repo), len(side.checks())
+    if when == "before_press":
+        _break_script(side, "deleted")
+        await _press_reviews(side, a)
+        assert "never run the whole host suite" not in side.prompt()
+    else:
+        await side.press(a)
+        _break_script(side, "deleted")
+        await side.flush()
+        _assert_stopped(side, a, before)
+        assert a["id"] not in side.d._review_merge_kept
+    assert _rev(side.repo) == before and len(side.checks()) == ran
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("related", [True, False])
+async def test_kept_review_second_look(side, related):
+    a, b = await _two(side, related=related)
+    b = await _kept(side, card=b)
+    await side.press(a)
+    await side.ship(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    ran, opened = len(side.checks()), len(side.opened)
+    assert await side.press(b) == merges.KEPT_REVIEW_PRESS_NOTE
+    side.d._review_attempts.clear()
+    await side.flush()
+    if not related:
+        assert side.row(b)["merge_state"] == "merged"
+        assert len(side.opened) == opened
+        return
+    assert len(side.checks()) == ran        # no test ran for it
+    assert side.row(b)["merge_state"] == ""
+    assert side.reviewing(b) and len(side.opened) == opened + 1
+    assert side.d._consults[b["id"]]["round"] == 1
+    assert "alpha" in side.prompt()
+
+
+@pytest.mark.asyncio
+async def test_kept_review_second_look_of_its_own_is_always_a_review(side):
+    a = await _kept(side)
+    side.d._review_attempts.clear()
+    ok, detail = await side.d.review_merge_card(a["id"], round_=1)
+    assert ok, detail
+    assert side.reviewing(a) and side.d._review_merge_pending == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", [
+    "red", "red_after_busy", "conflict", "stop", "rounds_used",
+    "second_look_refused", "detached", "plain_merge"])
+async def test_kept_review_never_for_a_stop_about_the_card(side, how):
+    a = await side.card("alpha")
+    if how in ("conflict", "rounds_used", "second_look_refused"):
+        _edit_shared(a, 2)
+    await side.press(a)
+    if how != "second_look_refused":
+        # The last round, so the stop stands for the person's press.
+        side.d._consults[a["id"]]["round"] = \
+            merges.REVIEW_MERGE_MAX_ROUNDS - 1
+    await side.ship(a, "VERDICT: STOP - it loses a row." if how == "stop"
+                    else _SHIP)
+    state, note = "blocked", None
+    if how in ("red", "red_after_busy"):
+        state = "checks_failed"
+        if how == "red_after_busy":
+            side.set("exit", 75)
+            await side.flush()
+            await side.flush()
+        side.set("exit", 1)
+        await side.flush()
+    elif how == "conflict":
+        state = "conflict"
+        _change_main(side, 2)
+        await side.flush()
+    elif how == "stop":
+        state = ""
+        await side.flush()
+    elif how == "rounds_used":
+        note = merges.LANDING_ROUNDS_NOTE
+        _change_main(side, 25)
+        await side.flush()
+    elif how == "second_look_refused":
+        note = merges.REVIEW_MERGE_REFUSED_NOTE.format("No room for it.")
+        _change_main(side, 25)
+        press = side.d.review_merge_card
+
+        async def refused(card_id, round_=0):
+            return False, "No room for it."
+
+        side.monkeypatch.setattr(side.d, "review_merge_card", refused)
+        await side.flush()
+        side.monkeypatch.setattr(side.d, "review_merge_card", press)
+    elif how == "detached":
+        note = merges.DETACHED_NOTE.format(a["worktree_path"])
+        back, limit = (side.d._merge_back_to_branch,
+                       merges.LANDING_CHECK_TIMEOUT_SECONDS)
+
+        async def stays(_path, _branch):
+            return False
+
+        side.monkeypatch.setattr(side.d, "_merge_back_to_branch", stays)
+        side.set("sleep", "20")
+        side.monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 2.0)
+        await side.flush()
+        side.monkeypatch.setattr(side.d, "_merge_back_to_branch", back)
+        side.monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS",
+                                 limit)
+    else:
+        note = merges.CHECK_UNTESTED_NOTE
+        side.d._drop_review_merge_pending(a["id"])
+        side.set("exit", 75)
+        assert (await side.d.merge_card(a["id"]))[0]
+        await _settle(side.d)
+    assert side.row(a)["merge_state"] == state
+    assert note is None or side.row(a)["merge_note"] == note
+    assert side.d._review_merge_kept == {}
+    assert merges.KEPT_REVIEW_SUFFIX not in side.line(a)
+    await _press_reviews(side, a)
+
+
+@pytest.mark.asyncio
+async def test_kept_review_never_passes_an_open_hand_check(side):
+    a = await _kept(side)
+    side.store._conn.execute("UPDATE cards SET manual_steps = 'look at it' "
+                             "WHERE id = ?", (a["id"],))
+    side.store._conn.commit()
+    await _press_reviews(side, a)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before_press", "after_press"])
+async def test_kept_review_restart_still_opens_no_reviewer(side, when):
+    a = await _kept(side)
+    if when == "after_press":
+        await side.press(a)
+    saved = _on_disk()                      # written with no other save
+    _forget(side)
+    side.d._restore_review_merge_state(saved)
+    if when == "before_press":
+        assert merges.KEPT_REVIEW_SUFFIX in side.line(a)
+        await side.press(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    assert len(side.opened) == 1
+
+
+@pytest.mark.asyncio
+async def test_kept_review_restart_at_the_press_leaves_a_landing(side):
+    """The landing is on disk before the stop goes from the card."""
+    a = await _kept(side)
+    real, seen = side.d._board_call, []
+
+    async def spy(name, *args, **kw):
+        if name == "record_merge" and args[1] == "":
+            seen.append(_on_disk())
+        return await real(name, *args, **kw)
+
+    side.monkeypatch.setattr(side.d, "_board_call", spy)
+    await side.press(a)
+    assert len(seen) == 1
+    assert a["id"] in seen[0]["pending"] and seen[0]["kept_reviews"] == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["lock", "timed_out"])
+async def test_kept_review_restart_between_the_stop_and_the_save(side, cause):
+    a = await side.card("alpha")
+    await side.press(a)
+    await side.ship(a)
+    found = []
+
+    async def killed(*_args):
+        found.append(_on_disk())
+
+    side.monkeypatch.setattr(side.d, "_lane_keep_review", killed)
+    await _machine_stop(side, a, cause)
+    assert len(found) == 1 and a["id"] in found[0]["landing"]
+    _forget(side)
+    side.d._restore_review_merge_state(found[0])
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+    assert len(side.opened) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("damage", [
+    "missing", "a_list", "row_a_list", "cause", "cause_a_list", "short_hash",
+    "note"])
+async def test_kept_review_restart_with_a_damaged_record_reviews(side, damage):
+    a = await _kept(side)
+    saved = _on_disk()
+    row = saved["kept_reviews"][a["id"]]
+    if damage == "missing":
+        del saved["kept_reviews"]
+    elif damage == "a_list":
+        saved["kept_reviews"] = [a["id"]]
+    else:
+        saved["kept_reviews"][a["id"]] = {
+            "row_a_list": [row], "cause": {**row, "cause": "red"},
+            "cause_a_list": {**row, "cause": ["lock"]},
+            "short_hash": {**row, "tip": row["tip"][:8]},
+            "note": {**row, "note": 7}}[damage]
+    _forget(side)
+    side.d._restore_review_merge_state(saved)
+    assert side.d._review_merge_kept == {}
+    await _press_reviews(side, a)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", CAUSES)
+async def test_kept_review_words_and_counts(side, cause):
+    seen = _tracked(side)
+    a = await _kept(side, cause)
+    assert side.line(a) == KEPT_NOTES[cause] + merges.KEPT_REVIEW_SUFFIX
+    assert "Press Review & merge again." in side.line(a)
+    token = side.d._done_view_now("t")
+    await side.press(a)
+    assert merges.KEPT_REVIEW_SUFFIX not in side.line(a)
+    assert side.d._done_view_now("t") != token
+    assert seen == [
+        ("merge_review_kept", {"cause": cause}),
+        ("merge_kept_review_pressed", {"outcome": "landing", "cause": cause})]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["record_lost", "another_stop"])
+async def test_kept_review_words_go_with_the_record(side, how):
+    a = await _kept(side)
+    token = side.d._done_view_now("t")
+    if how == "record_lost":
+        side.d._lane_drop_kept(a["id"])
+        assert side.d._done_view_now("t") != token
+        assert side.line(a) == merges.LANDING_BUSY_NOTE
+    else:
+        side.store.record_merge(a["id"], "blocked", "Another stop.")
+        assert side.line(a) == "Another stop."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("where, refusal", [
+    ("_review_merge_landing", merges.REVIEW_MERGE_PENDING_REFUSAL),
+    ("_consults", merges.REVIEW_RUNNING_REFUSAL),
+    ("_merging", merges.MERGE_RUNNING_REFUSAL),
+    ("_review_batches", merges.REVIEW_BATCH_MEMBER_REFUSAL)])
+async def test_kept_review_lands_nothing_for_a_card_taken_meanwhile(
+        side, where, refusal):
+    a = await _kept(side)
+    setattr(side.d, where, {a["id"]: {"cards": [a["id"]], "token": "t"}})
+    assert side.d._arm_reviewed_tip(a, side.repo, "a" * 40) == refusal
+    assert side.d._review_merge_pending == {}

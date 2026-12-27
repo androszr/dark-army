@@ -1049,3 +1049,39 @@ def test_the_branch_of_a_group_is_made_at_a_tip():
 def test_only_repairs_lines_for_members_are_named():
     log = b"fix\n\nRepairs: 0a1b2c3d\n\x1eother\n\nRepairs: ffffffff\n\x1e"
     assert merges.parse_repairs(log) == {"0a1b2c3d", "ffffffff"}
+
+
+# --- a passed review kept over a stop that was the machine's -----------------
+
+_KEPT_TIP = "a" * 40
+_KEPT_CARD = {"review_verdict": "ship", "review_tip": _KEPT_TIP,
+              "merge_state": "blocked", "merge_note": "Busy."}
+_KEPT_RECORD = {"cause": "lock", "tip": _KEPT_TIP, "note": "Busy."}
+
+
+@pytest.mark.parametrize("cause", ["lock", "timed_out", "moved"])
+def test_kept_review_holds_for_the_three_causes(cause):
+    assert merges.kept_review(_KEPT_CARD,
+                              {**_KEPT_RECORD, "cause": cause}) == cause
+
+
+@pytest.mark.parametrize("card, record", [
+    ({}, {"cause": "red"}), ({}, {"cause": ""}), ({}, {"cause": ["lock"]}),
+    ({"review_verdict": "stop"}, {}), ({"review_verdict": ""}, {}),
+    ({"merge_state": ""}, {}), ({"merge_state": "conflict"}, {}),
+    ({"merge_state": "checks_failed"}, {}), ({"merge_state": "merged"}, {}),
+    ({"review_tip": "b" * 40}, {}), ({}, {"tip": "b" * 40}),
+    ({"review_tip": "a" * 8}, {"tip": "a" * 8}),
+    ({"review_tip": ""}, {"tip": ""}),
+    ({"merge_note": "Another stop."}, {}), ({"merge_note": ""}, {"note": ""}),
+])
+def test_kept_review_needs_every_condition(card, record):
+    assert merges.kept_review({**_KEPT_CARD, **card},
+                              {**_KEPT_RECORD, **record}) == ""
+
+
+@pytest.mark.parametrize("card, record", [
+    (None, _KEPT_RECORD), (_KEPT_CARD, None), (_KEPT_CARD, []),
+    (_KEPT_CARD, {})])
+def test_kept_review_reads_nothing_as_no(card, record):
+    assert merges.kept_review(card, record) == ""

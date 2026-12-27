@@ -988,3 +988,31 @@ async def test_a_message_for_any_joined_cards_review_finds_its_reviewer(side):
     side.d._session_states["rm-batch"] = {"state": "working"}
     assert [side.d._lead_review_session(c["id"]) for c in cards] \
         == ["rm-batch"] * 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cause", ["lock", "timed_out"])
+async def test_kept_review_is_not_for_a_group(side, monkeypatch, cause):
+    """The review judged the joined work, so no single card keeps it."""
+    cards = await _three(side)
+    await _press(side, cards)
+    await _answer_batch(side, cards[0], _answer(cards))
+    if cause == "lock":
+        side.set("exit", 75)
+        for _try in range(merges.LANDING_RETRIES):
+            await side.flush()
+    else:
+        side.set("sleep", "20")
+        monkeypatch.setattr(merges, "LANDING_CHECK_TIMEOUT_SECONDS", 6.0)
+        await side.flush()
+    note = (merges.LANDING_BUSY_NOTE if cause == "lock"
+            else merges.LANDING_TIMED_OUT_NOTE)
+    assert side.d._review_batches == {}
+    assert side.d._review_merge_kept == {}
+    for card in cards:
+        assert side.row(card)["merge_state"] == "blocked"
+        assert side.line(card) == note
+    side.d._review_attempts.clear()
+    await side.press(cards[1])
+    assert side.reviewing(cards[1])
+    assert side.d._review_merge_pending == {}
