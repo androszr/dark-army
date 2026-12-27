@@ -1336,10 +1336,11 @@ prompt keeps its name.
     tile. An In progress card whose agent has gone is an amber tile with
     **Restart** (armed, a second press within four seconds confirms; it is
     `BoardState.startCard`, guards and all).
-  - **One press opens the agent**: a Lead or Support tab as its mission tab,
-    any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
+  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
+    as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
     `isJumpable`) is the process table's own jump, and on a Lead or Support
-    tab it lands on that tab's terminal view.
+    tab it lands on that tab's terminal view. A refused jump says why on the
+    tile (`FleetTile.refusal`, the table row's own words).
   - **Show his chat here** pins his chat to the right and puts his terminal in
     the middle until the person leaves his tab or presses **Show the fleet
     here**. His own state words say `starting` then `idle, not reporting

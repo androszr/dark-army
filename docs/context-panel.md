@@ -416,7 +416,8 @@ and the agent's `RebuildBar` send `Panel.send(action: "rebuild")`; words via
 **A banner can aim the panel** (`FocusRouter`, `PanelView.show(_:)`). A
 `show`/`toggle` on stdin may carry a `focus` session id; the view puts that row
 in front (`applyFocus`): its project tab selected, the row selected, the
-message unfolded. The request is **not consumed on read** — it carries a
+message unfolded; a Lead Agents session opens its own conversation instead
+(`pressMissionRow`). The request is **not consumed on read** — it carries a
 sequence number and the view remembers the last one applied, since a tap
 routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
