@@ -73,8 +73,9 @@ takes no press and no key; ⏎ acts, Escape and **Cancel** close, a click
 outside does nothing. A refusal stands under its field and the words stay
 until they change; closing forgets them, and gives the
 keyboard back to the row that opened it (`SettingsSheetReturn`), the search
-field only where that row is gone. The router key is never given back
-to its field: the sheet says only whether one is stored. The account sheet
+field only where that row is gone. A router key or model name the
+menu bar would drop is refused in the sheet (`RouterWords`). The router key is
+never given back to its field: the sheet says only whether one is stored. The account sheet
 stays open and busy until the menu bar answers (the account is there, or
 `account_error`), or says *Dark Army did not answer.* after a minute.
 
@@ -115,6 +116,8 @@ broken or a jump asks for a row in it (`SettingsDeviceRules.folds`). A refused
 press stands at its row (`SettingsWindowState.refusals`). *Relay address…* and
 *Live link address…* open one sheet (`RelaySheet.swift`): `set_relay`, then
 `set_relay_ws`; the stored password is never given back, only whether there is one.
+A save sends the words as they stood at the press, both calls, also when the
+sheet has gone; a refusal it can no longer show stands under *Away from home*.
 **The pairing window** (`PairingView.swift`, rules in `PairingRule`) stays open
 to say how the code ended: paired, ran out or stopped. The code is dropped the
 moment it ends, a new one comes only by a press, and *This phone can't scan*

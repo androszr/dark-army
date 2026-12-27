@@ -73,8 +73,12 @@ struct ActionResult {
     /// The same answer, with silence said in the product's own name.
     var plainly: ActionResult {
         ok || status != 0 ? self
-            : ActionResult(ok: false, detail: "Dark Army did not answer.")
+            : ActionResult(ok: false, detail: Self.noAnswer)
     }
+
+    static let noAnswer = "Dark Army did not answer."
+    /// Nobody answered, so what was asked for may have happened.
+    var unanswered: Bool { !ok && detail == Self.noAnswer }
 
     /// What a refusal reads as when the daemon sent no words with it.
     ///

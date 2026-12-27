@@ -25,6 +25,31 @@ enum SettingsSheet: Identifiable, Equatable {
     }
 }
 
+/// What the menu bar will take for the router (`router_models.valid_name`,
+/// `valid_key`): it drops the rest without a word, so the sheet says it first.
+enum RouterWords {
+    static func keyProblem(_ key: String) -> String? {
+        let fits = (8...256).contains(key.unicodeScalars.count)
+            && key.unicodeScalars.allSatisfy { (0x21...0x7e).contains($0.value) }
+        return fits ? nil
+            : "A key is 8 to 256 plain letters, digits and signs, with no spaces."
+    }
+
+    private static let name = #"^(?=.{1,120}$)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._:@+-]*"#
+        + #"(?:/[A-Za-z0-9][A-Za-z0-9._:@+-]*){0,4}$"#
+
+    static func modelsProblem(_ typed: String) -> String? {
+        let names = typed.split { $0 == "," || $0.isNewline }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if names.count > 50 { return "That is more than 50 names." }
+        guard let bad = names.first(where: {
+            $0.range(of: name, options: .regularExpression) == nil
+        }) else { return nil }
+        return "\"\(bad.prefix(60))\" is not a model name. Write each one exactly as the "
+            + "router shows it."
+    }
+}
+
 /// What is typed in the open sheet, what is wrong with it, and what is sent.
 /// The words live here and nowhere else, and go when the sheet closes.
 @MainActor
@@ -57,8 +82,9 @@ final class SettingsSheetForm: ObservableObject {
         // The key is never given back to its field.
         switch sheet {
         case .deployRemote(_, let current):
-            text = current
-            // A kept address that cannot work says so as the sheet opens.
+            // A kept address that cannot work says so as the sheet opens, and a
+            // password in one is not drawn.
+            text = DeployRemoteSetting.shown(current)
             problem = DeployRemoteSetting.problem(current) ?? ""
         case .routerModels(let current): text = current
         case .account, .routerKey, .relay: break
@@ -88,9 +114,11 @@ final class SettingsSheetForm: ObservableObject {
             Panel.send(action: "set_deploy_remote_root", value: ["root": root, "remote": typed])
             close()
         case .routerModels:
+            if let why = RouterWords.modelsProblem(text) { return problem = why }
             Panel.send(action: "set_model_router_models", value: text)
             close()
         case .routerKey:
+            if let why = RouterWords.keyProblem(typed) { return problem = why }
             // It rides the stdout pipe only; nothing logs or tracks it.
             Panel.send(action: "set_model_router_key", value: typed)
             close()
@@ -352,12 +380,12 @@ struct SettingsSheetView: View {
                       mono: true, problem: form.problem)
         case .routerModels:
             LookField("Model names", text: $form.text, hint: "Such as provider/model.",
-                      many: true, mono: true)
+                      many: true, mono: true, problem: form.problem)
         case .routerKey:
             LookField("Client key", text: $form.text,
                       hint: actions.client.context.settings.modelRouterKeySet
                           ? "A key is stored. Saving replaces it." : "No key stored.",
-                      secure: true)
+                      secure: true, problem: form.problem)
         case .relay:
             EmptyView()
         }

@@ -293,7 +293,7 @@ struct SettingsDevicesPage: View {
             SettingsRowShell(title: "Answer from the Lock Screen",
                              description: fact?.row.title ?? "") {
                 Toggle("", isOn: Binding(
-                    get: { state.pendingToggles[entry.id] ?? !wanted },
+                    get: { state.lockScreenAsked[entry.id] ?? !wanted },
                     set: { actions.handleCustom(.lockScreenActions(deviceId: deviceId,
                                                                    enabled: $0)) }))
                     .clickable()
@@ -301,6 +301,7 @@ struct SettingsDevicesPage: View {
                     .toggleStyle(.switch)
                     .tint(Look.accent.color(.dark, moreContrast: false))
                     .accessibilityLabel("Answer from the Lock Screen")
+                    .disabled(state.lockScreenAsked[entry.id] != nil)
             }
             .stalePicture(client.link)
             .settingsMarked([entry.id] + (fact.map { [$0.id] } ?? []), state: state)
@@ -332,6 +333,8 @@ struct SettingsDevicesPage: View {
         return VStack(alignment: .leading, spacing: 8) {
             foldButton(key, title: title,
                        line: " · " + SettingsDeviceRules.awayLine(devices, remoteOn: remoteOn))
+            // A save whose sheet had already gone.
+            refusal([RelayForm.rowId])
             if state.openBlocks.contains(key) {
                 if let problem {
                     LookRefused(words: problem).padding(.horizontal, 14)

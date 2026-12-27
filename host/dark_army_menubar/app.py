@@ -3479,6 +3479,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             if str(value.get("remote") or "").strip() and not remote:
                 logger.info("ignoring a deploy remote git could not use")
                 return
+            if deploys.holds_secret(remote):
+                logger.info("ignoring a deploy remote with a password in it")
+                return
             if remote:
                 entry["remote"] = remote
             else:

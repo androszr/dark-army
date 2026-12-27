@@ -158,6 +158,7 @@ final class SettingsSecurityTests: XCTestCase {
     // MARK: The relay sheet
 
     private var saved: [[String]] = []
+    private var onRelay: () -> Void = {}
     private var relayAnswer = ActionResult(ok: true, detail: "")
     private var liveAnswer = ActionResult(ok: true, detail: "")
 
@@ -172,7 +173,11 @@ final class SettingsSecurityTests: XCTestCase {
         change(&devices)
         state.sheet = .relay(openLive: false)
         return RelayForm(openLive: false, devices: devices, state: state, calls: .init(
-            relay: { [unowned self] in saved.append(["relay", $0, $1]); return relayAnswer },
+            relay: { [unowned self] in
+                saved.append(["relay", $0, $1])
+                onRelay()
+                return relayAnswer
+            },
             live: { [unowned self] in saved.append(["live", $0]); return liveAnswer }))
     }
 
@@ -240,13 +245,57 @@ final class SettingsSecurityTests: XCTestCase {
         XCTAssertEqual(refused.passwordProblem, RelayForm.passwordRefused)
     }
 
-    func testAWindowThatWentDuringASaveHearsNothing() async {
-        let form = form()
-        form.password = "made up"
-        form.save()
-        form.close()
+    /// The words are taken at the press: a sheet closed right after Save, or
+    /// between the two calls, still sends what was typed and never an empty
+    /// address, which would turn the relay off for every phone.
+    func testASheetThatWentDuringASaveStillSendsWhatWasTyped() async {
+        for between in [false, true] {
+            saved = []
+            let state = SettingsWindowState()
+            let form = form(state: state)
+            if between {
+                onRelay = { form.close() }
+            }
+            form.address = "https://new.example"
+            form.password = "made up"
+            form.save()
+            if !between { form.close() }
+            await settle()
+            onRelay = {}
+            XCTAssertEqual(saved, [["relay", "https://new.example", "made up"],
+                                   ["live", "wss://live.example"]])
+            XCTAssertEqual(form.address, "")
+            XCTAssertEqual(form.password, "")
+            XCTAssertTrue(state.refusals.isEmpty)
+        }
+    }
+
+    func testARefusalAfterTheSheetWentStandsUnderAwayFromHome() async {
+        relayAnswer = ActionResult(ok: false, detail: "that is not an https address")
+        let state = SettingsWindowState()
+        let first = form(state: state)
+        first.save()
+        first.close()
         await settle()
-        XCTAssertEqual(form.password, "")
-        XCTAssertFalse(form.busy)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(state.refusals[RelayForm.rowId],
+                       "Not saved: that is not an https address")
+        relayAnswer = ActionResult(ok: true, detail: "")
+        liveAnswer = ActionResult(ok: false, detail: "that is not a wss address")
+        let second = form(state: state)
+        second.save()
+        second.close()
+        await settle()
+        XCTAssertEqual(state.refusals[RelayForm.rowId],
+                       "The relay address is saved. The live link is not: that is not a wss address")
+    }
+
+    func testNoAnswerNeverSaysTheAddressWasNotSaved() async {
+        relayAnswer = ActionResult(ok: false, detail: "").plainly
+        let form = form()
+        form.save()
+        await settle()
+        XCTAssertEqual(form.addressProblem, RelayForm.maybeSaved)
+        XCTAssertEqual(form.address, "https://relay.example")
     }
 }

@@ -90,6 +90,47 @@ final class SettingsSheetsTests: XCTestCase {
         XCTAssertNil(state.sheet)
     }
 
+    func testAPasswordInADeployAddressIsRefusedAndNeverDrawn() {
+        let kept = "https://me:made-up@example.com/a.git"
+        let form = open(.deployRemote(root: "/a/magpie", current: kept))
+        XCTAssertEqual(form.text, "https://example.com/a.git")
+        XCTAssertNotEqual(form.problem, "")
+        form.text = kept
+        form.act()
+        XCTAssertNotEqual(form.problem, "")
+        XCTAssertEqual(form.text, kept)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertNil(DeployRemoteSetting.problem("https://example.com/@scope/a.git"))
+        XCTAssertNil(DeployRemoteSetting.problem("git@example.com:me/a.git"))
+        var row = DeployRemoteSetting()
+        row.remote = kept
+        XCTAssertEqual(row.remoteLine, "Remote: https://example.com/a.git")
+    }
+
+    /// The menu bar drops a key or a name it cannot use without a word.
+    func testAKeyOrANameTheRouterCannotUseStaysInTheSheet() {
+        let form = open(.routerKey)
+        for bad in ["short", "with a space in it", "zażółć-gęślą"] {
+            form.text = bad
+            form.act()
+            XCTAssertNotEqual(form.problem, "", bad)
+            XCTAssertEqual(form.text, bad)
+        }
+        form.close()
+        let models = open(.routerModels(current: "a/b"))
+        models.text = "a/b,\ntwo words"
+        models.act()
+        XCTAssertEqual(models.problem, "\"two words\" is not a model name. Write each one "
+            + "exactly as the router shows it.")
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertNil(RouterWords.modelsProblem("a/b, openai/gpt-6:free\nqwen3@q4,"))
+        XCTAssertNil(RouterWords.modelsProblem(""))
+        XCTAssertNotNil(RouterWords.modelsProblem("a..b"))
+        models.text = "a/b"
+        models.act()
+        XCTAssertEqual(sent.map(\.action), ["set_model_router_models"])
+    }
+
     func testAnUnenrolledProjectSendsNothing() {
         let form = open(.deployRemote(root: "/a/magpie", current: "origin"))
         client.snapshot.enrollment.enrolled = []

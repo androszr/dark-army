@@ -63,6 +63,10 @@ final class SettingsWindowState: ObservableObject {
     }
     /// Why the last press on a Devices row was refused, by row.
     @Published var refusals: [String: String] = [:]
+    /// A phone's Lock Screen switch while its request runs, by row: what was
+    /// asked for. Kept apart from `pendingToggles`, which every settings push
+    /// clears.
+    @Published var lockScreenAsked: [String: Bool] = [:]
     /// Said over the project list: the open project was un-enrolled.
     @Published var pageNote = ""
     /// A page shown inside a section, by row id (one project, the
@@ -675,11 +679,12 @@ final class SettingsActions {
             }
         case .lockScreenActions(let deviceId, let enabled):
             let row = "custom:lock-screen:\(deviceId)"
-            state.pendingToggles[row] = enabled
+            guard state.lockScreenAsked[row] == nil else { return }
+            state.lockScreenAsked[row] = enabled
             say(row) { [client, state] in
                 let result = await client.setLockScreenActions(deviceId, enabled: enabled)
                 if result.ok { await client.refresh() }
-                state.pendingToggles[row] = nil
+                state.lockScreenAsked[row] = nil
                 return result
             }
         case .botAccess(let deviceId, let side, let mode):

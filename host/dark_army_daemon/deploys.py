@@ -132,6 +132,16 @@ def clean_remote(value) -> str:
     return ""
 
 
+def holds_secret(value) -> bool:
+    """A web address with a name, a password or a token before its host. The
+    address is drawn in Settings and sent with the settings list, so a new one
+    is refused; `clean_remote` still takes one stored before this rule."""
+    m = _SCHEME_RE.match(str(value or "").strip())
+    if not m or m.group(1).lower() not in ("http://", "https://"):
+        return False
+    return "@" in re.split(r"[/?#]", m.group(2), maxsplit=1)[0]
+
+
 def clean_entry(raw) -> Optional[dict]:
     """One project's `{remote, public}`; `public` absent means unset. None
     when nothing usable is left."""

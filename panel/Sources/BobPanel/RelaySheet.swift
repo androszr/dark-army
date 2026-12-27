@@ -25,7 +25,10 @@ final class RelayForm: ObservableObject {
 
     static let passwordRefused =
         "The relay said no to this password. Copy it again from your relay."
-    static let halfSaved = "The relay address is saved. The live link address is not."
+    static let halfSaved = "The relay address is saved."
+    static let maybeSaved = "Dark Army did not answer. The address may or may not be saved."
+    static let liveMaybeSaved =
+        "Dark Army did not answer. The live link address may or may not be saved."
 
     private let state: SettingsWindowState
     private let calls: Calls
@@ -68,33 +71,49 @@ final class RelayForm: ObservableObject {
             : "Leave it empty to keep the one you have. It is never shown again."
     }
 
+    /// What was typed is taken here, before anything waits: the sheet can go
+    /// at any moment and empties its fields, and an empty address means "turn
+    /// the relay off" to the daemon. A sheet that went only stops the drawing:
+    /// both calls are still made, and a refusal stands under *Away from home*.
     func save() {
         guard !busy, !gone else { return }
         busy = true
         note = ""
         addressProblem = ""
         liveProblem = ""
+        let typed = (address: Self.trimmed(address), password: Self.trimmed(password),
+                     live: Self.trimmed(live))
         Task { @MainActor in
-            let first = await calls.relay(Self.trimmed(address), Self.trimmed(password))
-            guard !gone else { return }
+            let first = await calls.relay(typed.address, typed.password)
             guard first.ok else {
+                let words = first.unanswered ? Self.maybeSaved : first.detail
+                if gone { return leave(first.unanswered ? words : "Not saved: " + words) }
                 busy = false
-                addressProblem = first.detail
+                addressProblem = words
                 return
             }
-            password = ""
-            let second = await calls.live(Self.trimmed(live))
-            guard !gone else { return }
-            busy = false
+            if !gone { password = "" }
+            let second = await calls.live(typed.live)
             guard second.ok else {
+                let words = second.unanswered ? Self.liveMaybeSaved : second.detail
+                if gone {
+                    return leave(Self.halfSaved
+                        + (second.unanswered ? " " : " The live link is not: ") + words)
+                }
+                busy = false
                 liveOpen = true
                 note = Self.halfSaved
-                liveProblem = second.detail
+                liveProblem = words
                 return
             }
-            close()
+            if !gone { close() }
         }
     }
+
+    /// The row whose refusals the Devices page draws under *Away from home*.
+    static let rowId = "custom:relayAddress"
+
+    private func leave(_ words: String) { state.refusals[Self.rowId] = words }
 
     func close() {
         forget()

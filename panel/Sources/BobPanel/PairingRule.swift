@@ -61,7 +61,8 @@ enum PairingRule {
         case .paired: return "It can answer, start and merge from now on."
         case .ranOut: return "Codes last two minutes so nobody can use an old one."
         case .stopped:
-            return "Somebody typed a wrong code too often, or Phone access was turned off."
+            return "It ended before its two minutes were up. A wrong code typed too often does "
+                + "that, and so does turning Phone access off."
         }
     }
 
