@@ -138,16 +138,21 @@ async def _settle(d):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
-async def _released(d):
-    for _ in range(20):
+async def _release_ended(d, seconds: float = 60.0):
+    """Wait for the real end of a release: its task done and nothing of it
+    queued again. By the clock, since a round deferred while the card's work
+    record is still being read can pass at once (`test_dispatch_worktree`)."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        await d._kick_worktree_releases()
         task = getattr(d, "_worktree_release_task", None)
-        if task is None or task.done():
-            if not (getattr(d, "_worktree_release_queue", None)
-                    or getattr(d, "_worktree_orphans", None)):
-                return
-            await d._kick_worktree_releases()
-            task = d._worktree_release_task
-        await task
+        if task is not None:
+            await task
+        if not (getattr(d, "_worktree_release_queue", None)
+                or getattr(d, "_worktree_orphans", None)):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the release never ended")
 
 
 def _disk(monkeypatch, kinds):
@@ -457,7 +462,7 @@ async def test_a_done_card_with_cloned_packages_releases_its_folder(
     d._board_missing_since[card["id"]] = time.time() - 10_000
     d._reconcile_board({})
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
     assert not os.path.exists(path)
     after = store.get(card["id"])
     assert after["worktree_path"] == ""

@@ -350,18 +350,114 @@ Pinned by `test_subprocess_env_user_shell.py`.
 **A typed line is the words, then Enter as its own write.** One write of
 `text + "\r"` reaches Claude Code as one burst, which it reads as a paste:
 from about 140 characters the Enter lands as a line break in the input box
-and nothing is submitted, while the sender is told ok (a phone Comm message
-to Lead Agents, 18 Oct 2026; measured on a real 2.1.302 pty, where the
-same 402 characters with the Enter 0.05 s later submitted). Both typing
-routes — `session_io._type_into_pty` and the daemon's `_terminal_line_input`
-(Comm, the phone, a review run's Continue) — write the words, drain, wait
-`session_io.PTY_ENTER_GAP_SECONDS` and write `\r`, under the handle's lock
-(typed lines only: raw desk keys never wait). The permission-prompt check runs
-again just before the Enter, so a dialog that came up in the pause is never
-confirmed by it (`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After either that or a
-drain that runs out (the busy refusal) the words sit in the input box unsent
-and the Enter is never sent; both refusals say so, since a blind retry would
-submit the words twice. Pinned by `test_terminal_line_enter.py`.
+and nothing is submitted, while the sender is told ok (18 Oct 2026). Two
+writes are not enough either: a drain only proves the bytes left Dark Army's
+queue for the kernel. A program that stalls longer than the gaps reads the
+waiting pieces and the Enter in one burst (26 Dec 2026: a 1,270-character
+hand-off sat unsent for five hours as 256 characters and
+`[Pasted text #1 +1 line]`; reproduced on Claude Code 2.1.352 by freezing it
+0.3 s). So both typing routes — `session_io._type_into_pty` and the daemon's
+`_terminal_line_input` (Comm, the phone, a review run's Continue) — type
+through one helper, `typed_line.put`, under the handle's lock (typed lines
+only: raw desk keys never wait). Pinned by `test_typed_line_sent.py` (with a
+stand-in box that stalls, `tests/fixtures/stalling_box.py`, and opt-in cases
+on a real CLI, `DARK_ARMY_REAL_CLAUDE=1`) and `test_terminal_line_enter.py`.
+
+*The words.* Pieces of `PTY_WRITE_CHUNK` (256); a `send_text` line holding a
+tab stays one write, and a leading Ctrl-U stays on the first piece. After each
+piece it looks every 20 ms until the box shows the words so far. A box that is
+empty or shows an earlier point is a program behind: after `BEHIND_SECONDS`
+(5) over the line, no Enter and the busy refusal. A box showing anything else,
+or unreadable, for 0.3 s goes on with the 30 ms gaps, unsure; it never
+refuses for that. With no box to read (no grid, Codex, Grok) the writes and
+pauses are as before and nothing is looked at afterwards.
+
+*The Enter.* After `session_io.PTY_ENTER_GAP_SECONDS` the permission-prompt,
+question and key checks run again, so a dialog that came up in the pause is
+never confirmed by it (`TERMINAL_TYPED_NOT_SENT_REFUSAL`). After that or the
+busy refusal the words sit in the input box unsent; both refusals say so,
+since a blind retry would submit them twice.
+
+**While the screen shows "Send or clear your message to answer" above the
+box**, nothing more of a typed line is written, on either route. It is asked
+before the first byte (nothing typed, the prompt refusal), after each piece
+(no further piece and no Enter: typed, not sent) and right before the Enter.
+The same answer stops every later Enter and every Ctrl-U on Dark Army's own
+words, the bare kill-line after a dropped Lead line included. It is known by
+its shape, not its words alone: the whole sentence ending its line or followed
+by `·` (with ctrl+s unbound nothing follows it), or its start, at least
+"Send or clear your", on a line cut off (`…`, or at the right edge). It is
+looked for up to 12 rows above the box, not past the nearest rule, since a
+notice may sit between (measured: the hint five rows up at 32 columns),
+so ordinary text above the box that opens the same way does not count. The
+hint is Claude Code's own: with words waiting, a permission prompt or a
+question is drawn above a box that still reads as those words (measured on
+2.1.352; one Enter sent the message and approved nothing, a second could
+approve). It stands after a restart too, when no dialog record exists yet. If
+a Claude Code update rewords it, the other guards remain.
+
+**A box grown towards the top of the window can hide the hint**, which sits
+above the box with any notice between, so the upper rule needs eight rows over
+it (`hint_hidden`); Claude Code keeps the box at the bottom of the window, so a
+short message leaves them. Without that room, no second or third Enter is
+written. The first Enter is: refusing it
+would leave every long message on a small pane unsent. It rests on the hint
+having been asked while there was still room and on the recorded prompts and
+questions; a dialog that appears after the box outgrew the window and before
+any record is not seen, and the measurement says that one Enter approves
+nothing. A Ctrl-U is pressed there and checked again as the box shrinks.
+
+*Was it taken?* Yes where the box held the words before the Enter and now
+reads empty or without them (a line queued into a running turn counts), or the
+session's prompt hook came and the box does not hold them. `typed_line.judge`
+says `own`, `swallowed`, `gone`, `other` or unread. Own words are the folded
+line (no white space or invisible characters), its end where the box's top has
+scrolled off, or at least 40 characters of its start followed by exactly one
+paste placeholder whose line count accounts for the rest. **A second Enter is
+written only when the box proves every Enter written was read and
+swallowed**: a line break under the words for each, or the same in the
+placeholder's count, seen twice 0.2 s apart. A row filled to the edge proves
+nothing (a wrapped cursor looks the same). Three Enters in all. It is never
+written where a prompt or a question is recorded for the session (an unknown
+session or a check that fails counts as one), where the person pressed a key
+since the typing, under the hint or where the hint could not be seen.
+
+*The answer.* `taken`, else after at most `INLINE_SECONDS` (3) `pending`, or
+`unseen` for a box that cannot be read. `_terminal_line_input` answers
+`(True, "")` or `(True, <note>)`; `send_text` keeps `sent: True` and adds
+`taken` and `note`. A hand-off says "handed to" only for a taken line.
+
+*The watch* (`daemon._watch_typed_lines`) exists only while a line is
+unresolved: each second for a minute, then every 5 s. A closed terminal or a
+key of the person's drops the record; taken drops it; a swallowed Enter is
+pressed again through the terminal's lane (`line_finish`). Own words never
+proved swallowed after `STUCK_SECONDS` (60): a line Dark Army composed is
+cleared (the first Ctrl-U must change the box within a second), its late
+prompt hook is waited for 5 s, and the sender is told, the Chief Agent with
+one line and the delegation dropped (a lost briefing of his is told the same
+way, by its first words). A person's chat message is never cleared:
+it is listed as not delivered and stays. A clear stopped partway (a dialog, a
+busy or slow terminal) is resumed: from the first Ctrl-U written, what is left
+counts as Dark Army's. A Ctrl-U that changes nothing within a second is not
+followed by another while the box stays as it was, and the sender is told
+once; a press that takes effect late is carried on from. A
+lost line says what it was (hand-off, the person's answer, a card notice),
+undoes only the delegation record that send made (an older one it replaced
+comes back with no permission, so a take-back in between stands), and a routed
+question
+climbs instead. **Nothing is ever typed again by itself**, and a reload retype
+takes the line over from the watch, still as its first sender's (the Chief
+Agent's hand-off is cleared and told to him if the retype sticks too). A typed line is armed for that retype at
+its first Enter, so a prompt hook during the look confirms it.
+
+*Across a restart.* `~/.dark-army/typed-lines.json` (0600, at most 64) holds a
+line not taken: handle, pid, session, times, Enters, sender and salted
+digests of the words and of the box, never the words. It is read before the
+broker is attached and taken back only
+where the broker still lists that terminal with that pid (without the broker
+the rows are held, never written over, and taken at the first attach), and the watch waits
+`STEER_REPLAY_SETTLE_SECONDS` before it presses. A box that matches no digest
+is nobody's to press. A missing or damaged file is no record.
 
 **A draft keeps apart** (`input_draft.py`, 25 Dec 2026). Dark Army's line was
 appended to whatever a person had half typed, and its Enter submitted both.
@@ -390,20 +486,27 @@ not keys). A key under `KEYS_FRESH_SECONDS` (2) old holds too, since the echo
 may trail. Codex and Grok terminals are not judged. `input_box_unread` counts
 boxes that could not be read; `typed_line_held` counts lines held.
 
-*Its own words.* `session_io` remembers, in memory, the last line Dark Army
-composed and typed, per handle. A line is remembered only where its composer
-marked it (`steering.composing`); any other line, a person's Comm, phone or
-typed reply among them, drops the handle's memory, so one left unsent is never
-cleared. The one exception: a retype after a reload that finds exactly its own
-words in the box, with no key since, clears and types them again; where a key
-has followed, the person has taken the line over and it is not retyped. Words
-in the box that are those (ignoring wrapping, or a piece of 40
-characters or more of them), with no key of the person's since, are Dark
-Army's (a key pressed while a permission prompt or a question was open on the
-session answers the dialog and does not count): a dialog left them unsent. It looks again up to 20 times at 0.05 s,
-then clears them with at most 80 single Ctrl-U writes, stopping on a dialog,
-a key or an empty box. After a daemon restart they are not remembered and
-read as a draft.
+*Its own words.* `typed_line.RECORDS` keeps the last line typed per handle,
+with its words in memory only. A line counts as Dark Army's only where its
+composer marked it (`steering.composing`); a person's line that was not typed
+to the end drops the record, so it is never cleared. The one exception: a
+retype after a reload that finds exactly its own words in the box, with no key
+since, clears and types them again; where a key has followed, the person has
+taken the line over and it is not retyped. Words in the box that are those
+(ignoring wrapping, or a piece of 40 characters or more of them), with no key
+of the person's since, are Dark Army's (a key pressed while a permission
+prompt or a question was open on the session answers the dialog and does not
+count). Where its Enter was **held back** (a dialog, a busy terminal) the next
+line looks again up to 20 times at 0.05 s, then clears them with at most 80
+single Ctrl-U writes, stopping on a dialog, the hint, a key, a box that is no
+longer what is left of them or an empty box. Where it was **entered** and not
+taken, the box holds: the line is the watch's to finish, never cleared to make
+room. After a restart an entered line is known by its digest; a held-back one
+is not remembered and reads as a draft.
+
+*Whose words* (`_unsent_whose`): Dark Army's own (with who sent it), a
+person's (a key of theirs since Dark Army last typed there) or unknown. Every
+line about a held message says which.
 
 *Where.* The hosted line leg (`_terminal_line_input`) gates under the pty
 lock and holds back its Enter if a key got in between. The kill-line routes

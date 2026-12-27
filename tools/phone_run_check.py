@@ -13,8 +13,8 @@ certainty is left alone, and so is every answer that is not one of the known
 refusals: a wrong refusal is worse than a missed one.
 
 `tools/suite_lock.py` also asks `only_builds` for its short lane. Stdlib only
-and Python 3.9-compatible. The contract is `docs/machine-load.md`, *One suite
-at a time*.
+and Python 3.9-compatible. The contract is `docs/machine-load.md`, *Two test
+runs at most*.
 """
 
 from __future__ import annotations

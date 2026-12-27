@@ -83,13 +83,15 @@ final class PanelUsage {
     private var libraryPlans = false
     private var terminalsMission = false
     private var terminalsGit = false
+    private var scout = false
     private var railTab = "Agents"
     private var railHidden = false
 
     /// `PanelView`'s view of what is on show changed.
     func navigation(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                     terminalsMission: Bool, terminalsGit: Bool,
-                    railTab: String, railHidden: Bool) {
+                    railTab: String, railHidden: Bool, scout: Bool = false) {
+        self.scout = scout
         self.dashboardOpen = dashboardOpen
         self.pane = pane
         self.terminalsMission = terminalsMission
@@ -253,7 +255,7 @@ final class PanelUsage {
 
     /// A card verb was **sent** (never armed or cancelled).
     /// `working` is the card's `being_worked`, sent with Done alone.
-    func cardVerb(_ verb: CardVerb, via: CardVia, column: String?,
+    func cardVerb(_ verb: CardVerbEvent, via: CardVia, column: String?,
                   source: String = "", working: Bool? = nil) {
         if via == .cardWindow, cardStart != nil { cardVerbs += 1 }
         var properties: [String: Any] = [

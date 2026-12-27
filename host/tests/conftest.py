@@ -179,6 +179,18 @@ def _no_real_footprints(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_typed_lines_carried_over():
+    """`typed_line.RECORDS` and `session_io`'s watch are module-wide, as one
+    daemon's are; no test inherits another's."""
+    from dark_army_daemon import session_io, typed_line
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
+    yield
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_sensors(monkeypatch):
     """A test's daemon never opens this Mac's `AppleSMC`; the reader's own
     tests hand it a fake transport (`test_machine_sensors.py`)."""
@@ -385,6 +397,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     # The person's question queue (`chief.py`'s `load_queue`): the same rule.
     monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
                         raising=False)
+    # A typed line not yet taken (`typed_line.py`): the same rule.
+    monkeypatch.setattr(paths, "TYPED_LINES_PATH", tmp_path / "typed-lines.json",
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -526,14 +541,22 @@ def pytest_configure(config):
     and `tests/slow_tier.py`, the `slow` marker's registry and
     its spawn guard — a plugin module of its own, so its
     `pytest_collection_modifyitems` never shares a name with one here.
+    `tests/line_record.py`, the opt-in line recorder, is imported and
+    registered only when `DARK_ARMY_LINE_RECORD` names a folder.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import guard_tier, slow_tier
+    from tests import guard_tier, slow_tier, tooling_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
     if plugins is not None and not plugins.is_registered(guard_tier):
         plugins.register(guard_tier, "dark-army-guard-tier")
+    if plugins is not None and not plugins.is_registered(tooling_tier):
+        plugins.register(tooling_tier, "dark-army-tooling-tier")
+    if plugins is not None and os.environ.get("DARK_ARMY_LINE_RECORD"):
+        from tests import line_record
+        if not plugins.is_registered(line_record):
+            plugins.register(line_record, "dark-army-line-record")
     try:
         from AppKit import NSApplication
         from Foundation import NSBundle
@@ -568,7 +591,12 @@ def pytest_collection_modifyitems(config, items):
     `tools/swift_pin_audit.py check-marker` proves no reader is left out).
     The deliberate counts those checks hold are `tests/ui_counts.py`, never
     imported here.
+
+    Only a run that asks by the mark pays for the reading: it was a fifth of
+    collecting the suite, in every worker of every run.
     """
+    if "swift_pin" not in (config.getoption("markexpr", "") or ""):
+        return
     global _SWIFT_ANALYSER
     from pathlib import Path
     from tests import swift_pin_static

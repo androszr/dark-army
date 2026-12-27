@@ -17,6 +17,8 @@ def _grok(monkeypatch, pending=True, detail=None):
     monkeypatch.setattr(grok_events, "permission_pending", lambda *a, **k: pending)
     monkeypatch.setattr(grok_events, "permission_request_detail",
                         lambda *a: detail or {})
+    monkeypatch.setattr(grok_events, "permission_request_mark",
+                        lambda *a: "mark-1")
     monkeypatch.setattr(daemon, "_pty_handle_for", lambda *a: None)
     return daemon
 
@@ -59,6 +61,8 @@ def test_grok_detail_fallback_carries_a_command_when_present(monkeypatch):
 def test_grok_second_ask_replaces_first(monkeypatch):
     daemon = _grok(monkeypatch)
     _grok_ask(daemon, "first")
+    monkeypatch.setattr(grok_events, "permission_request_mark",
+                        lambda *a: "mark-2")
     _grok_ask(daemon, "second")
     rows = daemon._permission_snapshot()
     assert len(rows) == 1 and rows[0]["description"] == "second"

@@ -33,7 +33,8 @@ from dark_army_daemon import devices, ptyhost, relay, terminal_stream
 from dark_army_daemon.vtgrid import LAG_SYNC_BYTES, Screen
 
 from tests.test_lan_access import (  # noqa: F401  (fixtures)
-    _no_fleet_snapshot, _pair_plain, ledger, machine, ports, server, token_path)
+    _no_fleet_snapshot, _pair_plain, fetch, ledger, machine, ports, server,
+    token_path)
 from tests.test_terminal_stream import _cat_session, _wait_for
 
 
@@ -1113,3 +1114,223 @@ async def test_a_hang_up_is_still_silent(server, tmp_path, caplog):
     assert await _wait_for(lambda: term.subscribers == [])
     assert [r for r in caplog.records if r.name == "dark-army.terminal_stream"] == []
     await daemon._pty.close(handle)
+
+
+# --- removing a phone cuts what it has open ------------------------------------
+
+
+async def _remove_at_the_desk(server, device_id: str) -> None:
+    """The Mac's own Remove press: the loopback route with the desk token."""
+    srv, _daemon, (loop_port, _lan) = server
+    body = json.dumps({"action": "unpair_device",
+                       "device_id": device_id}).encode()
+    status, out = await fetch("/api/action", port=loop_port, data=body,
+                              headers={"X-Bob-Token": srv.token})
+    assert status == 200 and json.loads(out)["ok"] is True, out
+
+
+async def _send_from_a_removed_phone(writer, *frames: bytes) -> None:
+    """The phone goes on sending. After the fix its socket is gone."""
+    try:
+        for frame in frames:
+            writer.write(frame)
+        await writer.drain()
+    except (ConnectionResetError, BrokenPipeError):
+        pass
+
+
+async def _opened_stream(lan_port: int, key: bytes, ctr: int):
+    """A phone's stream on `s1`, its first painted frame read."""
+    reader, writer, status, _h, frame_id = await _post_lan_stream(
+        lan_port, key, ctr, "s1")
+    assert status == 200
+    phone = _PhoneCodec(key, frame_id)
+    frames = terminal_stream.FrameReader()
+    await _next_sealed(reader, frames, phone, b"D")
+    return reader, writer, phone, frames
+
+
+async def _mac_marker(daemon, handle: str, word: bytes) -> None:
+    """Type from another source and wait for it, so "nothing arrived" is
+    proved by what came after and not by a sleep."""
+    term = daemon._pty.get(handle)
+    daemon._pty.write(handle, word.decode() + "\r")
+    assert await _wait_for(lambda: word in term.ring)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_types_nothing_more(server, tmp_path):
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    device = paired["device_id"]
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    try:
+        _reader, writer, phone, _frames = await _opened_stream(
+            lan_port, paired["key"], 1)
+        size = (term.cols, term.rows)
+        await _remove_at_the_desk(server, device)
+        await _send_from_a_removed_phone(
+            writer, phone.seal(b"S", b"91 27"),
+            phone.seal(b"I", b"after-removal\r"))
+        # Either the words landed (the fault) or the stream is gone.
+        assert await _wait_for(
+            lambda: b"after-removal" in term.ring or term.subscribers == [])
+        await _mac_marker(daemon, handle, b"marker")
+        assert b"after-removal" not in term.ring, "the typed text arrived"
+        assert (term.cols, term.rows) == size
+        assert await _wait_for(lambda: device not in srv._lan_streams)
+        writer.close()
+    finally:
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_leaves_every_other_terminal_open(server, tmp_path):
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    other = await _pair_plain(lan_port, name="other")
+    loop_port = server[2][0]
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    pid = term.pid
+    try:
+        r1, w1, _p1, _f1 = await _opened_stream(lan_port, paired["key"], 1)
+        _r2, w2, p2, _f2 = await _opened_stream(lan_port, other["key"], 1)
+        _r3, w3, status, _h = await _open_stream(loop_port, srv.token, "s1")
+        assert status == 200
+        assert await _wait_for(lambda: len(term.subscribers) == 3)
+
+        await _remove_at_the_desk(server, paired["device_id"])
+        assert await _wait_for(lambda: len(term.subscribers) == 2)
+        assert await _wait_for(
+            lambda: paired["device_id"] not in srv._lan_streams)
+        assert len(srv._lan_streams[other["device_id"]]) == 1
+        w2.write(p2.seal(b"I", b"from-other\r"))
+        await w2.drain()
+        assert await _wait_for(lambda: b"from-other" in term.ring)
+        w3.write(terminal_stream.encode(terminal_stream.KIND_INPUT,
+                                        b"from-mac\r"))
+        await w3.drain()
+        assert await _wait_for(lambda: b"from-mac" in term.ring)
+        assert term.pid == pid and not term.exited
+        os.kill(pid, 0)
+        assert len(term.subscribers) == 2
+        for writer in (w1, w2, w3):
+            writer.close()
+    finally:
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_that_stopped_reading_is_cut_at_once(
+        server, tmp_path):
+    """`close()` waits for the write buffer, so a frozen screen outlasts
+    it: the connection is aborted."""
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    device = paired["device_id"]
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    writer = None
+    try:
+        _reader, writer, _phone, _frames = await _opened_stream(
+            lan_port, paired["key"], 1)
+        held = srv._lan_streams[device][0]
+        # The phone reads nothing from here on.
+        writer.transport.pause_reading()
+        held.write(b"\0" * (6 * 1024 * 1024))
+        assert held.transport.get_write_buffer_size() > 0
+        await _remove_at_the_desk(server, device)
+        assert await _wait_for(lambda: term.subscribers == [], timeout=10.0)
+        assert await _wait_for(lambda: device not in srv._lan_streams)
+    finally:
+        # Abort both ends, so a failure here never holds the listener open.
+        if writer is not None:
+            writer.transport.abort()
+        for held in list(srv._lan_streams.get(device, [])):
+            held.transport.abort()
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_stalled_replaced_stream_is_cut_too(
+        server, tmp_path):
+    """A newer stream closes the older one politely, which a phone that
+    stopped reading outlasts: the removal reaches that one as well."""
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    device = paired["device_id"]
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    writers, held = [], None
+    try:
+        _r1, w1, _p1, _f1 = await _opened_stream(lan_port, paired["key"], 1)
+        writers.append(w1)
+        held = srv._lan_streams[device][0]
+        w1.transport.pause_reading()
+        held.write(b"\0" * (6 * 1024 * 1024))
+        assert held.transport.get_write_buffer_size() > 0
+        _r2, w2, _p2, _f2 = await _opened_stream(lan_port, paired["key"], 2)
+        writers.append(w2)
+        assert held not in srv._lan_streams[device]
+        assert held.transport.get_write_buffer_size() > 0
+
+        await _remove_at_the_desk(server, device)
+        assert held.transport.get_write_buffer_size() == 0
+        assert await _wait_for(lambda: term.subscribers == [], timeout=10.0)
+        assert await _wait_for(lambda: srv._lan_replaced == {})
+        assert device not in srv._lan_streams
+    finally:
+        for writer in writers + ([held] if held is not None else []):
+            writer.transport.abort()
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_frame_is_refused_even_if_its_stream_survives(
+        server, tmp_path, monkeypatch):
+    """The second lock: a frame that races the removal."""
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    monkeypatch.setattr(srv, "hang_up_device", lambda device_id: (0, 0))
+    try:
+        reader, writer, phone, frames = await _opened_stream(
+            lan_port, paired["key"], 1)
+        size = (term.cols, term.rows)
+        await _remove_at_the_desk(server, paired["device_id"])
+        # The size first: the refusal of the key proves both were handled.
+        writer.write(phone.seal(b"S", b"91 27"))
+        writer.write(phone.seal(b"I", b"after-removal\r"))
+        await writer.drain()
+        kind, words = await _next_sealed(reader, frames, phone, b"E")
+        assert b"not paired" in words
+        await _mac_marker(daemon, handle, b"marker")
+        assert b"after-removal" not in term.ring
+        assert (term.cols, term.rows) == size
+        writer.close()
+    finally:
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_rule_covers_the_bot_too(server, tmp_path):
+    srv, daemon, lan_port, _paired = await _lan_ready(server)
+    daemon.remote_access_enabled = True
+    daemon.relay_ws_enabled = True
+    assert relay.set_ws_url("wss://socket.example")[0]
+    bot = daemon.pair_bot("Grok")
+    assert bot["ok"] is True, bot
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    try:
+        _reader, writer, phone, _frames = await _opened_stream(
+            lan_port, base64.b64decode(bot["home_key"]), 1)
+        await _remove_at_the_desk(server, bot["device_id"])
+        await _send_from_a_removed_phone(
+            writer, phone.seal(b"I", b"after-removal\r"))
+        assert await _wait_for(lambda: term.subscribers == [])
+        await _mac_marker(daemon, handle, b"marker")
+        assert b"after-removal" not in term.ring
+        assert await _wait_for(
+            lambda: bot["device_id"] not in srv._lan_streams)
+        writer.close()
+    finally:
+        await daemon._pty.close(handle)

@@ -20,8 +20,12 @@ import zlib
 HEAVY: "dict[str, tuple[float, int]]" = {
     "test_ship_gate.py": (267.5, 8),
     "test_suite_lock.py": (139.9, 4),
+    "test_suite_places.py": (30.0, 1),
     "test_merge_lanes.py": (97.8, 3),
     "test_simulator_lock.py": (80.7, 3),
+    # Newer than that reading: their share of a run on 27 Dec, on its scale.
+    "test_fault_check.py": (60.0, 4),
+    "test_review_batch.py": (54.0, 3),
     "test_ship_brief_eval.py": (46.8, 2),
     "test_gate_failing_names.py": (44.7, 2),
     "test_chief_rebuild_daemon.py": (32.2, 1),
@@ -44,7 +48,7 @@ PLACED: "dict[str, int]" = {
 
 #: The same reading: the whole suite's test time and the files not listed.
 TOTAL_SECONDS = 1679.0
-OTHER_FILES = 794
+OTHER_FILES = 792
 
 
 def _file_name(unit: str) -> str:

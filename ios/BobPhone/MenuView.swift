@@ -230,8 +230,6 @@ struct MenuView: View {
         f.weekCards = client.heldHistoryWeek()?.cards.count
         f.ideas = lit(.scouting)
         f.ideasLine = MenuSection.scouting.detail
-        f.terminals = lit(.terminals)
-        f.terminalsLine = MenuSection.terminals.detail
         f.map = lit(.map)
         f.mapLine = MenuSection.map.detail
         f.comm = lit(.comm)
@@ -409,7 +407,6 @@ struct MenuSectionScreen: View {
             // The list only against a Mac that serves it, Scouting's rule.
             if client.snapshot.board.manualChecksSupported {
                 ManualChecksView(client: client)
-                    .navigationTitle("manual checks")
             } else {
                 FetchedNotYet(title: "Manual checks", page: "Checks for you",
                               client: client)
@@ -432,9 +429,9 @@ struct MenuSectionScreen: View {
         case .designSystem:
             SignalWorkshopPhone()
                 .navigationTitle("Design system")
-        case .terminals:
-            TerminalsView(client: client)
-                .navigationTitle("terminals")
+        case .terminals, .fleet:
+            // Both words land on Agents (`PhoneLanding`); neither has a page.
+            EmptyView()
         case .comm:
             // Lead Agents' conversation, as the Comm tab drew it.
             CommView(client: client, selected: selected)
@@ -458,9 +455,6 @@ struct MenuSectionScreen: View {
                               client: client)
                     .background(SwipeBackKeeper())
             }
-        case .fleet:
-            FleetView(client: client)
-                .navigationTitle("fleet")
         case .magpie:
             // The screen itself says why an unsupported, missing or
             // switched-off Magpie is not usable.

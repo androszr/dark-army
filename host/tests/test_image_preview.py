@@ -674,8 +674,8 @@ def test_closing_a_picture_returns_to_the_same_conversation():
     body = chat[chat.index("var body: some View"):]
     body = body[:body.index("private var page")]
     assert "page.picturePopup($picture, client: client)" in body
-    assert "picture" not in view[view.index("struct ConversationScreen"):
-                                  view.index("struct ConversationClose")]
+    assert "PicturePick" not in view[view.index("struct ConversationScreen"):
+                                  view.index("struct ConversationRunRow")]
     chips = view[view.index("struct ConversationImageChips"):]
     chips = chips[:chips.index("\n}\n")]
     assert "resignFirstResponder" in chips

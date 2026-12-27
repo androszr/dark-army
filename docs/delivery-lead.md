@@ -1,0 +1,135 @@
+# The Delivery Lead
+
+One standing agent that watches how work flows through Dark Army, finds the
+step that holds it up, and repairs small causes itself, outside the board and
+the start queue. Not to be confused with the characters that lead product
+areas (`docs/area-leads.md`).
+
+| Part | Where |
+|---|---|
+| The figures and the worst step (pure) | `host/dark_army_daemon/factory_flow.py` |
+| Reading them, the `factory` section, the wake, read-only | `daemon_factory.py` |
+| What it is: name, grant, brief, the lines it gets (pure) | `delivery.py` |
+| The repair rules, limits, record and result (pure) | `factory_fix.py` |
+| Start, yes, land, measure, take back | `daemon_factory_fix.py` |
+| Its brief | `docs/delivery-lead-brief.md` |
+
+## The figures
+
+Once a minute Dark Army reads eight steps: ideas, planned, waiting to start,
+building, waiting for tests, review and merge, waiting for a restart, waiting
+for you. Reading costs no agent anything. A step that cannot be read says so;
+it is never zero and never the bottleneck.
+
+- **Load** is the waiting a step caused in the last 24 hours, in hours. The
+  bottleneck is the step with the most load among waiting to start, tests,
+  review and merge, and restart, once past a floor (6 hours, 10 for tests) and
+  a quarter above its own usual load.
+- Ideas, planned cards and running builds are shown and are never it. Waiting
+  for the person is shown and never it: Needs you already says so.
+- The usual comes from the days before the last one: the test line's own
+  record, and an hourly history of 14 days for the rest.
+- The same step worst for ten minutes is told once, then not for six hours.
+
+The section carries words and counts: no clock, path, commit or session id, so
+it is pushed only when a drawn line changes. Both clients draw it verbatim.
+
+## Who talks to whom
+
+The person talks to the Chief Agent only.
+
+- **Down:** `dark_army_delegate`, `target: "delivery"`. There is one tab, never
+  cleared for a new job; a message while it is busy waits in its line. When it
+  is not running, the hand-off opens it.
+- **Up:** every line Dark Army types into it counts as his hand-off while he
+  runs, so its answer reaches him as a `↩` line. A stuck step, a landed fix, a
+  measured one and one that did not land are told to him too.
+- **Its questions are his.** A `Question for the Chief Agent:` from this tab
+  comes to him as `asks you to settle, not the person` and is never filed for
+  the person by itself. He answers with `dark_army_delegate` or asks the person
+  in his own name.
+- **Read-only for the person.** The reply action, the typed line and raw keys
+  are refused with a sentence that sends them to the Chief Agent. Three things
+  still pass: an open permission prompt, a terminal still on its folder-trust
+  question, and Ctrl-C, Escape and the arrow keys. Neither client draws a
+  message box.
+- With no Delivery Lead open, a stuck step is told to the Chief Agent. Dark
+  Army never opens the tab itself: a press on its row or his hand-off does.
+
+`AskUserQuestion` and every channel verb but its own, `add_card`,
+`report_papercut` and `knowledge_read` are denied to it.
+
+## The repair lane
+
+**The switch** *Delivery Lead: puts its own fixes on main* (Settings,
+preference `factory_fixes`) is off until the person turns it on. It is theirs
+alone: no hand-off presses it and no agent may propose it. Off, `start` is
+refused, a check under way stops before main moves, and a take back does not
+run either. It also needs session starting to be allowed.
+
+| Step | What happens |
+|---|---|
+| `start` | A title, the cause, the step whose wait should fall and by how many percent, one to ten files. The step's figures are written down before anything changes. A file a running card is changing refuses it. |
+| copy | `.worktrees/factory-<id>` on `factory/<id>-<title>` from main, set up like a card's folder. |
+| `land` | Dark Army commits, judges the whole diff, builds a two-parent merge commit in the object store, and runs the complete landing check on exactly that commit beside a fresh reader, both in a new copy (`.worktrees/fixcheck-*`) the agent never wrote in, so nothing git ignores in its own folder answers for the check. |
+| main moves | Through the fast track's own gate: only forward, never over unsaved edits, never while a merge, deploy or restart runs. When main moved first the commit is built and checked again; the third time the merge slot is held first. |
+| live | When the app changed, the merged work joins what waits for a restart, and the Chief Agent decides that as always (`docs/chief-agent.md`, *He decides on Rebuild & restart*). |
+| measured | From when it is live (for the app, the restart that runs it), after at least 12 hours and enough work: better or worse past 15%, else no real difference; more failed test turns is worse whatever the wait did. "Cannot tell" after three days is an answer. |
+| `take_back` | One commit that undoes it. When main is then exactly what it was before the fix, no test runs, so it works when the fix broke the test line itself; else the complete check runs. |
+
+It never pushes. A restart in the middle is settled from what main holds: a
+fix main has is landed, any other goes back to work with its try given back.
+
+**Limits:** one fix at a time, three hand-ins in 24 hours (failed ones count),
+ten files, 600 lines, two hours of work. After two in a row that failed, were
+taken back or got worse it only watches, until the Chief Agent sets it going
+with `resume` and the person's words.
+
+**What it may touch** is code too (`factory_fix._AREAS`): the tools, docs,
+host tests, skills and briefs, and product files named one by one. Everything
+else is refused, a new module included, and so is a file `start` did not name
+(its plain tests aside).
+
+**What it never touches** even there (`factory_fix._NEVER`), whatever a map, a
+brief or an answer says: its own rules, how a landing is judged, the guard
+tests, doors, keys, pairing, permissions, saved shapes, the terminal keeper,
+building and releasing. A removed or skipped test, and any changed line about
+who is let in, refuses the fix. An unreadable diff or guard list refuses.
+
+**What needs a yes** (`_ASK_FIRST`): the test line's scripts, skills, agent
+briefs and how the start queue shares its places. For the first two weeks after
+the switch first went on, the yes is the person's. The Chief Agent asks with
+`dark_army_queue_ask` and the fix's id as `card_id`; Dark Army itself writes
+the files and the two answers into that question. Only a press on the first
+answer is a yes: a typed answer, an answer to several at once, silence or a
+lost record is not. The Chief Agent hears it again every hour; while he is
+closed Dark Army puts the question to the person itself, and a day without an
+answer ends the fix. A question it closes a turn on while he is closed waits
+in its own conversation until he is back. After two weeks he answers with `allow` or `refuse`.
+
+**What this does not promise.** It runs tests it wrote itself, so what its
+test code does is limited by the Mac's own permissions, not by the list above.
+The list decides what this lane puts on main. The grant to run tests and to
+write in its own copies stands while the switch is off as well.
+
+The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
+reads as empty: the two weeks start again and nothing more lands from it.
+
+**An older version** reads its tab as one more Lead Agents tab, and an iPhone
+app that was not updated draws it as an extra Lead page whose messages are
+refused. Close the tab before going back to an older version.
+
+## Where it shows
+
+Its row stands under the Chief Agent on the Mac and at the top of Agents on
+the phone; both open `delivery_open`, which reads no field and is refused to
+the paired bot. Above its conversation: every step with the worst one marked,
+and its last fixes with before and after. After 17:00, once on a day with any
+work in it, it is asked for a six-line report.
+
+## Measured
+
+`delivery_opened`, `factory_bottleneck_found`, `factory_fix_ended` and
+`factory_fix_measured` (`analytics/events.md`). Tests:
+`test_factory_flow.py`, `test_factory_fix.py`, `test_factory_fix_daemon.py`,
+`test_delivery_lead.py`.

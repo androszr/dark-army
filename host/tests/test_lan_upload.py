@@ -631,3 +631,60 @@ async def test_a_refused_upload_is_logged_with_bobs_own_sentence(paired,
     assert status == 409
     messages = [r.getMessage() for r in caplog.records]
     assert any("attachment refused" in m and ".exe" in m for m in messages), messages
+
+
+# --- removing a phone cuts a photo that is still arriving ----------------------
+
+
+async def _until(predicate, timeout: float = 30.0) -> bool:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        if predicate():
+            return True
+        await asyncio.sleep(0.02)
+    return predicate()
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_has_its_arriving_photo_cut_off(paired,
+                                                              attach_dir):
+    srv, daemon, lan_port, _loop, phone = paired
+    frame_id = "up-cut"
+    wire = phone.seal("upload", {"staging": FOLDER, "name": "photo-1.png"},
+                      frame_id=frame_id)
+    blob = relay.seal_blob(phone.key, relay.DIR_PHONE_TO_MAC, frame_id, PNG)
+    reader, writer = await asyncio.open_connection("127.0.0.1", lan_port)
+    try:
+        writer.write(
+            b"POST /api/upload HTTP/1.1\r\nHost: 192.168.1.5\r\n"
+            + f"X-Bob-Channel: {phone.chan}\r\n".encode()
+            + f"X-Bob-Frame: {wire}\r\n".encode()
+            + b"Content-Type: application/octet-stream\r\n"
+            + f"Content-Length: {len(blob)}\r\n\r\n".encode() + blob[:10])
+        await writer.drain()
+        assert await _until(
+            lambda: getattr(srv, "_lan_uploads", {}).get(phone.device_id))
+        ok, detail = daemon.unpair_device(phone.device_id)
+        assert ok, detail
+        try:
+            answer = await asyncio.wait_for(reader.read(65536), timeout=10)
+        except ConnectionResetError:
+            answer = b""
+        assert answer == b""
+        assert await _until(lambda: srv._lan_uploads == {})
+        assert not (attach_dir / FOLDER / "photo-1.png").exists()
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except (OSError, ConnectionResetError):
+            pass
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_upload_book_is_empty_after_an_ordinary_upload(
+        paired):
+    srv, _daemon, lan_port, _loop, phone = paired
+    status, body = await _upload(lan_port, phone)
+    assert status == 200, body
+    assert await _until(lambda: srv._lan_uploads == {})

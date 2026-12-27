@@ -25,11 +25,11 @@ struct CollaborationView: View {
         return a.running + a.waiting + a.sleeping + a.finished + a.abandoned
     }
     var body: some View {
-        DisclosureGroup("Collaboration", isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading) {
                 Group {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(evidence.coverage).foregroundStyle(Theme.muted)
+                        Text(evidence.coverage).foregroundStyle(Look.muted)
                         Text("Counts describe observed attempts, without delivery or outcome evidence. State labels describe when this picture was observed.")
                         if rows.isEmpty && evidence.supported {
                             Text("No relationships observed in the retained coverage.")
@@ -44,25 +44,30 @@ struct CollaborationView: View {
                                 endpoint(edge.target)
                                 if edge.kind == "message" {
                                     Text(verbatim: "Address: " + edge.address).textSelection(.enabled)
-                                    Text(edge.lastObserved).foregroundStyle(Theme.muted)
+                                    Text(edge.lastObserved).foregroundStyle(Look.muted)
                                 }
                             }
                             .padding(8)
-                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.hair))
+                            .overlay(RoundedRectangle(cornerRadius: Look.Radius.option).stroke(Look.line))
                             .id(edge.id)
                         }
                         if !showAll && rows.count + isolatedNodes.count > 5 {
                             DecryptButton(action: { showAll = true }) { Text("Show \(rows.count + isolatedNodes.count - 5) more evidence rows") }
+                                .buttonStyle(.look(.plain, .small))
                         }
-                        if !routeNote.isEmpty { Text(routeNote).foregroundStyle(Theme.muted) }
+                        if !routeNote.isEmpty { Text(routeNote).foregroundStyle(Look.muted) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
 
             }
+        } label: {
+            Text("Collaboration")
+                .frame(maxWidth: .infinity, minHeight: Look.Size.target, alignment: .leading)
         }
-        .font(Theme.mono(12))
+        .lookFont(.detail)
+        .foregroundStyle(Look.text)
         .padding(12)
         .onAppear { if initiallyExpanded { expanded = true } }
         .onChange(of: focus) { _, _ in showAll = false; routeNote = "" }
@@ -74,14 +79,15 @@ struct CollaborationView: View {
                 Text(verbatim: "\(node.kind): \(node.label) · \(node.stateLabel)")
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 if node.kind == "helper" {
-                    Text(verbatim: "Owner: " + node.ownerSessionId)
+                    Text(verbatim: "Owner: " + ownerName(node.ownerSessionId))
                 }
                 if !node.reason.isEmpty { Text(verbatim: "Evidence note: " + node.reason) }
                 switch agentRoute(node) {
                 case .session:
                     DecryptButton(action: { navigate(node) }) { Text(node.kind == "helper" ? "Open owning agent" : "Open agent") }
+                        .buttonStyle(.look(.plain, .small))
                         .accessibilityLabel("Open \(node.label), \(node.stateLabel)")
-                case .unavailable(let reason): Text(reason).foregroundStyle(Theme.muted)
+                case .unavailable(let reason): Text(reason).foregroundStyle(Look.muted)
                 default: EmptyView()
                 }
                 if node.cards.count > 1 {
@@ -91,13 +97,20 @@ struct CollaborationView: View {
                     switch cardRoute(link) {
                     case .card:
                         DecryptButton(action: { navigate(link) }) { Text("Open card: " + link.title) }
-                        Text(verbatim: link.kind).foregroundStyle(Theme.muted)
-                    case .unavailable(let reason): Text(reason).foregroundStyle(Theme.muted)
+                            .buttonStyle(.look(.plain, .small))
+                        Text(verbatim: link.kind).foregroundStyle(Look.muted)
+                    case .unavailable(let reason): Text(reason).foregroundStyle(Look.muted)
                     default: EmptyView()
                     }
                 }
             }
         }
+    }
+
+    /// The owner's name where the fleet knows it; its id only where not.
+    private func ownerName(_ session: String) -> String {
+        let name = agents.first { $0.sessionId == session }?.nickname ?? ""
+        return name.isEmpty ? session : name
     }
 
     private func agentRoute(_ node: CollaborationNode) -> CollaborationRoute {

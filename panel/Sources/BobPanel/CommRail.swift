@@ -261,6 +261,8 @@ struct MissionTerminalColumn: View {
     /// too: two panes would hold two drafts and two heartbeats. Leads' chats
     /// and every terminal stay mounted.
     var covered = false
+    /// The Delivery Lead's page sends the person to the Chief Agent.
+    var onChief: () -> Void = {}
     var onRenaming: (Bool) -> Void = { _ in }
     var onKeyboard: (Bool) -> Void = { _ in }
 
@@ -406,9 +408,11 @@ struct MissionTerminalColumn: View {
     private func tabItem(_ id: String) -> TerminalTabItem {
         let row = client.snapshot.agents.row(session: tabSession(id))
         let chief = mission.tabs.first { $0.id == id }?.chief == true
-        let label = tabLabel(id)
+        let delivery = mission.tabs.first { $0.id == id }?.delivery == true
+        let label = delivery ? DeliveryLead.title : tabLabel(id)
         let state = tabState(id)
-        let said = "Lead Agents terminal \(label), \(tabWord(id))"
+        let said = delivery ? "\(label), \(tabWord(id))"
+            : "Lead Agents terminal \(label), \(tabWord(id))"
         return TerminalTabItem(
             id: id,
             slug: row.map { Cast.character(for: $0.0) }
@@ -418,19 +422,19 @@ struct MissionTerminalColumn: View {
             label: label,
             who: label,
             spoken: said,
-            closable: !id.isEmpty && !chief,
+            closable: !id.isEmpty && !chief && !delivery,
             busy: closing == id && !id.isEmpty,
             local: MissionLocalChoice.isLocal(id, mission: mission),
             localSpoken: localTabLabel(id),
             menu: TerminalTabMenu.leadItems(
                 renamed: MissionTabNames.isNamed(id, mission: mission),
-                closable: !id.isEmpty && !chief))
+                closable: !id.isEmpty && !chief && !delivery))
     }
 
     /// The + at the end of the strip. It is gone for the Chief Agent's one
-    /// conversation and once Support Agents has both of its tabs.
+    /// conversation, Scout's and once Support Agents has both of its tabs.
     private var newTab: TerminalTabNewTab? {
-        guard !chiefShowing,
+        guard !chiefShowing, !deliveryShowing, !scoutShowing,
               !supportShowing || supportCount < ProjectRailRules.maxSupportTabs else { return nil }
         let label = supportShowing ? "Open another Support Agents terminal"
                                    : "Open another Lead Agents terminal"
@@ -497,9 +501,19 @@ struct MissionTerminalColumn: View {
         ProjectRailRules.isSupport(tabChoice.selected, mission: mission)
     }
 
+    /// The Delivery Lead's tab is the one showing.
+    private var deliveryShowing: Bool {
+        ProjectRailRules.isDelivery(tabChoice.selected, mission: mission)
+    }
+
     /// The Chief Agent's tab is the one showing.
     private var chiefShowing: Bool {
         ProjectRailRules.isChief(tabChoice.selected, mission: mission)
+    }
+
+    /// Scout's tab is the one showing.
+    private var scoutShowing: Bool {
+        ProjectRailRules.isScout(tabChoice.selected, mission: mission)
     }
 
     /// Support Agents' live tabs.
@@ -564,7 +578,7 @@ struct MissionTerminalColumn: View {
     /// puts the question at it.
     private func armClose(_ id: String, byKey: Bool) {
         guard !busy, !id.isEmpty,
-              mission.tabs.contains(where: { $0.id == id && !$0.chief }) else { return }
+              mission.tabs.contains(where: { $0.id == id && !$0.chief && !$0.delivery }) else { return }
         tabChoice.selected = id
         note = ""
         desk.forgetRefusal(id)
@@ -632,6 +646,9 @@ struct MissionTerminalColumn: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
+                if deliveryShowing {
+                    DeliveryStrip(factory: client.snapshot.factory)
+                }
                 if activeAlive, !activeSession.isEmpty {
                     if showsChat, covered, extra?.chief == true {
                         Color.clear
@@ -644,9 +661,12 @@ struct MissionTerminalColumn: View {
                                         // The Chief Agent's own conversation speaks as
                                         // him, never as Lead Agents.
                                         name: extra?.chief == true
-                                            ? ChiefAgent.title : CommChat.title,
+                                            ? ChiefAgent.title
+                                            : deliveryShowing ? DeliveryLead.title
+                                            : extra?.scout == true ? "Scout" : CommChat.title,
                                         chief: extra?.chief == true,
-                                        answers: answers(activeSession))
+                                        onAskChief: deliveryShowing ? onChief : nil,
+                                        answers: deliveryShowing ? nil : answers(activeSession))
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

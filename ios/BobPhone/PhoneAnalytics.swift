@@ -545,8 +545,15 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
+    /// A filter on Agents changed: `project`, `terminal` or `cleared`.
+    /// Never a name.
+    func agentsFilterChanged(kind: String, on: Bool) {
+        guard foreground else { return }
+        track("phone_agents_filter_changed", ["kind": .word(kind), "on": .flag(on)])
+    }
+
     /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, `merge`,
-    /// or a card's verb.
+    /// `hide`, `low_priority`, or a card's verb.
     func undoPressed(_ action: String) {
         guard foreground else { return }
         track("phone_undo_pressed", ["action": .word(action)])
@@ -679,6 +686,18 @@ final class PhoneAnalytics {
         track("phone_card_verb_pressed", [
             "verb": .word(verb.rawValue), "from": .word(from),
             "state": .word(state.rawValue)])
+    }
+
+    /// A walk through Quick decisions closed: counts and its length, never
+    /// which cards.
+    func decisionsClosed(merged: Int, fixed: Int, started: Int, skipped: Int,
+                         left: Int, seconds: Double) {
+        guard foreground else { return }
+        func count(_ n: Int) -> PhoneAnalyticsValue { .number(min(100, max(0, n))) }
+        track("phone_decisions_closed", [
+            "merged": count(merged), "fixed": count(fixed), "started": count(started),
+            "skipped": count(skipped), "left": count(left),
+            "duration_seconds": .number(PhoneAnalyticsRules.clampSeconds(seconds))])
     }
 
     func undoPressed(_ verb: CardVerb?) {

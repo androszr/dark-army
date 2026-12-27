@@ -15,7 +15,6 @@ never turned into `wrap_up` / `/clear`. A lost reply is the SIGHUP race — the
 daemon disposes the tab before answering — and nothing follows it. Codex must
 match one exact row and have an attachment receipt on the daemon.
 """
-import contextlib
 import json
 import os
 import shlex
@@ -818,7 +817,7 @@ def test_a_baseline_whose_scratch_folder_is_gone_is_still_deregistered(
 # ── the run's build folder is emptied ───────────────────────────────────────
 # `$SCRATCH/build` holds a run's DerivedData and project copies. Close-out
 # empties it only when the scratch folder resolves strictly inside this
-# user's /private/tmp/claude-<uid>, never through a link, silently. Each case
+# user's claude-<uid> temp folder, never through a link, silently. Each case
 # runs a lone copy of the script (no gate.sh beside it, cwd outside any
 # checkout) so the one printed line is the whole of the output.
 
@@ -831,8 +830,9 @@ def _lone_close_out(tmp_path, scratch, extra_env=None):
     home.mkdir(exist_ok=True)
     env = dict(os.environ, HOME=str(home), SCRATCH=str(scratch))
     for name in ("GROK_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
-                 "BOB_CLOSE_OUT_SHIM"):
+                 "BOB_CLOSE_OUT_SHIM", "CLAUDE_CODE_TMPDIR"):
         env.pop(name, None)
+    env["CLAUDE_CODE_TMPDIR"] = str(tmp_path / "temp")
     env.update(extra_env or {})
     return subprocess.run(["bash", str(bin_dir / "close-out.sh")], env=env,
                           cwd=str(home), capture_output=True, text=True,
@@ -840,22 +840,17 @@ def _lone_close_out(tmp_path, scratch, extra_env=None):
 
 
 @pytest.fixture
-def real_scratch():
-    """A uniquely named folder under the real /private/tmp/claude-<uid>,
-    removed again whatever the test did."""
-    import uuid
-    root = Path("/private/tmp/claude-%d" % os.getuid())
-    made_root = not root.exists()
-    root.mkdir(mode=0o700, exist_ok=True)
-    scratch = root / ("close-out-test-" + uuid.uuid4().hex)
-    scratch.mkdir()
-    try:
-        yield scratch
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-        if made_root:
-            with contextlib.suppress(OSError):
-                root.rmdir()
+def real_scratch(tmp_path):
+    """A scratch folder inside a `claude-<uid>` under a moved temp folder in
+    `tmp_path`, which `_lone_close_out` points `CLAUDE_CODE_TMPDIR` at: no
+    case touches the real temporary folders."""
+    scratch = tmp_path / "temp" / ("claude-%d" % os.getuid()) / "s1"
+    scratch.mkdir(parents=True)
+    return scratch
+
+
+def test_the_scripts_first_root_is_still_private_tmp():
+    assert 'bases = ["/private/tmp"]' in REPO_SCRIPT.read_text(encoding="utf-8")
 
 
 def _build_in(scratch):
@@ -881,6 +876,78 @@ def test_close_out_leaves_a_build_folder_outside_the_scratch_root(tmp_path):
     assert done.returncode == 0
     assert done.stdout == LEFT_OPEN_LINE + "\n"
     assert (scratch / "build" / "dd" / "Build" / "out.o").exists()
+
+
+def test_close_out_empties_the_build_folder_under_a_moved_temp_dir(tmp_path):
+    # CLAUDE_CODE_TMPDIR moves Claude Code's claude-<uid> folder; a scratch
+    # folder inside the moved one is emptied just the same.
+    moved = tmp_path / "moved-temp"
+    scratch = moved / ("claude-%d" % os.getuid()) / "s" / "1" / "scratchpad"
+    scratch.mkdir(parents=True)
+    _build_in(scratch)
+    done = _lone_close_out(tmp_path, scratch,
+                           {"CLAUDE_CODE_TMPDIR": str(moved)})
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert not (scratch / "build").exists()
+    assert (scratch / "notes.md").read_text() == "kept"
+
+
+def test_a_moved_temp_dir_does_not_widen_to_its_own_root(tmp_path):
+    # The scratch folder must sit inside claude-<uid>, not merely inside the
+    # moved folder.
+    moved = tmp_path / "moved-temp"
+    scratch = moved / "elsewhere"
+    scratch.mkdir(parents=True)
+    _build_in(scratch)
+    done = _lone_close_out(tmp_path, scratch,
+                           {"CLAUDE_CODE_TMPDIR": str(moved)})
+    assert done.returncode == 0
+    assert (scratch / "build" / "dd" / "Build" / "out.o").exists()
+
+
+def test_guard_close_out_keeps_a_build_folder_holding_a_worktree(
+        tmp_path, real_scratch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c",
+           "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+    _build_in(real_scratch)
+    tree = real_scratch / "build" / "probe"
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(tree)],
+                   check=True, capture_output=True)
+    (tree / "unsaved.py").write_text("work")
+    done = _lone_close_out(tmp_path, real_scratch)
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert (tree / "unsaved.py").read_text() == "work"
+    assert (real_scratch / "build" / "dd" / "Build" / "out.o").exists()
+
+
+def test_close_out_empties_a_build_folder_holding_only_git_folders(
+        tmp_path, real_scratch):
+    _build_in(real_scratch)
+    (real_scratch / "build" / "checkouts" / "x" / ".git").mkdir(parents=True)
+    done = _lone_close_out(tmp_path, real_scratch)
+    assert done.returncode == 0
+    assert not (real_scratch / "build").exists()
+
+
+def test_close_out_keeps_a_build_folder_it_cannot_read_whole(
+        tmp_path, real_scratch):
+    _build_in(real_scratch)
+    closed = real_scratch / "build" / "closed"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        done = _lone_close_out(tmp_path, real_scratch)
+    finally:
+        closed.chmod(0o700)
+    assert done.returncode == 0
+    assert done.stdout == LEFT_OPEN_LINE + "\n"
+    assert (real_scratch / "build" / "dd" / "Build" / "out.o").exists()
 
 
 def test_close_out_never_follows_a_build_link(tmp_path, real_scratch):

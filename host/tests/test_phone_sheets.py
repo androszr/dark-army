@@ -67,13 +67,16 @@ def test_one_sheet_and_one_full_screen_terminal():
     # Two in `CommView.swift`: the choice of lead and "What he is doing",
     # both half sheets that are not routes.
     # Two more since 25 Dec 2026, both half sheets that are not routes: one
-    # flag's facts under Advanced, and a rebuild's steps.
-    # One more since 26 Dec 2026: History's day, a half sheet that is not a
-    # route; a card pressed in it goes through the router once it is gone.
+    # flag's facts under Advanced, and a rebuild's steps. One in
+    # `FleetView.swift` (4b): New terminal, a half sheet that is not a route.
+    # And one stage of the Dashboard's road, a half sheet too (26 Dec 2026).
+    # And History's day (10c), a half sheet that is not a route; a card
+    # pressed in it goes through the router once it is gone.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
-                              "FlagsView.swift", "HistoryWeekView.swift",
-                              "LookPress.swift",
+                              "DashboardView.swift",
+                              "FlagsView.swift", "FleetView.swift",
+                              "HistoryWeekView.swift", "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
                               "RebuildView.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
@@ -96,8 +99,10 @@ def test_every_converted_surface_uses_shared_router(name):
     assert "@EnvironmentObject private var sheets: PhoneSheetRouter" in code
     assert "sheets.show(" in code
     # The Board's card is a `DecryptButton` with a label closure.
+    # Agents presses through `AgentRow`, whose `LookRow` is a DecryptButton.
     assert "DecryptButton(action:" in code or (
-        name == "BoardView" and "DecryptButton {" in code)
+        name == "BoardView" and "DecryptButton {" in code) or (
+        name == "FleetView" and "AgentRow(" in code)
 
 
 def test_pure_rules_and_project_registration():
@@ -147,32 +152,30 @@ def test_presenter_identity_is_independent_of_the_subject():
 
 
 def test_question_and_actions_precede_full_detail():
-    src = (PHONE / "AgentDetailView.swift").read_text()
-    body = _code(_block(src, "var body: some View"))
-    main = _code(_block(src, "private var mainScreen: some View"))
-    # The tabs lead the sheet; Main (the first) is the lead and the verbs.
-    assert main.index("identity") < main.index("cardLead") < main.index("verbs")
-    assert body.index("PhoneAgentScreenBar(") < body.index("mainScreen")
-    assert body.index("mainScreen") < body.index("ConversationScreen(")
-    # The origin lines and the quote moved to Details: at half height the
-    # lead is a glance (name, status, card), and they are not.
-    assert "originLead" not in body
-    details = _code(_block(src, "private var detailsScreen: some View"))
-    assert "identity" not in details
-    assert details.index("questionLead") < details.index("actions") < details.index("rest")
-    doc = _code(_block(src, "private func body(for agent: Agent)"))
+    # The sheet: the head, what it asks or says, its card, then the two
+    # buttons. Everything else is Details, a page behind it.
+    sheet = _code((PHONE / "AgentSheetViews.swift").read_text())
+    main = sheet[sheet.index("struct AgentSheetMain: View"):]
+    body = _code(_block(main, "var body: some View"))
+    assert body.index("head") < body.index("lead") < body.index("cardPanel") \
+        < body.index("foot")
+    lead = _code(_block(main, "@ViewBuilder private var lead: some View"))
+    assert lead.index("ForEach(prompts)") < lead.index("AnswerBox(")
+    # The origin lines and the quote are on Details: at half height the
+    # sheet is a glance, and they are not.
+    assert "originLead" not in sheet and "Text(quote)" not in sheet
+    facts = (PHONE / "AgentFactsView.swift").read_text()
+    doc = _code(_block(facts, "private func body(for agent: Agent)"))
     assert "questionList" not in doc
     assert "lastSummary" in doc and "lastText" in doc
-    question = _code(_block(src, "private var questionLead: some View"))
-    assert "agent.questionList" in question
-    rest = _code(_block(src, "private var rest: some View"))
-    needles = ["statusSummary", "body(for: agent)", "runFacts", "placeFacts",
+    rest = _code(_block(facts, "private var rest: some View"))
+    needles = ["PhoneAgentFacts.head(", "body(for: agent)", "runFacts", "placeFacts",
                "elsewhereTerminal", "originLead", "Text(quote)", "CollaborationView("]
     for needle in needles:
         assert needle in rest
     positions = [rest.index(n) for n in needles]
     assert positions == sorted(positions)
-    assert '"command"' in _code(_block(src, "private var placeFacts"))
+    assert '"command"' in _code(_block(facts, "private var placeFacts"))
 
 
 def test_notification_retains_generation_guards_and_dismissal_policy():
@@ -199,7 +202,6 @@ def test_terminal_return_does_not_reinitialize_the_sheet_height():
 def test_keyed_views_bind_to_their_retained_entry_instead_of_resaving_on_departure():
     host = _code((PHONE / "PhoneSheetHost.swift").read_text())
     card = _code(card_screen.source())
-    answer = _code((PHONE / "AnswerBox.swift").read_text())
     agent = _code((PHONE / "AgentDetailView.swift").read_text())
     decision = _code((PHONE / "CatchUpView.swift").read_text())
     assert ".id(router.topState?.id)" in host
@@ -214,10 +216,10 @@ def test_keyed_views_bind_to_their_retained_entry_instead_of_resaving_on_departu
     assert "if cardFull != nil && !force { return }" in card
     assert "guard let row = answer?.card, row.id == id, !draftTouched" in card
     assert "retainedReply: sheetEntry?.replyDraft(for: agent.sessionId)" in agent
-    assert "StateObject(wrappedValue: retainedReply ?? PhoneReplyDraft())" in answer
-    assert "text: $replyDraft.text" in answer
-    assert "nonmutating set { replyDraft.text = newValue }" in answer
-    assert "arm.disarm()" in agent and "dictation.stop()" in agent
+    # The rung's words are read once into the chat's draft store.
+    chat = _code((PHONE / "ConversationView.swift").read_text())
+    assert "drafts.adopt(retainedReply, key: key)" in chat
+    assert "dictation.stop()" in agent
 
 
 def test_notification_restores_only_previously_authorized_pages_within_unlock_scope():
@@ -246,22 +248,18 @@ def test_mount_and_availability_follow_actual_entry_identity_not_subject_identit
 
 def test_the_agent_screens_card_row_says_it_is_a_link():
     """21 Sep 2026: the bound card's title opened the card's sheet on a
-    tap, but read as a heading, so nobody tapped it. The row now carries a
-    chip naming the verb and the column (`OPEN CARD · BACKLOG`) with a
-    chevron, the sheet stacks over the agent screen (`sheets.show`, never
-    `close`), and VoiceOver hears where Back leads."""
-    text = (PHONE / "AgentDetailView.swift").read_text()
-    lead = text.split("private var cardLead: some View")[1].split(
-        "static func cardChip(")[0]
-    assert "sheets.show(.card(card))" in lead and "sheets.close()" not in lead
-    assert "Self.cardChip(column: card.column)" in lead
-    assert 'Image(systemName: "chevron.right")' in lead
-    assert "Back returns here" in lead
-    chip = text.split("static func cardChip(column: String) -> String")[1].split("\n    }")[0]
-    for column, word in (("prep", "PREP"), ("backlog", "BACKLOG"),
-                         ("in_progress", "IN PROGRESS"), ("done", "DONE")):
-        assert f'"{column}": "{word}"' in chip
-    assert 'return "OPEN CARD"' in chip and '"OPEN CARD · " + name' in chip
+    tap, but read as a heading, so nobody tapped it. The row is a `LookRow`
+    with its chevron, the journey panel says "Open card", and the sheet
+    stacks over the agent's (`sheets.show`, never `close`)."""
+    sheet = (PHONE / "AgentSheetViews.swift").read_text()
+    row = sheet.split("private func cardRow(", 1)[1].split("private func journeyPanel", 1)[0]
+    assert "LookRow(" in row and "opens: { openCard(card) })" in row
+    journey = sheet.split("private func journeyPanel(", 1)[1].split("private var helpers", 1)[0]
+    assert "DecryptButton(action: { openCard(card) })" in journey
+    assert '.accessibilityLabel("Open card, ' in journey
+    detail = (PHONE / "AgentDetailView.swift").read_text()
+    assert "openCard: { sheets.show(.card($0)) }" in detail
+    assert "sheets.close()" not in detail
 
 
 # `"in_progress"` in CardDetailView.swift before this plan: the lead order
@@ -291,16 +289,9 @@ def test_every_card_leads_with_its_state_over_one_bar():
 
 
 def test_an_open_question_is_answered_on_main():
-    """An interview question leads Main with its answer buttons, so the
-    person answers it where the sheet opens, not a tab away; the free-text
-    reply stays off Main (`terminalWins: true`)."""
-    src = (PHONE / "AgentDetailView.swift").read_text()
-    main = _code(_block(src, "private var mainScreen: some View"))
-    assert "if questionHere {" in main
-    box = main[main.index("if questionHere {"):main.index("if needsYouHere {")]
-    assert 'PhoneNeedsYouBox(kind: "QUESTION")' in box
-    assert box.index("questionLead") < box.index("AnswerBox(")
-    assert "terminalWins: true" in box
-    assert main.index("identity") < main.index("if questionHere {")
-    here = _code(_block(src, "private var questionHere: Bool"))
-    assert "agent.questionList.isEmpty" in here
+    """An interview question is answered where the sheet opens; the words of
+    the person's own to an agent are typed in its chat."""
+    sheet = (PHONE / "AgentSheetViews.swift").read_text()
+    lead = _code(_block(sheet, "@ViewBuilder private var lead: some View"))
+    assert "AnswerBox(agent: agent, stopped: stopped, client: client)" in lead
+    assert "MessageField(" not in sheet

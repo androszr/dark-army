@@ -18,7 +18,7 @@ import pytest
 
 from dark_army_daemon import chief, dispatch, merges, paths
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
-    _done_card, _git_calls, _stub_spawn, _template_repo, daemon, repo)
+    _done_card, _git, _git_calls, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import _SHIP, _stub_close
 
 _MAIN_TRANSCRIPT = os.path.expanduser("~/.claude/projects/p/main.jsonl")
@@ -561,6 +561,9 @@ async def test_an_answer_without_a_verdict_is_blocked_once(daemon, repo,
     seen = _events(d, monkeypatch)
     await _press(d, card)
     await _reviewing(d, card)
+    for _ in range(merges.REVIEW_FORM_TRIES):
+        assert (await d.answer_card_by_session("rm-1", _NO_VERDICT))[1] \
+            == merges.REVIEW_NO_VERDICT_REFUSAL
     assert (await d.answer_card_by_session("rm-1", _NO_VERDICT))[1] \
         == "answered"
     await d.answer_card_by_session("rm-1", _NO_VERDICT)
@@ -587,7 +590,8 @@ async def test_an_answer_without_a_verdict_leaves_a_goals_card_to_it(
     seen = _events(d, monkeypatch)
     await _press(d, card)
     await _reviewing(d, card)
-    await d.answer_card_by_session("rm-1", _NO_VERDICT)
+    for _ in range(merges.REVIEW_FORM_TRIES + 1):
+        await d.answer_card_by_session("rm-1", _NO_VERDICT)
     assert not store.get(card["id"])["merge_state"]
     assert seen[-1][1]["outcome"] == "left_to_goal"
 
@@ -705,3 +709,153 @@ async def test_the_settle_steps_note_is_written_off_the_loop(
     monkeypatch.setattr(store, "add_message", spy)
     await _leaves(d)
     assert threads and threading.current_thread() not in threads
+
+
+# -- a reviewer that answers "wait": the test line was slow ---------------------
+
+_WAIT = "VERDICT: WAIT — the test queue is slow\nThe host suite is left."
+
+
+def _tip(repo, store, card):
+    return _git(repo, "rev-parse", store.get(card["id"])["worktree_branch"]).strip()
+
+
+async def _waits(d, card, sid="rm-1"):
+    await _reviewing(d, card, sid)
+    await d.answer_card_by_session(sid, _WAIT)
+
+
+@pytest.mark.asyncio
+async def test_slow_line_wait_keeps_the_place_and_stores_no_verdict(
+        daemon, repo, monkeypatch):
+    d, store, card, opened = await _setup(daemon, repo, monkeypatch)
+    closed = _stub_close(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    later = await _done_card(d, store, repo, title="later", file="d.txt")
+    await _press(d, card)
+    place = d._consults[card["id"]]["line_since"]
+    tip = _tip(repo, store, card)
+    await _reviewing(d, card)
+    await _press(d, later)
+    await d.answer_card_by_session("rm-1", _WAIT)
+    row = store.get(card["id"])
+    assert _waiting(d, card)["since"] == place
+    assert d._review_merge_line(_waiting(d, card)["root"]) == [card["id"], later["id"]]
+    assert not row["review_verdict"] and not row["merge_state"]
+    assert d._review_merge_pending == {}
+    assert closed == ["rm-1"]
+    assert merges.REVIEW_SLOW_LINE_REQUEUED_NOTE in _notes(store, card)
+    assert ("review_ended_unjudged",
+            {"cause": "slow_line", "outcome": "requeued", "repeats": 1}) in seen
+    await _flush(d)
+    assert len(opened) == 2
+    prompt = opened[1]["argv"][-1]
+    assert merges.REVIEW_WAITED_ORDERS.format(tip) in prompt
+    assert tip not in opened[0]["argv"][-1]
+    assert d._consults[card["id"]]["line_since"] == place
+    assert not d._lane_meta(card["id"]).get("waited_tip")
+
+
+@pytest.mark.asyncio
+async def test_slow_line_third_wait_stops_and_a_fresh_press_starts_over(
+        daemon, repo, monkeypatch):
+    d, store, card, opened = await _setup(daemon, repo, monkeypatch)
+    _stub_close(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    await _press(d, card)
+    for n in (1, 2):
+        await _waits(d, card, f"rm-{n}")
+        assert _waiting(d, card), n
+        await _flush(d)
+    assert len(opened) == 3
+    await _waits(d, card, "rm-3")
+    row = store.get(card["id"])
+    assert _waiting(d, card) is None and card["id"] not in d._consults
+    assert row["merge_state"] == "blocked"
+    assert row["merge_note"] == merges.REVIEW_SLOW_LINE_NOTE
+    assert not row["review_verdict"]
+    assert merges.unjudged_cause(row["merge_note"]) == "slow test line"
+    ended = [p for e, p in seen if e == "review_ended_unjudged"]
+    assert [p["outcome"] for p in ended] == ["requeued", "requeued", "stopped"]
+    assert ended[-1] == {"cause": "slow_line", "outcome": "stopped", "repeats": 3}
+    await _press(d, card)
+    await _waits(d, card, "rm-4")
+    assert _waiting(d, card)
+    assert d._lane_meta(card["id"])["slow_line"] == 1
+
+
+@pytest.mark.asyncio
+async def test_slow_line_on_a_goals_card_is_no_stop(daemon, repo, monkeypatch):
+    d, store = daemon
+    goal, detail = store.create({
+        "title": "Goal: x", "project": "bob", "root": repo, "prompt": "go",
+        "tool": "claude", "column_name": "in_progress", "kind": "goal"})
+    assert goal is not None, detail
+    d, store, card, _opened = await _setup(daemon, repo, monkeypatch,
+                                           goal_id=goal["id"])
+    _stub_close(d, monkeypatch)
+    seen = _events(d, monkeypatch)
+    await _press(d, card)
+    for n in (1, 2, 3):
+        await _waits(d, card, f"rm-{n}")
+        await _flush(d)
+    assert not store.get(card["id"])["merge_state"]
+    assert seen[-1][1] == {"cause": "slow_line", "outcome": "left_to_goal",
+                           "repeats": 3}
+
+
+@pytest.mark.asyncio
+async def test_slow_line_a_card_that_left_done_is_dropped(daemon, repo,
+                                                          monkeypatch):
+    d, store, card, _opened = await _setup(daemon, repo, monkeypatch)
+    _stub_close(d, monkeypatch)
+    await _press(d, card)
+    await _reviewing(d, card)
+    store.record_merge(card["id"], "merged")
+    await d.answer_card_by_session("rm-1", _WAIT)
+    assert _waiting(d, card) is None
+
+
+@pytest.mark.asyncio
+async def test_slow_line_a_restart_keeps_the_place_the_count_and_the_tip(
+        daemon, repo, monkeypatch):
+    d, store, card, opened = await _setup(daemon, repo, monkeypatch)
+    _stub_close(d, monkeypatch)
+    await _press(d, card)
+    place = d._consults[card["id"]]["line_since"]
+    tip = _tip(repo, store, card)
+    await _waits(d, card)
+    await d._save_review_merge_state()
+    d._consults, d._card_press_waiting, d._review_merge_meta = {}, {}, {}
+    d._restore_review_merge_state()
+    assert _waiting(d, card)["since"] == place
+    assert d._lane_meta(card["id"])["slow_line"] == 1
+    assert d._lane_meta(card["id"])["waited_tip"] == tip
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer, verdict", [
+    (_SHIP, "ship"), ("VERDICT: STOP — red", "stop")])
+async def test_slow_line_wait_then_a_verdict_is_that_verdict(
+        daemon, repo, monkeypatch, answer, verdict):
+    d, store, card, _opened = await _setup(daemon, repo, monkeypatch)
+    _stub_close(d, monkeypatch)
+    await _press(d, card)
+    await _waits(d, card)
+    await _flush(d)
+    await _reviewing(d, card, "rm-2")
+    await d.answer_card_by_session("rm-2", answer)
+    assert store.get(card["id"])["review_verdict"] == verdict
+    assert (card["id"] in d._review_merge_pending) is (verdict == "ship")
+    assert not d._lane_meta(card["id"]).get("slow_line")
+
+
+@pytest.mark.asyncio
+async def test_slow_line_wait_from_a_run_review_changes_nothing(daemon, repo,
+                                                               monkeypatch):
+    d, store, card, _opened = await _setup(daemon, repo, monkeypatch)
+    d._consults[card["id"]] = {"session_id": "h-1", "purpose": "review"}
+    await d.answer_card_by_session("h-1", _WAIT)
+    assert not store.get(card["id"])["review_verdict"]
+    assert not store.get(card["id"])["merge_state"]
+    assert _waiting(d, card) is None

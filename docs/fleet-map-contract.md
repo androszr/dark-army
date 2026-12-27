@@ -9,14 +9,66 @@ project tab's live agents (all with no tab) plus Lead Agents' own sessions.
 The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
 the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
+## The road
+
+The Dashboard's Map opens on the **road** (**Work**); the org chart below is its
+second view (**Team**), and stays the phone's Menu > Map. The road is where
+work waits: Prep, Queue, Building, Tests, Review & merge, main.
+
+**The Mac decides, the clients draw.** `work_road.py` is pure and composes one
+road a project; `daemon_work_road.py` gathers its facts every 15 seconds on the
+executor (board cards, the queue's own reasons, the test line's records, main's
+first-parent log kept a minute). `slow` names the one slowest stage, `title` and
+`line` say it: a pile at Review & merge of three or more that holds the queue,
+needs 8 hours to clear or saw nothing land; then the queue's own pause; then a
+slow test line; then every place full with three ready; else work is flowing.
+The section is `work_road`, omittable, on both sealed doors: card ids, titles,
+counts, times and Dark Army's own sentences, never a path, a command or a key.
+Twenty cards a stage at most.
+
+A card under Building that is slowed while another card is tested for its merge
+says so in its line (`docs/machine-load.md`, *A quiet Mac while a merge is
+tested*); "Nobody is working on it now" goes first.
+
+**One rule file, one drawing.** `WorkRoad.swift` and `WorkRoadView.swift` are
+byte-equal on the Mac and the phone below their first type
+(`test_work_road.py`). A block is a waiting card, brighter with age (under 4 h,
+4 to 10 h, over 10 h); a dashed block is a free place; a broken line is a stage
+work does not leave. `WorkRoad.joined` adds the chosen projects and names the
+stage furthest along. Side by side where six stages fit, else top to bottom;
+the phone always stacks.
+
+**A press explains, then acts through what exists.** A stage opens its reason
+and its cards: in the box on the Mac, in a sheet on the phone. The road writes
+nothing: a row opens its card, a row's verb is the Dashboard's
+(`DashboardDense.verb`), and **Review & merge all** opens the board on that
+button's own question. A daemon without the section gets the older layout.
+
+## The org chart
+
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
-(chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
+(chief, support, delivery, `CommRules.isMissionRow`, else card agent), pinned by a test.
 `FleetMap.groups`: the board's card (`card(forSession:)`), else `originCard`;
-rows with none form the last group, `no card`. A closed Chief or Lead tier shows
-a dashed placeholder.
+rows with none form the last group, `no card`.
+
+**Whoever is open is on the Map.** `FleetMap.openTabs(role, mission:)` is the
+one reading of "open": the tier's tabs that are `alive`, and for the Lead tier
+the main tab while `mission.alive` and not `mission.exited` (an exited main tab
+keeps its session id). Any Map, on either client, **must** take its rows through
+`FleetMap.mapRows(…, category:, mission:)` with every live bucket and
+`finished`: a finished Chief, Lead, Support Agent or Delivery Lead stays while its tab is open,
+a finished card agent, a finished Scout (a plain agent here) and an abandoned
+row never do. It must take the words of
+an empty tier from `FleetMap.emptyTierWords`: the Chief reads `not open` only
+with no open tab (`open` when his tab has no row yet), the Lead row `none open`
+only with no open Lead, Support or Delivery Lead tab, else `N open`. The Chief's dashed circle stays wherever his
+face is not drawn. Under a finished face the note reads `finished`
+(`tierNote`) and the spoken word is `stateWord`'s. The four-argument `mapRows`
+keeps every bucket it is given and is for `FleetTiles` alone. The "needs you"
+set and the working count read live rows only.
 
 **One portrait per session, one Lead per tab.** Both maps pass their rows
-through `FleetMap.mapRows` first: a row stamped `mission` that is no longer
+through `FleetMap.mapRows` (the `category:` form, which ends in this one): a row stamped `mission` that is no longer
 the main tab's or a tab's current session (a `/clear`, a hand-off clearing
 the tab or a restart leaves the predecessor's row behind) draws nothing, and a
 session listed twice (a Lead Agents tab with live helpers is a Fleet row too)
@@ -62,7 +114,8 @@ a few KB for twenty, far inside `PHONE_PICTURE_MAX_BYTES`.
 **The phone's Map** (`ios/BobPhone/FleetMapScreen.swift`, rules in
 `FleetMap.swift`, wire at the end of `Models.swift`): Menu tile `Map`, read-only.
 The same chart at the screen's width (`FleetMap.layout`, its column counts and
-portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
+portrait sizes the panel's), a still `Canvas`, one for what
+flies in a `TimelineView` and one for the stations over it; the clock is paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
 with `screen: menu_map`. The Menu's Map page is the phone's one way to it, with
@@ -85,10 +138,12 @@ its width (`DashboardView.mapPanel`), never a fixed height.
 the phone and registered in its project). `FleetMap.ringState(category:errors:)`
 picks the state: waiting first (the person's turn), then a standing error
 count (`fleet_activity`'s `errors`, cleared on the agent's next prompt), then
-running, else asleep. `ringFill` is context used, a full ring where none is
+running, else asleep, the calm ring a finished face wears too (the legend
+calls it `resting`; `stateWord` says `finished` or `asleep`). `ringFill` is context used, a full ring where none is
 reported and always full while asleep. `FleetRing.colour` is the one place a
 Map ring's colour is chosen (accent working, attention waiting, danger
-failing with a ✕ badge, a dashed subtle ring asleep); the stroke is
+failing with a ✕ badge, a dashed subtle ring
+resting); the stroke is
 `UsageDialRings.innerWidth`'s weight and has no time tick and no figure, so
 it is never mistaken for a usage ring. `FleetRingLegend` above the map names
 the four colours and `ring fill = context used`. The state mark stays beside
@@ -117,7 +172,8 @@ under the note.
 main tab's included), the Chief and a Support Agent open their own tab
 through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
 `""` for main); a press never closes the view. Only the rail's Lead Agents
-tile toggles (`pressMission()`). Counted as `fleet_map_portrait_pressed`
+tile toggles (`pressMission()`). A finished face presses like a busy one:
+`PanelView.isMission` asks `FleetMapPress.target`, never the live rows. Counted as `fleet_map_portrait_pressed`
 (`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
 `dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
 The dashboard sets `fleetRailWidth` to its width + 24 (the panel's whole

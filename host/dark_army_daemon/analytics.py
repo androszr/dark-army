@@ -171,7 +171,8 @@ DIARY_DETAIL_KEYS = frozenset({
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
     "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
-    "with_words", "another_pass",
+    "with_words", "another_pass", "rerun_tests", "carried_suites",
+    "train",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The

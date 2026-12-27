@@ -5,8 +5,11 @@ On 24 Sep 2026 a session in Dark Army's own terminal went looking for a plan
 file with `find /` and then `find ~`; the pty broker is a child of the app, so
 macOS charged the walk to Dark Army and raised Photos, Music and Documents
 privacy prompts naming it. Every agent is now told, in words, to search only
-its own project, `~/.dark-army`, its scratch folder and the folders listed
-here — and this module keeps that list concrete and current.
+its own project, its scratch folder and the folders listed here — and this
+module keeps that list concrete and current. **The state folder is not on
+it**: it holds key files, so agents are told to name a file or a subfolder
+there, or keep to its logs, and the shell guard refuses a search of it
+whole.
 
 **The file is `paths.SEARCH_SCOPE_PATH`** (`~/.dark-army/search-scope.json`):
 ``{"version": 1, "roots": [...]}``, sorted, de-duplicated, never an empty
@@ -24,7 +27,7 @@ a Claude session's opening context; Grok's home rules and the agent pack's
 go stale.
 
 **A stale or missing file is safe.** The notify script prints fallback words
-(search only this project, `~/.dark-army` and the scratch folder) when the file
+(search only this project and the scratch folder) when the file
 is absent or malformed, and an older build never reads it at all. `version`
 is on the dict so a later shape can be told apart.
 """
@@ -41,12 +44,12 @@ logger = logging.getLogger("dark-army")
 SCOPE_VERSION = 1
 
 
-def compose(enrolled_roots, self_root, state_dir) -> dict:
+def compose(enrolled_roots, self_root) -> dict:
     """The file's contents: every non-empty root, sorted and de-duplicated.
 
     Pure. Exactly two keys, `version` and `roots`; nothing a caller hands in
     beyond folder strings can reach the dict."""
-    candidates = list(enrolled_roots or []) + [self_root, state_dir]
+    candidates = list(enrolled_roots or []) + [self_root]
     roots = sorted({str(r) for r in candidates if isinstance(r, str) and r.strip()})
     return {"version": SCOPE_VERSION, "roots": roots}
 
@@ -60,8 +63,7 @@ def refresh() -> bool:
     contract a scope file must not change, and on the AppKit thread at launch.
     """
     try:
-        data = compose(enrollment.enrolled_roots(), enrollment.self_root(),
-                       str(paths.STATE_DIR))
+        data = compose(enrollment.enrolled_roots(), enrollment.self_root())
     except Exception:
         # Reading the ledger must never break save() or launch: logged in
         # full, the file left as it was.

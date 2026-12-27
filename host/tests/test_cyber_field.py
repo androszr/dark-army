@@ -45,9 +45,9 @@ def test_both_comm_composers_are_the_cyber_field():
     assert "CyberTextFieldMac(text: $draft" in mac
     assert "CyberDockRainMac(sentAt: sentAt" in mac
     assert "CyberEdgeSweepMac(sentAt: sentAt)" in mac
-    # The pinned composer under an agent's chat on the phone keeps the effects.
-    box = (PHONE / "AnswerBox.swift").read_text()
-    assert "if part == .composer {\n            CyberTextField(" in box
+    # An agent's chat on the phone writes through that same message field.
+    assert "MessageField(" in (PHONE / "ConversationView.swift").read_text()
+    assert "CyberTextField(" not in (PHONE / "AnswerBox.swift").read_text()
 
 
 def test_a_send_stamps_the_episode_and_clears_it_after():
@@ -121,9 +121,6 @@ def test_the_phone_composers_scale_with_dynamic_type():
     # Set only when the caller hands in a new font, so UIKit's own rescale
     # is never undone on the next update.
     assert "if coordinator.appliedFont != font {" in composer
-    box = (PHONE / "AnswerBox.swift").read_text()
-    assert "font: CyberTextField.scaledMono(13)," in box
-    assert "UIFont.monospacedSystemFont(ofSize: 13" not in box
     # The message field uses the system face, scaled the same way.
     field = (PHONE / "MessageField.swift").read_text()
     assert "CyberTextField.scaledSystem(17)" in field

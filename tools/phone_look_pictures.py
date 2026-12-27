@@ -285,7 +285,65 @@ MENU_DRAWINGS = {
     "not-yet": ("menu-not-yet",),
 }
 
-#: entry -> its shots and the index's heading.
+#: The same for `DecidePicturesTests`, step 8b's Quick decisions and checks.
+DECIDE_DRAWINGS = {
+    "decide-finished": ("agents-quick-decisions",),
+    "decide-planned": ("agents-quick-decisions",),
+    "decide-undo": ("agents-quick-decisions",),
+    "decide-refused": ("agents-quick-decisions",),
+    "decide-away": ("agents-quick-decisions",),
+    "decide-done": ("agents-quick-decisions-empty",),
+    "decide-empty": ("agents-quick-decisions-empty",),
+    "checks": ("agents-manual-checks",),
+    "checks-search": ("agents-manual-checks",),
+    "checks-failed-load": ("agents-manual-checks",),
+    "checks-empty": ("agents-manual-checks",),
+    "check": ("agents-manual-check-reader",),
+    "check-failed": ("agents-manual-check-reader",),
+    "check-queued": ("agents-manual-check-reader",),
+    "check-older-mac": ("agents-manual-check-reader",),
+}
+
+#: The same for `AgentsPicturesTests`, step 4a's Agents list.
+AGENTS_DRAWINGS = {
+    "list": ("agents-fleet",),
+    "list-foot": ("agents-fleet",),
+    "list-held": ("undo-rule",),
+    "list-refused": ("agents-fleet",),
+    "list-project": ("agents-fleet",),
+    "list-terminals": ("agents-fleet",),
+    "list-empty": ("shared-empty",),
+    "list-connecting": (),
+    "list-away": ("agents-fleet",),
+    "list-older-mac": ("agents-fleet",),
+}
+
+#: The same for `AgentSheetPicturesTests`, step 4b's agent sheet.
+AGENT_SHEET_DRAWINGS = {
+    "question": ("agents-agent-question",),
+    "question-held": ("undo-rule",),
+    "permission": ("agents-agent-permission",),
+    "working": ("agents-agent-working",),
+    "details": ("agents-agent-details",),
+    "chat": ("agents-agent-chat",),
+    "question-part": ("agents-agent-question",),
+    "question-own": ("agents-agent-question",),
+    "question-long": ("agents-agent-question",),
+    "waiting": ("agents-agent-main",),
+    "resting": ("agents-agent-main",),
+    "chat-question": ("agents-agent-chat",),
+    "chat-failed": ("chat-loading-failed",),
+    "terminal": ("agents-agent-raw-terminal",),
+    "terminal-ask": ("chat-raw-states",),
+    "terminal-lost": ("chat-raw-states",),
+    "terminal-ended": ("chat-raw-states",),
+    "new-terminal": ("chat-new-terminal",),
+    "new-terminal-held": ("chat-new-terminal",),
+    "older-mac": ("agents-agent-chat",),
+    "away": ("agents-agent-question",),
+}
+
+#: The same for `HistoryMagpiePicturesTests`, step 10c's History and Magpie.
 HISTORY_MAGPIE_DRAWINGS = {
     "history-week": ("menu-history-week",),
     "history-week-only": ("menu-history-week",),
@@ -309,9 +367,17 @@ HISTORY_MAGPIE_DRAWINGS = {
     "usage-rows": ("menu-usage",),
 }
 
+#: entry -> its shots and the index's heading.
 TESTS = {
     "HistoryMagpiePicturesTests": (HISTORY_MAGPIE_DRAWINGS,
                                    "History in one page and one field for Magpie, 10c"),
+    "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
+                                "step 4b. The menu is the system's and is not drawn; "
+                                "its rows are checked by test"),
+    "DecidePicturesTests": (DECIDE_DRAWINGS, "Your checks and Quick decisions, step 8b"),
+    "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
+                            "The Map button comes with stage 4c; the row menu is the "
+                            "system's and is not drawn"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
@@ -357,8 +423,32 @@ def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
         "-quiet", *extra, env={**os.environ, **(env or {})})
 
 
+#: entries whose test sets more contrast and the largest text on its own
+#: window, so the simulator is never asked (`simctl ui increase_contrast`
+#: breaks CoreSimulator on some Macs).
+SETS_ITS_OWN_TRAITS = frozenset({"AgentSheetPicturesTests"})
+
+#: (entry, shot) -> a sentence the index prints under that shot's pictures.
+NOTES = {
+    ("AgentSheetPicturesTests", "away"):
+        "The sheet draws the same away from home as at home; Face ID is asked "
+        "at the press.",
+}
+
+
+def shoot(udid: str, derived: Path, out: Path, variant: str, test: str) -> None:
+    xcodebuild("test-without-building", udid, derived,
+               *(f"-only-testing:{name}"
+                 for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
+               env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
+                    "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
+
+
 def take(udid: str, derived: Path, out: Path, variant: str,
          test: str = "LookPicturesTests") -> None:
+    if test in SETS_ITS_OWN_TRAITS:
+        shoot(udid, derived, out, variant, test)
+        return
     contrast = read("xcrun", "simctl", "ui", udid, "increase_contrast")
     size = read("xcrun", "simctl", "ui", udid, "content_size")
     try:
@@ -366,11 +456,7 @@ def take(udid: str, derived: Path, out: Path, variant: str,
             run("xcrun", "simctl", "ui", udid, "increase_contrast", "enabled")
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
-        xcodebuild("test-without-building", udid, derived,
-                   *(f"-only-testing:{name}"
-                     for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
-                   env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
-                        "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
+        shoot(udid, derived, out, variant, test)
     finally:
         if variant == "contrast":
             run("xcrun", "simctl", "ui", udid, "increase_contrast",
@@ -423,6 +509,8 @@ def write_index(out: Path, drawings: Path,
                     source = drawings / f"{drawing}{suffix}"
                     if source.is_file():
                         body.append(figure(keep_drawing(source, out), f"drawn: {drawing}"))
+                if note := NOTES.get((test, shot)):
+                    body.append(f"<p>{html.escape(note)}</p>")
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")

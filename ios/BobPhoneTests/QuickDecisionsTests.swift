@@ -94,28 +94,6 @@ final class QuickDecisionsTests: XCTestCase {
         XCTAssertEqual(QuickDecisions.items(board: b, needsYouIds: []).count, 1)
     }
 
-    // MARK: The walk
-
-    func testCounterIsOneBasedAndClamped() {
-        XCTAssertEqual(QuickDecisions.counter(index: 2, count: 7), "3 of 7")
-        XCTAssertEqual(QuickDecisions.counter(index: 0, count: 1), "1 of 1")
-        XCTAssertEqual(QuickDecisions.counter(index: 9, count: 3), "3 of 3")
-        XCTAssertEqual(QuickDecisions.counter(index: 0, count: 0), "")
-    }
-
-    func testClampKeepsThePlaceWhenTheListShrinks() {
-        XCTAssertEqual(QuickDecisions.clamp(5, count: 3), 2)
-        XCTAssertEqual(QuickDecisions.clamp(-1, count: 3), 0)
-        XCTAssertEqual(QuickDecisions.clamp(1, count: 3), 1)
-        XCTAssertEqual(QuickDecisions.clamp(4, count: 0), 0)
-    }
-
-    func testSkipStopsAtTheLastCard() {
-        XCTAssertTrue(QuickDecisions.canSkip(index: 0, count: 2))
-        XCTAssertFalse(QuickDecisions.canSkip(index: 1, count: 2))
-        XCTAssertFalse(QuickDecisions.canSkip(index: 0, count: 0))
-    }
-
     func testTheEmptyStateIsInWords() {
         XCTAssertTrue(QuickDecisions.emptyLine.hasPrefix("Nothing is waiting"))
         XCTAssertEqual(QuickDecisions.entryLine(count: 4), "Quick decisions · 4")
@@ -271,5 +249,11 @@ final class QuickDecisionsTests: XCTestCase {
                                     "run_health": 3, "work_record": []]))
         let d = QuickDecisions.digest(card: c, report: nil, record: nil, planText: nil)
         XCTAssertEqual(d.headline, "Kept")
+    }
+
+    func testTheEndSaysAllDecidedOnlyWhenNothingIsLeft() {
+        XCTAssertEqual(QuickDecisions.endTitle(left: 0), "All decided")
+        XCTAssertEqual(QuickDecisions.endTitle(left: 1), "1 card left")
+        XCTAssertEqual(QuickDecisions.endTitle(left: 3), "3 cards left")
     }
 }

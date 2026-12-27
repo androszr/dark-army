@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from dark_army_menubar import shunt_hook
+
 from dark_army_daemon import card_prepare
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -791,3 +793,13 @@ def test_the_helpers_refuse_a_key_whatever_its_letter_case(stubs, path):
                 "--out", "new.py", provider="claude")
     assert proc.returncode == 2 and "protected key file" in proc.stderr
     assert not _calls(stubs)
+
+
+def test_the_helpers_protect_the_same_files_as_the_guard():
+    """The list is repeated in the two tools that send files to a helper."""
+    for script in (BULK, WRITE):
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+        (value,) = [node.value for node in tree.body
+                    if isinstance(node, ast.Assign)
+                    and getattr(node.targets[0], "id", "") == "STATE_SECRETS"]
+        assert ast.literal_eval(value) == shunt_hook.STATE_SECRETS, script

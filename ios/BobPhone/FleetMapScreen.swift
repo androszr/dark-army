@@ -11,7 +11,7 @@ import UIKit
 // stated, and the screen only reads. A portrait press opens that agent's
 // sheet. `docs/fleet-map-contract.md`.
 
-/// A live row: the agent and the bucket the Mac put it in.
+/// A drawn row: the agent and the bucket the Mac put it in.
 struct FleetRow: Identifiable {
     var agent: Agent
     var category: Category
@@ -94,16 +94,22 @@ struct FleetMapScreen: View {
     private var mission: MissionSection { client.snapshot.mission }
     private var stations: [FleetStation] { activity.stations }
 
-    /// The live rows, by session id so a colour slot holds still.
-    private var agents: [FleetRow] {
-        let all = client.snapshot.agents
+    /// The rows drawn, by session id so a colour slot holds still: the live
+    /// buckets, and a finished Chief, Lead, Support Agent or Delivery
+    /// Lead whose tab is open.
+    static func rows(agents all: Agents, mission: MissionSection) -> [FleetRow] {
         let rows = all.running.map { FleetRow(agent: $0, category: .running) }
             + all.waiting.map { FleetRow(agent: $0, category: .waiting) }
             + all.sleeping.map { FleetRow(agent: $0, category: .sleeping) }
+            + all.finished.map { FleetRow(agent: $0, category: .finished) }
         return FleetMap.mapRows(rows.sorted { $0.agent.sessionId < $1.agent.sessionId },
                                 sessionId: { $0.agent.sessionId },
                                 originBy: { $0.agent.originBy },
+                                category: { $0.category },
                                 mission: mission)
+    }
+    private var agents: [FleetRow] {
+        Self.rows(agents: client.snapshot.agents, mission: mission)
     }
     private var ids: [String] { agents.map(\.agent.sessionId) }
     /// Visible means in front and the app active.
@@ -280,7 +286,7 @@ struct FleetMapScreen: View {
 
     private var plan: FleetChartPlan {
         let chief = agents.first { role($0) == .chief }
-        let leads = agents.filter { [.lead, .support].contains(role($0)) }
+        let leads = agents.filter { [.lead, .support, .delivery].contains(role($0)) }
         let cardRows = agents.filter { role($0) == .agent }
         let groups = FleetMap.groups(rows: cardRows.map(\.agent), board: board)
         let row = FleetMap.rowStations(stations)
@@ -369,13 +375,13 @@ struct FleetMapScreen: View {
                 .foregroundStyle(Theme.phosphorBright)
                 .position(x: layout.you.x + FleetMap.youFace / 2 + 16, y: layout.you.y)
             if !plan.hasChief {
-                Text("chief agent · not open")
+                Text(FleetMap.emptyTierWords(.chief, mission: mission))
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .position(x: layout.chief.x, y: layout.chief.y + 32)
             }
             if plan.leadIds.isEmpty {
-                Text("lead agents · none open")
+                Text(FleetMap.emptyTierWords(.lead, mission: mission))
                     .font(Theme.mono(11))
                     .foregroundStyle(Theme.faint)
                     .position(x: layout.chief.x, y: layout.leadBus + 16)
@@ -418,7 +424,7 @@ struct FleetMapScreen: View {
                         : (kind == .agent ? layout.portrait : layout.leadPortrait)
                     portrait(row, size: edge, role: kind,
                              labelWidth: kind == .agent ? layout.portrait + 16 : 68,
-                             note: kind == .agent ? agentNote(sid) : (runningStation(sid) ?? ""))
+                             note: kind == .agent ? agentNote(sid) : tierNote(row))
                         .position(x: at.x,
                                   y: at.y + FleetMap.portraitDrop(face: edge, note: true))
                 }
@@ -491,6 +497,12 @@ struct FleetMapScreen: View {
         guard let call = activity.sessions[sid]?.calls.last(where: { $0.end == .running })
         else { return "" }
         return FleetMap.agentNote(stationLabel: runningStation(sid) ?? "", tool: call.tool)
+    }
+
+    /// The note under a Chief, Lead, Support or Delivery face.
+    private func tierNote(_ row: FleetRow) -> String {
+        FleetMap.tierNote(category: row.category,
+                          station: runningStation(row.agent.sessionId) ?? "")
     }
 
     /// The ring state of a row, from the bucket and the standing error count.
@@ -800,7 +812,8 @@ struct FleetMapScreen: View {
                 .frame(height: 12)
                 .padding(.top, 4)
                 if let note {
-                    Text(note.isEmpty ? " " : "→ \(note)")
+                    // A finished face points nowhere.
+                    Text(note.isEmpty ? " " : row.category == .finished ? note : "→ \(note)")
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.faint)
                         .lineLimit(1)
@@ -817,10 +830,16 @@ struct FleetMapScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(FleetMap.ringWord(ring))"
+        .accessibilityLabel("\(Self.rolePrefix(role))\(name), \(stateWord(row))"
                             + (isWaiting ? ", needs you" : "")
                             + (helpers > 0 ? ", \(helpers) helpers" : ""))
         .accessibilityValue(ctx)
+    }
+
+    /// The word spoken for a face (`FleetMap.stateWord`).
+    private func stateWord(_ row: FleetRow) -> String {
+        FleetMap.stateWord(category: row.category,
+                           errors: activity.sessions[row.agent.sessionId]?.errors ?? 0)
     }
 
     private static func rolePrefix(_ role: FleetRole) -> String {
@@ -828,6 +847,7 @@ struct FleetMapScreen: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
+        case .delivery: return "Delivery Lead, "
         case .agent: return ""
         }
     }

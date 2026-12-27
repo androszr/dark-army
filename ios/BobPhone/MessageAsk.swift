@@ -77,13 +77,7 @@ struct MessageAsk: View {
             case .several:
                 if let row {
                     AnswerBox(agent: row.0, stopped: row.1 != "running", client: client,
-                              part: .choices)
-                        // The box is drawn for the old dark screens: it
-                        // brings its own dark ground.
-                        .padding(10)
-                        .background(Theme.bg, in: RoundedRectangle(
-                            cornerRadius: Look.Radius.option, style: .continuous))
-                        .environment(\.colorScheme, .dark)
+                              part: .sheet)
                 }
             case .single:
                 if let question { single(question) }

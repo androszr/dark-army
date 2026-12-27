@@ -51,6 +51,18 @@ def test_inactive_locks_without_stopping_the_poller():
     assert "client.stop()" not in background
 
 
+def test_an_open_search_is_ended_before_the_app_is_swapped_out():
+    """`SearchTeardown.end()` comes first, in the same turn: removing an open
+    search with the hierarchy crashes UIKit, and the lock must not wait."""
+    app = _read("BobPhoneApp.swift")
+    lock = _block(app, "func lock()")
+    assert lock.index("SearchTeardown.end()") < lock.index("unlocked = false")
+    for waiting in ("await", "Task", "asyncAfter"):
+        assert waiting not in lock, waiting
+    forget = _block(app, "private func forget()")
+    assert forget.index("SearchTeardown.end()") < forget.index("pairing.clear()")
+
+
 def test_the_unlock_path_restarts_only_a_stopped_poller():
     app = _read("BobPhoneApp.swift")
     gate = app[app.index(".onChange(of: lock.unlocked)"):]

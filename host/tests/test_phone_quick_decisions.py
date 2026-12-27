@@ -45,10 +45,11 @@ def test_every_verb_is_an_action_both_doors_already_carry():
 
 def test_the_screen_adds_no_request_of_its_own():
     text = VIEW.read_text()
-    # Two existing reads on appear, and enqueue for the presses; Skip sends nothing.
+    # Two existing reads on appear, and one held send for the presses; Skip
+    # sends nothing.
     assert "client.fetchCard(" in text and "client.workRecord(" in text
-    assert text.count("client.enqueue(") == 2
-    assert "client.post(" not in text
+    assert text.count("client.enqueueHeld(") == 1
+    assert "client.enqueue(" not in text and "client.post(" not in text
     assert "URLSession" not in text and "X-Bob-Token" not in text
 
 
@@ -61,11 +62,13 @@ def test_the_rule_reads_the_boards_own_gates():
     assert "needsYouIds" in rule
 
 
-def test_a_press_is_armed_then_sent_in_the_boards_slots():
+def test_a_press_is_held_with_undo_then_queued():
     view = VIEW.read_text()
-    for slot in (".start", ".reviewMerge", ".mergeFix"):
-        assert f"slot = {slot}" in view, slot
-    assert "arm.disarm()" in view
+    assert "Arm" not in view
+    assert "await CardPress.hold(" in view and "client.enqueueHeld(" in view
+    assert ".holding(words: CardVerbWords.held(verb)" in view
+    assert "CardPress.undo(card: id)" in view
+    assert "ReceiptLedger.faceNeededLine" in view
 
 
 def test_the_entry_is_on_needs_you_and_on_a_quiet_dashboard():
@@ -84,7 +87,7 @@ def test_text_is_in_full_and_tap_targets_are_44pt():
         assert ".lineLimit(" not in text, path.name
         assert ".minimumScaleFactor(" not in text, path.name
     view = VIEW.read_text()
-    assert '.navigationTitle("quick decisions")' in view
+    assert '.navigationTitle("Decide")' in view
     for floor in re.findall(r"minHeight:\s*(\d+)", view):
         assert int(floor) >= 44
 
@@ -95,6 +98,7 @@ def test_the_files_are_members_of_the_right_targets():
     assert member_problems({
         "BobPhone/QuickDecisions.swift": frozenset({"BobPhone"}),
         "BobPhone/QuickDecisionsView.swift": frozenset({"BobPhone"}),
+        "BobPhone/DecisionWalk.swift": frozenset({"BobPhone"}),
         "BobPhoneTests/QuickDecisionsTests.swift": frozenset({"BobPhoneTests"}),
     }) == []
     assert XCTEST.is_file()

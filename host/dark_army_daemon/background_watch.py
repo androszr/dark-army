@@ -73,7 +73,9 @@ from typing import Optional
 # A background task older than this no longer holds its session. Over a
 # TestFlight archive (up to 45 minutes of `gh run watch`), under the
 # overnight outlier in the measurement above.
-PARK_MAX_SECONDS = 60 * 60
+# And over a run that waited its hour in the test line and then ran its half
+# hour (`tools/suite_lock.py`): 31 of 1,506 runs passed the hour, none 75 min.
+PARK_MAX_SECONDS = 90 * 60
 
 # The two sentences the harness writes. A launch is read only off a
 # `tool_result` block whose text *begins* with the sentence — the harness's

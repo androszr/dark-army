@@ -34,7 +34,7 @@ def _band() -> str:
 
 
 def _phone_block() -> str:
-    return _block(_read(PHONE / "AgentDetailView.swift"),
+    return _block(_read(PHONE / "AgentFactsView.swift"),
                   "private var messageQueueBlock")
 
 

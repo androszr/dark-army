@@ -65,6 +65,13 @@ final class ChatJumpTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// `turn`, then as long as a busy Mac needs, at most ten seconds more.
+    private func turn(_ seconds: TimeInterval, until done: () -> Bool) {
+        turn(seconds)
+        let deadline = Date().addingTimeInterval(10)
+        while !done(), Date() < deadline { turn(0.05) }
+    }
+
     private func all<T: UIView>(_ type: T.Type, in view: UIView) -> [T] {
         var out: [T] = []
         if let hit = view as? T { out.append(hit) }
@@ -258,7 +265,7 @@ final class ChatJumpTests: XCTestCase {
                 let chat = try open(60, width: width, size: size, sign: true)
                 stand(chat, at: 0)
                 func check(_ spoken: String) throws {
-                    turn(0.5)
+                    turn(0.5) { pill(chat)?.spoken == spoken }
                     let button = try XCTUnwrap(pill(chat))
                     XCTAssertEqual(button.spoken, spoken)
                     let frame = button.convert(button.bounds, to: nil)
@@ -286,16 +293,17 @@ final class ChatJumpTests: XCTestCase {
                 ChatChrome.shared.fieldOwner = "chief"
                 let chat = try open(60, owner: "chief", width: width, height: 420, size: size)
                 stand(chat, at: 0)
+                let label = CommChat.newestLabel(unseen: 0, needsOK: false)
+                turn(0) { pill(chat) == nil && ChatChrome.shared.jumpLabel == label }
                 XCTAssertNil(pill(chat), "the chat draws none of its own")
-                XCTAssertEqual(ChatChrome.shared.jumpLabel,
-                               CommChat.newestLabel(unseen: 0, needsOK: false))
+                XCTAssertEqual(ChatChrome.shared.jumpLabel, label)
                 let strip = UIHostingController(rootView: FocusStrip(
                     face: LookTopFace(slug: "overwatch", state: .quiet), name: "Chief Agent",
                     state: "Working", count: 3))
                 XCTAssertLessThanOrEqual(
                     strip.sizeThatFits(in: CGSize(width: width, height: 200)).width, width + 0.5)
                 ChatChrome.shared.jumpSignal += 1
-                turn(1.5)
+                turn(1.5) { gap(chat.scroll) <= 14 }
                 XCTAssertLessThanOrEqual(gap(chat.scroll), 14)
             }
         }
@@ -361,11 +369,11 @@ final class ChatJumpTests: XCTestCase {
                     let chat = try leadPage(question: question, width: width, size: size)
                     stand(chat, at: 0)
                     func check(unseen: Int) throws {
-                        turn(0.5)
+                        let spoken = CommChat.newestSpoken(unseen: unseen, needsOK: false)
+                        turn(0.5) { pill(chat)?.spoken == spoken }
                         let what = "width \(width), \(size.rawValue), \(kind), \(unseen) new"
                         let button = try XCTUnwrap(pill(chat), what)
-                        XCTAssertEqual(button.spoken,
-                                       CommChat.newestSpoken(unseen: unseen, needsOK: false), what)
+                        XCTAssertEqual(button.spoken, spoken, what)
                         assertClear(button.convert(button.bounds, to: nil),
                                     of: try XCTUnwrap(mark(kind, chat), what), what)
                     }
@@ -383,14 +391,15 @@ final class ChatJumpTests: XCTestCase {
                 let chat = try leadPage(question: false, width: width, size: size)
                 let text = try XCTUnwrap(all(CyberTextView.self, in: chat.view).first)
                 XCTAssertTrue(text.becomeFirstResponder())
-                turn(1.0)
+                turn(1.0) { ChatChrome.shared.fieldOwner == "lead" }
                 stand(chat, at: 0)
                 hold(chat.client, turns(62), reset: false)
-                turn(0.8)
+                let label = CommChat.newestLabel(unseen: 2, needsOK: false)
+                turn(0.8) { pill(chat) == nil && ChatChrome.shared.jumpLabel == label
+                    && mark("strip-jump", chat) != nil }
                 let what = "width \(width), \(size.rawValue)"
                 XCTAssertNil(pill(chat), what)
-                XCTAssertEqual(ChatChrome.shared.jumpLabel,
-                               CommChat.newestLabel(unseen: 2, needsOK: false), what)
+                XCTAssertEqual(ChatChrome.shared.jumpLabel, label, what)
                 let button = try XCTUnwrap(mark("strip-jump", chat), what)
                 assertClear(button, of: try XCTUnwrap(mark("field", chat), what), what)
                 XCTAssertGreaterThanOrEqual(button.minX, 0, what)

@@ -89,7 +89,7 @@ def test_the_phone_draws_only_the_chat():
     chat = (PHONE / "CommChatView.swift").read_text()
     assert "client.watchConversation(session)" in chat
     assert "client.followConversationOnce()" in chat
-    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)" in chat
+    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)" in chat
     assert "ProgressView" not in chat
     assert ".lineLimit(" not in chat
     # Replies are prose (system sans 15, 4 pt between lines), never mono;
@@ -212,6 +212,24 @@ out["bottomStep"] = [
     // A rubber band's bounce while a reply grows is not the reader leaving.
     step(bounced, 1010, 10, 600, true),
     step(rest, 1080, 134, 600, true),
+]
+out["reachedEnd"] = [
+    // Arriving.
+    CommChat.reachedEnd(false, gap: 10, from: 80, resized: false),
+    // A small move up is not an arrival.
+    CommChat.reachedEnd(false, gap: 20, from: 5, resized: false),
+    // A rubber band's bounce is not a move up.
+    CommChat.reachedEnd(false, gap: -60, from: 0, resized: false),
+    // A move past the slack leaves the end.
+    CommChat.reachedEnd(true, gap: 41, from: 10, resized: false),
+    // A new size keeps what was true, and makes nothing true.
+    CommChat.reachedEnd(true, gap: 30, from: 10, resized: true),
+    CommChat.reachedEnd(false, gap: 30, from: 80, resized: true),
+]
+out["restsAtEnd"] = [
+    CommChat.restsAtEnd(gap: 40, reachedEnd: false),
+    CommChat.restsAtEnd(gap: 41, reachedEnd: false),
+    CommChat.restsAtEnd(gap: 120, reachedEnd: true),
 ]
 out["earlier"] = [CommChat.earlierLabel(hidden: 0), CommChat.earlierLabel(hidden: 1),
                   CommChat.earlierLabel(hidden: 12), CommChat.earlierLabel(hidden: 500)]
@@ -473,6 +491,14 @@ def test_the_end_coming_to_a_reader_releases_them(ran):
     released, held = "reader(atBottom: true)", "stay"
     assert ran["bottomStep"] == [released, released, released, held, held,
                                  "follow", "reader(atBottom: false)"]
+
+
+def test_a_readers_own_move_is_what_reaches_the_end(ran):
+    assert ran["reachedEnd"] == [True, False, True, False, True, False]
+
+
+def test_a_chat_at_rest_counts_at_the_end_by_where_it_rests(ran):
+    assert ran["restsAtEnd"] == [True, False, True]
 
 
 def test_the_button_says_what_waits_below(ran):

@@ -784,6 +784,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `54785d73681c` | The phone does not clip prose | `docs/context-development.md` (same tightening, 6 Dec 2026) | 31 → 23 |
 | `ac1e783183f6` | `/review` reviews a commit (`/review <sh | `docs/context-development.md` (the review reads the main checkout's code map from a card folder, 16 Dec 2026) | 119 → 138 |
 | `57bdfa7e207c` | The detail sheet gains a first-class Plan | `docs/context-panel.md` (document readers select across paragraphs, 24 Dec 2026) | 57 → 57 |
+| `3b72522bd9ed` | A card leads with its summary | `docs/context-panel.md` (the summary is read in the card window, not on the tile, 26 Dec 2026) | 96 → 97 |
 
 | Old section | Paragraphs | Where they are now |
 |---|---:|---|
@@ -820,8 +821,8 @@ against the tree on that date; the digests are the bound, the counts a reading.
    "replacement": "docs/context-panel.md, '**What can be answered is answered where it is read, on both surfaces**'",
    "why": "The inbox answers since the Mac's Dashboard answers in place (Mac redesign 3a, 25 Dec 2026), as the phone's already did; the recorded opening says it does not."},
   "624fde40351a": {
-   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly seven places**'",
-   "why": "The daemon acts on a session in seven places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) and the Chief Agent's briefing (20 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
+   "replacement": "docs/context-host.md, '**The daemon acts on a session in exactly eight places**'",
+   "why": "The daemon acts on a session in eight places since the account hand-off, the stuck-turn nudge (13 Dec 2026), the goal-thread wake (17 Dec 2026) the Chief Agent's briefing (20 Dec 2026) and Scout's lines (26 Dec 2026); the count is inside the recorded opening, so it could not stay 'three'."},
   "91bca2b35cb8": {
    "replacement": "docs/context-host.md, '**A newcomer sees two steps first**'",
    "why": "The first-run checklist lost its middle step (Open it in VS Code) on 29 Nov 2026 with the extension; the opening word is the count, so the paragraph's opening could not stay 'three steps'."},
@@ -1233,6 +1234,30 @@ read whole stands, and each role's own budget in `inventory --check`
 (`ROLE_BUDGETS` since 6 Dec 2026; the 24% aggregate floor before it) is the
 bound on any brief growing.
 
+## Tests of the test tools
+
+*27 Dec 2026.* Eighteen host files test our own build and test machinery (the
+gate helper, the test queue, the simulator lock, the brief evaluation, the build
+check). They were about 40% of the host suite's test time and said nothing about
+the app. `host/tests/tooling_tier.py` lists each with every path that wakes it.
+
+- **They sleep** in a landing's whole run and in a build's closing run while
+  nothing on their list, nor the file itself, changed. The run says how many.
+- **Any doubt runs them all**: no baseline, a commit that is no merge, a change
+  that cannot be read, or one to what every run shares (`ALWAYS`: `conftest.py`,
+  `pytest.ini`, the requirements and the like).
+- **Nothing of the app can hide there.** `test_tooling_tier.py` fails for a file
+  that imports a module, or opens a path from the checkout's root, that it does
+  not list; for a `SAFETY` test; and past 20 files. A test of the shipped daemon
+  (`test_merge_lanes.py`, `test_chief_rebuild_daemon.py`) is no such test. The
+  briefs' wording about the gate is `test_ship_gate_briefs.py`, which never
+  sleeps, so an edited brief does not wake the gate's own tests.
+- **They still run whole** on every push (`.github/workflows/tests.yml`), in a
+  deploy (`docs/deploy.md`: it has no baseline, so nothing sleeps), in a release
+  and in any plain `pytest`. There is no run of its own at night: a maintenance
+  chore is a read-only agent session (`docs/maintenance-runs.md`), and a
+  scheduled test run would need a new kind of job.
+
 ## One full run per card
 
 *22 Dec 2026.* A card ran the whole host suite about twice and queued for each
@@ -1246,8 +1271,8 @@ runs of 153 to 273 s over about 20,680 tests.
 
 - While building and repairing, a card runs the failing ids
   (`pytest-targeted`), then `gate.sh run pytest-touched`: the files
-  `tools/touched_tests.py` picks, plus the guard set
-  (`host/tests/guard_tier.py`). It takes no command and no suite lock, and runs
+  `tools/touched_tests.py` picks, plus the checks of the guard set
+  (`host/tests/guard_tier.py`) the change can affect. It takes no command and no suite lock, and runs
   on four workers under the shared worker budget. `pytest-fast` left the briefs;
   `gate.sh` still accepts the name for runs already going.
 - **The pick**, first match wins (23 Dec 2026: unsure picks what it can name
@@ -1314,7 +1339,15 @@ runs of 153 to 273 s over about 20,680 tests.
   is no number; `tests_first.py red` refuses a run in which no test ran.
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree
-  (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
+  (`REPO_WIDE`) and the byte-equal pins. **A small run that a whole run follows
+  holds the part of it the change can affect** (27 Dec 2026): the checks over
+  the whole tree (a slow one that reads one app, `NARROW`, when that app
+  changed), the byte pins when `panel/` or `ios/` changed, and a safety test
+  when it is picked, or when the test, or a module it imports, imports a changed
+  module. A doubt about any path but a page (`unsure:`) takes the whole set.
+  What the short list misses, the whole run on the merge commit finds before
+  main moves. **A fast track and a carried landing have no whole run after them
+  and hold the whole set, always** (`touched_tests.pick`'s own default). The cap is 130 CPU-seconds and only
   `REPO_WIDE` entries may leave to meet it. A safety-named file in neither list
   fails `test_guard_tier.py`.
 - **One full run** (off a card branch), on the finished code, after the lane or the reviewers
@@ -1354,6 +1387,14 @@ whose names the drawing list does not hold).
 `python3 tools/checks_report.py` reads the next 20 finished builds and ends on
 `checks: MET`, `NOT MET` (naming the figure past its line and what to turn
 back) or `TOO FEW`.
+
+**What the shorter small run saves** (27 Dec 2026), replayed over the last 20
+card merges with each test file's own seconds: a median of 3,246 s fell to
+1,393, 326 entries to 256. Most of it is the tests of the test tools, which an
+app file used to pick because they walk both apps (*Tests of the test tools*);
+with the whole guard set the same runs take 1,446 s. Naming what reads the
+apps' Swift (`swift_pin`) is done only for a run that asks by that mark: it was
+16 of the 28 CPU-seconds each worker of every run spent collecting the suite.
 
 **Figures.** The guard set on 22 Dec 2026: 151 entries, about 4,600 tests,
 **108.5 CPU-seconds** (81.2 user, 27.3 system) and 42 s wall on four workers at

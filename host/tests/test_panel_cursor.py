@@ -60,7 +60,6 @@ ALLOWED = {
     ("PanelView.swift", '.onTapGesture { closeFind() }'),
     # The no-work Delete is drawn through `weighted`, whose two branches each
     # carry their own `.clickable(enabled)` (a call site adds none).
-    ("BoardCardView.swift", 'Button("Delete", action: { state.armDelete(card.id) })'),
     # The column background's full-surface cancel tap. Not a control — a hand
     # over the empty part of a column advertises a button that does not exist.
     ("BoardView.swift", ".onTapGesture { state.disarm() }"),
@@ -77,21 +76,13 @@ ALLOWED = {
     # The plan gate's confirmation dialog: AppKit draws its buttons in its
     # own alert, where a SwiftUI overlay cannot reach (`.cursorAffordances`
     # is on them for the rest of the tree's sake).
-    ("BoardView.swift", 'Button("Cancel", role: .cancel) { state.pendingUnplanned = nil }'),
     # Right-click menu items: a menu row is not under the pointer's cursor.
     ("ProjectPicker.swift", 'Button("Show only \\(row.name)") { board.soloProjectFilter(row.name); close() }'),
     ("ProjectPicker.swift", 'Button("Hide from this list") { setShown(row, show: false) }'),
     # The board tile's epic menu (`docs/epics.md`): menu rows again.
-    ("BoardView.swift", 'Button("New epic from this card") { state.createEpic(from: card, client: client) }'),
-    ("BoardView.swift", 'Button("Take out of epic") {'),
-    ("BoardView.swift", 'Button("Move earlier in epic") {'),
-    ("BoardView.swift", 'Button("Move later in epic") {'),
     # The board tile's Done and Start sit inside `weighted(…)`, which wears
     # `.clickable(enabled)` itself — above the marker, out of the window.
-    ("BoardCardView.swift", 'Button("Done") { pressDone() }'),
-    ("BoardCardView.swift", 'Button("Start") { pressStart(ownTerminal: false) }'),
     # So does the tile's Answer (13 Dec 2026): it opens the card window.
-    ("BoardCardView.swift", 'Button("Answer") { openDetail() }'),
     # The settings window's zero-size keyboard-shortcut buttons: nothing is
     # drawn, so there is nothing to point at.
     ("SettingsView.swift", 'Button("", action: press)'),
@@ -371,9 +362,9 @@ def test_clickable_call_sites_stay_inside_the_budget():
 
 def test_board_presentations_turn_cursor_affordances_back_on():
     board = (PANEL / "BoardView.swift").read_text()
-    # The plan-gate dialog's two buttons and the drafts sheet: the rename
-    # alert and the folder sheet went with the folders.
-    assert board.count(".cursorAffordances(true)") >= 3
+    # The drafts sheet; a card's questions are the shared pop-up, which
+    # brings its own.
+    assert board.count(".cursorAffordances(true)") >= 1
     drafts = (PANEL / "DraftsSheet.swift").read_text()
     assert drafts.count(".cursorAffordances(true)") >= 1
 

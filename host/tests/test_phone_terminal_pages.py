@@ -160,13 +160,14 @@ def test_the_header_replaces_the_strip_and_swipes_on_the_band_only():
     assert code.index(".contentShape(Rectangle())\n        .simultaneousGesture(DragGesture(") > 0
     assert ".highPriorityGesture(" not in code
     assert ".lineLimit(" not in code
-    header = _between(code, "struct TerminalPagesHeader", "private struct TerminalRowMenu")
+    header = code[code.index("struct TerminalPagesHeader"):]
     for needle in ("AgentSheetSwipe.direction(", "TerminalPages.spoken(",
-                   ".accessibilityAdjustableAction", "TerminalPages.showsDots(",
-                   "TerminalPages.showsCount(", "TerminalPages.neighbour(",
-                   ".frame(minWidth: 44, minHeight: 44)"):
+                   ".accessibilityAdjustableAction", "TerminalPages.mark(",
+                   "TerminalPages.neighbour(", 'LookRoundButton(symbol: "xmark"',
+                   "minHeight: 44"):
         assert needle in header, needle
-    assert "Button(" not in header.replace("DecryptButton(", "")
+    assert "Button(" not in header.replace("DecryptButton(", "").replace(
+        "LookRoundButton(", "")
 
 
 def test_the_open_verb_no_longer_asks_for_raw():
@@ -187,7 +188,7 @@ def test_the_detail_view_swaps_in_place_through_one_door():
     assert "TerminalPagesHeader(" in screen
     assert "PhoneTerminalPane(" in code
     show = _between(code, "private func showTerminal(", "private func openRaw(")
-    for needle in ("guard", "!busy", "!deleteQueued", "arm.disarm()",
+    for needle in ("guard", "!busy", "!deleteQueued", 'note = ""',
                    "decryptFeedback?.cancel()"):
         assert needle in show, needle
     for banned in ("replaceTop", "TerminalSwitcher.open", "dismiss"):
@@ -219,7 +220,9 @@ def test_the_cover_swaps_the_rung_only_after_it_is_gone():
     assert "replaceTop" not in _between(code, "private func showTerminal(", "private func openRaw(")
     dismiss = _between(code, "private func dismissTerminal()", "private func showTerminal(")
     assert "resignFirstResponder" in dismiss
-    assert "hostedTab = .details" in dismiss and "AgentScreen.afterRaw" in dismiss
+    # Closing lands where the screen was opened from.
+    assert "screen = rawReturn" in dismiss
+    assert "rawReturn = screen == .main ? .main : AgentScreen.afterRaw" in code
 
 
 def test_the_pane_sends_held_keys_home_before_it_re_aims():

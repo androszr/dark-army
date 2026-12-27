@@ -93,7 +93,7 @@ def test_the_verbs_have_receipts_and_notes():
     assert "before: card.mergeState," in client and "line: card.mergeLine)" in client
     assert "verdict: card.reviewVerdict)" in client
     arm = _read(PHONE / "Arm.swift")
-    assert "case merge\n" in arm and "case mergeFix\n" in arm
+    assert "case merge\n" in arm and "case mergeFix" not in arm
     assert "case reviewRun" not in arm  # one press, never armed
     ack = actions[actions.index("enum PhoneCardAck {"):]
     assert 'fields["expected_tip"] = tip' in ack
@@ -137,22 +137,21 @@ def test_the_touched_phone_files_parse_under_swiftc(name):
 
 
 def test_the_assistant_screen_offers_review_and_merge_on_its_done_card():
-    """The assistant's own screen offers Review & merge exactly where the card
+    """The assistant's own sheet offers Review & merge exactly where the card
     screen does: its bound card, the shared rule, the Mac's offer and the
-    write, armed then confirmed, sent as the card's press."""
-    text = _read(PHONE / "AgentDetailView.swift")
+    write, held with Undo, sent as the card's press."""
+    text = _read(PHONE / "AgentSheetViews.swift")
     block = text[text.index("private var reviewMergeCard: BoardCard?"):]
-    block = block[:block.index("private var reviewMergeRunningHere")]
+    block = block[:block.index("private var asking")]
     for needle in ("card.sessionId == agent.sessionId",
                    "board.mergeWritable",
                    "CardMerge.reviewMergeOffered(",
                    "daemonOffers: card.reviewMergeOffered"):
         assert needle in block, needle
-    press = text[text.index("private func pressReviewMerge(_ card: BoardCard)"):]
+    assert "PhoneReviewMergeRunning(card: card)" in text
+    detail = _read(PHONE / "AgentDetailView.swift")
+    press = detail[detail.index("private func pressReviewMerge(_ card: BoardCard)"):]
     press = press[:press.index("\n    }\n")]
-    assert "arm.confirm(.reviewMerge, id: card.id)" in press
-    assert "PhoneActions.boardReviewMerge" in press
-    assert "card: card.id" in press
-    assert "scope: card ?? agent.sessionId" in text
-    quiet = text[text.index("private var quietVerbs: some View"):]
-    assert quiet.index("reviewMergeCard") < quiet.index("agent.canClose")
+    assert "CardPress.hold(.reviewMerge, card: id" in press
+    assert "client.enqueueHeld(action: PhoneActions.boardReviewMerge" in press
+    assert "scope: id)" in press

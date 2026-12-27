@@ -1153,6 +1153,8 @@ def test_the_bots_stream_keys_never_reach_his_terminal(daemon, monkeypatch):
     monkeypatch.setattr(d, "terminal_stream_input",
                         lambda handle, blob: wrote.append(handle) or (True, ""))
     monkeypatch.setattr(api, "_bot_refusal", lambda device, side: "")
+    # Neither id is in a ledger here; the pairing check is not under test.
+    monkeypatch.setattr(devices, "is_paired", lambda device_id: True)
     assert api._lan_stream_input("bot", "h-chief")(b"1A\r") == (
         False, BOT_CHIEF_REFUSAL)
     assert wrote == []
@@ -1210,7 +1212,7 @@ def test_the_tool_has_one_field_and_is_the_chiefs_on_claude_only():
         "action"]
     claude = [t["name"] for t in channel_server.tools_for_host(
         channel_server.HOST_CLAUDE)]
-    assert claude[-1] == "dark_army_waiting"
+    assert claude[-2:] == ["dark_army_waiting", "dark_army_scout"]
     assert "dark_army_waiting" not in [
         t["name"] for t in channel_server.tools_for_host(
             channel_server.HOST_CODEX)]

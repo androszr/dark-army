@@ -50,13 +50,25 @@ struct LookRow: View {
     private let face: (slug: String, state: LookFace.State)?
     private let tone: LookTag.Tone
     private let detailInk: LookColor
+    private let trailing: String
+    private let trailingTone: LookTag.Tone
+    private let note: String
+    private let onNote: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// `face` stands in the symbol's place; `tone` colours the symbol.
+    /// `trailing` is the row's end word, in the chevron's place. `note` is a
+    /// line under the row, pressed to put away (`onNote`).
     init(symbol: String, title: String, detail: String, opens: (() -> Void)? = nil,
          face: (slug: String, state: LookFace.State)? = nil,
-         tone: LookTag.Tone = .good, detailInk: LookColor = Look.muted) {
+         tone: LookTag.Tone = .good, detailInk: LookColor = Look.muted,
+         trailing: String = "", trailingTone: LookTag.Tone = .plain,
+         note: String = "", onNote: (() -> Void)? = nil) {
         self.detailInk = detailInk
+        self.trailing = trailing
+        self.trailingTone = trailingTone
+        self.note = note
+        self.onNote = onNote
         self.symbol = symbol
         self.title = title
         self.detail = detail
@@ -84,12 +96,64 @@ struct LookRow: View {
     }
 
     var body: some View {
+        if note.isEmpty {
+            row
+        } else {
+            // The note is its own press, outside the row's.
+            VStack(alignment: .leading, spacing: 0) {
+                row.accessibilityValue(note)
+                noteLine
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var row: some View {
         if let opens {
             DecryptButton(action: opens) { content }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens")
         } else {
             content
+        }
+    }
+
+    private var noteLine: some View {
+        DecryptButton(action: { onNote?() }) {
+            Text(note)
+                .lookFont(.detail)
+                .foregroundStyle(Look.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.leading, dynamicTypeSize.isAccessibilitySize
+                    ? 0 : Self.iconSide + Look.Size.gap)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Puts this away")
+    }
+
+    @ViewBuilder
+    private var endWord: some View {
+        switch trailingTone {
+        case .good:
+            LookTag(words: trailing, tone: .good)
+        case .needsYou:
+            Text(trailing)
+                .lookFont(.strong)
+                .foregroundStyle(Look.needsYou)
+                .fixedSize(horizontal: false, vertical: true)
+        case .warning:
+            Text(trailing)
+                .lookFont(.detail)
+                .foregroundStyle(Look.warning)
+                .fixedSize(horizontal: false, vertical: true)
+        case .plain:
+            Text(trailing)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -126,7 +190,9 @@ struct LookRow: View {
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if opens != nil, !dynamicTypeSize.isAccessibilitySize {
+            if !trailing.isEmpty {
+                endWord
+            } else if opens != nil, !dynamicTypeSize.isAccessibilitySize {
                 Image(systemName: "chevron.right")
                     .accessibilityHidden(true)
                     .lookFont(.fine, .semibold)

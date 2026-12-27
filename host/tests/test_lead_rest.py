@@ -327,6 +327,7 @@ async def test_the_phones_stream_is_watched_while_attached(world, monkeypatch):
     server._daemon = world.d
     server._stream_writers = set()
     server._lan_streams = {}
+    server._lan_replaced = {}
     frame = {"id": "s1", "body": {"session": "l2"}}
     monkeypatch.setattr(server, "_home_open",
                         lambda *a, **k: ("dev", b"k" * 32, frame))

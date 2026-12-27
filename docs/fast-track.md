@@ -19,7 +19,8 @@ keep the full route with every check it has. The pure rules are
   that is the latest one there), or a card the tab was handed, with their words
   quoted in `persons_word`. A line Dark Army types or pushes into the tab, and
   the line it starts a tab with, is not the person's, and nothing is known
-  after a restart: they type again.
+  after a restart: they type again. Nor is anything the paired bot sends; after
+  its raw keys only the person's own Enter counts again (`_fast_bot_keys`).
 - One run per tab and one per project; Dark Army's own checkout only, with its
   landing check.
 - The card is in Prep or Backlog and free: not queued, running, refining, a

@@ -120,19 +120,29 @@ final class AskPress: ObservableObject {
 
     func state(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
         if item.wire == .permission {
-            return permissionState(item, client: client)
+            return permissionState(requestId: item.requestId,
+                                   note: note(item, snapshot: client.snapshot) ?? "",
+                                   client: client)
         }
         guard let question = Self.question(session: item.sessionId,
                                            snapshot: client.snapshot)
         else { return .open(note: note(item, snapshot: client.snapshot) ?? "") }
-        let id = PressID.answer(session: item.sessionId, question: question.id)
+        return answerState(session: item.sessionId, question: question,
+                           note: note(item, snapshot: client.snapshot) ?? "",
+                           client: client)
+    }
+
+    /// The same by its session, for a screen with no inbox entry.
+    func answerState(session: String, question: AgentQuestion, note: String = "",
+                     client: PhoneClient) -> AskState {
+        let id = PressID.answer(session: session, question: question.id)
         if let index = answers.behavior(for: id), let since = answers.since(for: id) {
             return .held(words: AskRules.heldAnswer(label: labels[id]
                             ?? label(question, index: index)), since: since)
         }
         let receipt = client.receipts.receipts
             .filter {
-                $0.scope == item.sessionId
+                $0.scope == session
                     && ($0.action == PhoneActions.answerQuestion
                         || $0.action == PhoneActions.answerQuestions)
                     && $0.fields["question_id"] == question.id
@@ -140,8 +150,7 @@ final class AskPress: ObservableObject {
             .max { $0.createdAt < $1.createdAt }
         let words = AskRules.heldAnswer(
             label: label(question, index: receipt?.fields["option_index"] ?? ""))
-        return recorded(receipt, words: words,
-                        note: note(item, snapshot: client.snapshot) ?? "")
+        return recorded(receipt, words: words, note: note)
     }
 
     /// The line under the chat's question: the press's own, else why the last
@@ -151,7 +160,9 @@ final class AskPress: ObservableObject {
         if let own = notes[id], !own.isEmpty { return own }
         let last = client.receipts.receipts
             .filter {
-                $0.scope == session && $0.action == PhoneActions.answerQuestion
+                $0.scope == session
+                    && ($0.action == PhoneActions.answerQuestion
+                        || $0.action == PhoneActions.answerQuestions)
                     && $0.fields["question_id"] == question
             }
             .max { $0.createdAt < $1.createdAt }
@@ -159,24 +170,26 @@ final class AskPress: ObservableObject {
         return last.lastError
     }
 
-    private func permissionState(_ item: PhoneInboxItem, client: PhoneClient) -> AskState {
+    /// A permission by its request id: the sheet's and the cards' one state.
+    func permissionState(requestId: String, note: String = "",
+                         client: PhoneClient) -> AskState {
         let tool = client.snapshot.permissions
-            .first { $0.requestId == item.requestId }?.toolName ?? ""
-        if let behavior = verdicts.behavior(for: item.requestId),
-           let since = verdicts.since(for: item.requestId) {
+            .first { $0.requestId == requestId }?.toolName ?? ""
+        if let behavior = verdicts.behavior(for: requestId),
+           let since = verdicts.since(for: requestId) {
             return .held(words: AskRules.heldPermission(behavior: behavior, tool: tool),
                          since: since)
         }
         let receipt = client.receipts.receipts
             .filter {
                 $0.action == PhoneActions.permissionVerdict
-                    && $0.fields["request_id"] == item.requestId
+                    && $0.fields["request_id"] == requestId
             }
             .max { $0.createdAt < $1.createdAt }
         let words = AskRules.heldPermission(
             behavior: receipt?.fields["behavior"] ?? "", tool: tool)
         return recorded(receipt, words: words,
-                        note: note(item, snapshot: client.snapshot) ?? "")
+                        note: note.isEmpty ? notes["request:" + requestId] ?? "" : note)
     }
 
     private func recorded(_ receipt: Receipt?, words: String,
@@ -249,6 +262,36 @@ final class AskPress: ObservableObject {
         }
     }
 
+    /// Every answer of a walked dialog, held once and sent as one request.
+    func answerAll(session: String, question: AgentQuestion, indexes: String,
+                   count: Int, client: PhoneClient) async {
+        let id = PressID.answer(session: session, question: question.id)
+        guard answers.behavior(for: id) == nil else { return }
+        guard await passes(client) else {
+            notes[id] = ReceiptLedger.faceNeededLine
+            return
+        }
+        guard answers.behavior(for: id) == nil,
+              Self.stillAsks(question, session: session, client: client)
+        else { return }
+        notes[id] = nil
+        labels[id] = count == 1 ? "1 answer" : "\(count) answers"
+        answers.hold(requestId: id, behavior: indexes) { [weak self, weak client] in
+            guard let self, let client else { return }
+            guard Self.stillAsks(question, session: session, client: client) else {
+                self.notes[id] = AskRules.answeredAlready
+                return
+            }
+            let result = AnswerBox.sendHeldAll(indexes: indexes, question: question.id,
+                                               session: session, client: client)
+            self.notes[id] = result.ok ? nil : result.detail
+            if result.ok {
+                client.answerDrafts.clear(AnswerDrafts.key(sessionId: session,
+                                                           questionId: question.id))
+            }
+        }
+    }
+
     private static func stillAsks(_ question: AgentQuestion, session: String,
                                   client: PhoneClient) -> Bool {
         guard let now = Self.question(session: session, snapshot: client.snapshot)
@@ -258,9 +301,15 @@ final class AskPress: ObservableObject {
 
     func verdict(_ item: PhoneInboxItem, behavior: String,
                  client: PhoneClient) async {
-        let requestId = item.requestId
+        await verdict(requestId: item.requestId, under: item.id,
+                      scope: Self.scope(item), behavior: behavior, client: client)
+    }
+
+    /// The same press by its request, for the agent sheet.
+    func verdict(requestId: String, under itemId: String = "", scope: String,
+                 behavior: String, client: PhoneClient) async {
         guard verdicts.behavior(for: requestId) == nil else { return }
-        let key = noteKey(item, snapshot: client.snapshot)
+        let key = "request:" + requestId
         guard await passes(client) else {
             notes[key] = ReceiptLedger.faceNeededLine
             return
@@ -269,14 +318,12 @@ final class AskPress: ObservableObject {
               client.snapshot.permissions.contains(where: { $0.requestId == requestId })
         else { return }
         notes[key] = nil
-        notes[item.id] = nil
-        let itemId = item.id
-        let scope = Self.scope(item)
+        notes[itemId] = nil
         verdicts.hold(requestId: requestId, behavior: behavior) { [weak self, weak client] in
             guard let self, let client else { return }
             guard client.snapshot.permissions.contains(where: { $0.requestId == requestId })
             else {
-                self.notes[itemId] = AskRules.answeredAlready
+                self.notes[itemId.isEmpty ? key : itemId] = AskRules.answeredAlready
                 return
             }
             let result = client.enqueueHeld(
@@ -287,12 +334,17 @@ final class AskPress: ObservableObject {
         }
     }
 
+    /// Undo on a held permission, by its request.
+    func undoVerdict(requestId: String) {
+        guard let behavior = verdicts.behavior(for: requestId) else { return }
+        verdicts.undo(requestId: requestId)
+        PhoneAnalytics.shared.undoPressed(behavior == "allow" ? "allow" : "deny")
+    }
+
     /// Undo on a held card: the press is dropped unsent.
     func undo(_ item: PhoneInboxItem, client: PhoneClient) {
         if item.wire == .permission {
-            guard let behavior = verdicts.behavior(for: item.requestId) else { return }
-            verdicts.undo(requestId: item.requestId)
-            PhoneAnalytics.shared.undoPressed(behavior == "allow" ? "allow" : "deny")
+            undoVerdict(requestId: item.requestId)
             return
         }
         guard let question = Self.question(session: item.sessionId,

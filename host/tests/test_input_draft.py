@@ -261,3 +261,130 @@ def test_the_suggested_next_prompt_is_not_a_draft(words):
                            1: [_run("❯" + NBSP), _run(words, DIM)],
                            2: rule}, (2, 1))
     assert draft.read(screen).state == draft.EMPTY
+
+
+# --- what a typed line's check reads off the box ---------------------------------
+
+_RULE = "\u2500" * 100
+_HINT = "  Send or clear your message to answer \u00b7 ctrl+s to stash"
+
+
+def _grid(rows, cursor):
+    screen = Screen(100, 40)
+    screen.feed("\x1b[2J\x1b[H" + "\r\n".join(rows)
+                + f"\x1b[{cursor[1] + 1};{cursor[0] + 1}H")
+    return screen
+
+
+def test_a_swallowed_enter_shows_as_one_line_break():
+    reading = draft.read(_grid(
+        [_RULE, "\u276f\u00a0a short line", "", _RULE], (2, 2)))
+    assert (reading.state, reading.breaks, reading.partial) == (
+        "draft", 1, False)
+
+
+def test_words_with_no_break_and_a_cursor_at_the_edge():
+    assert draft.read(_grid(
+        [_RULE, "\u276f\u00a0a short line", _RULE], (14, 1))).breaks == 0
+    wrapped = draft.read(_grid(
+        [_RULE, "\u276f\u00a0" + "x" * 97, "", _RULE], (2, 2)))
+    assert wrapped.breaks is None
+
+
+def test_words_and_a_paste_placeholder():
+    reading = draft.read(_grid(
+        [_RULE, "\u276f\u00a0the start of it",
+         "  and on [Pasted text #1 +1 line]", _RULE], (34, 2)))
+    assert reading.state == "draft"
+    assert draft.fold(reading.text).endswith("[Pastedtext#1+1line]")
+
+
+def test_a_box_whose_top_has_scrolled_off_is_partial():
+    screen = Screen(100, 4)
+    screen.feed("\x1b[2J\x1b[H  end of the words\r\n" + _RULE + "\x1b[1;19H")
+    assert draft.read(screen).partial is True
+
+
+@pytest.mark.parametrize("dialog", [
+    ["Bash command", "probe", "Do you want to proceed?", "  1. Yes",
+     "  3. No", ""],
+    ["Ask \u00b7 Pick", "Which one?", "  1. Alpha", "  2. Beta",
+     "  3. Type something else", ""],
+], ids=["permission", "question"])
+def test_a_dialog_above_waiting_words_leaves_the_box_readable(dialog):
+    """Measured on Claude Code 2.1.352: the dialog is drawn above the box, the
+    words still read, and only the hint says an answer is wanted."""
+    rows = dialog + [_HINT, "", _RULE,
+                     "\u276f\u00a0waiting words here, not sent yet", _RULE,
+                     "  \u23f8 manual mode on"]
+    screen = _grid(rows, (34, len(dialog) + 3))
+    assert draft.read(screen).text == "waiting words here, not sent yet"
+    assert draft.answer_hint(screen) is True
+
+
+def test_no_hint_over_an_ordinary_box():
+    assert draft.answer_hint(_grid(
+        ["some reply", "", _RULE, "\u276f\u00a0words", _RULE], (7, 3))) is False
+    # The words themselves may quote it.
+    assert draft.answer_hint(_grid(
+        [_RULE, "\u276f\u00a0" + _HINT.strip(), _RULE], (60, 1))) is False
+
+
+def test_fold_ignores_space_and_invisible_characters():
+    assert draft.fold("a \u200bb\u00a0c\n") == "abc"
+    assert draft.fold("e\u0301") == draft.fold("\u00e9")
+
+
+@pytest.mark.parametrize("above,asking", [
+    ("Send or clear your message before you go, the reply said.", False),
+    ("  Send or clear your message to an\u2026", True),
+    ("  Send or clear your message to answer \u00b7", True),
+])
+def test_the_hint_is_known_by_its_shape(above, asking):
+    screen = _grid([above, "", _RULE, "\u276f\u00a0words", _RULE], (7, 3))
+    assert draft.answer_hint(screen) is asking
+
+
+def test_a_hint_cut_off_at_the_right_edge_counts():
+    screen = Screen(34, 10)
+    screen.feed("\x1b[2J\x1b[H  Send or clear your message to an\r\n\r\n"
+                + "\u2500" * 34 + "\r\n\u276f\u00a0words\r\n"
+                + "\u2500" * 34 + "\x1b[4;8H")
+    assert draft.answer_hint(screen) is True
+
+
+@pytest.mark.parametrize("cols,hint,notice", [
+    # ctrl+s unbound: the sentence with nothing after it.
+    (100, ["  Send or clear your message to answer"],
+     ["        ⚠ Claude Sonnet 4.5 was retired on November 30, 2026."]),
+    # A notice between the hint and the box: the hint five rows above the rule.
+    (32, ["  Send or clear your message to…"],
+     ["  ⚠ Claude Sonnet 4.5 was", "  retired on November 30,",
+      "  2026. Consider switching to", "  a newer model."]),
+    # The matched words themselves cut.
+    (28, ["  Send or clear your messag…"],
+     ["  ⚠ Claude Sonnet 4.5 was", "  retired on November 30,",
+      "  2026. Consider switching", "  to a newer model."]),
+])
+def test_the_hint_on_the_real_screens(cols, hint, notice):
+    """Measured on Claude Code 2.1.352, 27 Dec 2026."""
+    rule = "─" * cols
+    rows = ["Do you want to proceed?", "  1. Yes", "  3. No",
+            *hint, *notice, rule, "❯ waiting words here", rule]
+    screen = Screen(cols, 40)
+    screen.feed("\r\n".join(rows))
+    screen.feed(f"\x1b[{len(rows) - 1};21H")
+    assert draft.answer_hint(screen)
+
+
+_QUOTE = "  Send or clear your message to answer the prompt, it said"
+
+
+@pytest.mark.parametrize("above,expected", [
+    ([_QUOTE, "  1. Yes", "  3. No", "", _HINT], True),
+    ([_QUOTE, _HINT], True),
+    ([_QUOTE], False),
+])
+def test_quoted_text_above_the_hint_does_not_hide_it(above, expected):
+    rows = [*above, _RULE, "❯ waiting words here", _RULE]
+    assert draft.answer_hint(_grid(rows, (20, len(rows) - 2))) is expected

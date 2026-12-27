@@ -24,8 +24,8 @@ Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
 his question queue (one scroll), then his chat; no Needs you list (the toolbar's
 coral label lists it, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). No
-agents table: agents open from the Map, the coral label's list or a banner tap;
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).
 
@@ -121,10 +121,10 @@ origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
 `liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
 a board card, Terminal where Dark Army hosts it — and a row with only
-Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
-byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
-`defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
-read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
+Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`) is five pure
+rules — `defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that
+the panel reads and never re-derives, tabled in `DetailTabTests.swift`. The
+phone draws no tabs (`docs/phone-contract.md`, *One sheet, two buttons*). **Summary**
 (the `details` case) is what a decision reads, most urgent first: header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
 message hidden) when the session waits on a person, `AgentProgressBand` (the
 card's `run_estimate` ring and bar, the Now line, the journey rail), the last
@@ -146,16 +146,11 @@ because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 the opening paint is `Screen.paint()`, **never the raw ring**, and **the
 width has one owner at a time**, the Mac while its pane shows the session,
 else the phone; sealed on the phone door, never an action. In full: `docs/transport-contract.md`, *The panel's terminal
-pane is one socket*. The table is three
-`processBand`s — Active, Recently finished, Abandoned — each a `PanelSection`
-under the shared `SectionHeader` with its own count and fold, in a 7.5-row
-viewport, absent rather than empty. **The viewport is measured, not
-counted**: `processViewportHeight(count:measured:)` takes the band's own
-`ListHeightKey` height (the same seam as `tableHeight`), so the row height is
-the rows' business, and `processBandFits` switches scrolling off only when
-the measured content fits — `PanelMetrics.processRow` (24pt) is the first
-frame's estimate against a 26pt drawn row, and sizing from it cut the last
-row mid-line. Pinned by `ProcessBandHeightTests.swift`.
+pane is one socket*. The table is the
+**Agents page** (`AgentsPage`; `docs/panel-window-contract.md`, *The Agents
+page*): Autopilot, Active, Recently finished and Abandoned, each a
+`PanelSection` under the shared `SectionHeader` with its own count and fold,
+absent rather than empty, in one scroll.
 
 **Order is `byStart` and status is not a term in it** (the daemon's
 `started_at`; the panel oldest-first, the phone newest-first). A start time is
@@ -181,7 +176,7 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts it and lists it on the dashboard).
 The right side has no tabs now (the Chief column, above); Reports,
-Autopilot, History and Scouting are segments of the top bar's view switch
+Autopilot and History are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
@@ -217,7 +212,7 @@ down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`);
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `WorkRoad` and `WorkRoadView` (`test_work_road.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
 session's record through `SessionRecord.swift`. All rail sections (Active, Recently
 finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project
@@ -441,24 +436,17 @@ row a goal card and the cards its pilot filed (`goal_id`) come first, one
 tray per goal headed `Autopilot · <goal>` with the goal's stage bar, folding
 per goal and row (`auto:<goal>:<row>` in `board_epic_folds`), no START, menu
 or drop; the person's own cards follow under `Your cards`, or under their
-epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb and a quiet "In progress"), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
+epics where the row has any. The column, verbs and drops are unchanged. Prep has **Refine** (dispatches a planning session); the plan that session attaches moves the card to Backlog, and every newly written card lands there. **A card outlines one verb, chosen by its column** (`CardActionWeight`): Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`; until then no verb), Review & merge in Done where offered; every other verb is in the card's list, Start in a new tab included, and an absent primary promotes nothing — with one kind-aware exception: a scout in Prep outlines Start, because it has no plan to refine. Verbs, the confirmation rule, headings and the card window: `docs/panel-window-contract.md`, *Card verbs and one confirmation rule*.
 
-**The board draws one line per card** (`BoardRowDensity`; the
-phone's is `BoardTile`, with no choice), in the tile rows: importance, title, the summary's start, marks
-(DECISION, MANUAL CHECK, REVIEW, then on a Done card DOCS / ORDINARY / SENSITIVE
-(`change_risk`, a label only), NEEDS YOU, ENDED,
-REFUSED, ATTENTION, STARTING, REFINING,
-WORKING, AUTOPILOT, QUEUED, WAITS; phone: `docs/phone-contract.md`), area, project, assistant, the jump chip to its
-session where one is jumpable, and the column's one
-outlined verb (`CardActionWeight`, behind the tile's own gates and arms;
-"In progress" in its place while `being_worked`).
-A click opens that card in place as the tile (`Face.opened`) across the
-row's width, **one at a time**; a revealed card draws opened; a double
-click still reaches the card window. A compact row has no `rowTileCap` and
-no gap views — a release on a line lands before it. **One choice for the
-whole board**, Settings ▸ Board ▸ Compact cards: `board_compact` (on, never
-renamed, panel-only, off `PHONE_PREFERENCES`), carried to
-`BoardState.compactCards` by `PanelView`.
+**A compact row draws one line per card** (`BoardRowDensity`): face or
+symbol, title, project, the state in words (`CardStateRule`, the phone's
+rule), the one button, with the coral hand where the card waits for the
+person. A tile adds the title whole and a bar where there is an estimate. A
+click opens the card's window. A compact row has no `rowTileCap` and no gap views —
+a release on a line lands before it. **One choice for the whole board**,
+Settings ▸ Board ▸ Compact cards: `board_compact` (on, never renamed,
+panel-only, off `PHONE_PREFERENCES`), carried to `BoardState.compactCards`
+by `PanelView`. The phone's is `BoardTile`, with no choice.
 
 **The phone chooses several cards on a page of its own** (Prep,
 Backlog, Done; `board_refine_batch`, `board_start_batch`,
@@ -474,7 +462,7 @@ search, a project change or a fold keeps select mode and its ticks, the
 batch button counts every ticked card drawn or not, and a tick never
 moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): a badge on the line and tile, "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
+**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 
@@ -486,10 +474,10 @@ moves the column, never this view. Three releases are no dispatch: **no
 assistant named** refuses in words and does *not* move the card; **Dark Army's
 launcher switched off** and **a card that already has a session** move it
 plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
-dropped into In progress is **held** as `BoardState.pendingUnplanned` —
-nothing is sent — and a `.confirmationDialog` names what is being skipped;
-confirm replays with `skip_plan_gate`. The Start button's arm *is* that
-confirmation on its route: the inline pair asks **"Start without a plan?"**.
+dropped into In progress is **held** as the card's question
+(`BoardState.cardAsk`) — nothing is sent — and confirm replays with
+`skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
+Start button, and every board write goes through `BoardCardActions`.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to
@@ -500,12 +488,12 @@ containment. A missing plan file is one orange line plus the path.
 **A card leads with its summary.** `summary` is its own field end to end
 (store column, API allow-list, channel tool argument), because every surface
 must show it **without** the instructions; the prompt preview is the fallback.
-The assistant is chosen **on the card** by the mark switcher
-(`ProviderSwitch`: one focusable group, ← / → / Space / Return / Escape,
-one VoiceOver group named Assistant), gone once a session is bound; no
-surface draws an assistant menu. `ProviderChoice` is the shared rule,
-byte-pinned to the phone (`test_provider_switcher.py`); the key monitor
-stands aside on `KeyRouter.controlFocused` (never `keys.editing`).
+The assistant is chosen from the card's list (*Assistant*) and in the card
+window by the mark switcher (`ProviderSwitch`: one focusable group, ← / → /
+Space / Return / Escape, one VoiceOver group named Assistant), gone once a
+session is bound. `ProviderChoice` is the shared rule, byte-pinned to the
+phone (`test_provider_switcher.py`); the key monitor stands aside on
+`KeyRouter.controlFocused` (never `keys.editing`).
 
 **Clearing Done is a bulk destruction, so it is confirmed against an exact
 set.** `BoardStore.clear_done(expected_count, expected_token)` is one `BEGIN

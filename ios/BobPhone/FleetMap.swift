@@ -149,6 +149,13 @@ enum FleetMap {
             if mission.tabs.contains(where: { $0.support && $0.sessionId == sessionId }) {
                 return .support
             }
+            // Scout: an agent of his own, never one of Lead Agents.
+            if mission.tabs.contains(where: { $0.scout && $0.sessionId == sessionId }) {
+                return .agent
+            }
+            if mission.tabs.contains(where: { $0.delivery && $0.sessionId == sessionId }) {
+                return .delivery
+            }
         }
         if CommRules.isMissionRow(sessionId: sessionId, originBy: originBy,
                                   missionSessionId: mission.sessionId,
@@ -197,6 +204,85 @@ enum FleetMap {
                              mission: mission) else { return false }
             return sid.isEmpty || seen.insert(sid).inserted
         }
+    }
+
+    // MARK: - Who is open
+
+    /// The session ids of a tier's open tabs, `""` for one that has not named
+    /// its session yet. "Open" is the tab's `alive`, as everywhere else; an
+    /// exited main tab keeps its session id, so it is judged by the section's
+    /// `alive` and `exited`, never by the id. Scout is an `.agent` (`role`),
+    /// so his tab is no tier's.
+    static func openTabs(_ role: FleetRole, mission: MissionSection) -> [String] {
+        switch role {
+        case .chief:
+            return mission.tabs.filter { $0.chief && $0.alive }.map(\.sessionId)
+        case .support:
+            return mission.tabs.filter { $0.support && $0.alive }.map(\.sessionId)
+        case .delivery:
+            return mission.tabs.filter { $0.delivery && $0.alive }.map(\.sessionId)
+        case .lead:
+            let main = mission.alive && !mission.exited ? [mission.sessionId] : []
+            return main + mission.tabs
+                .filter { !$0.chief && !$0.support && !$0.delivery && !$0.scout && $0.alive }
+                .map(\.sessionId)
+        case .agent:
+            return []
+        }
+    }
+
+    /// The rows a Map draws. **A Map calls this one, with every live bucket
+    /// and `finished`**: a finished Chief, Lead, Support Agent or
+    /// Delivery Lead stays while its tab is open (and has no live row under
+    /// the same id), a finished card agent and an abandoned row never do, and
+    /// the rest goes through the four-argument `mapRows`, order kept.
+    static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
+                             originBy: (Row) -> String,
+                             category: (Row) -> Category,
+                             mission: MissionSection) -> [Row] {
+        let open = Set([FleetRole.chief, .lead, .support, .delivery]
+            .flatMap { openTabs($0, mission: mission) }
+            .filter { !$0.isEmpty })
+        let live = Set(rows.filter { category($0) != .finished && category($0) != .abandoned }
+            .map { sessionId($0) })
+        let kept = rows.filter { row in
+            switch category(row) {
+            case .abandoned: return false
+            case .finished:
+                let sid = sessionId(row)
+                return open.contains(sid) && !live.contains(sid)
+            case .waiting, .running, .sleeping: return true
+            }
+        }
+        return mapRows(kept, sessionId: sessionId, originBy: originBy, mission: mission)
+    }
+
+    /// The words under an empty tier. "Not open" and "none open" only when no
+    /// tab of the tier is open; the Lead row of the chart holds Support and the
+    /// Delivery Lead too.
+    static func emptyTierWords(_ role: FleetRole, mission: MissionSection) -> String {
+        if role == .chief {
+            return openTabs(.chief, mission: mission).isEmpty
+                ? "chief agent · not open" : "chief agent · open"
+        }
+        let open = [FleetRole.lead, .support, .delivery]
+            .reduce(0) { $0 + openTabs($1, mission: mission).count }
+        return open == 0 ? "lead agents · none open" : "lead agents · \(open) open"
+    }
+
+    /// The word spoken for a face: its ring's, except that a calm ring says
+    /// whether the agent finished or is asleep.
+    static func stateWord(category: Category, errors: Int) -> String {
+        let ring = ringState(category: category, errors: errors)
+        guard ring == .asleep else { return ringWord(ring) }
+        return category == .finished ? "finished" : "asleep"
+    }
+
+    /// The line under a Chief, Lead, Support or Delivery face: the station of its
+    /// running call, else "finished", else nothing.
+    static func tierNote(category: Category, station: String) -> String {
+        if !station.isEmpty { return station }
+        return category == .finished ? "finished" : ""
     }
 
     /// Agents grouped under the card they work on: the board's binding
@@ -321,7 +407,7 @@ enum FleetMap {
         case .working: return "working"
         case .waiting: return "waiting on you"
         case .failing: return "failing"
-        case .asleep: return "asleep"
+        case .asleep: return "resting"
         }
     }
 
@@ -526,7 +612,7 @@ enum FleetMap {
     }
 }
 
-enum FleetRole: String, Equatable { case chief, lead, support, agent }
+enum FleetRole: String, Equatable { case chief, lead, support, delivery, agent }
 
 /// What a face's ring says: the one reading of the agent's state.
 enum FleetRingState: String, Equatable, CaseIterable { case working, waiting, failing, asleep }

@@ -1,7 +1,9 @@
-"""The guard set: the tests every small (touched) run holds, whatever changed.
+"""The guard set: the tests a small (touched) run holds beside its own.
 
-`tools/touched_tests.py` picks the tests a change touches; these run beside
-them every time. Two lists: ``REPO_WIDE``, the checks that walk the whole tree
+`tools/touched_tests.py` picks the tests a change touches. A small run that is
+the last before `main` moves (a fast track, a carried landing) holds all of
+these, whatever changed; one that a whole run follows holds those the change
+can affect. Two lists: ``REPO_WIDE``, the checks that walk the whole tree
 (size limits, name lists, brief and copy pins), and ``SAFETY``, every test for
 access, secrets, the phone's locked doors, data loss and destructive actions.
 The byte-equal copies come from ``swift_pin_keep.pin_index()`` rather than
@@ -15,6 +17,10 @@ imports the standard library and ``swift_pin_keep`` alone. Not a test module.
 in neither ``SAFETY`` nor ``NOT_SAFETY``. Cost is capped on ``REPO_WIDE``
 only: a ``SAFETY`` entry never leaves to make the set cheaper
 (``docs/ship-efficiency.md``, *One full run per card*).
+
+Beside them, what may never be removed at all: ``PROTECTED_EXTRA`` and
+``PROTECTED_SWIFT`` (tests), ``PROTECTED_CODE`` (the product files where a
+planted mistake must be noticed), and ``protected_entries()``.
 """
 from __future__ import annotations
 
@@ -113,6 +119,7 @@ SAFETY: frozenset[str] = frozenset({
     "test_phone_url_guard.py",
     "test_permission_broker.py",
     "test_permission_prompts_providers.py",
+    "test_permission_text_swap.py",
     "test_permission_hold_livefire.py",
     "test_terminal_socket.py",
     "test_lock_screen_actions.py",
@@ -154,6 +161,145 @@ SAFETY: frozenset[str] = frozenset({
     # A fast track commits on main by itself (docs/fast-track.md).
     "test_fast_track.py",
     "test_fast_track_daemon.py",
+    "test_factory_fix.py",
+    "test_factory_fix_daemon.py",
+    "test_delivery_lead.py",
+})
+
+#: Never removed either, beside ``SAFETY``: they may be made faster or split.
+#: None of these three lists joins the guard set, whose cost is capped.
+PROTECTED_EXTRA: frozenset[str] = frozenset({
+    "test_refusals.py",
+    "test_action_journal.py",
+    "test_closed_agents_leave.py",
+    "test_codex_shared_close.py",
+    "test_codex_human_close.py",
+    "test_security_audit_upstream.py",
+    "test_suite_lock.py",
+    "test_simulator_lock.py",
+    "test_phone_test_guard.py",
+    "test_ship_close_out.py",
+    "test_ship_close_out_plan_mode.py",
+    "test_ship_close_out_done_mode.py",
+    "test_refusal_recovery.py",
+    "test_guard_tier.py",
+})
+
+#: The parts of the app where no planted mistake may go unnoticed, as paths
+#: from the repository root.
+PROTECTED_CODE: frozenset[str] = frozenset({
+    "host/dark_army_daemon/api_server.py",
+    "host/dark_army_daemon/devices.py",
+    "host/dark_army_daemon/relay.py",
+    "host/dark_army_daemon/relay_bot.py",
+    "host/dark_army_daemon/relay_client.py",
+    "host/dark_army_daemon/relay_ws.py",
+    "host/dark_army_daemon/srp.py",
+    "host/dark_army_daemon/enrollment.py",
+    "host/dark_army_daemon/paths.py",
+    "host/dark_army_daemon/lan_hosts.py",
+    "host/dark_army_daemon/access_log.py",
+    "host/dark_army_daemon/channel_server.py",
+    "host/dark_army_daemon/terminal_stream.py",
+    "host/dark_army_daemon/command_receipts.py",
+    "host/dark_army_daemon/lead_permission.py",
+    "host/dark_army_daemon/hard_rules.py",
+    "host/dark_army_daemon/trust_marks.py",
+    "host/dark_army_daemon/refusals.py",
+    "host/dark_army_daemon/action_journal.py",
+    "host/dark_army_daemon/board.py",
+    "host/dark_army_daemon/session_store.py",
+    "host/dark_army_daemon/jobs_store.py",
+    "host/dark_army_daemon/backups.py",
+    "host/dark_army_daemon/worktrees.py",
+    "host/dark_army_daemon/scratch_sweep.py",
+    "host/dark_army_daemon/ptyhost.py",
+    "host/dark_army_daemon/pty_broker.py",
+    "host/dark_army_daemon/terminal_app.py",
+    "host/dark_army_daemon/agents_poll.py",
+    "host/dark_army_daemon/dispatch.py",
+    "host/dark_army_menubar/hooks.py",
+    "host/dark_army_menubar/preferences.py",
+    "host/dark_army_menubar/settings_restore.py",
+    "host/dark_army_menubar/kill_switch.py",
+})
+
+#: Whole Swift test files that are never removed, from the repository root.
+PROTECTED_SWIFT: frozenset[str] = frozenset({
+    # The panel's.
+    "panel/Tests/BobPanelTests/DeskTokenTests.swift",
+    "panel/Tests/BobPanelTests/PairingPayloadTests.swift",
+    "panel/Tests/BobPanelTests/HostAddressTests.swift",
+    "panel/Tests/BobPanelTests/EnrollmentTests.swift",
+    "panel/Tests/BobPanelTests/DevicesDecodeTests.swift",
+    "panel/Tests/BobPanelTests/RelayDevicesMenuTests.swift",
+    "panel/Tests/BobPanelTests/HardRulesTests.swift",
+    "panel/Tests/BobPanelTests/SettingsRestoreTests.swift",
+    "panel/Tests/BobPanelTests/StateDirectoryTests.swift",
+    "panel/Tests/BobPanelTests/RefusalRecoveryTests.swift",
+    "panel/Tests/BobPanelTests/BulkClearDoneTests.swift",
+    "panel/Tests/BobPanelTests/DraftTests.swift",
+    # Paths, links and typed text that must not reach past their place.
+    "panel/Tests/BobPanelTests/BoardDocumentsResolveTests.swift",
+    "panel/Tests/BobPanelTests/AttachmentTests.swift",
+    "panel/Tests/BobPanelTests/TerminalDropTests.swift",
+    "panel/Tests/BobPanelTests/MarkdownContractTests.swift",
+    "panel/Tests/BobPanelTests/TerminalStreamCodecTests.swift",
+    # A press that merges, deletes, closes, starts, restarts or answers, and when it is offered.
+    "panel/Tests/BobPanelTests/ReviewMergeAllTests.swift",
+    "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift",
+    "panel/Tests/BobPanelTests/BoardStartHoldTests.swift",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift",
+    "panel/Tests/BobPanelTests/NoWorkMarkTests.swift",
+    "panel/Tests/BobPanelTests/NoWorkWrapUpTests.swift",
+    "panel/Tests/BobPanelTests/WrapUpReachTests.swift",
+    "panel/Tests/BobPanelTests/LowPriorityReachTests.swift",
+    "panel/Tests/BobPanelTests/RebuildReachTests.swift",
+    "panel/Tests/BobPanelTests/SwitchLocalReachTests.swift",
+    "panel/Tests/BobPanelTests/SettingsPressWatcherTests.swift",
+    "panel/Tests/BobPanelTests/CommFocusTests.swift",
+    "panel/Tests/BobPanelTests/PlanApprovalTests.swift",
+    "panel/Tests/BobPanelTests/AutoStartTickTests.swift",
+    "panel/Tests/BobPanelTests/CodexCapabilityTests.swift",
+    "panel/Tests/BobPanelTests/ScratchSpaceTests.swift",
+    # What the person wrote or chose is kept, and what is counted says no words.
+    "panel/Tests/BobPanelTests/CommComposerSupportTests.swift",
+    "panel/Tests/BobPanelTests/PlacementTests.swift",
+    "panel/Tests/BobPanelTests/BoardFoldTests.swift",
+    "panel/Tests/BobPanelTests/BoardOutcomeTests.swift",
+    "panel/Tests/BobPanelTests/PanelUsageTests.swift",
+    # The phone's.
+    "ios/BobPhoneTests/SealedEnvelopeTests.swift",
+    "ios/BobPhoneTests/SRPTests.swift",
+    "ios/BobPhoneTests/RelayPassTests.swift",
+    "ios/BobPhoneTests/RelaySocketTests.swift",
+    "ios/BobPhoneTests/HomeAddressTests.swift",
+    "ios/BobPhoneTests/BotAccessTests.swift",
+    "ios/BobPhoneTests/AwayWindowTests.swift",
+    "ios/BobPhoneTests/TerminalFramingTests.swift",
+    "ios/BobPhoneTests/RefusalRecoveryTests.swift",
+    "ios/BobPhoneTests/IntentWriteTests.swift",
+    "ios/BobPhoneTests/OfflineCacheTests.swift",
+    "ios/BobPhoneTests/DecodeToleranceTests.swift",
+    "ios/BobPhoneTests/PhoneInboxTests.swift",
+    # Presses: held for Undo, offered only where allowed, sent once.
+    "ios/BobPhoneTests/AskPressTests.swift",
+    "ios/BobPhoneTests/AskRulesTests.swift",
+    "ios/BobPhoneTests/CardBarRuleTests.swift",
+    "ios/BobPhoneTests/ChiefQueueSendTests.swift",
+    "ios/BobPhoneTests/PictureOrderTests.swift",
+    "ios/BobPhoneTests/DecryptFeedbackTests.swift",
+    "ios/BobPhoneTests/ActionReplyTests.swift",
+    "ios/BobPhoneTests/QuickDecisionsTests.swift",
+    "ios/BobPhoneTests/RebuildRulesTests.swift",
+    # What a locked or re-paired phone keeps, drops and sends.
+    "ios/BobPhoneTests/NotificationRoutingTests.swift",
+    "ios/BobPhoneTests/CatchUpTests.swift",
+    "ios/BobPhoneTests/HeldPictureTests.swift",
+    "ios/BobPhoneTests/PhonePlaceTests.swift",
+    "ios/BobPhoneTests/ConversationCacheTests.swift",
+    "ios/BobPhoneTests/PhoneAnalyticsTests.swift",
+    "ios/BobPhoneTests/ChatPicturesTests.swift",
 })
 
 #: A safety word in the name, and not a safety test: the reason why.
@@ -161,6 +307,13 @@ NOT_SAFETY: dict[str, str] = {
     "test_relay_latency_bench.py":
         "a timing harness for the relay round trip; it refuses nothing",
 }
+
+
+#: Of ``REPO_WIDE``, a slow one that reads one app alone: a small run that a
+#: whole run follows holds it only when the change can reach it.
+NARROW: frozenset[str] = frozenset({
+    "test_phone_offline_and_receipts.py",
+})
 
 
 def guard_entries() -> list[str]:
@@ -171,6 +324,15 @@ def guard_entries() -> list[str]:
     entries |= pinned_files | pinned_nodes
     return sorted(e for e in entries
                   if "::" not in e or e.split("::", 1)[0] not in entries)
+
+
+def protected_entries() -> set[str]:
+    """Every test that may never be removed: ``tests/<file>``, node ids and
+    Swift paths, from ``SAFETY``, ``PROTECTED_EXTRA``, the byte pins and
+    ``PROTECTED_SWIFT``."""
+    pinned_files, pinned_nodes = swift_pin_keep.pin_index()
+    entries = {"tests/" + name for name in SAFETY | PROTECTED_EXTRA}
+    return entries | pinned_files | pinned_nodes | PROTECTED_SWIFT
 
 
 def pytest_collection_modifyitems(config, items):

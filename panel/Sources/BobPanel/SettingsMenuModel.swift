@@ -169,6 +169,12 @@ enum SettingsMenuModel {
         ("Off", 0),
     ]
 
+    /// Big test runs at once (`set_suite_parallel`): one or two.
+    static let suiteParallelOptions: [(label: String, value: Int)] = [
+        ("1 (one at a time)", 1),
+        ("2", 2),
+    ]
+
     /// Default assistant's picks (`set_default_tool`): the assistant a card
     /// naming none is given, and the one the new-card composer opens on.
     static let defaultToolOptions: [(label: String, value: String)] = [
@@ -376,6 +382,7 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_chief_rebuilds",
         "set_fast_track",
+        "set_factory_fixes",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -541,6 +548,16 @@ enum SettingsMenuModel {
                 + "small, runs the tests and has a second agent read it first. "
                 + "Nothing is pushed. Only you can change this."))
 
+        out.append(toggle(
+            "Delivery Lead: puts its own fixes on main",
+            action: "set_factory_fixes", isOn: s.factoryFixes,
+            tooltip: "The Delivery Lead may build small repairs that shorten "
+                + "waits, with no card and no Review & merge: one at a time, "
+                + "three tries a day. Every test runs and a second agent reads "
+                + "it first. Nothing is pushed, and each one can be taken "
+                + "back. Off, it only watches and proposes, though it may "
+                + "still run tests on this Mac. Only you can change this."))
+
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",
             rows: [
@@ -596,6 +613,18 @@ enum SettingsMenuModel {
                         pick(option.label, action: "set_board_load_ceiling",
                              value: .int(option.value),
                              selected: s.boardLoadCeiling == option.value)
+                    }),
+                submenu(
+                    "Big test runs at once",
+                    id: "submenu:suite-parallel",
+                    tooltip: "How many big test runs may go side by side on "
+                        + "this Mac. Two go together only when they are of "
+                        + "different kinds and the Mac has room. A change "
+                        + "counts for the next run.",
+                    rows: suiteParallelOptions.map { option in
+                        pick(option.label, action: "set_suite_parallel",
+                             value: .int(option.value),
+                             selected: s.suiteParallel == option.value)
                     }),
                 submenu(
                     "Re-run checks GitHub never started",
@@ -685,10 +714,9 @@ enum SettingsMenuModel {
         out.append(toggle(
             "Compact cards",
             action: "set_board_compact", isOn: s.boardCompact,
-            tooltip: "On, every card on the board is one line: its importance, "
-                + "title, the start of its summary and its one button. Click a "
-                + "line to open the whole card in place. Off is the standard "
-                + "board, every card drawn in full."))
+            tooltip: "On, every card on the board is one line: its title, "
+                + "project, state and one button. Click a line to open the "
+                + "card's window. Off is the standard tiles."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.

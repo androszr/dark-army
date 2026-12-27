@@ -22,7 +22,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Iterable, NamedTuple, Optional, Protocol, runtime_checkable
 
 import psutil
@@ -37,6 +37,9 @@ from .session_stats import clamp_questions, clip, finished_quietly
 from . import session_stats as ss
 from . import chat_cards
 from . import chief
+from . import delivery
+from . import scout_agent
+from . import typed_line
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
 from .socket_server import SocketServer, HOOK_IPC_PORT
@@ -77,6 +80,7 @@ from . import grok_roster
 from . import history
 from . import jobs_store
 from . import lan_hosts
+from . import lead_route
 from . import link_timing
 from . import bearings
 from . import dashboard_memory
@@ -162,16 +166,22 @@ from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
+from .daemon_scout import ScoutAgentMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
+from .daemon_review_batch import ReviewBatchMixin
+from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_work_road import WorkRoadMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
+from .daemon_factory import FactoryMixin
+from .daemon_factory_fix import FactoryFixMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL, LeadRouteMixin
+from .daemon_lead_route import LeadRouteMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -539,8 +549,8 @@ PASTE_START = "\x1b[200~"
 PASTE_END = "\x1b[201~"
 #: A typed line goes out in pieces this long, this far apart, so no piece is
 #: a burst Claude Code reads as a large paste (`_terminal_line_input`).
-TERMINAL_WRITE_CHUNK = 256
-TERMINAL_WRITE_CHUNK_GAP_SECONDS = 0.03
+TERMINAL_WRITE_CHUNK = session_io.PTY_WRITE_CHUNK
+TERMINAL_WRITE_CHUNK_GAP_SECONDS = session_io.PTY_WRITE_GAP_SECONDS
 TERMINAL_TOO_LONG_REFUSAL = "That is too long for one line of terminal input."
 #: A question dialog (AskUserQuestion) is open on the session: typed words
 #: land in its picker and the Enter picks the highlighted option, so the
@@ -570,6 +580,8 @@ TERMINAL_DRAFT_REFUSAL = session_io.PTY_DRAFT_REFUSAL
 OWN_WORDS_LOOKS = 20
 OWN_WORDS_KILLS = 80
 OWN_WORDS_GAP_SECONDS = 0.05
+#: The first Ctrl-U must change the box within this.
+OWN_WORDS_FIRST_SECONDS = 1.0
 #: A line lost to a reload waits for an empty box this long, looking this
 #: often, before Dark Army gives it up.
 TYPED_LINE_RETYPE_HOLD_SECONDS = 600
@@ -852,6 +864,9 @@ HOOK_PROMPT_SIBLING_GRACE_SECONDS = 5.0
 # bounds this process is willing to publish.
 MAX_PROMPT_DESCRIPTION_CHARS = 300
 MAX_PROMPT_INPUT_CHARS = 400
+# How many Grok requests keep the words they were first shown with, past
+# the ones still open, which are all kept.
+GROK_ASK_WORDS_MAX = 64
 
 # Ctrl-U: kill the input line before typing onto it. Sent as a prefix rather
 # than as its own `sendText`, so the clear and the command cannot be separated
@@ -1709,6 +1724,11 @@ CHANNEL_MESSAGE_TYPES = (
     "handoff_action_request",
     # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
     "fast_track_request",
+    # Scout's one verb (`ScoutAgentMixin`, `docs/scout-agent.md`).
+    "scout_request",
+    # The Delivery Lead's repair lane (`FactoryFixMixin`); the Chief Agent's
+    # yes or no to it too.
+    "factory_fix_request",
     # The Chief Agent speeding a project up, or stopping it
     # (`SpeedUpMixin`, `docs/speed-up.md`); only he may ask.
     "speed_up_request",
@@ -1872,6 +1892,9 @@ DISMISS_EVICTED_REFUSAL = (
     "Dark Army only lost sight of this agent and it may still be running, so it "
     "stays listed until it is known to have ended.")
 DISMISS_PROMPT_REFUSAL = "A permission prompt from this agent is still open."
+# `reopen_finished_session`'s.
+REOPEN_LIVE_REFUSAL = "This session is already running."
+REOPEN_UNKNOWN_REFUSAL = "Dark Army cannot open this session again."
 
 
 # How long a live session must be quiet before it reads as finished rather than
@@ -2128,7 +2151,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
+                SteeringMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
+                ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
@@ -2136,7 +2160,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 LeadFreshMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
-                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin):
+                FactoryMixin, FactoryFixMixin,
+                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
+                ReviewBatchMixin, WorkRoadMixin,
+                MergeTrainMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2162,6 +2189,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # a permission prompt would leave the session blocked with nothing on
         # screen to say why.
         self._permission_requests: dict[str, dict] = {}
+        # The words first shown for each Grok request, mark -> (log path,
+        # (tool, description, preview)). Keyed on the mark alone, which a
+        # message cannot vary; only a request its log no longer holds open is
+        # dropped. Not cleared with the session: a forged session end would
+        # open the swap again.
+        self._grok_ask_words: dict[str, tuple[str, tuple]] = {}
         # The question each session is currently stopped on, as the last
         # enrichment pass read it — session_id -> the same dict the snapshot
         # publishes ({"text", "options", "header", "id"}). Kept so
@@ -2343,7 +2376,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # timer by a dedicated worker (`_scratch_sweeper`). Inert under pytest:
         # `default_roots()` is None there, so no test reaches the real folders.
         self._scratch = scratch_sweep.ScratchSweeper(
-            scratch_sweep.default_roots(), owner_alive=_still_our_process)
+            scratch_sweep.default_roots(), owner_alive=_still_our_process,
+            resolve=lambda sid: self._claude_transcript(sid),
+            records=lambda sids, index: self._claude_transcripts(sids, index),
+            needs_record=lambda sid: self._scratch_needs_record(sid),
+            running=lambda: self._scratch_running_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -2386,6 +2423,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # re-reading the leftover would resurrect the row on the next tick.
         # Cleared once the file itself no longer lists the id.
         self._grok_ended: set[str] = set()
+        # Ended sessions a person opened again (`reopen_finished_session`),
+        # until each one's SessionStart: that start is a reload, not a turn.
+        self._reopened: set[str] = set()
         # Grok sessions whose own process environment has been read for
         # its origin stamp, keyed to the pid it was read from — once per
         # session and pid (`_probe_grok_origin`). A hook message from Grok
@@ -2609,6 +2649,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the menu-bar app pushes theirs, and the runs on record.
         self.fast_track_enabled: bool = False
         self._fast_tracks: dict = {}
+        # The Delivery Lead putting its own fixes on main
+        # (`daemon_factory_fix.py`): the person's switch, off until pressed.
+        self.factory_fixes_enabled: bool = False
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
         # the master switch (off until the person turns it on), the night
         # window's start hour and one switch per chore. The same
@@ -2880,6 +2923,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Side-by-side Review & merge (`daemon_merge_lanes`).
         self._init_merge_lanes()
         self._init_review_limits()
+        self._init_review_batches()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -3096,6 +3140,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._pty.on_started = self._note_terminal_group
         self._pty.on_broker_stop = self._on_broker_stop
         ptyhost.install(self._pty)
+        session_io.set_watch(self._line_watch)
         # The rest of a bounded away paint, one entry per hosted terminal
         # per viewer: `(handle, viewer)` → `(anchor_cursor, stamped_at,
         # remaining_bytes)`. Every paired phone polls the same handle, and
@@ -3852,7 +3897,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         "chief_queue_request", "chief_cancel_request",
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
-                        "fast_track_request",
+                        "fast_track_request", "factory_fix_request",
+                        "scout_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3964,6 +4010,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return await self._handle_handoff_action_request(msg)
         if msg.get("type") == "fast_track_request":
             return await self._handle_fast_track_request(msg)
+        if msg.get("type") == "scout_request":
+            return await self._handle_scout_request(msg)
+        if msg.get("type") == "factory_fix_request":
+            return await self._handle_factory_fix_request(msg)
         if msg.get("event") == "statusline":
             return self._handle_statusline(msg)
         return None
@@ -4104,6 +4154,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if prior_snag:
                     entry["tool_snag"] = True
             entry["turn_parked_at"] = time.time()
+            self._lead_stop_was_parked(session_id)
             self._keep_parked_turn(session_id, msg, parked)
         elif quiet:
             logger.info("No %s card for %s — the turn ended on a work report "
@@ -5135,6 +5186,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 # it is not checking, and an already-open session must not stop
                 # working because Dark Army was upgraded underneath it.
                 "secret": str(msg.get("secret") or ""),
+                # Whether this copy sends that secret with every permission
+                # ask. A copy that does not has its asks refused below and
+                # held by the hook route instead.
+                "proves_asks": msg.get("proves_asks") is True,
                 "last_seen": time.time(),
             }
             if not known:
@@ -5150,16 +5205,38 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         request_id = str(msg.get("request_id") or "")
         if not request_id:
             return None
+        # Whoever supplies the words is the only one who can receive the
+        # verdict: the hook socket authenticates nothing, so an ask counts
+        # only with the channel's secret, and an open one is never rewritten.
+        if not self._channel_proved(msg):
+            logger.info("Refusing a permission ask on port %d: it does not "
+                        "prove the channel", port)
+            return None
+        # The model's own words about its own tool call, and the arguments
+        # it wants to run. Untrusted all the way to whatever renders them.
+        words = {
+            "tool_name": str(msg.get("tool_name") or ""),
+            "description": str(msg.get("description") or ""),
+            "input_preview": str(msg.get("input_preview") or ""),
+        }
+        digest = self._channel_digest(port)
+        held = self._permission_requests.get(request_id)
+        if held is not None:
+            if (held.get("channel_digest") != digest
+                    or any(held.get(k) != v for k, v in words.items())):
+                logger.warning(
+                    "Refusing a second permission ask on port %d: that "
+                    "request is already open (%s)", port,
+                    held.get("via") or "channel")
+            return None
         session_id = self._channel_session(port) or ""
         self._permission_requests[request_id] = {
             "request_id": request_id,
             "session_id": session_id,
             "port": port,
-            "tool_name": str(msg.get("tool_name") or ""),
-            # The model's own words about its own tool call, and the arguments
-            # it wants to run. Untrusted all the way to whatever renders them.
-            "description": str(msg.get("description") or ""),
-            "input_preview": str(msg.get("input_preview") or ""),
+            **words,
+            # Which channel supplied the words, never its secret.
+            "channel_digest": digest,
             "asked_at": time.time(),
         }
         logger.info("Permission relay: %s wants %s (%s)",
@@ -5169,6 +5246,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                              "permission_ask")
         self._schedule_display_push()
         return None
+
+    def _channel_digest(self, port: int) -> str:
+        """A fingerprint of the secret held for `port`, or "" with none."""
+        secret = str((self._channels.get(port) or {}).get("secret") or "")
+        if not secret:
+            return ""
+        return hashlib.sha256(secret.encode("utf-8", "replace")).hexdigest()
 
     #: How long an established channel holds its session against a newcomer.
     #: Comfortably over the channel's own 30s heartbeat, so a live incumbent is
@@ -5518,7 +5602,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if ok:
                 if capture and episode:
                     capture.submit("finish", "question:" + session_id, "delivered_unconfirmed", text, "reply typed into terminal", episode_id=episode)
-                return True, ""
+                return True, detail          # the not-confirmed note
             if detail in (TERMINAL_BUSY_REFUSAL, TERMINAL_TYPED_NOT_SENT_REFUSAL):
                 # The words may already sit on the input line; a channel push
                 # would deliver the reply twice.
@@ -5757,7 +5841,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         where = result.get("terminalName") or result.get("matchedBy") or "terminal"
         logger.info("Replied to %s by typing via %s (%d chars)",
                     session_id[:12], where, len(text))
-        return True, ""
+        return True, str(result.get("note") or "")
 
     async def wrap_up_session(self, session_id: str,
                               still=None) -> tuple[bool, str]:
@@ -6780,7 +6864,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = self._lead_may_deliver(lead)
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
         if session_id in self._prompts_by_session():
             # Same trap `answer_question` documents: a relayed tool-approval
             # dialog owns the input line, and our Enter would confirm *its*
@@ -6873,7 +6957,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             session_id, pid, questions, groups, still_clear=still_clear)
         if dropped:
             await self._lead_words_dropped(lead, dropped[0])
-            return False, PERSONS_ONLY_REFUSAL
+            return False, lead_route.refusal_words(dropped[0])
         if ok:
             await self._lead_delivered(lead, ", ".join(
                 "+".join(str(i + 1) for i in g) for g in groups))
@@ -6913,7 +6997,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         try:
             # A Lead's pick, asked right before the keys.
             if still_clear is not None and not still_clear():
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words("changed")
             if other_text:
                 # The person's own words, typed into the free-text row. See
                 # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
@@ -7097,9 +7181,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         * **AskUserQuestion.** `PermissionRequest` fires as its companion, and
           that dialog already has its own answer path. Brokering it would put
           two surfaces on one question.
-        * **A live channel.** The relay already covers that session, with a
-          request id of its own; a second row for one dialog is two cards,
-          two buzzes and two ways to answer half of it.
+        * **A live channel that proves its asks.** The relay already covers
+          that session, with a request id of its own; a second row for one
+          dialog is two cards, two buzzes and two ways to answer half of it.
+          A copy from before `proves_asks` has its ask refused, so its
+          session is held here like one with no channel.
         * **A session Dark Army has no state for.** A row nobody can render, on a
           session that never announced itself — the same argument the legacy
           `permission` event's `create=False` makes.
@@ -7161,7 +7247,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = "no unique Codex root to show it on"
         elif not sid or (sid not in self._session_states and codex_record is None):
             why = "no session to show it on"
-        elif self._channel_for_session(sid) is not None:
+        elif (self._channel_for_session(sid) or {}).get("proves_asks"):
             why = "its channel already relays permissions"
         if why:
             if child_of and child_of in self._session_states:
@@ -7261,6 +7347,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, TERMINAL_EXITED_REFUSAL
         path = str(request.get("events_path") or "")
         if grok_events.permission_pending(path) is not True:
+            return False, "That prompt has already been answered."
+        # The open dialog has to be the one whose words were read: Grok may
+        # have moved to its next request before that one's hook arrived.
+        mark = grok_events.permission_request_mark(path)
+        if not mark or mark != request.get("ask_mark"):
             return False, "That prompt has already been answered."
         if sid in self._answering:
             return False, "That terminal is already being answered."
@@ -7383,6 +7474,18 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if behavior == "deny":
                 self._count_on_session(sid, "permission_denied")
             return True, ""
+        # Only to the channel that supplied the words that were read. No
+        # await between this comparison and `_send_to_channel` reading the
+        # secret, so both see one registry entry.
+        held = str(request.get("channel_digest") or "")
+        if not held or not hmac.compare_digest(
+                held, self._channel_digest(request["port"])):
+            self._permission_requests.pop(request_id, None)
+            self._schedule_display_push()
+            self._log_permission(request, "permission_resolved",
+                                 outcome="lapsed",
+                                 why="its channel was replaced")
+            return False, "That session is no longer listening."
         ok = await self._send_to_channel(
             request["port"],
             {"type": "permission_verdict", "request_id": request_id,
@@ -7532,6 +7635,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     why = "Grok recorded the answer"
             elif row.get("port") not in live_ports:
                 why = "its channel went away"
+            elif (str(row.get("channel_digest") or "")
+                    != self._channel_digest(row.get("port"))):
+                why = "its channel was replaced"
             if why:
                 # The strongest signal already spoke; the two below are the
                 # weaker ones and have nothing to add.
@@ -7611,7 +7717,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # phone's tap doing nothing; the other three are internals no
             # surface has a use for.
             for private in ("claim", "verdict", "last_poll_at", "hold_until",
-                            "events_path"):
+                            "events_path", "channel_digest", "ask_mark"):
                 entry.pop(private, None)
             via = row.get("via")
             entry["provider"] = row.get("provider") or (
@@ -8026,7 +8132,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # compacting a session whose turn was over, must not read as open
         # (`being_worked`). Compaction in mid-turn stays open.
         source = getattr(step, "source", "")
-        if source == "resume" or (
+        reopened = session_id in self._reopened
+        self._reopened.discard(session_id)
+        if source == "resume" or reopened or (
                 source == "compact"
                 and board_queue.turn_closed(self._session_states.get(session_id))):
             fresh["turn_closed"] = True
@@ -10204,7 +10312,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         events_path = str(directory / "events.jsonl")
         if grok_events.permission_pending(events_path) is not True:
             return
-        detail = grok_events.permission_request_detail(events_path)
+        mark = grok_events.permission_request_mark(events_path)
+        # No mark is a log that cannot be read to its end: nothing binds the
+        # words, so nothing is shown and an open row keeps its own.
+        if not mark or any(row.get("via") == "grok"
+                           and row.get("session_id") == session_id
+                           and row.get("ask_mark") == mark
+                           for row in self._permission_requests.values()):
+            return
+        held = self._grok_ask_words.get(mark)
+        if held is not None:
+            words = held[1]
+        else:
+            words = self._grok_words(
+                grok_events.permission_request_detail(events_path), msg)
+            self._trim_grok_words()
+            self._grok_ask_words[mark] = (events_path, words)
+        tool_name, description, input_preview = words
         asked_at = time.time()
         rid = "grok-" + hashlib.sha1(
             (session_id + str(asked_at)).encode("utf-8")).hexdigest()[:16]
@@ -10212,20 +10336,50 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                       if row.get("via") == "grok"
                       and row.get("session_id") == session_id]:
             self._permission_requests.pop(prior, None)
-        description = (str(msg.get("description") or "").strip()
-                       or str(detail.get("command") or detail.get("description") or "").strip()
-                       or str(msg.get("tool_name") or detail.get("tool_name") or ""))
         row = {"request_id": rid, "session_id": session_id,
-               "tool_name": str(msg.get("tool_name") or detail.get("tool_name") or ""),
-               "description": clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
-               "input_preview": clip(str(msg.get("input_preview") or ""),
-                                     MAX_PROMPT_INPUT_CHARS),
+               "tool_name": tool_name, "description": description,
+               "input_preview": input_preview, "ask_mark": mark,
                "asked_at": asked_at, "events_path": events_path,
                "via": "grok", "provider": "grok"}
         self._permission_requests[rid] = row
         self._count_on_session(session_id, "permission_asks")
         self._log_permission(row, "permission_ask")
         self._schedule_display_push()
+
+    def _trim_grok_words(self) -> None:
+        """Make room for one more, oldest settled request first. An open one
+        stays however many there are: each needs a log of Grok's own."""
+        spare = len(self._grok_ask_words) - GROK_ASK_WORDS_MAX + 1
+        for mark, (path, _) in list(self._grok_ask_words.items()):
+            if spare <= 0:
+                return
+            if grok_events.permission_request_mark(path) != mark:
+                del self._grok_ask_words[mark]
+                spare -= 1
+
+    @staticmethod
+    def _grok_words(detail: dict, msg: dict) -> tuple:
+        """(tool, description, preview) for a Grok row: Grok's own log first,
+        the hook message second. A logged command also makes the preview, so
+        a message cannot put other words beside it."""
+        tool_name = str(detail.get("tool_name") or msg.get("tool_name") or "")
+        tool_input = detail.get("tool_input")
+        tool_input = tool_input if isinstance(tool_input, dict) else {}
+        command = str(detail.get("command")
+                      or tool_input.get("command") or "").strip()
+        description = (command
+                       or str(detail.get("description") or "").strip()
+                       or str(msg.get("description") or "").strip()
+                       or tool_name)
+        if tool_input or command:
+            preview = json.dumps(tool_input or {"command": command},
+                                 separators=(",", ":"), ensure_ascii=False,
+                                 default=str)
+        else:
+            preview = str(msg.get("input_preview") or "")
+        return (tool_name,
+                clip(description, MAX_PROMPT_DESCRIPTION_CHARS),
+                clip(preview, MAX_PROMPT_INPUT_CHARS))
 
     def _grok_recorded_cwd(self, session_id: str) -> str:
         """cwd the roster last attributed to this Grok session, or ''.
@@ -10847,6 +11001,55 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and stub.get("alive") is False
                 and stub.get("end_reason") != "evicted")
 
+    def _finished_reopenable(self, stub: dict) -> bool:
+        """A finished row whose session Dark Army can open again in its own
+        terminal: a real tombstone of an assistant that resumes by id, with a
+        folder on record, while Dark Army may start sessions at all."""
+        return bool(self.board_dispatch_enabled
+                    and self._finished_dismissible(stub)
+                    and not self._live_hosted(str(stub.get("session_id") or ""))
+                    and stub.get("provider") in dispatch.REOPENABLE
+                    and stub.get("cwd"))
+
+    def _live_hosted(self, sid: str) -> bool:
+        """A terminal Dark Army hosts, still running, wears this id."""
+        handle = self._pty.for_session(sid)
+        return handle is not None and not self._pty_exited(handle)
+
+    def _reopen_refusal(self, sid: str) -> str:
+        """Why this ended session may not be opened again now, or ""."""
+        if self._tombstone_superseded(sid):
+            return REOPEN_LIVE_REFUSAL
+        if self._live_hosted(sid):
+            return REOPEN_LIVE_REFUSAL
+        tomb = self._finished.get(sid) or {}
+        stub = tomb.get("stub") or {}
+        if tomb.get("end_reason") == "evicted":
+            return DISMISS_EVICTED_REFUSAL
+        if stub.get("provider") not in dispatch.REOPENABLE or not stub.get("cwd"):
+            return REOPEN_UNKNOWN_REFUSAL
+        return ""
+
+    async def reopen_finished_session(self, session_id: str) -> tuple[bool, str]:
+        """Continue an ended session, under its own id, in a terminal Dark Army
+        hosts. Re-checked at the press: a session that is live anywhere is
+        refused, because a second process on one id would write the same
+        history twice. The tombstone stays until the session reports itself."""
+        sid = str(session_id or "")
+        refusal = self._reopen_refusal(sid)
+        if refusal:
+            return False, refusal
+        stub = self._finished[sid]["stub"]
+        provider = str(stub["provider"])
+        ok, detail = await self.open_adhoc_terminal(
+            str(stub["cwd"]), provider, resume=sid)
+        try:
+            self.analytics().track("finished_session_reopened", {
+                "provider": provider, "ok": bool(ok)})
+        except Exception:
+            logger.debug("finished_session_reopened not counted", exc_info=True)
+        return ok, detail
+
     def dismiss_finished_session(self, session_id: str,
                                  via: str = "panel") -> tuple[bool, str]:
         """Drop a finished row's tombstone at a person's request, re-checking
@@ -11173,6 +11376,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # Beside the capabilities, never inside them: their return value is
             # compared by exact dict equality in several tests.
             stub["can_dismiss"] = self._finished_dismissible(stub)
+            stub["can_reopen"] = self._finished_reopenable(stub)
             # The moment the row went quiet, as one absolute stamp beside the
             # age: `idle_seconds` is an age as of *this* build, and a client
             # that subtracts it from a later clock (the frame's `generated_at`,
@@ -11571,6 +11775,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         return ss.resolve_transcript(
             sid, extra_dirs=BobDaemon._account_dirs(self, "projects"))
 
+    def _claude_transcripts(self, sids, index=None) -> tuple[dict, bool]:
+        """Every transcript of each of `sids` in every account, plus the path
+        its own hooks reported: ``({sid: (path, ...)}, complete)``. For the
+        scratch sweep, which must see all of them where `_claude_transcript`
+        answers one. Called on the scratch worker."""
+        sids = tuple(sids)
+        paths, complete = ss.find_transcripts(
+            sids, [ss.CLAUDE_PROJECTS_DIR,
+                   *BobDaemon._account_dirs(self, "projects")], index)
+        states = getattr(self, "_session_states", None) or {}
+        for sid in sids:
+            claimed = str((states.get(sid) or {}).get("transcript_path") or "")
+            if (claimed.endswith(".jsonl") and os.path.isfile(claimed)
+                    and claimed not in paths.get(sid, ())):
+                paths[sid] = (*paths.get(sid, ()), claimed)
+        return paths, complete
+
     def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
         """Publish `model_role`, `model_line` and `model_off_plan` on a row
         whose launch had a plan (`agent_models.model_note`); the keys stay
@@ -11762,6 +11983,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if origin.parse(origin_raw).get("by") == "mission":
                 name = (self._chief_row_name(sid, stub, transcript)
                         if self._is_chief_session(sid)
+                        else self._scout_row_name(transcript)
+                        if self._is_scout_session(sid)
+                        else self._delivery_row_name(sid, transcript)
+                        if self._is_delivery_session(sid)
                         else self._mission_row_name(
                             sid, stub, transcript, nicknames.get(sid, "")))
             else:
@@ -12552,6 +12777,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The model router's reading, only while switched on
         # (`model_router_snapshot`).
         self._router_refresh()
+        # Where each project's work waits, memoised (`work_road_snapshot`).
+        self._work_road_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -12729,6 +12956,29 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
         return chief.row_name(request, self._titles_shop.title_for(sid))
+
+    def _scout_row_name(self, transcript) -> str:
+        """Scout's row name (`scout_agent.row_name`), his opening skipped."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(scout_agent.OPENING_INTRO,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        return scout_agent.row_name(request)
+
+    def _delivery_row_name(self, sid: str, transcript) -> str:
+        """The Delivery Lead's row name (`delivery.row_name`): the first thing
+        it was handed, its opening prompt skipped."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(delivery.OPENING_INTRO,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        return delivery.row_name(request)
 
     def _consider_title(self, sid: str, transcript: str, stub: dict,
                         request: str = "") -> None:
@@ -13987,6 +14237,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
+        refusal = self._delivery_typing_refusal(handle, blob)
+        if refusal:
+            return False, refusal
         self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
@@ -14059,6 +14312,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, TERMINAL_NOT_OWNED_REFUSAL
         if self._pty_exited(handle):
             return False, TERMINAL_EXITED_REFUSAL
+        # A line of Dark Army's own being typed again is not a person's.
+        refusal = "" if data is None and not raw and (
+            session_id, text) in self._typed_retyping \
+            else self._delivery_typing_refusal(
+                handle, data if data is not None else text or "")
+        if refusal:
+            return False, refusal
         if data is not None or raw:
             # The desk's own keys. No permission-prompt refusal: the dialog
             # is on this screen and `1` or `y` is how a person answers it.
@@ -14068,7 +14328,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             blob = data if data is not None else (text or "").encode("utf-8", "replace")
             return self._steer_raw(
                 "pty:" + handle,
-                lambda: self._terminal_raw_input(handle, blob, session_id))
+                lambda: self._terminal_raw_input(handle, blob, session_id),
+                session_id)
         return await self._steer(
             "terminal_line", session_id,
             {"text": text, "from_phone": bool(from_phone)})
@@ -14128,18 +14389,35 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return input_draft.Reading(input_draft.UNREAD)
 
     def _own_words_in_box(self, handle: str, reading=None) -> bool:
-        """The box holds Dark Army's own last words, and the person has
-        pressed nothing since they were typed."""
-        own = session_io.typed_words(handle)
-        if own is None:
+        """The box holds Dark Army's own last line, and the person has
+        pressed nothing since it was typed."""
+        line = typed_line.RECORDS.get(handle)
+        if line is None:
             return False
         reading = reading or self._read_input_box(handle)
         if reading.state != input_draft.DRAFT:
             return False
         pressed = self.__dict__.get("_box_key_at", {}).get(handle)
-        if pressed is not None and pressed > own[1]:
+        if pressed is not None and pressed > line.at:
             return False
-        return input_draft.same_words(reading.text, own[0])
+        if (line.state != typed_line.ENTERED and line.words is not None
+                and input_draft.same_words(reading.text, line.words)):
+            return True
+        return typed_line.judge(reading, line) in (typed_line.OWN,
+                                                   typed_line.SWALLOWED)
+
+    def _unsent_whose(self, handle: str) -> tuple:
+        """Whose unsent words sit in this box: `("own", sender)`,
+        `("person", "")` or `("unknown", "")`."""
+        line = typed_line.RECORDS.get(handle)
+        if (line is not None and line.state == typed_line.ENTERED
+                and self._own_words_in_box(handle)):
+            return "own", line.sender
+        pressed = self.__dict__.get("_box_key_at", {}).get(handle)
+        typed = self.__dict__.get("_line_typed_at", {}).get(handle)
+        if pressed is not None and (typed is None or pressed > typed):
+            return "person", ""
+        return "unknown", ""
 
     def _prune_input_memory(self) -> None:
         get = getattr(getattr(self, "_pty", None), "get", None)
@@ -14190,7 +14468,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             reading = self._read_input_box(handle)
             if reading.state == input_draft.DRAFT:
                 if self._own_words_in_box(handle, reading):
-                    return False
+                    # A line already entered is the watch's to finish: typing
+                    # over it would submit it with the new words.
+                    if (typed_line.RECORDS[handle].state
+                            != typed_line.ENTERED):
+                        return False
+                    seen.setdefault(handle, ["own", False])
+                    return True
                 seen.setdefault(handle, ["screen", False])
                 return True
             if reading.state == input_draft.UNREAD:
@@ -14246,22 +14530,502 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await asyncio.sleep(OWN_WORDS_GAP_SECONDS)
             if not self._own_words_in_box(handle):
                 return not self._input_draft(session_id, handle)
+        line = typed_line.RECORDS.get(handle)
+        if line is None or line.state != typed_line.HELD_BACK:
+            return False
+        return await self._clear_own_words(handle, session_id)
+
+    async def _clear_own_words(self, handle: str,
+                               session_id: str = "") -> bool:
+        """Ctrl-U Dark Army's own words out of the box. Every press is
+        checked again: the box still holds what is left of them, the person
+        has pressed nothing and no dialog is up."""
+        line = typed_line.RECORDS.get(handle)
+        if line is None or not line.composed:
+            return False
         keys = self.__dict__.get("_terminal_keys", {}).get(handle)
-        for _ in range(OWN_WORDS_KILLS):
+        reading = self._read_input_box(handle)
+        if (not self._own_words_in_box(handle, reading)
+                or reading == line.unmoved):
+            return False             # still what one press did not move
+        line.unmoved = None
+        for press in range(OWN_WORDS_KILLS):
             if session_id and (session_id in self._prompts_by_session()
                                or self._question_open(session_id)):
+                return False
+            if self._answer_hint_on(handle):
                 return False
             now = self.__dict__.get("_terminal_keys", {}).get(handle)
             if (now and now.at) != (keys and keys.at):
                 return False
             if not self._pty.write(handle, INPUT_LINE_CLEAR):
                 return False
+            # From here what is left is Dark Army's, however late it shows.
+            line.clearing = True
             if not await self._pty.drain(handle, TERMINAL_DRAIN_SECONDS):
                 return False
             await asyncio.sleep(OWN_WORDS_GAP_SECONDS)
-            if self._read_input_box(handle).state == input_draft.EMPTY:
+            after = self._read_input_box(handle)
+            if press == 0:
+                # A press that changes nothing within a second is not being
+                # read: no more of them.
+                until = time.monotonic() + OWN_WORDS_FIRST_SECONDS
+                while after == reading and time.monotonic() < until:
+                    await asyncio.sleep(OWN_WORDS_GAP_SECONDS)
+                    after = self._read_input_box(handle)
+                if after == reading:
+                    line.unmoved = reading
+                    return False
+            if after.state == input_draft.EMPTY:
                 return True
+            before = input_draft.fold(reading.text)
+            left = input_draft.fold(after.text)
+            if after.state != input_draft.DRAFT or not (
+                    before.startswith(left)
+                    or (after.partial and line.words is not None
+                        and left in input_draft.fold(line.words))):
+                return False
+            # For the next run, which has no words to compare with.
+            line.box_digest = typed_line.digest(line.salt, after.text)
+            line.box_swallowed = False
+            reading = after
         return False
+
+    def _answer_hint_on(self, handle: str) -> bool:
+        """The screen says an answer is wanted first. Unsure is yes."""
+        try:
+            read = getattr(self._pty, "screen", None)
+            screen = read(handle) if read else None
+            if screen is None or not hasattr(screen, "lines"):
+                return False             # no grid: there is no hint to see
+            return input_draft.answer_hint(screen)
+        except Exception:
+            logger.debug("could not look for a dialog", exc_info=True)
+            return True
+
+    # --- a typed line, watched (`typed_line.py`) ----------------------------
+
+    def _line_watch(self, handle: str):
+        """What `typed_line` needs of this terminal, over the write."""
+        return SimpleNamespace(
+            read=lambda: self._line_box(handle),
+            may_press=self._line_may_press,
+            prompts=lambda sid: int(
+                self.__dict__.get("_prompt_submits", {}).get(sid, 0)),
+            done=self._line_done,
+            stamp=self._line_stamp,
+            hint=lambda: self._answer_hint_on(handle))
+
+    def _line_box(self, handle: str) -> Optional[input_draft.Reading]:
+        """The box, or None where there is none to read."""
+        try:
+            screen = getattr(self._pty, "screen", None)
+            screen = screen(handle) if screen else None
+            if screen is None or not hasattr(screen, "lines"):
+                return None
+            get = getattr(self._pty, "get", None)
+            term = get(handle) if get else None
+            sid = str(getattr(term, "session_id", "") or "")
+            if sid and (sid.startswith("codex:") or self._session_provider(sid)
+                        not in (None, "", "claude")):
+                return None
+        except Exception:
+            logger.debug("could not look at a box", exc_info=True)
+            return None
+        return self._read_input_box(handle)
+
+    def _line_stamp(self, line, session_id: str = "") -> None:
+        """Who sent this line, on which session and terminal."""
+        get = getattr(self._pty, "get", None)
+        term = get(line.handle) if get else None
+        line.pid = int(getattr(term, "pid", 0) or 0)
+        line.session_id = session_id or str(
+            getattr(term, "session_id", "") or "")
+        entry = steering.running_entry()
+        line.kind = entry.kind if entry is not None else ""
+        carried = self.__dict__.get("_typed_delegate", {}).get(line.session_id)
+        if (carried is not None and line.composed
+                and carried["text"] != input_draft.fold(line.words)):
+            carried = None           # some other line on the same tab
+        if (entry is not None and entry.from_door) or not line.composed:
+            line.sender = "person"
+        elif carried is not None or self.__dict__.get("_draft_routes", {}).get(
+                line.session_id) == "handoff":
+            line.sender = "chief"
+            if carried is not None:
+                line.token = carried["token"]
+                line.delegate_kind = carried["kind"]
+                line.route = carried["route"]
+                del self.__dict__["_typed_delegate"][line.session_id]
+        else:
+            line.sender = "dark_army"
+        self.__dict__.setdefault("_line_typed_at", {})[line.handle] = line.at
+
+    def _line_may_press(self, line) -> bool:
+        """Whether a bare Enter may be written for `line` now. Unsure is
+        no."""
+        try:
+            sid = line.session_id
+            if not sid or sid not in self._session_states:
+                return False
+            if self._session_provider(sid) not in (None, "claude"):
+                return False
+            if sid in self._prompts_by_session() or self._question_open(sid):
+                return False
+            if self._answer_hint_on(line.handle):
+                return False
+            pressed = self.__dict__.get("_box_key_at", {}).get(line.handle)
+            if pressed is not None and pressed > line.at:
+                return False
+            reading = self._line_box(line.handle)
+            # No second Enter where the hint could not be seen: a box grown
+            # to the top of the window.
+            screen = self._pty.screen(line.handle)
+            return (reading is not None
+                    and not input_draft.hint_hidden(screen)
+                    and typed_line.judge(reading, line)
+                    == typed_line.SWALLOWED)
+        except Exception:
+            logger.debug("could not check a line's Enter", exc_info=True)
+            return False
+
+    def _line_done(self, line, result: str) -> None:
+        """`typed_line.put`'s answer for one line."""
+        if result == typed_line.TAKEN:
+            if line.unsent:
+                self._count_unsent(
+                    line, "finished" if line.enters > 1 else "late")
+        elif result == typed_line.CLEARED:
+            self._line_lost(line)
+        elif result in (typed_line.PENDING, typed_line.UNSEEN):
+            logger.info("a typed line to %s is not confirmed (%s)",
+                        (line.session_id or line.handle)[:12], result)
+            self._start_typed_watch()
+        self._save_typed_lines_soon()
+
+    def _count_unsent(self, line, outcome: str) -> None:
+        if line.told and outcome != "left":
+            return                  # once per line, and it has been counted
+        age = max(0.0, time.time() - line.wall)
+        bucket = ("under_10" if age < 10 else "under_60" if age < 60
+                  else "under_600" if age < 600 else "over")
+        try:
+            self.track_event("typed_line_unsent", {
+                "outcome": outcome,
+                "enters": min(line.enters, typed_line.MAX_ENTERS),
+                "sender": line.sender, "after_restart": line.restored,
+                "seconds_bucket": bucket})
+        except Exception:
+            logger.debug("could not count an unsent line", exc_info=True)
+
+    def _typed_lines_snapshot(self) -> tuple:
+        rows = typed_line.saveable()
+        # Rows read and not yet taken back are never written over.
+        rows += [r for r in self.__dict__.get("_typed_unloaded") or []
+                 if r.get("handle") not in typed_line.RECORDS]
+        # By clock, so the order holds across daemons in one process.
+        return rows, time.monotonic_ns()
+
+    def _save_typed_lines_soon(self):
+        rows, sequence = self._typed_lines_snapshot()
+        try:
+            pending = asyncio.get_running_loop().run_in_executor(
+                None, typed_line.save, paths_mod.TYPED_LINES_PATH, rows, sequence)
+        except RuntimeError:
+            return None
+
+        def report(done) -> None:
+            if not done.cancelled() and done.exception() is not None:
+                logger.warning("could not write the typed lines down: %s",
+                               done.exception())
+
+        pending.add_done_callback(report)
+        return pending
+
+    async def _save_typed_lines(self) -> None:
+        pending = self._save_typed_lines_soon()
+        if pending is None:
+            return
+        try:
+            await pending
+        except OSError:
+            pass                    # logged by the done callback
+
+    async def _read_typed_lines(self) -> None:
+        """Read the last run's rows, before anything can write the file."""
+        if self.__dict__.get("_typed_unloaded") is None:
+            self._typed_unloaded = await asyncio.get_running_loop(
+            ).run_in_executor(None, typed_line.load,
+                              paths_mod.TYPED_LINES_PATH)
+
+    async def _load_typed_lines(self) -> None:
+        """Take back the unresolved lines of the last run. Without the broker
+        they are held, and the watch takes them at the first attach."""
+        await self._read_typed_lines()
+        self._adopt_typed_lines()
+        if self.__dict__.get("_typed_unloaded") or any(
+                x.state in (typed_line.ENTERED, typed_line.CLEARED)
+                for x in typed_line.RECORDS.values()):
+            self._start_typed_watch()
+
+    def _adopt_typed_lines(self) -> None:
+        """The held rows whose terminal still runs the same program."""
+        rows = self.__dict__.get("_typed_unloaded")
+        if not rows or not getattr(self._pty, "connected", True):
+            return
+        self._typed_unloaded = []
+        for row in rows:
+            line = typed_line.restore(row)
+            if line is None or line.handle in typed_line.RECORDS:
+                continue
+            term = self._pty.get(line.handle)
+            if (term is None or getattr(term, "exited", False)
+                    or int(getattr(term, "pid", 0) or 0) != line.pid):
+                continue
+            line.submits = self.__dict__.get("_prompt_submits", {}).get(
+                line.session_id, 0)
+            typed_line.RECORDS[line.handle] = line
+            self.__dict__.setdefault("_line_typed_at", {})[
+                line.handle] = line.at
+
+    def _start_typed_watch(self) -> None:
+        task = self.__dict__.get("_typed_watch")
+        if task is not None and not task.done():
+            return
+        self._typed_watch = asyncio.get_running_loop().create_task(
+            self._watch_typed_lines())
+
+    async def _watch_typed_lines(self) -> None:
+        """Look at each unresolved line until it is settled. It polls because
+        a box that does not change sends nothing, and that is the very state
+        to notice."""
+        while True:
+            self._adopt_typed_lines()
+            lines = [x for x in typed_line.RECORDS.values()
+                     if x.state == typed_line.ENTERED
+                     or (x.state == typed_line.CLEARED and x.restored)]
+            if not lines and not self.__dict__.get("_typed_unloaded"):
+                return
+            now = time.monotonic()
+            fresh = any(now - x.at < typed_line.WATCH_FAST_FOR_SECONDS
+                        for x in lines)
+            await asyncio.sleep(typed_line.WATCH_FAST_SECONDS if fresh
+                                else typed_line.WATCH_SLOW_SECONDS)
+            for line in lines:
+                try:
+                    await self._watch_typed_line(line)
+                except Exception:
+                    logger.warning("could not look after a typed line",
+                                   exc_info=True)
+
+    def _line_gone(self, line, outcome: str) -> None:
+        """The record is finished with."""
+        if typed_line.RECORDS.get(line.handle) is line:
+            del typed_line.RECORDS[line.handle]
+        if line.unsent and outcome:
+            self._count_unsent(line, outcome)
+        self._save_typed_lines_soon()
+
+    def _line_taken(self, line, reading) -> bool:
+        if reading is None or reading.state == input_draft.UNREAD:
+            return False
+        verdict = typed_line.judge(reading, line)
+        if line.seen and (reading.state == input_draft.EMPTY
+                          or verdict == typed_line.NOT_THERE):
+            return True
+        return (verdict not in (typed_line.OWN, typed_line.SWALLOWED)
+                and self.__dict__.get("_prompt_submits", {}).get(
+                    line.session_id, 0) > line.submits
+                and not line.restored)
+
+    async def _watch_typed_line(self, line) -> None:
+        if typed_line.RECORDS.get(line.handle) is not line:
+            return
+        if line.state == typed_line.CLEARED:
+            await self._after_clear(line)      # restored mid-wait
+            return
+        if line.state != typed_line.ENTERED:
+            return
+        if not getattr(self._pty, "connected", True):
+            return
+        term = self._pty.get(line.handle)
+        if (term is None or getattr(term, "exited", False) or (
+                line.pid and int(getattr(term, "pid", 0) or 0) != line.pid)):
+            self._line_gone(line, "gone")
+            return
+        if self.__dict__.get("_box_key_at", {}).get(line.handle,
+                                                    line.at) > line.at:
+            self._line_gone(line, "person")
+            return
+        reading = self._line_box(line.handle)
+        if reading is None:
+            return
+        if line.clearing and reading.state == input_draft.EMPTY:
+            line.state = typed_line.CLEARED      # emptied by the clear
+            await self._after_clear(line)
+            return
+        if self._line_taken(line, reading):
+            self._line_gone(line, "finished" if line.enters > 1 else "late")
+            return
+        verdict = typed_line.judge(reading, line)
+        now = time.monotonic()
+        stuck = now - line.last_enter_at >= typed_line.STUCK_SECONDS
+        if not line.seen:
+            # Never seen in the box, so never to be repaired: not watched
+            # for ever.
+            if stuck and reading.state != input_draft.DRAFT:
+                self._line_gone(line, "")
+            return
+        if verdict not in (typed_line.OWN, typed_line.SWALLOWED):
+            return
+        if not line.unsent:
+            line.unsent = True
+        # A restored line waits for the dialog records to be known again.
+        if line.restored and now - line.at < steering.STEER_REPLAY_SETTLE_SECONDS:
+            return
+        if (verdict == typed_line.SWALLOWED and not line.told
+                and line.enters < typed_line.MAX_ENTERS
+                and self._line_may_press(line)):
+            await self._lane_done(self._steer_nowait(
+                "line_finish", line.session_id,
+                lambda: self._finish_line_now(line),
+                key=None if line.session_id else line.handle))
+        elif stuck and line.composed and reading != line.unmoved:
+            await self._lane_done(self._steer_nowait(
+                "line_finish", line.session_id,
+                lambda: self._clear_line_now(line),
+                key=None if line.session_id else line.handle))
+            if line.state == typed_line.CLEARED:
+                # Waited for here, with the lane and the lock free.
+                await self._after_clear(line)
+            elif line.unmoved is not None:
+                self._line_stuck(line, "typed there and never sent; Dark "
+                                 "Army could not clear it")
+        elif stuck and not line.composed:
+            self._line_stuck(line, "typed there and not sent yet; send it or "
+                             "clear it in the terminal")
+
+    def _line_stuck(self, line, why: str) -> None:
+        """A line left in its box: its sender is told, once."""
+        if line.told:
+            return
+        line.told = True
+        if line.sender == "chief":
+            self._chief_line_lost(line, cleared=False)
+        else:
+            self._line_not_sent(line, why)
+        self._count_unsent(line, "left")
+        self._save_typed_lines_soon()
+
+    async def _lane_done(self, future) -> None:
+        """Wait for a lane entry (`None` when the lane was full: the next
+        look tries again)."""
+        if future is not None:
+            await asyncio.shield(future)
+
+    async def _finish_line_now(self, line) -> tuple:
+        """One bare Enter for a line whose own was swallowed, seen so twice."""
+        async with session_io._pty_lock(line.handle):
+            if typed_line.RECORDS.get(line.handle) is not line:
+                return True, ""
+            if not self._line_may_press(line):
+                return True, ""
+            await asyncio.sleep(typed_line.SWALLOWED_AGAIN_SECONDS)
+            if typed_line.RECORDS.get(line.handle) is not line:
+                return True, ""
+            typed_line.press(SimpleNamespace(
+                may_press=self._line_may_press,
+                write=lambda text: self._pty.write(line.handle, text)), line)
+            if line.enters > 1:
+                self._save_typed_lines_soon()
+        return True, ""
+
+    async def _clear_line_now(self, line) -> tuple:
+        """A line never proved swallowed: cleared off its box."""
+        async with session_io._pty_lock(line.handle):
+            if typed_line.RECORDS.get(line.handle) is not line:
+                return True, ""
+            line.submits = self.__dict__.get("_prompt_submits", {}).get(
+                line.session_id, 0)
+            if await self._clear_own_words(line.handle, line.session_id):
+                line.state = typed_line.CLEARED
+        return True, ""
+
+    async def _after_clear(self, line) -> None:
+        """A program that was only frozen may have read the Enter and then
+        the clear: its prompt hook is waited for before the line is called
+        lost."""
+        until = time.monotonic() + typed_line.LATE_HOOK_SECONDS
+        while time.monotonic() < until:
+            await asyncio.sleep(typed_line.LOOK_SECONDS * 5)
+            # Only while no other line has been typed there since.
+            if (typed_line.RECORDS.get(line.handle) is line
+                    and self.__dict__.get("_prompt_submits", {}).get(
+                        line.session_id, 0) > line.submits):
+                self._line_gone(line, "late")
+                return
+        self._line_lost(line)
+
+    def _line_lost(self, line) -> None:
+        """A line cleared unsent. Nothing is ever retyped by itself."""
+        self._line_gone(line, "cleared")
+        logger.warning("a typed line to %s was never taken; cleared",
+                       (line.session_id or line.handle)[:12])
+        if line.told:
+            return                  # already told it did not go
+        if line.kind == "chief_briefing":
+            # Its lines were let go as told; he alone can look again.
+            self._chief_note(chief.lost_briefing(
+                chief.held_excerpt(line.words or "")))
+            return
+        if line.sender != "chief":
+            self._line_not_sent(line, "it was typed and never sent; Dark "
+                                "Army cleared it")
+            return
+        self._chief_line_lost(line, cleared=True)
+
+    def _chief_line_lost(self, line, *, cleared: bool) -> None:
+        """The Chief Agent's hand-off, answer or notice never reached its
+        tab: the record this send made is undone and he is told."""
+        try:
+            state = self._chief_state()
+            older = self.__dict__.get("_typed_older", {}).pop(line.token, None)
+            made = state["delegations"].get(line.session_id)
+            if made and line.token and made.get("typed") == line.token:
+                if older is not None:
+                    # Its answer is still waited for, but it presses
+                    # nothing: a take-back or take since this send is never
+                    # undone.
+                    state["delegations"][line.session_id] = dict(
+                        older, revoked=True)
+                else:
+                    del state["delegations"][line.session_id]
+            if line.route:
+                self._lead_route_undelivered(line.route)
+                if line.delegate_kind != "answer":
+                    return          # a routed question climbs; no note
+            gist = " ".join((line.words or "").split())
+            if len(gist) > 80:
+                gist = gist[:79] + "\u2026"
+            target, label = next(
+                ((t, p["label"]) for t in chief.DELEGATES
+                 for p in self._delegate_pool(t)
+                 if p["session_id"] == line.session_id),
+                ("mission", "that tab"))
+            self._chief_note(chief.lost_line(
+                target, label, gist, line.delegate_kind, cleared=cleared))
+        except Exception:
+            logger.warning("could not tell the Chief Agent of a lost line",
+                           exc_info=True)
+
+    def _line_not_sent(self, line, why: str) -> None:
+        kind = line.kind if line.kind in steering.WORDS else "terminal_line"
+        if kind in steering.DETAIL_HIDDEN_KINDS:
+            return
+        self._steer_note_undelivered(
+            session_id=line.session_id, kind=kind, source="mac",
+            created_at=line.wall, state="failed", text=line.words or "",
+            why=why)
 
     async def _terminal_line_input(self, handle: str, text: str,
                                    session_id: str = "", *,
@@ -14321,6 +15085,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # phone is told ok (18 Oct 2026, a Comm message to Lead Agents;
         # `session_io._type_into_pty` fixed the same burst on 3 Oct).
         async with session_io._pty_lock(handle):
+            record = None
             # Never into a person's draft. A bare Enter from the desk is the
             # person sending their own box.
             if text:
@@ -14331,51 +15096,72 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     return False, TERMINAL_PROMPT_REFUSAL
                 if session_id and self._question_open(session_id):
                     return False, TERMINAL_QUESTION_REFUSAL
-                session_io.note_typed(handle, line)
+                record = session_io.note_typed(handle, line)
+                if record is not None:
+                    self._line_stamp(record, session_id)
             keys = self.__dict__.get("_terminal_keys", {}).get(handle)
             pressed = keys and keys.at
+
+            def still_clear() -> bool:
+                # A permission dialog that appeared during the typing or the
+                # pause would read this Enter as "confirm the highlighted
+                # choice": asked again here, it fails closed. The words are
+                # already in the input box, typed but not submitted.
+                if session_id and (session_id in self._prompts_by_session()
+                                   or self._question_open(session_id)):
+                    return False
+                # A key that got in between the words and the Enter: the
+                # Enter would submit it with them.
+                now = self.__dict__.get("_terminal_keys", {}).get(handle)
+                return not (text and (now and now.at) != pressed)
+
+            armed: list = []
+
+            def entered() -> None:
+                # Armed at the Enter, so a prompt hook during the look
+                # confirms it and a reload during it retypes it.
+                if session_id:
+                    armed.append(True)
+                    self._arm_typed_line(session_id, line, from_phone)
+                    if record is not None:
+                        self.__dict__.setdefault("_typed_sent", {})[
+                            session_id] = record
+
             steering.mark_touched()
-            # In pieces of TERMINAL_WRITE_CHUNK, each drained and spaced: one
-            # burst past ~800 characters is read by Claude Code as a paste
-            # and wrapped in `<pasted_content>` tags (measured 16 Dec 2026:
-            # 700 clean, 800 wrapped; 2,500 in 256-character writes clean).
-            for start in range(0, len(text), TERMINAL_WRITE_CHUNK):
-                if start:
-                    await asyncio.sleep(TERMINAL_WRITE_CHUNK_GAP_SECONDS)
-                if not self._pty.write(
-                        handle, text[start:start + TERMINAL_WRITE_CHUNK]):
-                    return False, TERMINAL_EXITED_REFUSAL
-                # A long line lands in halves on Darwin's ~1 KB pty queue; the
-                # remainder is drained on the loop and waited for here, with a
-                # bound. A wait that runs out is its own sentence — the
-                # process is alive and simply not reading — never "has ended".
-                if not await self._pty.drain(handle, TERMINAL_DRAIN_SECONDS):
-                    return False, TERMINAL_BUSY_REFUSAL
-            await asyncio.sleep(session_io.PTY_ENTER_GAP_SECONDS)
-            # A permission dialog that appeared during the drain or the pause
-            # would read this Enter as "confirm the highlighted choice":
-            # asked again here, it fails closed. The words are already in the
-            # input box, typed but not submitted, and the refusal says so.
-            if session_id and (session_id in self._prompts_by_session()
-                               or self._question_open(session_id)):
-                return False, TERMINAL_TYPED_NOT_SENT_REFUSAL
-            # A key that got in between the words and the Enter: the Enter
-            # would submit it with them.
-            keys = self.__dict__.get("_terminal_keys", {}).get(handle)
-            if text and (keys and keys.at) != pressed:
-                return False, TERMINAL_TYPED_NOT_SENT_REFUSAL
-            # The Enter's own answer, never the words': a pty gone in the
-            # gap left the line unsubmitted.
-            if not self._pty.write(handle, "\r"):
-                return False, TERMINAL_EXITED_REFUSAL
-            if not await self._pty.drain(handle, TERMINAL_DRAIN_SECONDS):
-                return False, TERMINAL_BUSY_REFUSAL
+            watch = self._line_watch(handle)
+            port = typed_line.Port(
+                write=lambda piece: bool(self._pty.write(handle, piece)),
+                drain=lambda: self._pty.drain(handle, TERMINAL_DRAIN_SECONDS),
+                read=watch.read, may_press=watch.may_press,
+                prompts=watch.prompts, done=watch.done, hint=watch.hint)
+            # In pieces of TERMINAL_WRITE_CHUNK, each drained: one burst past
+            # ~800 characters is read by Claude Code as a paste and wrapped in
+            # `<pasted_content>` tags (measured 16 Dec 2026). A wait that runs
+            # out is its own sentence — the process is alive and simply not
+            # reading — never "has ended".
+            result = await typed_line.put(
+                port, text, record, chunk=TERMINAL_WRITE_CHUNK,
+                gap=TERMINAL_WRITE_CHUNK_GAP_SECONDS,
+                enter_gap=session_io.PTY_ENTER_GAP_SECONDS,
+                still_clear=still_clear, entered=entered)
+        if armed and result in (typed_line.GONE, typed_line.BUSY):
+            # Refused: the sender hears it did not go, so never retyped.
+            self._typed_unconfirmed.pop(session_id, None)
+            self.__dict__.get("_typed_sent", {}).pop(session_id, None)
+        if result == typed_line.ASKING:
+            return False, TERMINAL_PROMPT_REFUSAL
+        if result == typed_line.GONE:
+            return False, TERMINAL_EXITED_REFUSAL
+        if result == typed_line.BUSY:
+            return False, TERMINAL_BUSY_REFUSAL
+        if result == typed_line.REFUSED:
+            return False, TERMINAL_TYPED_NOT_SENT_REFUSAL
         logger.info("typed %d chars into the terminal of %s%s",
                     len(text), (session_id or handle)[:12],
                     " (phone)" if from_phone else "")
-        if session_id:
-            self._arm_typed_line(session_id, line, from_phone)
-        return True, ""
+        note = {typed_line.PENDING: typed_line.PENDING_NOTE,
+                typed_line.UNSEEN: typed_line.UNSEEN_NOTE}.get(result, "")
+        return True, note
 
     def _arm_typed_line(self, session_id: str, line: str,
                         from_phone: bool) -> None:
@@ -14393,6 +15179,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, (_, at, _, _) in list(self._typed_unconfirmed.items()):
             if now - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
                 del self._typed_unconfirmed[sid]
+                self.__dict__.get("_typed_sent", {}).pop(sid, None)
         key = (session_id, line)
         retyped = key in self._typed_retyping
         self._typed_retyping.discard(key)
@@ -14411,12 +15198,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         pending = self._typed_unconfirmed.get(session_id)
         if pending is None:
             return
+        sent = self.__dict__.get("_typed_sent", {})
         if event == "dismiss" and hook == "UserPromptSubmit":
             del self._typed_unconfirmed[session_id]
+            sent.pop(session_id, None)
             return
         if event != "session_start" or msg.get("source") != "resume":
             return
         del self._typed_unconfirmed[session_id]
+        origin = sent.pop(session_id, None)
         line, at, from_phone, retyped = pending
         if msg.get("provider") in ("grok", "codex"):
             return
@@ -14428,11 +15218,47 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     "before it was submitted; typing it again",
                     session_id[:12])
         self._typed_retyping.add((session_id, line))
+        # The retype is now the line's one sender: the watch must not also
+        # finish the old one.
+        handle = self._draft_handle(session_id)
+        record = typed_line.RECORDS.get(handle) if handle else None
+        if record is not None and record.state == typed_line.ENTERED:
+            record.superseded = True
+            if record.composed:
+                record.state = typed_line.HELD_BACK
+            else:
+                del typed_line.RECORDS[handle]
         asyncio.get_running_loop().create_task(
-            self._retype_after_reload(session_id, line, from_phone))
+            self._retype_after_reload(session_id, line, from_phone, origin))
+
+    async def _retype_as_sent(self, session_id: str, line: str,
+                              from_phone: bool, origin) -> tuple:
+        """The retype, still from whoever sent the first line (`origin`, its
+        record): the Chief Agent's own stays his, so one that sticks again is
+        cleared and told to him, not left as a person's."""
+        if origin is None or not origin.composed:
+            return await self.terminal_input(session_id, line,
+                                             from_phone=from_phone)
+        stamps = self.__dict__.setdefault("_typed_delegate", {})
+        carried = None
+        if origin.sender == "chief":
+            carried = {"token": origin.token, "kind": origin.delegate_kind,
+                       "route": origin.route, "text": input_draft.fold(line)}
+            stamps[session_id] = carried
+        detail = ""
+        try:
+            with steering.composing():
+                ok, detail = await self.terminal_input(
+                    session_id, line, from_phone=from_phone)
+            return ok, detail
+        finally:
+            # A line still queued in its lane is stamped when it is typed.
+            if (carried is not None and stamps.get(session_id) is carried
+                    and detail != steering.STEER_QUEUED_NOTE):
+                del stamps[session_id]
 
     async def _retype_after_reload(self, session_id: str, line: str,
-                                   from_phone: bool) -> None:
+                                   from_phone: bool, origin=None) -> None:
         """`_typed_line_fate`'s retype: a pause for the reloaded CLI to draw
         its input box, then the line through `terminal_input` with every
         refusal it has (a dialog up after the reload refuses it, never
@@ -14466,8 +15292,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 detail = TERMINAL_DRAFT_REFUSAL
                 continue
             try:
-                ok, detail = await self.terminal_input(
-                    session_id, line, from_phone=from_phone)
+                ok, detail = await self._retype_as_sent(
+                    session_id, line, from_phone, origin)
             except Exception:
                 logger.warning("retype into %s failed", session_id[:12],
                                exc_info=True)
@@ -14688,9 +15514,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if self._is_chief_session(sid):
                     assigned[sid] = self._identities.name_for(sid, chief=True)
                     self._identities.touch(sid)
-                else:
+                    continue
+                if not (self._is_scout_session(sid)
+                        or self._is_delivery_session(sid)):
                     leads.append(sid)
-                continue
+                    continue
+                # Scout and the Delivery Lead wear an ordinary cast name,
+                # never one of the four Leads' faces.
             if sid in held and held[sid] in (*identity.LEAD_FACES, identity.CHIEF_FACE):
                 pending.append(sid)
             elif sid in held:
@@ -14728,6 +15558,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for _tab, entry, _term, sid in self._open_lead_tabs():
             if (not sid or sid in drawn or sid in assigned
                     or entry.get("chief") or entry.get("support")
+                    or entry.get("scout") or entry.get("delivery")
                     or len(lead_faces) >= len(identity.LEAD_FACES)):
                 continue
             face = self._identities.name_for(sid, taken=lead_faces, mission=True)
@@ -15299,6 +16130,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # And a Review & merge whose reviewer ended, or stopped on a usage
         # limit, with no verdict: the card keeps its place or says it stopped.
         try:
+            await self._batch_sweep()
+        except Exception:
+            logger.debug("joined-card sweep failed", exc_info=True)
+        try:
             await self._settle_ended_reviews()
         except Exception:
             logger.debug("ended review settle failed", exc_info=True)
@@ -15313,6 +16148,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_fast_tracks()
         except Exception:
             logger.debug("fast track sweep failed", exc_info=True)
+        # And what is waiting to be said to the Delivery Lead.
+        try:
+            await self._flush_factory()
+        except Exception:
+            logger.debug("factory sweep failed", exc_info=True)
         # And a Fix helper that has said `## Merge ready`: its terminal is
         # the only thing holding the card on FIXING….
         try:
@@ -16936,6 +17776,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             restored.append(sid)
             kind = ("main" if _tab == "main"
                     else "chief" if entry.get("chief")
+                    else "scout" if entry.get("scout")
+                    else "delivery" if entry.get("delivery")
                     else "support" if entry.get("support") else "extra")
             logger.info("Session %s: its %s lead tab still runs; row restored",
                         sid[:12], kind)
@@ -17108,6 +17950,33 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _scratch_live_ids(self) -> frozenset:
         """Every session id Dark Army holds as live, read on the loop."""
         return frozenset(self._session_states) | frozenset(self._agent_records)
+
+    def _scratch_needs_record(self, sid: str) -> bool:
+        """Can live session `sid` have a scratchpad record? False only for a
+        Codex or Grok row or tombstone and a background roster row with no
+        process: none of those writes one, and waiting for it would hold the
+        numbered folders for ever. Called on the scratch worker: `dict.get`
+        reads only."""
+        state = self._session_states.get(sid)
+        if state is not None:
+            return state.get("provider") not in ("codex", "grok")
+        record = self._agent_records.get(sid)
+        if record is not None:
+            return not (record.is_background and record.pid is None)
+        tomb = self._finished.get(sid)
+        stub = tomb.get("stub") if isinstance(tomb, dict) else None
+        if isinstance(stub, dict) and stub.get("provider") in ("codex", "grok"):
+            return False
+        return True
+
+    def _scratch_running_sessions(self) -> session_registry.RegistryReading:
+        """Every account's running-session list, read afresh (never
+        `_registry_cached`): `_evict_stale_sessions` forgets sessions that are
+        still running. Called on the scratch worker; `launch_accounts` is
+        replaced whole, never mutated."""
+        return session_registry.read_registry_strict(
+            [session_registry.SESSIONS_DIR,
+             *BobDaemon._account_dirs(self, "sessions")])
 
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()
@@ -17940,10 +18809,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def unpair_device(self, device_id: str) -> tuple:
         """Forget one phone — ledger *and* away channel, so revocation bites
         mid-window: the connector re-reads the key per frame, and a deleted
-        key makes the next envelope fail closed. ``(ok, detail)``."""
-        ok, detail = devices.unpair(device_id)
+        key makes the next envelope fail closed. Then hang up whatever it
+        holds open at home, a terminal stream or an arriving upload, with
+        nothing awaited in between. A removal that cannot be saved cuts
+        nothing. ``(ok, detail)``."""
+        did = str(device_id or "").strip()
+        bot = devices.is_bot(did)
+        ok, detail = devices.unpair(did)
         if ok:
-            relay.forget(device_id)
+            relay.forget(did)
+            api = getattr(self, "_api", None)
+            terminals, uploads = (api.hang_up_device(did)
+                                  if api is not None else (0, 0))
+            self.track_event("phone_unpaired", {
+                "terminals": terminals, "uploads": uploads, "bot": bot})
         return ok, detail
 
     def set_bot_access(self, device_id: str, side: str, mode: str, *,
@@ -18084,7 +18963,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_maintenance_task", "_backup_task",
+                         "_maintenance_task", "_factory_task", "_scout_task",
+                         "_backup_task",
                          "_offsite_task",
                          "_analytics_review_task")
 
@@ -18126,6 +19006,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         except Exception:
             logger.debug("review+merge state not saved at shutdown",
                          exc_info=True)
+        if typed_line.RECORDS or self.__dict__.get("_typed_unloaded"):
+            await self._save_typed_lines()
+        await self._cancel_and_wait(self.__dict__.get("_typed_watch"))
         # Only a daemon that measured something has anything to write down.
         if self.__dict__.get("_vitals_at") is not None:
             await asyncio.get_running_loop().run_in_executor(
@@ -18204,6 +19087,14 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The steering lanes, before any store closes: the entry typing now
         # gets a moment to finish, a queued one stays on disk.
         await self._stop_steering()
+        # Phone presses still running, after the lanes (a press waiting on
+        # one hears the lane's own answer first) and before any store closes.
+        if self._api is not None:
+            try:
+                await self._api.finish_presses()
+            except Exception:
+                logger.debug("running presses not finished at shutdown",
+                             exc_info=True)
 
         if self._leader is not None:
             await self._leader.close()
@@ -18325,12 +19216,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if self._headless:
             self._stop_on_signals()
 
+        # Before any door opens: a save made first would write over it.
+        await self._factory_load()
         await self._socket.start()
         self._hand_terminals_the_hook_door()
         # Before the attach, which starts a broker that overwrites the pid
         # file the last one left.
         if self._pty.persist:
             await self._look_for_missed_stops(cut_off)
+        await self._read_typed_lines()
         try:
             await self._pty.attach()
         except Exception:
@@ -18345,6 +19239,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # terminal that never was there.
         self._readmit_hosted_quiet_sessions()
         self._retire_hostless_sessions()
+        await self._load_typed_lines()
         self._adopt_review_terminals()
         # Review & merge in flight when the last run stopped (a Rebuild &
         # restart mid-batch): taken back before the first snapshot.
@@ -18373,6 +19268,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # bare `BobDaemon()`. It acts only while the person's switch is on.
         self._maintenance_task = asyncio.create_task(
             self._maintenance_scheduler())
+        self._scout_task = asyncio.create_task(self._scout_watch())
+        self._factory_task = asyncio.create_task(self._factory_watch())
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.
         self._magpie_start()
@@ -18486,6 +19383,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 await self._fast_restore()
             except Exception:
                 logger.warning("fast tracks not restored", exc_info=True)
+            try:
+                await self._factory_restore()
+            except Exception:
+                logger.warning("factory fixes not restored", exc_info=True)
             await loop.run_in_executor(None, self._refresh_board_state)
             # Announce it once at startup. The reconcile only publishes when
             # something *changed*, so without this the menu bar's ready count

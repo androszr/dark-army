@@ -309,6 +309,21 @@ struct VitalsHistory: Decodable, Equatable {
 /// The dashboard's rules, Foundation-only so a test can table them. The
 /// view draws these and decides none of them.
 enum DashboardRules {
+    /// The dashboard Map's rows: the project's live agents, then Lead Agents'
+    /// live rows and every finished one, sorted together by start so a Lead
+    /// keeps its place when it finishes. `FleetMap.mapRows` keeps a finished
+    /// row only while its tab is open.
+    static func mapRows(project: [SectionRow], missions: [SectionRow],
+                        finished: [Agent], mission: MissionSection) -> [SectionRow] {
+        let upper = FleetFold.byStart(
+            missions + finished.map { SectionRow(agent: $0, category: .finished) })
+        return FleetMap.mapRows(project + upper,
+                                sessionId: { $0.agent.sessionId },
+                                originBy: { $0.agent.originBy },
+                                category: { $0.category },
+                                mission: mission)
+    }
+
     /// One meter on the machine strip.
     struct Gauge: Equatable {
         let label: String
@@ -1204,5 +1219,63 @@ struct ModelRouterSection: Decodable, Equatable {
         models = c.value(.models, [])
         caveat = c.value(.caveat, "")
         keySet = c.value(.keySet, false)
+    }
+}
+
+/// The `factory` section of `/api/state` (`factory_flow.section`): how work
+/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// drawn as it is. Every key tolerant; an absent section reads as unavailable.
+struct FactorySection: Decodable, Equatable {
+    struct Station: Decodable, Equatable, Identifiable {
+        var id = ""
+        var label = ""
+        var line = ""
+        var worst = false
+
+        enum CodingKeys: String, CodingKey { case id, label, line, worst }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            label = c.value(.label, "")
+            line = c.value(.line, "")
+            worst = c.value(.worst, false)
+        }
+    }
+
+    struct Fix: Decodable, Equatable, Identifiable {
+        var id = ""
+        var title = ""
+        var line = ""
+
+        enum CodingKeys: String, CodingKey { case id, title, line }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = c.value(.id, "")
+            title = c.value(.title, "")
+            line = c.value(.line, "")
+        }
+    }
+
+    var available = false
+    /// Its conversation is open.
+    var open = false
+    /// The person's switch for its own fixes on main.
+    var landing = false
+    var stations: [Station] = []
+    var fixes: [Fix] = []
+
+    enum CodingKeys: String, CodingKey { case available, open, landing, stations, fixes }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        open = c.value(.open, false)
+        landing = c.value(.landing, false)
+        stations = c.value(.stations, [])
+        fixes = c.value(.fixes, [])
     }
 }

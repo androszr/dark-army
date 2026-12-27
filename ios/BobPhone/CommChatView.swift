@@ -46,6 +46,8 @@ struct CommChatView: View {
     /// working sign over it (the Chief's and a lead's chat). False, the
     /// agent sheet: its own dock, permission card and working line.
     var asksInField: Bool = false
+    /// A page of the look around the chat, which keeps its own ask cards.
+    var followsLook: Bool = false
     @Environment(\.colorScheme) private var scheme
     /// The chat's reply size: the body type, growing with the person's text.
     @ScaledMetric(relativeTo: .body) private var replyBase: CGFloat = 17
@@ -320,6 +322,7 @@ struct CommChatView: View {
                                                                  heldFrom: held.from) > 0) {
                 // The top is never the bottom, whichever is heard first.
                 setAtBottom(false)
+                keeper.leaveEnd()
                 showEarlier(bubbles, proxy)
             })
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
@@ -406,7 +409,7 @@ struct CommChatView: View {
         }
         .background(ChatInk.bg)
         // The agent sheet around this chat is the old dark one.
-        .environment(\.colorScheme, asksInField ? scheme : .dark)
+        .environment(\.colorScheme, asksInField || followsLook ? scheme : .dark)
         .overlay(alignment: .top) {
             if copied {
                 Text(Self.copiedWord)
@@ -1003,7 +1006,8 @@ struct CommChatView: View {
                 .foregroundStyle(ChatInk.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if !ask.isEmpty {
+            // The box says its own question, one at a time.
+            if !ask.isEmpty, row?.0.question.options.isEmpty ?? true {
                 Text(ask)
                     .font(Theme.Text.body.prose(.medium))
                     .foregroundStyle(ChatInk.text)
@@ -1011,7 +1015,8 @@ struct CommChatView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let agent = row?.0 {
-                AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)
+                AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)
+                    .environment(\.colorScheme, .dark)
             }
         }
         .chatAskCard()
@@ -1348,6 +1353,16 @@ struct ChatFollowsBottom: ViewModifier {
                 case .stay: break
                 }
             }
+            // The arrival above is only the quick way: once the chat has
+            // come to rest, where it rests decides.
+            .onAppear {
+                keeper.rested = { behind in
+                    changed(true)
+                    if behind { follow() }
+                }
+            }
+            // The closure holds this view, and so the keeper: let it go.
+            .onDisappear { keeper.rested = nil }
         } else {
             content
         }
@@ -1366,6 +1381,10 @@ struct ChatFollowsBottom: ViewModifier {
 final class ChatPlaceKeeper {
     /// Whether the reader is scrolled up: only then is the place held.
     var reading: () -> Bool = { false }
+    /// A reader scrolled up whose chat has come to rest at the end, with no
+    /// finger or fling on it, whatever was heard on the way; `behind` when
+    /// the end has moved on since (`confirmRest`). Unset before iOS 18.
+    var rested: ((_ behind: Bool) -> Void)?
 
     private struct Held {
         let id: Int
@@ -1402,6 +1421,11 @@ final class ChatPlaceKeeper {
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
+    /// Whether the reader's own moves have reached the end
+    /// (`CommChat.reachedEnd`), and where the chat was last seen.
+    private var reachedEnd = false
+    private var lastGap: CGFloat = 0
+    private var lastTop: CGFloat = 0
     private var offsetWatch: NSKeyValueObservation?
     private var commitWatch: CFRunLoopObserver?
 
@@ -1474,6 +1498,7 @@ final class ChatPlaceKeeper {
     func attach(_ scroll: UIScrollView) {
         guard self.scroll !== scroll else { return }
         detach()
+        reachedEnd = false
         self.scroll = scroll
         offsetWatch = scroll.observe(\.contentOffset) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.scrolled() }
@@ -1501,7 +1526,11 @@ final class ChatPlaceKeeper {
     func release() {
         held = []
         arrival = nil
+        reachedEnd = false
     }
+
+    /// The reader is at the top now, not at an end once reached.
+    func leaveEnd() { reachedEnd = false }
 
     /// The geometry says a reader who was not following has reached the
     /// end. It is read before the place is put back, so content folding
@@ -1532,30 +1561,73 @@ final class ChatPlaceKeeper {
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating
     }
 
+    /// How far the reader is from the end.
+    private var gap: CGFloat {
+        guard let scroll else { return 0 }
+        return scroll.contentSize.height + scroll.adjustedContentInset.bottom
+            - (scroll.contentOffset.y + scroll.bounds.height)
+    }
+
     private func scrolled() {
-        guard !correcting, measure() == shape else { return }
+        guard !correcting else { return }
+        let own = measure() == shape
+        // A new size alone can move the offset too, and is no move.
+        let at = scroll?.contentOffset.y ?? 0
+        if own || abs(at - lastTop) > 0.25 {
+            reachedEnd = CommChat.reachedEnd(reachedEnd, gap: Double(gap), from: Double(lastGap),
+                                             resized: !own)
+        }
+        lastGap = gap
+        lastTop = at
+        guard own else { return }
         capture()
     }
 
     private func confirmArrival() {
-        guard let arrived = arrival, let scroll else { return }
+        guard let arrived = arrival, scroll != nil else { return }
         arrival = nil
-        let gap = scroll.contentSize.height + scroll.adjustedContentInset.bottom
-            - (scroll.contentOffset.y + scroll.bounds.height)
         guard gap <= CommChat.bottomSlack else { return }
         DispatchQueue.main.async { arrived() }
     }
 
+    /// The chat has settled: where it rests decides, so an arrival that was
+    /// missed (a message or a resize in the same turn, or under a finger) is
+    /// put right. Asked again a turn later, outside the layout pass.
+    private func confirmRest() {
+        lastGap = gap
+        lastTop = scroll?.contentOffset.y ?? 0
+        guard rested != nil, restsAtEnd else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.restsAtEnd else { return }
+            self.rested?(Double(self.gap) > CommChat.bottomSlack)
+        }
+    }
+
+    private var restsAtEnd: Bool {
+        scroll?.window != nil && reading() && !moving
+            && CommChat.restsAtEnd(gap: Double(gap), reachedEnd: reachedEnd)
+    }
+
     private func settle() {
         guard let scroll, scroll.window != nil else { return }
-        defer { confirmArrival() }
+        defer {
+            confirmArrival()
+            confirmRest()
+        }
+        if moving, !reading(), let kept = anchorMark(), rowsMoved() {
+            // A finger on a chat at its end: what lands below, and the oldest
+            // row that leaves above for it, move no word from under it. The
+            // end is followed once it lifts (`confirmRest`), also when the
+            // finger only rested there and moved nothing.
+            if lastGap <= CommChat.bottomSlack { reachedEnd = true }
+            scroll.layoutIfNeeded()
+            let moved = top(of: kept.mark) - kept.y
+            if abs(moved) > 0.25 { move(to: scroll.contentOffset.y + moved) }
+            capture()
+            return
+        }
         guard reading(), !held.isEmpty else {
-            let now = [scroll.contentSize.height, scroll.bounds.height,
-                       scroll.contentOffset.y, top(of: scroll)]
-            if held.isEmpty || now != seen {
-                capture()
-                seen = now
-            }
+            if held.isEmpty || sight(scroll) != seen { capture() }
             return
         }
         scroll.layoutIfNeeded()
@@ -1593,6 +1665,13 @@ final class ChatPlaceKeeper {
         }
         shape = measure()
         offset = scroll.contentOffset.y
+    }
+
+    /// The rows changed since the place was last read, not only the frame. One
+    /// leaving above for an equal one below changes no height.
+    private func rowsMoved() -> Bool {
+        let now = measure()
+        return abs(now.content - shape.content) > 0.25 || abs(now.anchor - shape.anchor) > 0.25
     }
 
     @discardableResult
@@ -1635,6 +1714,13 @@ final class ChatPlaceKeeper {
         held = ordered.map { Held(id: $0.id, y: $0.y) }
         shape = measure()
         offset = scroll.contentOffset.y
+        // Every capture says so, whichever way it came: a chat back at a spot
+        // seen long ago must not keep the places read somewhere else since.
+        seen = sight(scroll)
+    }
+
+    private func sight(_ scroll: UIScrollView) -> [CGFloat] {
+        [scroll.contentSize.height, scroll.bounds.height, scroll.contentOffset.y, top(of: scroll)]
     }
 
     private func measure() -> Shape {

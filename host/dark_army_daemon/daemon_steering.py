@@ -22,7 +22,7 @@ import time
 from collections import deque
 from typing import NamedTuple, Optional
 
-from . import session_io, steering
+from . import devices, lead_route, session_io, steering
 
 logger = logging.getLogger("dark-army.steering")
 
@@ -86,7 +86,8 @@ class SteeringMixin:
 
     async def _steer(self, kind: str, session_id: str, payload: dict, *,
                      work=None, key: Optional[str] = None, twin: bool = True,
-                     placed: Optional[list] = None) -> tuple:
+                     placed: Optional[list] = None,
+                     on_removed=None) -> tuple:
         """Type `kind` into `session_id`, after anything already waiting for
         it. `(ok, detail)`: the body's own answer, or
         `STEER_QUEUED_NOTE` when the wait passes
@@ -95,7 +96,9 @@ class SteeringMixin:
         `work` is a memory-only coroutine function run in place of the
         kind's body; `key` names a lane that is not the session's. `twin`
         False never joins a replayed entry saying the same words (a resend);
-        `placed` receives the entry once it is in the lane to stay."""
+        `placed` receives the entry once it is in the lane to stay.
+        `on_removed` is awaited if the entry is refused at its turn because
+        its device was removed."""
         from_door = steering.take_from_door()
         lanes = self._steering_lanes()
         key = key or self._steer_lane_key(session_id)
@@ -130,7 +133,8 @@ class SteeringMixin:
         entry = steering.Entry(
             kind=kind, session_id=session_id, payload=dict(payload or {}),
             source=caller.source, dedupe=caller.dedupe, created_at=now,
-            work=work, from_door=from_door,
+            work=work, from_door=from_door, device=caller.device,
+            on_removed=on_removed,
             composed=steering.COMPOSED.get())
         # The place in the lane is taken now, before any store write, so
         # arrival order is the order of the calls.
@@ -159,10 +163,23 @@ class SteeringMixin:
                                composed=steering.COMPOSED.get())
         return lanes.submit(key, entry)
 
-    def _steer_raw(self, key: str, write) -> tuple:
+    def _steer_raw(self, key: str, write, session_id: str = "") -> tuple:
         """Raw keys: written at once on an idle lane, in order behind
-        anything else."""
-        return self._steering_lanes().offer_raw(key, write)
+        anything else. A device's keys that wait are refused at their turn
+        once that device is removed."""
+        caller = steering.CALLER.get()
+        device = caller.device
+        if not device:
+            return self._steering_lanes().offer_raw(key, write)
+
+        def checked() -> tuple:
+            if not devices.is_paired(device):
+                return False, steering.STEER_REMOVED_REFUSAL
+            if caller.bot:
+                self._fast_bot_keys(key.removeprefix("pty:"), session_id)
+            return write()
+
+        return self._steering_lanes().offer_raw(key, checked)
 
     async def _steer_wait(self, future) -> tuple:
         """Await an entry without owning it: a caller that gives up (the
@@ -215,6 +232,10 @@ class SteeringMixin:
                 # So a replay after a restart is still a person's own words.
                 # No body reads it, and an older build ignores it.
                 stored = {**stored, "from_door": True}
+            if entry.device:
+                # So a replay after a restart is still refused once that
+                # device is removed.
+                stored = {**stored, "device": entry.device}
             row = await self._board_call("steer_enqueue", {
                 "session_id": entry.session_id, "kind": entry.kind,
                 "source": entry.source, "dedupe": entry.dedupe,
@@ -287,6 +308,19 @@ class SteeringMixin:
                                      steering.STEER_NOT_DELIVERED_WHY)
             await self._steer_surface_entry(entry, "not_delivered", "")
             return False, steering.STEER_NOT_DELIVERED_WHY
+        if entry.device and not devices.is_paired(entry.device):
+            why = steering.STEER_REMOVED_REFUSAL
+            self._steer_note_entry(entry, "refused", why)
+            await self._steer_settle(entry, "refused", False, why)
+            if entry.replayed:
+                await self._steer_surface_entry(entry, "not_delivered", why)
+            if entry.on_removed is not None:
+                try:
+                    await entry.on_removed()
+                except Exception:
+                    logger.warning("steering: could not tell the sender of a "
+                                   "%s entry", entry.kind, exc_info=True)
+            return False, why
         intent = ""
         if entry.recorded and kd is not None and kd.journal == "steer":
             # The words are never in the journal payload.
@@ -429,8 +463,14 @@ class SteeringMixin:
             if record.kind in _CARD_KINDS:
                 card = await self._board_call(
                     "get", str(payload.get("card_id") or ""))
-                if (not card
-                        or str(card.get("session_id") or "") != session_id):
+                lead = payload.get("lead")
+                if (card and isinstance(lead, dict)
+                        and lead.get("target") == lead_route.RUN_REVIEW):
+                    # A Lead's note to the review is that session's still.
+                    now = self._lead_review_session(str(card.get("id") or ""))
+                else:
+                    now = str((card or {}).get("session_id") or "")
+                if not card or now != session_id:
                     return False, steering.STEER_RESEND_MOVED
             with steering.calling(steering.Caller("mac", "", from_door=True)):
                 ok, detail = await self._steer(
@@ -594,7 +634,9 @@ class SteeringMixin:
                 handle=handle, can_resend=can_resend)
             kept = None
             if can_resend:
-                kept = {k: v for k, v in payload.items() if k != "from_door"}
+                # `device` too: a later Send again is the desk's own press.
+                kept = {k: v for k, v in payload.items()
+                        if k not in ("from_door", "device")}
             stamp = time.time() if now is None else float(now)
             memory = self.__dict__.setdefault("_steer_undelivered", {})
             memory.setdefault(
@@ -787,7 +829,9 @@ class SteeringMixin:
                     id=str(row["id"]), action_id=str(row.get("action_id") or ""),
                     replayed=True, recorded=True,
                     from_door=bool((row.get("payload") or {}).get(
-                        "from_door")))
+                        "from_door")),
+                    device=str((row.get("payload") or {}).get("device")
+                               or ""))
                 lanes.submit(key, entry, force=True)
                 rep["replayed"] += 1
         logger.info("steering: %d replayed, %d not delivered, %d interrupted, "

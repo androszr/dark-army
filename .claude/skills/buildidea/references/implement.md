@@ -8,7 +8,7 @@ verify → bug scan → conditional integration review → conditional security
 review → last check → handoff. The plan file is the whole brief, and the session that wrote
 it is gone.
 
-The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` answers what is next, advisory only. Where the map and this file disagree this file wins, and `host/tests/test_ship_step_map.py` fails.
+The steps and branches below, and in the Phase 0 and failure rows of `references/common.md`, are also declared in `.claude/skills/buildidea/step-map.json`; `python3 .claude/skills/buildidea/step_map.py next` says the next, advisory only. Where they disagree this file wins and `test_ship_step_map.py` fails.
 
 ## Phase 6: implement
 
@@ -331,7 +331,7 @@ edit. The 6f verdict stands; an `AT THE FULL RUN` row "runs at the merge".
 1. `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh reuse pytest-full`.
 2. On `RERUN`, this session runs `SCRATCH="$SCRATCH" bash
    .claude/skills/buildidea/gate.sh run pytest-full <last dispatch> --closing
-   -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` and waits. `--closing`
+   -- .venv/bin/pytest -q -n 8 -p no:cacheprovider`. `--closing`
    has its own budget, which only a red run spends.
 3. Continue the same `bc-verifier` where the harness can, else spawn one, with
    the 6f packet and `pass: closing`; window open (`exempt.py on`). It runs
@@ -350,7 +350,7 @@ on the last code; the closing verifier gets `repaired: yes`.
 
 Run gates reached by the final delta:
 
-- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched and guard tests; `full` means the picker failed and becomes `pytest-full`)
+- While fixing: `pytest-targeted` on the failing ids, then `gate.sh run pytest-touched <dispatch>` (no command: the touched tests and guards; `full`: the picker failed, run `pytest-full`)
 - While building or fixing `panel/` or `ios/`: `gate.sh run swift-targeted|phone-targeted <dispatch> -- <Class>…`, the test classes the change edits and those naming a type it changes
 - Off a card branch, once (Phase 6.10): `cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` — eight workers, never one per core
 - Python: `cd host && .venv/bin/python -m compileall -q -x agent_pack dark_army_daemon dark_army_menubar`
@@ -374,8 +374,8 @@ which `gate.sh run` applies to `pytest-full`, `swift` and `phone` (and the two `
 (exit 75), or a run the line ended (exit 76), is not an attempt.
 
 Every run goes through `gate.sh run`; the implementer's order, budgets and
-`gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). A
-Swift build is waited on.
+`gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). Start
+one that queues in the background and end the turn.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback
