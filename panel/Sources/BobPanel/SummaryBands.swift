@@ -42,7 +42,7 @@ struct NeedsYouBand<Bars: View>: View {
     static func kind(permission: Bool, choices: Bool) -> String {
         if permission { return "PERMISSION" }
         if choices { return "QUESTION" }
-        return "STOPPED"
+        return "YOUR TURN"
     }
 
     /// The ask's own words, when the bars below do not already carry them:

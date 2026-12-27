@@ -79,15 +79,10 @@ final class AgentsRulesTests: XCTestCase {
 
     func testTheEndWords() {
         func word(_ group: AgentsRules.Group, _ bucket: String, left: String = "",
-                  finish: String = "", turn: Bool = false) -> String {
+                  finish: String = "") -> String {
             AgentsRules.endWord(group: group, bucket: bucket, finishWord: finish,
-                                waited: "4 min", left: left, running: "12 min",
-                                yourTurn: turn).words
+                                waited: "4 min", left: left, running: "12 min").words
         }
-        XCTAssertEqual(word(.resting, "sleeping", turn: true), "Your turn")
-        XCTAssertEqual(word(.resting, "sleeping"), "")
-        XCTAssertEqual(word(.resting, "finished", turn: true), "Done")
-        XCTAssertEqual(word(.waiting, "waiting", turn: true), "4 min")
         XCTAssertEqual(word(.waiting, "waiting"), "4 min")
         XCTAssertEqual(word(.working, "running",
                             left: AgentsRules.timeLeft(remainingSeconds: 480, over: false)),
