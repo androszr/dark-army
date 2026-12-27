@@ -80,11 +80,14 @@ enum MagpieEntry {
         }
     }
 
-    static func tooLong(_ text: String) -> Bool { text.count > cap }
+    /// The cap is the question's; a link has its own, in `isWebLink`.
+    static func tooLong(_ text: String) -> Bool {
+        text.count > cap && !isWebLink(text)
+    }
 
-    /// The count once it is near the end, else empty.
+    /// The count once a question is near the end, else empty.
     static func counter(_ text: String) -> String {
-        text.count > cap - 200 ? "\(text.count) / \(cap)" : ""
+        text.count > cap - 200 && !isWebLink(text) ? "\(text.count) / \(cap)" : ""
     }
 
     /// The one recent link whose title is exactly the source's; nil when none

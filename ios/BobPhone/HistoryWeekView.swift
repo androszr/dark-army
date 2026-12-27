@@ -119,6 +119,8 @@ struct HistoryWeekView: View {
     @State private var finished: [BoardCard] = []
     @State private var finishedKnown: Bool
     @State private var finishedStamp = ""
+    /// The cards the last whole read was asked about; nil before one.
+    @State private var checked: Set<String>?
     @State private var lookingUp = false
     @State private var counted: Bool
     @State private var openDay: HistoryDay?
@@ -266,6 +268,7 @@ struct HistoryWeekView: View {
             + client.snapshot.board.doneViewToken
             + "/" + fold.lines.map(\.id).joined(separator: ",")
         guard !finishedKnown || stamp != finishedStamp else { return }
+        let ids = Set(fold.lines.map(\.id))
         lookingUp = true
         defer { lookingUp = false }
         guard let found = await client.finishedCards() else {
@@ -275,6 +278,7 @@ struct HistoryWeekView: View {
         finished = found.complete ? found.cards
             : PhoneClient.spliceDone(found.cards, archive: finished)
         finishedKnown = found.complete
+        if found.complete { checked = ids }
         finishedStamp = stamp
         resolveNames()
     }
@@ -500,7 +504,8 @@ struct HistoryWeekView: View {
     private func row(_ line: HistoryWeekCardLine) -> HistoryCardRow {
         HistoryCardRow(id: line.id, name: names[line.id], cost: line.token,
                        reported: line.reported, phases: line.phases,
-                       finishedKnown: finishedKnown)
+                       finishedKnown: HistoryRules.lookedFor(
+                        line.id, known: finishedKnown, checked: checked))
     }
 
     private func open(_ key: String) {
