@@ -21,6 +21,7 @@ final class TerminalTabRulesTests: XCTestCase {
 
     private func card(_ column: String, kind: String = "") -> BoardCard {
         var card = BoardCard()
+        card.sessionId = "s"
         card.column = column
         card.kind = kind
         return card
@@ -79,22 +80,74 @@ final class TerminalTabRulesTests: XCTestCase {
                        "The session ends. The goal stays in In progress. This cannot be undone.")
     }
 
+    /// A card put back by hand is still its session's: the close finishes it.
     func testAnotherCardAndNone() {
-        XCTAssertEqual(words(ask(agent(canClose: true), card("prep")))?.detail,
-                       "The session ends. Its card stays where it is. This cannot be undone.")
-        XCTAssertEqual(words(ask(agent(canClose: true), nil))?.detail,
-                       "The session ends. This cannot be undone.")
+        func said(_ card: BoardCard?) -> String? {
+            words(ask(agent(canClose: true), card))?.detail
+        }
+        XCTAssertEqual(said(card("backlog")),
+                       "The session ends. Its card moves to Done with it. This cannot be undone.")
+        var planned = card("prep")
+        planned.sessionId = ""
+        var asking = card("backlog")
+        asking.decisionDue = true
+        for card in [card("done"), planned, asking] {
+            XCTAssertEqual(said(card),
+                           "The session ends. Its card stays where it is. This cannot be undone.")
+        }
+        XCTAssertEqual(said(nil), "The session ends. This cannot be undone.")
     }
 
-    func testAnEndedSessionWithNoCardIsNotAskedAbout() {
+    /// One press where no card moves; a question naming the card where one does.
+    func testAnEndedSessionIsAskedAboutOnlyWhereItsCardWouldMove() {
         func ask(_ agent: Agent, _ card: BoardCard?) -> TerminalCloseRule.Ask {
             TerminalCloseRule.ask(agent: agent, card: card, permissionOpen: false, name: "Vex",
                                   ended: true)
         }
-        XCTAssertEqual(ask(agent(canClose: true), nil), .now)
-        XCTAssertNotNil(words(ask(agent(canClose: true), card("in_progress"))),
-                        "a card may move with it, so it is asked")
+        var planned = card("prep")
+        planned.sessionId = ""
+        for card in [nil, card("done"), planned, card("in_progress", kind: "goal")] {
+            XCTAssertEqual(ask(agent(canClose: true), card), .now)
+        }
+        XCTAssertEqual(words(ask(agent(canClose: true), card("in_progress")))?.detail,
+                       "The session ends. Its card is finished with it, or goes back to Backlog "
+                       + "if nothing was built. This cannot be undone.")
+        XCTAssertEqual(words(ask(agent(canClose: true), card("backlog", kind: "goal")))?.detail,
+                       "The session ends. Its card moves to Done with it. This cannot be undone.")
         XCTAssertNotNil(words(ask(agent(canStop: true), nil)), "a working one is never closed so")
+    }
+
+    /// A session that worked several cards: the open one is what a close moves.
+    func testTheOpenCardIsReadBeforeAFinishedOne() {
+        var board = Board()
+        board.cards = [card("done"), card("in_progress")]
+        XCTAssertEqual(TerminalCloseRule.card(for: "s", on: board)?.column, "in_progress")
+        board.cards = [card("done")]
+        XCTAssertEqual(TerminalCloseRule.card(for: "s", on: board)?.column, "done")
+        XCTAssertNil(TerminalCloseRule.card(for: "", on: board))
+    }
+
+    /// The agent's page and a window of its own: an ended session whose card
+    /// is In progress is asked about, and nothing is sent by that press.
+    @MainActor
+    func testTheCloserAsksWhereTheCardWouldMove() {
+        let client = DaemonClient()
+        var snap = Snapshot()
+        snap.generatedAt = 1
+        snap.agents.waiting = [agent(canClose: true)]
+        snap.board.cards = [card("in_progress")]
+        client.apply(snap, normalized: "one", via: "test")
+        let desk = TerminalTabDesk()
+        desk.note("s", ended: true)
+        let actions = RowActions()
+        let closer = TerminalCloser(session: "s", client: client, desk: desk, actions: actions)
+        closer.press(byKey: false)
+        XCTAssertEqual(desk.question?.tabId, "s")
+        XCTAssertNotNil(closer.question.wrappedValue)
+        XCTAssertFalse(actions.isWrappingUp(snap.agents.waiting[0]))
+        // Another agent's page never shows it.
+        XCTAssertNil(TerminalCloser(session: "t", client: client, desk: desk, actions: actions)
+            .question.wrappedValue)
     }
 
     @MainActor

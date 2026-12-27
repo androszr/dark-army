@@ -229,41 +229,36 @@ final class TerminalWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// The window's one view: the terminal in its frame, the question whether to
-/// close it, and the daemon's words where it refused.
-struct TerminalWindowRoot: View {
+/// *Close terminal* where one session's terminal is drawn by itself: a window
+/// of its own, an agent's page. The row is read again by session id at every
+/// press, so a press acts on that session and no other.
+@MainActor
+struct TerminalCloser {
     let session: String
-    @ObservedObject var client: DaemonClient
-    @ObservedObject var desk: TerminalTabDesk
-    @StateObject private var actions = RowActions()
-
-    private var row: Agent? { client.snapshot.agents.row(session: session)?.0 }
+    let client: DaemonClient
+    let desk: TerminalTabDesk
+    let actions: RowActions
 
     private var facts: TerminalCloseFacts? {
-        guard let agent = row else { return nil }
+        guard let agent = client.snapshot.agents.row(session: session)?.0 else { return nil }
         return TerminalCloseFacts(
-            agent: agent, card: client.snapshot.board.card(forSession: session),
+            agent: agent, card: TerminalCloseRule.card(for: session, on: client.snapshot.board),
             permissionOpen: client.snapshot.permissions.contains { $0.sessionId == session },
             name: name(agent),
             busy: actions.isWrappingUp(agent) || actions.isStopping(agent),
             ended: desk.ended.contains(session))
     }
 
-    private func name(_ agent: Agent) -> String {
+    func name(_ agent: Agent) -> String {
         TerminalTabWords.who(custom: PanelPlacement.terminalTabNames()[session] ?? "",
                              nickname: agent.nickname,
                              title: agent.cardTitle.isEmpty ? agent.project : agent.cardTitle)
     }
 
-    private var refusal: String {
-        if let words = desk.refusal?.words { return words }
-        return desk.closedHere[session] == nil ? "" : actions.refusals[session] ?? ""
-    }
-
-    private var question: Binding<LookAsk?> {
+    var question: Binding<LookAsk?> {
         let asked = desk.question
         return Binding(get: {
-            guard let asked, desk.question == asked else { return nil }
+            guard let asked, asked.tabId == session, desk.question == asked else { return nil }
             return LookAsk(id: "\(asked.tabId)#\(asked.generation)",
                            title: asked.words.title, detail: asked.words.detail,
                            act: asked.words.verb, keep: TerminalCloseRule.keep,
@@ -273,44 +268,7 @@ struct TerminalWindowRoot: View {
         })
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            if let agent = row {
-                if !refusal.isEmpty {
-                    LookRefused(words: refusal)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                }
-                TerminalPane(agent: agent, client: client, name: name(agent), asks: true,
-                             onEnded: { desk.note(session, ended: $0) },
-                             onClose: { press(byKey: false) },
-                             onReport: {
-                                 TerminalWindows.shared.onShowMain?()
-                                 NotificationCenter.default.post(name: .panelShowSession,
-                                                                 object: session)
-                             })
-            } else {
-                LookLoading("Waiting for this terminal")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .lookAsk(question)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Look.canvas)
-        .environment(\.terminalWindowName, session)
-        .preferredColorScheme(.dark)
-        .onChange(of: gone) { _, now in
-            if now { TerminalWindows.shared.window(session)?.close() }
-        }
-        .onChange(of: desk.keyRequest) { _, _ in press(byKey: true) }
-    }
-
-    /// The daemon answers and no longer lists the session.
-    private var gone: Bool {
-        row == nil && client.link == .live
-    }
-
-    private func press(byKey: Bool) {
+    func press(byKey: Bool) {
         desk.press(session, byKey: byKey, facts: facts) {
             actions.closeTerminal($0, client: client)
         }
@@ -325,6 +283,63 @@ struct TerminalWindowRoot: View {
                 actions.closeTerminal(agent, client: client)
             }
         }
+    }
+}
+
+/// The window's one view: the terminal in its frame, the question whether to
+/// close it, and the daemon's words where it refused.
+struct TerminalWindowRoot: View {
+    let session: String
+    @ObservedObject var client: DaemonClient
+    @ObservedObject var desk: TerminalTabDesk
+    @StateObject private var actions = RowActions()
+
+    private var row: Agent? { client.snapshot.agents.row(session: session)?.0 }
+
+    private var closer: TerminalCloser {
+        TerminalCloser(session: session, client: client, desk: desk, actions: actions)
+    }
+
+    private var refusal: String {
+        if let words = desk.refusal?.words { return words }
+        return desk.closedHere[session] == nil ? "" : actions.refusals[session] ?? ""
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let agent = row {
+                if !refusal.isEmpty {
+                    LookRefused(words: refusal)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                TerminalPane(agent: agent, client: client, name: closer.name(agent), asks: true,
+                             onEnded: { desk.note(session, ended: $0) },
+                             onClose: { closer.press(byKey: false) },
+                             onReport: {
+                                 TerminalWindows.shared.onShowMain?()
+                                 NotificationCenter.default.post(name: .panelShowSession,
+                                                                 object: session)
+                             })
+            } else {
+                LookLoading("Waiting for this terminal")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .lookAsk(closer.question)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.canvas)
+        .environment(\.terminalWindowName, session)
+        .preferredColorScheme(.dark)
+        .onChange(of: gone) { _, now in
+            if now { TerminalWindows.shared.window(session)?.close() }
+        }
+        .onChange(of: desk.keyRequest) { _, _ in closer.press(byKey: true) }
+    }
+
+    /// The daemon answers and no longer lists the session.
+    private var gone: Bool {
+        row == nil && client.link == .live
     }
 }
 

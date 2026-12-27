@@ -54,6 +54,8 @@ struct AgentDetailPane: View {
     /// The question the page opened on, or the person asked to answer: it is
     /// given the keyboard. One that arrives later never takes it.
     @State private var keysFor = ""
+    /// The close question of an ended terminal, and what was said about it.
+    @StateObject private var closeDesk = TerminalTabDesk()
 
     /// The tab drawn, derived from the session id on every pass and never
     /// copied into `@State`: a copy restored in an `onChange` would draw one
@@ -190,7 +192,27 @@ struct AgentDetailPane: View {
             .id(agent.sessionId)
     }
 
+    private var closer: TerminalCloser {
+        TerminalCloser(session: agent.sessionId, client: client, desk: closeDesk,
+                       actions: actions)
+    }
+
     private var terminal: some View {
+        VStack(spacing: 0) {
+            if let said = closeDesk.refusal, said.id == agent.sessionId {
+                LookRefused(words: said.words)
+                    .padding(.horizontal, Look.Size.edge)
+                    .padding(.vertical, 6)
+            }
+            terminalFrame
+        }
+        .lookAsk(closer.question)
+        // A question left behind is not asked again on the way back.
+        .onDisappear { closeDesk.question = nil }
+        .onChange(of: agent.sessionId) { _, _ in closeDesk.question = nil }
+    }
+
+    private var terminalFrame: some View {
         GeometryReader { geo in
             TerminalPane(agent: agent, client: client,
                          cols: PanelMetrics.terminalCols(forWidth: geo.size.width),
@@ -199,10 +221,10 @@ struct AgentDetailPane: View {
                          onInputFocus: onInputFocus,
                          onTerminalFocus: onTerminalFocus,
                          onAskHold: onAskHold,
-                         // Drawn once the session has ended: nothing runs, so
-                         // one press closes. The page's own Close still asks.
-                         onClose: agent.canClose
-                             ? { actions.closeTerminal(agent, client: client) } : nil,
+                         onEnded: { [id = agent.sessionId] in closeDesk.note(id, ended: $0) },
+                         // Drawn once the session has ended: one press closes
+                         // it, or asks where its card would move with it.
+                         onClose: agent.canClose ? { closer.press(byKey: false) } : nil,
                          onReport: { show(.summary) })
                 .frame(width: geo.size.width, height: geo.size.height)
         }

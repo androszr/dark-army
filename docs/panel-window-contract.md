@@ -501,8 +501,8 @@ the bottom, at most 720 wide and 60 % of the height, then it scrolls. It keeps n
 hint. A mouse press or a typed key in the terminal folds it to *Answer here*; a caret the pane took by itself does not, and a new question opens it. **A key belongs to one of them.** The bar takes the keyboard only by a press on it (*Answer
 here*, or beside its answers), and the terminal lets go of the caret first (`TerminalHandle.letGo`); nothing in it has a window-wide shortcut. While it has the keyboard the
 pane claims no caret (`askHolds`), also when the window comes back to the front. Escape on the bar gives the terminal the caret (`lookKeysLeft`), and that Escape held down
-is not typed at the agent (`TerminalFocus.stillHandedOver`). A Lead's terminal has the same bar. An ended session has one row under it: *Close terminal*, on an agent's page
-with one press since nothing runs, and, with a `workReport`, *Open the report*.
+is not typed at the agent (`TerminalFocus.stillHandedOver`). A Lead's terminal has the same bar. An ended session has one row under it: *Close terminal*, by the one close
+question below, and, with a `workReport`, *Open the report*.
 
 **The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
 project* opens Settings ▸ Projects), and git with no project chosen, each in its own words. **Git** is one toolbar button that says whether it is on: `ProjectGitPane` under
@@ -527,10 +527,10 @@ else `entries`' order; the phone's is unchanged). `OrderHold` holds the drawn or
 never changes the shown terminal (written into `terminalsSession` once drawn); closing the shown tab shows the right one, else the left.
 
 **One close question** (`TerminalCloseRule`) for ×, the menu, ⇧⌘W and ⌘W, a `lookAsk` at the tab (*Keep it* filled): with `can_close`, *Close Vex's terminal?* saying what
-happens to the card (In progress: finished, or back to Backlog if nothing was built; a goal stays; any other stays); else with `can_stop`, *Vex is still working*
+happens to the card (`CardFate`; In progress: finished, or back to Backlog if nothing was built; put back by hand but still this session's: to Done; a running goal, a Done card and one only being planned stay); else with `can_stop`, *Vex is still working*
 (*waiting for your answer* over a permission), *Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says
 so, a new case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping, or a rename in progress, is
-not asked; a session whose terminal said it ended, with no card, closes at once) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
+not asked; a session whose terminal said it ended closes at once where no card moves with it, on a tab, in its own window (`TerminalCloser`) and on an agent's page alike) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
 offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Move to a new window*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
 (`terminal_tab_names`, `panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing with the caret
 in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every key (`KeyRouter.popupKeepsKeys`).
@@ -671,18 +671,17 @@ working cell counts the scoped rows and their helpers (Lead Agents' under All on
 
 **The limits are dials, and the top bar carries their rings (21 Dec 2026).** The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
 account, the reset line short ("resets 22 Dec", the time only today, `UsageDialRules.shortReset`) so nothing is cut off. The top bar carries one small ring per
-window (`UsageTopBarRings`, each account's five hours then seven days; a 14pt ring with its figure beside it, the elapsed time a dot on the ring; the row fits
-in 136pt for two two-digit accounts and is no taller than the status tally capsule) just left of the bar's presses on every view, at the default layout priority.
-`ViewThatFits` tries all, the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account
-order). `UsageDialRules` is the only source of colour and thresholds, and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
-(`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
+window (`LookRings` in the window's toolbar: account letter, ring with the elapsed time a dot on it, figure, window) on every view. `ViewThatFits` tries all,
+the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account order); the compact
+toolbar shows the busiest one. A press on a ring opens the same row of dials in a popover (`UsageDialRow(place: .topBar)`). `UsageDialRules` is the only source
+of tiers and thresholds, and a dial opens `UsageDialDetails` through `UsageDialButton` in both places (`usage_dial_opened` carries `where`: `dashboard` or
+`top_bar`).
 
-**"+ Terminal" is a "+" beside the rings.** Right after `UsageTopBarRings` (and before Rebuild), on every view, `AdhocTerminalButton` is a 28pt square icon
-(`SettingsButton.hit`) with the hover text `+ Terminal`, spoken as New terminal; `.fixedSize()`, so the rings give way first. It is drawn only where
-`AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet hangs from `PanelView.scaffold`, not the Chief column, so it opens with that
-column hidden, and each open sends `new_terminal_opened` (`place`: `top_bar`). A bar too narrow for every view segment folds them into one menu (the shown view
-ticked, the terminals count kept while it fits, else one glyph); there the tally shortens, Rebuild becomes a glyph and the speed-up pill cuts its line, then
-keeps only Stop, rather than push ⋯ off or run under the window's own buttons.
+**"+ Terminal" is a "+" beside the rings.** The last thing in the rings' capsule (`LookRings.newTerminal`), on every view, with the hover text `+ Terminal`,
+spoken as New terminal. It is drawn only where `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet hangs from `PanelView.scaffold`,
+not the Chief column, so it opens with that column hidden, and each open sends `new_terminal_opened` (`place`: `top_bar`). A bar too narrow for every view
+segment folds them into one menu (the shown view ticked, the terminals count kept while it fits, else one glyph); there the tally shortens, Rebuild becomes a
+glyph and the speed-up pill cuts its line, then keeps only Stop, rather than push ⋯ off or run under the window's own buttons.
 
 **Nothing waiting is hidden silently.** The band lists the chosen project's asks and says "+2 elsewhere", whose press shows all projects; the needs-you cell
 counts every project and says "2 elsewhere", stays amber while anything waits anywhere, and the bar's count stays fleet-wide.

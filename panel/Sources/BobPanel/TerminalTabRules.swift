@@ -19,7 +19,7 @@ enum TerminalCloseRule {
         case stop(Words)
         /// Neither can be done; the words say why.
         case refuse(String)
-        /// It has ended and no card waits for it: closed without a question.
+        /// It has ended and no card moves with it: closed without a question.
         case now
     }
 
@@ -31,24 +31,60 @@ enum TerminalCloseRule {
         "\(name)'s session has already ended. Nothing was sent."
     }
 
+    /// What the daemon does to a card when a person closes its session
+    /// (`_finish_card_for_closed_session`).
+    enum CardFate: Equatable {
+        case none
+        /// In Done already, only being planned here, or waiting on a decision.
+        case stays
+        /// A closed tab neither finishes nor pauses a goal.
+        case goalStays
+        /// In progress: finished, or back to Backlog if nothing was built.
+        case finishedOrReturned
+        /// Put back by hand and still this session's: it goes to Done.
+        case finished
+
+        var moves: Bool { self == .finishedOrReturned || self == .finished }
+
+        var words: String {
+            switch self {
+            case .none: return ""
+            case .stays: return " Its card stays where it is."
+            case .goalStays: return " The goal stays in In progress."
+            case .finishedOrReturned:
+                return " Its card is finished with it, or goes back to Backlog "
+                    + "if nothing was built."
+            case .finished: return " Its card moves to Done with it."
+            }
+        }
+    }
+
+    static func fate(of card: BoardCard?, session: String) -> CardFate {
+        guard let card else { return .none }
+        guard card.sessionId == session, card.column != "done" else { return .stays }
+        if card.column == "in_progress" {
+            return card.isGoal ? .goalStays : .finishedOrReturned
+        }
+        return card.decisionDue ? .stays : .finished
+    }
+
+    /// The card a close would settle: the session's own open one before a
+    /// finished one (a session may have worked several), else the one it plans.
+    static func card(for session: String, on board: Board) -> BoardCard? {
+        guard !session.isEmpty else { return nil }
+        return board.cards.first { $0.sessionId == session && $0.column != "done" }
+            ?? board.card(forSession: session)
+    }
+
     /// One rule for every way in. `permissionOpen` is the daemon's: an open
     /// tool-approval prompt on this session.
     /// `ended` is the terminal's own word that its session is over.
     static func ask(agent: Agent, card: BoardCard?, permissionOpen: Bool,
                     name: String, ended: Bool = false) -> Ask {
         if agent.canClose {
-            if ended, card == nil { return .now }
-            let detail: String
-            if let card, card.column == "in_progress" {
-                detail = card.isGoal
-                    ? "The session ends. The goal stays in In progress. This cannot be undone."
-                    : "The session ends. Its card is finished with it, or goes back to Backlog "
-                        + "if nothing was built. This cannot be undone."
-            } else if card != nil {
-                detail = "The session ends. Its card stays where it is. This cannot be undone."
-            } else {
-                detail = "The session ends. This cannot be undone."
-            }
+            let fate = Self.fate(of: card, session: agent.sessionId)
+            if ended, !fate.moves { return .now }
+            let detail = "The session ends.\(fate.words) This cannot be undone."
             return .close(Words(title: "Close \(name)'s terminal?", detail: detail,
                                 verb: "Close terminal"))
         }
