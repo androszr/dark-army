@@ -21,7 +21,7 @@ MODELS = PHONE / "Models.swift"
 OUTBOX = PHONE / "Outbox.swift"
 
 #: The two prose surfaces this plan handed back to the ordinary keyboard.
-PROSE_FILES = (COMPOSER, ANSWER_BOX)
+PROSE_FILES = (COMPOSER,)
 
 #: The composer's pages and rules, split out of `ComposerView.swift` (8a).
 PAGES = PHONE / "IdeaPages.swift"
@@ -121,6 +121,12 @@ def test_prepare_enabled_is_decoded_and_gates_the_button():
 
 
 def test_prose_fields_no_longer_switch_autocorrect_off():
+    # The answer box writes through the shared `LookField`, which switches
+    # nothing off either.
+    look = _read(PHONE / "LookForm.swift")
+    assert "autocorrectionDisabled" not in look
+    assert "LookField(" in _read(ANSWER_BOX)
+    assert "autocorrectionDisabled" not in _read(ANSWER_BOX)
     for path in PROSE_FILES:
         text = _read(path)
         assert "autocorrectionDisabled" not in text, path.name
@@ -171,7 +177,8 @@ def test_only_the_composer_changed():
     box, joined on 25 Sep 2026, and the plans list, its twin, the same
     day. The pairing screen joined on 6 Dec 2026 (UI audit Q8), when it
     became a scroll view holding its three fields."""
-    drags = {"BoardView.swift", "CardDetailView.swift", "AgentDetailView.swift",
+    drags = {"BoardView.swift", "CardDetailView.swift", "AgentSheetViews.swift",
+             "AgentFactsView.swift", "NewTerminalSheet.swift",
              "ConversationView.swift", "CommView.swift", "CommChatView.swift",
              "ScoutReportsView.swift",
              "PlansView.swift", "Pairing.swift"}

@@ -2,15 +2,16 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// The agent sheet's Chat page: the Comm tab's chat (`CommChatView`) for
-/// this agent, under a slim bar (the phase pill, Close terminal, the raw
-/// terminal) and over the message composer. A thin container: the chat
-/// owns the one watch, catch-up and follow loop, and the person's echoes
-/// are mapped onto its bubbles (`ConversationLive.Echo.chatEcho`).
+/// The agent sheet's Chat page: the chat the leads have (`CommChatView`) for
+/// this agent, under a slim bar and over the same message field
+/// (`MessageField`), or the question standing where the field stands
+/// (`MessageAsk`). A thin container: the chat owns the one watch, catch-up and
+/// follow loop, and the person's echoes are mapped onto its bubbles
+/// (`ConversationLive.Echo.chatEcho`).
 struct ConversationScreen: View {
     let agent: Agent
-    let stopped: Bool
     @ObservedObject var client: PhoneClient
+    /// Words typed into the old reply box, read once into the draft store.
     var retainedReply: PhoneReplyDraft? = nil
     /// The keyboard is up over this screen: the chat scrolls to its foot.
     var typing: Bool = false
@@ -20,13 +21,23 @@ struct ConversationScreen: View {
     var ended: Bool = false
     /// A permission or a question waits on the person.
     var waiting: Bool = false
-    /// Opens the raw emulator full screen; nil where Dark Army hosts no
-    /// terminal for this session, and then no press is drawn.
-    var onRaw: (() -> Void)? = nil
-    /// Close terminal, beside the raw press, so ending the agent needs no
-    /// trip back to Main; nil where the row cannot be closed. The press
-    /// arms first and fires on the second (`AgentDetailView.press`).
-    var close: ConversationClose? = nil
+    let back: () -> Void
+    /// Opens the raw emulator and the other verbs.
+    var menu: [LookVerb] = []
+    /// What the sheet around it has to say about a verb from the menu.
+    var verbNote: String = ""
+
+    @State private var dismissedAsk = ""
+    @State private var focused = false
+    @State private var fullHeight = false
+    @State private var area: CGFloat = 0
+    /// The phone's or the Mac's words about a message that did not go.
+    @State private var refused = ""
+
+    /// Over for good: a finished or stopped row whose session no longer runs.
+    static func ended(category: Category, alive: Bool) -> Bool {
+        (category == .finished || category == .abandoned) && !alive
+    }
 
     private var nickname: String {
         agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
@@ -37,8 +48,12 @@ struct ConversationScreen: View {
         "\(nickname) · \(PhoneProviderMark.label(for: agent.provider))"
     }
 
-    private var phase: CommChat.Phase {
-        CommChat.phase(status: ended ? "ended" : "ready", running: running, waiting: waiting)
+    private var drafts: ChatDrafts { client.chatDrafts }
+    private var key: String { ChatDrafts.agentKey(agent.sessionId) }
+
+    private var status: String {
+        if ended { return "ended" }
+        return running && !waiting && agent.canTerminalInput ? "thinking" : "ready"
     }
 
     /// Messages the person sent that the journal has not recorded yet, as
@@ -51,116 +66,219 @@ struct ConversationScreen: View {
             .map(\.chatEcho)
     }
 
+    private var openQuestions: [AgentQuestion] {
+        agent.questionList.filter { !$0.text.isEmpty || !$0.options.isEmpty }
+    }
+
+    /// What stands where the field stands. A terminal nothing can be typed
+    /// into keeps the field: the question is in the chat and on the sheet.
+    private var ask: ChatPageRules.Ask {
+        let permission = client.snapshot.permissions
+            .contains { $0.sessionId == agent.sessionId }
+        let open = agent.canType ? openQuestions : []
+        return ChatPageRules.ask(
+            permission: permission, questions: open.count,
+            multiSelect: open.first?.multiSelect ?? false,
+            options: open.first?.options.count ?? 0,
+            id: open.first?.id ?? "", dismissed: dismissedAsk)
+    }
+
+    /// The question the person chose to answer in their own words.
+    private var ownWordsQuestion: AgentQuestion? {
+        guard agent.canType, !dismissedAsk.isEmpty else { return nil }
+        return openQuestions.first { $0.id == dismissedAsk }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            chatBar
-            CommPhoneSweep(phase: phase)
+            header
+                .padding(.horizontal, Look.Size.edge)
+                .padding(.top, 8)
             olderMacLine
             CommChatView(client: client, session: agent.sessionId, selected: true,
                          status: ended ? "ended" : "ready", echoes: echoes,
                          name: speaker, takenMark: ConversationLive.takenMark,
-                         typing: typing)
+                         typing: typing, asksInField: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(Theme.hair).frame(height: 1)
-            AnswerBox(agent: agent, stopped: stopped, client: client,
-                      retainedReply: retainedReply, part: .composer)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Theme.bg)
+            dock
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { area = $0 }
+        .onAppear {
+            adoptOldDraft()
+            takeNote()
+        }
+        .onChange(of: client.queueNote(for: agent.sessionId)) { _, _ in takeNote() }
+        .onDisappear { drafts.flushNow() }
+    }
+
+    private var header: some View {
+        ChatHeader(lead: .back(back), name: nickname,
+                   face: LookTopFace(slug: Cast.character(for: agent),
+                                     state: waiting ? .needsYou
+                                         : (running ? .working : .quiet)),
+                   status: ended ? "ended" : (running && !waiting ? "thinking" : "ready"),
+                   waiting: waiting, session: agent.sessionId,
+                   buttons: menu.isEmpty ? []
+                       : [LookBarButton(id: "more", symbol: "ellipsis", label: "More",
+                                        menu: menu)],
+                   client: client)
     }
 
     @ViewBuilder private var olderMacLine: some View {
         if !client.snapshot.board.conversationSupported {
-            Text("Older Mac — update Dark Army to read conversations here.")
-                .font(Theme.Text.meta.prose())
-                .foregroundStyle(Theme.dim)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+            note("Older Mac — update Dark Army to read conversations here.", Look.muted)
         }
     }
 
-    /// Close terminal on the left, the raw emulator on the right, one
-    /// press away above the chat. An armed Close takes the bar's place with
-    /// its question, the no-undo line and the `[Cancel] [Close terminal]` pair.
-    private var chatBar: some View {
+    private func note(_ words: String, _ ink: LookColor) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.vertical, 4)
+    }
+
+    private var dock: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let close, close.armed {
-                // One confirmation rule (UI audit B2): the question, then
-                // Cancel and the verb side by side — never the arming
-                // button pressed a second time.
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(Verbs.closeTerminal.armedLabel + " "
-                         + (Verbs.closeTerminal.noUndo ?? ""))
-                        .font(Theme.Text.meta.prose(.medium))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 12) {
-                        DecryptButton("Cancel", action: close.cancel)
-                            .buttonStyle(AlarmOutline(variant: .quiet, size: 12))
-                            .frame(maxWidth: .infinity)
-                        DecryptButton(Verbs.closeTerminal.label, action: close.press)
-                            .buttonStyle(AlarmOutline(variant: .danger, size: 12))
-                            .frame(maxWidth: .infinity)
-                            .disabled(close.busy)
-                            .accessibilityLabel(Verbs.closeTerminal.spoken(armed: true))
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-            } else {
-            HStack {
-                CommPhonePhasePill(phase: phase)
-                    .padding(.leading, 4)
-                if let close {
-                    DecryptButton(action: close.press) {
-                        Text(close.label)
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.dim)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(close.busy)
-                    .accessibilityLabel(Verbs.closeTerminal.spoken(armed: false))
-                    .accessibilityHint("Closes the terminal tab and ends the session")
-                }
-                Spacer()
-                if let onRaw {
-                    DecryptButton(action: onRaw) {
-                        Text("⌨ raw terminal")
-                            .font(Theme.mono(12))
-                            .foregroundStyle(Theme.dim)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Open the raw terminal")
-                }
+            VStack(alignment: .leading, spacing: 6) {
+                AgentVerbLines(agent: agent, client: client, note: verbNote)
             }
+            .padding(.horizontal, Look.Size.edge)
+            // A chat that failed with turns already drawn says why here.
+            if let reason = client.conversationUnavailable[agent.sessionId],
+               !client.conversationCache.turns(agent.sessionId).isEmpty {
+                note(reason, Look.warning)
+            }
+            if !refused.isEmpty { note(refused, Look.warning) }
+            // The route word is drawn, never decided from.
+            if agent.replyVia == "typed" {
+                note("Your message is typed into its terminal.", Look.muted)
+            }
+            // So SEND is never a silent dead end.
+            if !agent.channel {
+                note(agent.interactionNote.isEmpty
+                     ? "The Mac has no route to this agent right now, so a message may be turned down."
+                     : agent.interactionNote, Look.muted)
+            }
+            if ask != .none {
+                MessageAsk(kind: ask, session: agent.sessionId, client: client,
+                           limit: max(0, area - 60), dismiss: { id in
+                               dismissedAsk = id
+                               Task { @MainActor in
+                                   try? await Task.sleep(for: .milliseconds(150))
+                                   focused = true
+                               }
+                           })
+            } else {
+                MessageField(
+                    drafts: drafts, key: key, name: nickname, chief: false,
+                    status: status, questionOpen: ownWordsQuestion != nil,
+                    macSilent: client.macIsSilent, room: max(0, area - 130),
+                    armed: false, focused: $focused, full: $fullHeight,
+                    send: { send() }, press: { send($0) }, stop: { interrupt() },
+                    released: nil,
+                    finishTalk: { DictationEngine.shared.stop(.person) },
+                    clearChat: {}, cancelled: {},
+                    attach: { _, _, _ in }, retry: { _ in },
+                    leftEmpty: {
+                        if client.queueMark(for: agent.sessionId) == nil { dismissedAsk = "" }
+                    },
+                    pictures: false, dictationSlot: "agent.ask")
             }
         }
-        .padding(.horizontal, 8)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
+    }
+
+    /// The words go by the reply route, queued. The field empties only once
+    /// they are written down.
+    private func send(_ pressed: String? = nil) {
+        let key = key
+        let drafts = drafts
+        let typed = pressed ?? drafts.text(key)
+        let line = CommRules.message(from: typed)
+        guard !line.isEmpty, CommRules.length(of: typed) <= CommRules.maxChars else { return }
+        DictationEngine.shared.stop()
+        let question = pressed == nil ? ownWordsQuestion : nil
+        let session = agent.sessionId
+        let client = client
+        Task { @MainActor in
+            if let question {
+                let words = await AnswerBox.answerInOwnWords(
+                    text: line, question: question, session: session, client: client)
+                refused = words
+                guard words.isEmpty else { return }
+                dismissedAsk = ""
+            } else {
+                let result = await AnswerBox.queue(
+                    client: client, action: PhoneActions.reply,
+                    fields: ["session_id": session, "text": line], scope: session)
+                refused = result.ok ? "" : result.detail
+                guard result.ok else { return }
+            }
+            if pressed == nil { drafts.sent(key, text: typed, paths: []) }
+        }
+    }
+
+    private func interrupt() {
+        let session = agent.sessionId
+        let client = client
+        Task { @MainActor in
+            let result = await client.post(
+                action: PhoneActions.terminalInput,
+                fields: ["session_id": session,
+                         "bytes": Data(CommRules.stopKey.utf8).base64EncodedString()])
+            if !result.ok { refused = result.detail }
+        }
+    }
+
+    /// A message the Mac turned down comes back into the field with why.
+    private func takeNote() {
+        guard let queued = client.queueNote(for: agent.sessionId),
+              queued.isAnswer else { return }
+        client.keepRefusedWords(queued, agent: agent)
+        // The field says the reason beside words that came back; said here
+        // only where the field is not drawn or nothing came back.
+        refused = ask == .none && drafts.draft(key).reason == queued.text ? "" : queued.text
+        client.readQueueNote(for: agent.sessionId)
+    }
+
+    /// The old reply box's words, moved once: on disk in the draft store
+    /// before the old place is emptied.
+    private func adoptOldDraft() {
+        drafts.adopt(retainedReply, key: key)
     }
 }
 
-/// Close terminal as the chat draws it: the label the detail screen chose
-/// (plain, armed or in flight), whether it is armed, whether a press is
-/// already out, and the press itself — the detail's own `press(.close…)`,
-/// so the arm, the `by_person` field and the settling are Main's exactly.
-struct ConversationClose {
-    let label: String
-    let armed: Bool
-    let busy: Bool
-    let press: () -> Void
-    /// Armed, the bar draws the inline pair (UI audit B2): Cancel runs this,
-    /// and the verb beside it runs `press`, which then confirms.
-    var cancel: () -> Void = {}
+extension PhoneClient {
+    /// The typed words of a press the Mac turned down, back in the agent's
+    /// chat field. Called by every reader of the note before it is read, so
+    /// the sheet's answer box cannot take the note and lose the words. An
+    /// offered reply's own label is not typed words.
+    func keepRefusedWords(_ queued: QueueNote, agent: Agent) {
+        guard let receipt = receipts.receipts.first(where: { $0.id == queued.id })
+        else { return }
+        var words = receipt.fields["other_text"] ?? ""
+        if queued.action == PhoneActions.reply {
+            let text = receipt.fields["text"] ?? ""
+            if !agent.replyOptions.contains(text) { words = text }
+        }
+        guard !words.isEmpty else { return }
+        chatDrafts.restoreOnce(receipt.id, text: words, reason: queued.text,
+                               to: ChatDrafts.agentKey(agent.sessionId))
+    }
+}
+
+extension ChatDrafts {
+    /// The agent sheet's old reply box, moved here: written to disk first,
+    /// emptied only after. Kept where no pairing lets the store write.
+    func adopt(_ old: PhoneReplyDraft?, key: String) {
+        guard let old, !old.text.isEmpty, canWrite else { return }
+        restore(text: old.text, paths: [], reason: "", to: key)
+        flushNow()
+        old.text = ""
+    }
 }
 
 /// A run of consecutive tool calls folded into one dim line —

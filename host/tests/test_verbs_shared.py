@@ -133,13 +133,11 @@ def test_each_surface_draws_the_shared_words():
                    "Button(Verbs.delete.label)"):
         assert needle in bars, needle
     detail = _code(_read(PHONE / "AgentDetailView.swift"))
-    # UI audit B2: Stop, Delete and Close terminal are confirmed by the
-    # inline pair (`quietAsk`), whose question is the armed label.
-    for needle in ('Verbs.stop.armedLabel + " The agent ends at once."',
-                   'Verbs.delete.armedLabel + " The transcript is kept."',
-                   "question: Verbs.closeTerminal.armedLabel",
-                   "Verbs.lowPriority.armedLabel", "Verbs.hide.label"):
-        assert needle in detail, needle
+    # The agent sheet's menu takes its verbs and their words from
+    # `InboxAgentVerb` (below); Delete is the one it asks about itself.
+    for needle in ('Verbs.delete.armedLabel + " The transcript is kept."',
+                   "Verbs.delete.label", "InboxAgentVerb.menuOrder"):
+        assert needle in detail + _code(_read(PHONE / "AgentSheetViews.swift")), needle
     needs = _code(_read(PHONE / "NeedsYouView.swift"))
     verbs = needs.split("enum InboxAgentVerb", 1)[1]
     for needle in ("case .close: return Verbs.closeTerminal.label",

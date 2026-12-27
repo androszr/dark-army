@@ -318,8 +318,36 @@ AGENTS_DRAWINGS = {
     "list-older-mac": ("agents-fleet",),
 }
 
+#: The same for `AgentSheetPicturesTests`, step 4b's agent sheet.
+AGENT_SHEET_DRAWINGS = {
+    "question": ("agents-agent-question",),
+    "question-held": ("undo-rule",),
+    "permission": ("agents-agent-permission",),
+    "working": ("agents-agent-working",),
+    "details": ("agents-agent-details",),
+    "chat": ("agents-agent-chat",),
+    "question-part": ("agents-agent-question",),
+    "question-own": ("agents-agent-question",),
+    "question-long": ("agents-agent-question",),
+    "waiting": ("agents-agent-main",),
+    "resting": ("agents-agent-main",),
+    "chat-question": ("agents-agent-chat",),
+    "chat-failed": ("chat-loading-failed",),
+    "terminal": ("agents-agent-raw-terminal",),
+    "terminal-ask": ("chat-raw-states",),
+    "terminal-lost": ("chat-raw-states",),
+    "terminal-ended": ("chat-raw-states",),
+    "new-terminal": ("chat-new-terminal",),
+    "new-terminal-held": ("chat-new-terminal",),
+    "older-mac": ("agents-agent-chat",),
+    "away": ("agents-agent-question",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
+    "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
+                                "step 4b. The menu is the system's and is not drawn; "
+                                "its rows are checked by test"),
     "DecidePicturesTests": (DECIDE_DRAWINGS, "Your checks and Quick decisions, step 8b"),
     "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
                             "The Map button comes with stage 4c; the row menu is the "
@@ -369,8 +397,32 @@ def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
         "-quiet", *extra, env={**os.environ, **(env or {})})
 
 
+#: entries whose test sets more contrast and the largest text on its own
+#: window, so the simulator is never asked (`simctl ui increase_contrast`
+#: breaks CoreSimulator on some Macs).
+SETS_ITS_OWN_TRAITS = frozenset({"AgentSheetPicturesTests"})
+
+#: (entry, shot) -> a sentence the index prints under that shot's pictures.
+NOTES = {
+    ("AgentSheetPicturesTests", "away"):
+        "The sheet draws the same away from home as at home; Face ID is asked "
+        "at the press.",
+}
+
+
+def shoot(udid: str, derived: Path, out: Path, variant: str, test: str) -> None:
+    xcodebuild("test-without-building", udid, derived,
+               *(f"-only-testing:{name}"
+                 for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
+               env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
+                    "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
+
+
 def take(udid: str, derived: Path, out: Path, variant: str,
          test: str = "LookPicturesTests") -> None:
+    if test in SETS_ITS_OWN_TRAITS:
+        shoot(udid, derived, out, variant, test)
+        return
     contrast = read("xcrun", "simctl", "ui", udid, "increase_contrast")
     size = read("xcrun", "simctl", "ui", udid, "content_size")
     try:
@@ -378,11 +430,7 @@ def take(udid: str, derived: Path, out: Path, variant: str,
             run("xcrun", "simctl", "ui", udid, "increase_contrast", "enabled")
         if variant == "text":
             run("xcrun", "simctl", "ui", udid, "content_size", LARGEST_TEXT)
-        xcodebuild("test-without-building", udid, derived,
-                   *(f"-only-testing:{name}"
-                     for name in TARGETS.get(test, (f"BobPhoneTests/{test}",))),
-                   env={"TEST_RUNNER_DARK_ARMY_LOOK_OUT": str(out),
-                        "TEST_RUNNER_DARK_ARMY_LOOK_VARIANT": variant})
+        shoot(udid, derived, out, variant, test)
     finally:
         if variant == "contrast":
             run("xcrun", "simctl", "ui", udid, "increase_contrast",
@@ -435,6 +483,8 @@ def write_index(out: Path, drawings: Path,
                     source = drawings / f"{drawing}{suffix}"
                     if source.is_file():
                         body.append(figure(keep_drawing(source, out), f"drawn: {drawing}"))
+                if note := NOTES.get((test, shot)):
+                    body.append(f"<p>{html.escape(note)}</p>")
                 if not any((drawings / f"{d}{suffix}").is_file() for d in names):
                     body.append("<p>No exact drawing.</p>")
                 body.append("</div>")

@@ -58,6 +58,22 @@ final class SocketAddressTests: XCTestCase {
         client.stop()
     }
 
+    /// A picture that takes real time to read off the main actor lands in the
+    /// pretend second it arrived in: the clock waits for the read.
+    func testAPictureSlowToReadStillLandsAtOnce() async {
+        mac.home = .reachable
+        mac.offersSocket = true
+        mac.board = #"{"padding": ["# + Array(repeating: "1", count: 400_000).joined(separator: ",") + "]}"
+        let client = PhoneClient(world: mac.world)
+        var lands = 0
+        client.onLive = { lands += 1 }
+        client.start(record: mac.record)
+        let took = await mac.run(20, until: { lands > 0 })
+        XCTAssertLessThan(took ?? 99, 2)
+        XCTAssertEqual(client.lineAddress, PretendMac.socketAddress)
+        client.stop()
+    }
+
     func testAnAbsentKeyKeepsTheHeldOne() async {
         mac.home = .reachable
         let client = PhoneClient(world: mac.world)

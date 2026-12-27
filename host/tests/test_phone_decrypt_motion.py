@@ -109,7 +109,8 @@ def test_explicit_refresh_inventory_and_automatic_silence():
                 "KnowledgeView.swift": 1,
                 # 25 Dec 2026: Your Mac and its Advanced page pull for what
                 # the Accounts, Rebuild and Flags pages did.
-                "CardDetailView.swift": 1, "AgentDetailView.swift": 2,
+                "CardDetailView.swift": 1, "AgentSheetViews.swift": 1,
+                "AgentFactsView.swift": 1,
                 # 12 Dec 2026: the dashboard pulls like every other tab.
                 "DashboardView.swift": 1,
                 # 13 Dec 2026: the Autopilot list and a goal's page.
@@ -159,60 +160,43 @@ def test_sheet_stills_and_arrivals_only_chrome():
     mark = theme.split("struct PixelMark", 1)[1].split("struct BrandMark", 1)[0]
     assert mark.count("var size: CGFloat = 20") == 1
     assert "static let sheetSize: CGFloat = 160" in mark
-    agent = (PHONE / "AgentDetailView.swift").read_text()
     card = (PHONE / "CardDetailView.swift").read_text()
-    # The agent sheet's still is smaller and sits beside its text; its size
-    # follows the sheet's height (`AgentSheetLead.stillSize`).
-    assert "static let leadPhotoSize: CGFloat = 96" in agent
-    assert "size: leadStill" in agent
     # The card's face is the new look's, at its own size.
     assert "LookFace(slug: face, state: faceState, size: Self.faceSize)" in (
         PHONE / "CardStateViews.swift").read_text()
-    assert agent.count("size: 40") == 1
-    identity = agent.split("private var identity: some View", 1)[1].split(
-        "private var hostedIdentity", 1)[0]
-    assert "PixelMark(" not in identity and "size: 40" not in identity
-    assert "photoTucked.toggle()" in identity
-    # The lead's second line is the status line, not the quote.
-    assert "AgentSheetLead.statusLine(" in identity
-    assert "Text(quote)" not in identity
+    # The agent's sheet wears the same face at the sheet's own size, on its
+    # head; the living still left the sheet with the new look.
+    sheet = (PHONE / "AgentSheetViews.swift").read_text()
+    assert "LookFace(slug: slug, state: face, size: AgentSheetLead.faceSize)" in sheet
+    assert "PixelMark(" not in sheet
     # The quote is secondary and one line on Details: smaller than the
     # facts, shrinking to fit rather than wrapping.
-    rest = agent.split("private var rest: some View", 1)[1].split(
-        "static let hostedStripMaxHeight", 1)[0]
+    facts = (PHONE / "AgentFactsView.swift").read_text()
+    rest = facts.split("private var rest: some View", 1)[1].split(
+        "private var boardCard", 1)[0]
     quote = rest.split("Text(quote)", 1)[1].split("}", 1)[0]
-    assert "Theme.mono(Self.quoteSize)" in quote and "Theme.dim" in quote
+    assert "Theme.mono(Self.quoteSize)" in quote and "Look.muted" in quote
     assert ".lineLimit(1)" in quote
     assert ".minimumScaleFactor(Self.quoteMinScale)" in quote
     assert "fixedSize" not in quote
-    assert "static let quoteSize: CGFloat = 10" in agent
-    assert "static let quoteMinScale: CGFloat = 0.7" in agent
-    assert "private var conversationLead" not in agent
-    main = agent.split("private var mainScreen: some View", 1)[1].split(
-        "private var titleLine", 1)[0]
-    assert "if !photoTucked" in main and "size: leadStill" in main
-    assert "TucksPhotoOnScroll" not in agent, "the lead scrolls away with Main's page"
-    hosted = agent.split("private var hostedIdentity: some View", 1)[1].split(
-        "private var terminalCover", 1)[0]
-    assert "size: 40" in hosted
-    terminal = agent.split("private var terminalScreen: some View", 1)[1]
-    assert "hostedIdentity" in terminal.split("PhoneTerminalPane", 1)[0]
+    assert "static let quoteSize: CGFloat = 10" in facts
+    assert "static let quoteMinScale: CGFloat = 0.7" in facts
     # The Chat page is the Comm tab's chat (`CommChatView`, which owns the
-    # one scrolling page) over a message composer pinned beneath it as a
-    # stack sibling (26 Sep 2026), never an overlay, so no part can paint
-    # over another. The answer buttons live in the chat's `askBlock`.
+    # one scrolling page) over a message field pinned beneath it as a stack
+    # sibling (26 Sep 2026), never an overlay, so no part can paint over
+    # another. The answer buttons live in the chat's `askBlock`.
     conv = (PHONE / "ConversationView.swift").read_text()
     conv_body = conv.split("struct ConversationScreen: View", 1)[1].split(
-        "struct ConversationClose", 1)[0]
+        "struct ConversationRunRow", 1)[0]
     assert "ScrollView {" not in conv_body
     assert "ConversationColumn" not in conv and "BoundedAnswer" not in conv
-    assert conv_body.index("CommChatView(") < conv_body.index("part: .composer")
-    assert "part: .choices" not in conv_body
+    body = conv_body.split("var body: some View", 1)[1].split("private var header", 1)[0]
+    assert body.index("CommChatView(") < body.index("dock")
     chat = (PHONE / "CommChatView.swift").read_text()
     ask = chat.split("private var askBlock: some View", 1)[1].split("\n    }\n", 1)[0]
-    assert "part: .choices" in ask
+    assert "part: .sheet" in ask
     assert "messageWindow" not in conv
-    assert conv.count("AnswerBox(") == 1
+    assert "AnswerBox(" not in conv
     ui = (PHONE / "DecryptFeedback.swift").read_text()
     activate = ui.split("func activate(", 1)[1].split("func cancel(", 1)[0]
     assert "begin(kind: .button)" not in activate
@@ -296,10 +280,9 @@ def test_the_answer_box_can_never_paint_over_the_tabs():
     conv = (Path(__file__).resolve().parents[2]
             / "ios" / "BobPhone" / "ConversationView.swift").read_text()
     body = conv.split("struct ConversationScreen: View", 1)[1].split(
-        "struct ConversationClose", 1)[0]
+        "struct ConversationRunRow", 1)[0]
     assert "ScrollView {" not in body
-    assert body.index("CommChatView(") < body.index("part: .composer")
-    assert "part: .choices" not in body
-    stack = body.split("var body: some View", 1)[1].split("olderMacLine", 2)[1]
-    assert "offset(" not in stack and "overlay" not in stack
-    assert conv.count("AnswerBox(") == 1
+    drawn = body.split("var body: some View", 1)[1].split("private var header", 1)[0]
+    assert drawn.index("CommChatView(") < drawn.index("dock")
+    assert "offset(" not in drawn and "overlay" not in drawn
+    assert conv.count("AnswerBox(") == 0

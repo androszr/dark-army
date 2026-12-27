@@ -34,6 +34,10 @@ enum PhoneScreen: String, CaseIterable {
     case sheetDecision = "sheet_decision"
     case sheetWorkFile = "sheet_work_file"
     case sheetNotification = "sheet_notification"
+    case agentChat = "agent_chat"
+    case agentDetails = "agent_details"
+    case agentTerminal = "agent_terminal"
+    case newTerminal = "new_terminal"
     case newLook = "new_look"
     case search
     case ship, epic
@@ -130,6 +134,11 @@ enum PhoneAnalyticsRules {
     /// `usage` reports `usage`, `comm` reports `comm` and `fleet` reports
     /// `fleet` (the words those tabs used); the Chief Agent tab reports `chief`.
     static func derive(sheet: String?, overlay: String?, menu: String?, tab: String) -> PhoneScreen {
+        // The agent sheet's Chat, Details and terminal are screens of their
+        // own, over the sheet they open in.
+        if let overlay, overlay.hasPrefix("agent_"), sheet == "agent" {
+            return PhoneScreen(rawValue: overlay) ?? .other
+        }
         if let sheet, !sheet.isEmpty {
             return PhoneScreen(rawValue: "sheet_" + snake(sheet)) ?? .other
         }

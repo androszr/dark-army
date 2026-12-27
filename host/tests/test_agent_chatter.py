@@ -295,15 +295,17 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "PlansView.swift", "ProjectGitView.swift",
                          "ProjectScreen.swift", "ScoutReportReaderView.swift",
                          "ScoutReportsView.swift", "ScoutingScreen.swift",
-                         "YourMacView.swift", "ManualChecksView.swift"):
+                         "YourMacView.swift", "AgentSheetViews.swift",
+                         "AgentFactsView.swift", "ManualChecksView.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
-    # 10 since 26 Dec 2026: Checks for you pulls with the system's spinner too.
-    assert found >= 10, f"only {found} refreshable screens found; the sweep is not looking"
+    # 9 since the agent's pages (step 4b) and Checks for you pull with the
+    # system's spinner too.
+    assert found >= 9, f"only {found} refreshable screens found; the sweep is not looking"
 
 
 def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():

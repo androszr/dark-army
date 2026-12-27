@@ -137,9 +137,9 @@ def test_the_mac_draws_a_quote_only_on_its_large_portraits():
 
 
 def test_the_phone_draws_a_quote_only_on_its_agent_page():
-    """`AgentDetailView`'s two 160pt portraits; never a widget, list or card."""
+    """The agent's Details page alone; never a widget, list or card."""
     assert _callers(ROOT / "ios", skip=("BobPhoneTests", "BobPhoneWidgetTests")) == {
-        "BobPhone/Cast.swift", "BobPhone/AgentDetailView.swift"}
+        "BobPhone/Cast.swift", "BobPhone/AgentFactsView.swift"}
 
 
 def test_every_quote_fits_one_line_beside_the_phone_still():

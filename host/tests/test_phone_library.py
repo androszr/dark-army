@@ -160,7 +160,7 @@ def test_one_goal_page_and_one_library():
     for name in ("GoalMissionTile", "PhoneOutcomeProjects", "ScoutReportListRow",
                  "PlanListRow"):
         assert name not in everything, name
-    for name in ("CardDetailView", "AgentDetailView", "AutopilotView"):
+    for name in ("CardDetailView", "AgentFactsView", "AutopilotView"):
         assert "GoalPageBody(" in (PHONE / f"{name}.swift").read_text(), name
 
 
