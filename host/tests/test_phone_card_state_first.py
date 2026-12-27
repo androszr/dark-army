@@ -123,6 +123,24 @@ let bare = read(card { $0.column = "in_progress" })
 check(bare.progress == nil && bare.timeLeft.isEmpty, "guessed an estimate")
 let timed = read(card { $0.column = "in_progress"; $0.runEstimate = RunEstimate.Estimate(progress: 0.5, remainingSeconds: 1200) })
 check(timed.progress == 0.5 && timed.timeLeft == "About 20 minutes left", "estimate words \(timed.timeLeft)")
+// Pressed for review: the place while it waits, "In review" only while one
+// runs. The Mac sends reviewMergeRunning for a waiting card too.
+let took = RunEstimate.Estimate(progress: 0.1, remainingSeconds: 1380)
+for (phase, place, runs, short, headline, left) in [
+    ("waiting", 1, false, "First in line for review", "First in line for review", ""),
+    ("waiting", 2, false, "Second in line for review", "Second in line for review", ""),
+    ("waiting", 11, false, "11th in line for review", "11th in line for review", ""),
+    ("waiting", 0, false, "Waiting for review", "Waiting to be reviewed", ""),
+    ("waiting", 0, true, "In review", "Being reviewed", "About 23 minutes left"),
+    ("reviewing", 0, true, "In review", "Being reviewed", "About 23 minutes left"),
+    ("", 0, false, "In review", "Being reviewed", "About 23 minutes left"),
+] {
+    let r = read(card { $0.column = "done"; $0.reviewMergeRunning = true
+        $0.reviewMergePhase = phase; $0.reviewMergePlace = place
+        $0.reviewRunning = runs; $0.reviewMergeEstimate = took })
+    check(r.kind == .reviewing && r.short == short && r.headline == headline && r.timeLeft == left,
+          "place \(place) \(phase): \(r.short) / \(r.headline) / \(r.timeLeft)")
+}
 // The place is the card's own, never a count.
 check(CardStateRule.place(of: "c1", in: [card { $0.id = "x" }, card { $0.queuePlace = 7 }]) == 7, "place")
 check(CardStateRule.place(of: "c1", in: [card { $0.id = "c1" }]) == nil, "place from an older Mac")

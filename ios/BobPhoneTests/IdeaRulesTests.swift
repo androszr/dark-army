@@ -159,11 +159,11 @@ final class IdeaRulesTests: XCTestCase {
         XCTAssertEqual(IdeaLanding.of(held: true, press: press("refused"),
                                       onBoard: false), .held)
         // A copy that went out with no answer is not the Mac having it: the
-        // queue's own "SENT" is never drawn for a new idea.
+        // queue's own word is never drawn for a new idea.
         XCTAssertEqual(IdeaLanding.of(held: false, press: IdeaPress(
-            state: "sent", word: "SENT", error: ""), onBoard: false),
+            state: "sent", word: "NO ANSWER", error: ""), onBoard: false),
             .waiting(IdeaBarRule.waitingForMac))
-        XCTAssertEqual(IdeaBarRule.waitingWord("SENT"), IdeaBarRule.waitingForMac)
+        XCTAssertEqual(IdeaBarRule.waitingWord("NO ANSWER"), IdeaBarRule.waitingForMac)
         XCTAssertEqual(IdeaBarRule.waitingWord("QUEUED"), "QUEUED")
         for state in ["queued", "sending"] {
             XCTAssertEqual(IdeaLanding.of(held: false, press: press(state),

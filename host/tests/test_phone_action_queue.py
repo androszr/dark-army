@@ -165,6 +165,7 @@ struct Payload: Decodable {
 func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
     let ledger = ReceiptLedger()
     var names: [String: String] = [:]   // name -> receipt id
+    var taken: [Receipt] = []
     func id(_ step: [String: String]) -> String { names[step["ref"] ?? ""] ?? "" }
     func bind(_ step: [String: String], _ receiptId: String) {
         if let name = step["as"] { names[name] = receiptId }
@@ -239,7 +240,9 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
             // (`.cardRevision(cardId: scope, atLeast:)`); absent is `.none`.
             let effect: ReceiptEffect = step["atLeast"].flatMap(Int.init).map {
                 .cardRevision(cardId: step["scope"] ?? "s", atLeast: $0)
-            } ?? .none
+            } ?? (step["starts"].map { .cardLinked(cardId: $0) })
+              ?? (step["reviews"].map { .cardReviewRunning(cardId: $0, verdict: "") })
+              ?? .none
             let r = ledger.open(action: step["action"] ?? "x", scope: step["scope"] ?? "s",
                                 fields: [:], effect: effect, pairingToken: "p")
             bind(step, r.id)
@@ -265,6 +268,11 @@ func runScript(_ steps: [[String: String]], snapshot: Snapshot?) {
                           refusal: step["refusal"] ?? "",
                           now: step["now"].flatMap(Double.init) ?? Date().timeIntervalSince1970)
         case "holdOff": ledger.holdOff(id(step))
+        case "putInLine": ledger.putInLine(id(step))
+        case "discard":
+            taken = ledger.receipts.filter { Receipt.stoppedStates.contains($0.state) }
+            ledger.remove(Set(taken.map(\.id)))
+        case "undo": ledger.restore(taken, pairingToken: step["pairing"] ?? "p")
         case "gaveUp": ledger.gaveUp(id(step), why: step["why"] ?? ReceiptLedger.gaveUpLine)
         case "faceNeeded": ledger.gaveUp(id(step), why: ReceiptLedger.faceNeededLine)
         case "retry":
@@ -579,7 +587,7 @@ def test_a_held_scope_is_skipped_this_sweep_and_its_later_presses_wait(queue_bin
 
 def test_mark_reads_queued_sending_sent_and_nothing_else(queue_bin):
     for state, word in (("queued", "QUEUED"), ("sending", "SENDING…"),
-                        ("sent", "SENT"), ("accepted", "SENT")):
+                        ("accepted", "SENT")):
         out = _run(queue_bin, {"scope": "s", "receipts": [
             _r("one", "s", state=state)]})
         assert out["MARK"] == word, state
@@ -592,6 +600,108 @@ def test_mark_reads_queued_sending_sent_and_nothing_else(queue_bin):
         _r("old", "s", state="sent", created=10),
         _r("new", "s", state="queued", created=20)]})
     assert out["MARK"] == "QUEUED"
+
+
+def _board(*cards, **board):
+    return json.dumps({"generated_at": 1, "board": {
+        "available": True, "cards": list(cards), **board}})
+
+
+def _last(out):
+    return {r["name"]: r for r in json.loads(out["LEDGER"])}
+
+
+def test_a_press_the_mac_never_answered_never_reads_as_sent(queue_bin):
+    out = _run(queue_bin, {"script": [
+        {"op": "open", "as": "a"}, {"op": "holdOff", "ref": "a"}]})
+    assert _last(out)["a"]["statusWord"] == "NO ANSWER"
+    out = _run(queue_bin, {"script": [
+        {"op": "open", "as": "a"}, {"op": "holdOff", "ref": "a"},
+        {"op": "releaseHolds"}]})
+    assert _last(out)["a"]["statusWord"] == "NO ANSWER"
+    # Going out for the first time, it is being sent.
+    out = _run(queue_bin, {"script": [{"op": "open", "as": "a"}]})
+    assert _last(out)["a"]["statusWord"] == "SENDING…"
+
+
+def _settle(queue_bin, board, *steps, now=None):
+    now = str(now or time.time() + 60)
+    return _last(_run(queue_bin, {"snapshot": board, "script": [
+        *steps, {"op": "settled", "now": now}]}))
+
+
+@pytest.mark.parametrize("card,state", [
+    ({"queue_state": "queued"}, "done"),
+    ({"session_id": "s"}, "done"),
+    ({}, "stuck"),
+])
+def test_a_start_the_mac_put_in_line_has_worked(queue_bin, card, state):
+    board = _board({"id": "c", "title": "c", "column_name": "backlog", **card})
+    rows = _settle(queue_bin, board, {"op": "open", "as": "a", "starts": "c"},
+                   {"op": "accept", "ref": "a"})
+    assert rows["a"]["state"] == state
+
+
+def test_a_review_waiting_in_the_merge_line_has_worked(queue_bin):
+    board = _board({"id": "c", "title": "c", "column_name": "done",
+                    "review_merge_place": 2}, counts={"done": 1})
+    rows = _settle(queue_bin, board, {"op": "open", "as": "a", "reviews": "c"},
+                   {"op": "accept", "ref": "a"})
+    assert rows["a"]["state"] == "done"
+
+
+def test_a_stopped_press_closes_once_its_goal_shows_or_its_card_is_gone(queue_bin):
+    stop = [{"op": "open", "as": "a", "starts": "c"}, {"op": "gaveUp", "ref": "a"}]
+    started = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                      "session_id": "s", "link_state": "live"})
+    ended = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                    "session_id": "s", "link_state": "ended"})
+    # A session that ended may be older than the press: the row stays.
+    assert _settle(queue_bin, ended, *stop)["a"]["state"] == "stuck"
+    waiting = _board({"id": "c", "title": "c", "column_name": "backlog"})
+    assert _settle(queue_bin, started, *stop)["a"]["state"] == "done"
+    assert _settle(queue_bin, _board(), *stop)["a"]["state"] == "done"
+    assert _settle(queue_bin, waiting, *stop)["a"]["state"] == "stuck"
+    # A board with cards still on their way does not show that one is gone.
+    part = _board(counts={"prep": 3}, cards_withheld=3)
+    assert _settle(queue_bin, part, *stop)["a"]["state"] == "stuck"
+
+
+@pytest.mark.parametrize("card,state", [
+    ({"review_running": True}, "stuck"),
+    ({"review_merge_place": 1}, "done"),
+    ({"review_merge_running": True, "review_running": True}, "done"),
+    ({"merge_state": "merged"}, "done"),
+])
+def test_a_plain_review_does_not_close_an_unsent_review_and_merge(
+        queue_bin, card, state):
+    board = _board({"id": "c", "title": "c", "column_name": "done", **card},
+                   counts={"done": 1})
+    rows = _settle(queue_bin, board,
+                   {"op": "open", "as": "a", "reviews": "c",
+                    "action": "board_review_merge"},
+                   {"op": "gaveUp", "ref": "a"})
+    assert rows["a"]["state"] == state
+
+
+def test_a_true_refusal_stays_to_be_read_before_it_closes(queue_bin):
+    started = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                      "session_id": "s", "link_state": "live"})
+    steps = [{"op": "open", "as": "a", "starts": "c"},
+             {"op": "refuse", "ref": "a", "detail": "the terminal is not open"}]
+    assert _settle(queue_bin, started, *steps)["a"]["state"] == "stuck"
+    later = time.time() + 700
+    assert _settle(queue_bin, started, *steps, now=later)["a"]["state"] == "done"
+
+
+def test_discard_takes_stopped_presses_only_and_undo_brings_them_back(queue_bin):
+    steps = [{"op": "open", "as": "a"}, {"op": "gaveUp", "ref": "a"},
+             {"op": "enqueue", "as": "b"}, {"op": "discard"}]
+    assert set(_last(_run(queue_bin, {"script": steps}))) == {"b"}
+    back = _last(_run(queue_bin, {"script": [*steps, {"op": "undo"}]}))
+    assert back["a"]["state"] == "stuck" and back["b"]["state"] == "queued"
+    other = [*steps, {"op": "undo", "pairing": "another Mac"}]
+    assert set(_last(_run(queue_bin, {"script": other}))) == {"b"}
 
 
 def test_the_note_is_the_macs_words_until_a_newer_press_is_queued(queue_bin):
@@ -661,7 +771,7 @@ def test_a_superseded_refusal_never_comes_back(queue_bin):
 def test_the_mark_is_spoken_as_drawn(queue_bin):
     """A control drawn QUEUED is spoken "Queued", never "Sending"."""
     for state, word in (("queued", "Queued"), ("sending", "Sending"),
-                        ("sent", "Sent"), ("accepted", "Sent")):
+                        ("sent", "Queued"), ("accepted", "Sent")):
         out = _run(queue_bin, {"scope": "s", "receipts": [
             _r("one", "s", state=state)]})
         assert out["SPOKEN"] == word, state
@@ -692,7 +802,7 @@ def test_status_words_tell_a_refusal_from_a_phone_side_stop(queue_bin):
            lastError="Tried several times and never got an answer. RETRY to try again."),
     ]})
     assert out["WORDS"] == \
-        "QUEUED,SENDING…,SENT,LANDING,DONE,REFUSED,REFUSED,STUCK"
+        "QUEUED,SENDING…,QUEUED,LANDING,DONE,REFUSED,REFUSED,STUCK"
     # A declined Face ID sheet on a queued press is the phone's own stop.
     out = _run(queue_bin, {"receipts": [
         _r("f", "s", state="stuck",

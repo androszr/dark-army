@@ -70,8 +70,8 @@ def test_one_sheet_and_one_full_screen_terminal():
     # flag's facts under Advanced, and a rebuild's steps. One in
     # `FleetView.swift` (4b): New terminal, a half sheet that is not a route.
     # And one stage of the Dashboard's road, a half sheet too (26 Dec 2026).
-    # And History's day (10c), a half sheet that is not a route; a card
-    # pressed in it goes through the router once it is gone.
+    # And History's day (10c): a card pressed in it goes through the router
+    # once it is gone.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
                               "DashboardView.swift",

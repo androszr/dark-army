@@ -278,6 +278,7 @@ struct Agent {
     var questionList: [AgentQuestion] = []
     var currentTool = ""
     var lastSummary = ""
+    var waitingReason = ""
     var workReport: WorkReport.Parsed? = nil
     var id: String { sessionId }
 }
@@ -286,14 +287,19 @@ struct Agent {
 // looked up in. The fixtures carry neither, so both stay empty here.
 enum WorkReport { struct Parsed { var headline = "" } }
 struct Agents {
-    func row(session: String) -> (Agent, String)? { nil }
+    /// Sessions with a row in some bucket, for the row-less permission.
+    var present: Set<String> = []
+    var abandoned: [Agent] = []
+    func row(session: String) -> (Agent, String)? {
+        present.contains(session) ? (Agent(), "") : nil
+    }
 }
 struct SectionRow {
     let agent: Agent
 }
 // The Review section's two shapes `Inbox.items` reads: the runs and, per
 // run, the facts the Needs you entry is made of. The fixtures carry none.
-struct ReviewRun {
+struct ReviewRun: Decodable {
     var id = ""
     var project = ""
     var root = ""
@@ -309,7 +315,7 @@ struct ReviewSection {
 }
 // A paused project's shape `Inbox.items(trips:)` reads. The fixtures carry
 // none, so the list stays empty here.
-struct MergeTrip {
+struct MergeTrip: Decodable {
     var root = ""
     var project = ""
     var trippedAt: Double = 0
@@ -318,7 +324,7 @@ struct MergeTrip {
 }
 // A proposed Settings switch's shape `Inbox.items(proposals:)` reads. The
 // fixtures carry none, so the list stays empty here.
-struct SettingProposal {
+struct SettingProposal: Decodable {
     var id = ""
     var setting = ""
     var sentence = ""
@@ -369,6 +375,10 @@ struct Fixture: Decodable {
     var cards: [Card] = []
     var acks: [Ack] = []
     var alerts: [Alert] = []
+    var runs: [ReviewRun] = []
+    var trips: [MergeTrip] = []
+    var proposals: [SettingProposal] = []
+    var present: [String] = []
     struct Ack: Decodable {
         var key = ""
         var kind = ""
@@ -384,7 +394,8 @@ struct Fixture: Decodable {
         var windowSeconds = 0
         var text = ""
     }
-    enum CodingKeys: String, CodingKey { case rows, prompts, cards, acks, alerts }
+    enum CodingKeys: String, CodingKey { case rows, prompts, cards, acks, alerts
+        case runs, trips, proposals, present }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         rows = (try? c.decode([Row].self, forKey: .rows)) ?? []
@@ -392,6 +403,10 @@ struct Fixture: Decodable {
         cards = (try? c.decode([Card].self, forKey: .cards)) ?? []
         acks = (try? c.decode([Ack].self, forKey: .acks)) ?? []
         alerts = (try? c.decode([Alert].self, forKey: .alerts)) ?? []
+        runs = try c.decodeIfPresent([ReviewRun].self, forKey: .runs) ?? []
+        trips = try c.decodeIfPresent([MergeTrip].self, forKey: .trips) ?? []
+        proposals = try c.decodeIfPresent([SettingProposal].self, forKey: .proposals) ?? []
+        present = try c.decodeIfPresent([String].self, forKey: .present) ?? []
     }
     struct Row: Decodable {
         var sessionId = ""
@@ -400,6 +415,10 @@ struct Fixture: Decodable {
         var question: String? = nil
         var questionId: String? = nil
         var kindHint: String? = nil
+        var waitingReason: String? = nil
+        /// `waiting` | `notified` | `prompted` | `staff`; absent, the row is
+        /// admitted, as the older fixtures say.
+        var marks: [String]? = nil
     }
     struct Prompt: Decodable {
         var sessionId = ""
@@ -462,7 +481,7 @@ enum Runner {
     static func main() throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let fixture = try JSONDecoder().decode(Fixture.self, from: data)
-        let rows: [SectionRow] = fixture.rows.map { row in
+        let rows: [SectionRow] = fixture.rows.compactMap { row in
             var agent = Agent()
             agent.sessionId = row.sessionId
             agent.nickname = row.nickname
@@ -470,6 +489,16 @@ enum Runner {
             if let q = row.question, !q.isEmpty {
                 agent.questionList = [AgentQuestion(header: "", text: q,
                                                     id: row.questionId ?? "")]
+            }
+            agent.waitingReason = row.waitingReason ?? ""
+            if let marks = row.marks {
+                let staff = marks.contains("staff")
+                guard Inbox.admits(waiting: marks.contains("waiting"),
+                                   notified: marks.contains("notified"),
+                                   prompted: marks.contains("prompted"),
+                                   asked: agent.asked, staff: staff)
+                else { return nil }
+                if staff { agent.project = "" }
             }
             return SectionRow(agent: agent)
         }
@@ -509,7 +538,11 @@ enum Runner {
         // the inbox takes none, and the fixture proves it by listing one.
         _ = fixture.alerts
         let items = Inbox.items(rows: rows, prompts: prompts, cards: cards,
-                                acks: acks)
+                                acks: acks,
+                                fleet: Agents(present: Set(fixture.present)),
+                                review: ReviewSection(runs: fixture.runs),
+                                trips: fixture.trips,
+                                proposals: fixture.proposals)
         for item in items {
             print("\(item.target.key)\t\(item.wire.rawValue)\t\(item.kind.rawValue)")
         }
@@ -639,6 +672,76 @@ def test_desktop_and_phone_reducers_agree(binaries, name, payload):
     assert _count(desktop_bin, payload) == _count(phone_bin, _phone_snapshot(payload))
 
 
+def _desktop_payload(picture: dict) -> dict:
+    """One picture of the shared table, in the desktop harness's words."""
+    agents = picture["agents"]
+    prompted = {p["session_id"] for p in picture["permissions"]}
+    notified = {n["session_id"] for n in picture["notifications"]}
+    mission = picture["mission"]
+    staff = {mission["session_id"], *(t["session_id"] for t in mission["tabs"])}
+    rows = []
+    for bucket in ("running", "waiting", "sleeping"):
+        for row in agents[bucket]:
+            sid = row["session_id"]
+            asked = (row.get("questions") or [{}])[0]
+            rows.append({
+                "sessionId": sid, "nickname": row["nickname"],
+                "project": row["project"], "question": asked.get("text"),
+                "questionId": asked.get("id"),
+                "waitingReason": row.get("waiting_reason"),
+                "marks": [mark for mark, on in (
+                    ("waiting", bucket == "waiting"),
+                    ("notified", sid in notified),
+                    ("prompted", sid in prompted),
+                    ("staff", sid in staff
+                     or row.get("origin_by") == "mission")) if on]})
+
+    def camel(record: dict) -> dict:
+        return {re.sub(r"_(\w)", lambda m: m.group(1).upper(), key): value
+                for key, value in record.items()}
+
+    return {
+        "rows": rows,
+        "present": [r["session_id"] for b in agents.values() for r in b],
+        "prompts": [{"sessionId": p["session_id"], "requestId": p["request_id"],
+                     "summary": p["tool_name"]} for p in picture["permissions"]],
+        "cards": [{**camel(c), "column": c["column_name"]}
+                  for c in picture["board"]["cards"]],
+        "acks": picture["inbox"]["acks"],
+        "runs": [camel(r) for r in picture["review"]["runs"]],
+        "trips": [camel(t) for t in picture["board"]["merge_trips"]],
+        "proposals": [camel(p) for p in picture["setting_asks"]["proposals"]],
+    }
+
+
+def test_the_daemon_the_mac_and_the_phone_agree_on_the_shared_table(binaries):
+    """`needs_you_cases.json`: the daemon's side is `test_needs_you.py`. The
+    phone lists all but what only the Mac can show, and counts that too."""
+    desktop_bin, phone_bin = binaries
+    cases = json.loads((ROOT / "host/tests/fixtures/needs_you_cases.json")
+                       .read_text(encoding="utf-8"))
+    for case in cases:
+        want, picture = case["expected"], case["picture"]
+        desktop = [row[0] for row in _run(desktop_bin, _desktop_payload(picture))]
+        assert desktop == want["keys"], case["name"]
+        section = {"available": True, "count": want["count"],
+                   "mac_only": want["mac_only"], "projects": want["projects"]}
+        shown = {k: v for k, v in picture.items() if k != "setting_asks"}
+        phone = [row[0] for row in _run(phone_bin, shown)]
+        assert phone == [k for k in want["keys"] if not k.startswith("g:")], case["name"]
+        assert len(phone) == want["count"] - want["mac_only"], case["name"]
+        assert _count(phone_bin, {**shown, "needs_you": section}) == want["count"]
+
+
+def test_admission_is_one_rule_in_both_apps():
+    def rule(path):
+        text = path.read_text()
+        return [text[text.index(head):text.index(end, text.index(head))]
+                for head, end in (("    static func admits(", "\n    }\n"),
+                                  ("extension Agent {", "\n}\n"))]
+    assert rule(PANEL_INBOX) == rule(PHONE_INBOX)
+
+
 def test_five_wire_kinds_fold_into_three(binaries):
     """Five wire names, three kinds — `(key, wire, kind)` per row, ranked by
     kind then wire. The closed card, the ready plan and the burst alert are
@@ -713,7 +816,7 @@ def test_one_projected_list_and_shared_count_consumers():
     top_bar = APP.with_name("PhoneTopBar.swift").read_text()
     assert "needsYou: client.needsYouCount" in top_bar
     models = PHONE_MODELS.read_text()
-    assert "var needsYouCount: Int { decisionItems.count }" in models
+    assert "needsYou.available ? needsYou.count : decisionItems.count" in models
     assert "agents.waiting.count + board.needsYouCards.count" not in models
 
 

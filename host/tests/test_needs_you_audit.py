@@ -93,7 +93,16 @@ def test_the_command_reads_gz_logs_and_the_ledger_and_writes_nothing(
     logs.mkdir()
     with gzip.open(logs / "dark-army.log.2026-01-01.gz", "wt") as fh:
         fh.write("\n".join(OLD[:5]) + "\n")
-    (logs / "dark-army.log").write_text("\n".join(OLD[5:]) + "\n")
+    (logs / "dark-army.log").write_text("\n".join([*OLD[5:],
+        _line(140, "Raising the held Stop card for ffffffff-666"),
+        _line(150, "Needs-you ended for ffffffff-666: machine_prompt after 10s"),
+        _line(160, "Raising the held Stop card for gggggggg-777"),
+        _line(170, "Withdrawing the held Stop card for gggggggg-777 — parked"),
+        _line(170, "Needs-you ended for gggggggg-777: self_resumed after 10s"),
+        _line(180, "Raising the held Stop card for hhhhhhhh-888"),
+        _line(190, "Needs-you ended for hhhhhhhh-888: person after 10s"),
+        _line(195, "Needs-you ended for hhhhhhhh-888: self_resumed after 5s"),
+    ]) + "\n")
     ledger = tmp_path / "buzz.jsonl"
     ledger.write_text(json.dumps({
         "rule": "card", "ts": BASE + 101,
@@ -105,5 +114,6 @@ def test_the_command_reads_gz_logs_and_the_ledger_and_writes_nothing(
     assert code == 0
     out = capsys.readouterr().out
     assert "Card runs" in out and "Other sessions" in out
+    assert "Raised by a released hold: 3, went on by itself 2" in out
     assert "self_resumed" in out and "false (self_resumed)" in out
     assert sorted(p.name for p in tmp_path.rglob("*")) == before

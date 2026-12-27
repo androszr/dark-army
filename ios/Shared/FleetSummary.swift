@@ -152,8 +152,8 @@ struct FleetSummary: Codable, Equatable {
         }
     }
 
-    /// The Mac's own `counts.attention` — the same reading the menu-bar
-    /// strip draws. The widget derives nothing.
+    /// The Mac's one need-you number (`Snapshot.glanceNeedsYou`), the one
+    /// the menu-bar strip draws. The widget derives nothing.
     var needsYou = 0
     /// `counts.working`, same source.
     var working = 0

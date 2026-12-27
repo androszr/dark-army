@@ -121,6 +121,10 @@ final class AgentSheetTests: XCTestCase {
         window.traitOverrides.preferredContentSizeCategory = size
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
+        // 402 points are the sheet's own. The iPhone Duo keeps some of its
+        // right side for itself, in a window of any width.
+        let kept = window.safeAreaInsets
+        window.frame.size.width = 402 + kept.left + kept.right
         windows.append(window)
         turn(1.5)
         return window
@@ -258,16 +262,38 @@ final class AgentSheetTests: XCTestCase {
         XCTAssertTrue(client.receipts.receipts.isEmpty)
     }
 
-    func testOwnWordsOutliveThePageAndLeaveWithTheirQuestion() {
-        let drafts = AnswerDrafts()
-        let key = AnswerDrafts.key(sessionId: "a", questionId: "q1")
-        drafts.setWriting(key, true)
-        drafts.setWords(key, "half an answer")
-        drafts.setWriting(key, false)
-        XCTAssertEqual(drafts.entry(key).words, "half an answer",
-                       "Show the options keeps what was typed")
-        drafts.reset(sessionId: "a", keepingQuestionId: "q2")
-        XCTAssertEqual(drafts.entry(key), AnswerDrafts.Entry())
+    /// An answer half typed: back in its box after the app is ended, and in
+    /// the agent's chat, after the words already there, once its question has
+    /// gone.
+    func testOwnWordsOutliveTheAppAndMoveToChatWithTheirQuestion() throws {
+        let chat = ChatDrafts.agentKey("a")
+        defer { client.chatDrafts.drop() }
+        client.chatDrafts.drop()
+        try show([question("q1", Self.twoLines, ["Read both", "Keep the old one"])])
+        _ = try lay()
+        client.setOwnWords("half an answer", session: "a", question: "q1")
+        client.chatDrafts.setText("already in chat", for: chat)
+        client.chatDrafts.flushNow()
+
+        client = PhoneClient()
+        client.standForTests(record: try record())
+        try show([question("q1", Self.twoLines, ["Read both", "Keep the old one"])])
+        let laid = try lay()
+        let root = try XCTUnwrap(laid.window.rootViewController?.view)
+        XCTAssertTrue(FieldFinder.fields(in: root).contains { $0.text == "half an answer" })
+        client.pruneAnswerDrafts()
+        XCTAssertEqual(client.chatDrafts.text(chat), "already in chat",
+                       "a question still open keeps its words")
+
+        try show([question("q2", "And now?", ["One", "Two"])])
+        client.pruneAnswerDrafts()
+        XCTAssertEqual(client.wordsMoved, ["a"])
+        XCTAssertEqual(client.chatDrafts.text(chat), "already in chat\nhalf an answer")
+        turn(0.5)
+        XCTAssertEqual(client.wordsMoved, [], "the open sheet said so")
+        let again = ChatDrafts()
+        again.open(pairingToken: "t")
+        XCTAssertEqual(again.text(chat), "already in chat\nhalf an answer")
     }
 
     /// The sheet's pages are rebuilt on the way back, so the box starts over.
@@ -401,49 +427,52 @@ final class AgentSheetTests: XCTestCase {
 
     // MARK: - words are never lost
 
+    /// A cold start straight to the agent: nothing but the sheet opens the
+    /// store, and the draft saved before is still there after it.
     func testOldWordsMoveWhenTheSheetItselfAppears() throws {
         try show([])
-        client.chatDrafts.open(pairingToken: "t")
         let key = ChatDrafts.agentKey("a")
-        client.chatDrafts.setText("", for: key)
-        defer {
-            client.chatDrafts.setText("", for: key)
-            client.chatDrafts.flushNow()
-        }
+        let before = ChatDrafts()
+        before.drop()
+        before.open(pairingToken: "t")
+        before.setText("saved earlier", for: key)
+        before.flushNow()
+        defer { client.chatDrafts.drop() }
         let entry = PhoneSheetEntryState()
         entry.replyDraft(for: "a").text = "not yet sent"
         let view = AgentDetailView(seed: try agent(), category: .waiting, client: client)
             .environmentObject(PhoneSheetRouter())
             .environment(\.phoneSheetEntry, entry)
         _ = try window(view)
-        XCTAssertEqual(client.chatDrafts.text(key), "not yet sent")
+        XCTAssertEqual(client.chatDrafts.text(key), "saved earlier\nnot yet sent")
         XCTAssertEqual(entry.replyDraft(for: "a").text, "")
+        let again = ChatDrafts()
+        again.open(pairingToken: "t")
+        XCTAssertEqual(again.text(key), "saved earlier\nnot yet sent")
     }
 
     func testARefusedReplysWordsComeBackAndAnOfferedOneDoesNot() throws {
         try show([])
-        client.chatDrafts.open(pairingToken: "t")
+        client.snapshot.agents.waiting[0].replyOptions = ["Accept"]
         let key = ChatDrafts.agentKey("a")
-        client.chatDrafts.setText("", for: key)
-        defer {
-            client.chatDrafts.setText("", for: key)
-            client.chatDrafts.flushNow()
-        }
-        var asked = try agent()
-        asked.replyOptions = ["Accept"]
-        // Twice over: a later appearance reads the same receipts again.
-        var notes: [QueueNote] = []
+        ChatDrafts().drop()
+        defer { client.chatDrafts.drop() }
         for text in ["Accept", "please also check the widget"] {
             let receipt = client.receipts.open(
                 action: PhoneActions.reply, scope: "a",
                 fields: ["session_id": "a", "text": text], effect: .none,
                 pairingToken: "t")
             client.receipts.refuse(receipt.id, detail: "Not now.")
-            notes.append(QueueNote(id: receipt.id, action: PhoneActions.reply,
-                                   text: "Not now.", refused: true))
+            let note = QueueNote(id: receipt.id, action: PhoneActions.reply,
+                                 text: "Not now.", refused: true)
+            // The sheet reads the refusal; a later reader finds it done.
+            _ = try lay()
+            client.keepRefusedWords(note, agent: try agent())
         }
-        for note in notes + notes { client.keepRefusedWords(note, agent: asked) }
         XCTAssertEqual(client.chatDrafts.text(key), "please also check the widget")
+        let again = ChatDrafts()
+        again.open(pairingToken: "t")
+        XCTAssertEqual(again.text(key), "please also check the widget")
     }
 
     func testRestoredWordsStayRestoredAfterARelaunch() throws {

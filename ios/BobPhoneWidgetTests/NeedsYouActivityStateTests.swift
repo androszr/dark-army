@@ -169,6 +169,34 @@ final class NeedsYouActivityStateTests: XCTestCase {
         XCTAssertEqual(NeedsYouAttributes.staleAfter, 1800)
         XCTAssertEqual(NeedsYouAttributes.dismissalDelay, 0)
     }
+
+    /// The Lock Screen card and the island's pieces are the same dark card on
+    /// a light iPhone as on a dark one.
+    @MainActor
+    func testTheCardAndTheIslandDrawTheSameOnALightIPhone() throws {
+        for (name, running, stale) in NeedsYouLockScreenLayoutTests.states {
+            // The wait clock and the queue's age tick by the second, so two
+            // pictures of them never match: both are taken out of the state.
+            var state = running
+            state.since = 0
+            state.queueTopSince = 0
+            let size = CGSize(width: 364, height: 180)
+            let card = NeedsYouLockScreenView(state: state, stale: stale)
+                .frame(width: size.width, height: size.height)
+                .background(WidgetTheme.bg)
+            try TileLooks.assertSame(card, size: size, "card \(name)")
+            let pieces = HStack(spacing: 8) {
+                IslandCompactLeading(state: state, stale: stale)
+                IslandCompactTrailing(state: state, stale: stale)
+                IslandMinimal(state: state, stale: stale)
+            }
+            // A window shorter than the status bar is laid out oddly, so
+            // the pieces stand in a taller black one.
+            .frame(width: 240, height: 170)
+            .background(Color.black)
+            try TileLooks.assertSame(pieces, size: CGSize(width: 240, height: 170), "island \(name)")
+        }
+    }
 }
 
 /// The Lock Screen card, laid out for real in every state it can be in and
@@ -206,7 +234,7 @@ final class NeedsYouLockScreenLayoutTests: XCTestCase {
         { minutes in Date().timeIntervalSince1970 - minutes * 60 }
     }
 
-    private static var states: [(String, NeedsYouAttributes.ContentState, Bool)] { [
+    fileprivate static var states: [(String, NeedsYouAttributes.ContentState, Bool)] { [
         ("nobody-waiting", .init(working: 3, needsYou: 0, standingBy: 2,
                                  costUsd: 6.04, tokensK: 640, updatedAt: ago(0.2)), false),
         ("waiting", .init(nickname: "Canon", slug: "canon", kind: "attention",

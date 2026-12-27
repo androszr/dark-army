@@ -246,9 +246,22 @@ enum Inbox {
         "Nothing to do — \(note)"
     }
 
+    /// Whether a live row is an entry (the daemon's
+    /// `needs_you.admits`, byte-equal in both apps). A Lead, the Chief Agent or Support
+    /// that has only finished talking blocks nobody: a staff row needs a
+    /// prompt or something it asked.
+    static func admits(waiting: Bool, notified: Bool, prompted: Bool,
+                       asked: Bool, staff: Bool) -> Bool {
+        if prompted { return true }
+        return (waiting || notified) && (asked || !staff)
+    }
+
+    /// What an entry with no agent row says; the phone's words.
+    static let orphanUnavailable = "Session details are unavailable"
+
     /// Every decision waiting, one per row and one per card.
     ///
-    /// `rows` arrives already ranked (the `attentionRows` slice). `prompts` is
+    /// `rows` are the ones `admits` let in (`NeedsYou.rows`). `prompts` is
     /// the published permission list; `answered` are the ids this panel has
     /// already pressed, which is the same exclusion `prompt(for:)` applies —
     /// passing it keeps the pure function honest without teaching it about
@@ -324,6 +337,21 @@ enum Inbox {
                                      sessionId: agent.sessionId,
                                      since: waitingSince))
             }
+        }
+
+        // A permission whose agent has no row still blocks that agent.
+        var known = Set(rows.map(\.agent.sessionId))
+        for prompt in prompts where !prompt.sessionId.isEmpty
+            && !answered.contains(prompt.requestId)
+            && fleet.row(session: prompt.sessionId) == nil
+            && !fleet.abandoned.contains(where: { $0.sessionId == prompt.sessionId })
+            && known.insert(prompt.sessionId).inserted {
+            out.append(InboxItem(
+                wire: .permission, project: "", title: prompt.sessionId,
+                detail: prompt.summary.isEmpty ? orphanUnavailable
+                    : "\(prompt.summary) — \(orphanUnavailable)",
+                target: .session(prompt.sessionId), cardId: "",
+                sessionId: prompt.sessionId, since: 0))
         }
 
         for card in cards {
@@ -445,7 +473,8 @@ enum Inbox {
         }
         if !acks.isEmpty {
             out.removeAll { item in
-                acks.contains {
+                // A permission still blocks its agent, whatever is on file.
+                item.wire.dismissable && acks.contains {
                     $0.key == item.target.key
                         && $0.kind == item.wire.name
                         && $0.fp == item.fp
@@ -545,5 +574,13 @@ enum Inbox {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
+    }
+}
+
+extension Agent {
+    /// A question on screen or a failed turn (`live_activity.asked`).
+    var asked: Bool {
+        questionList.contains { !$0.text.isEmpty }
+            || waitingReason == "question" || waitingReason == "failure"
     }
 }

@@ -5277,8 +5277,12 @@ class ChiefMixin:
         except Exception:
             logger.warning("could not sweep the Leads' cards", exc_info=True)
         skip = self._mission_session_ids() | ({bob} if bob else set())
-        wait = chief.waiting_marks(
-            getattr(self, "_agents_snapshot_cache", None) or {}, skip=skip)
+        agents = getattr(self, "_agents_snapshot_cache", None) or {}
+        wait = chief.waiting_marks(agents, skip=skip)
+        # What each is stopped on: a new ask in a wait he was told of is
+        # told, the same one is not. Memory only.
+        asks_before = state.get("wait_asks")
+        state["wait_asks"] = chief.ask_ids(agents, self._prompts_by_session())
         if not bob:
             # Nobody to tell: keep the baseline current, gather nothing. The
             # questions waiting on the person stay (a legacy Next is retired in the
@@ -5327,7 +5331,9 @@ class ChiefMixin:
                 before.setdefault(cid, cards[cid])
         lines, _ = chief.diff(before, cards,
                               {**state["wait"], **routed}, wait,
-                              followed=self._compose_card_leads())
+                              followed=self._compose_card_leads(),
+                              asks_before=asks_before,
+                              asks_now=state["wait_asks"])
         # Two lines that only inform him (an idle Lead, a run place held with
         # no work): nothing is typed into any session because of them.
         held_lines = self._held_slot_pass(state, now, bob)
@@ -5355,7 +5361,8 @@ class ChiefMixin:
         rules = ruled is None or now - ruled >= chief.RULE_REPEAT_SECONDS
         text, left = chief.compose(
             batch, rules=rules,
-            waiting=chief.waiting_line(self.chief_queue_awake()))
+            waiting=chief.waiting_line(self.chief_queue_awake(),
+                                       *self.open_asks_for_person()))
         delivered = await self._chief_deliver(bob, text)
         if not delivered:
             logger.info("the Chief Agent could not be briefed (%s)", bob[:8])

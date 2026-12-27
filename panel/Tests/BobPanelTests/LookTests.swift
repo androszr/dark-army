@@ -240,6 +240,10 @@ final class LookTests: XCTestCase {
         state.question = LookAsk(id: "twice", title: "Clear?", detail: "For good.",
                                  act: "Clear", keep: "Keep") { acts.count += 1 }
         let popup = try self.popup(of: window)
+        // The panel's key monitor hands it its keys, so Return answers here
+        // and never jumps to the selected agent.
+        XCTAssertTrue(popup.canBecomeKey)
+        XCTAssertTrue(KeyRouter.popupKeepsKeys(popup, main: window.window))
         popup.sendEvent(key("\r", code: 36, in: popup))
         popup.sendEvent(key("\r", code: 36, in: popup))
         window.settle(0.6)

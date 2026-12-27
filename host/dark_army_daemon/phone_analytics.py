@@ -37,7 +37,7 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "menu_your_mac", "menu_magpie", "road_stage",
+    "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "menu_magpie",
     "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
@@ -107,6 +107,8 @@ PHONE_EVENTS: dict = {
     "phone_refreshed": {"screen": _SCREENS},
     "phone_retry_pressed": {"screen": _SCREENS,
                             "refusal": frozenset(REFUSAL_CODES)},
+    "phone_presses_discarded": {
+        "how": frozenset({"one", "all", "undo"}), "count": (0, 500)},
     "phone_opening_ended": {
         "outcome": frozenset({"connected", "left", "gave_up"}),
         "route": frozenset({"home", "away", "socket", "none"}),

@@ -285,32 +285,6 @@ MENU_DRAWINGS = {
     "not-yet": ("menu-not-yet",),
 }
 
-#: The same for `SettingsPicturesTests`, step 10b's Settings and access log.
-SETTINGS_DRAWINGS = {
-    "settings": ("menu-profile",),
-    "settings-alert": ("menu-profile",),
-    "settings-unsent": ("menu-profile",),
-    "settings-away": ("menu-profile",),
-    "settings-silent": ("menu-profile",),
-    "settings-older-mac": ("menu-profile",),
-    "forget-question": (),
-    "connection-details": (),
-    "look": ("menu-classic-look",),
-    "widget": (),
-    "about": (),
-    "bot": ("menu-profile-bot-access",),
-    "bot-off": ("menu-profile-bot-access",),
-    "bot-refused": ("menu-profile-bot-access",),
-    "key": ("menu-profile-key",),
-    "key-saved": ("menu-profile-key",),
-    "key-refused": ("menu-profile-key",),
-    "access-log": ("menu-access-log",),
-    "access-log-held": ("menu-access-log",),
-    "access-log-empty": ("menu-access-log",),
-    "access-log-failed": ("menu-access-log",),
-    "access-log-older-mac": ("menu-access-log",),
-}
-
 #: The same for `DecidePicturesTests`, step 8b's Quick decisions and checks.
 DECIDE_DRAWINGS = {
     "decide-finished": ("agents-quick-decisions",),
@@ -369,6 +343,44 @@ AGENT_SHEET_DRAWINGS = {
     "away": ("agents-agent-question",),
 }
 
+#: The same for `OldPartsPicturesTests`, step 12a's old parts; a shot with no
+#: drawing of its own is marked.
+OLD_PARTS_DRAWINGS = {
+    "old-names": (),
+    "old-buttons": (),
+    "old-fields": (),
+    "helper-screens": (),
+    "typing": (),
+    "terminal": ("agents-agent-raw-terminal",),
+    "picture": ("chat-picture",),
+}
+
+#: The same for `SettingsPicturesTests`, step 10b's Settings and access log.
+SETTINGS_DRAWINGS = {
+    "settings": ("menu-profile",),
+    "settings-alert": ("menu-profile",),
+    "settings-unsent": ("menu-profile",),
+    "settings-away": ("menu-profile",),
+    "settings-silent": ("menu-profile",),
+    "settings-older-mac": ("menu-profile",),
+    "forget-question": (),
+    "connection-details": (),
+    "look": ("menu-classic-look",),
+    "widget": (),
+    "about": (),
+    "bot": ("menu-profile-bot-access",),
+    "bot-off": ("menu-profile-bot-access",),
+    "bot-refused": ("menu-profile-bot-access",),
+    "key": ("menu-profile-key",),
+    "key-saved": ("menu-profile-key",),
+    "key-refused": ("menu-profile-key",),
+    "access-log": ("menu-access-log",),
+    "access-log-held": ("menu-access-log",),
+    "access-log-empty": ("menu-access-log",),
+    "access-log-failed": ("menu-access-log",),
+    "access-log-older-mac": ("menu-access-log",),
+}
+
 #: The same for `HistoryMagpiePicturesTests`, step 10c's History and Magpie.
 HISTORY_MAGPIE_DRAWINGS = {
     "history-week": ("menu-history-week",),
@@ -395,9 +407,6 @@ HISTORY_MAGPIE_DRAWINGS = {
 
 #: entry -> its shots and the index's heading.
 TESTS = {
-    "SettingsPicturesTests": (SETTINGS_DRAWINGS, "Settings and alerts, step 10b"),
-    "HistoryMagpiePicturesTests": (HISTORY_MAGPIE_DRAWINGS,
-                                   "History in one page and one field for Magpie, 10c"),
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
                                 "step 4b. The menu is the system's and is not drawn; "
                                 "its rows are checked by test"),
@@ -405,6 +414,10 @@ TESTS = {
     "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
                             "The Map button comes with stage 4c; the row menu is the "
                             "system's and is not drawn"),
+    "OldPartsPicturesTests": (OLD_PARTS_DRAWINGS, "Light colours behind the old names, step 12a"),
+    "SettingsPicturesTests": (SETTINGS_DRAWINGS, "Settings and alerts, step 10b"),
+    "HistoryMagpiePicturesTests": (HISTORY_MAGPIE_DRAWINGS,
+                                   "History in one page and one field for Magpie, 10c"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),

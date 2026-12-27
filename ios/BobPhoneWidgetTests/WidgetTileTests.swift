@@ -375,6 +375,62 @@ final class WidgetTileTests: XCTestCase {
         XCTAssertEqual(ChiefTalkWidget.entries(note: nil, now: Date()).map(\.waiting), [0])
     }
 
+    /// A tile is dark in both looks: every pixel on a light iPhone is the
+    /// pixel on a dark one. The Lock Screen circle and wide tile are left
+    /// out, because iOS tints those itself.
+    func testEveryTileDrawsTheSameOnALightAndADarkIPhone() throws {
+        let now = Date().timeIntervalSince1970
+        var asking = FleetSummary(needsYou: 3, working: 4, generatedAt: now, faces: faces(4))
+        asking.top = FleetSummary.Top(kind: "permission", sessionId: "s1", requestId: "r1",
+                                      name: "Ledger", slug: "ledger", toolClass: "bash",
+                                      since: now - 120)
+        let quiet = FleetSummary(working: 4, generatedAt: now,
+                                 bars: [FleetSummary.Bar(provider: "claude", label: "5h",
+                                                         percent: 34, stale: false)],
+                                 faces: faces(4))
+        var old = asking
+        old.generatedAt = now - 7200
+        let small = CGSize(width: 170, height: 170)
+        let medium = CGSize(width: 364, height: 170)
+        let large = CGSize(width: 364, height: 382)
+        let tiles: [(String, AnyView, CGSize)] = [
+            ("small asking", AnyView(SmallFleetView(summary: asking, stale: false)), small),
+            ("medium asking", AnyView(MediumFleetView(summary: asking, stale: false,
+                                                      face: asking.faces.first)), medium),
+            ("large asking", AnyView(LargeFleetView(summary: asking, stale: false)), large),
+            ("small quiet", AnyView(SmallFleetView(summary: quiet, stale: false)), small),
+            ("medium quiet", AnyView(MediumFleetView(summary: quiet, stale: false,
+                                                     face: quiet.faces.first)), medium),
+            ("large quiet", AnyView(LargeFleetView(summary: quiet, stale: false)), large),
+            ("old numbers", AnyView(MediumFleetView(summary: old, stale: true, face: nil)), medium),
+            ("not connected", AnyView(NotConnectedView()), medium),
+            ("chief", AnyView(ChiefTalkWidget.Face(waiting: 3)), small),
+        ]
+        for more in [false, true] {
+            for (name, tile, size) in tiles {
+                let framed = tile.padding(14)
+                    .frame(width: size.width, height: size.height)
+                    .background(WidgetTheme.bg)
+                try TileLooks.assertSame(framed, size: size, more: more, name)
+            }
+        }
+    }
+
+    /// The words of a tile read on the tile's ground, which never turns light.
+    func testEveryTextRoleReadsOnTheTile() throws {
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        for (ink, name) in [(WidgetTheme.text, "text"), (WidgetTheme.muted, "muted"),
+                            (WidgetTheme.accent, "accent"), (WidgetTheme.attention, "attention"),
+                            (WidgetTheme.danger, "danger"), (WidgetTheme.needsYou, "needsYou")] {
+            for (ground, groundName) in [(WidgetTheme.bg, "bg"), (WidgetTheme.raised, "raised")] {
+                XCTAssertGreaterThanOrEqual(TileLooks.contrast(ink, ground, light), 4.5,
+                                            "\(name) on \(groundName)")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(
+            TileLooks.contrast(WidgetTheme.accentInk, WidgetTheme.accent, light), 4.5)
+    }
+
     /// Every tile in every state lays out inside its width: asking, quiet, old
     /// numbers and never heard from.
     func testEveryTileLaysOut() {
@@ -404,5 +460,75 @@ final class WidgetTileTests: XCTestCase {
         let never = UIHostingController(rootView: NotConnectedView())
             .sizeThatFits(in: CGSize(width: 142, height: 142))
         XCTAssertLessThanOrEqual(never.width, 142.5)
+    }
+}
+
+/// One view drawn in a window on a dark and on a light iPhone, and compared.
+@MainActor
+enum TileLooks {
+    static func image(_ view: some View, size: CGSize, style: UIUserInterfaceStyle,
+                      more: Bool) throws -> [UInt8] {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = style
+        window.traitOverrides.accessibilityContrast = more ? .high : .normal
+        window.rootViewController = UIHostingController(rootView: view.ignoresSafeArea())
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        let drawn = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let cg = try XCTUnwrap(drawn.cgImage)
+        var bytes = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        bytes.withUnsafeMutableBytes { buffer in
+            let context = CGContext(data: buffer.baseAddress, width: cg.width, height: cg.height,
+                                    bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        return bytes
+    }
+
+    /// Dark, light and dark again: a clock that moved between the two darks
+    /// is tried once more rather than blamed on the look.
+    static func assertSame(_ view: some View, size: CGSize, more: Bool = false,
+                           _ name: String, file: StaticString = #filePath,
+                           line: UInt = #line) throws {
+        var dark = [UInt8](), light = [UInt8]()
+        for _ in 0..<3 {
+            dark = try image(view, size: size, style: .dark, more: more)
+            light = try image(view, size: size, style: .light, more: more)
+            if try image(view, size: size, style: .dark, more: more) == dark { break }
+        }
+        XCTAssertTrue(dark.contains { $0 != 0 }, "nothing drawn: \(name)", file: file, line: line)
+        let differing = zip(dark, light).filter { abs(Int($0) - Int($1)) > 2 }.count
+        XCTAssertEqual(dark.count, light.count, name, file: file, line: line)
+        XCTAssertEqual(differing, 0, "\(name), more contrast \(more): a light iPhone draws it "
+                       + "differently", file: file, line: line)
+    }
+
+    static func contrast(_ ink: Color, _ ground: Color, _ traits: UITraitCollection) -> Double {
+        func parts(_ color: Color) -> [Double] {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            UIColor(color).resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [Double(r), Double(g), Double(b)]
+        }
+        func luminance(_ c: [Double]) -> Double {
+            let l = c.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2]
+        }
+        let a = luminance(parts(ink)), b = luminance(parts(ground))
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
     }
 }

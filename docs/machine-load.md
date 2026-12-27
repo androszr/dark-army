@@ -196,7 +196,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
   machine-wide lock into per-session ones). No descriptor is inherited, so
-  the suite's own processes never hold it.
+  the suite's own processes never hold it. The line stays after its run, so a
+  reader checks that the pid lives. Dark Army reads the tickets and both lines
+  (`suite_line.py`) to know an agent is waiting here, and never takes a lock.
 - **Turns: first come, first served, except the merge check.** Its suites pass
   `--front`, which nothing else may; their place and the turn building cards
   keep between two of them are `docs/card-worktrees.md`, *The merge's place in

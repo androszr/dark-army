@@ -414,6 +414,9 @@ struct BoardCardSheet: View {
             }
             Spacer(minLength: 8)
             if let live, !isComposer {
+                CardSessionButtons(row: BoardCardActions(state: state, client: client)
+                    .sessionRow(live)) { openSession(live, $0) }
+                    .fixedSize()
                 headerVerb(live)
                     .fixedSize()
                 headerMore(live)
@@ -4643,6 +4646,20 @@ struct BoardCardSheet: View {
 
     private func agent(for sessionId: String) -> (Agent, String)? {
         feed.row(session: sessionId)
+    }
+
+    /// The header's Chat and Terminal.
+    private func openSession(_ live: BoardCard, _ kind: CardSessionLinks.Link.Kind) {
+        let actions = BoardCardActions(state: state, client: client)
+        guard let row = kind == .chat ? actions.sessionRow(live) : actions.jumpRow(live)
+        else { return }
+        if kind == .terminal {
+            PanelUsage.shared.sessionVerb(.jump)
+            guard row.ownTerminal else { jump(row); return }
+        }
+        NotificationCenter.default.post(name: .panelShowSession, object: row.sessionId,
+                                        userInfo: CardSessionLinks.userInfo(kind))
+        CardSessionButtons.frontMainWindow()
     }
 
     private func jump(_ row: Agent) {

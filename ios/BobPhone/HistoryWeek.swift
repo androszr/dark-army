@@ -299,7 +299,8 @@ struct HistoryWeekCardLine: Equatable, Identifiable {
 
     var id = ""
     var day = ""
-    var provider = "claude"
+    /// Empty where the Mac named none.
+    var provider = ""
     /// The card's token cost; nil when none of it could be priced.
     var token: Double?
     /// What the providers reported, beside the token cost and never in it.
@@ -324,7 +325,7 @@ enum HistoryWeekCards {
             var line = HistoryWeekCardLine()
             line.id = work.cardId
             line.day = work.day
-            line.provider = work.provider.isEmpty ? "claude" : work.provider
+            line.provider = work.provider
             line.token = work.anyTokenCost ? work.tokenCost : nil
             line.reported = work.reported
             let sessions = byId[work.cardId]?.sessions ?? []

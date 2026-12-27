@@ -59,16 +59,21 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
+    # A card's title, which its row may cut, whole on hover (27 Dec 2026).
+    "BoardCardView.swift": 1,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
-    # the card's title, spoken the same way.
-    "BoardQueueRow.swift": 1,
+    # the card's title, spoken the same way. The title itself is the second.
+    "BoardQueueRow.swift": 2,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
     "DashboardStack.swift": 1,
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
+    # A branch's line in the Deploy group: what it cuts, the hash and the
+    # folder (27 Dec 2026).
+    "DeployGroupView.swift": 1,
     "DraftsSheet.swift": 2,
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.
@@ -136,7 +141,7 @@ HELP_SITES = {
 #: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
 #: system's spinner, as the other redesigned pages do.
 #: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
-#: Then to 17 (step 10c): History is one redesigned page and does the same.
+#: Then to 17 (step 10c): History is one redesigned page, no typed line.
 CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry

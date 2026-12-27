@@ -230,7 +230,7 @@ struct ProfileView: View {
 /// the whole point of the state, and the thing this section exists to
 /// stop being a control that quietly stopped looking busy.
 ///
-/// Each row leads with its status word — QUEUED, SENDING…, SENT, LANDING,
+/// Each row leads with its status word — QUEUED, SENDING…, NO ANSWER, LANDING,
 /// REFUSED, STUCK; the word is the signal, the amber on a refusal never
 /// the only one — then says the Mac's own words wherever it has spoken,
 /// and offers exactly two presses: RETRY, which resets the backoff and
@@ -242,6 +242,8 @@ struct PressQueueRows: View {
     @ObservedObject var receipts: ReceiptLedger
     /// The ground a row stands on: the not-sent sheet's own.
     var rowGround: Color = .clear
+    /// Told what a Discard took, for the sheet's Undo.
+    var discarded: (Receipt) -> Void = { _ in }
     /// The receipt id whose RETRY is out. Keyed on the id *pressed* and
     /// cleared unconditionally, never compared against the ledger
     /// afterwards: `retryReceipt` mints a fresh id, so the row's identity
@@ -249,15 +251,13 @@ struct PressQueueRows: View {
     @State private var retryingReceipt = ""
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    /// The Discard being asked about, by receipt id.
-    @State private var ask: LookAsk?
     /// Why a Discard did nothing.
     @State private var kept = ""
 
     var body: some View {
         let rows = receipts.queueRows
             ForEach(rows) { receipt in
-                let stopped = receipt.state == .refused || receipt.state == .stuck
+                let stopped = Receipt.stoppedStates.contains(receipt.state)
                 LookCard {
                     VStack(alignment: .leading, spacing: Look.Size.gap) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -310,15 +310,13 @@ struct PressQueueRows: View {
                                     : "Send \(receipt.wording) again")
                             }
                             DecryptButton("Discard") {
-                                let id = receipt.id
-                                let asked = receipt.state
-                                ask = LookAsk(
-                                    id: id, title: "Discard this press?",
-                                    detail: "\(receipt.wording) will not be sent.",
-                                    act: "Discard", keep: "Keep it",
-                                    perform: {
-                                        kept = client.discardUnlessGone(id, asked: asked) ?? ""
-                                    })
+                                let taken = receipts.receipts.first { $0.id == receipt.id }
+                                kept = client.discardUnlessGone(
+                                    receipt.id, asked: receipt.state) ?? ""
+                                if let taken, kept.isEmpty {
+                                    PhoneAnalytics.shared.pressesDiscarded("one", count: 1)
+                                    discarded(taken)
+                                }
                             }
                             .buttonStyle(.look(.plain, wide: true))
                             // Off while a RETRY is out, and while **this** press
@@ -334,8 +332,6 @@ struct PressQueueRows: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
-                .lookAsk(Binding(get: { ask?.id == receipt.id ? ask : nil },
-                                 set: { ask = $0 }))
                 .profileRow(rowGround)
             }
             if !kept.isEmpty {

@@ -159,10 +159,10 @@ or ends; an undated row sorts last, and the session id breaks ties.
 
 **One state mark** (`AgentStateMark`, `StateMarkView`, byte-equal with the phone, `test_agent_state_mark.py`): `docs/panel-window-contract.md`, *One state mark*.
 
-**"Needs you" is a property carried on the row, not a place above it.**
+**"Needs you" is a property carried on the row, not a place above it.** The one coral count is the daemon's (`NeedsYou.count`; `docs/session-state-contract.md`, *The need-you number*).
 `attentionRows` — the `waiting` bucket plus any row carrying a notification
 card or an open permission prompt — is ranked prompts → cards → plain waiting
-→ held-by-dwell, and drives the one coral count (`NeedsYou`), the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
+→ held-by-dwell, and drives the tab's `!` mark and, on a row that is not `waiting` but holds an open ask,
 the red edge on `ProcessRow` (STATE keeps telling the truth — `run` stays `run`
 on a prompt-blocked row), and `selectTopAttentionIfNeeded` on open. It does
 not *move* the row: a waiter is listed where it lives, once (`visibleRows`
@@ -416,7 +416,8 @@ and the agent's `RebuildBar` send `Panel.send(action: "rebuild")`; words via
 **A banner can aim the panel** (`FocusRouter`, `PanelView.show(_:)`). A
 `show`/`toggle` on stdin may carry a `focus` session id; the view puts that row
 in front (`applyFocus`): its project tab selected, the row selected, the
-message unfolded. The request is **not consumed on read** — it carries a
+message unfolded; a Lead Agents session opens its own conversation instead
+(`pressMissionRow`). The request is **not consumed on read** — it carries a
 sequence number and the view remembers the last one applied, since a tap
 routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
@@ -440,7 +441,7 @@ epics where the row has any. The column, verbs and drops are unchanged. Prep has
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
-rule), the one button, with the coral hand where the card waits for the
+rule), then its epic's name, its score, the one button, with the coral hand where the card waits for the
 person. A tile adds the title whole and a bar where there is an estimate. A
 click opens the card's window. A compact row has no `rowTileCap` and no gap views —
 a release on a line lands before it. **One choice for the whole board**,
@@ -477,7 +478,7 @@ plainly. A fourth is a dispatch *pending a word*: an **unplanned** card
 dropped into In progress is **held** as the card's question
 (`BoardState.cardAsk`) — nothing is sent — and confirm replays with
 `skip_plan_gate`. A drop that starts is held five seconds with Undo, like the
-Start button, and every board write goes through `BoardCardActions`.
+Start button, and every board write goes through `BoardCardActions`. The card window's header carries **Chat** and **Terminal** (`CardSessionButtons`) on every page while the snapshot lists the card's session; one in an editor reads **Open agent**, and Terminal goes where Jump does.
 
 The detail sheet gains a first-class **Plan** section when `plan_path` is set:
 `PlanDiagram` (the plan's `- **Stages:**` header as tiles, its `## Files to

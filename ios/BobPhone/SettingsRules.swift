@@ -56,6 +56,11 @@ enum SettingsRules {
         count == 1 ? "1 press not sent" : "\(count) presses not sent"
     }
 
+    /// The row to the list itself, which can hold rows that are not unsent.
+    static func pressesLine(unsent: Int) -> String {
+        unsent > 0 ? unsentLine(unsent) : "Presses on this phone"
+    }
+
     /// The most serious fact only, in this order: the old key, presses not
     /// sent, the away window. Not answering is the title's to say, once.
     static func connectionCard(silent: Bool, unpaired: Bool, oldKey: Bool, unsent: Int,
@@ -179,6 +184,7 @@ enum SettingsRules {
             switch mark {
             case "QUEUED": return .underWay("Waiting to be sent")
             case "SENDING…": return .underWay("Sending…")
+            case "NO ANSWER": return .underWay("Your Mac has not answered yet.")
             default: return .underWay("Sent. Waiting for your Mac.")
             }
         }

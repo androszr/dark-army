@@ -145,13 +145,20 @@ enum CardStateRule {
             || card.reviewMergePhase == "approved"
         if !merging && (card.reviewRunning || card.reviewMergePlace > 0
                         || card.reviewMergeRunning) {
-            let headline = card.reviewMergePlace > 0
-                ? "\(ordinal(card.reviewMergePlace)) in line for review" : "Being reviewed"
+            // Pressed and waiting its turn is not being reviewed: the place
+            // is the state, in every list (27 Dec 2026).
+            if card.reviewMergePlace > 0 {
+                let place = "\(ordinal(card.reviewMergePlace)) in line for review"
+                return words(.reviewing, place, place)
+            }
+            if card.reviewMergePhase == "waiting" && !card.reviewRunning {
+                return words(.reviewing, "Waiting to be reviewed", "Waiting for review")
+            }
             var left = ""
-            if let estimate = card.reviewMergeEstimate, card.reviewMergePlace == 0 {
+            if let estimate = card.reviewMergeEstimate {
                 left = timeLeft(over: estimate.over, seconds: estimate.remainingSeconds)
             }
-            return say(.reviewing, headline, "In review", "", .plain, false, nil, left)
+            return say(.reviewing, "Being reviewed", "In review", "", .plain, false, nil, left)
         }
         if merging {
             let headline = card.mergeState == "merging" ? "Merging" : "Waiting to be merged"

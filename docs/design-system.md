@@ -120,6 +120,31 @@ and `type`. The generator refuses, in every set:
 Four light values are darker than the drawings so they reach 4.5:1: `subtle`,
 `accent`, `needsYou` and `warning`.
 
+**The old names in light.** Every colour in the phone's `Theme` (the Signal
+palette) answers in light with a colour of the look (`Color.inLight`,
+`ios/BobPhone/Theme.swift`):
+
+| Old name (and its aliases) | Light |
+|---|---|
+| `canvas` (`bg`) | `Look.canvas` |
+| `surface` (`bar`), `card` | `Look.card` |
+| `raised`, `field` (`well`) | `Look.raised` |
+| `text` (`phosphorBright`) | `Look.text` |
+| `muted` (`dim`) | `Look.muted` |
+| `subtle` (`faint`) | `Look.subtle` |
+| `accent` (`phosphor`), `accentInk` | the same names |
+| `line` (`hair`, `rule`) | `Look.line` |
+| `control` | `Look.subtle` |
+| `attention` (`amber`) | `Look.warning` |
+| `danger` (`alarm`) | `Look.danger` |
+| `needsYou` | `Look.needsYou` |
+| `onNeedsYou` | `Look.needsFillInk` |
+
+The dark values are untouched, and the app still draws dark. A new colour
+takes a `Look` name, never a typed value
+(`host/tests/test_phone_light.py`). The terminal and a full-size picture stay
+dark in both looks, and so do the widgets and the Lock Screen card.
+
 ## The Mac's new look
 
 The Mac redesign reads two files. `phone-look.json` gives the 15 colours and 6
@@ -166,12 +191,14 @@ window is still forced dark, so the light column is not seen yet.
 | `danger` (`alarm`) | `Look.danger` |
 | `needsYou`, `onNeedsYou` | `Look.needsYou`, `Look.needsFillInk` |
 
-The older glass takes `glassSmoke`, `glassFill`, `accentSoft` and `needsSoft`
-in light; the chat's green is `Look.accent` and its "your turn" blue
-`Look.text`. `Theme.screen`, the helper monitor's ground, stays a dark screen,
-and `Theme.page(tint)` is the name under it: the tint in dark, `Look.text` in
-light. Terminals, the full-size picture and every face on its square stay dark
-(`.environment(\.colorScheme, .dark)`).
+The older glass takes `glassSmoke`, `glassFill`, `accentSoft` and
+`needsSoft` in light; the chat's green is `Look.accent` and its "your turn"
+blue `Look.text`. `Theme.screen`, the helper monitor's ground, stays a dark
+screen, and `Theme.page(tint)` is the name under it: the tint in dark,
+`Look.text` in light. In light a finished monitor is not faded and its work
+line is drawn stronger, so both read (`Markdown.swift`, the same on the
+phone). Terminals, the full-size picture and every face on its square stay
+dark (`.environment(\.colorScheme, .dark)`).
 
 **A new colour uses `Look`, never a typed value.** `test_mac_light.py` holds
 it: no typed colour outside its list, no colour frozen outside a drawing (no
