@@ -56,6 +56,9 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
+    # One tooltip per agent in the list beside the Chief Agent: the full
+    # words, the project, the provider and the quiet time the tile cuts.
+    "AgentsColumn.swift": 1,
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
@@ -85,9 +88,6 @@ HELP_SITES = {
     # folder (27 Dec 2026).
     "DeployGroupView.swift": 1,
     "DraftsSheet.swift": 2,
-    # One tooltip per fleet tile beside the Chief Agent: the full title and
-    # line, the project, the provider and the quiet time the tile cuts.
-    "FleetTileView.swift": 1,
     "ProcessTable.swift": 4,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,

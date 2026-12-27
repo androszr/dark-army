@@ -1338,49 +1338,35 @@ prompt keeps its name.
   - His waiting and working show on his row, not on Lead Agents'.
   - Comm's strip shows only his tab while it is chosen, with no **+**
     (`ProjectRailRules.isChief`, `stripIds`).
-- **Mac team panel (21 Dec 2026).** While Lead Agents › Chief is in the middle
-  (chat or terminal) the Chief column's lower slot shows the **fleet's tiles**
-  (`FleetTiles.swift` the rules, `FleetTileView.swift` the tile, `ChiefTeam.swift`
-  the panel) instead of his chat, so the chat is never in both columns
-  (`ChiefPlacement.slot`); his head and the queue
-  above it are unchanged, and every other view keeps his chat there. The queue
-  and the tiles move in the column's one scroll; the panel has none of its own.
-  - **A tile's name, job and detail are selectable** (`FleetWords` draws
-    `ColumnText` in the tile's own letters), and web addresses in them open.
-    The tile's one button lies behind the words: a plain press on them or
-    beside them opens the agent, while a drag, a double click or a link does
-    not. A press on words waits out the double-click interval, and any newer
-    press in the fleet (`FleetWords.pressSubject`) drops it.
-  - **One tile per live or recently finished agent**, never his own and never
-    a cleared Lead tab's predecessor: face, name, the state mark and word
-    (`run` / `wait` / `slp`), age, context, the job, and a third line (a
-    waiting hand-off in amber; else `for <Lead>` or `for` him from the chain,
-    the kind of a review or Support tab, its own words while it needs the
-    person, else the working helper and a run health worth a look). A green
-    edge works, a red one needs you (the panel's `inAttention`, never derived
-    in the tiles).
-  - **Bands**, each with its count and `N need you`: **Leads** (every Lead tab,
-    in tab order, a row or not; with no row it says `starting` for four
-    minutes after the tab opened, `ChiefTeamRules.restingWords`, the daemon's
-    `chief.DELIVERY_WAIT_SECONDS`, aged against the panel's own clock, then
-    `waiting for a message`), **Working on cards**, **Reviews and others**,
-    **Idle** and **Recently finished** (the last two folded until pressed).
-    A live agent is idle once asleep past the daemon's two quiet minutes and
-    not needing the person (a row whose number is its age, `idle_is_age`,
-    never). Order is by start, so a state change never moves a
-    tile. An In progress card whose agent has gone is an amber tile with
-    **Restart** (armed, a second press within four seconds confirms; it is
-    `BoardState.startCard`, guards and all).
+- **The list of agents (Mac).** On his own page, chat or terminal, the Chief
+  column is the queue and under it every other agent (`AgentOrder.swift` the
+  rules, `AgentsColumn.swift` the list), the ones that wait for the person
+  first; everywhere else it is his chat, so the chat is never in both columns.
+  The toolbar says what he does, since his head is not drawn there. The
+  groups, what holds the order still and the filter:
+  `docs/panel-window-contract.md`, *The list beside the Chief Agent*.
+  - **One per live or recently finished agent**, never his own and never a
+    cleared Lead tab's predecessor: face, name, the state mark and word, age,
+    context, the job, the project, and a small line (a waiting hand-off in
+    amber; else `for <Lead>` or `for` him from the chain, the kind of a review
+    or Support tab, the working helper, a run health worth a look). A Lead
+    has its name and the projects it follows (`LeadFacts`). With no row it
+    says `starting` for four minutes after its tab opened
+    (`LeadTabs.restingWords`, the daemon's `chief.DELIVERY_WAIT_SECONDS`, aged
+    against the panel's own clock), then `waiting for a message`.
   - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
-    as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
-    `isJumpable`) is the process table's own jump, and on a Lead or Support
-    tab it lands on that tab's terminal view. A refused jump says why on the
-    tile (`FleetTile.refusal`, the table row's own words).
-  - **Show his chat here** pins his chat to the right and puts his terminal in
-    the middle until the person leaves his tab or presses **Show the fleet
-    here**. His own state words say `starting` then `idle, not reporting
-    yet`, never `working`. Counted as `chief_team_shown` and
-    `chief_team_pressed`. The phone has no right column and shows none of this.
+    as its mission tab, any other in the middle, a gone one its card. **Jump
+    to terminal** (where the row is `isJumpable`) is the process table's own
+    jump, and on a Lead or Support tab it lands on that tab's terminal view.
+    A refused jump says why on the agent until it is put away.
+  - **An In progress card whose agent has gone** wears the failed mark and
+    offers **Restart**: five seconds with Undo (`LookPresses`,
+    `card:<id>:start`), then the card is read again and started only if nobody
+    has it (`BoardState.startCard`, guards and all).
+  - The words are selectable and web addresses in them open (`AgentWords`); the
+    one button lies behind them, a plain press on them opens the agent, and a
+    newer press drops one still waiting out the double click. Counted as
+    `chief_team_shown` and `chief_team_pressed`. The phone has no right column.
   - The chain is `mission.chief_chain` (`chief_chain.py`, read off the diary
     on every snapshot): `{cards: [{card_id, by: "chief"|"lead", tab, at}],
     landed: [{card_id, title, nickname, at}]}` (the Mac reads `cards` only). A

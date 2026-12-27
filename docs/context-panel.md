@@ -24,7 +24,7 @@ Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
 his own question, the queue (one scroll), then his chat; no Needs you list (the toolbar's
 coral label lists it, `docs/panel-window-contract.md`). His question shows once, the
-dock (`CommAskStub`) on his page; his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+dock (`CommAskStub`) on his page; his chat mounts once (`ChiefPlacement`); his page has the list of agents there (`AgentsColumn`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
 agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).

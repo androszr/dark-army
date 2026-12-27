@@ -814,13 +814,14 @@ bucket wearing the daemon's `waiting_reason: failure`
 (`docs/session-state-contract.md`, *The waiting row says why*). Only
 `AgentStateMark(bucket:waitingReason:)` yields it; `AgentStateMark(bucket:)`
 does not, so the row still counts and sorts as needing you. The Mac's
-terminal tabs and Lead Agents' tabs draw it. The rule ships to the phone,
+terminal tabs, Lead Agents' tabs and the list beside the Chief Agent draw it,
+and a face there wears the coral ring (`LookFace.State.failed`). The rule ships to the phone,
 and none of the phone's screens draws it yet.
 
 **Where it is drawn.** Mac: `ProcessRow` (a fixed 10pt slot before the
 STATE word, the header reserving the same), the project tab strip and the
 Terminals project tab (`!` when a tab holds an agent that needs you), the
-fleet tiles beside the Chief Agent (`FleetTileView`), the
+list beside the Chief Agent (`AgentsColumn`), the
 fleet map (beside the name), the agent detail header (mark and the
 shared word), and the board card: the live agent row, the compact line's
 `NEEDS YOU` / `WORKING` (decorated at the `Text` only, so the pinned word
@@ -957,6 +958,28 @@ traffic lights and before the mask, "Back to dashboard" on hover and to VoiceOve
 the dashboard and the dashboard is not up). Its press is `returnToDashboard()`, the same path as Escape and each view's ‹
 Dashboard. Any bar press ends the way back, and so does the board coming back by its own route — except the pane change the press
 itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
+
+## The list beside the Chief Agent
+
+`AgentOrder.groups` (pure) and `AgentsColumn`, on the Chief Agent's page.
+
+- **Groups, empty ones left out:** *Needs you* (every live agent the Needs you
+  list has an entry for, Leads too; longest wait first, unknown last), *Leads*
+  (tab order), *Working on cards* and *Reviews and others* (newest start
+  first), *Idle* (last quiet first) and *Recently finished* (the daemon's
+  order); the last two fold, for the window's life. A group's number is what
+  it holds. Hand-checks and cards are not agents and are not here.
+- **What it asks** is its first line: the question's own words, or *Wants to
+  run a command*.
+- **Nothing moves while somebody aims at it** (`OrderHold`): the pointer over
+  the list, a menu or a scroll begun there, its own Undo. A held agent that
+  starts to wait turns coral in its place.
+- **Tiles or Rows** is `agents_look` in `panel-position.json` (missing or
+  unknown: tiles); two columns of tiles from 380 points. Over the page, under
+  1,100 points, it opens as rows and saves nothing.
+- **The filter** shows one project (a Lead stands under each of its own), says
+  who waits outside it, and is not saved.
+
 ## The right column draws no Needs you list (21 Dec 2026)
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's

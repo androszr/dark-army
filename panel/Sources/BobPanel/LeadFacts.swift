@@ -43,14 +43,24 @@ enum LeadFacts {
 
     /// The projects of the cards this Lead follows, most cards first.
     static func projects(of lead: Lead, in snapshot: Snapshot) -> [String] {
-        var counts: [String: Int] = [:]
+        projectsByTab(in: snapshot)[lead.tab] ?? []
+    }
+
+    /// The same for every Lead at once, each label read back only once.
+    static func projectsByTab(in snapshot: Snapshot) -> [String: [String]] {
+        var tabs: [String: String] = [:]
+        var counts: [String: [String: Int]] = [:]
         for card in snapshot.board.cards
-        where !card.leadLabel.isEmpty && !card.project.isEmpty
-            && self.lead(for: card.leadLabel, in: snapshot)?.tab == lead.tab {
-            counts[card.project, default: 0] += 1
+        where !card.leadLabel.isEmpty && !card.project.isEmpty {
+            let tab = tabs[card.leadLabel]
+                ?? lead(for: card.leadLabel, in: snapshot)?.tab ?? ""
+            tabs[card.leadLabel] = tab
+            if !tab.isEmpty { counts[tab, default: [:]][card.project, default: 0] += 1 }
         }
-        return counts.keys.sorted {
-            counts[$0] == counts[$1] ? $0 < $1 : counts[$0]! > counts[$1]!
+        return counts.mapValues { count in
+            count.keys.sorted {
+                count[$0] == count[$1] ? $0 < $1 : count[$0]! > count[$1]!
+            }
         }
     }
 

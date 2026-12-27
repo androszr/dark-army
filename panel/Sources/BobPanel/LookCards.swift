@@ -34,7 +34,7 @@ struct LookCard<Content: View>: View {
 }
 
 /// The soft coral that marks a card waiting for the person.
-private struct LookNeedsWash: View {
+struct LookNeedsWash: View {
     @Environment(\.self) private var environment
 
     var body: some View {

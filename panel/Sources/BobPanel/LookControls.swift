@@ -310,7 +310,7 @@ struct LookTag: View {
 /// state. The face speaks its name and state, so the ring is never the only
 /// word for it.
 struct LookFace: View {
-    enum State { case working, needsYou, quiet }
+    enum State { case working, needsYou, failed, quiet }
 
     let slug: String
     var state: State
@@ -327,6 +327,7 @@ struct LookFace: View {
         switch state {
         case .working: return "\(name), working"
         case .needsYou: return "\(name), needs you"
+        case .failed: return "\(name), failed"
         case .quiet: return "\(name), resting"
         }
     }
@@ -354,7 +355,7 @@ struct LookFace: View {
         .overlay {
             if state != .quiet {
                 Circle()
-                    .stroke(state == .needsYou ? Look.needsYou : Look.accent, lineWidth: 2)
+                    .stroke(state == .working ? Look.accent : Look.needsYou, lineWidth: 2)
                     .padding(-2.5)
             }
         }

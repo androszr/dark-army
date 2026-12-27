@@ -43,13 +43,6 @@ final class ChiefColumnTests: XCTestCase {
                                                       preference: true, flipped: false))
         XCTAssertFalse(ChiefPlacement.middleShowsChat(missionShown: false, chiefSelected: true,
                                                       preference: true, flipped: false))
-        for middle in [true, false] {
-            XCTAssertNotEqual(ChiefPlacement.columnMountsChat(middleShowsChat: middle), middle)
-            // The slot agrees: his chat is in the column only when the middle has it not.
-            let slot = ChiefPlacement.slot(middleShowsChief: middle, middleShowsChat: middle,
-                                           chatPinnedHere: false)
-            XCTAssertEqual(slot == .chat, ChiefPlacement.columnMountsChat(middleShowsChat: middle))
-        }
     }
 
     func testTheMiddleChatCanBePickedAndTheTerminalForced() {
@@ -159,18 +152,18 @@ final class ChiefColumnTests: XCTestCase {
                 let middle = ChiefPlacement.middleShowsChat(
                     missionShown: onScreen, chiefSelected: true,
                     preference: true, flipped: asTerminal)
-                let slot = ChiefPlacement.slot(
-                    middleShowsChief: ChiefPlacement.middleShowsChief(
-                        missionShown: onScreen, chiefSelected: true),
-                    middleShowsChat: middle, chatPinnedHere: false)
+                // The column draws the list on his page and his chat elsewhere.
+                let list = ChiefPlacement.middleShowsChief(
+                    missionShown: onScreen, chiefSelected: true)
+                XCTAssertFalse(middle && !list, "his chat twice at \(stop.name)")
                 let onHisTab = stop.name == home.name
-                XCTAssertEqual(slot, onHisTab ? .team : .chat, "\(stop.name) \(asTerminal)")
+                XCTAssertEqual(list, onHisTab, "\(stop.name) \(asTerminal)")
                 // The middle's pane is mounted while the view is open under
                 // a cover; `covered` is what takes his chat out of it.
                 let mounted = pane == .terminals && stop.missionShown
                 let middleMounts = mounted && !asTerminal && !stop.dashboard
                 if !asTerminal {
-                    XCTAssertNotEqual(middleMounts, slot == .chat, stop.name)
+                    XCTAssertEqual(middleMounts, list, stop.name)
                 }
             }
         }

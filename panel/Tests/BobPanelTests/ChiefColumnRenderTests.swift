@@ -84,7 +84,7 @@ final class ChiefColumnRenderTests: XCTestCase {
             snapshot: { picture }, track: { _, _ in }, countUndo: { _ in })
         shot.press(presses, picture)
         return ChiefColumn(
-            client: client, missionShown: shot.tiles, missionOpen: shot.tiles,
+            client: client, missionShown: shot.tiles,
             hasOwnQuestion: ChiefOwnQuestionRules.row(in: picture) != nil, onOpenChief: {},
             onTerminal: shot.offDuty ? nil : {},
             asks: {
@@ -95,10 +95,11 @@ final class ChiefColumnRenderTests: XCTestCase {
                                onChat: { _ in }, presses: presses)
             },
             chat: { Color.clear },
-            team: {
-                ChiefTeamPanel(client: client, needsYou: [], sessionCards: [:],
-                               onPress: { _ in }, onShowCard: { _ in }, onJump: { _ in },
-                               onRestartCard: { _ in }, onBringChatHere: {})
+            agents: { width, _ in
+                AgentsColumn(client: client, board: BoardState(), needs: NeedsYou(items: []),
+                             sessionCards: [:], width: width, onOpen: { _ in },
+                             onShowCard: { _ in }, onJump: { _ in },
+                             state: AgentsColumnState(), presses: LookPresses())
             })
             .environment(\.dynamicTypeSize, shot.text)
     }
