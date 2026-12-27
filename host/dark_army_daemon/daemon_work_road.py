@@ -68,8 +68,13 @@ class WorkRoadMixin:
         self._work_road_at = now
         try:
             self._work_road = self._work_road_now(now)
+            self._work_road_failed = False
         except Exception:
-            logger.debug("could not work out the road", exc_info=True)
+            # Said once a spell: an empty road looks like a quiet day.
+            level = logging.DEBUG if self.__dict__.get("_work_road_failed") \
+                else logging.WARNING
+            self._work_road_failed = True
+            logger.log(level, "could not work out the road", exc_info=True)
 
     def _work_road_now(self, now: float) -> dict:
         state = self.__dict__.get("_board_state") or {}
@@ -133,7 +138,7 @@ class WorkRoadMixin:
             if memo and memo[0] == stamp:
                 runs = memo[1]
             else:
-                for text in record.read_text(errors="replace").splitlines():
+                for text in record.read_text(encoding="utf-8", errors="replace").splitlines():
                     try:
                         entry = json.loads(text)
                     except ValueError:
@@ -152,7 +157,7 @@ class WorkRoadMixin:
             pass
         holder = None
         try:
-            entry = json.loads((folder / "heavy-suite.lock").read_text())
+            entry = json.loads((folder / "heavy-suite.lock").read_text(encoding="utf-8"))
             if isinstance(entry, dict) and _alive(int(entry.get("pid") or 0)):
                 holder = entry
         except (OSError, ValueError, TypeError, OverflowError):

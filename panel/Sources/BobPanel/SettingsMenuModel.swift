@@ -169,6 +169,12 @@ enum SettingsMenuModel {
         ("Off", 0),
     ]
 
+    /// Big test runs at once (`set_suite_parallel`): one or two.
+    static let suiteParallelOptions: [(label: String, value: Int)] = [
+        ("1 (one at a time)", 1),
+        ("2", 2),
+    ]
+
     /// Default assistant's picks (`set_default_tool`): the assistant a card
     /// naming none is given, and the one the new-card composer opens on.
     static let defaultToolOptions: [(label: String, value: String)] = [
@@ -607,6 +613,18 @@ enum SettingsMenuModel {
                         pick(option.label, action: "set_board_load_ceiling",
                              value: .int(option.value),
                              selected: s.boardLoadCeiling == option.value)
+                    }),
+                submenu(
+                    "Big test runs at once",
+                    id: "submenu:suite-parallel",
+                    tooltip: "How many big test runs may go side by side on "
+                        + "this Mac. Two go together only when they are of "
+                        + "different kinds and the Mac has room. A change "
+                        + "counts for the next run.",
+                    rows: suiteParallelOptions.map { option in
+                        pick(option.label, action: "set_suite_parallel",
+                             value: .int(option.value),
+                             selected: s.suiteParallel == option.value)
                     }),
                 submenu(
                     "Re-run checks GitHub never started",

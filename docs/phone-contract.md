@@ -1898,6 +1898,13 @@ picture it left, not to attempt zero and a fresh check-in. The app-switcher
 snapshot still shows the lock screen, which is what the lock was for.
 Pinned by `test_phone_glance.py`.
 
+**A lock ends an open search first** (`SearchTeardown.end()`, in the same
+turn, before `unlocked = false`; `forget()` does the same before
+`pairing.clear()`): removing the app's tree with a search still open in the
+tab bar's search field crashes UIKit ("Tried to invalidate an assertion that
+is already invalid"). The lock is not delayed, and the unlock comes back to
+Search.
+
 **And a brief backgrounding is not a reconnect either** (21 Sep 2026).
 `.background` stamps `PhoneClient.departedAt` and flushes both counter
 pairs to the Keychain (`suspend()` — nothing is torn down: the loop, the
