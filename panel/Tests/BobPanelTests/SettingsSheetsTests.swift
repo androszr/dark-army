@@ -45,6 +45,35 @@ final class SettingsSheetsTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
     }
 
+    /// The row that opened it takes the keyboard back; the search box only
+    /// when no row does.
+    func testTheKeyboardGoesBackToTheRowThatOpenedTheSheet() {
+        client.context.settings.launchAccountsEnabled = true
+        actions.handleCustom(.addAccount)
+        let row = state.sheetRow
+        XCTAssertEqual(row, "custom:addAccount")
+        let focus = state.focusRequest
+        state.escape()
+        XCTAssertFalse(state.takeReturn("custom:somethingElse"))
+        XCTAssertTrue(state.takeReturn(row))
+        state.returnToSearch()
+        XCTAssertEqual(state.focusRequest, focus, "the row has it")
+        actions.handleCustom(.addAccount)
+        state.sheet = nil
+        state.returnToSearch()
+        XCTAssertEqual(state.focusRequest, focus + 1, "no row took it")
+        actions.handleCustom(.addAccount)
+        state.dropSheet()
+        state.returnToSearch()
+        XCTAssertEqual(state.focusRequest, focus + 1, "the window went")
+    }
+
+    func testAKeptAddressThatCannotWorkSaysSoAtOnce() {
+        let form = open(.deployRemote(root: "/a/magpie", current: "two words"))
+        XCTAssertEqual(form.problem, "A remote cannot hold spaces or control characters.")
+        XCTAssertEqual(form.text, "two words")
+    }
+
     func testAWrongDeployAddressKeepsTheWordsAndSaysWhy() {
         let form = open(.deployRemote(root: "/a/magpie", current: ""))
         form.text = "two words"

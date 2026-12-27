@@ -175,6 +175,11 @@ struct SettingsAccountList: View {
                         .foregroundStyle(Look.muted)
                         .textSelection(.enabled)
                 }
+                if let login = entries.first(where: { $0.id.hasPrefix("custom:accountLogin:") }) {
+                    Text(login.row.tooltip)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                }
                 if let repair = entries.first(where: { $0.id.hasPrefix("custom:repairAccount:") }) {
                     Text(repair.row.tooltip)
                         .lookFont(.detail)

@@ -71,7 +71,9 @@ dimmed page, inside the window's own view, never a system sheet, so nothing
 holds up a quit (`SettingsWindowState.sheet`, one slot). The page under it
 takes no press and no key; ⏎ acts, Escape and **Cancel** close, a click
 outside does nothing. A refusal stands under its field and the words stay
-until they change; closing forgets them. The router key is never given back
+until they change; closing forgets them, and gives the
+keyboard back to the row that opened it (`SettingsSheetReturn`), the search
+field only where that row is gone. The router key is never given back
 to its field: the sheet says only whether one is stored. The account sheet
 stays open and busy until the menu bar answers (the account is there, or
 `account_error`), or says *Dark Army did not answer.* after a minute.

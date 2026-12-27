@@ -27,7 +27,39 @@ final class SettingsWindowState: ObservableObject {
     /// The sheet that takes typed words (`SettingsSheets.swift`). The page
     /// under it rests.
     @Published var sheet: SettingsSheet? {
-        didSet { if sheet != nil { ask = nil } }
+        didSet {
+            if sheet != nil {
+                ask = nil
+            } else if oldValue != nil {
+                returnRow = sheetRow
+                sheetRow = ""
+            }
+        }
+    }
+    /// The row whose press opened the sheet.
+    var sheetRow = ""
+    /// The row the keyboard goes back to when a sheet closed, until that row
+    /// takes it (`SettingsSheetReturn`); left, the row is gone and the search
+    /// box takes it.
+    @Published private(set) var returnRow: String?
+
+    func takeReturn(_ rowId: String) -> Bool {
+        guard !rowId.isEmpty, returnRow == rowId else { return false }
+        returnRow = nil
+        return true
+    }
+
+    /// The window goes with its sheet: nothing takes the keyboard back.
+    func dropSheet() {
+        sheet = nil
+        returnRow = nil
+    }
+
+    /// A turn after a sheet closed: no row took the keyboard.
+    func returnToSearch() {
+        guard returnRow != nil else { return }
+        returnRow = nil
+        requestFocus()
     }
     /// Said over the project list: the open project was un-enrolled.
     @Published var pageNote = ""
@@ -658,11 +690,11 @@ final class SettingsActions {
         case .manualChecks(let root):
             onManualChecks?(root)
         case .deployRemote(let root, let current):
-            open(.deployRemote(root: root, current: current))
+            open(.deployRemote(root: root, current: current), from: action)
         case .routerModels(let current):
-            open(.routerModels(current: current))
+            open(.routerModels(current: current), from: action)
         case .routerKey:
-            open(.routerKey)
+            open(.routerKey, from: action)
         case .accessLog:
             onAccessLog?()
         case .newLook:
@@ -671,7 +703,7 @@ final class SettingsActions {
         case .designSystem:
             state.page = SettingsHomes.designSystemRowId
         case .addAccount:
-            open(.account)
+            open(.account, from: action)
         case .removeAccount(let id):
             Panel.send(action: "remove_launch_account", value: id)
         case .repairAccount(let id):
@@ -720,8 +752,10 @@ final class SettingsActions {
     }
 
     /// One sheet at a time: a second row's press does nothing to the first.
-    private func open(_ sheet: SettingsSheet) {
-        if state.sheet == nil { state.sheet = sheet }
+    private func open(_ sheet: SettingsSheet, from action: SettingsRow.CustomAction) {
+        guard state.sheet == nil else { return }
+        state.sheetRow = row(for: action)?.id ?? ""
+        state.sheet = sheet
     }
 
     // MARK: - Other windows

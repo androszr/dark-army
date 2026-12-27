@@ -287,6 +287,20 @@ final class SettingsRenderTests: XCTestCase {
         }
     }
 
+    /// Drawn: the button that opened a sheet takes the keyboard back.
+    func testAClosedSheetGivesTheKeyboardToItsRow() throws {
+        let shot = open(client: try client()) { state, _ in state.section = .accounts }
+        defer { shot.window.close() }
+        shot.actions.handleCustom(.addAccount)
+        shot.window.settle(0.3)
+        XCTAssertNotNil(shot.state.sheet)
+        let focus = shot.state.focusRequest
+        shot.state.escape()
+        shot.window.settle(0.3)
+        XCTAssertNil(shot.state.returnRow)
+        XCTAssertEqual(shot.state.focusRequest, focus)
+    }
+
     func testAJumpIntoAProjectScrollsItsPage() throws {
         let shot = open(client: try fullClient()) { state, _ in state.section = .projects }
         defer { shot.window.close() }

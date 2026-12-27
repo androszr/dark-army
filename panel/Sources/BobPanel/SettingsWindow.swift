@@ -90,7 +90,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         // pop up, with Return on its act, at a later opening.
         if !win.isVisible {
             state.ask = nil
-            state.sheet = nil
+            state.dropSheet()
         }
         Self.style.place(win, on: screenHint?(), placed: placed)
         placed = true
@@ -163,7 +163,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         actions.cancelTalkShortcutRecording()
         if let window, placed { Self.style.remember(window) }
         state.ask = nil
-        state.sheet = nil
+        state.dropSheet()
         // A page belongs to this opening: the next one starts on the
         // settings themselves.
         state.page = nil

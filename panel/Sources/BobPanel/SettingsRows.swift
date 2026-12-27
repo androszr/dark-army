@@ -671,6 +671,7 @@ struct SettingsEntryView: View {
                 disabled: row.disabled,
                 alignment: row.tooltip.isEmpty ? .leading : .trailing,
                 press: press)
+                .modifier(SettingsSheetReturn(rowId: row.id, state: state, press: press))
                 .modifier(SettingsAskAnchor(rowId: row.id, actions: actions, state: state))
         }
     }

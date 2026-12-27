@@ -53,7 +53,11 @@ final class SettingsSheetForm: ObservableObject {
         self.actions = actions
         // The key is never given back to its field.
         switch sheet {
-        case .deployRemote(_, let current), .routerModels(let current): text = current
+        case .deployRemote(_, let current):
+            text = current
+            // A kept address that cannot work says so as the sheet opens.
+            problem = DeployRemoteSetting.problem(current) ?? ""
+        case .routerModels(let current): text = current
         case .account, .routerKey: break
         }
     }
@@ -224,6 +228,48 @@ private struct SettingsSheetCaret: NSViewRepresentable {
                 .max { $0.frame.midY < $1.frame.midY }
             if let first { window.makeFirstResponder(first.field) }
         }
+    }
+}
+
+/// The keyboard back on the button that opened a sheet, ringed: Return or
+/// Space presses it again. A Mac button takes no keyboard of its own unless
+/// the person asked for that, so a stop is put behind it until focus moves on.
+struct SettingsSheetReturn: ViewModifier {
+    let rowId: String
+    @ObservedObject var state: SettingsWindowState
+    let press: () -> Void
+    @State private var held = false
+    @FocusState private var here: Bool
+    @AccessibilityFocusState private var spoken: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityFocused($spoken)
+            .background {
+                if held {
+                    Color.clear
+                        .focusable()
+                        .focused($here)
+                        .focusEffectDisabled()
+                        .onKeyPress(keys: [.return, .space], phases: .down) { _ in
+                            press()
+                            return .handled
+                        }
+                        .accessibilityHidden(true)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                here = true
+                                spoken = true
+                            }
+                        }
+                }
+            }
+            .lookFocusRing(RoundedRectangle(cornerRadius: Look.Size.control / 2,
+                                            style: .continuous), on: held && here)
+            .onChange(of: state.returnRow) { _, _ in
+                if state.takeReturn(rowId) { held = true }
+            }
+            .onChange(of: here) { _, now in if !now { held = false } }
     }
 }
 

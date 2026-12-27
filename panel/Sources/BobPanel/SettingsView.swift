@@ -65,7 +65,8 @@ struct SettingsWindowRoot: View {
             }
         }
         .onChange(of: state.sheet) { old, now in
-            if old != nil, now == nil { state.requestFocus() }
+            guard old != nil, now == nil else { return }
+            DispatchQueue.main.async { state.returnToSearch() }
         }
         .background(Look.canvas)
         .ignoresSafeArea()
