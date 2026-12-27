@@ -208,6 +208,17 @@ final class BoardLinesTests: XCTestCase {
             XCTAssertTrue(window.press { $0 == "Review & merge, Mend toy 1" })
             window.settle(0.2)
             XCTAssertTrue(window.labels().contains("Review, fix and merge?, Mend toy 1"))
+            // Why a press was turned down outlives Ship; only its × ends it.
+            state.shipNotes["/sample/one"] = "The branch could not be sent."
+            state.shipOpen = true
+            window.settle(0.3)
+            state.shipOpen = false
+            window.settle(0.3)
+            state.shipOpen = true
+            window.settle(0.3)
+            XCTAssertTrue(window.words().contains("The branch could not be sent."))
+            XCTAssertTrue(window.press { $0 == "Put this away" })
+            XCTAssertNil(state.shipNotes["/sample/one"])
         }
     }
 

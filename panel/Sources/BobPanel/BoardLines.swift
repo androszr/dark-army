@@ -42,7 +42,7 @@ private struct BoardLineMenu<Items: View>: View {
 }
 
 /// A line's own × .
-private struct BoardLineClose: View {
+struct BoardLineClose: View {
     let words: String
     let press: () -> Void
 

@@ -31,8 +31,6 @@ struct DeployGroupView: View {
     /// The root whose "End that run" is armed.
     @State private var armedEnd: String?
     @State private var sending = false
-    @State private var report = ""
-    @State private var refusals: [String: String] = [:]
     @State private var openOther: Set<String> = []
 
     var body: some View {
@@ -54,7 +52,6 @@ struct DeployGroupView: View {
                 armedBranch = nil
                 allArmed = false
                 armedEnd = nil
-                refusals = [:]
             }
         }
     }
@@ -95,13 +92,7 @@ struct DeployGroupView: View {
                            onCancel: { allArmed = false })
                 .padding(.top, 10)
             }
-            if !report.isEmpty {
-                Text(report)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-            }
+            ShipNote(key: ShipNote.report, notes: $state.shipNotes)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -271,15 +262,10 @@ struct DeployGroupView: View {
             }
             if !project.branches.isEmpty {
                 DeployBranches(client: client, project: project, stacked: true,
-                               armed: $armedBranch, sending: $sending, refusals: $refusals,
+                               armed: $armedBranch, sending: $sending, notes: $state.shipNotes,
                                onArm: { armedRoot = nil; allArmed = false; armedEnd = nil })
             }
-            if let refusal = refusals[project.root], !refusal.isEmpty {
-                Text(refusal)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.alarm)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ShipNote(key: project.root, notes: $state.shipNotes)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -304,12 +290,12 @@ struct DeployGroupView: View {
     private func endHeld(_ project: DeployProject) {
         armedEnd = nil
         sending = true
-        refusals[project.root] = ""
+        state.shipNotes[project.root] = ""
         let runId = project.heldRun
         Task { @MainActor in
             let result = await client.reviewEnd(runId: runId)
             sending = false
-            if !result.ok { refusals[project.root] = result.detail }
+            if !result.ok { state.shipNotes[project.root] = result.detail }
             await client.refresh()
         }
     }
@@ -330,11 +316,11 @@ struct DeployGroupView: View {
     private func deploy(_ root: String) {
         armedRoot = nil
         sending = true
-        refusals[root] = ""
+        state.shipNotes[root] = ""
         Task { @MainActor in
             let result = await client.deployStart(root: root)
             sending = false
-            if !result.ok { refusals[root] = result.detail }
+            if !result.ok { state.shipNotes[root] = result.detail }
             await client.refresh()
         }
     }
@@ -342,13 +328,38 @@ struct DeployGroupView: View {
     private func deployAll() {
         allArmed = false
         sending = true
-        report = ""
+        state.shipNotes[ShipNote.report] = ""
         Task { @MainActor in
             let result = await client.deployAll(
                 roots: state.projectFilter.isEmpty ? nil : DeployRules.offeredRoots(group))
             sending = false
-            report = result.detail
+            state.shipNotes[ShipNote.report] = result.detail
             await client.refresh()
+        }
+    }
+}
+
+/// What a press in Ship, or on a branch in Done, came to. It is kept with the
+/// board, so closing Ship or a new board never takes it away unread: its ×
+/// or the next press for the same thing does.
+struct ShipNote: View {
+    static let report = "report"
+    static let live = "live"
+    let key: String
+    @Binding var notes: [String: String]
+
+    var body: some View {
+        if let words = notes[key], !words.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(words)
+                    .lookFont(.detail)
+                    .foregroundStyle(key == Self.report || key == Self.live
+                                     ? Look.text : Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                BoardLineClose(words: "Put this away") { notes[key] = nil }
+            }
+            .padding(.top, 4)
         }
     }
 }
@@ -364,7 +375,8 @@ struct DeployBranches: View {
     /// The branch the question is about, `root\nbranch`, or `root\n*`.
     @Binding var armed: String?
     @Binding var sending: Bool
-    @Binding var refusals: [String: String]
+    /// What a press came to (`BoardState.shipNotes`).
+    @Binding var notes: [String: String]
     var onArm: () -> Void = {}
 
     var body: some View {
@@ -406,12 +418,7 @@ struct DeployBranches: View {
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let refusal = refusals[project.root + "\n*"], !refusal.isEmpty {
-                Text(refusal)
-                    .lookFont(.detail)
-                    .foregroundStyle(Look.warning)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            ShipNote(key: project.root + "\n*", notes: $notes)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(project.branches) { branch in
                     let key = project.root + "\n" + branch.name
@@ -420,7 +427,7 @@ struct DeployBranches: View {
                         armed: armed == key, sending: sending,
                         run: DeployRules.mergeRunLine(project.mergeRun, branch: branch.name),
                         runInk: Self.color(DeployRules.mergeRunTone(project.mergeRun)),
-                        refusal: refusals[key] ?? "",
+                        notes: $notes, noteKey: key,
                         arm: { armed = key; onArm() },
                         merge: { merge(project.root, branch.name) },
                         cancel: { armed = nil })
@@ -463,11 +470,11 @@ struct DeployBranches: View {
         let key = root + "\n" + branch
         armed = nil
         sending = true
-        refusals[key] = ""
+        notes[key] = ""
         Task { @MainActor in
             let result = await client.branchMergeStart(root: root, branch: branch)
             sending = false
-            if !result.ok { refusals[key] = result.detail }
+            if !result.ok { notes[key] = result.detail }
             await client.refresh()
         }
     }
@@ -476,11 +483,11 @@ struct DeployBranches: View {
         let key = root + "\n*"
         armed = nil
         sending = true
-        refusals[key] = ""
+        notes[key] = ""
         Task { @MainActor in
             let result = await client.branchMergeAll(root: root)
             sending = false
-            if !result.ok { refusals[key] = result.detail }
+            if !result.ok { notes[key] = result.detail }
             await client.refresh()
         }
     }
@@ -506,7 +513,6 @@ struct BoardBranches: View {
 
     @State private var armed: String?
     @State private var sending = false
-    @State private var refusals: [String: String] = [:]
 
     var body: some View {
         let count = BoardShip.branches(feed.board.deploy, shows: state.showsProject)
@@ -527,7 +533,7 @@ struct BoardBranches: View {
                                     .padding(.top, 4)
                             }
                             DeployBranches(client: client, project: project, stacked: stacked,
-                                           armed: $armed, sending: $sending, refusals: $refusals)
+                                           armed: $armed, sending: $sending, notes: $state.shipNotes)
                         }
                         .padding(.horizontal, 6)
                     }
@@ -537,7 +543,6 @@ struct BoardBranches: View {
             // What a question was asked about has moved: it goes.
             .onChange(of: projects.map { DeployRules.signature(DeployGroup(available: true, projects: [$0])) }) { _, _ in
                 armed = nil
-                refusals = [:]
             }
         }
     }
@@ -556,7 +561,8 @@ struct DeployBranchLine: View {
     let sending: Bool
     let run: String?
     let runInk: LookColor
-    let refusal: String
+    @Binding var notes: [String: String]
+    let noteKey: String
     let arm: () -> Void
     let merge: () -> Void
     let cancel: () -> Void
@@ -580,7 +586,9 @@ struct DeployBranchLine: View {
                     .padding(.trailing, 6)
                 }
                 if let run { note(run, ink: runInk) }
-                if !refusal.isEmpty { note(refusal, ink: Look.warning) }
+                ShipNote(key: noteKey, notes: $notes)
+                    .padding(.leading, 38)
+                    .padding(.trailing, 6)
             }
             .padding(.vertical, 3)
         }

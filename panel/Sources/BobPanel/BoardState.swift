@@ -252,6 +252,8 @@ final class BoardState: ObservableObject {
     @Published var branchesOpen = true
     /// The Ship panel beside the columns.
     @Published var shipOpen = false
+    /// What a press in Ship came to, by project, branch or report (`ShipNote`).
+    @Published var shipNotes: [String: String] = [:]
     /// The goal whose line stands in full; empty is the first running one.
     @Published var goalShown = ""
     /// The board's shape as last drawn, for `board_viewed`.
