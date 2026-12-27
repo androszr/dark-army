@@ -1047,7 +1047,8 @@ picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…
 again.
 
 **Answering** is `AskPresses`' and nothing else: the same wait, the same check before it goes, the same words when it is
-refused. Digits mark, Return sends what is marked, ⌘Z takes back. A permission has the keyboard only when the person gives it.
+refused. Digits mark, Return sends what is marked, ⌘Z takes back; a question that
+replaces another starts clean (`.id(ask.proof)`), without the keyboard. A permission has the keyboard only when the person gives it.
 Escape closes the menu and never denies.
 
 **Closing never drops an answer.** Escape, a click elsewhere, a Space change, a row that leads away, a second right-click,
@@ -1055,7 +1056,8 @@ Escape closes the menu and never denies.
 arrives a moment later. A press still held stays held and is told to the menu bar app (`held_press`: an id, the words already
 shown, the session), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended` takes the
 notification down or, for a refusal, says so in one. Opened again, the menu takes the notification back and shows the Undo
-itself. The words are never logged. A panel that dies with a press held is said to have lost it.
+itself. The words are never logged. A panel that dies with a press held may have
+sent it, so its notification says "may not have been sent"; "already sent" only where the panel said so.
 
 **It is not the window being seen.** `client.stripMenuOpen` keeps the stream open while the menu is up or an answer from it
 waits, and never sets `visible`, so no terminal counts as watched and no notification is held back. `KeyMonitor` stands

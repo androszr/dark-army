@@ -637,6 +637,7 @@ final class SettingsActions {
             // so the verb crosses on stdout like Quit does. Nothing is sent
             // back: the surface this reply would land on is one of the
             // things being stopped.
+            AskPresses.dropEverythingHeld()
             Panel.send(action: "kill_all")
         case .enrolFolder:
             chooseFolderToEnrol()

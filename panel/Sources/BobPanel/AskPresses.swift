@@ -435,6 +435,13 @@ final class AskPresses: ObservableObject {
         for entry in held { slots[entry.key]?.presses.discard() }
     }
 
+    /// *Stop everything*, from wherever it was confirmed: that press means
+    /// stop, so nothing held anywhere in the window is sent.
+    static func dropEverythingHeld(asks: AskPresses = .shared, looks: LookPresses = .shared) {
+        asks.dropHeld()
+        looks.discard()
+    }
+
     /// Sends each held answer now, checked: hide and quit call it.
     func flush() {
         for entry in held {

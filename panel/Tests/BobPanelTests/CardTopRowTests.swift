@@ -259,6 +259,16 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertTrue(d.state.isOpen("c"), "the card's window stays")
     }
 
+    func testTheReturnThatOpenedAnAgentDoesNotTypeIntoIt() {
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
+        HeldReturn.opened()
+        XCTAssertTrue(HeldReturn.swallows(code: 36, repeats: true))
+        XCTAssertFalse(HeldReturn.swallows(code: 0, repeats: true))
+        XCTAssertTrue(HeldReturn.swallows(code: 76, repeats: true))
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: false), "let go and pressed again")
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
+    }
+
     /// Chat is the chat and Terminal the raw screen, whatever the setting.
     func testTheViewNamedIsTheViewShown() {
         XCTAssertEqual(CardSessionDoors.wantsChat(CardSessionDoors.userInfo(.chat)), true)
@@ -266,6 +276,11 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertNil(CardSessionDoors.wantsChat(["terminal": true]), "another jump keeps the view")
         XCTAssertNil(CardSessionDoors.wantsChat(nil))
         for preference in [true, false] {
+            // A standing agent opens in its own tab, by the same two words.
+            XCTAssertTrue(CommChat.showsChat(preference: preference, phone: false,
+                flipped: ChiefPlacement.flippedForChat(preference: preference)))
+            XCTAssertFalse(CommChat.showsChat(preference: preference, phone: false,
+                flipped: ChiefPlacement.flippedForTerminal(preference: preference)))
             for chat in [true, false] {
                 let memory = DetailMemory()
                 memory.showTerminalTab(chat: chat, for: "s")

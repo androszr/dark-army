@@ -444,7 +444,9 @@ class HeldAnswers:
 #: Announced at once; more than a person can press in five seconds.
 PANEL_HELD_MAX = 20
 ALREADY_SENT = "That answer was already sent."
-PANEL_WENT = "Dark Army's window stopped before it was sent."
+MAYBE_SENT = "Your answer may not have been sent"
+PANEL_WENT = "Dark Army's window stopped while it was waiting."
+PANEL_WENT_SENDING = "Dark Army's window stopped while it was being sent."
 _PANEL_ID = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 

@@ -14,6 +14,8 @@ enum StripMenuRules {
     /// *Stop everything…* waits this long for its second press: the menu bar
     /// app's `KILL_SWITCH_ARM_SECONDS`.
     static let armSeconds: TimeInterval = 10
+    /// A press this soon after the first is the same double-click.
+    static let armGuardSeconds: TimeInterval = 1
 
     static let silentTitle = "Dark Army is not answering"
     static let silentDetail = "It restarts itself within a minute."
@@ -55,8 +57,9 @@ enum StripMenuRules {
 
     /// The card that has the keyboard when the menu opens: the first question
     /// answered here. Never a permission: Return there would allow it.
-    static func keyboardCard(_ asks: [Ask]) -> Ask.Key? {
-        asks.first { $0.answerableHere && $0.shape == .pickOne }?.id
+    /// Named by its proof, so the question that replaces it is not it.
+    static func keyboardCard(_ asks: [Ask]) -> String? {
+        asks.first { $0.answerableHere && $0.shape == .pickOne }?.proof
     }
 
     /// "4 working · next done in 12 min".

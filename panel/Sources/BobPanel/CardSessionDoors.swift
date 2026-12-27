@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// The Return that opened an agent, while it is still down. The window comes
+/// in front under the finger, so its repeats would reach the agent's terminal.
+@MainActor
+enum HeldReturn {
+    private static var held = false
+
+    static func opened() { held = true }
+
+    /// Whether this key press is that same Return repeating. Any new press
+    /// means it was let go.
+    static func swallows(code: UInt16, repeats: Bool) -> Bool {
+        guard held else { return false }
+        if repeats { return code == 36 || code == 76 }
+        held = false
+        return false
+    }
+}
+
 /// Where a card's **Chat** and **Terminal** lead, or why they lead nowhere
 /// (`docs/panel-window-contract.md`, *Chat and Terminal*). Both open the same
 /// agent, so a card never offers two agents side by side.

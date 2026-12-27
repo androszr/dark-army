@@ -510,6 +510,7 @@ struct CardWindowView: View {
             save()
         case .jump:
             guard doors.terminal else { return false }
+            HeldReturn.opened()
             openDoor(.terminal, from: .key)
         case .remove:
             guard let live else { return false }

@@ -72,6 +72,9 @@ final class StripMenuWindowController: NSObject, NSWindowDelegate {
     private var monitors: [Any] = []
     private var deadline: Task<Void, Never>?
     private var disarm: Task<Void, Never>?
+    private var armedAt = Date.distantPast
+    /// The time; a test's own.
+    var clock: () -> Date = { Date() }
 
     /// The rows that lead to the window; the app delegate's.
     var onLeave: ((StripMenuModel.Way) -> Void)?
@@ -337,6 +340,7 @@ final class StripMenuWindowController: NSObject, NSWindowDelegate {
         guard let model else { return }
         guard model.armed else {
             model.armed = true
+            armedAt = clock()
             disarm?.cancel()
             disarm = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(StripMenuRules.armSeconds))
@@ -345,8 +349,10 @@ final class StripMenuWindowController: NSObject, NSWindowDelegate {
             }
             return
         }
-        // That press means stop: an answer still held is not sent.
-        presses.dropHeld()
+        // The second half of a double-click confirms nothing.
+        guard clock().timeIntervalSince(armedAt) >= StripMenuRules.armGuardSeconds
+        else { return }
+        AskPresses.dropEverythingHeld(asks: presses)
         close()
         send("kill_all", nil)
     }

@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -261,6 +262,32 @@ def test_a_window_that_would_not_start_is_tried_again(app):
     assert app._panel.tries == 3 and app._menu.keys() == [] and len(app.shown) == 2
 
 
+def test_the_switch_fires_while_the_window_would_not_start(app, monkeypatch):
+    fired = []
+    monkeypatch.setattr(A.threading, "Timer",
+                        lambda *_a: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(A.threading, "Thread",
+                        lambda **_k: SimpleNamespace(start=lambda: fired.append(1)))
+    app._drop_held_answers = lambda: None
+    _break(app, "would_not_start")
+    app._on_open_panel(None)
+    app._on_kill_switch(app._menu.rows[A.KILL_SWITCH_TITLE])
+    app._popup_menu()                       # tried again, failed again
+    app._install_emergency_menu_if_needed()
+    row = app._menu.rows[A.KILL_SWITCH_TITLE]
+    assert row.title == A.KILL_SWITCH_ARMED_TITLE and app._panel.tries == 3
+    app._on_kill_switch(row)
+    assert fired == [1]
+
+
+def test_the_menu_opening_takes_the_rows_away(app):
+    _break(app, "would_not_start")
+    app._on_open_panel(None)
+    app._panel.opens = True
+    app._popup_menu()
+    assert app._menu.keys() == [] and app._menu_row_reason is None
+
+
 def test_a_launch_is_not_a_death(app):
     del app._daemon_thread
     assert app._menu_reason() is None
@@ -357,6 +384,28 @@ def test_the_hour_ends_by_the_clock_with_or_without_its_timer(pausing):
     assert pausing.pushed == [{"respawn": False}]
     pausing._end_pause_if_over()
     assert len(pausing.pushed) == 1
+
+
+def test_a_clock_set_back_does_not_stretch_a_pause(pausing):
+    pausing._on_pause_notifications(True)
+    pausing.clock -= 60
+    assert "Cipher" in _posted(pausing)
+
+
+@pytest.mark.parametrize("waiting,said", [(2, ["2 need you"]), (1, ["1 needs you"]), (0, [])])
+def test_the_end_of_a_pause_says_once_who_waits(pausing, waiting, said):
+    pausing._attention_count = waiting
+    pausing._on_pause_notifications(True)
+    pausing.clock += A.PAUSE_SECONDS
+    pausing._end_pause_if_over()
+    pausing._end_pause_if_over()
+    assert pausing.said == said
+
+
+def test_the_strip_says_until_when_it_is_quiet():
+    until = datetime(2026, 12, 27, 15, 20).timestamp()
+    assert mf.strip_words([("work", "4", "")], [], paused_until=until) == (
+        "4 working · notifications paused until 15:20")
 
 
 def test_the_sound_switch_moved_during_a_pause_counts_after_it(pausing):

@@ -15,6 +15,7 @@ extension AppDelegate {
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            if HeldReturn.swallows(code: event.keyCode, repeats: event.isARepeat) { return nil }
             // **The strip's menu owns every key it is sent**, before anything
             // of the window behind it: Escape there closes the menu alone.
             if self.stripMenu?.owns(event.window) == true || self.stripMenu?.isKey == true {
