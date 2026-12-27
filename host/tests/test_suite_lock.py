@@ -679,9 +679,9 @@ FAKE_XCODEBUILD = """#!/bin/sh
 printf '%s\\n' "$*" >> "$CALLS"
 n=$(($(wc -l < "$CALLS")))
 case "$MODE" in
-  freeze-once) [ $n -eq 1 ] && exec sleep 60 ;;
-  freeze-twice) exec sleep 60 ;;
-  red-retry) [ $n -eq 1 ] && exec sleep 60; exit 3 ;;
+  freeze-once) [ $n -eq 1 ] && exec sleep 110 ;;
+  freeze-twice) exec sleep 110 ;;
+  red-retry) [ $n -eq 1 ] && exec sleep 110; exit 3 ;;
 esac
 exit 0
 """
@@ -719,7 +719,8 @@ def phone_fakes(lock, tmp_path, monkeypatch):
             monkeypatch.setenv(key, value)
         command = command or ("xcodebuild", "test", "-destination",
                               "platform=iOS Simulator,name=iPhone 17")
-        done = _run("--idle-limit", "2", "--label", "phone", "--", *command, timeout=60)
+        # Room for a loaded Mac: a fake that ends by itself needs over 2 s there.
+        done = _run("--idle-limit", "6", "--label", "phone", "--", *command, timeout=120)
         return done, (calls.read_text().splitlines() if calls.exists() else [])
 
     go.devices = devices
@@ -1278,8 +1279,8 @@ def test_end_to_end_an_app_that_exits_lets_a_hanging_xcodebuild_be_ended(lock, t
     app = subprocess.Popen(_pretend(_app(tmp_path, UDID), _SPIN % 15))
     started = time.monotonic()
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 90"),
-                    timeout=90)
+        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 170"),
+                    timeout=180)  # an empty look starts the 10 s again, as above
     finally:
         app.kill()
         app.wait()
