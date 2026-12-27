@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from dark_army_menubar import shunt_hook
 from tests.test_destructive_git_rows import DESTRUCTIVE_GIT_ROWS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -134,12 +135,18 @@ GUARD_ROWS = (
     "Read(~/.dark-army/grok-bot.json)",
     "Read(~/.dark-army/grok-bot.secrets)",
     "Read(~/.dark-army/grok-bot-mcp-token)",
+    "Read(~/.dark-army/offsite.env)",
+    "Read(~/.dark-army/router-settings.json)",
+    "Read(~/.dark-army/analytics.json)",
     "Read(~/.bob-companion/api-token)",
     "Read(~/.bob-companion/relay.json)",
     "Read(~/.bob-companion/devices.json)",
     "Read(~/.bob-companion/grok-bot.json)",
     "Read(~/.bob-companion/grok-bot.secrets)",
     "Read(~/.bob-companion/grok-bot-mcp-token)",
+    "Read(~/.bob-companion/offsite.env)",
+    "Read(~/.bob-companion/router-settings.json)",
+    "Read(~/.bob-companion/analytics.json)",
     "Read(**/.dark-army/key)",
     "Read(**/.bob-companion/key)",
     "Bash(cat ~/.dark-army/relay.json*)",
@@ -166,6 +173,20 @@ def test_the_guard_rows_are_pinned_in_the_template_and_this_checkout():
     for row in GUARD_ROWS + DESTRUCTIVE_GIT_ROWS:
         assert row in template_deny
         assert row in own_deny
+
+
+def test_every_secret_the_guard_protects_has_a_read_row():
+    """A file the shell guard refuses to print is one the built-in reader is
+    told never to open: in both settings files, under both folder names."""
+    import json
+    expected = {f"Read(~/{folder}/{name})"
+                for folder in shunt_hook.KEY_DIR_NAMES
+                for name in shunt_hook.STATE_SECRETS}
+    template = HOST / "dark_army_menubar" / "agent_pack" / "template" / ".claude" / "settings.json"
+    for path in (template, REPO / ".claude" / "settings.json"):
+        deny = json.loads(path.read_text(encoding="utf-8").replace(
+            "{{ALLOW_ROWS}}", ""))["permissions"]["deny"]
+        assert {row for row in deny if row.startswith("Read(~/")} == expected, path
 
 
 def test_no_template_file_names_this_checkouts_own_roles():
