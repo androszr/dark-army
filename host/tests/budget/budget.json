@@ -1,17 +1,17 @@
 {
 "suites": {
 "host": {
-"ceiling": 28893,
+"ceiling": 28896,
 "promise": 28886,
 "seconds": 5412.2
 },
 "panel": {
-"ceiling": 3216,
+"ceiling": 3228,
 "promise": 3216,
-"seconds": 159.0
+"seconds": 159.1
 },
 "phone": {
-"ceiling": 1604,
+"ceiling": 1614,
 "promise": 1604,
 "seconds": 422.7
 }

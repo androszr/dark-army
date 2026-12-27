@@ -115,7 +115,18 @@ def test_over_the_limit_without_additions_is_green(repo, monkeypatch):
     git = sb._git
     monkeypatch.setattr(sb, "_git", lambda root, *args: None
                         if args[0] == "diff" else git(root, *args))
-    assert sb.judge(repo) == (True, ["test budget: the change could not be read"])
+    unread = (True, ["test budget: the change could not be read"])
+    assert sb.judge(repo) == unread
+    # The merge check names its first parent: not found is red, never skipped.
+    monkeypatch.setattr(sb, "_git", lambda root, *args: None)
+    assert sb.judge(repo, base="HEAD^1") == unread
+
+
+def test_a_limit_is_never_raised_or_taken_away_by_a_change(repo):
+    _write(repo, {"host/tests/budget/budget.json": _budget(11)})
+    assert "raised from 10" in "\n".join(sb.judge(repo)[1]) and _red(repo)
+    _write(repo, {"host/tests/budget/budget.json": None})
+    assert _red(repo)
 
 
 def test_an_addition_with_room_under_the_ceiling_is_red(repo):
@@ -181,7 +192,7 @@ def test_load_ten_times_slower_gives_the_same_answer(repo):
                   "host/tests/test_b.py": _tests("test_new")})
     ids = ["tests/test_a.py::test_two", KNOWN, "tests/test_b.py::test_new"]
     for load in (1, 10):
-        for took, red in ((0.02, False), (0.5, True)):
+        for took, red in ((0.02, False), (0.3, False), (0.5, True)):
             measured = {KNOWN: 1.0 * load, ids[2]: took * load}
             assert _red(repo, ids=ids, measured=measured) is red
     assert not _red(repo, ids=ids, measured=measured, timed=False)
@@ -206,11 +217,11 @@ def test_a_table_counts_its_rows_and_a_computed_one_by_the_runs_ids(
     assert not _red(repo)  # one for one
     assert _red(repo, ids=["tests/test_b.py::test_new[%d]" % n
                            for n in range(3)])
-    # The test file untouched, its table longer because product code grew.
+    # A computed table in a file this change touched, counted on both sides.
     table = _tests("test_each", rows="@pytest.mark.parametrize('n', VERBS)\n")
     monkeypatch.setitem(BASE, "host/tests/test_e.py", table)
     _write(repo, {A: BASE[A], "host/tests/test_b.py": None,
-                  "host/tests/test_e.py": table, "product.py": "x\n"})
+                  "host/tests/test_e.py": table + "# more\n"})
     both = [{"tests/test_e.py::test_each": n} for n in (3, 4)]
     monkeypatch.setattr(sb, "collect_counts", lambda tree, python, files:
                         both[tree == repo])
@@ -241,7 +252,7 @@ def test_a_protected_test_gone_moved_and_listed(repo, monkeypatch):
         "tests/test_safe.py::test_one_door"]
 
 
-def test_suggest_never_offers_a_protected_test(repo):
+def test_suggest_never_offers_a_protected_test(repo, monkeypatch):
     rows = [{"id": "tests/%s::%s" % (f, n), "seconds": 0.5, "why": "w"}
             for f, n in (("test_safe.py", "test_locked_door"),
                          ("test_a.py", "test_one[ghp_abc]"),
@@ -254,8 +265,13 @@ def test_suggest_never_offers_a_protected_test(repo):
                   "host/tests/budget/retire_next.json":
                   json.dumps({"rows": rows})})
     picked = sb.suggest(repo, cases=5, seconds=5)
-    assert [r["id"] for r in picked] == [
+    assert sorted(r["id"] for r in picked) == [
         "tests/test_a.py::test_one", "tests/test_a.py::test_plan_header"]
+    first = set()  # two branches are not sent to the same row
+    for branch in "abcdef":
+        monkeypatch.setattr(sb, "_git", lambda root, *args: branch)
+        first.add(sb.suggest(repo, cases=1, seconds=0)[0]["id"])
+    assert len(first) == 2
 
 
 def test_a_ratchet_never_raises_a_limit(repo):

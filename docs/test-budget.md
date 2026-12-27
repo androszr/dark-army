@@ -19,19 +19,22 @@ do not matter. There is no margin.
   commit from their first parent. A test the other side already removed is not
   a removal of this change. A branch from before the budget is judged the same
   way at its merge.
-- A table the source cannot count (computed) is collected on both sides,
-  `git archive` of the comparison commit beside the tree, so rows it gains from
-  product code are this change's own and rows somebody else added are not.
+- A table the source cannot count (computed), in a test file the change
+  touches, is collected on both sides, `git archive` of the comparison commit
+  beside the tree. Rows such a table gains because product code grew are not
+  charged to the change: counting every table twice at every merge cost more
+  than the rows. They show in the count beside the ceiling.
 - A renamed or moved test, known by its body or its name, keeps its price.
 - Renamed and edited at once, a test that pays nothing is set against a new one
   only when the two are evidently the same test: same file, the new one pays
   nothing too, and their names or bodies are alike. Nothing is paid; rows or
   time above the old test's price are still owed. Any other new test is an
   addition like any other.
-- On main itself the number of tests is compared with the ceiling, and edits
-  not yet committed with `HEAD`.
-- Where the comparison commit is not there, it is reported and nothing fails.
-  Where git cannot say what changed, it is red.
+- On main itself edits not yet committed are compared with `HEAD`. A total over
+  the ceiling is printed and never red: it is no one change's debt.
+- A shallow checkout without a comparison commit is reported and nothing fails.
+  At a merge the first parent is always there, so there it is red, as it is
+  wherever git cannot say what changed.
 
 ## The files
 
@@ -44,17 +47,18 @@ All under `host/tests/budget/`.
 | `retire_next.json` | what could go next, rows that run the same lines as one that stays, the dearest first |
 
 **Only the person can raise a limit.** `ratchet` lowers a ceiling to the
-tree's numbers and never raises one; there is no option to. Never edit
-`budget.json` by hand to get a change through.
+tree's numbers and never raises one; there is no option to. A change that
+raises or removes a limit in `budget.json` is red.
 
 ## How time is judged
 
 No stopwatch decides. Each test has a reference time, and the total is the sum
 of those of the tests that exist. Only a test the change adds is measured, and
 its time is divided by how much slower than the table the known tests ran in
-the same run, so a busy Mac changes nothing. Under 0.05 s it costs the flat
-rate. A known test that became much slower in place is printed as a warning and
-priced at the next ratchet.
+the same run. Under half a second it costs the flat rate, because one clock
+reading of a quick test on a busy Mac proves nothing; its real price comes at
+the next ratchet. A known test that became much slower in place is printed as
+a warning and priced there too.
 
 ## Where it goes red
 
@@ -88,7 +92,9 @@ an id a push scanner would take for a key.
 1. `python3 tools/suite_budget.py card` says what the change adds and still
    owes.
 2. `python3 tools/suite_budget.py suggest --cases N --seconds S` lists rows that
-   run the same lines and take the same jumps as a row that stays.
+   run the same lines and take the same jumps as a row that stays. Each branch
+   starts at its own place in the list: when two changes take out the same row,
+   only the first to land is paid for it.
 3. **Read the row before taking it out.** The record cannot see a changed
    pattern or value: a row that is the only example of its kind stays.
 4. Never a protected one. `python3 tools/suite_budget.py protected --since

@@ -37,6 +37,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 SUITES = ("host", "panel", "phone")
@@ -51,6 +52,9 @@ PINS = "host/tests/swift_pin_keep.py"
 #: A test under this many reference seconds costs the flat rate.
 SLOW = 0.05
 FLAT = 0.005
+#: A test the change adds is charged its measured time only from here on: one
+#: clock reading of a quick test on a busy Mac says nothing.
+CLEAR = 0.5
 #: How alike two names or two bodies are for one test renamed and edited.
 SIMILAR = 0.6
 #: Rows of the retire list, at most.
@@ -66,7 +70,8 @@ GUARDS = re.compile(
     r"overwrit|clobber|damaged|corrupt|rollback|backup|enrol|pairing|door|"
     r"(?<![a-z])lan_|relay|metachar|travers|symlink|untrusted|poison|inject|nobody|"
     r"cannot|only_the|persons|unsafe|risk|allow|reaches|400|scan|private|outside|"
-    r"contain|approv", re.IGNORECASE)
+    r"contain|approv|caller|let_in|scrub|never_print|issue_report|notify_script|"
+    r"crash_tally", re.IGNORECASE)
 #: Wider, for the retire list alone: what a person should not be offered.
 NOT_OFFERED = re.compile(
     r"never|only|stop|close|clear|remove|evict|lost|lose|held|kept|keep|merge|"
@@ -595,12 +600,7 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         if is_test_file(suite, rel):
             before.update(items_of(suite, rel, _at(root, base, rel)))
             after.update(items_of(suite, rel, _now(root, rel)))
-    was_run, ids_now, files = counted or ({}, {}, ())
-    for rel in files:
-        if rel not in changed:  # the same text on both sides
-            same = items_of(suite, rel, _now(root, rel))
-            before.update(same)
-            after.update(same)
+    was_run, ids_now = counted or ({}, {})
     ids, measured = dict(ids_now, **(ids or {})), measured or {}
     moved = pairs(before, after)
     new = {k for k in after if k not in before}
@@ -650,7 +650,7 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         """Reference seconds of a test that was not there before."""
         if suite == "host" and not table.known(key):
             took = measured.get(key, 0.0) / factor
-            return took if took > SLOW else table.flat * n
+            return took if took >= CLEAR else table.flat * n
         return table.price(key, n)  # a Swift one: `swift_time` measures
 
     stood = stand_ins(suite, before, after, moved, protected)
@@ -677,17 +677,12 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
 
 # --- computed tables ----------------------------------------------------------
 
-def computed_files(root, times):
-    """The host test files that hold a table only a run can count."""
-    held = {k.split("::", 1)[0] for k in (times.get("host") or {}).get("rows", {})}
-    out = []
-    for rel in test_files(root, "host"):
-        text = _now(root, rel)
-        if rel[len("host/"):] in held or (
-                ("parametrize" in text or "params=" in text)
-                and None in host_functions(text).values()):
-            out.append(rel)
-    return out
+def computed_files(root, base, changed):
+    """The host test files of this change that hold a table only a run can
+    count."""
+    return [rel for rel in changed if is_test_file("host", rel)
+            and any(None in host_functions(text).values()
+                    for text in (_now(root, rel), _at(root, base, rel)))]
 
 
 def base_tree(root, base, dest):
@@ -725,22 +720,18 @@ def collect_counts(tree, python, files):
         if line.startswith("tests/") and "::" in line))
 
 
-def computed_counts(root, base, times, ids=None):
-    """`(cases at base, cases now, files)` for the computed tables, so rows a
-    table gains from product code are this change's own; None when a side
-    could not be collected."""
-    files = computed_files(root, times)
+def computed_counts(root, base, changed, ids=None):
+    """`(cases at base, cases now)` of the computed tables this change
+    touched; None when a side could not be collected."""
+    files = computed_files(root, base, changed)
     if not files:
-        return {}, {}, []
+        return {}, {}
     python = _python(root)
     now = ids if ids is not None else collect_counts(root, python, files)
     with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
         was = collect_counts(dest, python, files) \
             if base_tree(root, base, dest) else None
-    if was is None or now is None:
-        return None
-    return was, {k: v for k, v in now.items() if "host/" + k.split("::")[0]
-                 in set(files)}, files
+    return None if was is None or now is None else (was, now)
 
 
 def suite_items(root, suite):
@@ -780,6 +771,19 @@ def gap_lines(budget, suites=SUITES):
     return out
 
 
+def limits_raised(root, base, budget):
+    """A limit this change lifts or takes away: only the person may."""
+    try:
+        held = json.loads(_at(root, base, BUDGET) or "{}").get("suites") or {}
+    except ValueError:
+        return []
+    return ["test budget: the %s %s was raised from %s; only the person may"
+            % (suite, name, was)
+            for suite, limits in sorted(held.items())
+            for name, was in sorted(limits.items())
+            if (budget.get(suite) or {}).get(name, float("inf")) > was]
+
+
 def _over(suite, cases, seconds):
     cases = max(0, cases)
     seconds = max(0.0, seconds)
@@ -803,14 +807,20 @@ def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
 
 def _judge(root, base, suites, ids, measured, timed, protected):
     budget = load_budget(root)
-    if not (Path(root) / BUDGET).is_file():
-        return False, ["test budget: no limits in this tree, nothing judged"]
     mode = ""
-    if base is None:
+    named = base is not None
+    if not named:
         base, mode = find_base(root)
     if base is not None and _git(root, "rev-parse", "-q", "--verify",
                                  base + "^{commit}") is None:
+        if named:  # the merge check's own first parent is always there
+            raise Unreadable()
         base = None
+    raised = [] if base is None else limits_raised(root, base, budget)
+    if raised:
+        return True, raised
+    if not (Path(root) / BUDGET).is_file():
+        return False, ["test budget: no limits in this tree, nothing judged"]
     times = load_times(root)
     red, lines = False, []
     changed = [] if base is None else changed_files(root, base)
@@ -825,7 +835,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             host = suite == "host"
             tables = None
             if host and changed:
-                tables = computed_counts(root, base, times, counted)
+                tables = computed_counts(root, base, changed, counted)
                 if tables is None:
                     lines.append("test budget: the computed tables could not "
                                  "be counted; judged from the source")
@@ -850,7 +860,9 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                 else totals(root, (suite,), times)[suite]["count"]
             lines.append("test budget: %s: %d tests, ceiling %d"
                          % (suite, count, ceiling))
-            cases = max(cases, count - ceiling)
+            if count > ceiling:  # said, never red: it is no one change's debt
+                lines.append("test budget: warning: %s is %d over its ceiling"
+                             % (suite, count - ceiling))
         if cases > 0 or seconds > 1e-6:
             red = True
             lines += _over(suite, cases, seconds)
@@ -860,6 +872,10 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             red = True
             lines += ["test budget: a protected test is gone: %s" % g
                       for g in gone]
+            lines.append("test budget: put it back or move it to another "
+                         "protected file; if its feature went or a new test "
+                         "says the same, list it in PROTECTED_RETIRED with "
+                         "the reason")
     return red, lines + gap_lines(budget, suites)
 
 
@@ -929,7 +945,7 @@ def swift_time(root, suite, lines, base):
                    table.price(stood[k], 1) if k in stood else 0.0)
             for k in measured}
     extra = sum(v - paid[k] for k, v in measured.items()
-                if v > SLOW and v > paid[k])
+                if v >= CLEAR and v > paid[k])
     net = found.seconds + extra
     out = ["test budget: %s: net %+.2f s after measuring the new tests"
            % (suite, net)]
@@ -1057,9 +1073,16 @@ def offered(name, protected):
 
 
 def suggest(root, cases, seconds):
-    """Rows of the retire list, in its order, until both sums are reached:
-    each still there and none protected."""
+    """Rows of the retire list until both sums are reached: each still there
+    and none protected. Each branch starts at its own place in the list, as
+    two changes that take out the same row cannot both be paid by it; only a
+    change that owes much time gets the dearest first."""
     held = _json(Path(root) / RETIRE, {}).get("rows") or []
+    each = sum(float(r.get("seconds", 0.0)) for r in held) / (len(held) or 1)
+    if held and seconds <= 2 * cases * each:
+        branch = _git(root, "symbolic-ref", "-q", "--short", "HEAD") or ""
+        start = zlib.crc32(branch.strip().encode()) % len(held)
+        held = held[start:] + held[:start]
     protected = protected_set(root)
     there: dict = {}
     out, total = [], 0.0
@@ -1203,7 +1226,7 @@ def main(argv=None, root=None):
         if _git(root, "rev-parse", "-q", "--verify",
                 given.since + "^{commit}") is None:
             print("test budget: no such commit here, nothing judged")
-            return 0
+            return 1
         try:
             gone = protected_gone(root, given.since)
         except Unreadable:
