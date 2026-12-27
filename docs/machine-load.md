@@ -201,7 +201,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `--front`, which nothing else may; their place and the turn building cards
   keep between two of them are `docs/card-worktrees.md`, *The merge's place in
   the queue*. The kernel locks still decide who runs;
-  a ticket only decides who may ask for one, so a bug in the tickets can cost
+  a run that comes back stands where it stood (*A slow line is never a
+  failure*); a ticket only decides who may ask for one, so a bug in the tickets can cost
   order and never lets more than two runs in. A waiter holds a `flock`ed file
   `<time_ns>-<pid>` in `<lock>.queue/` that says its kind, touches it each
   second and looks once a second. A dead waiter's ticket is
@@ -222,13 +223,45 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
   the start, as under `nohup`, stays ignored), the wrapper says
   `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
-  75 with no failing ids as `LOCK TIMEOUT` and appends no ledger row: a wait is
-  not an attempt. A wait also counts against the agent's shell-call timeout, so
+  75 with no failing ids as `LOCK TIMEOUT` (as `STILL WAITING` once the tool
+  says so) and appends no ledger row: a wait is not an attempt. A wait also counts against the agent's shell-call timeout, so
   whole-suite calls get the tool's longest one. *A caller with a time limit of
   its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
-  tested.* After `gave up` and `left the line` the tool adds what to do: run the
-  same command once more, and if that wait runs out too, stop and report it.
-  No retry loop: a call moved to the background keeps its place.
+  tested.*
+- **A slow line is never a failure** (26 Dec 2026). The one rule, for builders,
+  reviewers and the merge check: a wait that ran out, or was cut off, costs time
+  and nothing else. Two numbers hold it.
+  **15 minutes** (`KEEP_PLACE`): the same run started again within them takes
+  its old place. Its row carries `key` (16 hex of the folder and the run: a
+  whole suite by its card folder, anything else by its exact words and folder,
+  never the command itself) and `joined` (the nanoseconds in its ticket's
+  name); the newest row with that key decides, only `gave_up` and `left` give a
+  place back, and one already taken back is not given twice. The returning
+  ticket carries the old time in its name, so every copy since 23 Dec lets it in
+  first by name alone. While it is away it has no ticket and nobody waits for
+  it. It says `suite lock: back in its place in the line, first joined
+  HH:MM:SS` and its row says `"kept": true`; `wait_s` and `acquired ... after`
+  stay that one wait. Front and short runs keep no place: they stand at the
+  front by their own rule.
+  **Three hours** since it first joined (`WAIT_MOST`): under them the closing
+  line says to start the same command again, its place kept; from there it says
+  `STILL WAITING`, that nothing is wrong with the change, and to start it again
+  later. It never says stop. A front run prints neither line. Exit 75 in both.
+  A build reports `partial`, the card left open; a reviewer answers
+  `VERDICT: WAIT` (`docs/card-worktrees.md`, *Review & merge*). A red test, a
+  run the line ended (76) and a test that cannot start are judged as before.
+  The figures behind it, from `suite-runs.jsonl` on 26 Dec 2026:
+
+  | | Last 24 h | Whole record (from 23 Dec) |
+  |---|---|---|
+  | Rows | 310 | 1,215 |
+  | Gave up | 9, all after 60 min | 31 (18 of them the old 15 min limit) |
+  | Cut off by a signal (`left`) | 10, four of them after 10 to 12 min | 40 |
+  | Median wait of runs that ran | 26.1 min | 11.0 min |
+
+  33 of the 44 retries on record that came within two hours came within 15
+  minutes. No merge check had ever given up: 63 `--front` rows, median wait
+  3.8 min, most 9.4.
 - **A command that cannot start never joins the line** (24 Dec 2026).
   `tools/phone_run_check.py` reads a command that names `xcodebuild` as its
   shell expands it, without running it (a function named `xcodebuild` prints
@@ -311,7 +344,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   switched off, and a run slowed for
   somebody's merge says `slowed_s`.
   Also `kind` when known, `place` (2 only) and `room_s` (seconds only the guard
-  held it). It is appended and trimmed under `<lock>.turn`. A
+  held it), and `key`, `joined` and `kept` on an ordinary run that joined the
+  line. It is appended and trimmed under `<lock>.turn`. A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
   and a phone test's `"phone": true`; a row without `phone` counts as a phone
   test when `device` is set. An
@@ -321,7 +355,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `--merges` view (`docs/card-worktrees.md`, *The merge's place in the
   queue*). `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
   with the board and answers `test line: MET | NOT MET | TOO FEW` (median wait
-  at most 30 min, median build at most 80, no ended or retried hold over 21).
+  at most 30 min, median build at most 80, no ended or retried hold over 21),
+  after saying how many waits ran out and how many runs came back to their
+  place.
   `--pairs [--since <ISO>]` compares whole suites run together (at least half
   their time beside another row) with runs alone (from the whole record, 30 s
   of the record's own skew allowed):
@@ -363,7 +399,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **Reviews.** A Review & merge helper runs small covering files while it
   fixes, then each whole suite once on its last commit, through this queue
   (`dispatch.REVIEW_TEST_ORDERS`, `docs/card-worktrees.md`, *Review & merge*).
-  Exit 75 there means run it again, and stop after a third. The orders reach a
+  Exit 75 there is judged by *A slow line is never a failure*. The orders reach a
   review once the app is rebuilt and restarted; one already running keeps the
   orders it opened with.
 - **Small runs do not queue.** A card's `pytest-touched` run (the touched files

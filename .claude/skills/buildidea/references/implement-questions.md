@@ -77,6 +77,10 @@ the last test in each log, and hand off with `STATUS: partial`, the card left
 open. No question. When the last test shows the hang is the card's own, the
 Lead adds runs, which clears the stop.
 
-**Phone tests cannot start** (the run is refused, no iPhone, or a third wait
-ran out). One papercut, no checker is spawned, `STATUS: partial`, and
+**The test line is slow** (`STILL WAITING`). No papercut and no question:
+`STATUS: partial`, `**Card:** Left open: still waiting for the test line;
+nothing is wrong with the change.`
+
+**Phone tests cannot start** (the run is refused or there is no iPhone). One
+papercut, no checker is spawned, `STATUS: partial`, and
 `**Card:** Left open: the phone tests cannot run here: <why>`.

@@ -28,6 +28,8 @@ logger = logging.getLogger("dark-army.review-limits")
 MAX_LIMIT_STOPS = 64
 #: Repeats after one press; the next limit stop is final.
 MAX_LIMIT_REPEATS = 3
+#: Repeats after answers of "wait"; the next one in a row is final.
+MAX_SLOW_LINE_REPEATS = 2
 #: An open, stopped reviewer whose resume is at most this far off is left.
 RESUME_WAIT_SECONDS = 20 * 60.0
 #: How long after the stop (and after a refused close) before a close.
@@ -411,6 +413,71 @@ class ReviewLimitsMixin:
         logger.info("card %s: its review stopped on a usage limit; back in "
                     "its place in the merge line", cid[:8])
         return True
+
+    async def _settle_waiting_review(self, cid: str, entry: dict) -> None:
+        """A reviewer answered `VERDICT: WAIT`: its tests never had their
+        turn. The card gets its old place back, or past the cap says the line
+        is slow. No verdict is stored. The caller has popped the consult."""
+        repeats = int(self._lane_meta(cid).get("slow_line") or 0) + 1
+        self._lane_meta_set(cid, slow_line=repeats)
+        sid = str(entry.get("session_id") or "")
+        if repeats > MAX_SLOW_LINE_REPEATS:
+            await self._stop_waiting_review(cid, repeats)
+            return
+        since = entry.get("line_since")
+        if since is None:
+            since = entry.get("started")
+        # No await from the pop to here: the place never reads empty.
+        self._queue_review_merge(
+            cid, merges.REVIEW_SLOW_LINE_REQUEUED_NOTE,
+            int(entry.get("round") or 0),
+            root=dispatch.normalise_root(str(entry.get("root") or "")),
+            since=float(since or 0.0), repeat=True)
+        card = await self._board_call("get", cid)
+        if self._review_card_gone(card):
+            self._drop_card_press_waiting(cid)
+            return
+        if merges.unjudged_cause(card.get("merge_note")):
+            await self._board_call("record_merge", cid, "")
+        root = dispatch.normalise_root(str(card.get("root") or ""))
+        branch = str(card.get("worktree_branch") or "")
+        tip = ""
+        if root and branch:
+            tip = await self._merge_tip(root, f"refs/heads/{branch}")
+        self._lane_meta_set(cid, waited_tip=tip)
+        await self._note_review_end(cid, merges.REVIEW_SLOW_LINE_REQUEUED_NOTE)
+        self._track_review_unjudged("slow_line", "requeued", repeats)
+        logger.info("card %s: its review waited for the test line; back in "
+                    "its place in the merge line", cid[:8])
+        # The next review cannot start while this one is in the folder.
+        if sid:
+            try:
+                await self.close_session_terminal(sid, check_stopped=False)
+            except Exception:
+                logger.debug("review+merge: closing the reviewer failed",
+                             exc_info=True)
+
+    async def _stop_waiting_review(self, cid: str, repeats: int) -> None:
+        """Too many waits in a row: a goal's card is its goal's, any other
+        says that nothing is wrong with the change."""
+        held = (self._card_press_waiting or {}).get(cid)
+        if held and held.get("repeat"):
+            self._drop_card_press_waiting(cid)
+        card = await self._board_call("get", cid)
+        if self._review_card_gone(card):
+            return
+        if await self._left_to_its_goal(card):
+            await self._note_review_end(
+                cid, "the test line was slow each time, so nothing was tested "
+                     "or merged")
+            self._track_review_unjudged("slow_line", "left_to_goal", repeats)
+            return
+        await self._board_call("record_merge", cid, "blocked",
+                               merges.REVIEW_SLOW_LINE_NOTE)
+        await self._note_review_end(cid, merges.REVIEW_SLOW_LINE_NOTE)
+        self._track_review_unjudged("slow_line", "stopped", repeats)
+        logger.info("card %s: its review waited for the test line once too "
+                    "often", cid[:8])
 
     async def _settle_stopped_review(self, cid: str, entry: dict) -> bool:
         """An open reviewer with a limit stop: left to the automatic resume
