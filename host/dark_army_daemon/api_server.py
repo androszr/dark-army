@@ -378,7 +378,7 @@ _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
-    "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
+    "needs_you", "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
     "magpie", "model_router", "local_split", "factory", "work_road",
 )
@@ -1230,6 +1230,10 @@ class ApiServer:
             # home-redacted tail.
             "rebuild": self._daemon.rebuild_snapshot()
             if hasattr(self._daemon, "rebuild_snapshot") else {},
+            # The one need-you number: the total, how many only the Mac can
+            # show, and the split by project. No title, question or id.
+            "needs_you": self._daemon.needs_you_snapshot()
+            if hasattr(self._daemon, "needs_you_snapshot") else {},
             "reconciler_available": getattr(
                 self._daemon._agents_poller, "available", None
             ),

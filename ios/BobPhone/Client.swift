@@ -190,7 +190,9 @@ final class PhoneClient: ObservableObject {
     /// `snapshot.decisionItems`, stored.
     var decisionItems: [PhoneInboxItem] { index.decisionItems }
     /// `snapshot.needsYouCount`, off the stored list.
-    var needsYouCount: Int { index.decisionItems.count }
+    var needsYouCount: Int {
+        snapshot.needsYou.available ? snapshot.needsYou.count : index.decisionItems.count
+    }
     /// `snapshot.agents.row(session:)` in one lookup.
     func fleetRow(session: String) -> (Agent, String)? { index.rowBySession[session] }
     /// The row for a session in any bucket (`AgentDetailView.agent`'s walk).
@@ -3836,7 +3838,7 @@ final class PhoneClient: ObservableObject {
             // Read off the main actor, straight after the transport's own
             // await (`StateFrame`): a whole picture parsed here stalled the
             // screen mid-scroll.
-            let frame = await StateFrame.offMain(answer.body)
+            let frame = await world.unpack(answer.body)
             // The pairing is read again after both awaits, as the relay
             // path does: an unpair or re-pair while this answer was on the
             // wire or being read must not be drawn over.
@@ -3943,7 +3945,7 @@ final class PhoneClient: ObservableObject {
                                            timeout: stateLeg)
         // Off the main actor, and before the pairing check below, so the
         // check still reads the moment the answer is applied (`StateFrame`).
-        let frame = await StateFrame.offMain(answer.body)
+        let frame = await world.unpack(answer.body)
         guard record.token == self.record?.token else { return false }
         // Home answered while this was out: nothing of it may draw AWAY.
         guard homeLandings == beganHome else { return false }
@@ -5223,7 +5225,7 @@ final class PhoneClient: ObservableObject {
         }
         let counts = snapshot.board.counts
         let summary = FleetSummary(
-            needsYou: snapshot.counts.attention,
+            needsYou: snapshot.glanceNeedsYou,
             working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,

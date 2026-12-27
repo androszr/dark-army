@@ -241,6 +241,16 @@ def buzzes(ledger, since, rows):
     return counts
 
 
+def released_holds(lines):
+    """`(cards raised when Dark Army lost sight of a session's work, those it
+    took back because the work was seen going on)`."""
+    raised = back = 0
+    for _ts, text in lines:
+        raised += text.startswith("Raising the held ")
+        back += text.startswith("Withdrawing the held ")
+    return raised, back
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--days", type=float, default=7.0)
@@ -250,7 +260,8 @@ def main(argv=None):
     ap.add_argument("--no-transcripts", action="store_true")
     args = ap.parse_args(argv)
     since = time.time() - args.days * 86400.0
-    rows = stretches(read_lines(args.logs_dir, since),
+    lines = list(read_lines(args.logs_dir, since))
+    rows = stretches(lines,
                      None if args.no_transcripts else args.projects)
     print("Needs-you stretches, last %g days (%d logs)" % (
         args.days, len(log_files(args.logs_dir))))
@@ -260,6 +271,9 @@ def main(argv=None):
     print()
     for line in table([r for r in rows if not r["card_run"]], "Other sessions"):
         print(line)
+    print()
+    print("Raised by a released hold: %d, went on by itself %d" % (
+        released_holds(lines)))
     print()
     counts = buzzes(args.ledger, since, rows)
     if counts is None:

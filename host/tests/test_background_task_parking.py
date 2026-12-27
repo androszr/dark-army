@@ -425,12 +425,18 @@ def test_a_quiet_session_with_nothing_running_is_still_evicted(tmp_path):
     assert "s" not in d._session_states
 
 
-def test_a_call_open_past_the_ceiling_no_longer_holds(tmp_path):
+def test_a_call_open_past_the_ceiling_no_longer_holds(tmp_path, monkeypatch):
     old = time.time() - background_watch.PARK_MAX_SECONDS - 60
     tp = _transcript(tmp_path, _prompt(), _call(at=old))
     d = _daemon()
     d._session_states["s"] = dict(
         _state(tp), last_event_monotonic=time.monotonic() - 400)
+    # In the test line the same call still holds its session.
+    monkeypatch.setattr(BobDaemon, "_in_test_line",
+                        staticmethod(lambda state: True))
+    d._evict_stale_sessions()
+    assert "s" in d._session_states
+    monkeypatch.undo()
     d._evict_stale_sessions()
     assert "s" not in d._session_states
 

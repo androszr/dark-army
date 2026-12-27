@@ -644,7 +644,7 @@ def test_the_pack_briefs_hand_the_whole_row_to_one_shell():
     assert f"written `{QUOTE_TOKEN}`" in " ".join(fragment.split())
     for role in ("implementer", "verifier"):
         assert "'\\\\''" not in _brief(role)
-        assert "longest timeout" in _brief(role)
+        assert "`run_in_background: true`" in _brief(role)
 
 
 @pytest.fixture

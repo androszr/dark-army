@@ -1056,7 +1056,7 @@ enum PhoneAgentFacts {
             let tool = agent.currentTool.trimmingCharacters(in: .whitespaces)
             parts.append(tool.isEmpty ? "Working" : "Working — running \(tool)")
         case .sleeping:
-            parts.append("Idle in the editor")
+            parts.append(agent.yourTurn ? "Your turn" : "Idle in the editor")
         case .finished:
             parts.append("Recently finished")
         case .abandoned:

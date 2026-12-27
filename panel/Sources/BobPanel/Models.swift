@@ -84,6 +84,8 @@ struct Snapshot: Decodable {
     /// Inbox dismissals. `available` is stated; an older daemon sends no
     /// section, which leaves this empty and Dismiss absent.
     var inbox = InboxAcks()
+    /// The one need-you number, the menu bar's and the Dock's too.
+    var needsYou = NeedsYouSection()
     /// Open burst alerts off the phone doors' access log. `available` is
     /// stated; an older daemon sends no section, which leaves this empty
     /// and the Security group's Acknowledge absent.
@@ -163,6 +165,7 @@ struct Snapshot: Decodable {
         case counts, notifications, agents, signals, collaboration, permissions
         case board, enrollment, devices
         case inbox
+        case needsYou
         case security
         case mission
         case power
@@ -186,6 +189,7 @@ struct Snapshot: Decodable {
         case counts, agents, notifications, signals, collaboration, permissions, board
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
+        case needsYou = "needs_you"
         case fleetActivity = "fleet_activity"
         case spend, flags, accounts, maintenance, factory
         case localModel = "local_model"
@@ -249,6 +253,9 @@ struct Snapshot: Decodable {
         if c.contains(.inbox) {
             inbox = try c.decode(InboxAcks.self, forKey: .inbox)
         } else { carried.insert(.inbox) }
+        if c.contains(.needsYou) {
+            needsYou = try c.decode(NeedsYouSection.self, forKey: .needsYou)
+        } else { carried.insert(.needsYou) }
         if c.contains(.security) {
             security = try c.decode(SecuritySection.self, forKey: .security)
         } else { carried.insert(.security) }
@@ -945,6 +952,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
     var withWho = ""
+    /// Its last turn asked nothing: a quiet row says "your turn" and is no
+    /// alarm (`your_turn`, published only there). False on an older daemon.
+    var yourTurn = false
     var reviewReports: [CodexReviewReport] = []
     var reviewReportsOmitted = 0
     /// The answers this agent said it is waiting on, from the `bob-actions`
@@ -999,6 +1009,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case finishWord = "finish_word"
         case waitingReason = "waiting_reason"
         case withWho = "with_who"
+        case yourTurn = "your_turn"
         case reviewReports = "review_reports"
         case reviewReportsOmitted = "review_reports_omitted"
         case replyOptions = "reply_options"
@@ -1099,6 +1110,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         finishWord = c.value(.finishWord, "")
         waitingReason = c.value(.waitingReason, "")
         withWho = c.value(.withWho, "")
+        yourTurn = c.value(.yourTurn, false)
         reviewReports = c.value(.reviewReports, [])
         reviewReportsOmitted = c.value(.reviewReportsOmitted, 0)
         replyOptions = c.value(.replyOptions, [])

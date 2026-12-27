@@ -249,7 +249,9 @@ clear replaces him (*New rules at a clear*).
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
   Its second form, `card_ids` (two to four) with a `reason`, joins finished
   cards into one review and one landing (`review_merge_batch`; each card is
-  followed and logged as a single press is). Exactly one of `card_id` and
+  followed and logged as a single press is). It is for cards that change the
+  same code: unrelated cards pressed one by one are reviewed side by side and
+  land together by themselves (*The merge train* there). Exactly one of `card_id` and
   `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
@@ -565,7 +567,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -1103,8 +1105,8 @@ helper could not repair in its three rounds, and a card they asked to see first.
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
-once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
-review with no verdict (`merges.unjudged_cause`, position 10 of
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
+review with no verdict or a slow test line, nothing wrong with the change (`merges.unjudged_cause`, position 10 of
 `chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
 that is requeued or waiting for room sends no stop line.
 
@@ -1334,10 +1336,11 @@ prompt keeps its name.
     tile. An In progress card whose agent has gone is an amber tile with
     **Restart** (armed, a second press within four seconds confirms; it is
     `BoardState.startCard`, guards and all).
-  - **One press opens the agent**: a Lead or Support tab as its mission tab,
-    any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
+  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
+    as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
     `isJumpable`) is the process table's own jump, and on a Lead or Support
-    tab it lands on that tab's terminal view.
+    tab it lands on that tab's terminal view. A refused jump says why on the
+    tile (`FleetTile.refusal`, the table row's own words).
   - **Show his chat here** pins his chat to the right and puts his terminal in
     the middle until the person leaves his tab or presses **Show the fleet
     here**. His own state words say `starting` then `idle, not reporting
@@ -1765,7 +1768,12 @@ for you: 2 merges, 1 design. Type /waiting to answer."; `ready` names the
 kind, the rest are questions) is put in **the head** of every briefing, full
 and short, as a line to open the update with, so neither app's fold counts it
 as a change; a changed number alone sends no briefing. The Bearings text
-carries it under the Tally. He never states a number himself.
+carries it under the Tally. Permission prompts and questions open on screen
+are not in the queue, so the sentence names them beside it ("Also 1 question on
+screen: answer it on the Mac or phone.", `open_asks_for_person`). He never
+states a number himself. One wait is told once: a session still waiting is a
+new `⏳ NEEDS YOU` line only when what it is stopped on changed
+(`chief.ask_ids`).
 `chief_queue_file` refuses a question whose folded words are already open
 (`chief.ALREADY_OPEN_REFUSAL`; two named cards or links are two decisions; a
 risky second filing raises the open item's lane to `risky` first),

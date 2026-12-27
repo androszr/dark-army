@@ -322,7 +322,8 @@ async def test_reloading_a_finished_session_stays_done(board, source):
     cid = _bound(daemon, store)
     await _send(daemon, _tool(), _stop(),
                 {"event": "compact", "session_id": "s1"}, _session_start(source))
-    assert daemon._session_states["s1"]["state"] == "registered"
+    assert daemon._session_states["s1"]["state"] == (
+        "idle" if source == "compact" else "registered")
     assert _reading(daemon, cid) is False
     # A second compaction keeps the reading.
     await _send(daemon, _session_start("compact"))

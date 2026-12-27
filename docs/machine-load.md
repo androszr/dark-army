@@ -193,14 +193,17 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
   machine-wide lock into per-session ones). No descriptor is inherited, so
-  the suite's own processes never hold it.
+  the suite's own processes never hold it. The line stays after its run, so a
+  reader checks that the pid lives. Dark Army reads the tickets and both lines
+  (`suite_line.py`) to know an agent is waiting here, and never takes a lock.
 - **Turns: first come, first served, except the merge check.** Its suites pass
   `--front`, which nothing else may; their place and the turn building cards
   keep between two of them are `docs/card-worktrees.md`, *The merge's place in
   the queue*. The kernel locks still decide who runs;
-  a ticket only decides who may ask for one, so a bug in the tickets can cost
+  a run that comes back stands where it stood (*A slow line is never a
+  failure*); a ticket only decides who may ask for one, so a bug in the tickets can cost
   order and never lets more than two runs in. A waiter holds a `flock`ed file
-  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind, touches it each
+  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind and folder, touches it each
   second and looks once a second. A dead waiter's ticket is
   removed; one silent for 60 s (a suspended process) is passed over. A newcomer
   finding a free lock and live tickets queues behind them. No folder or no
@@ -219,13 +222,47 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
   the start, as under `nohup`, stays ignored), the wrapper says
   `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
-  75 with no failing ids as `LOCK TIMEOUT` and appends no ledger row: a wait is
-  not an attempt. A wait also counts against the agent's shell-call timeout, so
-  whole-suite calls get the tool's longest one. *A caller with a time limit of
+  75 with no failing ids as `LOCK TIMEOUT` (as `STILL WAITING` once the tool
+  says so) and appends no ledger row: a wait is not an attempt. Claude Code
+  moves a shell call to the background after 180 s whatever its timeout, so a
+  run that may queue starts there and the agent ends its turn
+  (`docs/session-state-contract.md`, *A helper never waits in a shell call*). *A caller with a time limit of
   its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
-  tested.* After `gave up` and `left the line` the tool adds what to do: run the
-  same command once more, and if that wait runs out too, stop and report it.
-  No retry loop: a call moved to the background keeps its place.
+  tested.*
+- **A slow line is never a failure** (26 Dec 2026). The one rule, for builders,
+  reviewers and the merge check: a wait that ran out, or was cut off, costs time
+  and nothing else. Two numbers hold it.
+  **15 minutes** (`KEEP_PLACE`): the same run started again within them takes
+  its old place. Its row carries `key` (16 hex of the folder and the run: a
+  whole suite by its card folder, anything else by its exact words and folder,
+  never the command itself) and `joined` (the nanoseconds in its ticket's
+  name); the newest row with that key decides, only `gave_up` and `left` give a
+  place back, and one already taken back is not given twice. The returning
+  ticket carries the old time in its name, so every copy since 23 Dec lets it in
+  first by name alone. While it is away it has no ticket and nobody waits for
+  it. It says `suite lock: back in its place in the line, first joined
+  HH:MM:SS` and its row says `"kept": true`; `wait_s` and `acquired ... after`
+  stay that one wait. Front and short runs keep no place: they stand at the
+  front by their own rule.
+  **Three hours** since it first joined (`WAIT_MOST`): under them the closing
+  line says to start the same command again, its place kept; from there it says
+  `STILL WAITING`, that nothing is wrong with the change, and to start it again
+  later. It never says stop. A front run prints neither line. Exit 75 in both.
+  A build reports `partial`, the card left open; a reviewer answers
+  `VERDICT: WAIT` (`docs/card-worktrees.md`, *Review & merge*). A red test, a
+  run the line ended (76) and a test that cannot start are judged as before.
+  The figures behind it, from `suite-runs.jsonl` on 26 Dec 2026:
+
+  | | Last 24 h | Whole record (from 23 Dec) |
+  |---|---|---|
+  | Rows | 310 | 1,215 |
+  | Gave up | 9, all after 60 min | 31 (18 of them the old 15 min limit) |
+  | Cut off by a signal (`left`) | 10, four of them after 10 to 12 min | 40 |
+  | Median wait of runs that ran | 26.1 min | 11.0 min |
+
+  33 of the 44 retries on record that came within two hours came within 15
+  minutes. No merge check had ever given up: 63 `--front` rows, median wait
+  3.8 min, most 9.4.
 - **A command that cannot start never joins the line** (24 Dec 2026).
   `tools/phone_run_check.py` reads a command that names `xcodebuild` as its
   shell expands it, without running it (a function named `xcodebuild` prints
@@ -299,7 +336,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`,
   `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command.
   Also `kind` when known, `place` (2 only) and `room_s` (seconds only the guard
-  held it). It is appended and trimmed under `<lock>.turn`. A
+  held it), and `key`, `joined` and `kept` on an ordinary run that joined the
+  line. It is appended and trimmed under `<lock>.turn`. A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
   and a phone test's `"phone": true`; a row without `phone` counts as a phone
   test when `device` is set. An
@@ -309,7 +347,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `--merges` view (`docs/card-worktrees.md`, *The merge's place in the
   queue*). `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
   with the board and answers `test line: MET | NOT MET | TOO FEW` (median wait
-  at most 30 min, median build at most 80, no ended or retried hold over 21).
+  at most 30 min, median build at most 80, no ended or retried hold over 21),
+  after saying how many waits ran out and how many runs came back to their
+  place.
   `--pairs [--since <ISO>]` compares whole suites run together (at least half
   their time beside another row) with runs alone (from the whole record, 30 s
   of the record's own skew allowed):
@@ -336,7 +376,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   a line saying so; the lock is never the reason a run cannot happen.
 - **The landing's whole run.** In Dark Army's own checkout the merge check
   (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
-  whole host suite on every merge commit, at the front of the queue, with its
+  whole host suite on every merge commit (the test tools' own tests only when
+  something they read changed), at the front of the queue, with its
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.
@@ -350,11 +391,11 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **Reviews.** A Review & merge helper runs small covering files while it
   fixes, then each whole suite once on its last commit, through this queue
   (`dispatch.REVIEW_TEST_ORDERS`, `docs/card-worktrees.md`, *Review & merge*).
-  Exit 75 there means run it again, and stop after a third. The orders reach a
+  Exit 75 there is judged by *A slow line is never a failure*. The orders reach a
   review once the app is rebuilt and restarted; one already running keeps the
   orders it opened with.
 - **Small runs do not queue.** A card's `pytest-touched` run (the touched files
-  and the guard set, `docs/ship-efficiency.md`, *One full run per card*) takes
+  and the guard checks they can affect, `docs/ship-efficiency.md`, *One full run per card*) takes
   four workers and no suite lock: targeted runs were never queued, waiting cost
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
@@ -842,14 +883,25 @@ again instead of stopping the merge, only when all of this holds: the busiest
 minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
 more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
 card changed neither the test's file nor a source file the test names. Each is
-then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
-them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+then run `RERUN_TIMES` (3) times alone, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A few
+host tests take no turn in the test queue for it, an app's one turn for all
+three rounds (27 Dec 2026: a test of 0.8 s had stood in line for each). A Mac that was not overloaded gives no second
 chance. *Why three:* on the same day an iPhone test that looked like bad luck
 was a real bug, red on 8 of 12 cold starts.
 It is never silent: the card gets a note naming the tests, `merge_check_ran`
 counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+names the tests whose verdict is a stopwatch's, each with what was seen. A red
+one is a line in the check's log and a name in the same note on the card, and
+the merge goes on, on a calm Mac too. It runs with its suite as before, since a
+run of its own would cost another turn. The list holds single tests, at most
+`TIMING_MOST` (8), and never one of access, secrets, lost data or a destructive
+press (`test_guard_tier.py`); the way off it is a test that waits for what it
+needs.
 
 **A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
 helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
@@ -866,15 +918,14 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
 
-**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
-`parallelizable` in the scheme, so Xcode makes about five copies of the named
-iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
-It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
-`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
-second: the copies make the Mac busy, so the merge check asks for three
-(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
-(`-parallel-testing-enabled NO`), so both ways stay proved; so does
-`phone-targeted`, whose few classes finish before copies would have started.
+**On one phone, in order** (27 Dec 2026). Neither test bundle is `parallelizable`
+in the scheme, the one place every run shares, so no command says how many
+phones it wants. For a day Xcode made copies of the iPhone and gave each test
+class to one: 1,530 tests in 351 s on five copies instead of 785, and 413 to
+594 s on three. Every copy is a whole started iPhone of about 180 programs:
+three of them and the named one were 725 programs at load 420 on 18 cores, and
+the tests that failed by chance failed then. `gate.sh reuse phone` still counts
+the lines a run on copies prints.
 
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only

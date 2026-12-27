@@ -5,7 +5,8 @@ import XCTest
 /// real ones keep (`relay_client._next_gap`, `relay/api/box.js`, the sealed
 /// envelope), with time moved by hand so a slow opening is repeated and
 /// measured without a phone in hand. The clock moves only to the next
-/// waiting sleep, once the main actor has been idle.
+/// waiting sleep, once the main actor has been idle and no answer is still
+/// being unpacked off it.
 @MainActor
 final class PretendMac {
     enum Home { case silent, reachable, foreign, down }
@@ -114,7 +115,8 @@ final class PretendMac {
                 handler(self.path)
                 return { [weak self] in self?.pathHandler = nil }
             },
-            defaults: defaults)
+            defaults: defaults,
+            unpack: { [self] in await self.unpack($0) })
     }
 
     func changeNetwork(_ next: PathState) {
@@ -150,22 +152,38 @@ final class PretendMac {
         }
     }
 
-    /// Quiet is two looks alike with no picture being read: a read runs off
-    /// the main actor in real time, and a cold start makes the first one slow.
+    /// Pictures being unpacked off the main actor: work the main actor's
+    /// own quiet does not show.
+    private var unpacking = 0
+    /// Real seconds one picture takes to unpack, as on a busy Mac.
+    var slowUnpack: TimeInterval = 0
+
+    private func unpack(_ body: Data) async -> StateFrame {
+        unpacking += 1
+        activity += 1
+        defer {
+            unpacking -= 1
+            activity += 1
+        }
+        let slow = slowUnpack
+        if slow > 0 {
+            await Task.detached { Thread.sleep(forTimeInterval: slow) }.value
+        }
+        return await StateFrame.offMain(body)
+    }
+
     private func settle() async {
         var last = -1
-        var looks = 0
-        let patience = Date().addingTimeInterval(10)
-        while looks < 60 {
+        for _ in 0..<60 {
             for _ in 0..<20 { await Task.yield() }
             try? await Task.sleep(nanoseconds: 3_000_000)
-            if StateFrame.reading > 0, Date() < patience {
-                last = -1
-                continue
+            // Never move the clock past a picture still being unpacked.
+            let giveUp = Date().addingTimeInterval(10)
+            while unpacking > 0, Date() < giveUp {
+                try? await Task.sleep(nanoseconds: 1_000_000)
             }
             if activity == last { return }
             last = activity
-            looks += 1
         }
     }
 

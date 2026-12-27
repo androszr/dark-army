@@ -147,11 +147,23 @@ def test_bearings_counts_them_as_queued_and_says_nothing_untrue():
 
 
 def test_a_run_health_warning_does_not_make_a_queued_card_stuck():
-    card = dict(_seven()[0], run_health={"attention": True})
+    card = dict(_seven()[0], run_health={"attention": True, "stuck": 3})
     assert bearings.tally({}, [card])["stuck"] == 0
     assert "needs attention" not in bearings.underway({}, [card])[0]["text"]
     stopped = dict(card, queue_state="")
     assert "needs attention" in bearings.underway({}, [stopped])[0]["text"]
+    # A large context or many fix rounds is a run at work, not a stuck one.
+    big = dict(stopped, session_id="s", link_state="live",
+               run_health={"attention": True})
+    rows = {"running": [{"session_id": "s", "name": "Vex"}]}
+    assert bearings.tally(rows, [big])["stuck"] == 0
+    assert "needs attention" not in bearings.underway(rows, [big])[0]["text"]
+    dead = dict(big, session_id="gone")
+    assert bearings.tally(rows, [dead])["stuck"] == 1
+    said = {"id": "x", "title": "X", "column_name": "done", "closed_by": "s",
+            "review_verdict": "stop"}
+    assert "not merged: the review said STOP" in bearings.needs_your_call(
+        {}, {}, (), [said], ())[0]["text"]
 
 
 def test_a_card_being_prepared_counts_as_queued():

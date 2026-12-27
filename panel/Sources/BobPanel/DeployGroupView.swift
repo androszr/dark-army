@@ -331,52 +331,19 @@ struct DeployGroupView: View {
                     .foregroundStyle(Theme.alarm)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(project.branches) { branch in
-                let key = project.root + "\n" + branch.name
-                let armed = armedBranch == key
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(String(branch.sha.prefix(7)))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                        Text(branch.name)
-                            .font(Theme.mono(12, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        if project.mergeOffered {
-                            ArmedPress(title: DeployRules.mergeLabel(armed: armed),
-                                       armed: armed, disabled: sending,
-                                       onPress: {
-                                           if armed { merge(project.root, branch.name) }
-                                           else { armedBranch = key; armedRoot = nil; allArmed = false; armedEnd = nil }
-                                       },
-                                       onCancel: { armedBranch = nil })
-                        }
-                    }
-                    Text(DeployRules.branchDetail(branch))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .lineLimit(1)
-                        .padding(.leading, 56)
-                    if let line = DeployRules.mergeRunLine(project.mergeRun, branch: branch.name) {
-                        Text(line)
-                            .font(Theme.mono(10, weight: .medium))
-                            .foregroundStyle(color(DeployRules.mergeRunTone(project.mergeRun)))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.leading, 56)
-                    }
-                    if let refusal = refusals[key], !refusal.isEmpty {
-                        Text(refusal)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.alarm)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.leading, 56)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(project.branches) { branch in
+                    let key = project.root + "\n" + branch.name
+                    DeployBranchLine(
+                        branch: branch, offered: project.mergeOffered,
+                        armed: armedBranch == key, sending: sending,
+                        run: DeployRules.mergeRunLine(project.mergeRun, branch: branch.name),
+                        runInk: color(DeployRules.mergeRunTone(project.mergeRun)),
+                        refusal: refusals[key] ?? "",
+                        arm: { armedBranch = key; armedRoot = nil; allArmed = false; armedEnd = nil },
+                        merge: { merge(project.root, branch.name) },
+                        cancel: { armedBranch = nil })
                 }
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Branch \(branch.name), not merged, \(DeployRules.branchDetail(branch))")
             }
             if project.branchesMore > 0 {
                 Text("and \(project.branchesMore) more")
@@ -508,6 +475,100 @@ struct DeployGroupView: View {
             report = result.detail
             await client.refresh()
         }
+    }
+}
+
+/// One branch no card owns, on one line made of a card line's own parts
+/// (`BoardLineRoom`, `BoardLineGround`): its last commit's words, then its
+/// name and commits, and Review & merge. The question, the run and a refusal
+/// stand under it, in the words' column.
+struct DeployBranchLine: View {
+    let branch: DeployBranch
+    let offered: Bool
+    let armed: Bool
+    let sending: Bool
+    let run: String?
+    let runInk: Color
+    let refusal: String
+    let arm: () -> Void
+    let merge: () -> Void
+    let cancel: () -> Void
+
+    @State private var pointer = CardPointer()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.branch")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+                BoardLineRoom {
+                    Text(DeployRules.branchTitle(branch))
+                        .lookFont(.body, .semibold)
+                        .foregroundStyle(Look.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } middle: {
+                } state: {
+                    // Cut in the middle, so the number of commits stays.
+                    Text(DeployRules.branchQuiet(branch))
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .contentShape(Rectangle())
+                .help(DeployRules.branchWhole(branch))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Not merged, " + DeployRules.branchWhole(branch)
+                    .replacingOccurrences(of: "\n", with: ", "))
+                if offered {
+                    HStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        if !armed { button(DeployRules.mergeLabel(armed: false), arm) }
+                    }
+                    .frame(minWidth: 0, idealWidth: BoardCardView.verbColumn,
+                           maxWidth: BoardCardView.verbColumn, alignment: .trailing)
+                }
+            }
+            .modifier(BoardLineGround { CardHoverFill(pointer: pointer, always: armed) })
+            .onHover { pointer.note($0) }
+            Group {
+                if offered && armed {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        button("Cancel", role: .plain, cancel)
+                        button(DeployRules.mergeLabel(armed: true), merge)
+                    }
+                    .padding(.trailing, 6)
+                }
+                if let run { note(run, ink: runInk) }
+                if !refusal.isEmpty { note(refusal, ink: Look.warning) }
+            }
+            .padding(.vertical, 3)
+        }
+    }
+
+    private func button(_ title: String, role: LookButtonStyle.Role = .outlined,
+                        _ press: @escaping () -> Void) -> some View {
+        LookVerbButton(verb: LookVerb(
+            id: "branch:\(branch.name):\(title)", title: title, role: role,
+            spoken: title + ", " + DeployRules.branchTitle(branch), action: press),
+            size: .small)
+            .fixedSize()
+            .disabled(sending)
+    }
+
+    private func note<Ink: ShapeStyle>(_ words: String, ink: Ink) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 38)
+            .padding(.trailing, 6)
     }
 }
 

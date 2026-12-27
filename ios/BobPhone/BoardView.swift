@@ -735,7 +735,7 @@ struct BoardView: View {
             ?? nonEmpty(client.pipelineNotices[card.id])
             ?? nonEmpty(client.boardNotices[card.id]) ?? ""
         var made = BoardTileFacts(
-            title: card.title, project: card.project, reading: reading,
+            card: card, reading: reading,
             face: client.boardFace(card, lead: stage == .active), stage: stage,
             merged: card.mergeState == "merged", mark: mark, note: note,
             leaving: leaving, goalLine: card.goalLine, goalMark: card.goalMark,

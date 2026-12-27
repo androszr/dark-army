@@ -15,7 +15,9 @@ from dataclasses import dataclass
 
 #: Paths that do not count: the clean merge and the whole run cover them.
 NOT_COUNTED_DIRS = ("docs/", "plans/")
-NOT_COUNTED_FILES = ("analytics/events.md",)
+NOT_COUNTED_FILES = ("analytics/events.md",
+                     # Xcode's list of files: every new phone file edits it.
+                     "ios/BobPhone.xcodeproj/project.pbxproj")
 #: The test registries, kept equal to `tools/touched_tests.REGISTRIES` by a
 #: test.
 REGISTRY_FILES = frozenset((

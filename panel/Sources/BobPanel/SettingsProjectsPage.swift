@@ -1,8 +1,8 @@
 import Foundation
 
-/// The Projects section as a list and a detail: the enrolled folders down the
-/// left, the chosen one's rows on the right. Pure, over the `submenu:projects`
-/// row `SettingsMenuModel.projectRows` built — the rows are split, never
+/// The Projects section: the enrolled folders as one list, and each project's
+/// rows on a page of its own (`SettingsWindowState.page`). Pure, over the
+/// `submenu:projects` row `SettingsMenuModel.projectRows` built — the rows are split, never
 /// rebuilt or retitled.
 enum SettingsProjectsPage {
     struct ProjectItem: Equatable, Identifiable {
@@ -15,6 +15,11 @@ enum SettingsProjectsPage {
         var rows: [SettingsRow]
 
         var id: String { root }
+
+        /// The folder in the words its own row uses.
+        var folder: String {
+            rows.first { $0.id.hasPrefix("info:project-root:") }?.title ?? root
+        }
     }
 
     struct Layout: Equatable {
@@ -22,16 +27,28 @@ enum SettingsProjectsPage {
         /// What sits under the list: the enrolment line where there is one,
         /// and **Enrol a folder…**. Dividers dropped.
         var listFooter: [SettingsRow]
-        /// The project whose root matches the selection, else the first; nil
-        /// with nothing enrolled.
-        var selected: ProjectItem?
     }
 
     static let projectPrefix = "submenu:project:"
 
-    static func build(projectsRow: SettingsRow, selectedRoot: String?) -> Layout {
+    /// The name of a project's page: its row's id, so keyed by the folder.
+    static func page(root: String) -> String { projectPrefix + root }
+
+    /// The folder a page names; nil for any other page.
+    static func root(page: String?) -> String? {
+        guard let page, page.hasPrefix(projectPrefix) else { return nil }
+        return String(page.dropFirst(projectPrefix.count))
+    }
+
+    /// The project a page shows, while the rows still hold it.
+    static func open(page: String?, in layout: Layout) -> ProjectItem? {
+        guard let root = root(page: page) else { return nil }
+        return layout.projects.first { $0.root == root }
+    }
+
+    static func build(projectsRow: SettingsRow) -> Layout {
         guard case .submenu(_, let nested) = projectsRow.kind else {
-            return Layout(projects: [], listFooter: [], selected: nil)
+            return Layout(projects: [], listFooter: [])
         }
         var projects: [ProjectItem] = []
         var footer: [SettingsRow] = []
@@ -47,7 +64,6 @@ enum SettingsProjectsPage {
                 footer.append(row)
             }
         }
-        let selected = projects.first { $0.root == selectedRoot } ?? projects.first
-        return Layout(projects: projects, listFooter: footer, selected: selected)
+        return Layout(projects: projects, listFooter: footer)
     }
 }

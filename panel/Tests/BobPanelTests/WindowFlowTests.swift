@@ -122,6 +122,195 @@ final class WindowFlowTests: XCTestCase {
         }
     }
 
+    // MARK: - every press opens the session it names
+
+    /// One session a press can name, and where the window must then be.
+    private struct Named {
+        let name: String
+        let session: String
+        /// The conversation's tab, `""` for the main one; nil for a plain row.
+        let tab: String?
+        let place: WindowPlace
+    }
+
+    private static let named = [
+        Named(name: "Mainlead", session: "s-main", tab: "", place: .leads),
+        Named(name: "Charlie", session: "s-charlie", tab: "charlie", place: .leads),
+        Named(name: "Chiefly", session: "s-chief", tab: "chief", place: .chief),
+        Named(name: "Helpdesk", session: "s-support", tab: "support", place: .support),
+        Named(name: "Scoutly", session: "s-scout", tab: "scout", place: .scout),
+        Named(name: "Postie", session: "s-delivery", tab: "delivery", place: .delivery),
+        Named(name: "Cardy", session: "s-card", tab: nil, place: .board),
+    ]
+
+    private func mountEveryKind() throws {
+        try mount(width: 1_440, height: 2_600)
+        client.snapshot.mission.available = true
+        client.snapshot.mission.alive = true
+        client.snapshot.mission.sessionId = "s-main"
+        client.snapshot.mission.tabs = [
+            MissionTab(id: "chief", sessionId: "s-chief", alive: true, chief: true),
+            MissionTab(id: "charlie", sessionId: "s-charlie", alive: true),
+            MissionTab(id: "support", sessionId: "s-support", alive: true, support: true),
+            MissionTab(id: "scout", sessionId: "s-scout", alive: true, scout: true),
+            MissionTab(id: "delivery", sessionId: "s-delivery", alive: true, delivery: true),
+        ]
+        let project = client.snapshot.board.projects[0].name
+        client.snapshot.agents.running += try Self.named.map { one in
+            try DemoShotsTests.decode([
+                "session_id": one.session, "nickname": one.name, "project": project,
+                "origin_by": one.tab == nil ? "card-start" : "mission", "provider": "claude",
+                // Charlie has a helper, so he is on the fleet's lists too.
+                "subagents": one.name == "Charlie" ? 1 : 0, "alive": true,
+            ], as: Agent.self)
+        }
+        window.settle(0.3)
+    }
+
+    /// Where an element is, measured from the window's top-left corner.
+    private func place(_ element: AnyObject) -> CGRect? {
+        guard let frame: NSRect = element.accessibilityFrame?() else { return nil }
+        let outer = window.window.frame
+        return CGRect(x: frame.minX - outer.minX, y: outer.maxY - frame.maxY,
+                      width: frame.width, height: frame.height)
+    }
+
+    /// `open ↗` on a processes row, clicked as a person would: the row reads
+    /// as one element, so the small button is looked for along its first line.
+    private func clickOpen(_ name: String) -> Bool {
+        guard let row = window.elements().first(where: {
+            (($0.accessibilityLabel?() ?? nil) ?? "").hasPrefix("\(name), ")
+        }), let frame = place(row) else { return false }
+        for x in stride(from: 90.0, through: 330, by: 16) {
+            window.click(atTopLeft: CGPoint(x: frame.minX + x, y: frame.minY + 13))
+            window.settle(0.05)
+            if nav.spot != WindowSpot(.dashboard) { return true }
+        }
+        return false
+    }
+
+    /// The middle of a box's title, whose words are its accessibility value.
+    private func heading(_ words: String) -> CGPoint? {
+        for element in window.elements() {
+            let value: (() -> Any?)? = element.accessibilityValue
+            let said = value?() ?? nil
+            guard ((said as? NSAttributedString)?.string ?? said as? String)?.contains(words) == true,
+                  let frame = place(element) else { continue }
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+        return nil
+    }
+
+    /// With the Delivery Lead's tab chosen last, every kind of row and link
+    /// opens the session it names, whichever page it is pressed from.
+    func testEveryPressOpensTheSessionItNames() throws {
+        XCTAssertTrue(URLProtocol.registerClass(CensusProtocol.self))
+        defer { URLProtocol.unregisterClass(CensusProtocol.self) }
+        CensusProtocol.sessions = []
+        try mountEveryKind()
+
+        func post(_ name: Foundation.Notification.Name, _ object: Any?,
+                  _ info: [String: Any]? = nil) {
+            NotificationCenter.default.post(name: name, object: object, userInfo: info)
+        }
+        let ways: [(way: String, from: WindowPlace, press: (Named) throws -> Bool)] = [
+            ("using this Mac", .dashboard, { one in
+                self.client.snapshot.vitals = try DemoShotsTests.decode([
+                    "available": true,
+                    "top": [["session_id": one.session, "cpu_pct": 9, "cpu_core_pct": 90,
+                             "ram_mb": 400, "processes": 3]],
+                ], as: VitalsSection.self)
+                self.window.settle(0.2)
+                let pressed = self.window.press { $0.hasPrefix("\(one.name), ") && $0.contains("of one core") }
+                self.client.snapshot.vitals = VitalsSection()
+                return pressed
+            }),
+            ("what is using this Mac", .dashboard, { one in
+                CensusProtocol.sessions = [one.session]
+                self.client.visible = false
+                self.window.settle(0.1)
+                self.client.visible = true
+                guard PumpWait.until({ self.window.words().contains("what is using this Mac") })
+                else { return false }
+                self.window.click(atTopLeft: try XCTUnwrap(self.heading("what is using this Mac")))
+                self.window.settle(0.3)
+                defer { CensusProtocol.sessions = [] }
+                return self.clickOpen(one.name)
+            }),
+            ("a banner", .library, { one in self.focus.send(one.session); return true }),
+            ("a link", .library, { one in requestShowSession(one.session); return true }),
+            ("a jump to its terminal", .history, { one in
+                post(.panelShowSession, one.session, ["terminal": true]); return true
+            }),
+            ("the collaboration map", .board, { one in
+                post(.panelShowSession, one.session, ["provider": "claude", "helper": ""]); return true
+            }),
+            ("Find anything", .library, { one in
+                self.press(.window(.find))
+                guard let field = self.window.window.firstResponder as? NSTextView else { return false }
+                field.insertText(one.name, replacementRange: NSRange(location: 0, length: 0))
+                self.window.settle(0.3)
+                CommandPaletteKeys.perform(.choose)
+                self.window.settle(0.1)
+                // Nothing found leaves the list open: shut it, or the next
+                // Find would.
+                if CommandPaletteKeys.isOpen { CommandPaletteKeys.perform(.close) }
+                return true
+            }),
+        ]
+        for (way, from, act) in ways {
+            for one in Self.named {
+                nav.go(from)
+                window.settle(0.2)
+                MissionTabChoice.shared.selected = "delivery"
+                let what = "\(way): \(one.name)"
+                XCTAssertTrue(try act(one), "\(what) could not be pressed")
+                window.settle(0.3)
+                if let tab = one.tab {
+                    XCTAssertEqual(nav.spot, WindowSpot(one.place), what)
+                    XCTAssertEqual(MissionTabChoice.shared.selected, tab, what)
+                } else {
+                    XCTAssertEqual(nav.spot.agent, one.session, what)
+                }
+            }
+        }
+
+        // The tiles beside the Chief Agent: everybody but himself.
+        if !nav.column.isOpen(.chief) { nav.column.toggle(.chief, overlay: false) }
+        ChiefTeamChoice.shared.openBands = Set(FleetTileBand.allCases)
+        defer { ChiefTeamChoice.shared.openBands = [] }
+        for one in Self.named where one.tab != "chief" {
+            nav.go(.chief)
+            MissionTabChoice.shared.selected = "chief"
+            window.settle(0.4)
+            XCTAssertTrue(window.press { $0.hasPrefix("\(one.name), ") }, "tile: \(one.name)")
+            window.settle(0.3)
+            if let tab = one.tab {
+                XCTAssertEqual(nav.spot, WindowSpot(one.place), "tile: \(one.name)")
+                XCTAssertEqual(MissionTabChoice.shared.selected, tab, "tile: \(one.name)")
+            } else {
+                XCTAssertEqual(nav.spot.agent, one.session, "tile: \(one.name)")
+            }
+        }
+
+        // The talk bubble: the words went to the main Lead, or to the Chief.
+        for (whom, tab, place) in [(nil, "", WindowPlace.leads), ("chief", "chief", .chief)] {
+            nav.go(.library)
+            MissionTabChoice.shared.selected = "delivery"
+            post(.panelOpenComm, whom)
+            window.settle(0.3)
+            XCTAssertEqual(MissionTabChoice.shared.selected, tab)
+            XCTAssertEqual(nav.spot, WindowSpot(place))
+        }
+
+        // A session nothing lists leaves the window where it was.
+        nav.go(.library)
+        requestShowSession("s-gone")
+        post(.panelShowSession, "s-gone", ["terminal": true])
+        window.settle(0.3)
+        XCTAssertEqual(nav.spot, WindowSpot(.library))
+    }
+
     func testAMoveAskedForWhileAwayBeatsTheOpeningRule() throws {
         try mount()
         nav.noteAway()
@@ -391,4 +580,30 @@ final class WindowFixRuleTests: XCTestCase {
         FullScreenToolbar.set(window, fullScreen: false)
         XCTAssertEqual(window.toolbar?.isVisible, true)
     }
+}
+
+/// Answers `GET /api/processes` with one group per session asked for, and
+/// everything else with 503, so nothing leaves the test.
+private final class CensusProtocol: URLProtocol {
+    nonisolated(unsafe) static var sessions: [String] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let sessions = Self.sessions
+        let served = request.url?.path == "/api/processes" && !sessions.isEmpty
+        let groups = sessions.map { ["kind": "session", "key": $0, "cpu": 80, "ram_mb": 300,
+                                     "count": 1] as [String: Any] }
+        let body = served ? (try? JSONSerialization.data(
+            withJSONObject: ["available": true, "cores": 8, "groups": groups])) ?? Data() : Data()
+        let response = HTTPURLResponse(url: request.url ?? URL(fileURLWithPath: "/"),
+                                       statusCode: served ? 200 : 503, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
