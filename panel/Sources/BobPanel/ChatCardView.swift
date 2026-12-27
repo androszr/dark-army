@@ -37,6 +37,16 @@ struct ChatCardEnv {
         CommChat.linked(text, names: names, titles: titles)
     }
 
+    /// Every card the words name, once each.
+    func cardsNamed(in text: String) -> [CommChat.ShapeCard] {
+        var out: [CommChat.ShapeCard] = []
+        for id in linked(text).runs.compactMap({ $0.link.flatMap(CommChat.linkedCard) })
+        where !out.contains(where: { $0.id == id }) {
+            out.append(CommChat.ShapeCard(id: id, title: titles[id] ?? ""))
+        }
+        return out
+    }
+
     var naming: MarkdownNaming {
         let names = self.names, titles = self.titles
         return MarkdownNaming(key: CommChat.namingKey(names, titles: titles)) {
@@ -674,6 +684,12 @@ struct ChatCardView: View {
                                                      prefix: false, among: env.entries),
                         kind: "question", env: env)
                     .overlay(alignment: .topTrailing) { if live != nil { rawButton } }
+                    // The question view draws plain words, so the cards it
+                    // names are buttons under it.
+                    if live != nil {
+                        ChatCardList(cards: env.cardsNamed(in: shape.question),
+                                     kind: "question", env: env)
+                    }
                 }
             }
         }

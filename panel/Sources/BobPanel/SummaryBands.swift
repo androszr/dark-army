@@ -24,9 +24,9 @@ struct AgentProgressBand<Rail: View>: View {
         return RunEstimate.timeLeft(e)
     }
 
-    /// The dim words after it: the usual length and the basis.
+    /// The dim words under the bar: how far, the usual length and the basis.
     static func detail(_ e: RunEstimate.Estimate) -> String {
-        var parts: [String] = []
+        var parts = [RunEstimate.percent(e)]
         if e.expectedSeconds >= 60 {
             parts.append("usually ~\(RunFigures.duration(e.expectedSeconds))")
         }

@@ -114,6 +114,21 @@ private struct CommCopyParts: View {
     }
 }
 
+/// What the pointer finds on a message, for VoiceOver, which never points:
+/// the right-click menu's own rows.
+struct ChatMessageActions: ViewModifier {
+    let rows: [ChatMenuRow]
+    let act: (ChatMenuRow) -> Void
+
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            ForEach(rows, id: \.self) { row in
+                Button(row.title) { act(row) }
+            }
+        }
+    }
+}
+
 /// Under the last paragraph of a run. Its height is always kept, so the row
 /// appearing moves nothing.
 struct CommCopyRow: View {
@@ -157,12 +172,20 @@ struct CommDayDivider: View {
     let label: String
 
     var body: some View {
-        Text(label)
-            .lookFont(.fine, .semibold)
-            .foregroundStyle(Look.muted)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: 10) {
+            line
+            Text(label)
+                .lookFont(.fine, .semibold)
+                .foregroundStyle(Look.muted)
+                .fixedSize()
+                .accessibilityAddTraits(.isHeader)
+            line
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var line: some View {
+        Rectangle().fill(Look.line).frame(height: 1).accessibilityHidden(true)
     }
 }
 

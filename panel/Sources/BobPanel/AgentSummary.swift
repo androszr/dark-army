@@ -356,6 +356,11 @@ struct AgentFigure: View {
                 .monospacedDigit()
                 .foregroundStyle(tile.alarming ? Look.warning : Look.text)
                 .fixedSize(horizontal: false, vertical: true)
+            if let fill = tile.meter {
+                LookProgressBar(value: fill, spoken: tile.value,
+                                fill: tile.alarming ? Look.warning : Look.accent)
+                    .padding(.vertical, 2)
+            }
             if !tile.note.isEmpty {
                 Text(tile.note)
                     .lookFont(.fine)

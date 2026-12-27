@@ -129,6 +129,70 @@ final class AgentTabChatRedrawTests: XCTestCase {
         return (client, host)
     }
 
+    private final class Chosen: ObservableObject { @Published var session = "" }
+
+    private struct ChoosingHost: View {
+        @ObservedObject var chosen: Chosen
+        let client: DaemonClient
+        let actions: RowActions
+        let memory: DetailMemory
+        var body: some View {
+            AgentTabHost(client: client, actions: actions, memory: memory, session: chosen.session)
+        }
+    }
+
+    private func field(in view: NSView) -> CyberFieldNSView? {
+        if let hit = view as? CyberFieldNSView { return hit }
+        for sub in view.subviews { if let hit = field(in: sub) { return hit } }
+        return nil
+    }
+
+    /// Choosing another agent with the chat open: each keeps its own words.
+    func testAnotherAgentsChatHasItsOwnDraft() throws {
+        _ = NSApplication.shared
+        let suite = "agent-drafts-\(UUID().uuidString)"
+        CommDrafts.defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        CommDrafts.reset()
+        defer {
+            CommDrafts.defaults.removePersistentDomain(forName: suite)
+            CommDrafts.defaults = .standard
+            CommDrafts.reset()
+        }
+        CommDrafts.set(session, "for the first")
+        CommDrafts.set(other, "for the second")
+        let client = DaemonClient()
+        let memory = DetailMemory()
+        for id in [session, other] {
+            memory.setTab(.chat, for: id)
+            CommChatFeed.shared.adopt(turns: turns(), session: id)
+        }
+        defer { CommChatFeed.shared.forget(other) }
+        var snap = Snapshot()
+        snap.generatedAt = 1
+        var second = Agent.stub(sessionId: other)
+        second.provider = "claude"
+        second.ownTerminal = true
+        second.canTerminalInput = true
+        snap.agents.waiting = [chatRow(idle: 5, duration: 5), second]
+        client.apply(snap, normalized: "choose", via: "test")
+        let chosen = Chosen()
+        chosen.session = session
+        let host = NSHostingView(rootView: ChoosingHost(chosen: chosen, client: client,
+                                                        actions: actions, memory: memory))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFront(nil)
+        self.window = window
+        XCTAssertTrue(PumpWait.until { self.field(in: host)?.textView.string == "for the first" })
+        chosen.session = other
+        XCTAssertTrue(PumpWait.until { self.field(in: host)?.textView.string == "for the second" },
+                      "the first agent's words stood in the second's field")
+        XCTAssertEqual(CommDrafts.text(session), "for the first")
+        XCTAssertEqual(CommDrafts.text(other), "for the second")
+    }
+
     /// The two counters the tests read, as one value to hold still.
     private func counters() -> [Int] {
         #if DEBUG

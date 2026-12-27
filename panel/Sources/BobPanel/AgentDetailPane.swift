@@ -186,6 +186,9 @@ struct AgentDetailPane: View {
                             onOpenCheck: onOpenManualCheck),
                         onAskHold: onAskHold)
             .equatable()
+            // Another agent is another field: a draft never stands in, or
+            // goes out from, the chat of the agent chosen after it.
+            .id(agent.sessionId)
     }
 
     private func terminal(_ ask: Ask?) -> some View {

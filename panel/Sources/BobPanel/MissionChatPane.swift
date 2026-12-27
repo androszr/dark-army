@@ -1254,6 +1254,7 @@ struct MissionChatPane: View {
                 }
                 .modifier(CommSpoken(label: "\(name): \(CommChat.named(bubble.text, names: bubble.names, titles: titles(for: bubble.names), full: true))",
                                      combine: bubble.shape == nil))
+                .modifier(messageActions(bubble))
                 if !bubble.files.isEmpty {
                     CommSentFiles(files: bubble.files)
                 }
@@ -1281,6 +1282,13 @@ struct MissionChatPane: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func messageActions(_ bubble: CommChat.Bubble) -> ChatMessageActions {
+        ChatMessageActions(rows: ChatMenuRow.rows(quotes: handle.drop != nil,
+                                                  received: received.contains(bubble.id))) {
+            choose($0, bubble.id)
         }
     }
 
@@ -1468,7 +1476,7 @@ struct MissionChatPane: View {
                         ? SentPictures.spoken(pictures: files.count, words: "") : "")
             }
             if received.contains(bubble.id) {
-                receivedWords(bubble)
+                receivedWords(bubble).modifier(messageActions(bubble))
             } else if let label {
                 // One of the Chief Agent's buttons: the chat shows its name,
                 // the full words went to him (`CommRules.chipLabel`).
@@ -1482,6 +1490,7 @@ struct MissionChatPane: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("You pressed \(label)")
+                .modifier(messageActions(bubble))
             } else if !sent.words.isEmpty {
                 ChatShare(most: CommChatLook.personShare) {
                     ChatProseView(source: sent.words, base: 13, plain: true,
@@ -1499,6 +1508,7 @@ struct MissionChatPane: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(files.isEmpty ? "You: \(spoken)"
                     : SentPictures.spoken(pictures: files.count, words: spoken))
+                .modifier(messageActions(bubble))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)

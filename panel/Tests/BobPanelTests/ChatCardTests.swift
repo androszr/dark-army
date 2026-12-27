@@ -41,6 +41,19 @@ final class ChatCardTests: XCTestCase {
                        ["Copy", "Copy as Markdown", "Hide what was received"])
     }
 
+    /// The question view draws plain words: the cards they name stay a press.
+    func testTheCardsAQuestionNamesAreEachOfferedOnce() {
+        var env = ChatCardEnv(session: "s", speaker: "Chief", entries: [],
+                              selection: CommTranscriptSelection(), openCard: { _ in },
+                              ask: { _ in nil })
+        env.names = [CommChat.NameRef(code: "0c76cd92", id: "one", name: "Weather"),
+                     CommChat.NameRef(code: "1b7c43a9", id: "two", name: "Trail")]
+        env.titles = ["one": "Weather on the home page"]
+        XCTAssertEqual(env.cardsNamed(in: "Merge 0c76cd92 now? 0c76cd92 is built.").map(\.id), ["one"])
+        XCTAssertEqual(env.cardsNamed(in: "Merge 0c76cd92 now?").first?.title, "Weather on the home page")
+        XCTAssertTrue(env.cardsNamed(in: "Push now?").isEmpty)
+    }
+
     func testTheButtonsAreTheQueueItemsOptions() throws {
         let ask = try JSONDecoder().decode(ChiefAsk.self, from: Data("""
             {"id": "a", "who": "Lead Agents (Alpha)", "question": "What next?",

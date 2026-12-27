@@ -140,7 +140,8 @@ over the chat's lower edge (`ChatCopied`). A **right-click on a message**
 offers *Copy* (⌘C), *Copy as Markdown* (⌥⌘C), *Quote in reply* where the chat
 can be written to, and *Show what was received*, the words exactly as Dark Army
 got them (`ChatMenuRow`), then the system's own rows; with words or messages
-selected the first two copy the selection. A **run** is the
+selected the first two copy the selection. VoiceOver, which never points or
+right-clicks, has the same rows as the message's actions (`ChatMessageActions`). A **run** is the
 agent's consecutive replies (`CommChat.endsRun`); the pane holds the hovered
 run in `CommHover`, which it never observes. Every rendered code block
 (`MarkdownCodeBlock` in the byte-pinned `Markdown.swift`, drawn by every
