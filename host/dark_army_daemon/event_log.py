@@ -405,6 +405,9 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
     if kind == "handoff_action":
         action = str(merged.get("action") or "a press").replace("_", " ")
         on = f" on {title}" if title else ""
+        if merged.get("by") == "chief" and action == "message":
+            did = "refused" if merged.get("ok") is False else "sent"
+            return f"The Chief Agent's message{on} was {did}"
         if merged.get("ok") is False:
             return f"Lead Agents' {action}{on} was refused"
         return f"Lead Agents pressed {action}{on} on the Chief Agent's hand-off"

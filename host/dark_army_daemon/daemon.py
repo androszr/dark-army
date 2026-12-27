@@ -79,6 +79,7 @@ from . import grok_roster
 from . import history
 from . import jobs_store
 from . import lan_hosts
+from . import lead_route
 from . import link_timing
 from . import bearings
 from . import dashboard_memory
@@ -168,6 +169,7 @@ from .daemon_scout import ScoutAgentMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
+from .daemon_review_batch import ReviewBatchMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
@@ -176,7 +178,7 @@ from .daemon_factory_fix import FactoryFixMixin
 from .daemon_goal_thread import GoalThreadMixin
 from .daemon_setting_asks import SettingAsksMixin
 from .daemon_handoff_verbs import HandoffVerbsMixin
-from .daemon_lead_route import PERSONS_ONLY_REFUSAL, LeadRouteMixin
+from .daemon_lead_route import LeadRouteMixin
 
 @dataclass(frozen=True)
 class RefinementCloseReceipt:
@@ -2154,7 +2156,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 HandoffVerbsMixin, SpeedUpMixin, WorkMixin, LeadRouteMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 FactoryMixin, FactoryFixMixin,
-                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin):
+                ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
+                ReviewBatchMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -2910,6 +2913,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # Side-by-side Review & merge (`daemon_merge_lanes`).
         self._init_merge_lanes()
         self._init_review_limits()
+        self._init_review_batches()
         self._branch_backfill_seen: set = set()
         self._branch_backfill_queue: list = []
         # The once-a-minute look at whether a branch a queued card waits on
@@ -4139,6 +4143,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if prior_snag:
                     entry["tool_snag"] = True
             entry["turn_parked_at"] = time.time()
+            self._lead_stop_was_parked(session_id)
             self._keep_parked_turn(session_id, msg, parked)
         elif quiet:
             logger.info("No %s card for %s — the turn ended on a work report "
@@ -6848,7 +6853,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             why = self._lead_may_deliver(lead)
             if why:
                 await self._lead_words_dropped(lead, why)
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words(why)
         if session_id in self._prompts_by_session():
             # Same trap `answer_question` documents: a relayed tool-approval
             # dialog owns the input line, and our Enter would confirm *its*
@@ -6941,7 +6946,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             session_id, pid, questions, groups, still_clear=still_clear)
         if dropped:
             await self._lead_words_dropped(lead, dropped[0])
-            return False, PERSONS_ONLY_REFUSAL
+            return False, lead_route.refusal_words(dropped[0])
         if ok:
             await self._lead_delivered(lead, ", ".join(
                 "+".join(str(i + 1) for i in g) for g in groups))
@@ -6981,7 +6986,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         try:
             # A Lead's pick, asked right before the keys.
             if still_clear is not None and not still_clear():
-                return False, PERSONS_ONLY_REFUSAL
+                return False, lead_route.refusal_words("changed")
             if other_text:
                 # The person's own words, typed into the free-text row. See
                 # `OWN_WORDS_*`: Down steps confirmed on the hosted screen,
@@ -15528,6 +15533,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.debug("pending merge look failed to start", exc_info=True)
         # And a Review & merge whose reviewer ended, or stopped on a usage
         # limit, with no verdict: the card keeps its place or says it stopped.
+        try:
+            await self._batch_sweep()
+        except Exception:
+            logger.debug("joined-card sweep failed", exc_info=True)
         try:
             await self._settle_ended_reviews()
         except Exception:

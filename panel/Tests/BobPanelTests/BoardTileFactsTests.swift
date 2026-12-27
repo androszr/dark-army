@@ -41,6 +41,43 @@ final class BoardTileFactsTests: XCTestCase {
                                     askAtEdge: true).ask)
     }
 
+    private func rows(_ id: String, idle: Double, bucket: String = "waiting") throws -> FleetRow {
+        let json = """
+        {"session_id": "\(id)", "idle_seconds": \(idle), "can_jump": true}
+        """
+        return FleetRow(agent: try JSONDecoder().decode(Agent.self, from: Data(json.utf8)),
+                        bucket: bucket)
+    }
+
+    /// A held row keeps the idle figure it came with, so the wait is counted
+    /// from when the rows were composed and grows with the clock, not frames.
+    func testAWaitIsCountedFromWhenItBegan() throws {
+        var a = card("a", .inProgress)
+        a.sessionId = "s"
+        let row = try rows("s", idle: 60)
+        let facts = BoardTileFacts(card: a, state: openState(), chrome: BoardChrome(Board()),
+                                   row: { _ in row }, now: 10_000, rowsAt: 1_000)
+        XCTAssertEqual(facts.waitingSince, 940)
+        XCTAssertEqual(facts.detail(a, at: Date(timeIntervalSince1970: 940 + 600)),
+                       "Waiting 10 minutes. The work is paused.")
+        XCTAssertEqual(facts.detail(a, at: Date(timeIntervalSince1970: 940 + 1200)),
+                       "Waiting 20 minutes. The work is paused.")
+    }
+
+    /// The jump mark is drawn only where the press goes somewhere: a reviewer
+    /// is reached from Done alone.
+    func testTheJumpMarkFollowsWhereThePressGoes() throws {
+        let row = try rows("r", idle: 0, bucket: "running")
+        func jumps(_ column: BoardColumn) -> Bool {
+            var one = card("a", column)
+            one.reviewSessionId = "r"
+            return BoardTileFacts(card: one, state: openState(), chrome: BoardChrome(Board()),
+                                  row: { $0 == "r" ? row : nil }).canJump
+        }
+        XCTAssertTrue(jumps(.done))
+        XCTAssertFalse(jumps(.backlog))
+    }
+
     /// The newest question replaces the one before it, and it is answered once.
     func testOneQuestionAtATime() {
         let state = openState()

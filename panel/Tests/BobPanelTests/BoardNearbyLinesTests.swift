@@ -28,10 +28,8 @@ final class BoardNearbyLinesTests: XCTestCase {
         }
     }
 
-    /// Forty epics of five cards: far trays draw no line, a scroll to the end
-    /// draws them, and the board's length never moves.
-    func testFarTraysDrawNoLinesAndKeepTheirRoom() throws {
-        try PanelTestTier.skipIfFast()
+    /// Forty epics of five cards on a hosted board of closed lines.
+    private func hosted() -> (BoardState, NSWindow, NSHostingView<PanelView>) {
         _ = NSApplication.shared
         let client = DaemonClient()
         var board = Board()
@@ -74,6 +72,66 @@ final class BoardNearbyLinesTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFront(nil)
+        return (state, window, host)
+    }
+
+    private func length(_ host: NSView) -> Int {
+        Int(boardScroller(in: host)?.documentView?.frame.height ?? 0)
+    }
+
+    private func settle(_ host: NSView) {
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return self.length(host) > 200 * Int(BoardCardView.lineHeight)
+        }, "the board never drew its lines")
+        XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.2) { [self.length(host)] })
+    }
+
+    /// A refused line says why under itself, so its tray is taller than its
+    /// lines alone and the epic below moves down instead of being drawn over.
+    func testARefusedLineTakesItsRoom() throws {
+        try PanelTestTier.skipIfFast()
+        func item(_ refusal: String) -> BoardTileItem {
+            var facts = BoardTileFacts()
+            facts.refusal = refusal
+            return BoardTileItem(card: BoardCard(), facts: facts,
+                                 chrome: BoardChrome(Board()), face: .line)
+        }
+        XCTAssertEqual(BoardRowDensity.trayHeight([item(""), item("")]),
+                       2 * BoardCardView.lineHeight)
+        XCTAssertNil(BoardRowDensity.trayHeight([item(""), item("no")]))
+
+        let (state, window, host) = hosted()
+        defer { window.close() }
+        settle(host)
+        let before = length(host)
+        state.refuse(String(format: "%032x", 1), "the folder is busy")
+        XCTAssertTrue(PumpWait.until {
+            host.layoutSubtreeIfNeeded()
+            return self.length(host) > before
+        }, "the refusal was drawn over the line below it")
+    }
+
+    /// A question about a line far off screen has no tile to be asked at: it
+    /// is asked at the board's top edge, never left unseen holding the keys.
+    func testAQuestionAboutAFarLineIsStillAsked() throws {
+        try PanelTestTier.skipIfFast()
+        let (state, window, host) = hosted()
+        defer { window.close() }
+        settle(host)
+        XCTAssertTrue(window.childWindows?.isEmpty ?? true)
+        state.askCard(BoardCardAsk(cardId: String(format: "%032x", 200), verb: .remove))
+        XCTAssertTrue(PumpWait.until { window.childWindows?.isEmpty == false },
+                      "nothing asked the question")
+        XCTAssertNotNil(state.cardAsk)
+        state.cardAsk = nil
+    }
+
+    /// Far trays draw no line, a scroll to the end draws them, and the
+    /// board's length never moves.
+    func testFarTraysDrawNoLinesAndKeepTheirRoom() throws {
+        try PanelTestTier.skipIfFast()
+        let (_, window, host) = hosted()
         defer { window.close() }
         func length() -> Int { Int(boardScroller(in: host)?.documentView?.frame.height ?? 0) }
         #if DEBUG

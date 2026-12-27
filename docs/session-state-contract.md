@@ -33,6 +33,12 @@ the session while the route record is memory only, so after a restart the tick
 raises the card. **What the agent has asked** is saved the same way:
 `open_ask` (absent reads as open), `asked_since` (absent reads as asked) and
 `turn_no`, the turn stamp a Lead's words are bound to.
+`open_ask` is set at a stop: a turn parked on its own background work
+(`turn_parked_at`) only by a marker or a real question
+(`lead_route.asks_person`), every other stop also by topic words
+(`closing_asks`). A stop only the grace re-check finds parked is read again as
+a parked one (`_lead_stop_was_parked`). A card's review session (`origin` `card-review` or
+`card-review-merge`) keeps it like a session a card links.
 
 ## Category breakdown
 

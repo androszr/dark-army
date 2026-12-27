@@ -1558,15 +1558,24 @@ REVIEW_MERGE_TOOL = {
         "card it follows or was handed, or that the person names in its tab, "
         "unless told to hold it. A STOP, a conflict or a failed check stays "
         "the person's. Each step reaches the Chief Agent in his briefings. "
-        "Give the card's id."
+        "Give the card's id — or, in Dark Army's own checkout, card_ids: two "
+        "to four finished cards of one project that are combined, reviewed "
+        "by one helper, tested once and merged in one move. Give one of the "
+        "two, never both."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card's id."},
+                        "description": "The card's id, to press one card."},
+            "card_ids": {"type": "array", "maxItems": 4,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": ("Two to four card ids, first to "
+                                         "last, to review and merge as one.")},
+            "reason": {"type": "string", "maxLength": 300,
+                       "description": ("Why these cards are joined; it is "
+                                       "written on each card.")},
         },
-        "required": ["card_id"],
     },
 }
 
@@ -1619,7 +1628,8 @@ HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "the Chief Agent. Only Lead Agents may call it (the Chief Agent may "
+        "call message alone, with persons_word and never question): a card action on a "
         "card you were handed (until it is merged, removed or taken back), "
         "any other action only while working on a hand-off — except start "
         "and start_new_tab, which "
@@ -1631,9 +1641,11 @@ HANDOFF_TOOL = {
         "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
-        "attach_report (path), review_only, message (text, typed to the "
-        "card's session: a fact while it works, or work for one that "
-        "stopped with no question open), answer (text) and pick (picks: "
+        "attach_report (path), review_only, message (text: a note to an "
+        "agent at work or waiting for its own background work, or work for "
+        "one that stopped with no question open; target \"review\" sends a "
+        "note to the card's review instead, for a Lead that holds the "
+        "card), answer (text) and pick (picks: "
         "one list of 1-based option numbers per question), each only on a "
         "question its agent marked routine; every other question is the "
         "person's. To hand on the person's own answer on any of the three, "
@@ -1678,6 +1690,9 @@ HANDOFF_TOOL = {
                                           "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "target": {"type": "string", "enum": ["building", "review"],
+                       "description": "For message: the card's building "
+                                      "agent (the default) or its review."},
             "picks": {"type": "array", "maxItems": 4,
                       "items": {"type": "array", "maxItems": 9,
                                 "items": {"type": "integer", "minimum": 1,
@@ -3456,8 +3471,17 @@ class ChannelServer:
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
-        if not card_id:
-            return self._tool_result("name the card by its id", is_error=True)
+        raw = args.get("card_ids")
+        if raw is not None and not (
+                isinstance(raw, list) and 0 < len(raw) <= 4
+                and all(isinstance(i, str) and i.strip() for i in raw)):
+            return self._tool_result(
+                "give card_ids as two to four card ids", is_error=True)
+        card_ids = [i.strip()[:64] for i in raw or ()]
+        if bool(card_id) == bool(card_ids):
+            return self._tool_result(
+                "name one card by card_id, or several by card_ids — one of "
+                "the two", is_error=True)
         reply = self.call_daemon({
             "type": "chief_review_request",
             # Who is asking is resolved by the daemon from the port.
@@ -3465,6 +3489,8 @@ class ChannelServer:
             "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
+            "card_ids": card_ids,
+            "reason": str(args.get("reason") or "").strip()[:300],
         })
         if reply is None:
             return self._tool_result(
@@ -3524,7 +3550,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question", "card_limit")
+                "question", "card_limit", "target")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")
@@ -3563,9 +3589,10 @@ class ChannelServer:
             # Accepted, not done: the detail says so itself.
             return self._tool_result(
                 f"{reply.get('detail')} Tell the Chief Agent in one line.")
+        tell = ("" if reply.get("chief")
+                else " Tell the Chief Agent in one line.")
         return self._tool_result(
-            f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
-            "the Chief Agent in one line.")
+            f"{action} done{where}: {reply.get('detail') or 'done'}.{tell}")
 
     def _call_fast_track(self, args: dict) -> dict:
         """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""
