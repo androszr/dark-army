@@ -103,6 +103,17 @@ def test_the_chief_agents_kinds_are_recorded_with_plain_sentences(tmp_path):
         "action": "deploy", "ok": True}}) is None
 
 
+@pytest.mark.parametrize("by,ok,words", [
+    ("chief", True, "The Chief Agent's message on T was sent"),
+    ("chief", False, "The Chief Agent's message on T was refused"),
+    ("lead", True,
+     "Lead Agents pressed message on T on the Chief Agent's hand-off"),
+    ("lead", False, "Lead Agents' message on T was refused")])
+def test_the_message_line_says_who_pressed(by, ok, words):
+    assert sentence("handoff_action", title="T", detail={
+        "action": "message", "ok": ok, "by": by}) == words
+
+
 def test_the_loop_sentences_say_what_happened_and_hold_no_path():
     assert sentence("loop_renewed", title="Loop: events") == \
         "You kept Loop: events going for a week"

@@ -800,7 +800,7 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_thirty_seven_verbs():
+def test_tools_list_names_exactly_the_thirty_eight_verbs():
     """Thirty-seven — the board verbs, the goal thread's post and read, the two
     knowledge ones, Lead Agents' ask to start a card, a batch session's
     move to its next card, Lead Agents' new project and its daily-review
@@ -835,6 +835,8 @@ def test_tools_list_names_exactly_the_thirty_seven_verbs():
         "dark_army_handoff_action",
         # A Lead Agents tab's fast track (`daemon_fast_track.py`).
         "dark_army_fast_track",
+        # The Delivery Lead's repairs (`daemon_factory_fix.py`).
+        "dark_army_factory_fix",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).
@@ -842,7 +844,9 @@ def test_tools_list_names_exactly_the_thirty_seven_verbs():
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
-        "dark_army_waiting"]
+        "dark_army_waiting",
+        # Scout's one verb (`daemon_scout.py`).
+        "dark_army_scout"]
 
 
 def test_host_argument_defaults_to_claude_and_accepts_codex():
@@ -3298,3 +3302,36 @@ def test_report_step_a_daemon_refusal_ends_in_carry_on(monkeypatch):
     result = server._call_report_step({"step": "audit", "verdict": "pass"})
     assert result["isError"] is True
     assert "carry on" in result["content"][0]["text"]
+
+
+def test_review_merge_takes_one_card_or_several():
+    schema = cs.REVIEW_MERGE_TOOL["inputSchema"]
+    assert set(schema["properties"]) == {"card_id", "card_ids", "reason"}
+    assert "required" not in schema
+    assert schema["properties"]["card_ids"]["maxItems"] == 4
+    assert schema["properties"]["reason"]["maxLength"] == 300
+
+
+@pytest.mark.parametrize("args", [
+    {}, {"card_id": "a", "card_ids": ["b"]}, {"card_ids": "a"},
+    {"card_ids": []}])
+def test_review_merge_needs_exactly_one_of_the_two(monkeypatch, args):
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    monkeypatch.setattr(server, "call_daemon", lambda msg: pytest.fail(
+        "nothing is sent"))
+    result = server.call_tool({"name": "dark_army_review_merge",
+                               "arguments": args})
+    assert result.get("isError") is True
+
+
+def test_review_merge_sends_the_ids_and_the_reason(monkeypatch):
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    sent = []
+    monkeypatch.setattr(server, "call_daemon", lambda msg: sent.append(msg) or {
+        "ok": True, "detail": "started", "title": "a, b"})
+    result = server.call_tool({
+        "name": "dark_army_review_merge",
+        "arguments": {"card_ids": ["a", "b"], "reason": "x" * 400}})
+    assert result.get("isError") is not True, result
+    assert sent[0]["card_ids"] == ["a", "b"]
+    assert len(sent[0]["reason"]) == 300 and sent[0]["card_id"] == ""

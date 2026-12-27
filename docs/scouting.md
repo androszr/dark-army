@@ -175,7 +175,7 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 
 ## The pages
 
-The Mac's Scouting page is a tucked tab beside History (`ScoutingPane`,
+The Mac's Scouting page is the list in Scout's place (`ScoutPlace`; `ScoutingPane`,
 `ScoutingPageState`): add line, pending rows, each source's ideas, a bar for
 **Create plans (n)** and **Delete (n)**, each armed then confirmed. The phone's
 **Ideas to borrow** plans with Undo and asks before deleting
@@ -231,4 +231,9 @@ daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
 shortcut (`PanelUsageRules.swift` and `panel_analytics.py` move together).
 
-Out of scope: other enrolled projects, undoing a delete, scheduling.
+Scout, the standing agent who reads his sources every day and sits beside this
+list, is `docs/scout-agent.md`. His day is a folder of the same shape
+(`<day>-scouting-daily`) whose ideas each name their own `url`, `source_title`
+and `bar` (`must` or `nice`); an idea's card then names that link as its source.
+
+Out of scope: other enrolled projects, undoing a delete.

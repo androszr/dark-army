@@ -5,7 +5,7 @@ import SwiftUI
 enum BoardQueueMove: String, CaseIterable {
     case later, sooner, next
 
-    var verb: CardVerb {
+    var verb: CardVerbEvent {
         switch self {
         case .later: return .queueLater
         case .sooner: return .queueSooner
@@ -81,6 +81,9 @@ struct BoardQueueRow: View {
     let needsYou: Set<String>
     let showAll: (String) -> Void
     let open: (BoardCard) -> Void
+    let actions: BoardCardActions
+    /// The question a queued card is asking, drawn at its line.
+    var asking: BoardCardAsk? = nil
     let move: (BoardCard, BoardQueueMove, CardVia) -> Void
     let takeOut: (BoardCard, CardVia) -> Void
     let drop: ([String], BoardCard) -> Void
@@ -156,74 +159,78 @@ struct BoardQueueRow: View {
         }
     }
 
-    private func marks(_ card: BoardCard) -> [String] {
-        BoardCardView.lineMarks(
-            manualCheck: card.manualCheckDue, starting: false, queued: false,
-            waits: false,
-            refused: !(refusals[card.id] ?? "").isEmpty || !card.dispatchError.isEmpty,
-            needsYou: needsYou.contains(card.id), decision: card.decisionDue)
+    /// What the person is wanted for on a queued card; "" for nothing.
+    static func waiting(_ card: BoardCard, refused: Bool, needsYou: Bool) -> String {
+        if card.decisionDue { return "Waiting for your answer" }
+        if refused || !card.dispatchError.isEmpty { return "Refused" }
+        if needsYou { return "Needs you" }
+        if card.manualCheckDue { return "Your check" }
+        return ""
     }
 
     private func line(_ card: BoardCard, in whole: [BoardQueueLine.Member]) -> some View {
         let ready = card.queueReady != false
         let place = card.queuePlace ?? 0
         let isNext = ready && place == 1
-        let words = marks(card)
+        let refusal = refusals[card.id] ?? ""
+        let mark = Self.waiting(card, refused: !refusal.isEmpty,
+                                needsYou: needsYou.contains(card.id))
         let moves = BoardQueueMove.allCases.filter {
             $0.beforeId(card.id, in: whole) != nil
         }
-        let under = !ready ? card.queueWait : (isNext ? card.queueReason : "")
-        let refusal = refusals[card.id] ?? ""
+        // "Ready", what it waits on, or why it is held.
+        let under = !ready ? card.queueWait
+            : (isNext && !card.queueReason.isEmpty ? card.queueReason : "Ready")
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
                                            title: card.title, wait: card.queueWait)
-        for part in words { spoken += ", " + part.lowercased() }
-        if isNext && !under.isEmpty { spoken += ", " + under }
+        if !mark.isEmpty { spoken += ", " + mark.lowercased() }
+        if isNext && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
+        if !refusal.isEmpty { spoken += ", " + refusal }
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 8) {
                 Button { open(card) } label: {
                     HStack(spacing: 8) {
-                        Text("\(place)")
-                            .font(Theme.mono(11, weight: .semibold))
-                            .foregroundStyle(ready ? Theme.phosphor : Theme.muted)
-                            .monospacedDigit()
-                            .frame(width: 24, alignment: .trailing)
-                        Text(card.title)
-                            .font(Theme.prose(13, weight: ready ? .semibold : .regular))
-                            .foregroundStyle(ready ? Theme.text : Theme.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
                         if isNext {
                             Text("Next")
-                                .font(Theme.Text.micro.mono(.semibold))
-                                .foregroundStyle(Theme.phosphor)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
+                                .lookFont(.fine, .semibold)
+                                .foregroundStyle(Look.accent)
+                                .frame(width: 34, alignment: .trailing)
+                        } else {
+                            Text("\(place)")
+                                .lookFont(.detail, .semibold)
+                                .foregroundStyle(ready ? Look.accent : Look.muted)
+                                .monospacedDigit()
+                                .frame(width: 34, alignment: .trailing)
+                        }
+                        Text(card.title)
+                            .lookFont(.body, ready ? .semibold : .regular)
+                            .foregroundStyle(ready ? Look.text : Look.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !mark.isEmpty {
+                            Label(mark, systemImage: "hand.raised.fill")
+                                .lookFont(.detail, .semibold)
+                                .foregroundStyle(Look.needsYou)
+                                .lineLimit(1)
                                 .fixedSize()
                         }
-                        ForEach(words, id: \.self) { word in
-                            Text(word)
-                                .font(Theme.Text.micro.mono(.medium))
-                                .foregroundStyle(Theme.amber)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .overlay(Rectangle().strokeBorder(Theme.amber, lineWidth: 1))
-                                .fixedSize()
-                        }
-                        Spacer(minLength: 4)
+                        Text(under)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
-                }
-                .accessibilityActions {
-                    ForEach(moves, id: \.self) { one in
-                        Button(one.label) { move(card, one, .row) }
-                    }
-                    Button("Take out of the queue") { takeOut(card, .row) }
                 }
                 .buttonStyle(.plain)
                 .clickable()
                 .focusable(!keyboardSuppressed, interactions: .activate)
                 .accessibilityLabel(spoken)
+                .accessibilityActions {
+                    BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                }
                 // A button that cannot act is absent.
                 ForEach(moves.filter { $0 != .next }, id: \.self) { one in
                     button(one.label,
@@ -233,24 +240,42 @@ struct BoardQueueRow: View {
                 button("Take out", symbol: "xmark", card: card) {
                     takeOut(card, .row)
                 }
+                Menu {
+                    BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .lookFont(.detail, .semibold)
+                        .frame(width: 22, height: 22)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .clickable()
+                .accessibilityLabel("More card actions")
+                .modifier(CardAskPopover(
+                    question: asking?.cardId == card.id ? asking : nil, actions: actions))
             }
             .frame(minHeight: BoardCardView.lineHeight)
-            if !under.isEmpty {
-                Text(under)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(ready ? Theme.dim : Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 32)
-                    .padding(.bottom, 3)
-                    .accessibilityHidden(isNext)
-            }
             if !refusal.isEmpty {
-                Text(refusal)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.alarm)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 32)
-                    .padding(.bottom, 3)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(refusal)
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button { actions.putAway(card.id) } label: {
+                        Image(systemName: "xmark")
+                            .lookFont(.fine, .bold)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Look.muted)
+                    .clickable()
+                    .accessibilityLabel("Put the reason away")
+                }
+                .padding(.leading, 42)
+                .padding(.bottom, 3)
             }
         }
         .background(revealed == card.id ? Theme.phosphor.opacity(0.14) : Color.clear)
@@ -265,10 +290,7 @@ struct BoardQueueRow: View {
             hover(card, hovering)
         }
         .contextMenu {
-            ForEach(moves, id: \.self) { one in
-                Button(one.label) { move(card, one, .menu) }
-            }
-            Button("Take out of the queue") { takeOut(card, .menu) }
+            BoardCardMenuItems(card: card, actions: actions, via: .contextMenu)
         }
     }
 

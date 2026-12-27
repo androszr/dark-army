@@ -22,8 +22,6 @@ enum MenuRules {
         var weekCards: Int?
         var ideas = false
         var ideasLine = ""
-        var terminals = false
-        var terminalsLine = ""
         var map = false
         var mapLine = ""
         var comm = false
@@ -76,8 +74,7 @@ enum MenuRules {
         if f.ideas {
             back.append(Item(id: "scouting", title: "Ideas to borrow", line: f.ideasLine))
         }
-        let pages = [("terminals", "Terminals", f.terminals, f.terminalsLine),
-                     ("map", "Map", f.map, f.mapLine),
+        let pages = [("map", "Map", f.map, f.mapLine),
                      ("comm", "Comm", f.comm, f.commLine)]
         for (id, title, lit, line) in pages where lit && stillAPage(id, sections: sections) {
             back.append(Item(id: id, title: title, line: line))

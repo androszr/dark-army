@@ -23,10 +23,16 @@ final class DashboardPicturesTests: XCTestCase {
         var dismissed = false
         var menu = false
         var loaded = true
+        /// The road of a busy day, and one of its stages pressed open.
+        var road = false
+        var stage: WorkRoad.Stage?
     }
 
     private static let glass: [Shot] = [
         Shot(name: "dashboard"),
+        Shot(name: "dashboard-road", waiting: 0, road: true),
+        Shot(name: "dashboard-road-asks", waiting: 1, road: true),
+        Shot(name: "road-stage", waiting: 0, road: true, stage: .merge),
         Shot(name: "dashboard-speed-up", waiting: 1, speedUp: true),
         Shot(name: "dashboard-nothing", waiting: 0),
         Shot(name: "dashboard-held", held: true),
@@ -45,7 +51,7 @@ final class DashboardPicturesTests: XCTestCase {
     ]
 
     /// Drawn again in the solid, contrast and largest-text runs.
-    private static let repeated = ["dashboard", "needs-you", "dashboard-held"]
+    private static let repeated = ["dashboard", "needs-you", "dashboard-held", "dashboard-road", "road-stage"]
 
     func testRenderTheDashboard() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -98,8 +104,31 @@ final class DashboardPicturesTests: XCTestCase {
             .joined(separator: ",")
         let speed = shot.speedUp
             ? #","speed_up":[{"project":"pocket-weather","root":"/sample","line":"5 agents at once until 18:00"}],"speed_up_stop_writable":true"# : ""
+        func rows(_ hours: [Double], _ line: String, _ first: String) -> String {
+            hours.enumerated().map { at, h in
+                let title = ["Passkeys on the sign-in page", "Failed links get a Retry button",
+                             "Weather widget for the Home Screen, with a forecast for the week"][at % 3]
+                return #"{"id":"\#(first)\#(at)","title":"\#(title)","since":\#(now - h * 3600),"line":"\#(line)"}"#
+            }.joined(separator: ",")
+        }
+        if shot.road {
+            cards = #","cards":[{"id":"b0","title":"Built now","project":"pocket-weather","column_name":"in_progress","session_id":"vex"},{"id":"b1","title":"Built now","project":"pocket-weather","column_name":"in_progress","session_id":"mira"}]"#
+        }
+        let road = !shot.road ? "" : """
+        "work_road": {"available": true, "projects": [{"project": "pocket-weather", "slow": "merge",
+          "title": "Stuck at Review & merge",
+          "line": "13 finished cards wait to reach main. Until some land, no queued card starts by itself.",
+          "prep": 273,
+          "queue": {"count": 18, "ready": 10, "held": "Paused: 6 finished cards are waiting to merge.",
+                    "cards": [\(rows([30, 30, 30, 20, 15, 11, 11, 11, 10, 9, 9, 6, 4, 2], "Ready to start", "q"))]},
+          "building": {"count": 2, "limit": 3, "cards": [\(rows([20, 2], "", "b"))]},
+          "tests": {"ahead": 7, "running": true, "slow": true, "line": "A run usually waits 17 min"},
+          "merge": {"count": 13, "hours": 16,
+                    "cards": [\(rows([14, 11, 8, 6, 5, 5, 4, 4, 3, 2, 2, 1, 0.1], "Waits for another card: both change the same part of the code.", "d"))]},
+          "main": {"landed": 19, "finished": 29, "cards": [\(rows([1, 2], "", "m"))]}}]},
+        """
         let raw = """
-        {"generated_at": \(now),
+        {"generated_at": \(now), \(road)
          "agents": {"waiting": [\(waiting.joined(separator: ","))],
                     "running": [\(running)], "sleeping": [\(sleeping)]},
          "permissions": [\(permissions)],
@@ -173,6 +202,12 @@ final class DashboardPicturesTests: XCTestCase {
         var opening: Task<Void, Never>?
         defer { opening?.cancel() }
         switch shot.page {
+        case .dashboard where shot.stage != nil:
+            let stage = shot.stage ?? .merge
+            view = AnyView(OnSheet {
+                RoadStageSheet(stage: stage, client: client, project: "",
+                               onCard: { _ in }, onBoard: {})
+            })
         case .dashboard:
             view = AnyView(ContentView(client: client, pairing: PairingStore(), outbox: outbox))
         case .needsYou:

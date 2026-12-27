@@ -127,8 +127,8 @@ controls. The origin lines, the cast quote, the facts, command and message
 remain below in the same scrolling column.
 
 **The agent sheet's half height is a glance.** Under the name sits one status
-line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the fleet
-row's age (`FleetAge.text` at the snapshot's own stamp) and its context
+line — `AgentSheetLead.statusLine` over `PhoneAgentFacts.head`, the agent's
+age (`FleetAge.text` at the snapshot's own stamp) and its context
 figure: "Working — running Bash · 1h · ctx 20%↑" — wrapping, never capped.
 A waiting agent's question (`AgentSheetLead.questionText`, the words Details
 draws too) sits right above its answer controls in the chat's `askBlock`
@@ -412,8 +412,8 @@ Pinned by `host/tests/test_phone_board_stages.py`,
 `BoardPinnedProjectsTests.swift`.
 
 **The phone's strip carries the Mac rail's tile marks** (1 Dec 2026), on
-Fleet and Board alike (`ProjectChipFacts`, `FleetView.swift`; on the Board the same strip is
-pinned above the list and slimmer): the
+the Board (`ProjectChipFacts`, `FleetView.swift`; pinned above the list and slimmer; Agents
+filters through its **Filter** menu instead): the
 **`!` state mark beside the count** of sessions waiting on a person and the
 **`▸` mark** while one works (`StateMarkView`), both from `Snapshot.projectChipFacts` with Lead Agents' rows
 dropped (`CommRules.isMissionRow`), so a project reads the same on every tab
@@ -431,8 +431,8 @@ only where the Mac sets `project_show_writable`, absent against an older Mac
 
 `PhoneProjectChoice` (`ProjectChoice.swift`, 1 Dec 2026) is the one stored
 choice, `""` for ALL, kept under one `UserDefaults` key across a relaunch and
-injected from `ContentView` into every tab and the sheet frame. Fleet, Board,
-Terminals and the card sheet's swipe lane read it; none keeps
+injected from `ContentView` into every tab and the sheet frame. Agents, Board
+and the card sheet's swipe lane read it; none keeps
 a `@SceneStorage("…project")` of its own. **Names are the board's open
 projects** (`Board.projects`, the Mac rail's own list) on every tab. A live
 session in a folder not on that list is drawn under ALL only, as on the Mac
@@ -441,8 +441,7 @@ to ALL **on read** (`active(board:)`, `FleetProjects.resolve`, whose offline
 keep is `board.available`); `sync(board:)` is the one write-back, run from
 `ContentView`, and only forgets. Review's picker starts on the choice's folder
 and follows it; it stays, because a review needs one root even under ALL.
-Terminals offers no **+**: its list is of terminals, not of the board's
-projects. A pressed show or hide is held in `settlingProjects` until the board
+Agents' filter offers no **+**. A pressed show or hide is held in `settlingProjects` until the board
 lists the root as asked, the way the Queue holds a pressed preference, and
 the Mac's refusal is drawn under the **+** and under Hide in its own words.
 
@@ -499,7 +498,7 @@ Pinned by `host/tests/test_phone_card_batch_rank.py`.
 
 Needs you is the live decision list, not a second waiting-only feed and not
 Catch up (Catch up remains a historical episode list behind its own link,
-which sits on the **Fleet** tab, not above the decisions). Each subject is
+which is a row at the foot of **Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
 the reason changes.
@@ -557,12 +556,9 @@ own line only where it has one (a card's `dispatchError`, then
 `queueReason`; the orphan line for a permission with no row). VoiceOver
 reads `PhoneInbox.spokenLabel`, which names the kind.
 
-**The Fleet row wears the state mark** (`PhoneProcessRow`): `!`, `▸` or `◦` in
-its own slot before the STATE word (and before the value on the stacked
-accessibility layout), and the 2pt red edge on a waiting row is gone, because
-the mark says it. The mark is hidden from VoiceOver; the row's one sentence
-already names the state. The long form is `docs/panel-window-contract.md`,
-*One state mark*.
+**An Agents row says its state in words**: its group's heading (*Waiting for
+you*, *Working*), and the face's ring, which VoiceOver reads as *needs you* or
+*working* (*Agents, the waiting one first*, below).
 
 **The page answers asks and routes everything else.** A permission or a
 question is answered on the page (*The answer comes first*); a row is one
@@ -588,7 +584,7 @@ daemon-shared hide published on snapshot section `inbox` until the question
 changes, the kind changes, or the session or card goes; snooze stays
 forbidden and there is no phone-side UserDefaults hide list. A *session*
 dismissal also drops the row's notification card and demotes a `confused` /
-`error` state to `idle`, so the widget, the Fleet row and the Mac's strip go
+`error` state to `idle`, so the widget, the Agents row and the Mac's strip go
 quiet with the list; a card dismissal is the hide alone. An older Mac
 (`inbox.available` false) draws no Dismiss control. A refused dismiss is the
 Mac's own words under the row, in the warning colour. There is no Delete on
@@ -612,7 +608,7 @@ agent screen's quiet verbs, `InboxAgentVerb.label` and the Needs you swipe
 read it; the Mac's `WrapUpBar`, `LowPriorityBar`, `StopBar`, `DeleteBar`, the
 row's Hide and the triage legend do too. What a press does is still each
 caller's, with the same actions and fields; only the words moved. Dismiss
-also clears a finished Fleet row (`dismiss_finished`). Pinned by
+also clears a finished Agents row (`dismiss_finished`). Pinned by
 `host/tests/test_verbs_shared.py`, which runs the table under `swiftc`.
 
 ## The terminal is a real emulator, and it is the one exception
@@ -691,12 +687,11 @@ reconnect and its words are unchanged. Pinned by `test_phone_away_connect.py`,
 `test_phone_terminal.py` and `AwayTerminalStateTests`.
 
 **The raw terminal swipes between terminals.** Above the full-screen terminal
-the header band (`TerminalPagesHeader`, `TerminalsView.swift`) draws the
+the header band (`TerminalPagesHeader`, in `TerminalsView.swift`) draws the
 agent's face and name, then the shown terminal's state dot and name, then one
 dot per open terminal with the shown one bright; past `TerminalPages.dotCap`
 (5) the dots give way to "n of m", and with one terminal the band is the name
-alone. The order is `TerminalSwitcher.entries(client.snapshot)`, the Terminals
-screen's. A tap on a dot, a sideways swipe on the band (leftward is next, no
+alone. The order is `TerminalSwitcher.entries(client.snapshot)`. A tap on a dot, a sideways swipe on the band (leftward is next, no
 wrap; `AgentSheetSwipe.direction`'s threshold, a `.simultaneousGesture` on the
 band alone) and VoiceOver's step on the one "terminal <name>, n of m" heading
 all call `AgentDetailView.showTerminal`, which changes the terminal **in
@@ -742,7 +737,7 @@ and never on a mere return to Main; an overtaken read is dropped, and an
 older Mac gets the rail untimed. `CardJourneyTests`.
 
 **The tabs lead the agent sheet, and Main is the first.**
-Fleet opens `AgentScreen` (Main, Chat, Details; 5 Dec 2026 the
+An Agents row opens `AgentScreen` (Main, Chat, Details; 5 Dec 2026 the
 Conversation tab became the chat; 20 Dec 2026 its chip was renamed **Chat**
 and the page became the Comm tab's chat itself — the case keeps its stored
 word `Conversation` — with the raw emulator one *raw terminal* press inside
@@ -835,7 +830,7 @@ the chat (`PhonePlaceRules.restoredScreen`) because it is a live socket
 claiming the pty's width and must only open when asked; a remembered Details
 yields to Main while a permission ask or notification card is open
 (`PhonePlaceRules.rememberedLanding`), because Details draws no Allow / Deny.
-Terminals' request and a Back or restored rung's own page win over the
+A request for the terminal and a Back or restored rung's own page win over the
 memory; a Catch up decision or a notification's held page never consults it.
 Swiping to another agent in Needs you is a fresh rung and lands on that
 agent's remembered page. Entries are pruned against all five buckets on each
@@ -994,6 +989,9 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   Allow and Deny still ask when their hold ends (step 4). Leaving the app,
   `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
   through `enqueue`; `enqueueHeld` needs none.
+- **The Dashboard's road** stands under the asks: where work waits, top to
+  bottom; a stage opens `RoadStageSheet`, which opens cards and the Board and
+  sends nothing (`docs/fleet-map-contract.md`, *The road*).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
   finished cards to decide on. While the Mac is silent the last picture is
@@ -1039,6 +1037,7 @@ it behind the face check.
 | `chief`, `board`, `search` | that tab; `worktrees` the Board |
 | `compose` | the new idea's sheet over the Board |
 | `fleet` | the Agents tab |
+| `terminals` | the Agents tab, showing only agents with a terminal |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
 | `comm` | the Agents tab with the leads' chat pushed |
@@ -1052,7 +1051,7 @@ page saved by an older build lands the same way; a place written here saves
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
 `fleet` there opens the Agents tab, a section `comm` the Agents tab with the
-leads' chat pushed, and `push: "profile"` opens Settings. A
+leads' chat pushed, a section `terminals` Agents with that filter on, and `push: "profile"` opens Settings. A
 draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
 the Dashboard (`composerTab`). Any link closes an open Menu.
 
@@ -1062,8 +1061,8 @@ the Dashboard (`composerTab`). Any link closes an open Menu.
 Chief, Board, Agents and the Menu page: the **mask** (opens or closes the
 Menu), one **label** and a **plus**. It holds that page's new-idea sheet and
 Needs you push, and a paused-project entry pushes the project screen on the page
-showing the list (under the Menu the Needs you list and Terminals push from
-their own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
+showing the list (under the Menu the Needs you list pushes from
+its own page: a page underneath cannot). The label's order is `PillRule`'s: not paired, then
 not answering (with the
 picture's age), needs you, not sent, away, all clear; before the first picture
 it says `Connecting…`, never that the Mac is silent. A press counts as not
@@ -1106,15 +1105,15 @@ ringed and spoken "Close the Menu".
 | 1 | Magpie | "Last link sent 13:03" (an older day by its date) / "Send a link or ask" |
 | 2 | History | "23 cards this week" / "What the work took" |
 | 2 | Ideas to borrow | "Ideas from articles you shared" |
-| 2 | Terminals, Map | their own lines |
+| 2 | Map | its own line |
 | 3 | Your Mac | "Connected", "Away, connected", "As of 12 min ago" or "Rebuilding" |
 | 3 | Settings, then **Classic look** | "This phone, your Mac and pairing" |
 
 The Menu asks the Mac for nothing: the numbers are what the phone already
 holds, and one it does not hold reads as the fixed words, never zero.
 **A row the Mac does not light is hidden, never dimmed**, and a group with no
-rows is not drawn; Terminals and Map also leave by themselves once
-`PhoneLanding.link` stops opening a Menu page for their word. A link naming a
+rows is not drawn; Map also leaves by itself once
+`PhoneLanding.link` stops opening a Menu page for its word. A link naming a
 hidden page still lands on it, and it says what the Mac lacks on one page for
 all (`FetchedNotYet`). Settings is `ProfileView`; the bundled Design system
 opens from its ABOUT row.
@@ -1330,10 +1329,22 @@ list and the body are the sealed `plans` / `plan` reads
 (`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
+## The Delivery Lead is read, never written to
+
+A **Delivery Lead** row stands last among the Leads in Agents, open or not, and
+under *Waiting for you* while it asks (`FleetView.swift`, `DeliveryLeadView.swift`),
+its second line the slowest step of the work. It opens the Delivery Lead's own
+page: the `factory` section's steps and newest fixes in the Mac's own words,
+then its conversation (`CommChatView`), and where a message field would stand,
+**Ask the Chief Agent**, which goes to his tab. Opening the page posts
+`delivery_open`. `reply` and typing are refused by the daemon as well
+(`docs/delivery-lead.md`). Its tab is never one of the leads' pages. Pinned by
+`ios/BobPhoneTests/DeliveryLeadTests.swift`.
+
 ## The Comm tab talks to Lead Agents
 
-**The leads' chat** (`CommView.swift`, reached from a **Lead Agents** row at the
-top of Agents since 23 Dec 2026; `comm` links and saved places land there, and
+**The leads' chat** (`CommView.swift`, reached from that lead's own row on
+Agents, which opens the chat on its tab; `comm` links and saved places land there, and
 the leads keep the screen word `comm`) talks to **Lead
 Agents**, the Mac's standing lead agent, which answers and acts
 (`docs/context-host.md`). **The phone always draws it as a chat** (5 Dec
@@ -1366,6 +1377,11 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+That arrival is only the quick way: once no finger or fling moves the chat,
+where it rests decides (`CommChat.restsAtEnd`, `ChatPlaceKeeper.confirmRest`),
+so a reader at the end, or whose own last move reached it, has no button and is
+taken on to whatever landed in that moment. With a finger down at the very end,
+a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.
@@ -1506,15 +1522,16 @@ one press of the same `mission_open`; a refusal is drawn under it rather than
 under a second Try again. An extra terminal that ended says so.
 
 **Lead Agents is not fleet work.** Its session lives in Dark Army's
-own checkout, so without a rule the Fleet tab listed it under that
-project. `FleetView.allRows` drops every row `CommRules.staysOffFleet`
+own checkout, so without a rule Agents would list it under that
+project. `FleetView.rows(snapshot:)` drops every row `CommRules.staysOffFleet`
 names — a row `CommRules.isMissionRow` matches (the snapshot's
 `mission.session_id`, or the `mission` origin stamp) **unless it has
 live helpers and is not waiting** (10 Dec 2026): then it is kept, so the
-helpers Lead Agents spawns show on Fleet as its brief promises, and
+helpers Lead Agents spawns show on Agents as its brief promises, and
 a waiting Lead Agents still never reaches the needs-you chip, which
 reads the same filtered rows. The Mac's `FleetFold.build` applies the
-same rule; the Comm tab still draws it by id. `test_comm_rules.py` runs
+same rule; the Comm tab still draws it by id, and Agents draws each lead
+once, as a lead. `test_comm_rules.py` runs
 the rule and pins the fleet's use of it.
 
 **Open-on-appear, once per visit** (a visit: the tab coming to the front). Where
@@ -1558,7 +1575,7 @@ pin them.
   and never replayed. The Mac opens a Claude terminal in the goal's project
   and answers `started` or a refusal in words, drawn verbatim. Counted as
   `phone_action_sent`.
-- **`spawn_terminal`** — **+ Terminal** on the Terminals screen
+- **`spawn_terminal`** — **New terminal…** in Agents' Filter menu
   (`NewTerminalSheet`): a project (the shared choice is the default), an
   assistant (the Mac's `board.tools`, as the panel offers them), an optional
   first prompt. Offered only where the launcher switch is on, enrolment is
@@ -2992,16 +3009,17 @@ every screen tracks the system setting at once. There is **no cap** — no
 `maximumPointSize`, and **no view may call the `.dynamicTypeSize(_:)`
 modifier**, because clamping a subtree is that ceiling by another name.
 Layouts reflow instead: ten files read `@Environment(\.dynamicTypeSize)`
-and fork on `isAccessibilitySize` (`Theme`, `ProcessTable`, `UsageView`,
+and fork on `isAccessibilitySize` (`Theme`, `LookCards`, `UsageView`,
 `BoardQueueGroup`, `RecentlyView`, `BrandBar`, `FleetView`, `BoardView`,
 `AgentDetailView`, `PhoneSheetHost`),
-the fleet row trading its five columns for labelled stacked lines.
+an Agents row stacking its face, words and end word.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
 `PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
-`PhoneProcessRow` / `BoardTile` / `RecentlyRow` / `UsageWindowRow`
-are each one element with a composed `spoken` — assembled **only** from
+`BoardTile` / `RecentlyRow` / `UsageWindowRow`
+are each one element with a composed `spoken`, and `LookRow` combines its drawn
+words — assembled **only** from
 the fields that row already draws, with the Mac's own sentences
 (`queue_reason`, `dispatch_error`) verbatim. Decoration is silent: the
 pixel faces, the meter and the provider silhouettes are
@@ -3024,7 +3042,7 @@ home screen and the Lock Screen's circular slot; the Lock Screen half
 is drawn in vibrant mode where form carries every distinction, and the
 circular view deliberately omits `.privacySensitive()`.
 
-## The Fleet tab names the Mac's battery
+## Your Mac names the Mac's battery
 
 `power_source.py` reads `pmset -g batt` on the snapshot executor, memoised
 `POWER_SOURCE_INTERVAL` (60s), and publishes the omittable `power` section:
@@ -3034,11 +3052,11 @@ circular view deliberately omits `.privacySensitive()`.
 section is news only when the battery moved. `MacPower.line`
 (`FleetView.swift`) owns the words — charging, on battery, charged, on
 power, on power, not charging, finishing charge — drawn as one label on
-`MacNowView`, behind Your Mac's first card; the list of agents shows none. A desktop (`present` false) or an older Mac draws nothing. The
+`MacNowView`, behind Your Mac's first card; Agents shows none. A desktop (`present` false) or an older Mac draws nothing. The
 panel decodes it since 6 Dec 2026 for the dashboard's machine strip.
 Pinned by `test_power_source.py` and `test_phone_mac_power.py`.
 
-## The Fleet tab names the Mac's vitals
+## Your Mac names the Mac's vitals
 
 `machine_vitals.py` reads CPU and memory (psutil), the GPU's "Device
 Utilization %" (`/usr/sbin/ioreg -r -d 1 -c IOAccelerator`, the busiest
@@ -3123,7 +3141,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   The Board's one `.sensoryFeedback(.selection, …)` stays its only SwiftUI one.
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
-- **Pull to refresh and RETRY.** Comm, Terminals,
+- **Pull to refresh and RETRY.** Comm, Agents, Recently,
   Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; the Library and Ideas to borrow re-ask
@@ -3132,26 +3150,54 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   failure sentence of Checks carries a **RETRY** (`RetryButton`), 44pt, and a
   `FetchedPage` failure **Try again**; each asks the same read again and is not
   an acting verb, so it does not arm.
-- **Row actions without opening the row.** A Fleet row swipes (trailing,
-  `allowsFullSwipe: false`) to Close terminal and More, and long-presses to
-  Open, Open card and the agent's own verbs (`AgentRowActions`); Needs you
-  entries and Terminals rows long-press to their own verbs. The
-  verbs are `InboxAgentVerb.offered(for:)` — the same `can_*`-gated set Needs
-  you swipes — queued through `client.enqueue` under the agent. Every
-  destructive item **arms**: a menu or swipe item only opens the confirmation
-  dialog, and the second press sends. **A finished row's Dismiss** sends
-  `dismiss_finished` at once (swipe, menu, agent screen; `can_dismiss`);
-  Needs you filters it out (`inbox_ack` is its Dismiss). Finished rows age
-  from `finished_at` (`FleetAge.anchor`). Board card lines have no context menu: a long hold there
-  is select mode (`CardHold.swift`).
-- **Search on the long lists.** Fleet and Terminals carry the
-  Board's `>` line (`ListSearchLine`), filtering live
-  over what the row shows through `ListSearch` — trimmed, case- and
-  diacritic-insensitive, an empty line matches everything — and saying
-  `“…” matches nothing in this list.` when the filter leaves nothing. The
-  filter runs over the rows already held and sends no request.
+- **Row actions without opening the row**, and one search: *Agents, the
+  waiting one first* (below) owns the Agents row's swipe and menu; Needs you
+  entries long-press to their own verbs. The verbs are
+  `InboxAgentVerb.offered(for:)`, the same `can_*`-gated set everywhere. Board
+  card lines have no context menu: a long hold there is select mode
+  (`CardHold.swift`). Agents has no search line of its own: the Search tab
+  searches agents.
 - **Type floor.** `Theme.mono` and `Theme.prose` take `max(size, 11)` before
   Dynamic Type scales it, so the 10pt captions read at 11; still no ceiling.
+
+## Agents, the waiting one first
+
+The Agents tab (`FleetView.swift`, `PhoneTab.fleet`; views in
+`AgentsListViews.swift`, rules in the Foundation-only `AgentsRules.swift`) is
+one list in four groups, in this order: **Waiting for you** (longest wait
+first, an unknown wait last), **Working** (newest start first), **Resting**
+(most recently rested first) and **Leads**. A lead with an ask stands among the
+waiting; the Chief Agent is not listed; no session is drawn twice.
+
+A row is a face, a name, one line (the ask, else the last words, else the
+card; then helpers and marks) and one end word: how long it has waited, "8 min
+left" or how long it has run, **Done** / **Cut off** / **Lost** / **Ended** /
+**Stopped unexpectedly**, or a queued press's mark. No state codes, no context
+figure and no column header. A press opens the agent's sheet; a lead's row
+pushes the leads' chat on its tab.
+
+**Filter** (beside the headline) holds *All projects*, each project, **Only
+with a terminal**, **New terminal…** and **Catch up**. While a filter is on, a
+line names it, the project's name opens its page, its branch stands under it,
+**Clear** lifts it, and a count says how many wait outside it.
+
+**One menu and one swipe** (`AgentRowActions`, `ListTools.swift`): the swipe is
+Close (else Dismiss) and More; holding the row offers Chat, Open its card, Show
+the terminal and the verbs in `menuOrder`. **A press is never thrown away**
+(`AgentPresses.swift`): Hide, Low priority and Dismiss are held behind Undo at
+the foot and re-checked against the agent when they lapse; a verb that cannot
+be taken back asks once first (`lookAsk`), then asks for Face ID where away. A
+refusal stands on that agent's row in the Mac's words, with no age, until it is
+tapped away, that verb is pressed again, or a later press of it from any
+screen goes through; un-pairing drops them all. A declined Face ID says so there
+too. An answer's or a card's refusal is never drawn on the row. A row under an
+open menu, question or Undo keeps its place (a menu holds it for a minute at
+most, because the system may never say it closed). A lead's chat opens on its
+tab once, so coming back to it moves nothing.
+
+At the foot: **Catch up** (the sheet) and **Recently** (`RecentlyPage`, the
+Mac's diary). Pinned by `host/tests/test_phone_agents.py`,
+`AgentsRulesTests`, `AgentPressesTests`; pictured by `AgentsPicturesTests`.
 
 ## Quick decisions walks Done and planned cards one at a time
 
@@ -3429,8 +3475,8 @@ where the Mac sends nothing** (an older Mac decodes `local_model.state == ""`,
 - **The local-model box** (`MacNowView`, off the Dashboard's Mac row) draws
   the section's `headline`, `context_warning`, the two blocks' `words`, the last speed test's
   words and the savings note. No Test speed button: the Mac measures it.
-- **A LOCAL chip** (`LocalMark`, byte-equal with the panel's) on a fleet row
-  whose agent carries `local_model`, in `PhoneProcessRow`.
+- **A LOCAL chip** (`LocalMark`, byte-equal with the panel's) on an Agents row
+  whose agent carries `local_model`, said in the Agents row's one line.
 - **A card that ran locally** states `local_line` beside `account_line`.
 - A goal-wide "Steps run on" choice is the Mac's alone; the phone sets one
   step's model through its existing card picker.
