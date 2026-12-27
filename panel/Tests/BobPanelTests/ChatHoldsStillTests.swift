@@ -196,6 +196,13 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    private func stand(_ chat: Chat, at y: CGFloat) {
+        let clip = chat.scroll.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: y))
+        chat.scroll.reflectScrolledClipView(clip)
+        settle(chat.host, 3)
+    }
+
     private func scrollUp(_ chat: Chat, _ dy: CGFloat = 900) {
         let before = gap(chat.scroll)
         wheel(chat, dy)
@@ -638,7 +645,8 @@ final class ChatHoldsStillTests: XCTestCase {
                 for key in [false, true] {
                     if far {
                         _ = PumpWait.until(timeout: 90) {
-                            self.wheel(chat, 6_000)
+                            // Each arrival at the top loads the next page.
+                            for y in [200.0, 0] { self.stand(chat, at: y) }
                             self.settle(chat.host, 3)
                             return self.place("M0.", chat).map { $0 >= 0 } == true
                         }

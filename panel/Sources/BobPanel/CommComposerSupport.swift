@@ -351,6 +351,8 @@ final class CommPlaceKeeper {
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
+    /// The chat follows its end: `settle` puts it there.
+    private var wantsEnd = false
     /// Whether the reader's own moves have reached the end
     /// (`CommChat.reachedEnd`), and where the chat was last seen.
     private var reachedEnd = false
@@ -390,6 +392,29 @@ final class CommPlaceKeeper {
         held = []
         arrival = nil
         reachedEnd = false
+        wantsEnd = false
+    }
+
+    /// Follow the end once the new layout has settled. A scroll asked for in
+    /// the middle of it is worked out with the old height and lands short by
+    /// as much as the field grew. False with no scroll view to move.
+    func followEnd() -> Bool {
+        guard scroll?.window != nil else { return false }
+        wantsEnd = true
+        // A turn of the run loop, in case this one has already settled.
+        DispatchQueue.main.async {}
+        return true
+    }
+
+    private func standAtEnd(_ scroll: NSScrollView) {
+        wantsEnd = false
+        guard !reading() else { return }
+        scroll.window?.contentView?.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView
+        let end = max(0, (scroll.documentView?.frame.height ?? 0) - clip.bounds.height)
+        guard abs(clip.bounds.origin.y - end) > 0.25 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: end))
+        scroll.reflectScrolledClipView(clip)
     }
 
     /// Forget the place: the pane is about to scroll on purpose.
@@ -397,6 +422,7 @@ final class CommPlaceKeeper {
         held = []
         arrival = nil
         reachedEnd = false
+        wantsEnd = false
     }
 
     /// The geometry says a reader who was not following has reached the
@@ -467,6 +493,7 @@ final class CommPlaceKeeper {
 
     private func settle() {
         guard let scroll, let window = scroll.window else { return }
+        if wantsEnd { standAtEnd(scroll) }
         defer {
             confirmArrival()
             confirmRest()
@@ -692,7 +719,7 @@ struct CommWorkingRow: View {
     /// that is how often it ticks: even a painted tick has SwiftUI look the
     /// window over (twelve a second were half a core, 26 Dec 2026).
     static let tick: TimeInterval = 0.5
-    static let wordsWidth: CGFloat = 250
+    static let wordsWidth: CGFloat = 256
     static let wordsHeight: CGFloat = 18
 
     var body: some View {

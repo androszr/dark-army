@@ -1041,6 +1041,7 @@ struct MissionChatPane: View {
             .modifier(CommFollowsBottom(atBottom: reader.atBottomBinding,
                                         unseen: reader.unseenBinding, keeper: keeper,
                                         jumping: { reader.jumping }) {
+                if !ChatStackKind.lazy, keeper.followEnd() { return }
                 withTransaction(Transaction(animation: nil)) {
                     proxy.scrollTo(Self.foot, anchor: .bottom)
                 }
@@ -1052,6 +1053,7 @@ struct MissionChatPane: View {
                 reader.snapToFoot = { [weak reader] in
                     // The jump reads the end on every step by itself.
                     guard reader?.jumping != true else { return }
+                    if !ChatStackKind.lazy, keeper.followEnd() { return }
                     withTransaction(Transaction(animation: nil)) {
                         proxy.scrollTo(Self.foot, anchor: .bottom)
                     }
