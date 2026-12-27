@@ -239,21 +239,21 @@ async def test_what_is_not_named(daemon, monkeypatch, what):
 
 
 @pytest.mark.asyncio
-async def test_stalled_is_named_only_past_an_hour(daemon, monkeypatch):
+async def test_stalled_is_named_only_past_the_park_ceiling(daemon, monkeypatch):
     d, _ = daemon
     cats, events, pushed, _ = _wire(
         d, monkeypatch, [_card()], category="running",
         row={"state": "working"})
     base = 1_800_000_000.0                  # a wall clock, as in production
     await _at(d, base, 0)
-    await _at(d, base + 30, 59 * 60)
-    await _at(d, base + 700, 59 * 60)
+    await _at(d, base + 30, 89 * 60)
+    await _at(d, base + 700, 89 * 60)
     assert pushed == []
-    await _at(d, base + 1400, 61 * 60)
+    await _at(d, base + 1400, 91 * 60)
     lines = _held_lines(pushed)
     assert len(lines) == 1 and "silent" in lines[0] and "mid-turn" in lines[0]
     assert events[0][1]["reason"] == "stalled"
-    await _at(d, base + 2100, 72 * 60)
+    await _at(d, base + 2100, 102 * 60)
     assert len(_held_lines(pushed)) == 1
 
 
