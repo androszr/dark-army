@@ -73,6 +73,7 @@ SHORTCUTS = (
     "go_scout", "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
+    "manual_checks",
     "board_stage", "board_order", "board_delete", "board_look",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press",
@@ -90,7 +91,7 @@ SETTINGS_SECTIONS = (
     "security", "thisMac", "advanced", "search",
 )
 #: The Settings questions (`SettingsAsk.question`); `delete_flag` is the Flags
-#: window's, sent from a later stage.
+#: window's.
 SETTINGS_QUESTIONS = (
     "unpair", "end_away", "unenrol", "install_pack", "stop_pack",
     "remove_account", "hand_off", "free_folders", "restore_settings",

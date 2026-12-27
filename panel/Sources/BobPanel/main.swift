@@ -584,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The top bar's Flags press, `installAccessLogObserver`'s copy.
+    /// The Flags and Manual Checks presses, `installAccessLogObserver`'s copy.
     private func installFlagsObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenFlags, object: nil, queue: .main
@@ -593,6 +593,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 guard let self else { return }
                 self.flagsWindow?.present()
                 Trace.log("flags shown")
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenManualChecks, object: nil, queue: .main
+        ) { [weak self] note in
+            let root = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.manualChecksWindow?.present(root: root)
+                Trace.log("manual checks shown")
             }
         }
     }

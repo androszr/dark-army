@@ -1,223 +1,309 @@
 import AppKit
+import Combine
 import SwiftUI
 
-enum ManualChecksWindowMetrics {
-    static let minWidth: CGFloat = 760
-    static let minHeight: CGFloat = 620
+/// What the Checks window asks the daemon. A test stands in for it.
+struct ChecksCalls {
+    var list: @MainActor (_ root: String, _ query: String) async -> ManualChecksReport?
+    var text: @MainActor (_ path: String) async -> ManualCheckDocument?
+    var record: @MainActor (_ path: String, _ status: String, _ note: String) async -> ActionResult
+    /// After an answer: the board is read again.
+    var settled: @MainActor () async -> Void
+
+    @MainActor
+    static func live(_ client: DaemonClient) -> ChecksCalls {
+        ChecksCalls(
+            list: { [weak client] root, query in
+                await client?.manualChecks(root: root, query: query)
+            },
+            text: { [weak client] path in await client?.manualCheckText(path: path) },
+            record: { [weak client] path, status, note in
+                guard let client else { return ActionResult(ok: false, detail: "") }
+                return await client.boardManualOutcome(path: path, status: status, note: note)
+            },
+            settled: { [weak client] in await client?.refresh() })
+    }
 }
 
-/// What the Checks window is showing: the search, the filter, the page the
-/// daemon returned, the check being read and the note being typed.
+/// What the Checks window is showing, the words typed for each check, and
+/// the answers on their way. Notes and ticks live as long as Dark Army runs
+/// and leave when their check is recorded.
 @MainActor
 final class ManualChecksWindowState: ObservableObject {
     @Published var query = ""
-    @Published var filter = "all"
-    /// One enrolled project's checks (Settings → Projects → Checks), or
-    /// `""` for every project's (a card window's Open in Checks).
+    @Published var filter = ChecksRules.Filter.open
+    /// One enrolled project's checks, or `""` for every project's.
     @Published var root = ""
-    @Published var report = ManualChecksReport()
-    @Published var selected: String?
-    @Published var document: ManualCheckDocument?
-    @Published var loading = false
-    @Published var detail = ""
-    @Published var noteDraft = ""
-    @Published var recording = false
+    @Published private(set) var report: ManualChecksReport?
+    /// Why there is no report; "" while there is one or one is coming.
+    @Published private(set) var problem = ""
+    @Published private(set) var selected: String?
+    @Published private(set) var document: ManualCheckDocument?
+    @Published private var notes: [String: String] = [:]
+    @Published private var ticks: [String: Set<Int>] = [:]
+    /// The words under a check: recorded, refused, answered elsewhere.
+    @Published private(set) var said: [String: Said] = [:]
+    @Published private(set) var recording: Set<String> = []
+    /// Steps to put the caret in the search box.
+    @Published var searchRequest = 0
+    @Published var searching = false
 
-    /// The entry the reader is showing, off the current page.
-    var selectedEntry: ManualCheckEntry? {
-        guard let selected else { return nil }
-        return report.checks.first { $0.path == selected }
+    struct Said: Equatable {
+        var words = ""
+        var refused = false
     }
 
-    /// A fresh opening: the previous page, reader and note go, so a press
-    /// can never land on a check that is no longer on screen.
-    func reset() {
-        report = ManualChecksReport()
-        selected = nil
+    private let calls: ChecksCalls
+    let presses: LookPresses
+    /// The chosen check as last read, kept while a search hides its row.
+    private var held: ManualCheckEntry?
+    /// Whether the chosen check was asked for by its path and may be missing.
+    private var asked = false
+    private var turn = 0
+    private var watching: AnyCancellable?
+
+    init(calls: ChecksCalls, presses: LookPresses? = nil) {
+        self.calls = calls
+        self.presses = presses ?? .shared
+        // A held answer is said on its check, and an Undo takes it away.
+        watching = self.presses.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    // MARK: - Opening and choosing
+
+    /// A fresh opening, un-narrowed. Aimed at a file, the search, the filter
+    /// and the project go, so the check is always on the list.
+    func open(root: String, path: String) {
+        query = ""
+        searching = false
+        filter = path.isEmpty ? .open : .all
+        self.root = path.isEmpty ? root : ""
+        report = nil
+        problem = ""
         document = nil
-        loading = false
-        detail = ""
-        noteDraft = ""
-        recording = false
+        held = nil
+        said = said.filter { recording.contains($0.key) }
+        selected = path.isEmpty ? nil : path
+        asked = !path.isEmpty
+    }
+
+    func choose(_ path: String) {
+        guard path != selected else { return }
+        selected = path
+        asked = false
+        document = nil
+        held = report?.checks.first { $0.path == path }
+    }
+
+    func choose(project root: String) {
+        guard root != self.root else { return }
+        self.root = root
+        report = nil
+        selected = nil
+        held = nil
+        document = nil
+    }
+
+    var entries: [ManualCheckEntry] { report?.checks ?? [] }
+
+    var entry: ManualCheckEntry? {
+        guard let selected else { return nil }
+        return entries.first { $0.path == selected } ?? (held?.path == selected ? held : nil)
+    }
+
+    /// The asked check is not among all of them.
+    var isGone: Bool {
+        guard selected != nil, entry == nil, let report else { return false }
+        return !report.truncated && query.isEmpty
+    }
+
+    func note(_ path: String) -> String { notes[path] ?? "" }
+
+    func setNote(_ path: String, _ words: String) {
+        notes[path] = String(words.prefix(ManualCheckRules.noteLimit))
+    }
+
+    func ticked(_ path: String) -> Set<Int> { ticks[path] ?? [] }
+
+    func setTicked(_ path: String, _ steps: Set<Int>) { ticks[path] = steps }
+
+    // MARK: - Reading
+
+    /// The whole list of the project under the search; the filter is drawn
+    /// here, so the number of open ones is always known. A stale answer, the
+    /// person having typed on, is dropped.
+    func load() async {
+        turn += 1
+        let mine = turn
+        let fetched = await calls.list(root, query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard mine == turn else { return }
+        guard let fetched, fetched.available else {
+            report = nil
+            problem = fetched.map { $0.reason.isEmpty ? ManualCheckRules.unavailableLine : $0.reason }
+                ?? ManualCheckRules.fetchFailedLine
+            return
+        }
+        problem = ""
+        report = fetched
+        if let found = fetched.checks.first(where: { $0.path == selected }) {
+            held = found
+        } else if query.isEmpty, !fetched.truncated {
+            held = nil
+            if !asked { selected = nil }
+        }
+        if selected == nil, query.isEmpty,
+           let first = ChecksRules.groups(fetched.checks, filter: filter).first?.entries.first {
+            choose(first.path)
+        }
+    }
+
+    func retry() async {
+        problem = ""
+        await load()
+    }
+
+    func loadDocument() async {
+        guard let path = selected else { return }
+        let fetched = await calls.text(path)
+        guard selected == path else { return }
+        document = fetched ?? {
+            var failed = ManualCheckDocument()
+            failed.reason = ManualCheckRules.fetchFailedLine
+            return failed
+        }()
+    }
+
+    // MARK: - Answering
+
+    /// Whether an answer to this check waits with Undo.
+    func isHeld(_ path: String) -> Bool { ChecksRules.isAnswer(presses.current?.id, to: path) }
+
+    /// Holds the answer for the Undo, then sends it. The other answer to the
+    /// same check drops the held one, which would otherwise be sent first.
+    func answer(_ entry: ManualCheckEntry, status: String) {
+        let path = entry.path
+        guard ManualCheckRules.mayRecord(entry), !recording.contains(path) else { return }
+        let words = ManualCheckRules.clampedNote(note(path))
+        let root = self.root
+        said[path] = nil
+        if isHeld(path) { presses.discard() }
+        presses.press(id: ChecksRules.pressId(path, status),
+                      words: status == "passed" ? "The check passed" : "The check failed",
+                      counts: .other) { [self] in
+            recording.insert(path)
+            LastSends.run { await self.send(path, status: status, note: words, root: root) }
+        }
+    }
+
+    /// Read again by its path first: answered elsewhere, nothing is sent. A
+    /// read that fails holds nothing back, for the daemon checks the file
+    /// itself before it writes.
+    private func send(_ path: String, status: String, note: String, root: String) async {
+        defer { recording.remove(path) }
+        if let now = await calls.list(root, ""), now.available {
+            if let entry = now.checks.first(where: { $0.path == path }) {
+                guard ManualCheckRules.mayRecord(entry) else {
+                    said[path] = Said(words: entry.malformed
+                                      ? ChecksRules.under(entry, allProjects: false)
+                                      : ChecksRules.answeredElsewhere(entry), refused: true)
+                    await reload(path)
+                    return
+                }
+            } else if !now.truncated {
+                said[path] = Said(words: ChecksRules.gone, refused: true)
+                await reload(path)
+                return
+            }
+        }
+        let result = await calls.record(path, status, note)
+        if result.ok {
+            notes[path] = nil
+            ticks[path] = nil
+            said[path] = Said(words: ManualCheckRules.recordedLine)
+        } else {
+            said[path] = Said(words: result.detail.isEmpty ? ManualCheckRules.fetchFailedLine
+                              : result.detail, refused: true)
+        }
+        await reload(path)
+        await calls.settled()
+    }
+
+    private func reload(_ path: String) async {
+        await load()
+        if selected == path { await loadDocument() }
+    }
+
+    // MARK: - Keys
+
+    /// Escape: the search, then the window.
+    func escape(close: () -> Void) {
+        if searching || !query.isEmpty {
+            query = ""
+            searching = false
+        } else {
+            close()
+        }
     }
 }
 
 struct ManualChecksWindowRoot: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: ManualChecksWindowState
-    var onReveal: ((String) -> Void)?
+    var onReveal: (String) -> Void = { _ in }
+    var onClose: () -> Void = {}
+    /// False draws what the state holds and asks for nothing (a picture).
+    var reads = true
 
     var body: some View {
-        ManualChecksView(client: client, state: state, onReveal: onReveal)
+        ManualChecksView(client: client, state: state, onReveal: onReveal, reads: reads)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.bg)
-            .preferredColorScheme(.dark)
+            .overlay(alignment: .bottom) {
+                LookHostToast(host: ManualChecksWindowController.look.name, presses: state.presses)
+            }
+            .background { LookEscapeKey { state.escape(close: onClose) } }
+            .background(Look.canvas)
+            .ignoresSafeArea()
     }
 }
 
-/// One reused Checks window. `LibraryWindowController`'s shape: never a
-/// second window; `forceClose` from hide and windowWillClose; its occlusion
-/// feeds the panel's SSE gate.
+/// The one window of the checks by hand.
 @MainActor
-final class ManualChecksWindowController: NSObject, NSWindowDelegate {
-    private let client: DaemonClient
-    let state = ManualChecksWindowState()
-    private var window: NSWindow?
-    private var placed = false
-    private var scaleHost: ScaleHostView?
+final class ManualChecksWindowController: LookScaledWindowController {
+    static let look = LookWindowStyle(name: "checks", title: "Manual checks",
+                                      open: NSSize(width: 1_000, height: 680),
+                                      least: NSSize(width: 760, height: 620), scaled: true)
 
-    var onOcclusionChange: (() -> Void)?
-    var screenHint: (() -> NSScreen?)?
+    let state: ManualChecksWindowState
     /// Reveal a card on the board — `BoardState.requestReveal` behind it.
     var onReveal: ((String) -> Void)?
 
-    init(client: DaemonClient) {
-        self.client = client
-        super.init()
+    init(client: DaemonClient, calls: ChecksCalls? = nil) {
+        self.state = ManualChecksWindowState(calls: calls ?? .live(client))
+        super.init(client: client, style: Self.look)
     }
 
-    /// Open the window on one enrolled project's checks (`root`), or on
-    /// every project's, or aim the reader at one file (a card window's
-    /// **Open in Checks**). Aiming at a file clears the search, the filter
-    /// and the project, so the chosen check is always on the list.
-    func present(root: String = "", path: String = "") {
-        state.reset()
-        state.root = root
-        // Every opening starts un-narrowed: a search or filter left over from
-        // another project's list would open this one on "No manual checks match."
-        state.query = ""
-        state.filter = "all"
-        if !path.isEmpty {
-            state.selected = path
-            state.root = ""
+    override func content() -> AnyView {
+        AnyView(ManualChecksWindowRoot(
+            client: client, state: state,
+            onReveal: { [weak self] id in self?.onReveal?(id) },
+            onClose: { [weak self] in self?.close() }))
+    }
+
+    /// Open on one enrolled project's checks (`root`), on every project's, or
+    /// aimed at one file (a card's **Open in Checks**), whatever was narrowed.
+    func present(root: String = "", path: String = "", front: Bool = true) {
+        state.open(root: root, path: path)
+        let project = state.root.isEmpty ? ""
+            : LibraryProject.named(state.root, in: client.snapshot).name
+        show(title: project.isEmpty ? "Manual checks" : "Manual checks — \(project)",
+             front: front)
+        // The file too: on the check that was already on show the view's own
+        // read would not start, for its key is the same.
+        Task {
+            await state.load()
+            await state.loadDocument()
         }
-        let win = ensureWindow()
-        let label = client.snapshot.enrollment.enrolled.first {
-            $0.root == state.root
-        }?.label ?? ""
-        win.title = state.root.isEmpty
-            ? "Manual checks"
-            : "Manual checks — \(label.isEmpty ? state.root : label)"
-        if win.isMiniaturized { win.deminiaturize(nil) }
-        if !placed { placeCentred(win) } else { reclamp(win) }
-        placed = true
-        win.makeKeyAndOrderFront(nil)
-        Task { await ManualChecksView.load(client: client, state: state) }
-        // Re-aiming at the check already shown leaves the reader's
-        // `.task(id:)` unchanged, so it would never refetch the text that
-        // `reset()` just cleared — fetch it here.
-        if !path.isEmpty {
-            Task { await ManualChecksView.loadDocument(client: client, state: state) }
-        }
-    }
-
-    @discardableResult
-    private func ensureWindow() -> NSWindow {
-        if let window { return window }
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0,
-                                width: ManualChecksWindowMetrics.minWidth,
-                                height: ManualChecksWindowMetrics.minHeight),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: false)
-        win.identifier = NSUserInterfaceItemIdentifier("bob-manual-checks")
-        let hosting = NSHostingView(
-            rootView: ManualChecksWindowRoot(
-                client: client, state: state,
-                onReveal: { [weak self] id in self?.onReveal?(id) }).signalLook(client))
-        let host = ScaleHostView(hosting: hosting)
-        scaleHost = host
-        win.contentView = host
-        win.delegate = self
-        win.level = .normal
-        win.isReleasedWhenClosed = false
-        let factor = PanelScale.factor(client.context.settings.panelScale)
-        host.factor = factor
-        setContentMinSize(win, factor: factor)
-        win.backgroundColor = Theme.nsBg
-        win.isOpaque = true
-        win.collectionBehavior = [.moveToActiveSpace]
-        win.appearance = NSAppearance(named: .darkAqua)
-        window = win
-        return win
-    }
-
-    private func placeCentred(_ win: NSWindow) {
-        guard let screen = screenHint?() ?? win.screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
-        let factor = PanelScale.factor(client.context.settings.panelScale)
-        let size = NSSize(width: ManualChecksWindowMetrics.minWidth * factor,
-                          height: ManualChecksWindowMetrics.minHeight * factor)
-        let frame = NSRect(x: (visible.midX - size.width / 2).rounded(),
-                           y: (visible.midY - size.height / 2).rounded(),
-                           width: size.width, height: size.height)
-        win.setFrame(PanelPlacement.clamped(frame, to: visible, scale: factor),
-                     display: false)
-    }
-
-    private func reclamp(_ win: NSWindow) {
-        guard let screen = win.screen ?? NSScreen.main else { return }
-        let factor = PanelScale.factor(client.context.settings.panelScale)
-        var frame = win.frame
-        frame.size.width = max(frame.width, ManualChecksWindowMetrics.minWidth * factor)
-        frame.size.height = max(frame.height, ManualChecksWindowMetrics.minHeight * factor)
-        let clamped = PanelPlacement.clamped(frame, to: screen.visibleFrame,
-                                             scale: factor)
-        if clamped != win.frame { win.setFrame(clamped, display: win.isVisible) }
-    }
-
-    func applyScale(_ percent: Int) {
-        let factor = PanelScale.factor(percent)
-        guard (scaleHost?.factor ?? -1) != factor else { return }
-        scaleHost?.factor = factor
-        guard let win = window else { return }
-        setContentMinSize(win, factor: factor)
-        if win.isVisible || placed { reclamp(win) }
-    }
-
-    private func setContentMinSize(_ win: NSWindow, factor: CGFloat) {
-        let wanted = NSSize(width: ManualChecksWindowMetrics.minWidth * factor,
-                            height: ManualChecksWindowMetrics.minHeight * factor)
-        let visible = (screenHint?() ?? win.screen ?? NSScreen.main)?
-            .visibleFrame.size ?? wanted
-        win.contentMinSize = PanelScale.cappedContentMinSize(wanted, visible: visible)
-    }
-
-    func owns(_ candidate: NSWindow?) -> Bool {
-        guard let candidate, let window else { return false }
-        return candidate === window
-    }
-
-    var isKey: Bool { window?.isKeyWindow == true }
-
-    var isVisiblyOnScreen: Bool {
-        guard let window, window.isVisible else { return false }
-        return window.occlusionState.contains(.visible)
-    }
-
-    func forceClose() {
-        guard let window else { return }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.close()
-    }
-
-    func windowWillClose(_ notification: System.Notification) {
-        _ = notification
-        onOcclusionChange?()
-    }
-
-    func windowDidChangeOcclusionState(_ notification: System.Notification) {
-        _ = notification
-        onOcclusionChange?()
-    }
-
-    func windowDidMiniaturize(_ notification: System.Notification) {
-        _ = notification
-        onOcclusionChange?()
-    }
-
-    func windowDidDeminiaturize(_ notification: System.Notification) {
-        _ = notification
-        onOcclusionChange?()
     }
 }

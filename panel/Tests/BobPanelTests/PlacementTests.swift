@@ -187,6 +187,25 @@ final class PlacementTests: XCTestCase {
         }
     }
 
+    /// Checks and Flags open where they were left, and each keeps its own.
+    @MainActor
+    func testTheChecksAndTheFlagsKeepTheirFrames() throws {
+        let client = DaemonClient()
+        let windows: [LookScaledWindowController] = [
+            ManualChecksWindowController(client: client), FlagsWindowController(client: client)]
+        for controller in windows {
+            controller.show(title: "T", front: false)
+            let window = try XCTUnwrap(controller.window)
+            XCTAssertTrue(controller.owns(window))
+            var frame = window.frame
+            frame.size.width -= 40
+            window.setFrame(frame, display: false)
+            controller.forceClose()
+            XCTAssertEqual(PanelPlacement.windowFrame(controller.style.name), frame)
+        }
+        XCTAssertEqual(Set(windows.map(\.style.name)), ["checks", "flags"])
+    }
+
     @MainActor
     func testAKeptFrameOffScreenIsBroughtBackUnscaled() throws {
         let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)

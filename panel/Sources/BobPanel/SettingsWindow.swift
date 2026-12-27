@@ -166,7 +166,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         state.dropSheet()
         state.refusals = [:]
         actions.accessLog.rest()
-        LookPresses.shared.toastHost = ""
+        leaveToast()
         // A page belongs to this opening: the next one starts on the
         // settings themselves.
         state.page = nil
@@ -210,7 +210,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         _ = notification
         // A question's pop-up takes the keyboard and is still this window.
         DispatchQueue.main.async { [weak self] in
-            if self?.isKey != true { LookPresses.shared.toastHost = "" }
+            if let self, !self.isKey { self.leaveToast() }
+        }
+    }
+
+    /// Only its own name goes: the window that took the keyboard wrote its own.
+    private func leaveToast() {
+        if LookPresses.shared.toastHost == LookPresses.settingsHost {
+            LookPresses.shared.toastHost = ""
         }
     }
 

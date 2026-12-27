@@ -103,6 +103,7 @@ struct WindowToolbar: View {
     let onFind: () -> Void
     let onShortcuts: () -> Void
     let onFlags: () -> Void
+    var onManualChecks: () -> Void = {}
     let onSettings: () -> Void
     let onSearchFocus: (Bool) -> Void
     /// Nil draws no "+": nothing can be started.
@@ -407,7 +408,8 @@ struct WindowToolbar: View {
     private var moreList: some View {
         VStack(alignment: .leading, spacing: 2) {
             moreRow("Keyboard Shortcuts", WindowCommands.glyph(.shortcuts), onShortcuts)
-            moreRow("Flags", "", onFlags)
+            moreRow("Manual Checks", WindowCommands.glyph(.manualChecks), onManualChecks)
+            moreRow("Flags", WindowCommands.glyph(.flags), onFlags)
             moreRow("Settings…", WindowCommands.glyph(.settings), onSettings)
             moreRow("Stop Everything…", "", WindowMenus.postStopAsk)
         }

@@ -38,6 +38,10 @@ extension Foundation.Notification.Name {
     /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
     /// the window is this process's and a view has no handle on `AppDelegate`.
     static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
+    /// The checks by hand (`ManualChecksWindow.swift`), the chosen project's
+    /// folder as its object, "" for every project's.
+    static let panelOpenManualChecks =
+        Foundation.Notification.Name("bob.panelOpenManualChecks")
     /// Open the Library's hard rules at one root (the notification's object),
     /// with where the press came from in `userInfo["via"]`
     /// (`requestHardRules`); `panelOpenFlags`' copy and for its reason.

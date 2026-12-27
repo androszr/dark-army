@@ -49,8 +49,8 @@ final class LookPresses: ObservableObject {
 
     static let shared = LookPresses()
 
-    /// The window that draws the toast: "" the main one, else Settings while
-    /// it has the keyboard.
+    /// The window that draws the toast: "" the main one, else Settings, Checks
+    /// or Flags while it has the keyboard.
     @Published var toastHost = ""
     static let settingsHost = "settings"
 

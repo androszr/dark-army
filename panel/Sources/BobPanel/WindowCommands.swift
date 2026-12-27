@@ -15,7 +15,7 @@ enum WindowCommand: Hashable {
     case allProjects, pickProject
     case back, forward, nextWaiting, needsList, find, searchView
     case column, sidebar, bigger, smaller, actualSize, fullScreen
-    case shortcuts, flags, settings, newCard, newTerminal, closeWindow
+    case shortcuts, manualChecks, flags, settings, newCard, newTerminal, closeWindow
     case closeTerminal
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
@@ -254,8 +254,11 @@ enum WindowCommands {
         Row(command: .shortcuts, title: "Keyboard Shortcuts",
             keys: [.command("/")], menu: .app, group: .window,
             analytics: "toggle_keys"),
-        Row(command: .flags, title: "Flags", keys: [], menu: .app, group: .window,
-            analytics: "flags"),
+        Row(command: .manualChecks, title: "Manual Checks",
+            keys: [.command("k", shift: true)], menu: .app, group: .window,
+            analytics: "manual_checks"),
+        Row(command: .flags, title: "Flags", keys: [.command("f", shift: true)],
+            menu: .app, group: .window, analytics: "flags"),
         Row(command: .settings, title: "Settings…", keys: [.command(",")],
             menu: .app, group: .window, analytics: "settings"),
         Row(command: .newCard, title: "New Card", keys: [.command("n")],

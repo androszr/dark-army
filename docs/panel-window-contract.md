@@ -443,6 +443,17 @@ resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose` `forc
 The key monitor's guard for it sits beside the card-window guard (`owns()` narrow, `isKey` total, below the sheet test) and takes Escape alone: it leaves the
 note being edited, else closes the window.
 
+**Checks (⇧⌘K) and Flags (⇧⌘F) are one kind of window** (`LookScaledWindowController`): made by `LookWindowStyle`, scaled, one of each, opened where it was
+left (`window_frames` in `panel-position.json`), clamped on every show, force-closed by both hide paths after the held press was flushed, ORed into
+`publishSeen()`. `owns` and `isKey` count a question hanging off the window. While one has the keyboard it draws the held press (`LookPresses.toastHost`).
+Escape clears the search, then closes. ⇧⌘K opens the checks of the one project chosen in the sidebar, else of all.
+
+**Checks by hand** (`ManualChecksView`, words in `ChecksRules`): what is still open first; filters Open, Passed, Failed and All, a search, a project. A check
+asked for by its path is shown whatever was narrowed, or the page says it is not there any more. The open one is answered in the card's own block
+(`CardCheckBlock`; ⌘⏎ is Passed). An answer is held as `check:<path>:<status>` in `LookPresses.shared`, the other answer taking its place; when it goes, the
+check is read again and one answered elsewhere sends nothing. "Recorded" is said only after the daemon's answer. Notes and ticks stay with their check until
+it is recorded or Dark Army quits.
+
 ## One empty state, a bare prompt, a contrast swap
 
 Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by `host/tests/test_mac_rail_bar_and_empty_states.py` and `test_inbox_drawing.py`):

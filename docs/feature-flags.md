@@ -143,14 +143,25 @@ when its clock-free JSON changed. No menu-bar UI changes.
 
 ## The window
 
-**Flags** in the toolbar's *More* and in the app menu (`WindowCommands`' `.flags`) posts `.panelOpenFlags`; `AppDelegate` presents
-`FlagsWindowController` (`LibraryWindowController`'s shape, ORed into
+**Flags** (⇧⌘F) in the toolbar's *More* and in the app menu (`WindowCommands`' `.flags`) posts `.panelOpenFlags`; `AppDelegate` presents
+`FlagsWindowController` (`LookScaledWindowController`, ORed into
 `seenNow()`, force-closed on both hide paths, scaled, guarded in
-`KeyMonitor`). `FlagsView` lists every flag with the daemon's `summary`, edits
+`KeyMonitor`). `FlagsView` lists the flags by project with one line made from
+each flag's own fields (`FlagsRules.line`), and edits
 one (key editable only when new, description, code location, on/off,
 projects, on-from version and commit, audiences, people) and draws "Where it is
 on" from `GET /api/flags`, fetched when the window opens and when the section's
-revision or a project's `head` moves while it is visible. It decides nothing.
+revision or a project's `head` moves while it is visible. Whether a flag is on
+and why are the daemon's words.
+
+**Typed words are never dropped unasked** (`FlagsWindowState`). Choosing another
+flag, or the plus button, with unsaved words asks "Leave without saving?" once.
+Closing or hiding asks nothing: the draft stays in memory, marked *Not saved
+yet*. A refused save draws the stored flag and offers **Show what I typed**
+until the next save; a flag deleted elsewhere leaves its words as a new flag.
+**Delete…** asks one question and sends the revision that was read; its answer
+is `settings_question_answered` with `delete_flag`. No project left is every
+project, as the daemon reads it, and the window says so.
 
 ## Not built
 

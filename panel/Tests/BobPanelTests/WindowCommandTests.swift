@@ -37,6 +37,24 @@ final class WindowCommandTests: XCTestCase {
         }
     }
 
+    /// ⇧⌘K and ⇧⌘F open the two windows; ⌘K and ⌘F keep their own.
+    @MainActor
+    func testTheChecksAndTheFlagsHaveAKeyEach() {
+        XCTAssertEqual(press(40, "K", command: true, shift: true), .manualChecks)
+        XCTAssertEqual(press(3, "F", command: true, shift: true), .flags)
+        XCTAssertEqual(press(40, "k", command: true), .find)
+        XCTAssertEqual(press(3, "f", command: true), .searchView)
+        XCTAssertEqual(WindowCommands.glyph(.manualChecks), "⇧⌘K")
+        XCTAssertEqual(WindowCommands.glyph(.flags), "⇧⌘F")
+        let menu = NSMenu()
+        WindowMenus(nav: WindowNav(), keys: KeyRouter(), window: { nil }, show: {})
+            .addAppItems(to: menu)
+        XCTAssertTrue(menu.items.map(\.title).contains("Manual Checks"))
+        XCTAssertEqual(ChecksRules.root(["/a"], chosen: ["a"]), "/a")
+        XCTAssertEqual(ChecksRules.root(["/a", "/b"], chosen: ["a", "b"]), "")
+        XCTAssertEqual(ChecksRules.root(["/a"], chosen: []), "")
+    }
+
     func testAHostedTerminalKeepsItsControlKeys() {
         XCTAssertNil(press(WindowKey.digitCodes[1]!, "1", control: true, terminal: true))
         XCTAssertEqual(press(40, "k", command: true, terminal: true), .find)

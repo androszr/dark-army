@@ -589,8 +589,8 @@ rule*. Every typed word and the page live in `CardWindowModel`, never in a
 page. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
-**Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
-Settings → Projects), where Mark checked is hidden.
+**Open in Checks** (the Checks window, ⇧⌘K,
+`docs/panel-window-contract.md`), where Mark checked is hidden.
 **Done-card review and merge**: `CardMerge.swift` (pinned with the phone's),
 `docs/card-worktrees.md`.
 

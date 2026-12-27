@@ -41,9 +41,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             .store(in: &watching)
     }
 
-    /// The app menu's two additions, above Settings.
+    /// The app menu's additions, above Settings.
     func addAppItems(to menu: NSMenu) {
         add(.shortcuts, to: menu)
+        add(.manualChecks, to: menu)
         add(.flags, to: menu)
         menu.addItem(stopItem())
     }

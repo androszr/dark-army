@@ -334,7 +334,7 @@ switch sections.
 | **Board** | Starting (*Dark Army may start sessions*, off makes Start absent everywhere, with *Agents per project*, *Start queued cards automatically* and *Dark Army's own terminal* dimmed while it is off), what happens while agents work (*Session channel*, *Compact full sessions*), finishing, how the board looks and where it is kept. |
 | **Accounts** | The Claude accounts sessions sign in as: *Automatic* starts on Main, or on the first other account under 90% of its five-hour window; see [docs/launch-accounts.md](launch-accounts.md). |
 | **Models** | A table of which model each assistant runs on for Start, Refine and the helpers, machine-wide (each project has its own under **Projects**), the local models and the **Model router** (off until you turn it on; see [docs/local-model.md](local-model.md), *The model router*). |
-| **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Checks*, its own model table and un-enrol. |
+| **Projects** | Enrolled folders as a list, *Enrol a folder…*, and for the chosen one its agent pack, *Knowledge*, *Manual Checks* (⇧⌘K), its own model table and un-enrol. |
 | **Devices** | *Pair a device…* and per phone its away window, *Answer from the Lock Screen* and Un-pair (for the bot its Read and Write access: Off / 1 hour / 6 hours / 24 hours / No timer), then what works on this Wi-Fi and away from home. |
 | **Security** | Open alerts about refused tries, each with *That was me*, and every refused try in a table. |
 | **This Mac** | The build line and *Rebuild*, *Restart*, *Quit*, **Night maintenance**, and *Stop everything…*, which asks first ([docs/kill-switch.md](kill-switch.md)). |
