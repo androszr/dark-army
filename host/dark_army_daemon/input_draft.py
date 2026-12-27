@@ -7,6 +7,7 @@ keys, compare two texts. No I/O and no clock: the caller passes `now`. A
 """
 from __future__ import annotations
 
+import unicodedata
 from typing import NamedTuple, Optional
 
 EMPTY, DRAFT, UNREAD = "empty", "draft", "unread"
@@ -26,6 +27,26 @@ _BLANKS = ("", " ", "\u00a0")
 class Reading(NamedTuple):
     state: str
     text: str = ""
+    #: Rows under the last row holding words, inside the box; None where that
+    #: row is filled to the edge (a wrapped cursor looks like a line break).
+    breaks: Optional[int] = None
+    #: The box's first rows have scrolled off.
+    partial: bool = False
+
+
+#: What Claude Code 2.1.352 draws above its box while a prompt or a question
+#: waits and words are in the box (measured 27 Dec 2026).
+#: With ctrl+s bound, `· ctrl+s to stash` follows it.
+ANSWER_HINT = "Send or clear your message to answer"
+#: The shortest start of it a cut-off line still names.
+_HINT_CUT = "Send or clear your"
+#: Rows above the box's upper rule the hint is looked for on, up to the
+#: nearest rule: a notice may sit between the two (measured: four rows of one
+#: at 32 columns).
+_HINT_ROWS = 12
+#: Rows the upper rule needs over it before a hint that is up must be in
+#: sight.
+_HINT_ROOM = 8
 
 
 class Keys(NamedTuple):
@@ -87,6 +108,7 @@ def read(screen) -> Reading:
     cursor = screen.cursor
     words: list = []
     content = False
+    last_row, last_col = -1, 0
     for x, y, (ch, _fg, _bg, attr) in cells:
         if attr & _DIM:
             continue
@@ -95,13 +117,68 @@ def read(screen) -> Reading:
         words.append(ch)
         if ch not in _BLANKS:
             content = True
+            last_row, last_col = y, x
     text = "".join(words).strip()
-    if shell:
-        # Words typed there would run as a shell command.
-        return Reading(DRAFT, text)
-    if content:
-        return Reading(DRAFT, text)
-    return Reading(EMPTY if top is not None else UNREAD)
+    partial = top is None
+    breaks = None
+    if content and last_col < len(lines[last_row]) - 3:
+        breaks = bottom - 1 - last_row
+    # Words typed into a `!` box would run as a shell command.
+    if shell or content:
+        return Reading(DRAFT, text, breaks, partial)
+    return Reading(EMPTY if top is not None else UNREAD, "", None, partial)
+
+
+def _top_rule(screen) -> Optional[int]:
+    """The row of the box's upper rule, or None where it has scrolled off."""
+    _x, cy = screen.cursor
+    lines = screen.lines
+    return next((y for y in range(min(cy, len(lines)) - 1, -1, -1)
+                 if _is_rule(lines[y])), None)
+
+
+def hint_hidden(screen) -> bool:
+    """Whether the hint, if it were up, might not be seen: it sits above the
+    box, with any notice between, so the upper rule needs room over it."""
+    top = _top_rule(screen)
+    return top is None or top < _HINT_ROOM
+
+
+def answer_hint(screen) -> bool:
+    """Whether the screen says an answer is wanted first: the hint drawn above
+    the box. Only in its shape, so ordinary words that open the same way do
+    not count: the whole sentence ending its line or followed by `·`, or its
+    start on a line cut off (`…`, or at the right edge)."""
+    top = _top_rule(screen)
+    if top is None:
+        return False
+    rows = list(screen.lines[max(0, top - _HINT_ROWS):top])
+    for y in range(len(rows) - 1, -1, -1):
+        if _is_rule(rows[y]):
+            del rows[:y + 1]
+            break
+    wanted, shortest = fold(ANSWER_HINT), len(fold(_HINT_CUT))
+    for i in range(len(rows)):
+        said = ""
+        for row in rows[i:]:          # the sentence may wrap
+            text = _line(row)
+            piece = fold(text)
+            if not piece:
+                break
+            said += piece
+            cut = said.endswith("\u2026")
+            head = said[:-1] if cut else said
+            if wanted.startswith(head):
+                if len(head) >= shortest and (cut or head == wanted
+                                              or len(text) >= len(row) - 3):
+                    return True
+            elif head.startswith(wanted):
+                if head[len(wanted):].startswith("\u00b7"):
+                    return True
+                break             # other words; the hint may be further down
+            else:
+                break
+    return False
 
 
 # --- the person's keys --------------------------------------------------------
@@ -188,10 +265,18 @@ def after_keys(keys: Optional[Keys], data: bytes, now: float) -> Keys:
 # --- comparing ------------------------------------------------------------
 
 
+def fold(text: str) -> str:
+    """`text` as compared: composed form, no white space, no zero-width,
+    format or control characters."""
+    return "".join(c for c in unicodedata.normalize("NFC", str(text or ""))
+                   if not c.isspace()
+                   and unicodedata.category(c) not in ("Cf", "Cc"))
+
+
 def same_words(box: str, own: str) -> bool:
     """Whether the box shows `own`, however it wrapped."""
-    shown = "".join(str(box or "").split())
-    words = "".join(str(own or "").split())
+    shown = fold(box)
+    words = fold(own)
     if not shown:
         return False
     return shown == words or (len(shown) >= OWN_PIECE_CHARS and shown in words)
@@ -200,8 +285,8 @@ def same_words(box: str, own: str) -> bool:
 def holds_line(box: str, line: str) -> bool:
     """Whether the box holds the whole of `line`: exactly it, or, where the
     line is long enough to name itself, with other words around it."""
-    shown = "".join(str(box or "").split())
-    words = "".join(str(line or "").split())
+    shown = fold(box)
+    words = fold(line)
     if not words:
         return False
     return shown == words or (len(words) >= OWN_PIECE_CHARS and words in shown)

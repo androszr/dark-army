@@ -9399,7 +9399,9 @@ class BoardVerbsMixin:
             self._lead_own_untyped(sid)
         if dropped:
             left = bool(result and result.get("typedNotSent"))
-            if left and self._input_line_still_clear(sid):
+            if (left and self._input_line_still_clear(sid)
+                    and not self._answer_hint_on(
+                        self._pty_handle_for(sid) or "")):
                 # No dialog owns the line: take the unsent words off it.
                 cleared = await session_io.send_text(
                     pid, "", _D.INPUT_LINE_CLEAR, newline=False)

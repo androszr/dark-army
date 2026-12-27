@@ -179,6 +179,18 @@ def _no_real_footprints(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_typed_lines_carried_over():
+    """`typed_line.RECORDS` and `session_io`'s watch are module-wide, as one
+    daemon's are; no test inherits another's."""
+    from dark_army_daemon import session_io, typed_line
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
+    yield
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_sensors(monkeypatch):
     """A test's daemon never opens this Mac's `AppleSMC`; the reader's own
     tests hand it a fake transport (`test_machine_sensors.py`)."""
@@ -384,6 +396,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
                         raising=False)
     # The person's question queue (`chief.py`'s `load_queue`): the same rule.
     monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
+                        raising=False)
+    # A typed line not yet taken (`typed_line.py`): the same rule.
+    monkeypatch.setattr(paths, "TYPED_LINES_PATH", tmp_path / "typed-lines.json",
                         raising=False)
 
 

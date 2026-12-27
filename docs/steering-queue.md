@@ -42,6 +42,7 @@ the agent detail lists them (see the section on the agent detail, below).
 | `stuck_nudge` (the stuck-turn nudge's one fixed channel sentence, `_stuck_nudge_now`) | no | never (the policy re-decides next turn) | none |
 | `chief_briefing` (the Chief Agent's briefing where his tab has no channel), `lead_nudge` (the end-your-turn line to a waiting Lead) | no | never (the next pass re-decides) | none |
 | `permission_key` (Grok's digit), `raw` keys | no | never | none |
+| `line_finish` (one more Enter for a typed line whose own was swallowed, or clearing it; `docs/pty-broker-contract.md`) | no | never (the typed-line file re-decides) | none |
 
 A Chief Agent hand-off that replaces earlier ones is an ordinary `reply`
 typed mid-turn. The briefing and the nudge are awaited to the end
@@ -140,7 +141,7 @@ absent key means no button.
   listed only when two or more listable entries are in it, or one waits out a
   restart's settle pause (`steering.listable`), so an ordinary reply typed at
   once never appears and the page never flickers on it. `raw` and
-  `permission_key` are never listed.
+  `permission_key` and `line_finish` are never listed.
 - **Not delivered** entries are remembered **in memory only** for
   `UNDELIVERED_SECONDS` (the store's retention, 900): one the body refused or
   that failed, a replay dropped at its turn or by recovery (the tree's
