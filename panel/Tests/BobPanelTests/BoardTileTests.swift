@@ -178,7 +178,7 @@ final class BoardTileTests: XCTestCase {
             }
             defer { window.close() }
             window.settle(0.1)
-            let labels = window.labels()
+            let labels = window.words()
             for words in ["abcdef0", "3 commits", "Review, fix and merge?", "Cancel",
                           "Reviewing the branch…", "No places are free."] {
                 XCTAssertTrue(labels.contains(words), "\(width) \(words): \(labels)")
