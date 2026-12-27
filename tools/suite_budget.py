@@ -44,6 +44,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -1036,14 +1037,38 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
 _READING = re.compile(r"\s*([\d.]+)s (?:setup|call|teardown)\s+(tests/[^\[\s]+)")
 
 
-def time_again(root, keys):
+def clean_git():
+    """This environment with nothing in it that points git at another
+    repository, nor the person's own git settings."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return dict(env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def own_repository(tree):
+    """Makes an unpacked tree a repository: many tests ask git about theirs."""
+    for args in (["init", "-q", "--template="], ["add", "-A", "-f"],
+                 ["commit", "-q", "--no-verify", "-m", "base"]):
+        done = subprocess.run(
+            ["git", "-C", str(tree), "-c", "user.name=t",
+             "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
+             "-c", "maintenance.auto=false", "-c", "gc.auto=0", *args],
+            env=clean_git(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=120)
+        if done.returncode:
+            return False
+    return True
+
+
+def time_again(root, keys, python=None, env=None):
     """`{key: seconds}` of these host tests run alone, or {} when they could not
     be: too many for the time, or one is red."""
-    env = {k: v for k, v in os.environ.items()
+    if not keys:
+        return {}
+    env = {k: v for k, v in (os.environ if env is None else env).items()
            if k != "DARK_ARMY_BUDGET_TIMES" and not k.startswith("PYTEST_")}
     try:
         done = subprocess.run(
-            [_python(root), "-m", "pytest", "-vv", "--durations=0", "-p",
+            [python or _python(root), "-m", "pytest", "-vv", "--durations=0", "-p",
              "no:cacheprovider", *keys], cwd=str(Path(root) / "host"), env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=AGAIN_SECONDS)
@@ -1057,20 +1082,36 @@ def time_again(root, keys):
     return dict(took) if done.returncode == 0 else {}
 
 
-def read_again(root, found, measured, before):
+def read_again(root, found, measured, before, base, known):
     """`(measured, lines)` with the lower of two readings of each charged test.
     One that was there before and cannot be timed again is only said: a busy Mac
-    is no reason to hold a change that adds nothing."""
+    is no reason to hold a change that adds nothing. One that was there and has
+    no reference time yet is timed as it was at `base` too: only what it takes
+    longer than that is this change's."""
     dearest = sorted(found.read, key=found.read.get, reverse=True)
     again = time_again(root, dearest[:AGAIN_MOST])
+    unpriced = [k for k in again if k in before and not known(k)]
+    was = {}
+    if unpriced:
+        with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
+            if base_tree(root, base, dest) and own_repository(dest):
+                python, env = _python(root), clean_git()
+                was = time_again(dest, unpriced, python, env)
+                until = time.monotonic() + (0 if was else AGAIN_SECONDS)
+                for key in unpriced:  # one of them red there: each by itself
+                    if time.monotonic() < until:
+                        was.update(time_again(dest, [key], python, env))
     measured, lines = dict(measured), []
     for key in dearest:
-        if key in again:
-            measured[key] = min(measured[key], again[key] * found.factor)
+        if key in again and (key in was or key not in unpriced):
+            took = again[key] * found.factor
+            measured[key] = max(0.0, min(measured[key], took)
+                                - was.get(key, 0.0) * found.factor)
         elif key in before:
             measured[key] = 0.0
             lines.append("test budget: warning: slow in this run and not timed "
-                         "again, so not counted: %s" % key)
+                         "%s, so not counted: %s"
+                         % ("as it was before" if key in again else "again", key))
     return measured, lines
 
 
@@ -1278,7 +1319,8 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             if timed and found.read and found.seconds >= TINY:
                 there = {k for rel in changed if is_test_file(suite, rel)
                          for k in items_of(suite, rel, _at(root, base, rel))}
-                again, said = read_again(root, found, measured, there)
+                again, said = read_again(root, found, measured, there, base,
+                                         Table(suite, times).known)
                 found, lines = look(again, found.factor), lines + said
             lines.append("test budget: %s: %d tests added, %d taken out; "
                          "net %+d and %+.2f s" % (suite, found.added,
