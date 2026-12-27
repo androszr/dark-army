@@ -1626,12 +1626,7 @@ final class ChatPlaceKeeper {
             return
         }
         guard reading(), !held.isEmpty else {
-            let now = [scroll.contentSize.height, scroll.bounds.height,
-                       scroll.contentOffset.y, top(of: scroll)]
-            if held.isEmpty || now != seen {
-                capture()
-                seen = now
-            }
+            if held.isEmpty || sight(scroll) != seen { capture() }
             return
         }
         scroll.layoutIfNeeded()
@@ -1718,6 +1713,13 @@ final class ChatPlaceKeeper {
         held = ordered.map { Held(id: $0.id, y: $0.y) }
         shape = measure()
         offset = scroll.contentOffset.y
+        // Every capture says so, whichever way it came: a chat back at a spot
+        // seen long ago must not keep the places read somewhere else since.
+        seen = sight(scroll)
+    }
+
+    private func sight(_ scroll: UIScrollView) -> [CGFloat] {
+        [scroll.contentSize.height, scroll.bounds.height, scroll.contentOffset.y, top(of: scroll)]
     }
 
     private func measure() -> Shape {

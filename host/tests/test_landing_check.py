@@ -94,6 +94,35 @@ def test_the_host_suite_runs_always_in_the_queue_with_eight_workers(
     assert "merge check: 1 gate(s) passed" in out
 
 
+@pytest.mark.parametrize("branch_file, asleep", [
+    ("host/x.py", "test_tool.py"),          # nothing the tool's test reads
+    ("tools/tool.py", None),                # the tool itself
+    ("host/tests/conftest.py", None),       # any run at all
+])
+def test_the_test_tools_own_tests_sleep_until_something_they_read_changes(
+        tree, monkeypatch, capsys, branch_file, asleep):
+    real = (Path(lc.__file__).parents[1] / "host/tests/tooling_tier.py").read_text()
+    head, _, rest = real.partition("TOOLING: dict")
+    _commit(tree, "host/tests/tooling_tier.py", head + 'TOOLING = {"test_tool.py": '
+            '("tools/tool.py",)}\n' + rest[rest.index("\ndef _wakes"):])
+    _merge(tree, branch_file)
+    code, _keys, out, runner = _run(tree, monkeypatch, capsys)
+    assert code == 0
+    assert runner.ran[0][3].get("DARK_ARMY_TOOLING_ASLEEP") == asleep
+    assert ("1 test file(s) of the test tools left out" in out) == bool(asleep)
+    # A merge train is judged against the main line under all of its merges.
+    first = subprocess.run(["git", "-C", str(tree), "rev-list", "--max-parents=0", "HEAD"],
+                           capture_output=True, text=True).stdout.strip()
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys,
+                                      env={"PATH": ENV["PATH"],
+                                           "DARK_ARMY_LANDS_ON": first})
+    assert "DARK_ARMY_TOOLING_ASLEEP" not in runner.ran[0][3]
+    # No merge to compare: everything runs.
+    _git(tree, "checkout", "-q", "--detach", "card")
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys)
+    assert "DARK_ARMY_TOOLING_ASLEEP" not in runner.ran[0][3]
+
+
 @pytest.mark.parametrize("branch_file, main_file, expected", [
     ("panel/a.swift", "b.txt", ["host_tests", "panel_tests"]),
     ("host/x.py", "panel/b.swift", ["host_tests"]),
@@ -123,7 +152,7 @@ def test_the_phone_suite_takes_its_simulators_lock_inside_the_queue(
     at = argv.index("xcodebuild")
     assert argv[at - 5:at] == ["--", "/bin/bash", str(gate), "simulator", "--"]
     assert argv.index(str(tree / "tools/suite_lock.py")) < at - 5
-    assert argv[argv.index("-maximum-parallel-testing-workers") + 1] == "3"
+    assert not [word for word in argv if "parallel-testing" in word]  # the scheme's say
 
 
 def test_the_phone_is_never_started_outside_the_gate_helper(
@@ -509,7 +538,7 @@ def test_a_test_that_failed_under_load_passes_three_times_alone(
     assert code == 0 and len(runner.ran) == 4
     for _key, argv, _cwd, _env in runner.ran[1:]:
         assert argv[-1] == "tests/test_slow.py::test_a[x y]" and "-n" not in argv
-        assert "--front" in argv
+        assert not [word for word in argv if "suite_lock" in word]  # no turn each
     assert "merge check: passed on rerun: tests/test_slow.py::test_a[x y]" in out
     assert "needs its own card" not in out
 
@@ -521,6 +550,20 @@ def test_one_red_in_the_three_stops_the_merge(
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
     assert code == lc.EXIT_RED and "merge check: failed again" in out
     assert "merge check: host_tests failed (exit 1)" in out
+
+
+TIMED = "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt[local]"
+
+
+@pytest.mark.parametrize("others, code, runs", [([], 0, 1), (RED[:1], 0, 4)])
+def test_a_red_timing_test_is_told_and_never_counted(
+        tree, monkeypatch, tmp_path, capsys, others, code, runs):
+    runner = Again(_busy(), ["FAILED %s - late" % TIMED, *others,
+                             "%d failed, 9 passed in 5.00s" % (1 + len(others))])
+    got, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert (got, len(runner.ran)) == (code, runs)
+    assert "merge check: timing test failed, not counted: " + TIMED in out
+    assert not any(TIMED in argv for _k, argv, _c, _e in runner.ran[1:])
 
 
 def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):
@@ -535,7 +578,8 @@ def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):
 def test_what_the_card_changed_is_never_run_again(
         tree, monkeypatch, tmp_path, capsys, changed, text):
     if changed.endswith("test_slow.py"):
-        monkeypatch.setattr(lc, "card_changes", lambda root, own=changed: [own])
+        monkeypatch.setattr(lc, "card_changes",
+                            lambda root, _base, own=changed: [own])
         changed = "host/x.py"
     runner = Again(_busy(), RED)
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner, changed, text)
@@ -593,7 +637,6 @@ def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
     argv = runner.ran[0][1]
     assert argv[argv.index("-test-iterations") + 1] == "3"
     assert argv[argv.index("-test-repetition-relaunch-enabled") + 1] == "YES"
-    assert argv[argv.index("-parallel-testing-enabled") + 1] == "NO"
     assert "-only-testing:BobPhoneTests/ChatTests/testOne" in argv
 
 

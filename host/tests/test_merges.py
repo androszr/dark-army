@@ -272,6 +272,35 @@ def test_parse_verdict_reads_the_first_non_empty_line_only(text, want):
     assert merges.parse_verdict(text) == want
 
 
+@pytest.mark.parametrize("text,verdict,wait", [
+    ("VERDICT: SHIP\n\nfine", "ship", False),
+    ("VERDICT: STOP — red", "stop", False),
+    ("VERDICT: WAIT — the test queue is slow", "", True),
+    ("\n  verdict: wait", "", True),
+    ("VERDICT: WAITING", "", False),
+    ("Looks fine.\nVERDICT: WAIT", "", False),
+    ("", "", False),
+])
+def test_asked_to_wait_is_read_off_the_first_line_and_is_no_verdict(text, verdict,
+                                                                    wait):
+    assert merges.parse_verdict(text) == verdict
+    assert merges.asked_to_wait(text) is wait
+    if wait:
+        assert merges.answer_unusable(text) == ""
+
+
+def test_an_unreadable_answer_is_offered_all_three_forms():
+    said = merges.answer_unusable("The queue is slow.\n**VERDICT: WAIT**")
+    assert said == merges.REVIEW_NO_VERDICT_REFUSAL
+    for words in ("`VERDICT: SHIP`", "`VERDICT: STOP`", "`VERDICT: WAIT`",
+                  "only when a run never had its turn"):
+        assert words in said
+
+
+def test_a_slow_line_stop_has_its_own_cause():
+    assert merges.unjudged_cause(merges.REVIEW_SLOW_LINE_NOTE) == "slow test line"
+
+
 def test_review_current_and_notes():
     tip = "c" * 40
     assert merges.review_current(tip, tip)
@@ -1020,3 +1049,39 @@ def test_the_branch_of_a_group_is_made_at_a_tip():
 def test_only_repairs_lines_for_members_are_named():
     log = b"fix\n\nRepairs: 0a1b2c3d\n\x1eother\n\nRepairs: ffffffff\n\x1e"
     assert merges.parse_repairs(log) == {"0a1b2c3d", "ffffffff"}
+
+
+# --- a passed review kept over a stop that was the machine's -----------------
+
+_KEPT_TIP = "a" * 40
+_KEPT_CARD = {"review_verdict": "ship", "review_tip": _KEPT_TIP,
+              "merge_state": "blocked", "merge_note": "Busy."}
+_KEPT_RECORD = {"cause": "lock", "tip": _KEPT_TIP, "note": "Busy."}
+
+
+@pytest.mark.parametrize("cause", ["lock", "timed_out", "moved"])
+def test_kept_review_holds_for_the_three_causes(cause):
+    assert merges.kept_review(_KEPT_CARD,
+                              {**_KEPT_RECORD, "cause": cause}) == cause
+
+
+@pytest.mark.parametrize("card, record", [
+    ({}, {"cause": "red"}), ({}, {"cause": ""}), ({}, {"cause": ["lock"]}),
+    ({"review_verdict": "stop"}, {}), ({"review_verdict": ""}, {}),
+    ({"merge_state": ""}, {}), ({"merge_state": "conflict"}, {}),
+    ({"merge_state": "checks_failed"}, {}), ({"merge_state": "merged"}, {}),
+    ({"review_tip": "b" * 40}, {}), ({}, {"tip": "b" * 40}),
+    ({"review_tip": "a" * 8}, {"tip": "a" * 8}),
+    ({"review_tip": ""}, {"tip": ""}),
+    ({"merge_note": "Another stop."}, {}), ({"merge_note": ""}, {"note": ""}),
+])
+def test_kept_review_needs_every_condition(card, record):
+    assert merges.kept_review({**_KEPT_CARD, **card},
+                              {**_KEPT_RECORD, **record}) == ""
+
+
+@pytest.mark.parametrize("card, record", [
+    (None, _KEPT_RECORD), (_KEPT_CARD, None), (_KEPT_CARD, []),
+    (_KEPT_CARD, {})])
+def test_kept_review_reads_nothing_as_no(card, record):
+    assert merges.kept_review(card, record) == ""

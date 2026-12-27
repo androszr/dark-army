@@ -45,6 +45,19 @@ final class SocketAddressTests: XCTestCase {
         client.stop()
     }
 
+    func testAHomeReplyUnpackedSlowlyStillGivesTheAddress() async {
+        mac.home = .reachable
+        mac.offersSocket = true
+        mac.slowUnpack = 0.05
+        let client = PhoneClient(world: mac.world)
+        var saved: [String] = []
+        client.onSocketAddress = { _, address in saved.append(address) }
+        await home(client)
+        XCTAssertEqual(saved.first, PretendMac.socketAddress)
+        XCTAssertEqual(client.lineAddress, PretendMac.socketAddress)
+        client.stop()
+    }
+
     /// A picture that takes real time to read off the main actor lands in the
     /// pretend second it arrived in: the clock waits for the read.
     func testAPictureSlowToReadStillLandsAtOnce() async {

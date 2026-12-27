@@ -1,11 +1,12 @@
 """`tools/touched_tests.py`: the change goes in, the test files to run come out.
-When the helper is unsure it picks what it can name beside the guard set and
+When the helper is unsure it picks what it can name beside the whole guard set and
 says so on an `unsure:` line; `full` is for a picker that failed.
 
 Every case runs on a throwaway repository laid out like this one.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -31,9 +32,13 @@ NOT_SAFETY = {}
 def guard_entries():
     return sorted("tests/" + n for n in REPO_WIDE | SAFETY)
 '''
+TOOLING = '''\
+def asleep(changed):
+    return [] if "tools/thing.py" in changed or not changed else ["test_helped_panel.py"]
+'''
 GUARD = ["tests/test_door.py", "tests/test_part.py::test_keep", "tests/test_wide.py"]
 PANEL_WALKERS = {"tests/test_globs_panel.py", "tests/test_composes_panel.py",
-                 "tests/test_helped_panel.py"}
+                 }
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -55,6 +60,7 @@ def _tree() -> dict[str, str]:
         "host/tests/helpers.py": "x = 1\n",
         "host/tests/fixtures/data.json": "{}\n",
         "host/tests/guard_tier.py": STUB_GUARD,
+        "host/tests/tooling_tier.py": TOOLING,
         "host/tests/slow_tier.py":
             'SLOW_MODULES = frozenset({\n    "test_slow_one.py",\n})\nLIMIT = 1\n',
         "host/pytest.ini": "[pytest]\n",
@@ -76,8 +82,14 @@ def _tree() -> dict[str, str]:
         "ruff.toml": "",
         "other/blob.bin": "1\n",
     }
-    for name in ("wide", "door", "part", "slow_one", "slow_two"):
+    for name in ("wide", "part", "slow_one", "slow_two"):
         files[f"host/tests/test_{name}.py"] = "def test_keep():\n    pass\n"
+    # The door's test goes through a helper to a module that imports `inner`.
+    files["host/tests/test_door.py"] = "from tests.door_helper import door\n"
+    files["host/tests/door_helper.py"] = "from dark_army_daemon import door\n"
+    files["host/dark_army_daemon/door.py"] = "from . import inner\n"
+    files["host/dark_army_daemon/inner.py"] = "x = 1\n"
+    files["host/tests/test_inner.py"] = "from dark_army_daemon import inner\n"
     files["host/tests/test_small.py"] = "from dark_army_daemon import small\n"
     files["host/tests/test_small_more.py"] = "def test_x():\n    pass\n"
     files["host/tests/test_uses_small.py"] = "import dark_army_daemon.small\n"
@@ -160,6 +172,13 @@ def _small(lines: list[str]) -> list[str]:
     return entries
 
 
+def _picker():
+    spec = importlib.util.spec_from_file_location("touched_tests", PICKER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _picked(lines: list[str]) -> set[str]:
     return set(_small(lines)) - set(GUARD)
 
@@ -171,8 +190,8 @@ def _full(lines: list[str]) -> str:
 
 
 def _unsure(lines: list[str]) -> str:
-    """The `unsure:` lines of a small answer; the guard set is in it."""
-    assert set(GUARD) <= set(_small(lines)), lines
+    """The `unsure:` lines of a small answer; the whole-tree checks are in it."""
+    assert "tests/test_wide.py" in _small(lines), lines
     found = [l for l in lines if l.startswith("unsure: ")]
     assert found, lines
     return "\n".join(found)
@@ -182,8 +201,8 @@ def _edit(repo: Path, rel: str, text: str = "x = 2\n") -> None:
     _write(repo, rel, text)
 
 
-def test_no_change_is_the_guard_set_alone(tree):
-    assert _small(_pick(*tree)) == GUARD
+def test_no_change_is_the_whole_tree_checks_alone(tree):
+    assert _small(_pick(*tree)) == ["tests/test_wide.py"]
 
 
 @pytest.mark.parametrize("change, expected", [
@@ -312,7 +331,7 @@ def test_a_picker_error_answers_full(tree):
     assert "no_such_module_anywhere" in _full(_pick(repo, scratch))
 
 
-def test_more_than_half_still_over_is_cut_to_the_guard_set(tree):
+def test_more_than_half_still_over_is_cut_to_the_guard_checks(tree):
     repo, scratch = tree
     for n in range(80):
         _edit(repo, f"host/tests/test_filler{n:02}.py", "def test_y():\n    pass\n")
@@ -361,7 +380,7 @@ def test_the_pick_for_one_changed_path(tree, rel, expected):
     _edit(repo, rel, "y = 2\n")
     lines = _pick(repo, scratch)
     assert _picked(lines) == expected, lines
-    assert set(GUARD) <= set(_small(lines)), "guard entries are in every small run"
+    assert "tests/test_wide.py" in _small(lines)
     assert any(l.startswith("why: ") and rel in l for l in lines), lines
 
 
@@ -455,9 +474,23 @@ def test_the_guard_answer_is_the_guard_entries_alone(tree):
     assert _argv(lines) == SMALL + GUARD
 
 
-def test_every_non_full_pick_holds_every_safety_entry(tree):
-    """The real registry, not the stub: whatever changed, every safety test
-    this project lists is in the small run."""
+@pytest.mark.parametrize("rel, held", [
+    ("host/dark_army_daemon/door.py", {"tests/test_door.py"}),    # what it protects
+    ("host/dark_army_daemon/inner.py", {"tests/test_door.py"}),   # what that imports
+    ("host/dark_army_daemon/small.py", set()),
+    ("docs/note.md", set()),
+    ("host/pytest.ini", set(GUARD)),                              # a doubt: all of it
+])
+def test_a_small_run_holds_the_safety_tests_a_change_can_affect(tree, rel, held):
+    repo, scratch = tree
+    _edit(repo, rel, "from . import inner\ny = 3\n")
+    kept = set(_small(_pick(repo, scratch))) & set(GUARD)
+    assert kept == held | {"tests/test_wide.py"}
+
+
+def test_a_pick_no_whole_run_follows_holds_every_safety_entry(tree):
+    """The real registry, not the stub, and what a fast track or a carried
+    landing asks for: whatever changed, every safety test is in the run."""
     repo, scratch = tree
     for name in ("guard_tier.py", "swift_pin_keep.py"):
         shutil.copy(REPO / "host/tests" / name, repo / "host/tests" / name)
@@ -465,16 +498,25 @@ def test_every_non_full_pick_holds_every_safety_entry(tree):
         _write(repo, "host/" + entry.split("::")[0], "def test_x():\n    pass\n")
     for n in range(500):
         _write(repo, f"host/tests/test_more{n:03}.py", "def test_x():\n    pass\n")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "real registry")
-    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    _commit(repo, scratch)
     for rel in (None, "host/dark_army_daemon/small.py", "docs/note.md"):
         if rel:
             _edit(repo, rel, "y = 3\n")
-        entries = set(_small(_pick(repo, scratch)))
-        for name in guard_tier.SAFETY:
-            path = "tests/" + name
-            assert path in entries or path.split("::")[0] in entries, name
+        entries = set(_picker().pick(repo, scratch)[2].split())
+        assert entries >= set(guard_tier.guard_entries())
+
+
+@pytest.mark.parametrize("module, name", [
+    ("api_server", "test_lan_door.py"), ("enrollment", "test_enrollment.py"),
+    ("board", "test_board.py"), ("worktrees", "test_worktree_remove.py"),
+    ("ptyhost", "test_pty_persist.py"), ("fast_track", "test_fast_track_daemon.py"),
+])
+def test_a_protected_module_wakes_its_own_safety_test(module, name):
+    """This project's own tree, so the rule cannot go blind unnoticed."""
+    picker = _picker()
+    entries = picker.affected_guard(
+        picker.Tree(REPO), [("M", f"host/dark_army_daemon/{module}.py")], set(), set())
+    assert "tests/" + name in entries
 
 
 def test_the_picker_is_stdlib_only_and_parses_as_python_39():

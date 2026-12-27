@@ -117,6 +117,7 @@ RUBRIC_MAX_SCAN_LINES = 60
 
 _TIP = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 _VERDICT = re.compile(r"^\s*VERDICT:\s*(SHIP|STOP)\b", re.IGNORECASE)
+_WAIT_VERDICT = re.compile(r"^\s*VERDICT:\s*WAIT\b", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
 #: A rubric line: `Label: value`, a leading `-` / `*` bullet and `**` bold
 #: already taken off.
@@ -224,6 +225,8 @@ _MARKDOWN_LEAD = re.compile(
 
 #: What the card says while a merge runs, and the press's reply.
 MERGING_NOTE = "Merging this card's branch into main…"
+#: Added to it for every card of a merge train.
+TRAIN_SUFFIX = " Landing together with {0} other card{1}."
 #: While the project's merge checks run: `.format(n, total, label)` when the
 #: script said how many it runs (Dark Army's default does), else the second.
 MERGE_CHECKING_NOTE = "Merging: running check {0} of {1}, {2}…"
@@ -354,6 +357,22 @@ REVIEW_RESUMED_ORDERS = (
     "and commit what is right.")
 
 
+#: A reviewer whose tests never had their turn (`docs/card-worktrees.md`).
+REVIEW_SLOW_LINE_REQUEUED_NOTE = (
+    "The test line was slow, so this review's tests did not run. Nothing is "
+    "wrong with the change. It keeps its place in the merge line and is looked "
+    "at again.")
+REVIEW_SLOW_LINE_NOTE = (
+    "Still waiting: the test line was slow each time, so nothing was tested or "
+    "merged. Nothing is wrong with the change. Press Review & merge again.")
+#: The next review's extra words; `{0}` is the commit the last one finished at.
+REVIEW_WAITED_ORDERS = (
+    "An earlier review of this card finished at commit {0} and only a test run "
+    "was left: the test line was too slow. Look at any uncommitted edits in "
+    "this folder first. Review again only what is new since that commit, the "
+    "main line included, then run the tests.")
+
+
 #: What a Review & merge helper hears, in its own terminal, when its answer
 #: cannot be used as it stands; it answers again there.
 REVIEW_FORM_REFUSAL = (
@@ -361,13 +380,17 @@ REVIEW_FORM_REFUSAL = (
     "whole form directly under the VERDICT line")
 REVIEW_NO_VERDICT_REFUSAL = (
     "nothing was stored yet: the first line of your answer must be `VERDICT: "
-    "SHIP` or `VERDICT: STOP` and the reason. Answer again")
+    "SHIP` or `VERDICT: STOP` and the reason, or, only when a run never had "
+    "its turn in the test queue, `VERDICT: WAIT`, in plain text with nothing "
+    "above it. Answer again")
 #: How often one review is sent back for that; the next answer stands.
 REVIEW_FORM_TRIES = 2
 
 
 def answer_unusable(text) -> str:
     """Why a Review & merge answer has to be given again, or `""`. Pure."""
+    if asked_to_wait(text):
+        return ""
     verdict = parse_verdict(text)
     if not verdict:
         return REVIEW_NO_VERDICT_REFUSAL
@@ -385,12 +408,15 @@ CHECKS_RED_NOTE = "the project's own checks failed on the merge commit. {0}"
 
 def unjudged_cause(note) -> str:
     """Why a stored stop note says a review ended with no verdict:
-    `"usage limit"`, `"no verdict"`, or `""` for any other note. Pure."""
+    `"usage limit"`, `"no verdict"`, `"slow test line"`, or `""` for any
+    other note. Pure."""
     note = str(note or "").strip()
     if note == REVIEW_LIMIT_STOPPED_NOTE:
         return "usage limit"
     if note == REVIEW_UNJUDGED_NOTE:
         return "no verdict"
+    if note == REVIEW_SLOW_LINE_NOTE:
+        return "slow test line"
     return ""
 
 
@@ -440,10 +466,11 @@ LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
-#: What the card says of a landing whose failed tests passed when run again.
+#: What the card says of a landing that went on past a failed test.
 RERUN_NOTE = (
-    "The Mac was overloaded during the merge check. What failed passed three "
-    "times when run again alone, so the merge went on: {0}")
+    "The merge check had failed tests that did not stop the merge. On an "
+    "overloaded Mac each passed three times when run again alone, except a "
+    "timing test, which is never counted: {0}")
 RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
 RERUN_CARD_SUMMARY = (
     "It failed three times in a week in merge checks on a busy Mac and passed "
@@ -456,7 +483,7 @@ RERUN_CARD_PROMPT = (
 LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
                     "at {1}.")
 LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "
-                     "so nothing was tested.")
+                     "so nothing was tested. Press Review & merge again.")
 LANDING_MOVED_NOTE = ("Merge needs you: the main line moved three times while "
                       "the tests ran, so nothing was merged. Press Review & "
                       "merge again.")
@@ -470,6 +497,14 @@ LANDING_ROUNDS_NOTE = ("Merge needs you: other cards kept landing first in "
 LANDING_SCRIPT_NOTE = ("Merge needs you: Dark Army's own landing check is "
                        "missing or changed, so nothing was merged. Press "
                        "Review & merge to review it again.")
+#: The stops that were the machine's, never the card's: the test queue was
+#: busy, the merge check ran out of time, the main line kept moving.
+KEPT_REVIEW_CAUSES = ("lock", "timed_out", "moved")
+#: Composed under such a stop while its review is kept (`kept_review`).
+KEPT_REVIEW_SUFFIX = (" Its review still counts: while the branch stays as it "
+                      "is, the next press goes straight to the merge check.")
+KEPT_REVIEW_PRESS_NOTE = ("Already reviewed: this goes straight to the merge "
+                          "check.")
 CHECK_UNTESTED_NOTE = ("Merge needs you: the test queue was busy, so nothing "
                        "was tested. Press MERGE again.")
 
@@ -1339,6 +1374,15 @@ def parse_verdict(text) -> str:
     return ""
 
 
+def asked_to_wait(text) -> bool:
+    """Whether the first non-empty line is `VERDICT: WAIT`, any case. Never a
+    verdict: `parse_verdict` reads it as none, so nothing merges on it."""
+    for line in _text(text).splitlines():
+        if line.strip():
+            return bool(_WAIT_VERDICT.match(line))
+    return False
+
+
 def verdict_word(verdict: str) -> str:
     return str(verdict or "").upper()
 
@@ -1609,6 +1653,26 @@ def one_way_ship(card) -> bool:
         return False
     rubric = load_rubric(card.get("review_rubric"), card.get("review_tip"))
     return rubric.get("door") == "one-way"
+
+
+def kept_review(card, record) -> str:
+    """Why this card's passed review still counts after its merge stopped
+    (one of `KEPT_REVIEW_CAUSES`), or `""`. `record` is what was written down
+    at the stop: the cause, the reviewed tip and the exact note the card
+    carried then. The note is what voids a stale record (any later stop
+    changes it), so it is compared and never read for its meaning. The branch
+    is not looked at: the press asks git. Pure."""
+    card = card if isinstance(card, dict) else {}
+    record = record if isinstance(record, dict) else {}
+    cause, tip, note = (record.get(k) for k in ("cause", "tip", "note"))
+    if cause not in KEPT_REVIEW_CAUSES or not is_tip(tip) or not note:
+        return ""
+    if str(card.get("review_verdict") or "") != "ship" \
+            or str(card.get("merge_state") or "") != "blocked" \
+            or card.get("review_tip") != tip \
+            or card.get("merge_note") != note:
+        return ""
+    return cause
 
 
 def rubric_lines(rubric) -> list:

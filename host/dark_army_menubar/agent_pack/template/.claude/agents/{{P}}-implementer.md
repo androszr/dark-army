@@ -111,8 +111,8 @@ the row as written: it runs **once at the end**, after every other gate is
 green, and **at most once more** — its budget is two, attempts 0 and 1,
 never a third run. After a fix, re-run the failing ids and the targeted files
 first; the full run's second attempt is spent only when the fix reached a
-module the targeted files do not cover. A build gate (a Swift or a bundler build) is run in
-the foreground and waited on; **no edits until it returns** — editing a source
+module the targeted files do not cover. After a build gate starts
+(a Swift or a bundler build), **no edits until it returns** — editing a source
 under a running build is what "input file was modified during the build"
 retries are.
 
@@ -129,8 +129,8 @@ SCRATCH=<the run's scratch dir> bash .claude/skills/buildidea/gate.sh run <ledge
 The whole row goes to one shell, in single quotes, with each `'` inside it
 written `'\''` (the same quoting for `SHIP_BASELINE_CMD` below): handed over
 bare, the shell splits it at `&&` and its second half runs outside the ledger
-and the simulator's lock. Give the call the tool's longest timeout or run it
-in the background: a wait for a simulator counts against it.
+and the simulator's lock. Start a long one with `run_in_background: true`
+(Claude) and end your turn: its exit wakes you. Never sleep or poll for one.
 
 Exit 3 or 4 means stop and report `STATUS: partial` with the ids the helper
 printed. Never write a ledger row by hand.

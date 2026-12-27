@@ -8,10 +8,11 @@ excused by name, and the marker really lands.
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
-from tests import guard_tier
+from tests import guard_tier, tooling_tier
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -161,3 +162,29 @@ def test_the_guard_share_of_the_suite_is_printed():
     files = {e.split("::")[0] for e in guard_tier.guard_entries()}
     print(f"guard set: {len(files)} of {everything} test files")
     assert len(files) < everything / 2, "past half, every small run is a full run"
+
+
+def test_the_timing_list_holds_a_few_single_tests_and_no_safety_test():
+    """A name on it stops guarding `main`, so what may be there is held here."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import landing_check as lc
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    assert len(lc.TIMING) <= lc.TIMING_MOST <= 8
+    pinned = guard_tier.protected_entries()
+    for name, why in lc.TIMING.items():
+        assert re.search(r"\d+ \w{3} 20\d\d|red in ", why) and len(why) > 40, name
+        if name.startswith("tests/"):
+            path, _, test = name.partition("::")
+            assert "def %s(" % test in (ROOT / "host" / path).read_text(encoding="utf-8")
+            # The two files that test our own locks are protected as files; one
+            # stopwatch in them guards nothing of the app.
+            own = path[len("tests/"):] in tooling_tier.PROTECTED_TOOLS
+            assert name not in pinned and (own or path not in pinned), name
+        else:
+            _bundle, kind, test = name.split("/")
+            (path,) = [p for app in ("panel/Tests", "ios") for p in
+                       (ROOT / app).glob("**/%s.swift" % kind)]
+            assert "func %s(" % test in path.read_text(encoding="utf-8")
+            assert str(path.relative_to(ROOT)) not in pinned, name

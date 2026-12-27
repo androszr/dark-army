@@ -45,6 +45,13 @@ whole-suite commands are never refused for the count. The Lead Agent adds runs:
 
     python3 tools/suite_lock.py --grant N --by lead|person --reason "<why>"
 
+A run that only waited and comes back keeps its place: when the wait of an
+ordinary run ran out (`gave_up`) or was cut off (`left`), the same run started
+again within `KEEP_PLACE` seconds takes a ticket with the time it first joined,
+so it stands where it stood. Nobody waits for it while it is away. After
+`WAIT_MOST` seconds since it first joined the closing line says `STILL
+WAITING`: that is no failure.
+
 Exit 75 means the wait ran out (default 3600 s) or the waiter was told to
 leave: nothing ran. Exit 77 means nothing ran either: the command was not queued,
 or the card's allowance refused it (`CARD RUNS USED`, `STUCK TWICE ON THIS
@@ -66,6 +73,7 @@ import argparse
 import collections
 import ctypes
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -110,8 +118,13 @@ PHONE_SUITE = re.compile(
     r'-destination "platform=iOS Simulator,name=iPhone[A-Za-z0-9 ().-]*" '
     r'-skipPackagePluginValidation '
     r'''-derivedDataPath (?:"[^"]*"|'[^']*'|[^\s;&|]+)''')
-NEXT_STEP = ("suite lock: run the same command once more; if that wait runs out too, stop and "
-             "report it. No retry loop: a call moved to the background keeps its place")
+#: How long after a wait ran out or was cut off the same run may take its old
+#: place back.
+KEEP_PLACE = 900.0
+#: Seconds since a run first joined from which it is reported as still waiting.
+WAIT_MOST = 10800.0
+#: A first join older than this is never taken back.
+KEEP_OLDEST = 86400.0
 REPEAT_EVERY = 60.0
 #: A front ticket standing first: ordinary names start "01", so it sorts before.
 FRONT_FIRST = "00-front-"
@@ -480,13 +493,16 @@ class Ticket:
     moves with the last run's kind (`target`); its `stamp` never changes."""
 
     def __init__(self, folder: Path, front: bool = False, short: bool = False,
-                 kind: str = "") -> None:
+                 kind: str = "", joined: "Optional[int]" = None) -> None:
         self.folder = folder
         self.lock = Path(str(folder)[:-len(".queue")])
         self.kind = kind
         self.front = front
         self.short = short and not front
-        self.stamp = "%020d-%d" % (time.time_ns(), os.getpid())
+        #: When it first joined, in nanoseconds; an ordinary run that comes
+        #: back brings its old time, and so its old place.
+        self.joined = time.time_ns() if joined is None else joined
+        self.stamp = "%020d-%d" % (self.joined, os.getpid())
         first = FRONT_FIRST if front else SHORT_FIRST if self.short else ""
         self.name = first + self.stamp
         self.fd: Optional[int] = None
@@ -496,7 +512,8 @@ class Ticket:
         fd = os.open(str(hidden), os.O_RDWR | os.O_CREAT, 0o600)  # not inherited
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
-            os.write(fd, json.dumps({"kind": self.kind}).encode("utf-8"))
+            os.write(fd, json.dumps(
+                {"kind": self.kind, "cwd": _cwd()}).encode("utf-8"))
             os.rename(str(hidden), str(self.folder / self.name))
         except OSError:
             os.close(fd)
@@ -629,11 +646,12 @@ class Ticket:
 
 
 def join_line(path: Path, front: bool = False, lock_fd: "Optional[int]" = None,
-              short: bool = False, kind: str = "") -> "Optional[Ticket]":
+              short: bool = False, kind: str = "",
+              joined: "Optional[int]" = None) -> "Optional[Ticket]":
     folder = Path(str(path) + ".queue")
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
-        ticket = Ticket(folder, front, short, kind)
+        ticket = Ticket(folder, front, short, kind, joined)
         if (ticket.front or ticket.short) and lock_fd is not None:
             ticket.name = ticket.target(lock_fd)
         ticket.write()
@@ -642,6 +660,59 @@ def join_line(path: Path, front: bool = False, lock_fd: "Optional[int]" = None,
               % (err.strerror or err), file=sys.stderr, flush=True)
         return None
     return ticket
+
+
+def place_key(command: "List[str]", cwd: str) -> str:
+    """Which run a row was, without writing the command: a whole suite by its
+    card folder, anything else by its exact words and folder."""
+    suite = suite_of(command)
+    words = [_card_folder(cwd), suite] if suite else [cwd] + list(command)
+    return hashlib.sha256(json.dumps(words).encode("utf-8")).hexdigest()[:16]
+
+
+def kept_place(lock: Path, key: str, now: float) -> "Optional[int]":
+    """The time this run first joined, when it may stand there again: the
+    newest row with its key ended `gave_up` or `left` at most `KEEP_PLACE`
+    ago, and no live ticket has that time already. Else None: the end of the
+    line."""
+    try:
+        for line in reversed((lock.parent / RECORD_NAME).read_bytes().splitlines()):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict) or row.get("key") != key:
+                continue
+            joined = row.get("joined")
+            if row.get("ended") not in ("gave_up", "left") or type(joined) is not int:
+                return None
+            ended = sum(_seconds(row.get(k)) for k in ("at", "wait_s", "held_s"))
+            if now - ended > KEEP_PLACE or not 0 < now - joined / 1e9 <= KEEP_OLDEST:
+                return None
+            probe = Ticket(Path(str(lock) + ".queue"))
+            prefix = "%020d-" % joined
+            if any(name.startswith(prefix) and ORDINARY_TICKET.match(name)
+                   and probe._live(name) for name in probe._names()):
+                return None  # somebody took it back
+            return joined
+    except Exception:  # never why a run cannot happen: it joins at the end
+        return None
+    return None
+
+
+def next_step(joined: int, now: float) -> str:
+    """What a wait that ended says: start it again, or still waiting."""
+    waited = max(0, int(now - joined / 1e9))
+    span = "%dh %dm" % (waited // 3600, waited % 3600 // 60)
+    if waited < WAIT_MOST:
+        said = ("start the same command again: its place is kept for %d minutes. A slow "
+                "line is no failure and no reason to stop (waited %s of at most %dh %dm)"
+                % (KEEP_PLACE // 60, span, WAIT_MOST // 3600, WAIT_MOST % 3600 // 60))
+    else:
+        said = ("STILL WAITING: %s since it joined and nothing ran. Nothing is wrong with "
+                "the change: report it as still waiting, never as a failure, and start it "
+                "again later" % span)
+    return "suite lock: %s; a call moved to the background keeps its place" % said
 
 
 def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[Ticket]",
@@ -692,11 +763,15 @@ def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[T
 
 
 def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False,
-            short: bool = False, kind: str = "", writable: bool = True) -> "Optional[Turn]":
+            short: bool = False, kind: str = "", writable: bool = True,
+            joined: "Optional[int]" = None,
+            mark: "Optional[dict]" = None) -> "Optional[Turn]":
     """Wait for this run's turn. Returns it (the holder line written), or None
     on timeout; raises `_Left` when a signal tells the waiter to go. The
-    caller closes the turn's descriptor and `fd`."""
+    caller closes the turn's descriptor and `fd`. `joined` is the old place an
+    ordinary run takes back; `mark` is told when its ticket was made."""
     started = time.monotonic()
+    began = time.time_ns()
     deadline = started + timeout
     announced: Optional[float] = None
     ticket: Optional[Ticket] = None
@@ -718,9 +793,16 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
             if signal.getsignal(signum) == signal.SIG_IGN:
                 continue  # started under `nohup`: it keeps its place
             previous[signum] = signal.signal(signum, leave)
-        ticket = join_line(path, front, fd, short, kind)
+        ticket = join_line(path, front, fd, short, kind, joined)
         if ticket is None:
             kind = ""  # no line: the first place only, and alone
+        elif not (ticket.front or ticket.short):
+            if mark is not None:
+                mark["joined"] = ticket.joined
+            if joined is not None:
+                print("suite lock: back in its place in the line, first joined %s"
+                      % time.strftime("%H:%M:%S", time.localtime(joined / 1e9)),
+                      file=sys.stderr, flush=True)
         told = why = ""
         going: "Dict[int, dict]" = {}
         ahead, held, looked = 0, False, False
@@ -758,7 +840,9 @@ def acquire(fd: int, path: Path, timeout: float, label: str, front: bool = False
                       "not a test failure" % (_span(now - started), earliest.get("pid", "unknown"),
                                               earliest.get("label", "unknown")),
                       file=sys.stderr, flush=True)
-                print(NEXT_STEP, file=sys.stderr, flush=True)
+                if not front:  # the merge check comes back by itself
+                    print(next_step(ticket.joined if ticket is not None else began,
+                                    time.time()), file=sys.stderr, flush=True)
                 return None
             time.sleep(1.0)
     finally:
@@ -1602,7 +1686,8 @@ def run_limit_for(command: "List[str]") -> float:
 
 def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               path: Path, at: float, waited: float, locked: bool, build: str = "",
-              folder=None, place: int = 1, room_s: float = 0.0) -> int:
+              folder=None, place: int = 1, room_s: float = 0.0,
+              line: "Optional[dict]" = None) -> int:
     """Run the command under its turn: watched, tried once more when a phone
     test is stuck, and written down."""
     run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
@@ -1629,9 +1714,9 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
         print("suite lock: this run proved nothing — not a pass and not a failure; "
               "start it again once", file=sys.stderr, flush=True)
         code = EXIT_STUCK
-    record(path, _row(label, at, waited, reason or "own", code, time.monotonic() - started,
-                      device, tries, quiet, peak, args.front, build, command, place, room_s),
-           trim=locked)
+    row = _row(label, at, waited, reason or "own", code, time.monotonic() - started,
+               device, tries, quiet, peak, args.front, build, command, place, room_s)
+    record(path, dict(row, **(line or {})), trim=locked)
     return code
 
 
@@ -1747,19 +1832,38 @@ def main(argv: Optional[List[str]] = None) -> int:
     mine = None
     try:
         joined = time.monotonic()
+        key, back = "", None
+        if not (args.front or short):
+            key = place_key(command, _cwd())
+            back = kept_place(path, key, time.time())
+        mark: dict = {}
+
+        def line() -> dict:
+            """What an ordinary run that joined the line writes on its row."""
+            if not (key and mark):
+                return {}
+            found = {"key": key, "joined": mark["joined"]}
+            if back is not None:
+                found["kept"] = True
+            return found
+
         try:
             mine = acquire(fd, path, args.timeout, label, args.front, short,
-                           kind_of(command), writable)
+                           kind_of(command), writable, back, mark)
         except _Left:
             gone = time.monotonic() - joined
             print("suite lock: left the line after %s; nothing ran — not a test failure"
                   % _span(gone), file=sys.stderr, flush=True)
-            print(NEXT_STEP, file=sys.stderr, flush=True)
-            record(path, _row(label, at, gone, "left", EXIT_TIMEOUT, front=args.front))
+            if not args.front:
+                first = mark.get("joined") or int((time.time() - gone) * 1e9)
+                print(next_step(first, time.time()), file=sys.stderr, flush=True)
+            record(path, dict(_row(label, at, gone, "left", EXIT_TIMEOUT, front=args.front),
+                              **line()))
             return EXIT_TIMEOUT
         if mine is None:
-            record(path, _row(label, at, time.monotonic() - joined, "gave_up",
-                              EXIT_TIMEOUT, front=args.front, command=command))
+            record(path, dict(_row(label, at, time.monotonic() - joined, "gave_up",
+                                   EXIT_TIMEOUT, front=args.front, command=command),
+                              **line()))
             return EXIT_TIMEOUT
         waited = mine.waited
         # A front run always says when its turn began: the merge check times
@@ -1772,7 +1876,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_REFUSED
         folder = run_folder(command)
         return take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
-                         folder, mine.place, mine.room_s)
+                         folder, mine.place, mine.room_s, line())
     finally:
         # The places first: the next run does not wait for the clearing.
         if mine is not None and mine.fd != fd:
