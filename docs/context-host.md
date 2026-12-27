@@ -861,7 +861,8 @@ A row kept after its tab vanished publishes `tab_gone` (*A Grok turn outlives it
   `docs/chief-agent.md`, *A new job starts afresh*), and so are the lines into
   the Delivery Agent's tab (`daemon_factory.py`, `docs/delivery-lead.md`). The
   eighth is the Scout Agent's lines (`daemon_scout.py`: his day's reading and a finished
-  one, into his own tab and no other; `docs/scout-agent.md`).
+  one, into his own tab and no other; `docs/scout-agent.md`). Opening those two
+  tabs at a start (`daemon_standing_open.py`) types into no running session.
   Withholding a card (`_parked_reason`, `_finished_quietly`, `_mission_reply`,
   `_handoff_reply`) is not a ninth: none of them types, delivers or evicts.
   `limit_resume.py` shares auto-compact's place and its rules — the same

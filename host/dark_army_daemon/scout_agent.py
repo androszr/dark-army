@@ -70,6 +70,9 @@ LEGACY_INTROS = ("Introduce yourself as Scout in one line",)
 OPENING_PROMPT = (
     OPENING_INTRO + ", then say in at most three short lines what you do each "
     "day and that a link pasted here gets read. Read nothing yet.")
+#: Its opening when Dark Army opens it by itself at a start
+#: (`daemon_standing_open.py`): a greeting and no work.
+QUIET_PROMPT = OPENING_INTRO + ", and nothing else. Read nothing and start nothing."
 #: The opening of the chat that replaces his after a clear on old rules.
 REOPEN_PROMPT = (
     OPENING_INTRO + ", then say in one sentence that you run on the current "

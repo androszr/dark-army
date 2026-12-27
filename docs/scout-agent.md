@@ -16,6 +16,9 @@ is `docs/scout-agent-brief.md`. The list he fills is `docs/scouting.md`.
 hand-off and by a clear on old rules. `_is_mission_session` is false for him, so
 no verb that acts on the person's word is his. He wears an ordinary cast name.
 
+He and the Delivery Agent open by themselves at a start (`docs/delivery-lead.md`,
+*Open at a start*): a greeting, no reading. That leaves `on` as it was.
+
 **The person may write to him** in his chat or his terminal; a quiet line in the
 window says the Chief Agent is the better way. The paired bot may not
 (`chief_owns`), and whose words they are is decided by the door
@@ -97,7 +100,7 @@ page's own **Create plans** (`scouting_plan`): a Prep card and a planning run.
 ## His record
 
 `~/.dark-army/scout-agent.json` (0600, `_PRIVATE_FILES`): `on` (null until the person
-first opens him, which turns the daily reading on), `orders`, `hour`, `sources`,
+first comes to him on the Mac, open already or not, which turns the daily reading on), `orders`, `hour`, `sources`,
 `seen`, `health`, `days`, `ordered`, `reads`, `lines`. Unknown keys are kept.
 
 ## Where he is seen

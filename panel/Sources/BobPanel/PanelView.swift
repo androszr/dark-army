@@ -1742,6 +1742,9 @@ struct PanelView: View {
             }
         case .scout:
             if let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission) {
+                // He may have opened by himself at a start; the person's first
+                // visit is still what turns his daily reading on.
+                if AgentSide.visits(.scout, from: nav.spot.place) { visitScout() }
                 openMissionTab(tab.id)
             } else {
                 nav.go(.scout)
@@ -1774,6 +1777,15 @@ struct PanelView: View {
             let id = result.detail
             await client.awaitMissionTab(id)
             if nav.spot.place == .delivery { openMissionTab(id) }
+        }
+    }
+
+    /// Tell Dark Army the person came to the Scout Agent, who is already open:
+    /// nothing is opened, and a refusal has nothing to say.
+    private func visitScout() {
+        guard !scoutOpening else { return }
+        Task { @MainActor in
+            if await client.scoutOpen().ok { scouting.refresh() }
         }
     }
 

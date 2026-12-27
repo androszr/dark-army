@@ -65,6 +65,12 @@ final class ScoutPlaceTests: XCTestCase {
         XCTAssertEqual(screen(false), .comm)
     }
 
+    func testComingToTheScoutAgentIsOneVisit() {
+        XCTAssertTrue(AgentSide.visits(.scout, from: .chief))
+        XCTAssertTrue(AgentSide.visits(.scout, from: .delivery))
+        XCTAssertFalse(AgentSide.visits(.scout, from: .scout))
+    }
+
     func testAnOlderMacsListStillDecodes() throws {
         let old = try JSONDecoder().decode(ScoutingList.self, from: Data(#"{"available":true}"#.utf8))
         XCTAssertFalse(old.scout.supported)

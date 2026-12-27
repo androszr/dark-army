@@ -55,6 +55,9 @@ OPENING_PROMPT = (
     "short lines which step holds work up most and what you would look at "
     "first. Change nothing. You report to the Chief Agent; when the person "
     "writes to you here, answer them here.")
+#: Its opening when Dark Army opens it by itself at a start
+#: (`daemon_standing_open.py`): a greeting and no work.
+QUIET_PROMPT = OPENING_INTRO + ", and nothing else. Read nothing and start nothing."
 #: The opening of the chat that replaces it after a clear on old rules.
 REOPEN_PROMPT = (
     OPENING_INTRO + ", then say in one sentence that you run on the current "

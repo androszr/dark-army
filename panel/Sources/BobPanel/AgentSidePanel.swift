@@ -24,6 +24,11 @@ enum AgentSide: String {
         AgentSide(place)?.title ?? "Chief Agent column"
     }
 
+    /// Coming in from another place is one visit; a press while there is none.
+    static func visits(_ side: AgentSide, from place: WindowPlace) -> Bool {
+        place != side.place
+    }
+
     static let advice = "You can write here. Going through the Chief Agent is the better way."
     static let ask = "Ask the Chief Agent"
 }

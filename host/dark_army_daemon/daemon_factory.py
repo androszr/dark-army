@@ -8,7 +8,8 @@ somebody once a step has stayed the worst one. Reading costs no agent anything.
 It types into one terminal only: the Delivery Agent's own, through the hand-off
 path the Chief Agent's messages take (`_delegate_send`), so its report comes
 back to him. With no Delivery Agent open the line goes to the Chief Agent. It
-opens no session (`docs/delivery-lead.md`).
+opens no session (`docs/delivery-lead.md`); at a start the tab is opened by
+`daemon_standing_open.py`.
 """
 
 from __future__ import annotations

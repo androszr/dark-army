@@ -317,7 +317,8 @@ def test_the_mac_has_a_reports_tab_and_pane():
     client = _read(PANEL / "BoardClient.swift")
     assert '"/api/scout-reports' in client and '"/api/scout-report?path=' in client
     view = _read(PANEL / "LibraryView.swift")
-    assert "ScoutReportsPane(" in view and "ScoutReportAnswerReader(" in _read(PANEL / "LibraryReaders.swift")
+    assert "ScoutReportsPane(" in view
+    assert "ScoutReportAnswerReader(" in _read(PANEL / "LibraryReaders.swift")
 
 
 # ---- the text search over the bodies ----
