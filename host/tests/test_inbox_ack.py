@@ -333,7 +333,8 @@ def test_a_new_prompt_forgets_the_sessions_waiting_hide(tmp_path):
 
     store = InboxAckStore(path=tmp_path / "acks.json")
     store.ack("s:sid", "waiting", "waiting")
-    fake = SimpleNamespace(_session_states={}, _inbox_acks=store)
+    fake = SimpleNamespace(_session_states={}, _inbox_acks=store,
+                           _settled_turn_ends=lambda session_id: None)
     BobDaemon._step_prompt(fake, "sid", 100.0)
     assert store.records() == []
     assert fake._session_states["sid"]["state"] == "thinking"

@@ -189,11 +189,15 @@ final class DashboardPicturesTests: XCTestCase {
             await AskPress.shared.dismiss([item], client: client)
         }
         if shot.page == .notSent {
-            let receipt = client.receipts.open(action: PhoneActions.boardDispatch,
-                                               scope: "sample", fields: [:],
-                                               effect: .rowGone(sessionId: "sample"),
-                                               pairingToken: "sample")
-            client.receipts.refuse(receipt.id, detail: "The checks are still running.")
+            // Three stopped presses, so Discard all stands under them.
+            for action in [PhoneActions.boardDispatch, PhoneActions.boardReviewMerge,
+                           PhoneActions.boardRefine] {
+                let receipt = client.receipts.open(action: action,
+                                                   scope: "sample", fields: [:],
+                                                   effect: .rowGone(sessionId: "sample"),
+                                                   pairingToken: "sample")
+                client.receipts.refuse(receipt.id, detail: "The checks are still running.")
+            }
         }
 
         let choice = PhoneProjectChoice(defaults: UserDefaults(suiteName: "dashboard-pictures")!)

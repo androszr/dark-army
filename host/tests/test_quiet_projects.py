@@ -239,7 +239,7 @@ class _Panel:
         return True
 
 
-def test_the_badge_follows_the_attention_count_on_the_main_thread(monkeypatch):
+def test_the_badge_follows_the_need_you_number_on_the_main_thread(monkeypatch):
     from dark_army_menubar import app as A
     hops = []
 
@@ -252,13 +252,12 @@ def test_the_badge_follows_the_attention_count_on_the_main_thread(monkeypatch):
     instance = _app(_panel=panel)
     instance._animate_icon = lambda _timer: None
 
-    instance.on_activity_change(1, 0, 2, 0)
-    instance.on_activity_change(1, 0, 2, 0)
+    instance.on_needs_you_change(2)
     assert panel.badges == [2]
     assert "_badge_wake" in hops
-    instance.on_activity_change(3, 1, 2, 0)        # other counts: no badge
-    assert panel.badges == [2]
-    instance.on_activity_change(1, 0, 0, 0)
+    instance.on_activity_change(3, 1, 0, 0)        # the buckets never move it
+    assert panel.badges == [2] and instance._attention_count == 2
+    instance.on_needs_you_change(0)
     assert panel.badges == [2, 0]
 
 

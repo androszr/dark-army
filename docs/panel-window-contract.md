@@ -59,7 +59,10 @@ Board, Agents, Terminals, Library, the projects, the five agents, then Autopilot
 and History. The window opens on the Dashboard at launch and
 whenever something waits, else where it was (`WindowOpening`).
 
-**One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
+**One coral count.** `NeedsYou` is the only caller of `Inbox.items`, and its
+`count` is the daemon's number (`docs/session-state-contract.md`, *The
+need-you number*), the list's length only on an older daemon; a staff entry
+opens its own conversation; the
 toolbar label and its list, the Dashboard's sidebar badge, the project rows
 and the Dashboard's cell all read it. Lead, Support and Chief rows show a
 hand, never a number.
@@ -92,7 +95,11 @@ stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the
 Board with nowhere behind does nothing. The opening rule stands aside when a
 banner, a card, the talk bubble or a menu moved the window while it was away
 (`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
-that agent's tab. A refused Chief or Support open is said under the row, or as
+that agent's tab, and skips a place whose conversation has closed
+(`WindowNav.isOpen`). One that closes while it is on show, or a Lead's that
+Back returns to, says **This conversation has closed.** with a button to open
+it or the main Lead, and draws no composer
+(`PanelView.conversationClosed`): never another agent's conversation. A refused Chief or Support open is said under the row, or as
 a banner while the sidebar is folded. A picked agent chooses its place before
 the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
 terminal place on Terminals when its terminal is hosted, else on the Board;
@@ -148,11 +155,10 @@ both writers idempotent through `didSet`. The occluded edge closes the gate afte
 recomputing the union; hide, close and quit stay immediate. Appearance stays `.darkAqua`.
 
 **The Dock icon carries the Needs you number** (`DockBadge.swift`, the only
-writer of `NSApp.dockTile.badgeLabel`): the strip's own figure,
-`_activity_counts()["attention"]`, never `snapshot` and never the brand
-bar's inbox length (which also lists ended work and hand-checks, and freezes
-while `hide()` has stopped the SSE client). The menu bar sends it over stdin
-as `badge` from `on_activity_change`'s `callAfter` hop
+writer of `NSApp.dockTile.badgeLabel`): the strip's own figure, the one
+need-you number, never `snapshot` (which freezes while `hide()` has stopped
+the SSE client). The menu bar sends it over stdin
+as `badge` from `on_needs_you_change`'s `callAfter` hop
 (`PanelProcess.set_badge`: `alive()` + `_enqueue`, never `_send`, so a dead
 panel is skipped, not respawned) and as `dock_badge` on every context push,
 so it stays current with the window closed; blank at zero, `99+` above 99.
@@ -268,7 +274,9 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   only while an agent is selected, so Stop and Delete still arm first);
   the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
-  All, More projects… ⇧⌘O); every agent row; every card (opened in
+  All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief
+  Agent, the Delivery Lead, Support Agents and Scout by name, each opening
+  its own conversation (`Action.conversation`); every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
   must match; a title starting with the query sorts first. The monitor's
@@ -617,7 +625,19 @@ No `Theme` colour stands in the page files; a person's typed words live in `Card
 
 ## A card says one state
 
-In `docs/context-panel.md`, the board's drawing.
+In `docs/context-panel.md`, the board's drawing. A line's title and state share
+the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
+the shorter is drawn whole and the other gets the rest, so nothing is cut
+beside empty room. Short states share a column (112pt; 48 in the Queue, where
+the short one is "Ready"). In a narrow line the project's name goes first and
+its two letters stay, and the words after the red hand are whole or absent.
+Resting the pointer on a title shows it whole, with both of those.
+
+**The score is on every form** as a quiet "P 97": in the slot Jump and the
+three dots appear in, so it costs the words nothing and gives way under the
+pointer or the keyboard; before the state in the Queue, which has no such slot.
+"" is not scored and draws nothing, "0" is a score, and VoiceOver hears
+"priority 97" after the title.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -925,7 +945,9 @@ the action and the card in the tooltip and the accessible name; amber only on
 Answer, grey otherwise. A worked-on card (`being_worked`)
 draws the words "in progress" and no button. Where the words no longer fit, the strip takes two
 lines. A strip list holds 8 rows, then
-"N more on the board". Presses count `dashboard_item_pressed`.
+"N more on the board". Presses count `dashboard_item_pressed`. A session row
+in either using-this-Mac box opens the session it names, through
+`PanelView.pressMissionRow` like a face on the Map, never the tab chosen last.
 
 **The scope is the rail's, and nothing else's.** `PanelView.dashboard(inbox:)`
 hands it `boardMirror.projectFilter` and `snapshot.board.projectNames`; the
@@ -1102,6 +1124,10 @@ Mac's new look*.
 - A hovered or selected row uses `text` and `muted` (`subtle` and `needsYou`
   do not reach 4.5:1 there); coral words sit on `needsSoft`.
 - Code and commands use `Theme.mono`, and nothing else does.
+- A keyboard stop shared by several look controls sits behind the rows, in
+  `.background`, never round them: round them, each one reads as focused and
+  draws a ring. The list draws its one ring itself, on the chosen row
+  (`SettingsSidebar`).
 - **Messages.** Empty says what is missing and what to do; loading says what is
   coming, with a caret and no spinner; failed says what did not load, why, and
   *Try again*; refused shows the daemon's own words in amber, with *Try again*

@@ -92,28 +92,27 @@ def test_allow_and_deny_hold_five_seconds_and_undo_cancels_unsent():
 
 
 def test_the_agent_screen_holds_its_verdict_on_the_same_pair():
-    """UI audit B2/Q2 on the agent screen: Allow and Deny are Needs you's
-    pair — `VerdictHold`, Deny `.danger` leading, Allow `.primary` trailing,
-    equal halves — never an arm whose second press on the same button reads
-    "Really allow?". A held verdict is dropped when the ask is answered
-    elsewhere."""
+    """UI audit B2/Q2 on the agent sheet: Deny leading and plain, Allow
+    trailing and the one filled button, equal halves, held five seconds with
+    Undo by the press Needs you makes (`AskPress` over `VerdictHold`) — never
+    an arm whose second press on the same button reads "Really allow?". A
+    held verdict is dropped when the ask is answered elsewhere."""
+    sheet = _read(PHONE / "AgentSheetViews.swift")
+    pair = sheet.split("private func permission(_ prompt: PermissionPrompt)", 1)[1]
+    assert pair.index('verdictButton("deny", "Deny", .plain') < pair.index(
+        'verdictButton("allow", "Allow", .main')
+    button = sheet.split("private func verdictButton(", 1)[1].split("\n    }\n", 1)[0]
+    assert "AskPress.shared.verdict(requestId: prompt.requestId" in button
+    assert ".buttonStyle(.look(role, wide: true))" in button
+    assert "LookUndoBar(words: said, since: since)" in pair
+    assert "press.undoVerdict(requestId: prompt.requestId)" in pair
+    ask = _read(PHONE / "AskPress.swift")
+    assert "self.verdicts = verdicts ?? .shared" in ask
+    hold = ask.split("func verdict(requestId: String", 1)[1].split("\n    }\n", 1)[0]
+    assert hold.index("verdicts.hold(requestId: requestId, behavior: behavior)") < hold.index(
+        "PhoneActions.permissionVerdict")
     detail = _read(PHONE / "AgentDetailView.swift")
     assert "@ObservedObject private var verdicts = VerdictHold.shared" in detail
-    assert detail.count("HStack(spacing: PermissionVerdictRow.spacing) {") == 1
-    pair = _verdict_pair(detail)
-    assert pair.index('"deny"') < pair.index('"allow"')
-    assert ".buttonStyle(AlarmOutline(variant: .danger))" in pair
-    assert ".buttonStyle(AlarmOutline(variant: .primary))" in pair
-    assert "Theme.alarm" not in pair
-    button = detail.split("private func permissionButton(", 1)[1].split("\n    }\n", 1)[0]
-    assert "Text(label).frame(maxWidth: .infinity)" in button
-    assert "PhoneInboxVerdict.heldLabel(behavior)" in button
-    assert "PhoneInboxVerdict.undoLabel" in button
-    assert "held == behavior)" in button
-    press = detail.split("private func pressPermission(", 1)[1].split("\n    }\n", 1)[0]
-    assert "if held != behavior { verdicts.undo(requestId: requestId) }" in press
-    assert press.index("verdicts.hold(requestId: requestId, behavior: behavior) {") < press.index(
-        "PhoneActions.permissionVerdict")
     assert "arm.permission" not in detail and "arm.confirm(.permission" not in detail
     assert "verdicts.keep(only: ids)" in detail
     # The armed word table is retired everywhere on the phone.

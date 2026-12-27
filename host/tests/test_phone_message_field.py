@@ -385,7 +385,8 @@ def test_the_single_question_is_held_where_needs_you_holds_it():
     assert core.index("passes(client)") < core.index("stillAsks(") < core.index(
         "answers.hold(")
     # Both entries of the one screen-side press reach that one hold.
-    assert press.count("answers.hold(") == 1
+    # The one question, and a walked dialog's whole set.
+    assert press.count("answers.hold(") == 2
     assert "await answer(session: item.sessionId, under: item.id" in press
 
 
@@ -475,7 +476,7 @@ def test_the_microphone_leaves_with_the_field():
     field = (PHONE / "MessageField.swift").read_text()
     gone = field.split(".onDisappear {", 1)[1].split("\n        }\n", 1)[0]
     assert "voice.stop(.system)" in gone and "presence.here = false" in gone
-    assert "if !presence.here, voice.isListening(Self.dictationField)" in field
+    assert "if !presence.here, voice.isListening(dictationSlot)" in field
     assert "if !presence.here || Task.isCancelled," in field
     comm = (PHONE / "CommView.swift").read_text()
     armed = comm.split("private func armTalkIfAsked() {", 1)[1].split("\n    }\n", 1)[0]
@@ -547,7 +548,7 @@ def test_a_chat_card_ticks_only_a_confirmed_answer():
 def test_the_answers_come_back_after_say_something_else():
     field = (PHONE / "MessageField.swift").read_text()
     blur = field.split(".onChange(of: focused)", 1)[1].split(".onChange(of: picked)", 1)[0]
-    for held in ("!picking", "!shooting", "holdsAnything", "isListening(Self.dictationField)",
+    for held in ("!picking", "!shooting", "holdsAnything", "isListening(dictationSlot)",
                  "leftEmpty()"):
         assert held in blur, held
     comm = (PHONE / "CommView.swift").read_text()
@@ -669,7 +670,11 @@ def test_refused_words_are_never_out_of_reach():
     assert resend.index("await enqueue(") < resend.index("discardPress(id)")
     ledger = _code("Receipts.swift")
     assert "Self.listRows(in: receipts" in ledger
-    assert "client.receipts.queueRows" not in _code("PhoneTopBar.swift")
+    # The label counts the last ten minutes alone; the sheet's heading counts
+    # the rows it draws, which hold older refused words too.
+    label, sheet = _code("PhoneTopBar.swift").split("struct UnsentSheet", 1)
+    assert "client.receipts.queueRows" not in label
+    assert "receipts: client.receipts.queueRows" in sheet
 
 
 def test_say_something_else_gives_the_field_the_caret():

@@ -23,23 +23,12 @@ final class AgentScreenTests: XCTestCase {
         XCTAssertEqual(AgentScreen.defaultScreen, .main)
     }
 
-    func testTheChatIsTheMiddleTabAndTheRawScreenIsNoChip() {
-        XCTAssertEqual(AgentScreen.chips(hosted: false),
-                       [.main, .conversation, .details])
-        XCTAssertEqual(AgentScreen.chips(hosted: true),
-                       [.main, .conversation, .details])
-        XCTAssertEqual(AgentScreen.conversation.label, "Chat")
-        XCTAssertEqual(AgentScreen.details.label, "Details")
+    func testTheSheetHasTwoButtonsAndTheRawScreenIsNeither() {
+        XCTAssertEqual(AgentScreen.buttons, [.conversation, .details])
+        XCTAssertEqual(AgentScreen.buttons.map(\.label), ["Chat", "Details"])
         XCTAssertTrue(AgentScreen.offersRaw(hosted: true))
         XCTAssertFalse(AgentScreen.offersRaw(hosted: false))
         XCTAssertEqual(AgentScreen.afterRaw, .conversation)
-    }
-
-    func testOnlyMainDrawsTheWholeLead() {
-        XCTAssertFalse(AgentScreen.titleOnly(.main))
-        XCTAssertTrue(AgentScreen.titleOnly(.conversation))
-        XCTAssertTrue(AgentScreen.titleOnly(.details))
-        XCTAssertTrue(AgentScreen.titleOnly(.terminal))
     }
 
     func testTheRawScreenWithoutAHostedTerminalFallsToTheChat() {
@@ -49,11 +38,13 @@ final class AgentScreenTests: XCTestCase {
                        .terminal)
     }
 
-    func testDetailTabMapsConversationToDetails() {
-        XCTAssertEqual(AgentScreen.detailTab(.terminal), .terminal)
-        XCTAssertEqual(AgentScreen.detailTab(.conversation), .details)
-        XCTAssertEqual(AgentScreen.detailTab(.details), .details)
-        XCTAssertEqual(AgentScreen.detailTab(.main), .details)
+    func testOnlyTheRawScreenOfAHostedTerminalIsAttached() {
+        for screen in AgentScreen.allCases {
+            XCTAssertEqual(AgentScreen.terminalAttached(hosted: true, screen: screen),
+                           screen == .terminal, screen.rawValue)
+            XCTAssertFalse(AgentScreen.terminalAttached(hosted: false, screen: screen),
+                           screen.rawValue)
+        }
     }
 
     func testTheAgentIsNamedOncePerRunOfItsTurns() {

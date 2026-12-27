@@ -69,7 +69,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                goals, image_preview, insights,
                lan_hosts, limits, live_activity, manual_check, merges,
                maintenance, mission, phone_analytics, procedure_check,
-               refusals, relay,
+               refusals, phone_board, relay,
                scout_index, session_io, srp,
                steering,
                terminal_stream,
@@ -378,7 +378,7 @@ _OMITTABLE_SECTIONS = (
     "counts", "notifications", "agents", "signals", "mesh",
     "collaboration", "permissions",
     "board", "enrollment", "devices", "inbox", "security", "mission",
-    "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
+    "needs_you", "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
     "magpie", "model_router", "local_split", "factory", "work_road",
 )
@@ -401,81 +401,60 @@ _LOOPBACK_ONLY_SECTIONS = ("spend", "setting_asks", "model_router",
 # `CARD_SYNC_MAX_BYTES`' argument, with headroom for the usage sibling and
 # the envelope's own fields.
 PHONE_PICTURE_MAX_BYTES = 780_000
-# The marker a slimmed board carries: how many finished cards were left out
-# to fit. A present key, never an absence (`_state_answer`'s rule).
+# The marker a slimmed board carries: how many cards were left out to fit,
+# finished ones included. A present key, never an absence (`_state_answer`'s
+# rule).
 CARDS_WITHHELD_KEY = "cards_withheld"
+# Beside it when *open* cards were left out: `{"token", "counts": {project:
+# {column: n}}, "places": [n]}`, so the phone counts them, says so, asks for
+# them (`open_cards`) and puts each back where the Mac has it.
+CARDS_LEFT_OUT_KEY = "cards_left_out"
+
+
+def _phone_json(value) -> str:
+    """The phone's `state` answer as it is written: no spaces, so a long
+    board fits more cards. The budget measures with the same writer."""
+    return json.dumps(value, separators=(",", ":"))
 
 
 def _embedded_bytes(value) -> int:
     """How many bytes `value` takes as JSON embedded in a JSON string."""
-    return len(json.dumps(json.dumps(value)).encode("utf-8"))
+    return len(json.dumps(_phone_json(value)).encode("utf-8"))
 
 
-# The order cards are left out of an over-budget phone picture, and the
-# timestamp that says which is oldest in each tier. Finished cards go first;
-# then ideas nobody has started (Prep), then planned work (Backlog). A card
-# that is running, under review or waiting on a person is never shed: those
-# are what the phone is for.
-_SHED_TIERS = (("done", "done_at"), ("prep", "updated_at"),
-               ("backlog", "updated_at"))
+def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
+    """`(picture, left_out)`: `phone_picture`'s answer, and the open cards it
+    had no room for, as the rows `open_cards` serves."""
+    picture = {k: v for k, v in state.items()
+               if k not in _LOOPBACK_ONLY_SECTIONS}
+    fitted, left_out, withheld = phone_board.fit(
+        picture, PHONE_PICTURE_MAX_BYTES, _embedded_bytes)
+    if withheld:
+        board = dict(fitted["board"])
+        board[CARDS_WITHHELD_KEY] = withheld
+        if left_out:
+            board[CARDS_LEFT_OUT_KEY] = {
+                "token": _left_out_token(left_out),
+                "counts": phone_board.tally(left_out),
+                "places": phone_board.places(
+                    picture["board"]["cards"], board["cards"], left_out)}
+        fitted = dict(fitted, board=board)
+    return fitted, left_out
 
 
-def _card_age(card: dict, field: str) -> float:
-    try:
-        return float(card.get(field) or card.get("created_at") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _board_within_budget(picture: dict) -> dict:
-    """`picture` with the board's oldest cards left out until it fits
-    `PHONE_PICTURE_MAX_BYTES`.
-
-    Shed in `_SHED_TIERS` order — every Done card oldest `done_at` first,
-    then Prep, then Backlog, each oldest `updated_at` first — and never a
-    card in any other column. `counts` still says how many cards each column
-    holds, the card itself still opens in full on demand, and the board says
-    how many it left out. A board of a few hundred open cards outgrows the
-    frame with nothing finished to shed; without the later tiers every
-    check-in failed as "an envelope was too large". A picture still over
-    budget with nothing sheddable left is returned as it is —
-    `relay.seal_frame` refuses it and the phone is told why."""
-    board_section = picture.get("board")
-    cards = board_section.get("cards") if isinstance(board_section, dict) \
-        else None
-    if not isinstance(cards, list) or not cards:
-        return picture
-    over = _embedded_bytes(picture) - PHONE_PICTURE_MAX_BYTES
-    if over <= 0:
-        return picture
-    sheddable = []
-    for column, field in _SHED_TIERS:
-        sheddable += sorted(
-            (c for c in cards
-             if isinstance(c, dict) and c.get("column_name") == column),
-            key=lambda c, f=field: _card_age(c, f))
-    withheld: set[int] = set()
-    for card in sheddable:
-        if over <= 0:
-            break
-        # A list entry costs its own JSON plus a two-byte separator, which
-        # is what the string quotes counted here stand in for.
-        over -= _embedded_bytes(card)
-        withheld.add(id(card))
-    if not withheld:
-        return picture
-    slim = dict(board_section,
-                cards=[c for c in cards if id(c) not in withheld])
-    slim[CARDS_WITHHELD_KEY] = len(withheld)
-    return dict(picture, board=slim)
+def _left_out_token(rows: list[dict]) -> str:
+    """What the phone's fetched copy of the left-out cards can go stale
+    against: it moves when one of them is edited, moved or deleted."""
+    return hashlib.sha256(json.dumps(
+        _news(rows, _CLOCK_FIELDS | _POLL_ECHO_FIELDS),
+        sort_keys=True).encode()).hexdigest()[:16]
 
 
 def phone_picture(state: dict) -> dict:
     """`state` as the phone's sealed doors may see it: a shallow copy without
     the loopback-only sections and with a board that fits the phone's frame
-    (`_board_within_budget`), taken before either digest is computed."""
-    return _board_within_budget(
-        {k: v for k, v in state.items() if k not in _LOOPBACK_ONLY_SECTIONS})
+    (`phone_board.fit`), taken before either digest is computed."""
+    return _phone_fit(state)[0]
 
 
 def _news(value, drop=_CLOCK_FIELDS):
@@ -958,6 +937,8 @@ class ApiServer:
         self._card_delta_clients: set = set()
         self._last_cards_sent_full: dict[str, str] = {}
         self._last_cards_sent_review: dict[str, str] = {}
+        # The (step, day) pairs `phone_board_fitted` already told.
+        self._board_fitted_said: set[tuple[str, int]] = set()
         # The phone's sealed `state` read: board section digest -> (card id ->
         # card-news digest, the board's card order), the last
         # `PHONE_BOARD_VERSIONS` versions sent. Loop-only, memory only, no
@@ -1251,6 +1232,10 @@ class ApiServer:
             # home-redacted tail.
             "rebuild": self._daemon.rebuild_snapshot()
             if hasattr(self._daemon, "rebuild_snapshot") else {},
+            # The one need-you number: the total, how many only the Mac can
+            # show, and the split by project. No title, question or id.
+            "needs_you": self._daemon.needs_you_snapshot()
+            if hasattr(self._daemon, "needs_you_snapshot") else {},
             "reconciler_available": getattr(
                 self._daemon._agents_poller, "available", None
             ),
@@ -4444,7 +4429,7 @@ class ApiServer:
         run_at = time.monotonic()
         if kind in ("state", "usage", "log", "card", "card_sync", "catch_up",
                     "outcomes", "work_record", "agent_report", "lifecycle",
-                    "terminal", "conversation", "done", "knowledge",
+                    "terminal", "conversation", "done", "open_cards", "knowledge",
                     "access_log", "bearings", "scout_reports",
                     "scout_report", "autopilot", "manual_checks", "plans", "plan", "image",
                     "history_week", "history_insights", "card_changes", "scouting",
@@ -6215,6 +6200,26 @@ class ApiServer:
         self._daemon.forget_live_activity(device_id)
         return 200, "application/json", b'{"ok": true}'
 
+    def _note_board_fitted(self, board) -> None:
+        """`phone_board_fitted`: how far the phone's board had to give way,
+        said when that changes and at most once a day per step."""
+        tracker = getattr(self._daemon, "track_event", None)
+        if tracker is None or not isinstance(board, dict):
+            return
+        cards = board.get("cards")
+        if not isinstance(cards, list) or not cards:
+            return
+        left = sum(n for one in (board.get(CARDS_LEFT_OUT_KEY) or {})
+                   .get("counts", {}).values() for n in one.values())
+        step = "left_out" if left else phone_board.step(cards)
+        said = (step, int(time.time() // 86400))
+        if said in self._board_fitted_said:
+            return
+        self._board_fitted_said = {
+            s for s in self._board_fitted_said if s[1] == said[1]} | {said}
+        tracker("phone_board_fitted",
+                {"step": step, "cards": len(cards), "left_out": left})
+
     def _state_answer(self, payload: dict, *, prebuilt=None,
                       headless: bool = False):
         """The sealed `state` read, answered conditionally.
@@ -6260,13 +6265,19 @@ class ApiServer:
         else:
             state = phone_picture(
                 self.state(done_review=payload.get("done") == "review"))
+            if not headless:
+                self._note_board_fitted(state.get("board"))
             if headless:
                 # The paired bot never sees the Magpie section: what the
                 # person asks their notes is not an agent's to read.
                 state = {k: v for k, v in state.items() if k != "magpie"}
+                # Its socket has the phone's own frame limit and it has no
+                # second read, so what was left out is said on the row.
+                if isinstance(state.get("board"), dict):
+                    state["board"] = phone_board.say_shortened(state["board"])
             digest, section_digests = _state_digests(state)
         if _valid_state_digest(payload.get("digest")) == digest:
-            return 200, "application/json", json.dumps({
+            return 200, "application/json", _phone_json({
                 "unchanged": True,
                 "state_digest": digest,
                 "generated_at": state.get("generated_at"),
@@ -6295,7 +6306,7 @@ class ApiServer:
         answer["section_digests"] = section_digests
         if unchanged:
             answer["sections_unchanged"] = unchanged
-        return 200, "application/json", json.dumps(answer).encode()
+        return 200, "application/json", _phone_json(answer).encode()
 
     def _remember_phone_board(self, state: dict, section_digests: dict
                               ) -> Optional[dict[str, str]]:
@@ -6349,7 +6360,7 @@ class ApiServer:
                 return body
             answer = json.loads(body)
             answer["usage"] = usage
-            return json.dumps(answer).encode()
+            return _phone_json(answer).encode()
         except Exception:  # noqa: BLE001 - a read beside a read never breaks it
             return body
 
@@ -6519,6 +6530,10 @@ class ApiServer:
             # column from a hotel would be the half-built thing this exists
             # to remove.
             return await self._done_archive_for(payload)
+        if kind == "open_cards":
+            # The open cards a check-in had no room for: `done`'s sibling and
+            # `done`'s rule, a **read** above the `action` branch.
+            return self._open_cards_for(payload)
         if kind == "knowledge":
             # One enrolled project's notes. `log`'s rule: a **read**, above
             # the `action` branch, so it consults neither action tuple,
@@ -8536,7 +8551,11 @@ class ApiServer:
                 by, lambda: self._daemon.dispatch_card(
                     card_id, allow_unplanned=skip_plan_gate,
                     own_terminal=own_terminal), [card_id])
-            body = json.dumps({"ok": ok, "detail": detail}).encode()
+            answer = {"ok": ok, "detail": detail}
+            if isinstance(detail, board_queue.InLine):
+                # The press worked: the phone must not file it as refused.
+                answer["queued"] = True
+            body = json.dumps(answer).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_refine":
             ok, detail = await self._daemon.refine_card(card_id)
@@ -8975,6 +8994,13 @@ class ApiServer:
             None, functools.partial(self._card_collect, card_id, with_plan=True,
                                     with_timeline=True,
                                     with_thread=(params.get("thread") == "1")))
+        # The board's own row, whole: a short row in a check-in is completed
+        # from it (waits, figures, issue), which the store row cannot do.
+        listed = next((c for c in self._board.get("cards") or []
+                       if isinstance(c, dict) and c.get("id") == card_id),
+                      None)
+        if listed is not None:
+            report = dict(report, listed=listed)
         return 200, "application/json", json.dumps(report).encode()
 
     def _cards_sync_page(self, ids, plan_stamps, budget: int) -> dict:
@@ -9179,6 +9205,30 @@ class ApiServer:
         report = json.loads(body.decode())
         report["more"] = bool(report.get("next_offset")) or bool(
             report.get("more"))
+        return 200, "application/json", json.dumps(report).encode()
+
+    def _open_cards_for(self, payload: dict):
+        """The sealed `open_cards` read: the open cards `phone_picture` left
+        out, in board order, paged like `done`.
+
+        Built from the same `state` both doors send, so `token` is the one
+        that rode the check-in while nothing has moved. Memory only: no
+        store read, no lease, no `remote_activity`.
+        """
+        offset = payload.get("offset") or 0
+        if isinstance(offset, bool) or not isinstance(offset, int) \
+                or offset < 0:
+            return 400, "application/json", json.dumps(
+                {"error": "offset must be a whole number"}).encode()
+        picture, left_out = _phone_fit(self.state(done_review=True))
+        board = picture.get("board") or {}
+        report = {
+            "available": True,
+            "token": (board.get(CARDS_LEFT_OUT_KEY) or {}).get("token", ""),
+            "cards": left_out[offset:],
+        }
+        report = json.loads(self._outcome_page_bytes(report, offset))
+        report["more"] = bool(report.get("next_offset"))
         return 200, "application/json", json.dumps(report).encode()
 
     async def _wrap_up(self, session_id: str):

@@ -3,9 +3,8 @@
 Project guidance for coding agents. **This file is read completely by every
 agent, on every run, and it stays under 30,000 UTF-8 bytes**
 (`host/tests/test_claude_md_size.py`). It states the universal rules, the
-architecture map and where each subject's full contract lives; the detail
-itself is in the subject documents under `docs/`, which `## What to read`
-below selects. Plans hold history; this file states the current contract:
+architecture map and where each contract lives; the detail
+is in the documents `## What to read` selects. Plans hold history; this file states the current contract:
 replace obsolete facts, and put no detail here.
 
 ## Project Overview
@@ -137,9 +136,9 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
   decision.
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` /
-  `session_stats.categorize()` sort every session; the strip and the panel
-  read it and neither re-derives (`docs/context-host.md`, *Session State
-  Model*).
+  `session_stats.categorize()` sort sessions, `needs_you.py` counts what needs
+  the person; no surface re-derives (`docs/context-host.md`, *Session
+  State Model*).
 - **AppKit on the AppKit thread.** Daemon-thread code reaching the menu bar
   goes through `rumps.Timer` or `callAfter`; menu-bar code reaching the daemon
   through `run_coroutine_threadsafe`; nothing blocks the AppKit thread on the
@@ -235,9 +234,10 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   Pipeline*).
 - **Shared rules are byte-pinned across clients, and both copies move
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
-  `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
+  `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
   `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`; pinning tests: `docs/context-panel.md`.
+- The phone draws no `DetailTab`: `docs/phone-contract.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;

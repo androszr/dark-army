@@ -387,17 +387,19 @@ def test_the_sheet_router_restores_in_one_assignment():
 
 def test_the_agent_page_is_remembered_and_terminal_never_is():
     detail = _code(_read(DETAIL))
-    assert "@State private var hostedTab: DetailTab = DetailTab.defaultTab" in detail
     assert "screen = sheetEntry?.agentScreen ?? AgentScreen.defaultScreen(" in detail
-    assert "sheetEntry?.agentScreen = next == .terminal ? AgentScreen.afterRaw : next" in detail
+    assert "sheetEntry?.agentScreen = next == .terminal ? rawReturn : next" in detail
+    # The raw screen is never where a rung reopens: it is opened from the
+    # sheet or the chat, and one of those is what is remembered.
+    assert "rawReturn = screen == .main ? .main : AgentScreen.afterRaw" in detail
     reset = _block(detail, ".onChange(of: client.snapshot.board.conversationSupported)")
     assert "if screen == AgentScreen.defaultScreen {" in reset
 
 
 def test_memory_is_consulted_once_and_only_for_a_fresh_agent_rung():
     detail = _code(_read(DETAIL))
-    appear = detail[detail.index("        .onAppear {\n            syncWatch()"):]
-    appear = appear[:appear.index("        .onChange(of: client.snapshot.board.conversationSupported)")]
+    assert ".onAppear { arrive() }" in detail
+    appear = _block(detail, "private func arrive()")
     note = appear.index("takeNote(client.queueNote(for: agent.sessionId))")
     consume = appear.index("entry.opensFromMemory = false")
     land = appear.index("PhonePlaceRules.rememberedLanding(")

@@ -297,6 +297,20 @@ final class PhonePlaceTests: XCTestCase {
         XCTAssertEqual(relaunched(dir).magpieLink, link)
     }
 
+    /// Magpie's one field keeps a half-typed question in the same place.
+    func testAHalfTypedQuestionIsKeptAcrossARestart() {
+        let dir = folder()
+        let store = storeWithATypedLink(dir)
+        store.magpieLink = "what did we decide about the"
+        store.flushNow()
+        XCTAssertEqual(relaunched(dir).magpieLink, "what did we decide about the")
+        struct Older: Decodable { let magpieLink: String }
+        let saved = PhonePlace(tab: "menu", menuSection: "magpie", push: "", trail: [],
+                               magpieLink: "why", menuHost: "")
+        let older = try? JSONDecoder().decode(Older.self, from: JSONEncoder().encode(saved))
+        XCTAssertEqual(older?.magpieLink, "why")
+    }
+
     func testTheTypedLinkSurvivesSetAside() {
         let dir = folder()
         _ = storeWithATypedLink(dir)

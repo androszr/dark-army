@@ -141,12 +141,12 @@ def test_helpers_are_not_a_nested_list():
 # --- the detail screen ---------------------------------------------------------
 
 def test_the_detail_screen_lists_every_helper_name():
-    facts = _member(_read(DETAIL), "private var runFacts: [AgentSheetLead.DetailFact] {")
+    facts = _member(_read(PHONE / "AgentFactsView.swift"), "private var runFacts: [AgentSheetLead.DetailFact] {")
     assert '"helpers"' in facts
     assert "AgentSheetLead.helpersValue(" in facts
     assert "agent.subagents" in facts
     assert "subagentRows.count" not in facts
-    assert "Self.contextLine" in facts
+    assert "AgentDetailView.contextLine" in facts
 
 
 # --- not a second tally, not a widget, not a face ------------------------------

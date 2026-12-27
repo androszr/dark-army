@@ -42,35 +42,27 @@ def test_the_panel_decodes_the_same_key_the_same_way():
 
 
 def test_can_reply_is_still_stopped_and_channel_with_no_second_derivation():
-    src = _read(ANSWER)
-    gate = re.search(r"private var canReply: Bool \{ (.+?) \}", src)
-    assert gate, "canReply gate missing"
-    assert gate.group(1).startswith("stopped && agent.channel")
-    assert "replyVia" not in gate.group(1)
-    # The route word is drawn, never decided from.
-    assert "agent.replyVia" in src
-    for line in src.splitlines():
-        if "replyVia" in line:
-            assert "canReply" not in line and "canAnswer" not in line, line
+    # The offered reply buttons keep the stopped-and-channel gate; the route
+    # word is drawn, never decided from.
+    box = _read(ANSWER)
+    assert "stopped, agent.channel, !agent.replyOptions.isEmpty" in box
+    assert "replyVia" not in box
+    chat = _read(ANSWER.parent / "ConversationView.swift")
+    lines = [line for line in chat.splitlines() if "replyVia" in line]
+    assert lines == ['            if agent.replyVia == "typed" {']
 
 
 def test_the_placeholder_names_the_typed_route():
-    src = _read(ANSWER)
-    assert 'agent.replyVia == "typed"' in src
-    assert "typed into its terminal" in src
-    assert "message to this agent" in src
+    chat = _read(ANSWER.parent / "ConversationView.swift")
+    assert 'note("Your message is typed into its terminal.", Look.muted)' in chat
 
 
 def test_the_conversation_composer_is_always_drawn_and_never_gated():
-    """26 Sep 2026: on the Conversation tab the message field is pinned under
-    the page and drawn whether the agent is working or stopped. The composer
-    part draws the field on no condition; the Mac's own refusal, if any, is
-    the note. The whole box elsewhere keeps its stopped-and-channel gate."""
-    src = _read(ANSWER)
-    composer = src.split("@ViewBuilder private var composerParts: some View {", 1)[1]
-    composer = composer.split("@ViewBuilder private var answerParts", 1)[0]
-    first = composer.strip().splitlines()[0].strip()
-    assert first == "freeText", "the composer's field must be unconditional"
-    assert "stopped" not in composer and "canReply" not in composer
-    assert "if part == .composer {\n                composerParts" in src
-    assert "&& part == .whole }" in src, "the whole box alone draws the gated field"
+    """26 Sep 2026: the chat's message field is pinned under the page and
+    drawn whether the agent is working or stopped; only an open ask stands in
+    its place. The Mac's own refusal, if any, is the note."""
+    chat = _read(ANSWER.parent / "ConversationView.swift")
+    dock = chat.split("private var dock: some View", 1)[1].split("\n    }\n", 1)[0]
+    drawn = dock.split("if ask != .none {", 1)[1].split("} else {", 1)[1]
+    assert drawn.strip().startswith("MessageField(")
+    assert "stopped" not in dock and "canReply" not in dock

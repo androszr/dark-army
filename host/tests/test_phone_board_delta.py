@@ -166,16 +166,16 @@ def test_the_answer_adds_no_key_beyond_the_two_marker_keys(server):
 
 def test_the_budget_runs_first_so_a_withheld_card_is_not_in_the_order(server):
     srv, _daemon, _ports = server
-    cards = [dict(_card(i), prompt="p" * 12_000) for i in range(70)]
-    for n, c in enumerate(cards[:50]):
+    cards = [dict(_card(i), prompt="p" * 12_000) for i in range(110)]
+    for n, c in enumerate(cards[:90]):
         c["column_name"], c["done_at"] = "done", float(n)
     slim = api_mod.phone_picture(_state(cards))
     assert slim["board"].get(api_mod.CARDS_WITHHELD_KEY, 0) > 0
     kept = {c["id"] for c in slim["board"]["cards"]}
     first, quote = _first(srv, _state(cards))
     moved = [dict(c) for c in cards]
-    moved[60] = dict(moved[60], run_health={"state": "ok", "beat": 4})
+    moved[100] = dict(moved[100], title="renamed")
     out = _ask(srv, _state(moved), quote)
     assert out["board"]["cards_delta"] is True
     assert set(out["board"]["card_order"]) == kept
-    assert [c["id"] for c in out["board"]["cards"]] == ["card-060"]
+    assert [c["id"] for c in out["board"]["cards"]] == ["card-100"]

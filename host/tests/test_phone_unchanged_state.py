@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
 CLIENT = PHONE / "Client.swift"
+LINK_WORLD = PHONE / "LinkWorld.swift"
 
 
 def _read(path: Path) -> str:
@@ -75,18 +76,23 @@ def test_both_poll_legs_read_the_answer_off_the_main_actor():
     """A whole picture is ~440 KB; parsed on the main actor it stalled the
     screen mid-scroll. Each poll leg reads it with `StateFrame.offMain`
     straight after the transport's await and hands the frame to both
-    readers; the frame keeps `applyState`'s marker-first order."""
+    readers; the frame keeps `applyState`'s marker-first order. The legs ask
+    `LinkWorld.unpack`, which on the phone is `offMain` and nothing else."""
     text = _read(CLIENT)
+    world = _read(LINK_WORLD)
+    assert ("var unpack: (Data) async -> StateFrame = { await StateFrame.offMain($0) }"
+            in world)
+    assert world.count("unpack:") == 1, "the phone's own world replaces the unpacking"
     for name in ("private func pollDirect(", "private func pollViaRelay("):
         leg = _block(text, name)
-        read = leg.index("await StateFrame.offMain(answer.body)")
+        read = leg.index("await world.unpack(answer.body)")
         assert read < leg.index("frame: frame")
         assert "takeUsage(from: answer.body, record: record, frame: frame)" in leg
     # Both legs read the pairing again after the decode's await, so an
     # unpair while the picture was being read is never drawn over.
     for name in ("private func pollDirect(", "private func pollViaRelay("):
         leg = _block(text, name)
-        assert leg.index("StateFrame.offMain") \
+        assert leg.index("world.unpack") \
             < leg.index("guard record.token == self.record?.token") \
             < leg.index("frame: frame")
     frame = _block(_read(MODELS), "struct StateFrame")

@@ -91,7 +91,7 @@ def test_every_row_has_an_icon_a_name_and_a_line():
     assert ('LookRow(symbol: section?.symbol ?? "gearshape", title: item.title,'
             in view)
     assert "detail: item.line" in view
-    assert "classicLookRow" in view
+    assert "classicLookRow" not in view
 
 
 def test_a_row_pushes_onto_the_tab_stack_with_a_back_button():
@@ -123,7 +123,7 @@ def test_design_system_lives_behind_profile():
     menu = _read(MENU)
     assert ("$0 != .usage && $0 != .designSystem && $0 != .fleet && $0 != .comm"
             in menu)
-    profile = _read(PHONE / "ProfileView.swift")
+    profile = _read(PHONE / "SettingsPages.swift")
     assert "MenuSectionScreen(section: .designSystem, client: client" in profile
 
 

@@ -37,8 +37,6 @@ struct DashboardView: View {
     /// expanded to fill the wide pane (`map_full`) or one panel of the page
     /// (`dashboard`).
     var mapPane: (_ expanded: Bool) -> AnyView = { _ in AnyView(EmptyView()) }
-    /// Opens the Terminals view on Lead Agents' terminals.
-    var onMission: () -> Void = {}
     /// The project rail's choice (`BoardPanelMirror.projectFilter`): empty
     /// is All. The band writes it back through `onScope`, never keeping a
     /// copy of its own.
@@ -331,8 +329,7 @@ struct DashboardView: View {
     }
 
     private func openOwner(_ session: String) {
-        guard let row = liveRow(session) else { return }
-        if missions.contains(where: { $0.id == row.id }) { onMission() } else { onOpenAgent(row) }
+        if let row = liveRow(session) { onOpenAgent(row) }
     }
 
     /// The resources rows under the rail's choice (`DashboardRules.scopedOwners`).
@@ -387,8 +384,7 @@ struct DashboardView: View {
             : card?.title ?? agent.map(doing) ?? "session ended"
         let heavy = (owner.cpuPct ?? 0) >= 25
         return Button {
-            guard let row else { return }
-            if isMission { onMission() } else { onOpenAgent(row) }
+            if let row { onOpenAgent(row) }
         } label: {
             if compact {
                 // A third of the page: no project column and no bar.

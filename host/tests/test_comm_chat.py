@@ -91,7 +91,7 @@ def test_the_phone_draws_only_the_chat():
     chat = (PHONE / "CommChatView.swift").read_text()
     assert "client.watchConversation(session)" in chat
     assert "client.followConversationOnce()" in chat
-    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)" in chat
+    assert "AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)" in chat
     assert "ProgressView" not in chat
     assert ".lineLimit(" not in chat
     # Replies are prose (system sans 15, 4 pt between lines), never mono;

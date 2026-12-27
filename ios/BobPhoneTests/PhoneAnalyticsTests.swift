@@ -143,7 +143,7 @@ final class PhoneAnalyticsTests: XCTestCase {
         for tab in PhoneTab.allCases {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: nil, tab: tab.rawValue), .other)
         }
-        for section in MenuSection.onGrid where section != .accounts && section != .maintenance && section != .magpie {
+        for section in MenuSection.onGrid where section != .accounts && section != .maintenance {
             XCTAssertNotEqual(PhoneAnalyticsRules.derive(sheet: nil, overlay: nil, menu: section.rawValue, tab: "menu"),
                               .other, section.rawValue)
         }
@@ -175,7 +175,11 @@ final class PhoneAnalyticsTests: XCTestCase {
         clock = clock.addingTimeInterval(7)
         notes.setTab("board")
         notes.pulled()
+        notes.pressesDiscarded("all", count: 3)
         XCTAssertEqual(notes.queued, 0)
+        notes.noteCollecting(true)
+        notes.pressesDiscarded("all", count: 3)
+        XCTAssertEqual(notes.queued, 1)
     }
 
     func testAFailedOpeningIsKeptAndSentLater() throws {
@@ -369,8 +373,32 @@ final class PhoneAnalyticsTests: XCTestCase {
         XCTAssertEqual(router.pendingTab, .dashboard)
         router.open(try XCTUnwrap(FleetLinks.agent("s-9", from: .liveActivity)))
         XCTAssertEqual(router.pendingTab, .fleet)
-        XCTAssertEqual(router.takeSession(), "s-9")
+        XCTAssertEqual(router.takeSession(front: .fleet, heard: nil) { $0 }, "s-9")
         router.open(FleetLinks.newCardURL)
         XCTAssertEqual(router.pendingTab, .board)
+    }
+
+    /// A link on a cold start waits for the Mac's first answer, and for
+    /// nothing after it.
+    func testALinkWaitsForItsAgentUntilTheMacHasAnswered() throws {
+        let router = PhoneRouter(storageURL: tempURL(), reader: { _ in throw CocoaError(.fileReadNoSuchFile) })
+        let link = try XCTUnwrap(FleetLinks.agent("s-9", from: .widget))
+        let later = Date().addingTimeInterval(5)
+        let none: (String) -> String? = { _ in nil }
+        router.open(link)
+        XCTAssertNil(router.takeSession(front: .fleet, heard: nil, listed: none))
+        XCTAssertNil(router.takeSession(front: .fleet, heard: .distantPast, listed: none))
+        XCTAssertEqual(router.takeSession(front: .fleet, heard: later) { $0 }, "s-9")
+        XCTAssertNil(router.takeSession(front: .fleet, heard: later) { $0 }, "once")
+        // An answer without the agent, another tab and a minute each end it.
+        router.open(link)
+        XCTAssertNil(router.takeSession(front: .fleet, heard: later, listed: none))
+        XCTAssertNil(router.takeSession(front: .fleet, heard: later) { $0 })
+        router.open(link)
+        XCTAssertNil(router.takeSession(front: .board, heard: nil) { $0 })
+        XCTAssertNil(router.takeSession(front: .fleet, heard: nil) { $0 })
+        router.open(link)
+        XCTAssertNil(router.takeSession(front: .fleet, heard: nil,
+                                        now: Date().addingTimeInterval(61)) { $0 })
     }
 }

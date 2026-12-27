@@ -47,8 +47,12 @@ def test_the_state_body_always_asks_for_the_lighter_board():
 
 def test_the_client_speaks_the_sealed_done_kind():
     text = _read("Client.swift")
-    assert 'kind: "done"' in text
-    assert text.count('kind: "done"') == 2, "one leg per door"
+    # One reader for every page, down both doors; the board and History share it.
+    assert text.count('kind: "done"') == 1
+    page = text.split("private func pageAnswer(", 1)[1].split("\n    }\n", 1)[0]
+    assert "channel.request(" in page and "homeChannel?.request(" in page
+    whole = text.split("private func readFinished(", 1)[1].split("\n    }\n", 1)[0]
+    assert "HistoryRules.finishedStep(" in whole and "page.more" in whole
     assert "func loadDoneArchive()" in text
     assert "func retryDoneArchive()" in text
 
@@ -91,6 +95,10 @@ def test_the_decide_rule_has_all_three_answers():
     assert "static func decideDone(" in text
     assert "static func spliceDone(" in text
     assert "doneArchiveCoalesce" in text
+    # A long column is many pages: read again less often, and kept on screen
+    # until then unless a card left it.
+    assert "doneArchiveState == .failed || doneArchivePages > 1" in text
+    assert "case .dropAndRefresh where doneArchivePages > 1" in text
 
 
 def test_the_done_page_says_loading_and_failed():

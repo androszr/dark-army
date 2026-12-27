@@ -63,7 +63,7 @@ def test_every_surface_draws_the_run_rails():
     pane = _read(mac / "AgentDetailPane.swift")
     assert "CardJourneyRail(client: client, card: card)" in pane
     assert "CardJourney.deployRail(runId: agent.originCard" in pane
-    phone = _read(PHONE)
+    phone = _read(PHONE.parent / "AgentFactsView.swift")
     assert "CardJourney.runRails(" in phone
     assert "CardJourney.deployRail(runId: agent.originCard" in phone
     details = _read(ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift")
@@ -107,7 +107,8 @@ def test_the_check_marks_ride_inside_the_pinned_rule_and_every_face_passes_them(
         assert needle in block, needle
     mac = ROOT / "panel" / "Sources" / "BobPanel"
     assert "marks: CardJourney.checkMarks(read))" in _read(PANEL)
-    assert "marks: CardJourney.checkMarks(report))" in _read(PHONE)
+    assert "marks: CardJourney.checkMarks(report))" in _read(
+        PHONE.parent / "AgentFactsView.swift")
     assert "marks: CardJourney.checkMarks(cardFull?.timeline))" in _read(
         ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift")
     # The drawing is outside the pinned rule, once in each file.

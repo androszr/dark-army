@@ -49,6 +49,51 @@ final class NeedsYouTests: XCTestCase {
         XCTAssertLessThanOrEqual(tiles.reduce(0) { $0 + $1.needsYou }, needs.count)
     }
 
+    /// The table the daemon and the phone are held to
+    /// (`host/tests/fixtures/needs_you_cases.json`), as the panel reads it.
+    func testTheListIsTheDaemonsNumberOnTheSharedTable() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../host/tests/fixtures/needs_you_cases.json")
+        let cases = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(contentsOf: file)) as? [[String: Any]])
+        XCTAssertFalse(cases.isEmpty)
+        for one in cases {
+            let name = one["name"] as? String ?? ""
+            var picture = try XCTUnwrap(one["picture"] as? [String: Any])
+            var section = try XCTUnwrap(one["expected"] as? [String: Any])
+            let keys = section.removeValue(forKey: "keys") as? [String]
+            section["available"] = true
+            picture["needs_you"] = section
+            let snap = try JSONDecoder().decode(
+                Snapshot.self, from: JSONSerialization.data(withJSONObject: picture))
+            let needs = NeedsYou.build(
+                rows: NeedsYou.rows(agents: snap.agents, notified: snap.notifications,
+                                    prompts: snap.permissions, answered: [],
+                                    mission: snap.mission),
+                prompts: snap.permissions, cards: snap.board.cards,
+                acks: snap.inbox.acks, fleet: snap.agents, review: snap.review,
+                trips: snap.board.mergeTrips, proposals: snap.settingAsks.proposals,
+                section: snap.needsYou)
+            XCTAssertEqual(needs.items.map(\.target.key), keys, name)
+            XCTAssertEqual(needs.count, needs.items.count, name)
+            XCTAssertEqual(needs.projects.sorted(), needs.items.map(\.project).sorted(), name)
+        }
+    }
+
+    /// A review's STOP is read on the card; any other stopped run opens its
+    /// live agent.
+    func testAStoppedReviewOpensItsCard() throws {
+        let cards = try decode([BoardCard].self, """
+        [{"id":"a","session_id":"w","needs_you":true,"review_verdict":"stop"},
+         {"id":"b","session_id":"v","needs_you":true},
+         {"id":"c","session_id":"u","decision_due":true,"decision_question":"Which?"}]
+        """)
+        let listed = NeedsYou.build(rows: [], prompts: [], cards: cards).items
+        XCTAssertEqual(Set(cards.filter { card in
+            listed.contains { $0.cardId == card.id && NeedsYou.opensCard($0, card) }
+        }.map(\.id)), ["a", "c"])
+    }
+
     func testNextWaitingWalksAndWraps() throws {
         let needs = try items()
         var at: String? = nil

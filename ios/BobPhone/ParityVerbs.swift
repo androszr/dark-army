@@ -13,7 +13,25 @@ enum PhoneAdhocTerminal {
     static let title = "New terminal"
     static let blurb = "An assistant in one of your projects, with no card behind it."
     static let startLabel = "Start"
-    static let armedLabel = "Really start?"
+
+    /// Why no new agent is looked for, and nothing typed, once the queue has
+    /// finished with the press; nil where the Mac took it. A lost reply
+    /// claims neither way.
+    static func halt(state: Receipt.State?, lastError: String, note: String) -> String? {
+        switch state {
+        case .none:
+            return "Not started."
+        case .refused:
+            let said = note.isEmpty ? lastError : note
+            return said.isEmpty ? "The Mac did not start it." : said
+        case .stuck:
+            return lastError.isEmpty
+                ? "No answer from the Mac. Look at the Mac before starting another."
+                : lastError
+        default:
+            return nil
+        }
+    }
 
     /// Whether + Terminal is drawn. **Absent, never inert**: the version
     /// marker, the launcher switch, the enrolment ledger being stated, a
