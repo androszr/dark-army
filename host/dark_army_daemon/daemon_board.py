@@ -95,6 +95,7 @@ from . import paths
 from . import plan_index
 from . import procedure_check
 from . import tool_trail
+from . import waiting_places
 from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
@@ -1924,7 +1925,7 @@ class BoardVerbsMixin:
         # reason: the panel would otherwise need the override map, the root
         # canonicaliser and the floor, and three copies of a rule is three
         # chances to draw a denominator the gate does not obey.
-        out["parallel_limit"] = self._parallel_limit_for(out.get("root"))
+        out["parallel_limit"] = self._set_limit_for(out.get("root"))
         # Card isolation (`docs/card-worktrees.md`): whether a Start in this
         # card's project works in its own worktree — `"on"` / `"off"` for a
         # git project, `""` where there is no checkout to isolate — resolved
@@ -7402,6 +7403,10 @@ class BoardVerbsMixin:
                     card["id"][:8], card["tool"], cwd or card["root"])
         if speed_running_before >= 0 and getattr(self, "_speed_up", None):
             self._speed_up_note_start(card, speed_running_before)
+        elif (speed_running_before >= self._base_parallel_limit_for(
+                card.get("root")) and not board_queue.is_scout(card)):
+            self.track_event("card_started_on_lent_place", {
+                "running": speed_running_before})
         if (speed_running_before >= board_queue.PARALLEL_FREE_PLACES
                 and not board_queue.is_scout(card)):
             base = self._base_parallel_limit_for(card.get("root"))
@@ -12023,14 +12028,17 @@ class BoardVerbsMixin:
             # press; nothing here needs computing for it, because the sentence
             # it wears is composed from the running count at decoration time
             # rather than remembered from this pass.
+            self._waiting_places = set()
             return candidates
         try:
             queued = [c for c in cards
                       if str(c.get("queue_state") or "") == "queued"]
             if not queued:
+                self._waiting_places = set()
                 return candidates
             if active is None:
                 active = self._claiming_session_ids()
+            self._waiting_places_refresh(cards, active)
             running_ids = self._dependency_running_ids(
                 snapshot if snapshot is not None
                 else self._agents_snapshot_cache)
@@ -24586,7 +24594,51 @@ class BoardVerbsMixin:
         The one resolution seam. Every gate, drain, log line and published
         figure asks this rather than reading `board_parallel_limit`, so a
         future site cannot reintroduce the machine-wide rule by accident.
-        """
+        One more than `_set_limit_for` while a card of the project only waits
+        for a test run (`_waiting_places_refresh`)."""
+        limit = self._set_limit_for(root)
+        lent = self.__dict__.get("_waiting_places")
+        if lent and dispatch.normalise_root(str(root or "")) in lent:
+            limit += 1
+        return limit
+
+    def _waiting_places_refresh(self, cards: list, active: set) -> None:
+        """Which projects start one card past their limit, because one of
+        theirs has a run in the test line and has said nothing for a while
+        (`waiting_places.py`). One place a project at most, none during a
+        speed-up, while the line is long or the Mac's cards are many. A card
+        that comes back is never stopped: the place just closes, and nothing
+        starts until the count is under the limit again. Replaced, never
+        mutated. Executor only."""
+        lent: set = set()
+        try:
+            holding = [c for c in cards if board_queue.holds(c, active)]
+            waiting, folders = waiting_places.test_line(paths.STATE_DIR)
+            if (folders and waiting <= waiting_places.LINE_MOST
+                    and len(holding) < waiting_places.LIVE_MOST
+                    and not getattr(self, "_speed_up", None)):
+                now = time.time()
+                for card in holding:
+                    if not waiting_places.runs_in(
+                            card.get("worktree_path"), folders):
+                        continue
+                    quiet = waiting_places.quiet_for(self._claude_transcript(
+                        str(card.get("session_id") or "")), now)
+                    if (quiet is not None
+                            and quiet >= waiting_places.QUIET_SECONDS):
+                        lent.add(dispatch.normalise_root(
+                            str(card.get("root") or "")))
+        except Exception:
+            logger.debug("waiting places reading failed", exc_info=True)
+            lent = set()
+        if lent != (self.__dict__.get("_waiting_places") or set()):
+            logger.info("cards waiting for a test lend a place in: %s",
+                        ", ".join(sorted(lent)) or "no project")
+        self._waiting_places = lent
+
+    def _set_limit_for(self, root) -> int:
+        """The project's limit as it is set, a live speed-up included: what a
+        card publishes as `parallel_limit`, since the pickers show it."""
         base = self._base_parallel_limit_for(root)
         records = getattr(self, "_speed_up", None)
         if not records:
@@ -24608,10 +24660,12 @@ class BoardVerbsMixin:
         """Why the place after `running` taken ones may not start now, or `""`.
 
         At or over the project's own limit it is a speed-up's place and wears
-        the speed-up's hold. Under it, the first `PARALLEL_FREE_PLACES` never
-        ask; the fifth and later wear the lasting hold."""
+        the speed-up's hold, or one a waiting card lends. Under it, the first
+        `PARALLEL_FREE_PLACES` never ask; the fifth and later, a lent one
+        too, wear the lasting hold."""
         root = card.get("root")
-        if running >= self._base_parallel_limit_for(root):
+        if (running >= self._base_parallel_limit_for(root)
+                and getattr(self, "_speed_up", None)):
             return self._speed_up_hold_for(root)
         if running < board_queue.PARALLEL_FREE_PLACES:
             return ""
