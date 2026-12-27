@@ -210,6 +210,14 @@ struct AgentDetailView: View {
         client.readQueueNote(for: agent.sessionId)
     }
 
+    /// An answer half typed here whose question has gone is in the chat's
+    /// field now.
+    private func sayWordsMoved() {
+        let line = client.takeWordsMoved(session: agent.sessionId)
+        guard !line.isEmpty else { return }
+        note = note.isEmpty ? line : note + "\n" + line
+    }
+
     /// A queued Delete's exit: the row gone from the snapshot pops the
     /// screen; the mark leaving with nothing said pops it too (the press
     /// landed and the row is on its way); the mark leaving **with** the
@@ -258,6 +266,9 @@ struct AgentDetailView: View {
                     .onDisappear {
                         sheets.terminalPresented = false
                         client.watchTerminal(nil)
+                        // Answer leaves a full-height chat for the sheet, and
+                        // no height is set while the cover is up.
+                        if answering { chrome?.height(false) }
                         // Done on a terminal swiped to lands on that agent's
                         // own page: once the cover is gone, the rung follows.
                         if let next = TerminalPages.rungAfterCover(seed: seed.sessionId,
@@ -287,6 +298,7 @@ struct AgentDetailView: View {
                 // Arrival: the one watched stream follows the agent shown.
                 syncWatch()
             }
+            .onChange(of: client.wordsMoved) { _, _ in sayWordsMoved() }
             .onChange(of: client.snapshot.generatedAt) { _, _ in
                 leaveHiddenDetail()
                 leaveDeletedDetail()
@@ -417,11 +429,13 @@ struct AgentDetailView: View {
             supported: client.snapshot.board.conversationSupported)
         // Words left in the old reply box move to the chat's store on any
         // page, so a sheet closed without pressing Chat keeps them.
+        client.openChatDrafts()
         client.chatDrafts.adopt(sheetEntry?.replyDraft(for: agent.sessionId),
                                 key: ChatDrafts.agentKey(agent.sessionId))
         // A refusal that landed while this screen was not up is still the
         // Mac's last word about this agent: read it on arrival.
         takeNote(client.queueNote(for: agent.sessionId))
+        sayWordsMoved()
         // A new open of this agent's own rung lands on the page it was last
         // left on (memory only, this app run), else the sheet; the raw screen
         // comes back as the chat, and Details yields to the sheet while an

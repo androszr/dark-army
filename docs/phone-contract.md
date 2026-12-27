@@ -642,7 +642,10 @@ takes several answers, are walked one at a time ("1 of 3", Back, Next) with
 one **Send answers**, held the same way and sent as one request. A question
 that changes under a held answer drops it. *Something else…* is the one place
 on the sheet words are typed, kept beside the picks (`AnswerDrafts`) while Chat
-or Details is open; a message to the agent is typed in its chat.
+or Details is open and saved with the chat drafts (`PhoneClient.setOwnWords`).
+Once their question has gone they move into the agent's chat field, after what
+stands there, and the sheet says *Your words are in Chat.* A message to the
+agent is typed in its chat.
 
 **The menu** (the "…"): *Copy its last answer* (stays on the phone), *Open its
 card*, *Show the terminal* on a hosted row; then the verbs in
@@ -1491,7 +1494,9 @@ to the Mac as it is picked and wears its own thumbnail; one that did not go says
 
 **Drafts** (`ChatDrafts`, held by `PhoneClient`): words and pictures per page,
 written to `chat-drafts.json` with complete file protection and the pairing
-digest, read by the chat (which exists only once unlocked), dropped on un-pair
+digest, read by the first screen that needs them (`openChatDrafts`: a leads'
+chat, an agent's sheet or chat, **New terminal**; each exists only once
+unlocked), joined to words typed before that, dropped on un-pair
 and seven days after the person last changed it (a rewrite never restamps it),
 pruned only on a live picture. Sending removes the words and the pictures that
 went: a picture still *Not sent* stays, as do words added during the Face ID
@@ -1661,7 +1666,10 @@ pin them.
   Offered only where the launcher switch is on, enrolment is stated and a
   folder and a tool exist (`PhoneAdhocTerminal.shouldOffer`). **Start** asks
   Face ID when away, then holds five seconds with Undo (`LookPresses`, id
-  `terminal:new`); closing the sheet or changing any choice drops it. The
+  `terminal:new`); closing the sheet or changing any choice drops it. A swipe
+does not close it while it works or holds typed words (**Close** does), and the
+first message is a saved draft until it is typed on the Mac: a sheet that ended
+sooner shows it again and says it may not have been typed. The
   write is then queued once (`enqueueHeld`), never replayed after a lost
   reply (`ReceiptLedger.neverReplayed`), and the sheet says the queue's word
   until the Mac answers. A refusal is the Mac's words and a lost reply claims
