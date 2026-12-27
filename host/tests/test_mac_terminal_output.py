@@ -43,6 +43,40 @@ def test_the_question_over_a_terminal_answers_through_the_one_place():
         assert word not in code, word
 
 
+def test_no_key_reaches_a_question_that_was_not_given_the_keyboard():
+    """A shortcut on a button is heard by the whole window, the terminal's keys
+    included, so nothing a question over a terminal draws may have one."""
+    for name in ("TerminalFrame.swift", "AgentAskView.swift", "AskCards.swift",
+                 "LookCards.swift", "LookControls.swift"):
+        assert ".keyboardShortcut(" not in _code(PANEL / name), name
+    frame = _code(PANEL / "TerminalFrame.swift")
+    # One way in, a press, and the terminal lets go first.
+    assert frame.count("wantsKeys = true") == 1
+    take = frame[frame.index("func takeKeys()"):]
+    assert take.index("onLetGo()") < take.index("wantsKeys = true")
+    # The key that gave the caret back is not typed at the agent while held.
+    typed = _code(PANEL / "KeyMonitor.swift")
+    typed = typed[typed.index("func terminalKey("):]
+    assert typed.index("stillHandedOver(") < typed.index("TerminalKeys.verdict(")
+    # Both claims of the caret ask whether the question has the keys.
+    assert _code(PANEL / "TerminalPane.swift").count("askHolds: ") == 2
+
+
+def test_every_terminal_shows_the_question():
+    """An agent's, a Lead's, and one in a window of its own."""
+    for name in ("PanelView.swift", "AgentDetailPane.swift", "CommRail.swift",
+                 "TerminalWindow.swift"):
+        code = _code(PANEL / name)
+        call = code[code.index("TerminalPane(agent:"):]
+        assert "asks: true" in call[:400], name
+
+
+def test_an_ended_session_closes_with_one_press():
+    detail = _code(PANEL / "AgentDetailPane.swift")
+    assert "onClose: agent.canClose\n" in detail
+    assert "actions.closeTerminal(agent, client: client)" in detail
+
+
 def test_the_rows_above_the_output_are_gone():
     pane = _code(PANEL / "TerminalsPane.swift")
     for word in ("projectStrip", "modeSwitch", "projectTab(", "Blankslate("):

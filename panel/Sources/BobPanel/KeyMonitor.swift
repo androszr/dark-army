@@ -16,6 +16,8 @@ extension AppDelegate {
     /// hears the window's own keys. Nil: taken.
     private func terminalKey(_ event: NSEvent, in window: NSWindow?,
                              triage: (TriageIntent) -> Void) -> NSEvent? {
+        if TerminalFocus.stillHandedOver(keyCode: event.keyCode, isRepeat: event.isARepeat),
+           TerminalFocus.holdsCaret(window) { return nil }
         switch TerminalKeys.verdict(
             keyCode: event.keyCode,
             flags: event.modifierFlags,

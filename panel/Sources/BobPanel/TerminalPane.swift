@@ -23,8 +23,7 @@ struct TerminalPane: View {
     var rows: Int = PanelMetrics.terminalRows
     /// The person's own name for the tab, `""` for the agent's.
     var name = ""
-    /// A waiting question stands over the foot (never under a Lead tab, whose
-    /// chat asks).
+    /// A waiting question stands over the foot.
     var asks = false
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
@@ -104,7 +103,12 @@ struct TerminalPane: View {
         return TerminalFrameView(
             facts: facts, caret: caret, uses: presses, queue: agent.messageQueue, ask: ask,
             parts: AgentAskView.parts(of: agent, ask: ask),
-            onCaret: { handle.take() }, onHold: onAskHold, onField: onInputFocus,
+            onCaret: { handle.take() }, onLetGo: { handle.letGo() },
+            onHold: {
+                handle.hold($0)
+                onAskHold($0)
+            },
+            onField: onInputFocus,
             onClose: onClose,
             onReport: agent.workReport == nil ? nil : onReport) {
             NativeTerminalHost(
@@ -188,6 +192,15 @@ enum TerminalLook {
                         blue: UInt16(hex & 0xff) * 257)
     }
 
+    /// One letter's box, as SwiftTerm works it out (`computeFontDimensions`).
+    static func cell(scale: CGFloat) -> CGSize {
+        let font = font
+        let scale = max(scale, 1)
+        let width = font.advancement(forGlyph: font.glyph(withName: "W")).width
+        let height = ceil(font.ascender - font.descender + font.leading)
+        return CGSize(width: max(1, (width * scale).rounded() / scale), height: max(1, height))
+    }
+
     static var font: NSFont {
         NSFont(name: fontName, size: fontSize)
             ?? NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -262,6 +275,8 @@ final class PaneTerminalView: TerminalView {
     var dropFolder = ""
     /// A mouse press in the terminal: somebody uses it.
     var onPress: () -> Void = {}
+    /// The question over the pane has the keyboard.
+    var askHolds = false
 
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
@@ -340,7 +355,8 @@ final class PaneTerminalView: TerminalView {
             paneAttached: true,
             windowIsKey: true,
             currentIsTerminal: window.firstResponder === self,
-            currentIsEditable: DictationFocus.isEditing(window)) else { return }
+            currentIsEditable: DictationFocus.isEditing(window),
+            askHolds: askHolds) else { return }
         window.makeFirstResponder(self)
     }
 }
@@ -781,7 +797,8 @@ struct NativeTerminalHost: NSViewRepresentable {
                     paneAttached: view.window != nil,
                     windowIsKey: window.isKeyWindow,
                     currentIsTerminal: window.firstResponder === view,
-                    currentIsEditable: DictationFocus.isEditing(window)) {
+                    currentIsEditable: DictationFocus.isEditing(window),
+                    askHolds: (view as? PaneTerminalView)?.askHolds == true) {
                     window.makeFirstResponder(view)
                 }
                 self.sampleFocus()
@@ -959,6 +976,20 @@ private final class PtySize {
 /// keystroke takes. SwiftTerm's `keyDown` is `public` and not `open`, so that
 /// cannot be a subclass; the monitor is the seam we do own.
 enum TerminalFocus {
+    /// The key that was down when a question gave the caret to the terminal.
+    private static var handed: UInt16?
+
+    static func handOver(_ event: NSEvent?) {
+        handed = event?.type == .keyDown ? event?.keyCode : nil
+    }
+
+    /// Whether a press is that same key still held down: Escape on the
+    /// question must not go on as Escape to the agent.
+    static func stillHandedOver(keyCode: UInt16, isRepeat: Bool) -> Bool {
+        if isRepeat, keyCode == handed { return true }
+        handed = nil
+        return false
+    }
 
     static func holdsCaret(_ window: NSWindow?) -> Bool {
         terminal(in: window) != nil

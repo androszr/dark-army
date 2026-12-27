@@ -186,30 +186,31 @@ struct LookCardKeys: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
-        if keyboard {
-            content
-                // The card's own keyboard stop sits behind it, not round it:
-                // round it, every button inside would read as focused.
-                .background {
+        // One shape with and without the keyboard: a field inside keeps its
+        // caret when the keyboard comes or goes.
+        content
+            // The card's own keyboard stop sits behind it, not round it:
+            // round it, every button inside would read as focused.
+            .background {
+                if keyboard {
                     Color.clear
                         .focusable()
                         .focused($holdsKeys)
                         .focusEffectDisabled()
                         .onKeyPress(phases: .down) { key($0) }
                         .accessibilityHidden(true)
+                        .onAppear {
+                            shownAt = Date()
+                            if wantsKeys { holdsKeys = true }
+                        }
                 }
-                .lookFocusRing(shape, on: holdsKeys)
-                .simultaneousGesture(TapGesture().onEnded { holdsKeys = true })
-                .onAppear {
-                    shownAt = Date()
-                    if wantsKeys { holdsKeys = true }
-                }
-                .onChange(of: wantsKeys) { _, now in if now { holdsKeys = true } }
-                .onChange(of: holdsKeys) { _, now in onHold?(now) }
-                .onDisappear { if holdsKeys { onHold?(false) } }
-        } else {
-            content
-        }
+            }
+            .lookFocusRing(shape, on: keyboard && holdsKeys)
+            .simultaneousGesture(TapGesture().onEnded { holdsKeys = true },
+                                 including: keyboard ? .all : .subviews)
+            .onChange(of: wantsKeys) { _, now in if now, keyboard { holdsKeys = true } }
+            .onChange(of: holdsKeys) { _, now in onHold?(now) }
+            .onDisappear { if holdsKeys { onHold?(false) } }
     }
 
     private func key(_ pressed: KeyPress) -> KeyPress.Result {

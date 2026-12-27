@@ -199,9 +199,10 @@ struct AgentDetailPane: View {
                          onInputFocus: onInputFocus,
                          onTerminalFocus: onTerminalFocus,
                          onAskHold: onAskHold,
-                         // The page's own close: armed, then confirmed above.
+                         // Drawn once the session has ended: nothing runs, so
+                         // one press closes. The page's own Close still asks.
                          onClose: agent.canClose
-                             ? { actions.wrapUp(agent, client: client) } : nil,
+                             ? { actions.closeTerminal(agent, client: client) } : nil,
                          onReport: { show(.summary) })
                 .frame(width: geo.size.width, height: geo.size.height)
         }

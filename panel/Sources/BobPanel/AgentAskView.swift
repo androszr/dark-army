@@ -75,6 +75,10 @@ struct AgentAskView: View, Equatable {
     }
 
     @State private var steps = AskSteps()
+    @State private var holds = false
+    /// The answers were sent while the question had the keyboard, so what
+    /// stands there next keeps it. Sent from anywhere else, it takes nothing.
+    @State private var sentHolding = false
 
     private var stepping: Bool {
         guard case .openAgent = ask.shape else { return false }
@@ -85,7 +89,10 @@ struct AgentAskView: View, Equatable {
         content
             .onAppear { presses.showing(from, true) }
             .onDisappear { presses.showing(from, false) }
-            .onChange(of: ask.proof) { _, _ in steps = AskSteps() }
+            .onChange(of: ask.proof) { _, _ in
+                steps = AskSteps()
+                sentHolding = false
+            }
     }
 
     @ViewBuilder
@@ -100,7 +107,7 @@ struct AgentAskView: View, Equatable {
                 VStack(alignment: .leading, spacing: 8) {
                     AskCard(ask: ask, from: from, framed: false, keyboard: keyboard,
                             wantsKeys: wantsKeys, ownWords: ownWords,
-                            takesKeysOver: stepping, onHold: onHold, onField: onField, presses: presses)
+                            takesKeysOver: stepping && sentHolding, onHold: onHold, onField: onField, presses: presses)
                     if !ask.answerableHere, presses.state(of: ask) == .open { jumpVerb }
                 }
             } else {
@@ -111,8 +118,14 @@ struct AgentAskView: View, Equatable {
 
     private func stepper(refusal: String?) -> some View {
         AskStepper(ask: ask, parts: parts, steps: $steps, keyboard: keyboard,
-                   wantsKeys: wantsKeys, onHold: onHold,
-                   send: { presses.answer(ask, picks: $0, from: from) },
+                   wantsKeys: wantsKeys, onHold: {
+                       holds = $0
+                       onHold?($0)
+                   },
+                   send: {
+                       sentHolding = holds
+                       presses.answer(ask, picks: $0, from: from)
+                   },
                    below: refusal.map { why in
                        AnyView(HStack(spacing: 8) {
                            LookRefused(words: why, retry: presses.canRetry(ask.id)
