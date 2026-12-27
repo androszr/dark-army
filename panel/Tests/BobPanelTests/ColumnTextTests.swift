@@ -203,12 +203,18 @@ final class ColumnTextTests: XCTestCase {
                               inMode: .default, dequeue: true) != nil {}
     }
 
-    private func queue(_ ask: ChiefAsk) -> ChiefQueueList {
-        ChiefQueueList(asks: [ask], snoozeChoices: [],
-                       onSnooze: { _, _ in "" }, onParts: { _, _ in "" },
-                       onOption: { [unowned self] _, i in self.answers.append(i); return "" },
-                       onText: { _, _ in "" }, onGroup: { _ in "" },
-                       onChat: { _ in }, onDismiss: { _ in })
+    /// A question over answers that are sent at once.
+    private func rows(_ ask: ChiefAsk, pick: ((Int) -> Void)? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ColumnText(text: ask.question, size: 12, color: Theme.text)
+            ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
+                ChiefOptionRow(option: option, recommended: index == 0, prominent: index == 0,
+                               selected: nil, subject: ask.id) { [unowned self] in
+                    if let pick { pick(index + 1) } else { self.answers.append(index + 1) }
+                }
+            }
+        }
+        .padding(12)
     }
 
     private let label = "Merge it and see claude.ai/artifact/abc"
@@ -217,7 +223,7 @@ final class ColumnTextTests: XCTestCase {
         let ask = ChiefAsk(id: "a1", who: "Lead", question: "Which one?",
                            options: [ChiefAsk.Option(label: label, detail: "Runs the gates"),
                                      ChiefAsk.Option(label: "No")])
-        let host = mount(queue(ask))
+        let host = mount(rows(ask))
         return (host, try text(label, in: host))
     }
 
@@ -377,13 +383,17 @@ final class ColumnTextTests: XCTestCase {
              "options": [{"label": "First"}, {"label": "Second"}]}
             """
         let part = try JSONDecoder().decode(ChiefAskPart.self, from: Data(json.utf8))
-        var sent: [[Int]] = []
+        let ask = ChiefAsk(id: "p1", who: "Lead", question: "Which part?", questions: [part])
+        var picture = Snapshot()
+        picture.mission.chiefAsks = [ask]
+        var sent: [AskWire] = []
+        let presses = AskPresses(
+            seconds: 60,
+            send: { sent.append($0); return ActionResult(ok: true, detail: "") },
+            snapshot: { picture }, track: { _, _ in }, countUndo: { _ in })
         let list = ChiefQueueList(
-            asks: [ChiefAsk(id: "p1", who: "Lead", question: "Which part?", questions: [part])],
-            snoozeChoices: [], onSnooze: { _, _ in "" },
-            onParts: { _, picks in sent.append(picks.map(\.option)); return "" },
-            onOption: { _, _ in "" }, onText: { _, _ in "" }, onGroup: { _ in "" },
-            onChat: { _ in }, onDismiss: { _ in })
+            asks: [ask], snoozeChoices: [], onSnooze: { _, _ in "" }, onDismiss: { _ in "" },
+            onChat: { _ in }, presses: presses)
         let host = mount(list)
         try clickGround("First", in: host)
         settle(host)
@@ -396,7 +406,9 @@ final class ColumnTextTests: XCTestCase {
         let box = field.convert(field.bounds, to: nil)
         click(host, at: NSPoint(x: box.minX + 20, y: box.minY - 16))
         endTheWait()
-        XCTAssertEqual(sent, [[2]])
+        presses.flush()
+        PumpWait.turn(0.1)
+        XCTAssertEqual(sent, [.queueParts(id: "p1", picks: [.init(option: 2)])])
     }
 
     func testAClickOnAnotherRowDropsTheWaitingAnswer() throws {
@@ -426,10 +438,9 @@ final class ColumnTextTests: XCTestCase {
             ChiefAsk(id: "a2", who: "Two", question: "Second?",
                      options: [ChiefAsk.Option(label: "Gamma"), ChiefAsk.Option(label: "Delta")]),
         ]
-        let list = ChiefQueueList(
-            asks: asks, snoozeChoices: [], onSnooze: { _, _ in "" }, onParts: { _, _ in "" },
-            onOption: { ask, i in sent.append("\(ask.id):\(i)"); return "" },
-            onText: { _, _ in "" }, onGroup: { _ in "" }, onChat: { _ in }, onDismiss: { _ in })
+        let list = VStack {
+            ForEach(asks) { ask in self.rows(ask) { sent.append("\(ask.id):\($0)") } }
+        }
         let host = mount(list)
         // The other question's row.
         try clickWords("Alpha", in: host)

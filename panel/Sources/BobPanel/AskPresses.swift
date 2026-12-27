@@ -14,7 +14,9 @@ enum AskWire: Equatable {
     case reply(session: String, text: String)
     /// `option` counts from 1; 0 where the answer is `text`.
     case queue(id: String, option: Int, text: String)
-    case queueParts(id: String, picks: [[Int]])
+    case queueParts(id: String, picks: [ChiefQueueRules.PartPick])
+    /// Every named item of `group`, each with its recommended choice.
+    case queueGroup(group: String)
     case snooze(id: String, choice: String)
 
     /// The daemon's verb, for `RefusalRecovery`.
@@ -24,7 +26,7 @@ enum AskWire: Equatable {
         case .picks: return "answer_questions"
         case .permission: return "permission_verdict"
         case .reply: return "reply"
-        case .queue, .queueParts: return "chief_queue_answer"
+        case .queue, .queueParts, .queueGroup: return "chief_queue_answer"
         case .snooze: return "chief_queue_snooze"
         }
     }
@@ -151,9 +153,9 @@ final class AskPresses: ObservableObject {
         case .queue(let id, let option, let text):
             return await client.chiefQueueAnswer(id: id, option: option, text: text)
         case .queueParts(let id, let picks):
-            return await client.chiefQueueAnswerParts(id: id, picks: picks.map {
-                ChiefQueueRules.PartPick(option: ($0.first ?? -1) + 1)
-            })
+            return await client.chiefQueueAnswerParts(id: id, picks: picks)
+        case .queueGroup(let group):
+            return await client.chiefQueueAnswerGroup(group)
         case .snooze(let id, let choice):
             return await client.chiefQueueSnooze(id: id, choice: choice)
         }
@@ -202,12 +204,34 @@ final class AskPresses: ObservableObject {
         switch ask.id {
         case .question(let session):
             wire = .picks(session: session, questionId: ask.proof, picks: picks)
-        case .queue(let id): wire = .queueParts(id: id, picks: picks)
+        case .queue(let id):
+            wire = .queueParts(id: id, picks: picks.map {
+                ChiefQueueRules.PartPick(option: ($0.first ?? -1) + 1)
+            })
         case .choices, .permission, .item: return
         }
         hold(ask, wire: wire,
              words: AskRules.heldAnswer(label: "\(picks.count) answers"),
              from: from, byKey: false, answerable: true)
+    }
+
+    /// Every part of a queued question: a choice or a typed line each.
+    func answer(_ ask: Ask, parts: [ChiefQueueRules.PartPick], from: Place) {
+        guard case .queue(let id) = ask.id, !parts.isEmpty,
+              parts.allSatisfy(\.isAnswered) else { return }
+        hold(ask, wire: .queueParts(id: id, picks: parts),
+             words: AskRules.heldAnswer(label: "\(parts.count) answers"),
+             from: from, byKey: false, answerable: true)
+    }
+
+    /// One press for several suggestions: exactly `asks`, each with its
+    /// recommended choice, or nothing where the group changed meanwhile.
+    func answerAll(_ asks: [ChiefAsk], group: String, from: Place) {
+        guard let ask = AskModel.ask(group: asks),
+              asks.allSatisfy({ state(.queue(id: $0.id)) == .open }) else { return }
+        hold(ask, wire: .queueGroup(group: group),
+             words: AskRules.heldAnswer(label: ChiefQueueRules.groupAnswer(asks.count)),
+             from: from, byKey: false)
     }
 
     func permit(_ ask: Ask, allow: Bool, from: Place, byKey: Bool) {
@@ -275,11 +299,13 @@ final class AskPresses: ObservableObject {
         guard let slot = slots[key] else { return }
         let current = AskModel.current(key, in: snapshot())
         guard let current, current.proof == slot.ask.proof else {
+            var why = AskRules.answeredAlready
+            if case .queueGroup = slot.wire { why = ChiefQueueRules.listChanged }
             slots[key]?.gone = true
             slots[key]?.replaced = current != nil
-            slots[key]?.state = .refused(AskRules.answeredAlready)
+            slots[key]?.state = .refused(why)
             report(slot, outcome: "gone")
-            onEnd?(key, slot.stamp, .refused(AskRules.answeredAlready))
+            onEnd?(key, slot.stamp, .refused(why))
             return
         }
         slots[key]?.state = .sending
@@ -383,10 +409,20 @@ final class AskPresses: ObservableObject {
     func place(of key: Ask.Key) -> Place? { slots[key]?.from }
 
     /// Asks with something to show that `listed` no longer carries, oldest
-    /// press first: a held or refused answer keeps its card.
-    func kept(besides listed: Set<Ask.Key>) -> [Ask] {
-        slots.values.filter { !listed.contains($0.ask.id) && !$0.confirmed && !$0.replaced }
+    /// press first: a held or refused answer keeps its card. What was
+    /// answered in the Chief Agent's column stays there (`inQueue`).
+    func kept(besides listed: Set<Ask.Key>, inQueue: Bool = false) -> [Ask] {
+        slots.values.filter {
+            !listed.contains($0.ask.id) && !$0.confirmed && !$0.replaced
+                && ($0.from == .queue) == inQueue
+        }
             .sorted { $0.stamp < $1.stamp }.map(\.ask)
+    }
+
+    /// The press that answers `group` at once, while it has something to say.
+    func pressed(group: String) -> Ask? {
+        slots.values.filter { $0.wire == .queueGroup(group: group) }
+            .max { $0.stamp < $1.stamp }?.ask
     }
 
     /// Whether "Try again" is offered under this ask's refusal.

@@ -109,8 +109,10 @@ enum AskModel {
         return nil
     }
 
-    static func ask(queue: ChiefAsk) -> Ask {
+    /// `inColumn`: a question without choices is answered there in words.
+    static func ask(queue: ChiefAsk, inColumn: Bool = false) -> Ask {
         let several = queue.questions.count > 1
+        let inWords = inColumn && queue.questions.isEmpty
         let options = queue.options.enumerated().map { index, option in
             LookOptionWords(label: CommChat.optionLabel(option.label),
                             detail: CommChat.optionLabel(option.detail),
@@ -123,12 +125,31 @@ enum AskModel {
             since: queue.at, question: queue.question, about: queue.about,
             options: options, permission: nil,
             shape: several ? .openAgent(parts: queue.questions.count)
-                : options.isEmpty ? .row : .pickOne,
+                : options.isEmpty && !inWords ? .row : .pickOne,
             isChoices: false, takesWords: !several,
             canSnooze: ChiefQueueRules.canSnooze(queue),
             risky: queue.lane == "risky", expiresAt: queue.expiresAt,
-            answerableHere: awake && !several && !options.isEmpty, note: "")
+            answerableHere: awake && !several && (inWords || !options.isEmpty), note: "")
     }
+
+    /// Several queued questions one press answers, nil for fewer than two. Its
+    /// id and proof name every one of them, so a group that grew or shrank is
+    /// another ask.
+    static func ask(group asks: [ChiefAsk]) -> Ask? {
+        guard asks.count > 1, let first = asks.first else { return nil }
+        let ids = asks.map(\.id).sorted().joined(separator: groupSeparator)
+        let ends = asks.map(\.expiresAt).filter { $0 > 0 }.min() ?? 0
+        return Ask(
+            id: .queue(id: groupPrefix + ids), proof: ids, session: "", who: first.who,
+            slug: Cast.character(forNickname: first.who), place: "\(asks.count) questions",
+            since: 0, question: asks.map(\.question).joined(separator: "\n"), about: "",
+            options: [], permission: nil, shape: .openAgent(parts: asks.count),
+            isChoices: false, takesWords: false, canSnooze: false, risky: false,
+            expiresAt: ends, answerableHere: true, note: "")
+    }
+
+    private static let groupPrefix = "group:"
+    private static let groupSeparator = ","
 
     /// The ask a key names as it stands now, nil where it is gone: the check
     /// when a held answer's wait ends.
@@ -149,6 +170,14 @@ enum AskModel {
                   !snapshot.permissions.contains(where: { $0.sessionId == session })
             else { return nil }
             return choicesAsk(agent, bucket: bucket, in: snapshot)
+        case .queue(let id) where id.hasPrefix(groupPrefix):
+            let ids = Set(id.dropFirst(groupPrefix.count).components(separatedBy: groupSeparator))
+            let asks = snapshot.mission.chiefAsks
+            guard let first = asks.first(where: { ids.contains($0.id) }),
+                  let now = ask(group: ChiefQueueRules.bulkMembers(
+                      of: ChiefQueueRules.groupKey(first), in: asks)),
+                  now.id == key else { return nil }
+            return now
         case .queue(let id):
             guard let queued = snapshot.mission.chiefAsks.first(where: { $0.id == id }),
                   queued.snoozedUntil <= 0 else { return nil }

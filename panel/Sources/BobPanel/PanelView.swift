@@ -2312,41 +2312,22 @@ struct PanelView: View {
         }
     }
 
-    /// The column's queue: everything waiting on the person, in the daemon's
-    /// order. His own question to the person is not drawn here: with the
-    /// pop-up denied to him, only a permission prompt opens his dock, and
-    /// that has its own place (`ChiefColumnRules.chiefLine`).
-    private var chiefAsksPane: some View {
-        VStack(spacing: 0) {
-            chiefQueueList
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// The person's question queue (`mission.chief_asks`). A press goes to the
-    /// daemon, which delivers the answer to whoever asked.
+    /// The person's question queue (`mission.chief_asks`), in the daemon's
+    /// order, under his own question. Every answer goes through `AskPresses`;
+    /// the daemon delivers it to whoever asked.
     private var chiefQueueList: some View {
         ChiefQueueList(
             asks: snapshot.mission.chiefAsks,
             snoozeChoices: snapshot.mission.chiefQueueSnoozeChoices,
+            behindHis: chiefOwnQuestionShown,
+            known: client.link == .live,
             onSnooze: { ask, choice in
                 let result = await client.chiefQueueSnooze(id: ask.id, choice: choice)
                 return result.ok ? "" : result.detail
             },
-            onParts: { ask, picks in
-                let result = await client.chiefQueueAnswerParts(id: ask.id, picks: picks)
-                return result.ok ? "" : result.detail
-            },
-            onOption: { ask, option in
-                let result = await client.chiefQueueAnswer(id: ask.id, option: option)
-                return result.ok ? "" : result.detail
-            },
-            onText: { ask, text in
-                let result = await client.chiefQueueAnswer(id: ask.id, text: text)
-                return result.ok ? "" : result.detail
-            },
-            onGroup: { group in
-                let result = await client.chiefQueueAnswerGroup(group)
+            onDismiss: { ask in
+                PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
+                let result = await client.chiefAskDismiss(ask.id)
                 return result.ok ? "" : result.detail
             },
             onChat: { ask in
@@ -2354,10 +2335,6 @@ struct PanelView: View {
                 openChiefConversation(prefill: ChiefAsks.prefix(ask)) {
                     Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
                 }
-            },
-            onDismiss: { ask in
-                PanelAnalytics.track("chief_ask_answered", ["via": "dismiss"])
-                Task { @MainActor in _ = await client.chiefAskDismiss(ask.id) }
             },
             cardIds: Set(snapshot.board.cards.map(\.id)),
             onOpenCard: { id in
@@ -3285,7 +3262,10 @@ struct PanelView: View {
             missionOpen: terminalsMission,
             hasOwnQuestion: chiefOwnQuestionShown,
             onOpenChief: { openChiefFromBanner(surface: "column") },
-            asks: { chiefAsksPane },
+            onTerminal: ProjectRailRules.chiefTab(in: client.snapshot.mission) == nil
+                ? nil : { showChiefTerminal() },
+            onHide: { perform(.column) },
+            asks: { chiefQueueList },
             chat: { chiefColumnChat },
             team: {
                 ChiefTeamPanel(
@@ -3355,12 +3335,18 @@ struct PanelView: View {
         FleetMapPress.tab(of: sessionId, mission: client.snapshot.mission) != nil
     }
 
-    /// His own question to the person is on the board of the column.
+    /// He asks the person something of his own.
     private var chiefOwnQuestionShown: Bool {
-        let chiefIds = Set(snapshot.mission.tabs.filter(\.chief).map(\.sessionId)
-            .filter { !$0.isEmpty })
-        return ChiefOwnQuestionRules.row(waiting: snapshot.agents.waiting,
-                                         chiefIds: chiefIds) != nil
+        ChiefOwnQuestionRules.row(in: snapshot) != nil
+    }
+
+    /// His raw terminal in the middle, whatever the chat | terminal setting
+    /// says.
+    private func showChiefTerminal() {
+        guard let tab = ProjectRailRules.chiefTab(in: client.snapshot.mission) else { return }
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+            preference: client.context.settings.commChat)
+        pressSupport(tab.id)
     }
 
     /// The Chief Agent's chat, mounted in the column and nowhere else: his
@@ -3377,16 +3363,11 @@ struct PanelView: View {
             MissionChatPane(session: tab.sessionId, client: client,
                             status: status,
                             onInputFocus: { setStripEditing($0) },
-                            onShowTerminal: {
-                                // "Answer in the terminal" means the terminal,
-                                // whatever the chat | terminal setting says.
-                                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                                    preference: client.context.settings.commChat)
-                                pressSupport(tab.id)
-                            },
+                            onShowTerminal: { showChiefTerminal() },
                             name: ChiefAgent.title,
                             chief: true,
-                            answers: missionAnswers(tab.sessionId))
+                            answers: missionAnswers(tab.sessionId),
+                            showsAskDock: !chiefOwnQuestionShown)
                 .equatable()
                 .id(tab.sessionId)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

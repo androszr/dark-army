@@ -113,8 +113,7 @@ first picture the label says *Connecting…*, never *All clear* or *live*.
 **Widths that give way.** A docked column is drawn no wider than leaves the
 toolbar 508 points (never under 260, `WindowLayout.dockedColumn`), the
 toolbar's title is cut last, its search field keeps 170 points and one limit
-ring stays. The column draws the Chief Agent's office from 380 points, so
-his name is whole at the standard 340. The shortcut sheet's groups scroll.
+ring stays. The shortcut sheet's groups scroll.
 
 **An old picture never looks live.** `DaemonClient.link` (`WindowLinkRule`:
 12 seconds unheard and 2 since the window asked) dims the content and the
@@ -962,8 +961,8 @@ itself made (`dashboardLanding`, `BrandBarRules.keepsBackToDashboard`).
 
 `plans/2026-12-21-remove-chief-column-needs-you.md`. The Chief column's
 Needs you block (heading, **Dismiss all**, one row per entry) and
-`InboxView.swift` are gone; the column reads header, counts, his
-delegates' questions, his chat. `Inbox.swift` stays: it feeds the tally,
+`InboxView.swift` are gone; the column reads his head, his own
+question, the queue, his chat. `Inbox.swift` stays: it feeds the tally,
 the Dashboard's band and the coral count's list, `open(item:)`
 and the phone's byte-pins.
 

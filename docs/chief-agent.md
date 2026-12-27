@@ -1342,7 +1342,7 @@ prompt keeps its name.
   (chat or terminal) the Chief column's lower slot shows the **fleet's tiles**
   (`FleetTiles.swift` the rules, `FleetTileView.swift` the tile, `ChiefTeam.swift`
   the panel) instead of his chat, so the chat is never in both columns
-  (`ChiefPlacement.slot`); his header, the counts and the delegates' queue
+  (`ChiefPlacement.slot`); his head and the queue
   above it are unchanged, and every other view keeps his chat there. The queue
   and the tiles move in the column's one scroll; the panel has none of its own.
   - **A tile's name, job and detail are selectable** (`FleetWords` draws
@@ -1631,7 +1631,7 @@ analytics, the diary or a log line.
 **Snooze** (21 Dec 2026, `plans/2026-12-21-question-queue-snooze-multi.md`).
 A Blocking or Risky item can be put off: `chief_queue_snooze(id, choice)`,
 `choice` one of `hour` (an hour), `morning` (the next 09:00 local, today's
-when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now). A
+when it is before 05:00; `chief.snooze_until`) or `wake` (Bring back now, on the Mac Wake). A
 legacy Next is refused: the sweep retires it. The daemon owns the choices and their
 words (`chief.SNOOZE_CHOICES`, on the wire as
 `mission.chief_queue_snooze_choices`) and the return time; the clients only
@@ -1677,15 +1677,20 @@ desk token), on `LAN_ACTIONS` and `REMOTE_ACTIONS` (answer-only) and on
 `BOT_NEVER_ACTIONS`, and so is `chief_queue_snooze`; `chief_ask_dismiss` stays
 loopback only.
 
-**The Mac.** The Chief column's questions area (`ChiefQueueList`,
-`ChiefQueueRules`) draws the lanes and groups: options are buttons (recommended
-first, filled), each drawing its name in strong type over its explanation,
-both whole, and saying "recommended" once (the tag; the words drop it),
-**Other…** a field, **Answer in
-chat** and **Dismiss** stay, groups get **Answer all with the
-recommended choice**. One scroll; words select, links open, neither answers. The briefcase tile's badge adds the queue to the sessions
-waiting (`tileBadge`), the top bar shows a `queued` tally beside
-`need you` (never added into it); the column draws no Needs you list, so a
+**The Mac.** The Chief column (`ChiefColumn`): his face, name and what he is
+doing in words, an arrow to his terminal and `⋯`; his own question, asked once
+(`ChiefOwnQuestion`; the dock where the middle draws his chat); then the queue
+(`ChiefQueueList`, `ChiefQueueRules`). It draws the lanes in the daemon's order
+as question cards, *Blocking*, *Risky*, *Next · his suggestions* and *Snoozed*,
+and is one line with **Show** while he asks (*Also queued · 2*) or while
+nothing blocks and nothing is risky. Words select and links open. Options are
+whole, *Recommended* once; **Something else…** a field; **Snooze** the daemon's
+choices, **Wake** for a put-off one; the link or card as a button; `⋯` holds
+**Answer in his chat**, **Copy the question** and **Dismiss**. A group that may
+be answered together has one press, **Do both** or **Do all 3**, which sends
+only while it holds exactly those items. An answer waits five seconds with
+Undo, a risky one asks once and goes (`docs/answering-in-place.md`, *The
+queue*). `tileBadge` adds the queue to the sessions waiting; the column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 

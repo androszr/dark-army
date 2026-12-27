@@ -5,29 +5,27 @@ import XCTest
 final class ChiefColumnTests: XCTestCase {
     // MARK: each fact once (24 Dec 2026)
 
-    func testWhileHeAsksTheColumnSaysNeedsYouExactlyOnce() {
-        // The person's screenshot: one question from him, nothing else in
-        // the inbox, one delegate question queued behind his.
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
-                                                    tally: 1, delegateAsks: 1)
-        XCTAssertEqual(signals, ["tally"])
+    private func queued(_ id: String, lane: String = "blocking") -> ChiefAsk {
+        ChiefAsk(id: id, who: "Vex", question: "Q \(id)?", options: [.init(label: "Yes")],
+                 lane: lane)
     }
 
-    func testAnotherAgentWaitingGivesTheTallyAlone() {
-        let signals = ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
-                                                    tally: 2, delegateAsks: 0)
-        XCTAssertEqual(signals, ["tally"])
+    func testWhileHeAsksHisCardIsTheOneSignalAndTheQueueWaitsUnderIt() {
+        let two = [queued("a"), queued("b", lane: "risky")]
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .needsYou, chiefAsking: true,
+                                                     asks: two), ["card"])
+        XCTAssertTrue(ChiefQueueRules.folds(two, behindHis: true))
+        XCTAssertEqual(ChiefQueueRules.foldedWords(two, behindHis: true), "Also queued \u{00B7} 2")
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
+                                                     asks: two), ["queue"])
+        XCTAssertEqual(ChiefColumnRules.needsSignals(mood: .working, chiefAsking: false,
+                                                     asks: [queued("n", lane: "next")]), [])
     }
 
-    func testTheHeaderNeverRepeatsHisQuestion() {
-        XCTAssertNotEqual(ChiefColumnRules.headline(.needsYou), ChiefBannerRules.line(.needsYou))
-        XCTAssertFalse(ChiefColumnRules.headerAlerts(.needsYou))
-    }
-
-    func testTheQueueWaitsBehindHisQuestion() {
-        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 0, chiefAsking: false))
-        XCTAssertTrue(ChiefColumnRules.showsAsks(count: 1, chiefAsking: false))
-        XCTAssertFalse(ChiefColumnRules.showsAsks(count: 1, chiefAsking: true))
+    func testHisQuestionStandsWhereTheMiddleDoesNotAskIt() {
+        XCTAssertTrue(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: false))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: true, middleShowsChat: true))
+        XCTAssertFalse(ChiefColumnRules.showsOwnQuestion(asking: false, middleShowsChat: false))
     }
 
     func testHisChatWearsNoPillWhileHeAsks() {
@@ -85,9 +83,15 @@ final class ChiefColumnTests: XCTestCase {
         XCTAssertFalse(CommAskStub.answersOnly(standing: false))
     }
 
-    func testTheHeaderSaysWhatTheBannerSaid() {
-        for mood in [ChiefBannerRules.Mood.browsing, .working, .coffee, .offDuty] {
-            XCTAssertEqual(ChiefColumnRules.headline(mood), ChiefBannerRules.line(mood))
+    func testTheHeadSaysWhatHeIsDoing() {
+        let table: [(ChiefBannerRules.Mood, String, LookFace.State)] = [
+            (.needsYou, "Asking you", .quiet), (.browsing, "Browsing", .working),
+            (.working, "Working", .working), (.coffee, "Having a coffee", .quiet),
+            (.offDuty, "Off duty", .quiet),
+        ]
+        for (mood, words, face) in table {
+            XCTAssertEqual(ChiefColumnRules.headline(mood), words)
+            XCTAssertEqual(ChiefColumnRules.face(mood), face, words)
         }
     }
 

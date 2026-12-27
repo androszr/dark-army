@@ -91,6 +91,67 @@ final class AskPressesTests: XCTestCase {
         XCTAssertEqual(Set(desk.sent.map(\.verb)), ["answer_question", "permission_verdict"])
     }
 
+    // MARK: - the Chief Agent's column
+
+    private func suggestion(_ id: String, lane: String = "next") -> ChiefAsk {
+        ChiefAsk(id: id, who: "Vex", question: "Do \(id)?", options: [.init(label: "Yes")],
+                 lane: lane, group: "vex", groupBulk: lane == "next")
+    }
+
+    func testOnePressForSeveralSendsOnceForExactlyThem() async throws {
+        let presses = try presses()
+        let two = [suggestion("a"), suggestion("b")]
+        desk.picture.mission.chiefAsks = two
+        presses.answerAll(two, group: "vex", from: .queue)
+        XCTAssertEqual(presses.held.count, 1)
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [.queueGroup(group: "vex")])
+    }
+
+    func testAGroupThatChangedWhileItWaitedSendsNothing() async throws {
+        var asleep = suggestion("b")
+        asleep.snoozedUntil = 5_000
+        for after in [[suggestion("a"), suggestion("b"), suggestion("c")],
+                      [suggestion("a")], [suggestion("a"), asleep], []] {
+            let presses = try presses()
+            let two = [suggestion("a"), suggestion("b")]
+            desk.picture.mission.chiefAsks = two
+            presses.answerAll(two, group: "vex", from: .queue)
+            desk.picture.mission.chiefAsks = after
+            try await pass(0.6)
+            XCTAssertEqual(desk.sent, [])
+            let left = try XCTUnwrap(presses.pressed(group: "vex"))
+            XCTAssertEqual(presses.state(of: left), .refused(ChiefQueueRules.listChanged))
+            presses.prune()
+            XCTAssertEqual(presses.kept(besides: [], inQueue: true).map(\.id), [left.id])
+            XCTAssertEqual(presses.kept(besides: []), [], "the Dashboard does not repeat it")
+        }
+    }
+
+    func testPartsTakeChoicesAndTypedLines() async throws {
+        let presses = try presses()
+        var ask = ChiefAsk(id: "p", who: "Vex", question: "Two things")
+        let part = ChiefAskPart(question: "Which?", header: "One", options: [.init(label: "Yes")])
+        ask.questions = [part, part]
+        desk.picture.mission.chiefAsks = [ask]
+        presses.answer(AskModel.ask(queue: ask), parts: [.init(option: 1), .init()], from: .queue)
+        XCTAssertEqual(presses.held.count, 0, "a part without an answer")
+        let picks: [ChiefQueueRules.PartPick] = [.init(option: 1), .init(text: "mine")]
+        presses.answer(AskModel.ask(queue: ask), parts: picks, from: .queue)
+        try await pass(0.6)
+        XCTAssertEqual(desk.sent, [.queueParts(id: "p", picks: picks)])
+    }
+
+    func testARiskyAnswerThatLapsedMeanwhileSendsNothing() async throws {
+        let presses = try presses()
+        let ask = AskModel.ask(queue: suggestion("r", lane: "risky"))
+        presses.answer(ask, option: 0, from: .queue, byKey: false)
+        XCTAssertEqual(presses.held.count, 0)
+        try await pass(0.2)
+        XCTAssertEqual(desk.sent, [])
+        XCTAssertEqual(presses.state(of: ask), .refused(AskRules.answeredAlready))
+    }
+
     private func nextQuestion() throws -> Ask {
         desk.picture = try AskFixtures.snapshot {
             AskFixtures.editAgent(&$0, "cipher-1") { row in

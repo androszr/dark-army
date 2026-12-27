@@ -589,6 +589,9 @@ struct MissionChatPane: View {
     /// place of the plain ask card, so a dialog is answered from the chat
     /// itself. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
+    /// False while his question stands as a card above this chat (the Chief
+    /// Agent's column), so it is asked once.
+    var showsAskDock = true
     /// Set for a conversation the person only reads (the Delivery Lead's):
     /// in place of the message box, one line and this press.
     var onAskChief: (() -> Void)? = nil
@@ -641,7 +644,7 @@ struct MissionChatPane: View {
     private var askKey: String { questions.first?.id ?? permissions.first?.requestId ?? "" }
 
     private func trackDock(_ key: String, bubbles: [CommChat.Bubble] = []) {
-        guard !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
+        guard showsAskDock, !key.isEmpty, dockSeen.ids.insert(key).inserted else { return }
         PanelAnalytics.track("comm_ask_dock_shown", [
             "surface": "mac",
             "kind": permissions.isEmpty ? "question" : "permission",
@@ -656,7 +659,9 @@ struct MissionChatPane: View {
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
          chief: Bool = false,
          onAskChief: (() -> Void)? = nil,
-         answers: CommAnswers? = nil) {
+         answers: CommAnswers? = nil,
+         showsAskDock: Bool = true) {
+        self.showsAskDock = showsAskDock
         self.onAskChief = onAskChief
         self.session = session
         self.client = client
@@ -743,13 +748,14 @@ struct MissionChatPane: View {
                 }
                 // No veil (13 Dec 2026): a conversation already held shows at
                 // once at its newest message; a cold read is one quiet row.
-            if let answers, permissions.isEmpty, questions.isEmpty {
+            if let answers, permissions.isEmpty, questions.isEmpty,
+               showsAskDock || answers.agent.replyOptions.isEmpty {
                 answerBars(answers)
             }
             // One fixed dock, always in the layout: it holds its height from
             // one question to the next, so the messages above never jump
             // (`CommChat.askDockShows`, 21 Dec 2026).
-            CommAskDock(hasAsk: !permissions.isEmpty || !questions.isEmpty,
+            CommAskDock(hasAsk: showsAskDock && (!permissions.isEmpty || !questions.isEmpty),
                         cap: dockCap,
                         key: questions.first?.id ?? permissions.first?.requestId ?? "",
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
@@ -2513,6 +2519,7 @@ extension MissionChatPane: Equatable {
             && l.chief == r.chief
             && (l.onAskChief == nil) == (r.onAskChief == nil)
             && l.answers == r.answers
+            && l.showsAskDock == r.showsAskDock
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }
 }

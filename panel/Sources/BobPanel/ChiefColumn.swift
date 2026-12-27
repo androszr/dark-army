@@ -1,19 +1,15 @@
 import SwiftUI
 
-/// **The Chief Agent's column** (`plans/2026-12-21-chief-column-dashboard-map.md`):
-/// the window's right side, opened per place (`ChiefColumnState`), in place of the Inbox / Agents /
-/// Map / Chief tab strip. From the top: his face and mood, a one-line count of
-/// the team, the person's question queue, then his chat with
-/// its fixed question dock and the composer with hold-to-talk filling the rest.
-/// The queue is as tall as its questions, and one scroll under the counts
-/// moves it with the slot below (`plans/2026-12-22-queue-shares-one-scroll.md`).
-/// The column draws no Needs you list (`plans/2026-12-21-remove-chief-column-needs-you.md`):
-/// the toolbar's coral label lists what waits instead.
+/// **The Chief Agent's column** (`docs/context-panel.md`): the window's right
+/// side, opened per place (`ChiefColumnState`). From the top: who he is and
+/// what he is doing, his own question while he asks one, the person's
+/// question queue, then his chat filling the rest. One scroll under the head
+/// moves all of it (`plans/2026-12-22-queue-shares-one-scroll.md`). The
+/// toolbar's coral label lists what waits elsewhere; the column does not.
 ///
 /// The column only arranges what the panel hands it; every verb is the
-/// panel's own. **Each of his questions shows once, in his chat's dock**
-/// (21 Dec 2026, after the first build drew it three times): the counts'
-/// tally counts it, never a copy; the transcript keeps a one-line stub (`CommAskStub.line`). His chat is mounted
+/// panel's own. **His question is asked once**: here, with the chat's dock
+/// away, or in the dock where the middle draws his chat. His chat is mounted
 /// once: here, unless his conversation fills the middle column, in which case
 /// the slot shows the fleet's tiles instead (`ChiefTeam.swift`) and a link brings his
 /// chat back (`ChiefPlacement.slot`).
@@ -27,51 +23,45 @@ enum ChiefColumnRules {
     static func chatHeight(viewport: CGFloat, queue: CGFloat) -> CGFloat {
         max(min(chatMinHeight, viewport), viewport - queue)
     }
-    /// The corner-office scene, at the header's right beside his name: a
-    /// low header (21 Dec 2026), the scene's own 96 × 28 shape.
-    static let officeHeight: CGFloat = 48
-    static let officeWidth: CGFloat = officeHeight * 96 / 28
-    /// The narrowest column that draws the office beside his whole name.
-    static let officeFrom: CGFloat = 380
-
-    /// The header's second line: his mood in plain words — except while he
-    /// asks, when the dock is the one place that says so (the counts' tally
-    /// is the one needs-you signal); the header then reads quietly.
+    /// The head's second line: what he is doing, in words.
     static func headline(_ mood: ChiefBannerRules.Mood) -> String {
-        mood == .needsYou ? askingHeadline : ChiefBannerRules.line(mood)
+        switch mood {
+        case .needsYou: return "Asking you"
+        case .browsing: return "Browsing"
+        case .working: return "Working"
+        case .coffee: return "Having a coffee"
+        case .offDuty: return "Off duty"
+        }
     }
-    static let askingHeadline = "Chief Agent is on duty"
-    /// Whether the header wears the red alert (tint and mark): never — the
-    /// counts' "need you" tally is the column's one needs-you signal.
-    static func headerAlerts(_ mood: ChiefBannerRules.Mood) -> Bool { false }
 
-    /// Whether the delegates' queue is drawn: only while it holds a question
-    /// and he is not asking one himself — his question *is* the queue's
-    /// question carried to the person, so both would say it twice.
-    static func showsAsks(count: Int, chiefAsking: Bool) -> Bool {
-        count > 0 && !chiefAsking
+    /// His face's mark. While he asks the card under it is the column's one
+    /// coral signal, so the head stays quiet.
+    static func face(_ mood: ChiefBannerRules.Mood) -> LookFace.State {
+        mood == .working || mood == .browsing ? .working : .quiet
+    }
+
+    /// Whether his question stands in the column: not where the middle draws
+    /// his chat, whose dock asks it there.
+    static func showsOwnQuestion(asking: Bool, middleShowsChat: Bool) -> Bool {
+        asking && !middleShowsChat
     }
 
     /// Whether his chat's phase pill is drawn: not while he asks (the dock
     /// below is that signal).
     static func showsPhaseBar(_ phase: CommChat.Phase) -> Bool { phase != .needsYou }
 
-    /// Every surface in the column that says "something needs you", for one
-    /// state — the test pins it to one while he asks.
+    /// Every place in the column that says "something needs you" while he
+    /// asks; the test pins it to one. The queue is folded behind his question.
     static func needsSignals(mood: ChiefBannerRules.Mood, chiefAsking: Bool,
-                             tally: Int, delegateAsks: Int) -> [String] {
+                             asks: [ChiefAsk]) -> [String] {
         var out: [String] = []
-        if tally > 0 { out.append("tally") }
-        if headerAlerts(mood) || headline(mood) == ChiefBannerRules.line(.needsYou) {
-            out.append("header")
-        }
-        if chiefAsking, showsAsks(count: delegateAsks, chiefAsking: chiefAsking) {
-            out.append("queue")
-        }
+        if face(mood) == .needsYou { out.append("head") }
+        if chiefAsking { out.append("card") }
+        if !ChiefQueueRules.folds(asks, behindHis: chiefAsking),
+           ChiefQueueRules.queueIsUrgent(asks) { out.append("queue") }
         if chiefAsking, showsPhaseBar(.needsYou) { out.append("pill") }
         return out
     }
-
 }
 
 /// **Where the Chief Agent's chat is mounted** — one place at a time. The
@@ -168,13 +158,15 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
     let missionOpen: Bool
     let hasOwnQuestion: Bool
     let onOpenChief: () -> Void
+    /// His raw terminal, nil while he is off duty.
+    var onTerminal: (() -> Void)?
+    var onHide: () -> Void = {}
     @ViewBuilder let asks: () -> Asks
     @ViewBuilder let chat: () -> Chat
     @ViewBuilder let team: () -> Team
-    @Environment(\.fleetRailWidth) private var columnWidth
-
     @ObservedObject private var tabChoice = MissionTabChoice.shared
     @ObservedObject private var teamChoice = ChiefTeamChoice.shared
+    @ObservedObject private var presses = AskPresses.shared
 
     private var mood: ChiefBannerRules.Mood { ChiefBannerRules.mood(in: client.snapshot) }
 
@@ -229,7 +221,11 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
             scrolled
         }
         .backgroundUnlessGlass(Theme.bg)
-        .onAppear { if slot == .team { trackTeamShown() } }
+        .onAppear {
+            presses.showing(.queue, true)
+            if slot == .team { trackTeamShown() }
+        }
+        .onDisappear { presses.showing(.queue, false) }
         .onChange(of: slot) { _, now in if now == .team { trackTeamShown() } }
         // The pin never outlives the reason for it: gone when the view leaves
         // his tab, or the middle draws his chat itself.
@@ -249,12 +245,17 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
             ScrollView(.vertical) {
                 ChiefScrollLayout(viewport: geometry.size.height, fillsChat: slot == .chat) {
                     VStack(spacing: 0) {
-                        if ChiefColumnRules.showsAsks(
-                            count: client.snapshot.mission.chiefAsks.count,
-                            chiefAsking: hasOwnQuestion) {
-                            asks()
-                            Divider()
+                        if ChiefColumnRules.showsOwnQuestion(
+                            asking: hasOwnQuestion, middleShowsChat: middleShowsChat) {
+                            ChiefOwnQuestion(client: client, onOpen: onOpenChief)
                         }
+                        // An answer of his that its question did not wait for.
+                        ForEach(leftBehind) { ask in
+                            AskCard(ask: ask, from: .queue, live: false)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 12)
+                        }
+                        asks()
                         if slot == .chat, middleShowsChief { showTeamBar }
                     }
                     VStack(spacing: 0) {
@@ -274,47 +275,70 @@ struct ChiefColumn<Asks: View, Chat: View, Team: View>: View {
         }
     }
 
-    private var header: some View {
-        let alert = ChiefColumnRules.headerAlerts(mood)
-        let tint = alert ? Theme.needsYou : Theme.phosphor
-        return Button(action: onOpenChief) {
-            HStack(spacing: 10) {
-                Image(systemName: ChiefAgent.railSymbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(tint.opacity(0.14)))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(ChiefAgent.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                    // May take a second line in a narrow column, never a third.
-                    Text(ChiefColumnRules.headline(mood))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(alert ? Theme.needsYou : Theme.muted)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // His corner office, live, beside his name: what he is
-                // doing, drawn (`ChiefOffice.swift`).
-                // In a narrow column his name wins over the drawing.
-                if columnWidth >= ChiefColumnRules.officeFrom {
-                    ChiefOfficeView(mood: mood)
-                        .frame(width: ChiefColumnRules.officeWidth,
-                               height: ChiefColumnRules.officeHeight)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-            .contentShape(Rectangle())
+    /// Answers given to his own question that is no longer the one asked.
+    private var leftBehind: [Ask] {
+        let now = ChiefOwnQuestionRules.ask(in: client.snapshot).map { [$0.id] } ?? []
+        return presses.kept(besides: Set(now), inQueue: true).filter {
+            if case .queue = $0.id { return false } else { return true }
         }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel("\(ChiefAgent.title). \(ChiefColumnRules.headline(mood))")
-        .accessibilityHint(ChiefAgent.openHint)
+    }
+
+    private var header: some View {
+        HStack(spacing: 6) {
+            Button(action: onOpenChief) {
+                HStack(spacing: 10) {
+                    LookFace(slug: "chief", state: ChiefColumnRules.face(mood), size: 36)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ChiefAgent.role)
+                            .lookFont(.strong)
+                            .foregroundStyle(Look.text)
+                            .lineLimit(1)
+                        // May take a second line in a narrow column, never a third.
+                        Text(ChiefColumnRules.headline(mood))
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .accessibilityLabel("\(ChiefAgent.role). \(ChiefColumnRules.headline(mood))")
+            .accessibilityHint(ChiefAgent.openHint)
+            if let onTerminal {
+                Button(action: onTerminal) { icon("arrow.up.forward.square") }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .accessibilityLabel(Self.terminalWords)
+            }
+            Menu {
+                Button("Open his conversation", action: onOpenChief)
+                if let onTerminal { Button(Self.terminalWords, action: onTerminal) }
+                Button("Hide this column (\(WindowCommands.glyph(.column)))", action: onHide)
+            } label: { icon("ellipsis") }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .clickable()
+                .accessibilityLabel("More for the Chief Agent")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    private static var terminalWords: String { "Jump to his terminal" }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .lookFont(.body)
+            .foregroundStyle(Look.muted)
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
     }
 
     private var showTeamBar: some View {

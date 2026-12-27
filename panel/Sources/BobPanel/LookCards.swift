@@ -253,10 +253,11 @@ struct LookAskHead: View {
     let place: String
     var since: Double = 0
     var corner: AnyView?
+    var state = LookFace.State.needsYou
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            LookFace(slug: face, state: .needsYou)
+            LookFace(slug: face, state: state)
             VStack(alignment: .leading, spacing: 1) {
                 Text(who)
                     .lookFont(.body, .semibold)
@@ -352,12 +353,12 @@ struct LookQuestionCard: View {
         VStack(alignment: .leading, spacing: 9) {
             LookAskHead(face: face, who: who, place: place, since: since, corner: corner)
             if !about.isEmpty {
-                Text(about)
+                LookReadWords(about)
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(question)
+            LookReadWords(question)
                 .lookFont(.strong)
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -475,6 +476,46 @@ private struct LookStateMark: View {
             .frame(width: 52, height: 52)
             .background(shape.fill(ground))
             .lookContrastEdge(shape)
+    }
+}
+
+/// Words somebody may want to copy: where `lookWordsSelect` is on they can be
+/// selected and their web addresses open.
+struct LookReadWords: View {
+    private let words: String
+    @Environment(\.lookWordsSelect) private var selects
+
+    init(_ words: String) { self.words = words }
+
+    var body: some View {
+        if selects {
+            Text(Self.linked(words)).textSelection(.enabled)
+        } else {
+            Text(words)
+        }
+    }
+
+    static func linked(_ words: String) -> AttributedString {
+        var out = AttributedString(words)
+        for link in WebAddresses.find(in: words) {
+            guard let range = Range(link.range, in: words),
+                  let from = AttributedString.Index(range.lowerBound, within: out),
+                  let to = AttributedString.Index(range.upperBound, within: out)
+            else { continue }
+            out[from..<to].link = link.url
+        }
+        return out
+    }
+}
+
+private struct LookWordsSelectKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var lookWordsSelect: Bool {
+        get { self[LookWordsSelectKey.self] }
+        set { self[LookWordsSelectKey.self] = newValue }
     }
 }
 

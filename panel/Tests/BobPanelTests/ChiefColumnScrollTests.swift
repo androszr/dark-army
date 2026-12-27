@@ -101,9 +101,8 @@ final class ChiefColumnScrollTests: XCTestCase {
 
     private func list(_ asks: [ChiefAsk]) -> ChiefQueueList {
         ChiefQueueList(asks: asks, snoozeChoices: [],
-                       onSnooze: { _, _ in "" }, onParts: { _, _ in "" },
-                       onOption: { _, _ in "" }, onText: { _, _ in "" },
-                       onGroup: { _ in "" }, onChat: { _ in }, onDismiss: { _ in })
+                       onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
+                       presses: AskPresses())
     }
 
     private func mission(_ asks: [ChiefAsk]) -> MissionSection {
@@ -172,7 +171,7 @@ final class ChiefColumnScrollTests: XCTestCase {
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
                 let queue = height(list(asks), width: width)
-                XCTAssertEqual(document.frame.height, queue + 1 + 700, accuracy: 4,
+                XCTAssertEqual(document.frame.height, queue + 700, accuracy: 4,
                                "at \(width)x\(tall)")
             }
         }
@@ -206,7 +205,7 @@ final class ChiefColumnScrollTests: XCTestCase {
                 let scrolls = all(NSScrollView.self, in: host)
                 XCTAssertEqual(scrolls.count, 1, "at \(width)x\(tall)")
                 let document = try XCTUnwrap(scrolls.first?.documentView)
-                XCTAssertEqual(document.frame.height, queue + 1 + fleet, accuracy: 4,
+                XCTAssertEqual(document.frame.height, queue + fleet, accuracy: 4,
                                "at \(width)x\(tall)")
             }
         }
@@ -279,7 +278,9 @@ final class ChiefColumnScrollTests: XCTestCase {
         let host = mount(column(c, missionShown: false), width: 360, height: 900)
         let scroll = try XCTUnwrap(all(NSScrollView.self, in: host).first)
         let chat = try XCTUnwrap(probe("chat", in: host))
-        XCTAssertEqual(chat.frame.height, scroll.frame.height, accuracy: 1)
+        let quiet = height(list([]), width: 360)
+        XCTAssertLessThan(quiet, 60, "an empty queue is one quiet sentence")
+        XCTAssertEqual(chat.frame.height, scroll.frame.height - quiet, accuracy: 1)
         XCTAssertEqual(try XCTUnwrap(scroll.documentView).frame.height, scroll.frame.height,
                        accuracy: 1)
         feed(c, [ask(1)])

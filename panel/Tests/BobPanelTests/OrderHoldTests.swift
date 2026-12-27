@@ -62,6 +62,16 @@ final class OrderHoldTests: XCTestCase {
         XCTAssertEqual(hold.drawn, [group("y", ["b"])])
     }
 
+    func testAnIdThatChangesGroupStaysWhereItIsDrawn() {
+        var hold = Hold()
+        hold.update([group("x", ["a", "b"]), group("y", ["c"])])
+        hold.hold(.pointer, true)
+        hold.update([group("y", ["b", "c", "d"]), group("z", ["a"])])
+        XCTAssertEqual(hold.drawn, [group("x", ["a", "b"]), group("y", ["c", "d"])])
+        hold.hold(.pointer, false)
+        XCTAssertEqual(hold.drawn, [group("y", ["b", "c", "d"]), group("z", ["a"])])
+    }
+
     func testTheLastReasonSettlesOnTheNewestLiveOrder() {
         var hold = held(.pointer, ["a", "b"])
         hold.update([group("", ["b", "a"])])
