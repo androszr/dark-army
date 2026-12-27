@@ -8,7 +8,7 @@ import Foundation
 /// Every key decodes tolerantly. Money decodes through `maybe`: an absent
 /// token cost is nil, never 0 (a 0 would price a day at $0.00), and a
 /// reported `0` stays 0 — a real report of nothing.
-struct HistoryWeekReport: Decodable {
+struct HistoryWeekReport: Decodable, Equatable {
     var available = false
     var reason = ""
     var rangeDays = 7
@@ -54,7 +54,7 @@ struct HistoryWeekReport: Decodable {
     }
 }
 
-struct HistoryWeekCard: Decodable {
+struct HistoryWeekCard: Decodable, Equatable {
     var cardId = ""
     var sessions: [HistoryWeekSession] = []
 
@@ -76,7 +76,7 @@ struct HistoryWeekCard: Decodable {
     }
 }
 
-struct HistoryWeekSession: Decodable {
+struct HistoryWeekSession: Decodable, Equatable {
     var sessionId = ""
     var provider = ""
     var phase = ""
@@ -133,7 +133,7 @@ struct HistoryWeekSession: Decodable {
 /// One local day of turns on no named card. Token costs are "nothing spent"
 /// at 0; the unpriced counts say what could not be priced; a reported dollar
 /// is nil where none was reported.
-struct HistoryWeekOtherDay: Decodable {
+struct HistoryWeekOtherDay: Decodable, Equatable {
     var day = ""
     var claudeTokenCostUsd: Double = 0
     var grokTokenCostUsd: Double = 0
@@ -198,7 +198,7 @@ struct HistoryWeekOtherDay: Decodable {
 /// Claude's five-hour and seven-day readings over the week, as the Mac's
 /// `limits_report(7)` series, cut to the fields the chart reads. An absent
 /// reading is nil, never 0: an unmeasured stretch is left empty.
-struct HistoryWeekLimits: Decodable {
+struct HistoryWeekLimits: Decodable, Equatable {
     var series: [HistoryWeekLimitPoint] = []
     var resets: [Double] = []
     var from: Double?
@@ -230,7 +230,7 @@ struct HistoryWeekLimits: Decodable {
     }
 }
 
-struct HistoryWeekLimitPoint: Decodable {
+struct HistoryWeekLimitPoint: Decodable, Equatable {
     var ts: Double = 0
     var fiveHourPct: Double?
     var sevenDayPct: Double?

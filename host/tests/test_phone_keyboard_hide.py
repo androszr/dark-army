@@ -54,8 +54,9 @@ def _fields():
 
 def test_the_phone_still_has_its_fields():
     fields = _fields()
-    # composer ×2, reply, Comm, pairing ×3, board search, card ×5, key
-    assert len(fields) >= 14, f"parsed too few fields: {len(fields)}"
+    # composer ×2, reply, Comm, pairing ×3, board search, card ×5, key.
+    # 13 since 26 Dec 2026: Magpie's two fields became the one `LookWriteBar`.
+    assert len(fields) >= 13, f"parsed too few fields: {len(fields)}"
 
 
 def test_every_field_has_a_way_to_put_the_keyboard_away():

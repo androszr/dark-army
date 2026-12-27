@@ -3210,6 +3210,55 @@ final class PhoneClient: ObservableObject {
         }
     }
 
+    /// The finished column read whole, page by page, for History's names.
+    /// Nothing is held or spliced: the board draws what it drew. `complete`
+    /// only when the last page left nothing out; nil when nothing was read.
+    func finishedCards() async -> (cards: [BoardCard], complete: Bool)? {
+        guard let record, !backgroundRun, canReadDone else { return nil }
+        var cards: [BoardCard] = []
+        var offset = 0
+        var pages = 0
+        while true {
+            let answer = await doneAnswer(offset: offset, record: record)
+            guard record.token == self.record?.token else { return nil }
+            guard let answer, let page = Self.donePage(answer) else {
+                return pages == 0 ? nil : (cards, false)
+            }
+            cards += page.cards
+            pages += 1
+            switch HistoryRules.finishedStep(offset: offset, next: page.nextOffset,
+                                             more: page.more, pages: pages) {
+            case .fetch(let next): offset = next
+            case .whole: return (cards, true)
+            case .short: return (cards, false)
+            }
+        }
+    }
+
+    private var canReadDone: Bool {
+        (knowsItIsAway && channel != nil) || homeChannel != nil
+    }
+
+    /// One page of the sealed `done` read, `fetchCard`'s ladder.
+    private func doneAnswer(offset: Int,
+                            record: PairingRecord) async -> RelayChannel.Answer? {
+        let body: [String: Any] = ["offset": offset]
+        if knowsItIsAway, let channel {
+            return await channel.request(kind: "done", body: body,
+                                         timeout: Self.relayLegCap)
+        }
+        return await homeChannel?.request(
+            kind: "done", body: body, host: record.host,
+            port: record.port, timeout: 8)
+    }
+
+    private static func donePage(_ answer: RelayChannel.Answer) -> DoneArchivePage? {
+        guard answer.failure.isEmpty, answer.status == 200,
+              let page = try? JSONDecoder().decode(DoneArchivePage.self, from: answer.body),
+              page.available else { return nil }
+        return page
+    }
+
     /// Fetch the finished column and put it on screen.
     ///
     /// `fetchCard`'s ladder exactly — relay first once the last poll went by
@@ -3217,24 +3266,10 @@ final class PhoneClient: ObservableObject {
     /// that misses leaves whatever is held standing rather than blanking a
     /// page.
     func loadDoneArchive() async {
-        guard let record, !backgroundRun else { return }
-        let body: [String: Any] = ["offset": 0]
-        let answer: RelayChannel.Answer?
-        if knowsItIsAway, let channel {
-            answer = await channel.request(kind: "done", body: body,
-                                           timeout: Self.relayLegCap)
-        } else if let home = homeChannel {
-            answer = await home.request(
-                kind: "done", body: body, host: record.host,
-                port: record.port, timeout: 8)
-        } else {
-            return
-        }
+        guard let record, !backgroundRun, canReadDone else { return }
+        let answer = await doneAnswer(offset: 0, record: record)
         guard record.token == self.record?.token else { return }
-        guard let answer, answer.failure.isEmpty, answer.status == 200,
-              let page = try? JSONDecoder().decode(
-                DoneArchivePage.self, from: answer.body), page.available
-        else {
+        guard let answer, let page = Self.donePage(answer) else {
             if heldDoneArchive.isEmpty { doneArchiveState = .failed }
             return
         }

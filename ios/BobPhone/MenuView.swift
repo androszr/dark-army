@@ -341,7 +341,7 @@ struct MenuSectionScreen: View {
         switch section {
         case .plans, .scouting, .autopilot, .files: return true
         case .yourMac, .accounts, .rebuild, .maintenance, .flags: return true
-        case .history: return !client.snapshot.board.historyWeekSupported
+        case .history, .magpie: return true
         case .checks: return !client.snapshot.board.manualChecksSupported
         case .map: return !client.snapshot.fleetActivity.available
         default: return false
@@ -379,7 +379,6 @@ struct MenuSectionScreen: View {
             // the page that says so rather than an empty screen.
             if client.snapshot.board.historyWeekSupported {
                 HistoryWeekView(client: client)
-                    .navigationTitle("history")
             } else {
                 FetchedNotYet(title: "History's figures", page: "History",
                               client: client)

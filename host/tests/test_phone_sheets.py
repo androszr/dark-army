@@ -68,9 +68,12 @@ def test_one_sheet_and_one_full_screen_terminal():
     # both half sheets that are not routes.
     # Two more since 25 Dec 2026, both half sheets that are not routes: one
     # flag's facts under Advanced, and a rebuild's steps.
+    # One more since 26 Dec 2026: History's day, a half sheet that is not a
+    # route; a card pressed in it goes through the router once it is gone.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
-                              "FlagsView.swift", "LookPress.swift",
+                              "FlagsView.swift", "HistoryWeekView.swift",
+                              "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
                               "RebuildView.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal

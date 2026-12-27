@@ -135,6 +135,7 @@ struct UsageView: View {
                             reportLabel(symbol: "person.2") {
                                 Text("Agents · last 30 days")
                                     .fixedSize(horizontal: false, vertical: true)
+                                Self.openInHistory
                             }
                             .accessibilityHint("Shows what each kind of helper cost")
                         }
@@ -147,6 +148,7 @@ struct UsageView: View {
                             reportLabel(symbol: "clock") {
                                 Text("Where time went")
                                     .fixedSize(horizontal: false, vertical: true)
+                                Self.openInHistory
                             }
                             .accessibilityHint("Shows queue, execution, review and rework time")
                         }
@@ -157,6 +159,14 @@ struct UsageView: View {
         }
     }
 
+    /// The second line of the two report rows: History holds the same pages.
+    private static var openInHistory: some View {
+        Text("Open in History")
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private func reportLabel<Words: View>(symbol: String,
                                           @ViewBuilder words: () -> Words) -> some View {
         HStack(spacing: Look.Size.gap) {
@@ -165,10 +175,12 @@ struct UsageView: View {
                 .lookFont(.body, .semibold)
                 .foregroundStyle(Look.accent)
                 .frame(width: LookRow.iconSide)
-            words()
-                .lookFont(.strong)
-                .foregroundStyle(Look.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                words()
+            }
+            .lookFont(.strong)
+            .foregroundStyle(Look.text)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .accessibilityHidden(true)
                 .lookFont(.fine, .semibold)
