@@ -133,6 +133,7 @@ class Copy:
         self.root = root
         self.spare = Path(tempfile.mkdtemp(prefix="dark-army-copy-"))
         self.commit = self.tree = ""
+        self.stamps: dict = {}
         try:
             objects = _git("-C", str(root), "rev-parse", "--path-format=absolute",
                            "--git-path", "objects")
@@ -201,10 +202,13 @@ class Copy:
 
     def stamp(self, commit: str = "") -> str:
         """The test tools this commit asks for (`machine_runner.stamp_of`)."""
-        texts = [_git("--git-dir", str(self.spare), "show",
-                      "%s:%s" % (commit or self.commit, path), raw=True)
-                 for path in REQUIREMENTS]
-        return hashlib.sha256(b"\0".join(texts)).hexdigest()
+        commit = commit or self.commit
+        if commit not in self.stamps:  # a commit's files never change
+            texts = [_git("--git-dir", str(self.spare), "show",
+                          "%s:%s" % (commit, path), raw=True)
+                     for path in REQUIREMENTS]
+            self.stamps[commit] = hashlib.sha256(b"\0".join(texts)).hexdigest()
+        return self.stamps[commit]
 
     def bundle(self, have: str) -> Path:
         path = self.spare / "out.bundle"

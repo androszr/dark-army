@@ -11,6 +11,7 @@ test names; nothing a test prints is passed on.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -387,9 +388,8 @@ def run(head: dict, ear: Ear) -> None:
         looked = began
         while going.proc.poll() is None:
             say(beat=True, percent=going.percent)
-            until = time.monotonic() + BEAT
-            while time.monotonic() < until and going.proc.poll() is None:
-                time.sleep(0.05)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                going.proc.wait(timeout=BEAT)
             if time.monotonic() - looked > 60:
                 looked = time.monotonic()
                 charging, percent = machine_watch.power()
@@ -438,7 +438,8 @@ def pip(argv: list, ear_gone: list) -> None:
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     while proc.poll() is None:
-        time.sleep(0.2)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=0.2)
         if ear_gone:
             os.killpg(proc.pid, signal.SIGKILL)
             raise Stop("lost")
