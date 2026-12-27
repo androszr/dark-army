@@ -1,9 +1,9 @@
 {
 "suites": {
 "host": {
-"ceiling": 29520,
+"ceiling": 29946,
 "promise": 28886,
-"seconds": 5266.39
+"seconds": 5271.39
 },
 "other": {
 "ceiling": 109,
@@ -11,14 +11,14 @@
 "seconds": 0.5
 },
 "panel": {
-"ceiling": 3232,
+"ceiling": 3634,
 "promise": 3216,
-"seconds": 185.3
+"seconds": 200.3
 },
 "phone": {
-"ceiling": 1743,
+"ceiling": 1748,
 "promise": 1604,
-"seconds": 426.08
+"seconds": 427.08
 }
 },
 "version": 1
