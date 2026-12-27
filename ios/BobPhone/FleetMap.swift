@@ -288,6 +288,8 @@ enum FleetMap {
     /// Agents grouped under the card they work on: the board's binding
     /// (`card(forSession:)`), else the row's `originCard`. Singles are kept,
     /// groups stay in row order, and rows with no card form one last group.
+    /// A card in Done whose session is still open says so before its title and
+    /// stands after the cards under way: it is not one of them.
     static func groups(rows: [Agent], board: Board) -> [FleetGroup] {
         var order: [String] = []
         var members: [String: [String]] = [:]
@@ -302,13 +304,18 @@ enum FleetMap {
             if members[key] == nil { order.append(key) }
             members[key, default: []].append(agent.sessionId)
         }
-        var out: [FleetGroup] = order.map { key in
+        var out: [FleetGroup] = []
+        var done: [FleetGroup] = []
+        for key in order {
             let card = board.cards.first { $0.id == key }
             let title = card.map { $0.title.isEmpty ? "card \(key.prefix(6))" : $0.title }
                 ?? "card \(key.prefix(6))"
-            return FleetGroup(key: key, title: title, column: card?.column ?? "",
-                              sessionIds: members[key] ?? [])
+            let finished = card?.column == "done"
+            let group = FleetGroup(key: key, title: finished ? "Done · \(title)" : title,
+                                   column: card?.column ?? "", sessionIds: members[key] ?? [])
+            if finished { done.append(group) } else { out.append(group) }
         }
+        out += done
         if !noCard.isEmpty {
             out.append(FleetGroup(key: "", title: "no card", column: "", sessionIds: noCard))
         }

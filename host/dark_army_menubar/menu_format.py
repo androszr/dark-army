@@ -15,6 +15,7 @@ is left here is what the strip itself draws.
 from __future__ import annotations
 
 import math
+import time
 from typing import NamedTuple
 
 _LONG_CONTEXT_SUFFIX = "[1m]"
@@ -293,8 +294,12 @@ def _reading_words(name: str, label: str) -> str:
     return f"{name} {label}" if label else ""
 
 
+def need_you(count: int) -> str:
+    return f"{count} {'needs' if count == 1 else 'need'} you"
+
+
 def strip_words(groups, readings, accounts=None, *, ring=None,
-                working=None, attention=None) -> str:
+                working=None, attention=None, paused_until=0.0) -> str:
     """The whole strip in words, for its tooltip and accessibility label.
 
     ``groups`` are `_compose_strip`'s ``(key, count, suffix)`` tuples;
@@ -313,7 +318,8 @@ def strip_words(groups, readings, accounts=None, *, ring=None,
     ``ring`` is the `StripReading` the strip draws: it is named, window and
     all, right after who needs you, and its own reading is not said twice.
     ``working`` and ``attention`` are the full counts, for a strip too crowded
-    to draw them; without them they are read off ``groups``.
+    to draw them; without them they are read off ``groups``. ``paused_until``
+    is when held-off notifications come back, 0 for no pause.
 
     The strip shows one limit of several, so the others are read here.
     An accessibility label *replaces* the title VoiceOver would read, so the
@@ -341,7 +347,7 @@ def strip_words(groups, readings, accounts=None, *, ring=None,
     working = drawn_working if working is None else working
     attention = drawn_attention if attention is None else attention
     if attention:
-        parts.append(f"{attention} {'needs' if attention == 1 else 'need'} you")
+        parts.append(need_you(attention))
     if ring is not None:
         parts.append(ring.words)
     if working:
@@ -369,4 +375,7 @@ def strip_words(groups, readings, accounts=None, *, ring=None,
         words = _reading_words(names.get(brand, brand.capitalize()), label)
         if words:
             parts.append(words)
+    if paused_until:
+        parts.append("notifications paused until "
+                     + time.strftime("%H:%M", time.localtime(paused_until)))
     return " · ".join(parts)

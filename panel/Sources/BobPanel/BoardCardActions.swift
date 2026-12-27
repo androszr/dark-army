@@ -919,10 +919,12 @@ struct BoardCardActions {
         state.disarm()
         putAway(card.id)
         NotificationCenter.default.post(name: .panelShowSession, object: doors.session,
-                                        userInfo: ["chat": true, "front": true])
+                                        userInfo: CardSessionDoors.userInfo(.chat))
     }
 
-    func jump(_ card: BoardCard) {
+    /// `raw` is the card window's Terminal: the agent's Terminal tab, whichever
+    /// it was left on.
+    func jump(_ card: BoardCard, raw: Bool = false) {
         guard let row = jumpRow(card) else { return }
         state.disarm()
         putAway(card.id)
@@ -930,9 +932,8 @@ struct BoardCardActions {
             // The agent's full pane, which is the live terminal.
             NotificationCenter.default.post(
                 name: .panelShowSession, object: row.sessionId,
-                // The card's Terminal means the terminal, not the
-                // view the agent was left on.
-                userInfo: ["terminal": true, "front": true, "raw": inWindow])
+                userInfo: raw ? CardSessionDoors.userInfo(.terminal)
+                    : ["terminal": true, "front": true])
             return
         }
         Task { @MainActor in

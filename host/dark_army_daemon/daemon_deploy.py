@@ -276,13 +276,14 @@ class DeployVerbsMixin:
                            printed=None) -> None:
         """Remember the `.git` fingerprint a full reading was taken under,
         taken *before* the reading would be racy — so it is taken again
-        after; a move in between leaves no print and the next pass reads in
-        full."""
+        after; a move in between, or a reading that failed, leaves no print
+        and the next pass reads in full."""
         prints = getattr(self, "_deploy_prints", None)
         if not isinstance(prints, dict):
             prints = self._deploy_prints = {}
         after = git_fingerprint.fingerprint(canonical)
-        if after is None or printed != after:
+        failed = isinstance(reading, dict) and reading.get("read_failed")
+        if after is None or printed != after or failed:
             prints.pop(canonical, None)
             return
         changed = reading.get("changed") if isinstance(reading, dict) else None
@@ -334,7 +335,8 @@ class DeployVerbsMixin:
 
     def _deploy_push_reading_sync(self, canonical: str) -> dict:
         """One project's unpushed reading. **Blocking**; executor only. Never
-        raises: a git read that fails is a refusal in words."""
+        raises. A read of the outgoing work that fails is marked
+        `read_failed`: its lists are then short, not empty."""
         label = enrollment.enrolled_label(canonical)
         setting = self._deploy_setting(canonical)
         vis = deploys.visibility(setting)
@@ -359,6 +361,7 @@ class DeployVerbsMixin:
             return entry(changed=changed, refusal=deploys.UNSAFE_NAME_REFUSAL)
         ok, raw, _why = self._git_blocking(
             deploys.argv_remotes(canonical), canonical)
+        failed = not ok
         remotes = deploys.parse_remotes(
             raw.decode("utf-8", "replace") if ok else "")
         ok, raw, _why = self._git_blocking(
@@ -367,7 +370,8 @@ class DeployVerbsMixin:
         remote, refusal = deploys.resolve_remote(
             setting.get("remote", ""), remotes, upstream, branch)
         if refusal:
-            return entry(branch=branch, changed=changed, refusal=refusal)
+            return entry(branch=branch, changed=changed, refusal=refusal,
+                         read_failed=failed)
         url = remotes.get(remote, "")
         trunk = ""
         trunk_of = getattr(self, "_merge_trunk_sync", None)
@@ -381,12 +385,14 @@ class DeployVerbsMixin:
         ok, raw, _why = self._git_blocking(
             deploys.argv_unpushed(canonical, remote, branch, bool(tracked)),
             canonical)
+        failed |= not ok
         commits = deploys.parse_log(raw) if ok else []
         shas = deploys.batch_shas(commits)
         if shas:
             # A second read, so no group's body can crowd out the subjects.
             ok, raw, _why = self._git_blocking(
                 deploys.argv_bodies(canonical, shas), canonical)
+            failed |= not ok
             if ok:
                 deploys.add_batch_cards(commits, raw)
         total = len(commits)
@@ -407,6 +413,7 @@ class DeployVerbsMixin:
                 cards_by_short = store.cards_by_short_ids(shorts)
             except Exception:
                 logger.debug("deploy card lookup failed", exc_info=True)
+                failed = True
         # Fails closed: a trunk Dark Army cannot name is main or master only.
         refusal = ""
         if not trunk:
@@ -418,7 +425,7 @@ class DeployVerbsMixin:
         return entry(branch=branch, remote=remote, remote_url=url,
                      commits=commits, total=total, changed=changed,
                      cards_by_short=cards_by_short, refusal=refusal,
-                     tracked=bool(tracked))
+                     tracked=bool(tracked), read_failed=failed)
 
     def _deploy_runs_by_root(self, mode: str = deploys.MODE) -> dict:
         """The newest run of `mode` (a deploy by default) per root, as
@@ -499,16 +506,29 @@ class DeployVerbsMixin:
         """Refresh the stalest readings and rebuild the published group.
         **Executor only**; returns whether the group changed. Never raises.
         Passes are serialised, so a slower older pass never publishes over a
-        newer one. `full` reads every project that has no reading yet."""
+        newer one. `full` reads every project that has no reading yet. When a
+        reading or the group moved, the Map's road is worked out again, so one
+        board frame carries both."""
         guard = getattr(self, "_deploy_pass_lock", None)
         if guard is None:
             guard = self._deploy_pass_lock = threading.Lock()
         try:
             with guard:
-                return self._reconcile_deploy_inner(full)
+                before = self._deploy_readings()
+                changed = self._reconcile_deploy_inner(full)
+                moved = changed or before != self._deploy_readings()
         except Exception:
             logger.warning("deploy reconcile failed", exc_info=True)
             return False
+        # Past the lock: the road may read a git log.
+        redo = getattr(self, "_work_road_redo", None)
+        if moved and redo is not None:
+            redo()
+        return changed
+
+    def _deploy_readings(self) -> dict:
+        return {root: hit[1] for root, hit
+                in (getattr(self, "_deploy_cache", None) or {}).items()}
 
     def _reconcile_deploy_inner(self, full: bool = False) -> bool:
         lock = self._deploy_lock_get()
@@ -674,7 +694,7 @@ class DeployVerbsMixin:
         """Record as deployed every recent merged Done card a fresh reading
         proves is on the remote. **Executor only**; never raises. Only a
         trustworthy reading judges: a tracked remote, the trunk checked out
-        and the whole unpushed list read (`more == 0`)."""
+        and the whole unpushed list read (`more == 0`, no `read_failed`)."""
         store = getattr(self, "_board", None)
         if store is None or not fresh:
             return False
@@ -689,6 +709,7 @@ class DeployVerbsMixin:
                 trunk = str(reading.get("trunk") or "")
                 if not (branch and reading.get("remote")
                         and reading.get("tracked")
+                        and not reading.get("read_failed")
                         and int(reading.get("more") or 0) == 0):
                     continue
                 if (trunk and branch != trunk) or \

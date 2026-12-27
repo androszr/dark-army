@@ -176,7 +176,8 @@ struct DeployGroupView: View {
                     deployButton(project)
                 }
             }
-            ForEach(project.cards, id: \.sha) { card in
+            // By card: cards that landed together share one commit.
+            ForEach(project.cards) { card in
                 Button { onCard(card.id) } label: {
                     HStack(spacing: 8) {
                         Text(String(card.sha.prefix(7)))

@@ -292,8 +292,7 @@ each role loads and proves every relocated paragraph still has a home;
 ## Key Constraints
 
 - **Notification limit**: 8 at once (oldest dropped).
-- **Cast art**: two trees, stated under *Cast Pipeline* and
-  `docs/menubar-strip-contract.md`; never in `host/setup.py`'s resource list.
+- **Cast art**: two trees (`docs/menubar-strip-contract.md`).
 
 ## How a request becomes work
 
@@ -305,8 +304,7 @@ Spawned specialists perform their assigned role and return to the coordinator;
 they do not start another workflow or file a card.
 
 **Any request for a change to this codebase goes through `/buildidea`, whether or
-not the word `/buildidea` is typed.** "Add X", "fix Y", "can we make Z faster" — all
-of it. Ask what you genuinely need to ask, write the plan, file it on Dark Army's
+not the word `/buildidea` is typed**: "add X", "fix Y", all of it. Ask what you need, write the plan, file it on Dark Army's
 Kanban board as a Backlog card, and leave the terminal for the person. Then stop. Three things
 follow:
 

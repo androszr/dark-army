@@ -255,8 +255,33 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertTrue(d.view.press(.jump))
         XCTAssertEqual(heard.map(\.0), ["s", "s"])
         XCTAssertEqual(heard.map(\.1), [["chat": true, "front": true],
-                                        ["terminal": true, "front": true]])
+                                        ["terminal": true, "raw": true, "front": true]])
         XCTAssertTrue(d.state.isOpen("c"), "the card's window stays")
+    }
+
+    func testTheReturnThatOpenedAnAgentDoesNotTypeIntoIt() {
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
+        HeldReturn.opened()
+        XCTAssertTrue(HeldReturn.swallows(code: 36, repeats: true))
+        XCTAssertFalse(HeldReturn.swallows(code: 0, repeats: true))
+        XCTAssertTrue(HeldReturn.swallows(code: 76, repeats: true))
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: false), "let go and pressed again")
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
+    }
+
+    /// Chat is the chat and Terminal the terminal, whatever the setting.
+    func testTheViewNamedIsTheViewShown() {
+        XCTAssertEqual(CardSessionDoors.tab(CardSessionDoors.userInfo(.chat)), .chat)
+        XCTAssertEqual(CardSessionDoors.tab(CardSessionDoors.userInfo(.terminal)), .terminal)
+        XCTAssertNil(CardSessionDoors.tab(["terminal": true]), "another jump keeps the tab")
+        XCTAssertNil(CardSessionDoors.tab(nil))
+        for preference in [true, false] {
+            // A standing agent opens in its own tab, by the same two words.
+            XCTAssertTrue(CommChat.showsChat(preference: preference, phone: false,
+                flipped: ChiefPlacement.flippedForChat(preference: preference)))
+            XCTAssertFalse(CommChat.showsChat(preference: preference, phone: false,
+                flipped: ChiefPlacement.flippedForTerminal(preference: preference)))
+        }
     }
 
     /// The words outlive the title and the verb's words; icons come last.
@@ -303,18 +328,5 @@ enum AgentRows {
         guard let snap = try? JSONDecoder().decode(Snapshot.self, from: Data(text.utf8))
         else { XCTFail("the made-up agents did not decode"); return Snapshot() }
         return snap
-    }
-}
-
-/// Each of Chat and Terminal opens the tab it names, whichever tab the agent
-/// was left on.
-@MainActor
-final class CardDoorViewTests: XCTestCase {
-    func testEachDoorNamesItsOwnView() {
-        XCTAssertEqual(CardSessionDoors.tab(["chat": true, "front": true]), .chat)
-        XCTAssertEqual(CardSessionDoors.tab(["terminal": true, "raw": true]), .terminal)
-        XCTAssertNil(CardSessionDoors.tab(["terminal": true, "raw": false]),
-                     "the board's jump keeps the view")
-        XCTAssertNil(CardSessionDoors.tab(nil))
     }
 }

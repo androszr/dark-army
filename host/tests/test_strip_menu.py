@@ -201,14 +201,16 @@ def test_an_undo_that_came_too_late_says_so(app, late):
     if late == "crossed":
         _end(app, "sent")
     assert app._notifier.of("failed") == [
-        ("failed", "cipher-1", "", "That answer was already sent.")]
+        ("failed", "cipher-1", "", B.MAYBE_SENT if late == "no panel"
+         else "That answer was already sent.")]
 
 
-def test_a_panel_that_dies_with_an_answer_says_it_was_not_sent(app):
-    app._on_panel_action("held_press", dict(HELD))
+@pytest.mark.parametrize("sending,why", [(False, B.PANEL_WENT), (True, B.PANEL_WENT_SENDING)])
+def test_a_panel_that_dies_with_an_answer_says_what_is_not_known(app, sending, why):
+    app._on_panel_action("held_press", dict(HELD, sending=sending))
     app._on_panel_action("panel_visibility", False)
     assert app._notifier.of("failed") == [
-        ("failed", "cipher-1", B.PANEL_WENT, N.FAILED_TITLE)]
+        ("failed", "cipher-1", why, "Your answer may not have been sent")]
     assert app._panel_held == {}
 
 
@@ -300,7 +302,17 @@ def test_stop_everything_arms_as_long_as_the_menu_bar_app():
     stop = _swift("StripMenuWindow.swift")
     stop = stop[stop.index("private func pressStop()"):]
     assert stop.index("guard model.armed else") < stop.index('send("kill_all"')
-    assert stop.index("presses.dropHeld()") < stop.index('send("kill_all"')
+    assert stop.index("armGuardSeconds") < stop.index('send("kill_all"')
+    # Both surfaces that send it drop every held press first, by one call.
+    settings = _swift("SettingsActions.swift")
+    for text in (stop, settings[settings.index("case .killSwitch:\n            // The menu"):]):
+        assert text.index("AskPresses.dropEverythingHeld(") < text.index('"kill_all"')
+
+
+def test_a_question_that_replaces_another_starts_clean_wherever_it_is_drawn():
+    for name in ("StripMenuView.swift", "AskBand.swift", "NeedsYouList.swift"):
+        assert ".id(ask.proof)" in _swift(name), name
+    assert "wantsKeys: keyed == ask.proof" in _swift("StripMenuView.swift")
 
 
 def test_escape_is_the_menus_and_never_a_deny():

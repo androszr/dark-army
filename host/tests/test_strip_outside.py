@@ -4,7 +4,10 @@ rows for a window that cannot open, and the hour's pause.
 """
 
 import json
+import os
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -57,6 +60,99 @@ def test_a_crowded_strip_still_speaks_its_working_number():
     assert groups == [("work", "", ""), ("attn", "2", "")]
     assert mf.strip_words(groups, [], working=8, attention=2) == (
         "2 need you · 8 working")
+
+
+# ── the pictures ─────────────────────────────────────────────────────────────
+
+#: The seven drawn states: the counts, Main's limit and how much of its window
+#: is left, the second account's, and the rung. None: the glyph with no daemon.
+DRAWN = {
+    "quiet": ((0, 0), (34, 0.6), None, 0),
+    "working": ((4, 0), (78, 0.3), None, 0),
+    "waiting-and-working": ((4, 2), (78, 0.3), None, 0),
+    "limit-tight": ((3, 0), (92, 0.15), None, 0),
+    "two-accounts": ((4, 0), (78, 0.3), (22, 0.8), 0),
+    "offline": (None, (34, 0.6), None, 0),
+    "crowded": ((4, 2), (78, 0.3), None, 3),
+}
+HOURS = 5 * 3600.0
+
+
+def _title(state, dark):
+    """The strip's own title for one state, as the status item is handed it."""
+    from AppKit import NSAppearance
+    counts, main, second, level = DRAWN[state]
+    app = object.__new__(A.BobCompanionApp)
+    app._usage_cache, app._frame_cache, app._fonts = {}, {}, None
+    app._strip_sig = app._strip_width = None
+    app._anim_i = 6                          # some lines typed, the eyes open
+    app._codex_limits, app._grok_limits = {}, {}
+    app._limits = {"bars": [{"kind": "session", "percent": float(main[0]),
+                             "resets_at": time.time() + main[1] * HOURS}]}
+    if second:
+        app._account_ring = {"label": "Work", "usage": f"{second[0]}%",
+                             "percent": float(second[0]),
+                             "resets_at": time.time() + second[1] * HOURS}
+    look = NSAppearance.appearanceNamed_(
+        "NSAppearanceNameDarkAqua" if dark else "NSAppearanceNameAqua")
+    titles = []
+    button = SimpleNamespace(
+        image=lambda: None, effectiveAppearance=lambda: look,
+        setAttributedTitle_=titles.append)
+    app._status_button = lambda: button
+    app._speak_strip = lambda *_a: None
+    rung = A.STRIP_LADDER[level]
+    groups = ([("off", "", "")] if counts is None
+              else A.BobCompanionApp._compose_strip(counts[0], 0, counts[1], 0, level))
+    app._render_strip(groups, show_usage=rung.usage)
+    return titles[0], look
+
+
+def _picture(title, look, dark, path):
+    """The title on a bar of its own, at twice the size, as a PNG."""
+    from AppKit import (NSBezierPath, NSBitmapImageRep, NSCalibratedRGBColorSpace,
+                        NSColor, NSGraphicsContext, NSPNGFileType)
+    from Foundation import NSMakeRect, NSMakeSize
+    size = title.size()
+    width, height = round(size.width) + 24, 28
+    rep = NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(  # noqa: E501
+        None, width * 2, height * 2, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0)
+    rep.setSize_(NSMakeSize(width, height))
+
+    def draw():
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.setCurrentContext_(
+            NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep))
+        NSColor.colorWithSRGBRed_green_blue_alpha_(
+            *((0.10, 0.14, 0.12, 1) if dark else (0.93, 0.95, 0.93, 1))).setFill()
+        NSBezierPath.fillRect_(NSMakeRect(0, 0, width, height))
+        title.drawAtPoint_((12, (height - size.height) / 2))
+        NSGraphicsContext.restoreGraphicsState()
+
+    look.performAsCurrentDrawingAppearance_(draw)
+    assert rep.representationUsingType_properties_(NSPNGFileType, {}).writeToFile_atomically_(
+        str(path), True)
+    return rep
+
+
+@pytest.mark.parametrize("dark", [True, False], ids=["dark", "light"])
+@pytest.mark.parametrize("state", DRAWN)
+def test_each_drawn_state_reaches_the_strips_pixels(state, dark, tmp_path):
+    """Kept as pictures with `DARK_ARMY_LOOK_OUT` set; `OutsideRenderTests`
+    writes the page that sets them beside the drawings."""
+    out = Path(os.environ.get("DARK_ARMY_LOOK_OUT") or tmp_path)
+    out.mkdir(parents=True, exist_ok=True)
+    title, look = _title(state, dark)
+    words = "".join(c for c in title.string() if c.isdigit())
+    assert words == {"quiet": "34", "working": "478", "waiting-and-working": "4278",
+                     "limit-tight": "392", "two-accounts": "47822", "offline": "",
+                     "crowded": "42"}[state]
+    path = out / f"strip-{state}--{'dark' if dark else 'light'}.png"
+    rep = _picture(title, look, dark, path)
+    ground = rep.colorAtX_y_(1, 1)
+    inked = sum(rep.colorAtX_y_(x, rep.pixelsHigh() // 2) != ground
+                for x in range(rep.pixelsWide()))
+    assert inked > 4, "nothing was drawn"
 
 
 # ── the rows for a window that cannot open ───────────────────────────────────
@@ -166,6 +262,32 @@ def test_a_window_that_would_not_start_is_tried_again(app):
     assert app._panel.tries == 3 and app._menu.keys() == [] and len(app.shown) == 2
 
 
+def test_the_switch_fires_while_the_window_would_not_start(app, monkeypatch):
+    fired = []
+    monkeypatch.setattr(A.threading, "Timer",
+                        lambda *_a: SimpleNamespace(start=lambda: None))
+    monkeypatch.setattr(A.threading, "Thread",
+                        lambda **_k: SimpleNamespace(start=lambda: fired.append(1)))
+    app._drop_held_answers = lambda: None
+    _break(app, "would_not_start")
+    app._on_open_panel(None)
+    app._on_kill_switch(app._menu.rows[A.KILL_SWITCH_TITLE])
+    app._popup_menu()                       # tried again, failed again
+    app._install_emergency_menu_if_needed()
+    row = app._menu.rows[A.KILL_SWITCH_TITLE]
+    assert row.title == A.KILL_SWITCH_ARMED_TITLE and app._panel.tries == 3
+    app._on_kill_switch(row)
+    assert fired == [1]
+
+
+def test_the_menu_opening_takes_the_rows_away(app):
+    _break(app, "would_not_start")
+    app._on_open_panel(None)
+    app._panel.opens = True
+    app._popup_menu()
+    assert app._menu.keys() == [] and app._menu_row_reason is None
+
+
 def test_a_launch_is_not_a_death(app):
     del app._daemon_thread
     assert app._menu_reason() is None
@@ -262,6 +384,28 @@ def test_the_hour_ends_by_the_clock_with_or_without_its_timer(pausing):
     assert pausing.pushed == [{"respawn": False}]
     pausing._end_pause_if_over()
     assert len(pausing.pushed) == 1
+
+
+def test_a_clock_set_back_does_not_stretch_a_pause(pausing):
+    pausing._on_pause_notifications(True)
+    pausing.clock -= 60
+    assert "Cipher" in _posted(pausing)
+
+
+@pytest.mark.parametrize("waiting,said", [(2, ["2 need you"]), (1, ["1 needs you"]), (0, [])])
+def test_the_end_of_a_pause_says_once_who_waits(pausing, waiting, said):
+    pausing._attention_count = waiting
+    pausing._on_pause_notifications(True)
+    pausing.clock += A.PAUSE_SECONDS
+    pausing._end_pause_if_over()
+    pausing._end_pause_if_over()
+    assert pausing.said == said
+
+
+def test_the_strip_says_until_when_it_is_quiet():
+    until = datetime(2026, 12, 27, 15, 20).timestamp()
+    assert mf.strip_words([("work", "4", "")], [], paused_until=until) == (
+        "4 working · notifications paused until 15:20")
 
 
 def test_the_sound_switch_moved_during_a_pause_counts_after_it(pausing):

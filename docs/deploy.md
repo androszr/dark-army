@@ -54,9 +54,14 @@ row, its merge commit (`Merge card/<id8>…: <title>` or git's
 is the last fetch's tracking ref.
 
 The entry: `root, project, branch, remote, remote_url, visibility, ahead,
-cards [{id, title, sha}], other [{sha, subject}], more, changed, offered,
-reason, run`. It lists at most `MAX_COMMITS` (40) commits, and `more` counts
-the rest. A project is listed while it has something unpushed or uncommitted,
+cards [{id, title, sha, at}], read_failed, other [{sha, subject}], more, changed, offered,
+reason, run`. It lists at most `MAX_COMMITS` (200) commits, and `more` counts
+the rest; a card two commits name is listed once, `at` is when it landed, and
+a joint landing ("Land two finished cards together: <id8>, <id8>") names every
+card. **A failed read is not an empty one**: when `remote -v`, the log, the
+bodies or the card lookup fails, the entry says `read_failed`, is not reused,
+is never judged by Live and never a 0 on the Map, whose *Ready for deploy* box
+reads this same cache (`docs/fleet-map-contract.md`, *The road*). A project is listed while it has something unpushed or uncommitted,
 while its deploy run is live, or for `SHOW_FINISHED_SECONDS` (15 min) after
 that run finished. A live run makes the entry `offered: false` with
 `BUSY_REFUSAL`; a finished run whose terminal is still open **and whose

@@ -8,8 +8,9 @@ struct StripMenuView: View {
     @ObservedObject var presses: AskPresses
 
     @State private var height: CGFloat = 120
-    /// The card given the keyboard at the first picture, and never another.
-    @State private var keyed: Ask.Key?
+    /// The question given the keyboard at the first picture, by its proof:
+    /// never another, also not the next one in the same session.
+    @State private var keyed: String?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
@@ -70,11 +71,14 @@ struct StripMenuView: View {
         let shown = StripMenuRules.shown(listed + kept) { presses.state(of: $0) != .open }
         headline(needs.count)
         ForEach(shown) { ask in
-            AskCard(ask: ask, from: .menu, wantsKeys: keyed == ask.id,
+            AskCard(ask: ask, from: .menu, wantsKeys: keyed == ask.proof,
                     wire: needs.items.first { $0.id == ask.itemID }?.wire,
                     live: listed.contains { $0.id == ask.id },
                     open: { model.onLeave?(.need($0.itemID)) },
                     openWord: StripMenuRules.openWord, presses: presses)
+                // A question replaced in place starts clean: no mark, focus
+                // or elapsed guard of the one before it.
+                .id(ask.proof)
         }
         .onAppear { if keyed == nil { keyed = StripMenuRules.keyboardCard(shown) } }
         if let all = StripMenuRules.showAll(count: max(needs.count, listed.count),

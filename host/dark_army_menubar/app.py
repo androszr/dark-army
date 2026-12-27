@@ -2,6 +2,7 @@
 the daemon runs on inside this same process."""
 
 import asyncio
+import collections
 import json
 import logging
 import math
@@ -1753,7 +1754,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         while len(held) >= banner_answers.PANEL_HELD_MAX:
             self._notifier.remove(PANEL_HELD_PREFIX + next(iter(held)))
             held.pop(next(iter(held)))
-        held[press.ident] = {"session_id": press.session_id, "undo": False}
+        held[press.ident] = {"session_id": press.session_id, "undo": False,
+                             "sending": press.sending}
         # Already on its way: nothing to take back, but its refusal is said.
         # A notification macOS would not show leaves the press held, and the
         # window's Needs you has its Undo.
@@ -1770,6 +1772,12 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         self._notifier.remove(PANEL_HELD_PREFIX + ended.ident)
         session_id = entry["session_id"]
+        if ended.outcome == "sent":
+            known = getattr(self, "_panel_sent", None)
+            if known is None:
+                known = self._panel_sent = collections.deque(
+                    maxlen=banner_answers.PANEL_HELD_MAX)
+            known.append(ended.ident)
         if ended.outcome == "refused":
             if ended.sentence == banner_answers.ALREADY_ANSWERED:
                 self._notifier.post_failed(session_id, "", title=ended.sentence)
@@ -1789,18 +1797,25 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if entry is not None and self._panel.undo_press(key):
             entry["undo"] = True
             return
-        # Its ending has been heard, or there is no panel to ask.
-        self._notifier.post_failed(session_id, "",
-                                   title=banner_answers.ALREADY_SENT)
+        # "Already sent" only where the panel said so; with no panel to ask,
+        # nobody here knows.
+        sent = key in (getattr(self, "_panel_sent", None) or ())
+        self._notifier.post_failed(
+            session_id, "", title=(banner_answers.ALREADY_SENT if sent
+                                   else banner_answers.MAYBE_SENT))
 
     def _panel_held_lost(self) -> None:
-        """The panel went with answers still held: they were not sent."""
+        """The panel went before it said how these ended. One that quits in
+        order sends what it holds, so nothing here knows whether they went."""
         held = getattr(self, "_panel_held", None) or {}
         self._panel_held = {}
         for ident, entry in held.items():
             self._notifier.remove(PANEL_HELD_PREFIX + ident)
-            self._notifier.post_failed(entry["session_id"],
-                                       banner_answers.PANEL_WENT)
+            self._notifier.post_failed(
+                entry["session_id"],
+                banner_answers.PANEL_WENT_SENDING if entry["sending"]
+                else banner_answers.PANEL_WENT,
+                title=banner_answers.MAYBE_SENT)
 
     def _drop_panel_held(self) -> None:
         for ident in getattr(self, "_panel_held", None) or {}:
@@ -2580,7 +2595,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                # ring, so what they are built from is part of the signature.
                tuple(getattr(self, "_account_spoken", ()) or ()),
                # Main's email is spoken too: a new sign-in must reach the words.
-               (getattr(self, "_account_emails", None) or {}).get("main", ""))
+               (getattr(self, "_account_emails", None) or {}).get("main", ""),
+               # So is a pause, and its end.
+               self._pause_shown())
         if sig == self._strip_sig and (self._strip_width is not None or not measure):
             # Byte-identical to what the button already shows. Rebuilding the
             # attributed string would allocate a dozen ObjC objects and dirty the
@@ -2613,6 +2630,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # Only the ladder consults the width, and only while it is searching.
         self._strip_width = strip.size().width if measure else None
         return self._strip_width
+
+    def _pause_shown(self) -> float:
+        return self._banners_paused_until if self._banners_paused() else 0.0
 
     def _spoken_counts(self) -> tuple:
         """`(working, waiting)` for the words: the counts themselves, since a
@@ -2789,7 +2809,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             accounts = [("Main", emails.get("main", ""), main_usage), *spoken]
         words = menu_format.strip_words(
             groups, [(brand, label) for brand, label in readings if label],
-            accounts, ring=ring, working=counts[0], attention=counts[1])
+            accounts, ring=ring, working=counts[0], attention=counts[1],
+            paused_until=self._pause_shown())
         if words == getattr(self, "_strip_words", None):
             return
         set_tip = getattr(button, "setToolTip_", None)
@@ -2887,7 +2908,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 and not self._banners_paused())
 
     def _banners_paused(self) -> bool:
-        return time.time() < getattr(self, "_banners_paused_until", 0.0)
+        """Never longer than one pause: a clock set back must not stretch it."""
+        left = getattr(self, "_banners_paused_until", 0.0) - time.time()
+        return 0 < left <= PAUSE_SECONDS
 
     def _on_pause_notifications(self, on: bool) -> None:
         """Hold this Mac's agent notifications and their sound off for an hour,
@@ -2913,6 +2936,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._banners_paused_until = 0.0
         self._apply_sound()
         self._push_panel_context(respawn=False)
+        # What it held back is said once, as a count.
+        waiting = max(0, getattr(self, "_attention_count", 0) or 0)
+        if waiting and self._settings["notification_banners"]:
+            self._notifier.post_notice("pause-over", menu_format.need_you(waiting),
+                                       "Notifications are on again.")
 
     def _set_auto_compact(self, enabled: bool) -> None:
         """Let Dark Army run `/compact` for a full session, or go back to asking.
@@ -5511,7 +5539,22 @@ class BobCompanionApp(rumps.App, DaemonObserver):
 
     def _install_emergency_menu_if_needed(self) -> None:
         """The rows for the reason there is, or none."""
-        self._set_reason_rows(self._menu_reason())
+        self._set_reason_rows(self._reason_now())
+
+    def _reason_now(self) -> "str | None":
+        """`_menu_reason`, except that a window that would not start keeps its
+        rows, and an armed kill switch, until a try succeeds."""
+        reason = self._menu_reason()
+        if reason is None and self._would_not_start():
+            return "would_not_start"
+        return reason
+
+    def _would_not_start(self) -> bool:
+        return getattr(self, "_menu_row_reason", None) == "would_not_start"
+
+    def _window_started(self) -> None:
+        if self._would_not_start():
+            self._set_reason_rows(self._menu_reason())
 
     def _set_reason_rows(self, reason: "str | None") -> None:
         """Idempotent, and never under an open menu: an armed kill switch or a
@@ -5546,8 +5589,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         # On the way down the rows stay as they are, "please hold" included.
         if not (getattr(self, "_restarting", False)
                 and getattr(self, "_menu_row_reason", None)):
-            self._set_reason_rows(self._menu_reason())
-        if getattr(self, "_menu_row_reason", None) is None:
+            self._set_reason_rows(self._reason_now())
+        # A window that would not start is tried again at every click.
+        if getattr(self, "_menu_row_reason", None) is None or (
+                self._would_not_start() and not getattr(self, "_restarting", False)):
             return False
         self._show_reason_rows()
         return True
@@ -5574,7 +5619,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             return
         self._refresh_notification_status()
         self._push_panel_context()
-        if not self._panel.strip_menu(self._status_anchor()):
+        if self._panel.strip_menu(self._status_anchor()):
+            self._window_started()
+        else:
             self._on_open_panel(None)
 
     def _on_open_panel(self, _sender):
@@ -5587,6 +5634,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if not self._panel.toggle(self._status_anchor()):
             self._set_reason_rows("would_not_start")
             self._show_reason_rows()
+        else:
+            self._window_started()
 
     def _open_panel_on(self, session_id: str, card: bool = False) -> None:
         """Open the panel with one agent selected, opened and unfolded.

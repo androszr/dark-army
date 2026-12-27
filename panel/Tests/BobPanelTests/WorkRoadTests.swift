@@ -63,6 +63,75 @@ final class WorkRoadTests: XCTestCase {
         XCTAssertEqual(WorkRoad.detail(.queue, road: road), "Paused: six cards wait.")
     }
 
+    // MARK: - Ready for deploy
+
+    private func deploy(_ json: String) throws -> WorkRoad.Road {
+        try XCTUnwrap(WorkRoad.joined(section(
+            #"{"available":true,"projects":[{"project":"a","main":{"landed":3,"finished":1,"deploy":\#(json)}}]}"#),
+            selected: []))
+    }
+
+    private func box(_ road: WorkRoad.Road) throws -> WorkRoad.Facts {
+        try XCTUnwrap(WorkRoad.stages(road, now: now).last)
+    }
+
+    func testTheLastBoxIsReadyForDeployAndCountsItsCards() throws {
+        XCTAssertEqual(WorkRoad.Stage.main.name, "Ready for deploy")
+        XCTAssertEqual(WorkRoad.Stage.main.rawValue, "main")
+        let road = try deploy("""
+        {"known":true,"count":30,"other":2,"more":4,"cards":[
+         {"id":"old","title":"t","since":\(now - 11 * 3600)},{"id":"new","title":"t","since":\(now - 60)}]}
+        """)
+        let facts = try box(road)
+        XCTAssertEqual([facts.figure, facts.unit, facts.note], ["30+", "", "Oldest waits 11 h"])
+        XCTAssertEqual([facts.ages.count, facts.more], [WorkRoad.pileCap, 6])
+        XCTAssertEqual(facts.ages.first, .old)
+        XCTAssertEqual(facts.rows.map(\.id), ["old", "new"])
+        XCTAssertFalse(facts.warn || facts.slow)
+        XCTAssertEqual(WorkRoad.detail(.main, road: road),
+            "30 cards are on main and wait for the next deploy. 2 commits with no card go out too. "
+            + "4 older commits were not looked at, so there may be more cards. "
+            + "3 cards reached main and 1 was finished in the last 24 hours.")
+    }
+
+    func testNotKnownIsADashAndNeverAZero() throws {
+        for (json, why) in [("{}", "Not known yet"),
+                            (#"{"known":false,"note":"No remote set"}"#, "No remote set")] {
+            let road = try deploy(json)
+            let facts = try box(road)
+            XCTAssertEqual([facts.figure, facts.note], ["—", why])
+            XCTAssertEqual(facts.spoken, "Ready for deploy, not known, \(why)")
+            XCTAssertTrue(facts.ages.isEmpty && facts.rows.isEmpty)
+            XCTAssertTrue(WorkRoad.detail(.main, road: road)
+                .hasPrefix("Dark Army cannot tell what waits here: \(why)."))
+        }
+        let older = try XCTUnwrap(WorkRoad.joined(section(
+            #"{"available":true,"projects":[{"project":"a","main":{"landed":3}}]}"#), selected: []))
+        XCTAssertEqual(try box(older).figure, "—", "a Mac that sends no reading")
+    }
+
+    func testEmptyRunningAndLooseCommitsSaySo() throws {
+        XCTAssertEqual(try box(deploy(#"{"known":true}"#)).note, "No card waits")
+        XCTAssertEqual(try box(deploy(#"{"known":true,"other":2}"#)).note,
+                       "No card waits, 2 other commits do")
+        let running = try deploy(#"{"known":true,"count":1,"running":true,"cards":[{"id":"a","since":9}]}"#)
+        XCTAssertEqual([try box(running).figure, try box(running).note], ["1", "A deploy is running"])
+        XCTAssertTrue(WorkRoad.detail(.main, road: running).hasPrefix(
+            "1 card is on main and waits for the next deploy. A deploy is running."))
+    }
+
+    func testAProjectThatIsNotKnownIsNamedBesideTheOthers() throws {
+        let road = try XCTUnwrap(WorkRoad.joined(section("""
+        {"available":true,"projects":[
+         {"project":"a","main":{"deploy":{"known":true,"count":2,"cards":[{"id":"x","since":900},{"id":"y"}]}}},
+         {"project":"b","main":{"deploy":{"known":false,"note":"No remote set"}}},
+         {"project":"c","main":{"deploy":{"known":true,"count":1,"cards":[{"id":"z","since":100}]}}}]}
+        """), selected: []))
+        XCTAssertEqual(try box(road).figure, "3")
+        XCTAssertEqual(road.main.deploy.cards.map(\.id), ["z", "x", "y"])
+        XCTAssertTrue(WorkRoad.detail(.main, road: road).contains("Not counted: b (No remote set)."))
+    }
+
     func testAgesReadLikeAPersonSaysThem() {
         XCTAssertEqual([0, now - 20, now - 3599, now - 7200, now - 50 * 3600].map {
             WorkRoad.age(since: $0, now: now)

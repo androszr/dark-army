@@ -33,8 +33,9 @@ from . import merges, work_record
 MODE = "deploy"
 
 #: How many unpushed mainline commits one project lists; past it `more` says
-#: how many were left out.
-MAX_COMMITS = 40
+#: how many were left out. 71 waited on 27 December 2026, so a smaller page
+#: hides cards from the Deploy group and the Map.
+MAX_COMMITS = 200
 #: How many projects the group carries.
 MAX_PROJECTS = 24
 #: The longest remote setting kept, URL included.
@@ -106,6 +107,9 @@ _GIT_USER = "g" "it"   # the one scp user that is not a credential
 _BRANCH_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\Z")
 _MERGE_CARD_RE = re.compile(r"\AMerge card/([a-z0-9]{1,8})[a-z0-9-]*[:\s]")
 _MERGE_BRANCH_RE = re.compile(r"\AMerge branch 'card/([a-z0-9]{1,8})")
+#: Several finished cards joined by hand and landed in one commit.
+_JOINT_RE = re.compile(r"\ALand [\w ]{1,40}cards together: "
+                       r"([0-9a-f]{8}(?:, ?[0-9a-f]{8})*)")
 
 
 # --- the setting ---------------------------------------------------------------
@@ -244,7 +248,7 @@ def argv_unpushed(root: str, remote: str, branch: str, tracked: bool) -> list:
     branch, everything no ref of that remote has."""
     base = work_record._git_read(root) + [
         "log", "--no-color", "--first-parent",
-        "--format=%H%x1f%s%x1e", "-n", str(MAX_COMMITS + 1), "HEAD"]
+        "--format=%H%x1f%s%x1f%ct%x1e", "-n", str(MAX_COMMITS + 1), "HEAD"]
     if tracked:
         return base + [f"^refs/remotes/{remote}/{branch}", "--"]
     return base + ["--not", f"--remotes={remote}", "--"]
@@ -299,7 +303,8 @@ def resolve_remote(setting: str, remotes: dict, upstream: str,
 
 
 def parse_log(raw) -> list:
-    """`[{sha, subject}]` off `argv_unpushed`'s output."""
+    """`[{sha, subject, at}]` off `argv_unpushed`'s output; `at` is when the
+    commit was made, 0 where the record carries no time."""
     text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
     out = []
     for record in text.split("\x1e"):
@@ -308,8 +313,12 @@ def parse_log(raw) -> list:
             continue
         sha, _sep, subject = record.partition("\x1f")
         sha = sha.strip()
+        head, sep, stamp = subject.rpartition("\x1f")
+        at = 0
+        if sep and re.fullmatch(r"[0-9]{1,12}", stamp.strip()):
+            subject, at = head, int(stamp)
         if re.fullmatch(r"[0-9a-f]{7,64}", sha):
-            out.append({"sha": sha, "subject": subject.strip()})
+            out.append({"sha": sha, "subject": subject.strip(), "at": at})
     return out
 
 
@@ -353,10 +362,13 @@ def card_short_id(subject) -> str:
 
 def commit_short_ids(commit: dict) -> list:
     """The short ids of every card a commit carries: a group's list, else the
-    one its subject names."""
+    ones a joint landing's subject names, else the one its subject names."""
     listed = [str(c)[:8] for c in commit.get("cards") or ()]
     if listed:
         return listed
+    joint = _JOINT_RE.match(str(commit.get("subject") or ""))
+    if joint:
+        return [part.strip() for part in joint.group(1).split(",")]
     short = card_short_id(commit.get("subject"))
     return [short] if short else []
 
@@ -369,12 +381,15 @@ def _clip(text, limit: int = 200) -> str:
 def build_entry(*, root: str, project: str, branch: str, remote: str,
                 remote_url: str, vis: str, commits: list, total: int,
                 changed: int, cards_by_short: dict, refusal: str = "",
-                tracked: bool = False) -> dict:
+                tracked: bool = False, read_failed: bool = False) -> dict:
     """One project's row of the Deploy group. `cards_by_short` maps an id8 to
     the card dict the store returned. Commits naming a card become card rows
-    (oldest first is the order they landed; drawn newest first, git's order);
-    the rest are `other`."""
+    (oldest first is the order they landed; drawn newest first, git's order),
+    each card once, at its newest commit; the rest are `other`. `at` is when
+    the card landed. `read_failed` says a list came back short because git or
+    the board could not be read: an empty one is then no answer."""
     cards = []
+    listed = set()
     other = []
     for commit in commits[:MAX_COMMITS]:
         found = [cards_by_short.get(short)
@@ -382,9 +397,14 @@ def build_entry(*, root: str, project: str, branch: str, remote: str,
         found = [c for c in found if c is not None]
         if found:
             for card in found:
-                cards.append({"id": str(card.get("id") or ""),
+                card_id = str(card.get("id") or "")
+                if card_id in listed:
+                    continue
+                listed.add(card_id)
+                cards.append({"id": card_id,
                               "title": _clip(card.get("title")),
-                              "sha": commit["sha"][:12]})
+                              "sha": commit["sha"][:12],
+                              "at": commit.get("at") or card.get("done_at") or 0})
         else:
             other.append({"sha": commit["sha"][:12],
                           "subject": _clip(commit["subject"])})
@@ -395,6 +415,7 @@ def build_entry(*, root: str, project: str, branch: str, remote: str,
         "remote": remote, "remote_url": redact_url(remote_url),
         "visibility": vis if vis in VISIBILITIES else "unset",
         "ahead": total, "tracked": bool(tracked),
+        "read_failed": bool(read_failed),
         "cards": cards, "other": other,
         "more": more, "changed": max(0, int(changed or 0)),
         "offered": not refusal and (total > 0 or changed > 0),

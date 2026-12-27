@@ -705,9 +705,8 @@ struct PanelView: View {
     }
 
     /// The selected project tab's three slices, or nil when a filter or no
-    /// tab means the flat list. One computation feeding both `processRows`
-    /// and the Map's rows (`mapRows`), so the rows drawn and the
-    /// rows the keyboard walks can never disagree — a collapsed footer's rows
+    /// tab means the flat list. One computation feeding `processRows`, so the
+    /// rows drawn and the rows the keyboard walks can never disagree — a collapsed footer's rows
     /// are out of both.
     private var tabSlices:
         (pilot: [SectionRow], live: [SectionRow], finished: [SectionRow],
@@ -3913,13 +3912,12 @@ struct PanelView: View {
         })
     }
 
-    /// What the dashboard's Map draws: the selected project's live agents
-    /// (every live agent when no project is chosen), then Lead Agents'
-    /// sessions, which belong to no project and so are on every map. A
-    /// finished one stays while its tab is open (`DashboardRules.mapRows`).
+    /// What the dashboard's Map draws under the rail's own choice, the one the
+    /// rest of the page keeps (`DashboardRules.mapRows`) — never the agents
+    /// list's tab, which has no "all".
     private var mapRows: [SectionRow] {
-        DashboardRules.mapRows(project: tabSlices?.live ?? byStart(liveRows),
-                               missions: missionLiveRows,
+        DashboardRules.mapRows(live: liveRows, missions: missionLiveRows,
+                               selected: boardMirror.projectFilter,
                                finished: snapshot.agents.finished,
                                mission: snapshot.mission)
     }
@@ -3934,8 +3932,7 @@ struct PanelView: View {
                      activity: client.snapshot.fleetActivity,
                      board: client.snapshot.board,
                      mission: client.snapshot.mission,
-                     project: { if case .project(let name) = resolvedTab { return name }
-                                return nil }(),
+                     scope: boardMirror.projectFilter,
                      visible: client.visible,
                      reduceMotion: reduceMotion,
                      selected: selected,

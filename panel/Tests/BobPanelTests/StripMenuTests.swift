@@ -116,13 +116,36 @@ final class StripMenuTests: XCTestCase {
         let (menu, presses, _, desk) = try menu()
         menu.open(anchor: anchor)
         presses.answer(question(desk), option: 0, from: .menu, byKey: false)
+        var now = Date()
+        var sent = 0
+        menu.clock = { now }
+        LookPresses.shared.press(id: "stop-test", words: "Done", counts: nil) { sent += 1 }
         menu.model?.onStop?()
         XCTAssertEqual(menu.model?.armed, true)
-        XCTAssertEqual(desk.lines("kill_all").count, 0)
+        now += StripMenuRules.armGuardSeconds - 0.1
+        menu.model?.onStop?()
+        XCTAssertEqual(desk.lines("kill_all").count, 0, "a double-click confirms nothing")
+        XCTAssertEqual(menu.model?.armed, true)
+        now += 0.2
         menu.model?.onStop?()
         XCTAssertEqual(desk.lines("kill_all").count, 1)
+        XCTAssertNil(LookPresses.shared.current, "the window's own held press goes too")
+        LookPresses.shared.flush()
         try await pass(0.6)
         XCTAssertEqual(desk.sent, [])
+        XCTAssertEqual(sent, 0)
+    }
+
+    func testTheNextQuestionOfASessionDoesNotInheritTheKeyboard() throws {
+        let desk = Desk()
+        desk.picture = try AskFixtures.snapshot()
+        let first = question(desk)
+        let keyed = StripMenuRules.keyboardCard([first])
+        XCTAssertEqual(keyed, first.proof)
+        var next = first
+        next.proof = "q-next"
+        XCTAssertEqual(next.id, first.id, "the session is the same one")
+        XCTAssertNotEqual(keyed, next.proof, "what the view compares")
     }
 
     func testWhatClosesIt() throws {
@@ -188,7 +211,7 @@ final class StripMenuTests: XCTestCase {
         XCTAssertEqual(StripMenuRules.showAll(count: 5, shown: 3), "Show all 5")
         XCTAssertNil(StripMenuRules.showAll(count: 3, shown: 3))
         rows = [permission(desk), question(desk)]
-        XCTAssertEqual(StripMenuRules.keyboardCard(rows), question(desk).id,
+        XCTAssertEqual(StripMenuRules.keyboardCard(rows), question(desk).proof,
                        "Return must never allow what nobody chose")
         XCTAssertEqual(StripMenuRules.working(4, nextFinish: 720),
                        "4 working · next done in 12 min")

@@ -104,7 +104,9 @@ something that happened to the person.
 - **The strip's menu**, last and in red words after a line
   (`docs/panel-window-contract.md`, *The strip's menu*). The first press
   retitles the row, the second within `KILL_SWITCH_ARM_SECONDS` sends the same
-  `kill_all`, and an answer still held there is dropped unsent.
+  `kill_all`. A second press within a second is the same double-click and does
+  nothing. Here and in Settings every held press in the window is dropped
+  unsent (`AskPresses.dropEverythingHeld`).
 - **The last of the native rows** a click opens while the window cannot
   (`_menu_reason`), after a line. A menu item has no second surface to
   arm on, so the first click retitles the row and the second one goes;

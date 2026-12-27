@@ -27,7 +27,8 @@ extension Foundation.Notification.Name {
     /// terminal — is the thing on screen, and does **not** yield: there is
     /// no editor window to uncover. `userInfo["front"]` brings the main window
     /// in front first: a card's own window sends it, because the agent opens
-    /// behind it otherwise. `["chat"]` and `["terminal"]` name the tab.
+    /// behind it otherwise. `["chat"]` and `["terminal"]` name the tab;
+    /// `["raw"]` the screen itself (`CardSessionDoors.tab`).
     static let panelShowSession = Foundation.Notification.Name("bob.panelShowSession")
     /// A card detail asking the main panel to reveal an exact current card.
     static let panelShowCard = Foundation.Notification.Name("bob.panelShowCard")
