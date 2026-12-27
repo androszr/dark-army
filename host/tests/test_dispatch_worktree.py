@@ -140,6 +140,21 @@ async def _released(d):
         await task
 
 
+async def _release_ended(d, seconds: float = 60.0):
+    """Wait for the real end of a release: its task done and nothing of it
+    queued again. By the clock, since a deferred round can pass at once."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        await _released(d)
+        task = getattr(d, "_worktree_release_task", None)
+        if (task is None or task.done()) and not (
+                getattr(d, "_worktree_release_queue", None)
+                or getattr(d, "_worktree_orphans", None)):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the release never ended")
+
+
 def _git_calls(d, monkeypatch):
     """Record every argv `_run_git` is handed, and still run it."""
     calls: list = []
@@ -555,10 +570,79 @@ async def test_a_folder_whose_check_was_copied_to_the_main_checkout_is_removed(
                               "column_name": "done"}, bump=False)
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
     assert not os.path.isdir(card["worktree_path"])
     assert os.path.isfile(main)
     assert store.get(card["id"])["worktree_path"] == ""
+
+
+def _fail_git(d, monkeypatch, wanted, times):
+    """`_git_blocking` runs out of time on the first `times` calls `wanted`
+    picks. Every git call of the daemon goes through it."""
+    failed: list = []
+    real = d._git_blocking
+
+    def fake(argv, root, **kw):
+        if len(failed) < times and wanted(list(argv)):
+            failed.append(list(argv))
+            return False, b"", work_record.GIT_TIMEOUT_REASON
+        return real(argv, root, **kw)
+
+    monkeypatch.setattr(d, "_git_blocking", fake)
+    return failed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deleting", [False, True])
+@pytest.mark.parametrize("which", ["crew output", "pack copies", "gitignore",
+                                   "remove"])
+async def test_a_git_call_that_runs_out_of_time_is_tried_again(
+        daemon, repo, monkeypatch, which, deleting):
+    with open(os.path.join(repo, worktrees.IGNORE_FILE), "w") as fh:
+        fh.write("*.log\n")
+    _git(repo, "add", worktrees.IGNORE_FILE)
+    _git(repo, "commit", "-q", "-m", "ignore")
+    d, store = daemon
+    card = await _prepared(d, store, repo, monkeypatch)
+    path = card["worktree_path"]
+    store.update(card["id"], {"column_name": "done", "link_state": "ended"},
+                 bump=False)
+    from dark_army_menubar import pack_install
+    argv = {"crew output": worktrees.argv_crew_output(path),
+            "pack copies": worktrees.argv_ls_files_marked(
+                path, pack_install.pack_pathspecs()),
+            "gitignore": worktrees.argv_show_committed(
+                path, worktrees.IGNORE_FILE),
+            "remove": worktrees.argv_worktree_remove(repo, path)}[which]
+    failed = _fail_git(d, monkeypatch, lambda got: got == list(argv), 1)
+    given = store.get(card["id"])
+    if deleting:
+        store.delete(card["id"])
+    assert await d._maybe_release_worktree(given, deleting=deleting) is False
+    assert len(failed) == 1 and os.path.isdir(path)
+    await _release_ended(d)
+    assert not os.path.isdir(path)
+    assert not d._worktree_unsure
+    if not deleting:
+        assert store.get(card["id"])["worktree_path"] == ""
+
+
+@pytest.mark.asyncio
+async def test_a_git_that_never_answers_keeps_the_folder_after_a_few_tries(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    card = await _prepared(d, store, repo, monkeypatch)
+    path = card["worktree_path"]
+    store.update(card["id"], {"column_name": "done", "link_state": "ended"},
+                 bump=False)
+    calls = _git_calls(d, monkeypatch)
+    listing = list(worktrees.argv_crew_output(path))
+    failed = _fail_git(d, monkeypatch, lambda got: got == listing, 99)
+    d._defer_worktree_release({"id": card["id"]}, False)
+    await _release_ended(d)
+    assert len(failed) == 1 + d._RELEASE_UNSURE_RETRIES
+    assert os.path.isdir(path) and not _worktree_calls(calls, "remove")
+    assert store.get(card["id"])["worktree_path"] == path
 
 
 def test_crew_output_is_copied_only_when_every_file_matches(tmp_path):
