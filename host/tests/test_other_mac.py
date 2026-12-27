@@ -40,6 +40,13 @@ LOOK, BEAT, GIT = 0.0, 0.1, %r
 PATH = %r
 find = lambda tool: "/bin/" + tool
 ''' % (shutil.which("git"), os.environ["PATH"])
+#: What a run finds around it, and a red one when `$HOME/red` is there.
+LOOKS = """{ umask; stat -f %Lp tests/test_a.py ../..; echo "${DARK_ARMY_ANALYTICS-unset}"; } > "$HOME/saw"
+if [ -e "$HOME/red" ]; then
+  for n in a "b[a word of theirs]" c d; do echo "FAILED tests/test_a.py::test_$n - boom"; done
+  echo "5 failed, 1 passed in 0.1s"; exit 1
+fi
+"""
 SAYS = {
     "green": 'echo "....  [ 60%]"; echo "5 passed, 1 skipped in 0.10s"',
     "red": 'echo "FAILED tests/test_a.py::test_x - boom"; '
@@ -531,7 +538,7 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
                      "        target = Path(argv[-1]) / 'bin'\n"
                      "        target.mkdir(parents=True)\n"
                      "        (target / 'pytest').write_text('''#!/bin/sh\n%s\n''')\n"
-                     "        (target / 'pytest').chmod(0o755)\n" % SAYS["green"])
+                     "        (target / 'pytest').chmod(0o755)\n" % (LOOKS + SAYS["green"]))
     monkeypatch.setattr(om, "SOURCES", mine)
     monkeypatch.setattr(om.link, "ssh_argv", lambda *_: [
         "/usr/bin/env", "HOME=%s" % home, "/bin/sh", "-c", om.link.REMOTE])
@@ -551,6 +558,20 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     assert json.loads(capfd.readouterr().out.splitlines()[-1])["ok"] is True
     state = om.link.read_state(folder)[ID]
     assert state["proved"] == ["cards", "merges"] and len(state["times"]) == 1
+    # Around the tests all is as on any Mac, inside a folder of the login's own.
+    assert (home / "saw").read_text().split() == ["0022", "644", "700", "unset"]
+    # A red one says which: all in a private file, no word of theirs in ours.
+    (home / "red").touch()
+    names = om.link.key_folder(folder, ID) / "trial-failed.txt"
+    names.parent.mkdir(parents=True)
+    assert om.trial(folder, folder / "l", ID, []) == 1
+    words = json.loads(capfd.readouterr().out.splitlines()[-1])["words"]
+    assert re.fullmatch(r"One whole run: 5 tests failed there, 0 min \d+ s\. First: "
+                        r"test_a\.py::test_a, test_a\.py::test_b, test_a\.py::test_c\. "
+                        r"The first 4 names: " + re.escape(str(names)), words)
+    assert names.stat().st_mode & 0o777 == 0o600
+    assert "::test_b[a word of theirs]\n" in names.read_text() and "1 more" in names.read_text()
+    assert "test_a" not in (folder / "test-machine-runs.jsonl").read_text()
     # A test tool changed there since: nothing of a merge is tested with it.
     (home / ".dark-army-tests/.venv/bin/more").write_text("x")
     assert om.trial(folder, folder / "l", ID, []) == 1

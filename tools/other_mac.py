@@ -79,6 +79,8 @@ PREPARE_MOST = 1800.0
 SECRET_GLOBS = (".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*",
                 "*.p12", "*.keystore", "*.p8", ".netrc", "*.mobileprovision",
                 "credentials*.json")
+#: The names of a trial's failed tests, in the machine's own private folder.
+FAILED_NAME = "trial-failed.txt"
 REQUIREMENTS = ("host/requirements.txt", "host/requirements-dev.txt")
 #: Reasons nobody needs to read again for each run.
 QUIET = ("off", "kind_off", "not_now", "resting")
@@ -932,6 +934,31 @@ def prepare(folder: Path, lock: Path, machine_id: str, told: list) -> int:
             copy.close()
 
 
+def failed_words(got: dict, commit: str, path: Path) -> str:
+    """Which tests failed there: every name in a private file beside the
+    machine's key, the first three in the words the window shows. Those hold
+    letters, digits and `_` only: a parameter is the other Mac's own text."""
+    names, short = got["names"], []
+    for name in names:
+        found = re.match(r"^tests/([A-Za-z0-9_/]+\.py(?:::[A-Za-z0-9_]+)*)", name)
+        if found and found.group(1)[:120] not in short:
+            short.append(found.group(1)[:120])
+    if not short:
+        return ""
+    words = " First: %s." % ", ".join(short[:3])
+    more = got["failed"] - len(names)
+    lines = ["%d tests failed there, commit %s" % (got["failed"], commit), *names]
+    if more > 0:
+        lines.append("and %d more that were not named" % more)
+    try:
+        link.write_private(path, "\n".join(lines) + "\n")
+    except OSError:
+        return words
+    shown = str(path).replace(os.path.expanduser("~") + os.sep, "~/", 1)
+    return words + " %s: %s" % ("The first %d names" % len(names) if more > 0
+                                else "All names", shown)
+
+
 def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
     """One whole run of `main` there. Passed, it proves the kinds a host run
     stands for."""
@@ -954,6 +981,9 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
                 link.write_slot(fd, slot)
                 tell(percent=percent, words="Testing")
         tell(percent=0, words="Sending the project")
+        names = link.key_folder(folder, machine_id) / FAILED_NAME
+        if names.exists():
+            names.unlink()  # it told of the trial before
         got = test_there(machine, link.read_state(folder).get(machine_id)
                          or link.state_of({}, machine_id), folder, copy, [], True,
                          lambda name: True, heard, told)
@@ -969,7 +999,8 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list) -> int:
         spent = "%d min %d s" % divmod(got["seconds"], 60)
         tell(ok=got["green"], seconds=got["seconds"],
              words="One whole run: passed, %s" % spent if got["green"] else
-             "One whole run: %d tests failed there, %s" % (got["failed"], spent))
+             "One whole run: %d tests failed there, %s.%s" % (
+                 got["failed"], spent, failed_words(got, copy.commit, names)))
         return 0 if got["green"] else 1
     except Told:
         return _failed("lost")
