@@ -777,7 +777,8 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
     assert "merge check: at fault: %s\n" % slow in capsys.readouterr().out
 
 
-def test_a_train_is_judged_card_by_card_and_names_who_owes(tree, capsys):
+def test_a_train_is_judged_card_by_card_and_names_who_owes(
+        tree, capsys, monkeypatch):
     """The last card owes nothing; the one under it does."""
     _commit(tree, "tools/suite_budget.py", (
         "import subprocess, sys\nsys.exit(subprocess.run(['git', '-C', "
@@ -797,6 +798,9 @@ def test_a_train_is_judged_card_by_card_and_names_who_owes(tree, capsys):
         ran.append(argv)
         return subprocess.run(argv).returncode, False, 0.0, 0.0
 
+    import train_blame  # the train's own copy, which has no say here
+    monkeypatch.setattr(train_blame, "cards", lambda *a: [])
+    assert lc.train_over_budget(tree, ENV, runner, made[2]) and not ran
     assert lc.main(tree, dict(ENV, DARK_ARMY_LANDS_ON=base), runner) == 1
     said = [line for line in capsys.readouterr().out.splitlines()
             if "at fault" in line]

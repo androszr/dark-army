@@ -783,14 +783,16 @@ def train_over_budget(root: Path, env: dict, runner, base: str) -> bool:
     """The same gate for a train: every card's merge commit against its own
     first parent, by main's rule, so none rides on what another took out. The
     lines name who owes; the folder is put back where it stood."""
-    import train_blame
-
     env = {**env, "PYTHONDONTWRITEBYTECODE": "1"}
     over: list = []
     try:
         stood = _git_out(root, "rev-parse", "HEAD")
+        cards = _git_out(root, "rev-list", "--first-parent", "--reverse",
+                         base + "..HEAD").split()
+        if not cards:
+            raise OSError("no card to judge")
         try:
-            for commit in train_blame.cards(base, str(root)):
+            for commit in cards:
                 _git_out(root, "checkout", "-q", "--detach", commit)
                 if over_budget(root, env, runner, rule=base):
                     over.append(commit)
@@ -849,8 +851,12 @@ def blame(key: str, root: Path, main_root: str, env: dict, runner,
                 sys.executable, str(root / "tools/train_blame.py"), base,
                 str(venv / "bin/pytest"), *names[:BLAME_MOST]], left),
             root / "host", env)
-        return [line for line in (proof[0].lines if proof else ())
-                if line.startswith("merge check: ")], waited, tested
+        # Its own last words only: a test can print such a line as well.
+        lines = list(proof[0].lines) if proof else []
+        told: list = []
+        while lines and lines[-1].startswith("merge check: at fault: "):
+            told.insert(0, lines.pop())
+        return told, waited, tested
     except (OSError, ValueError, subprocess.SubprocessError):
         return [], 0.0, 0.0
 

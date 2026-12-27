@@ -125,6 +125,10 @@ def test_over_the_limit_without_additions_is_green(repo, monkeypatch):
 def test_a_limit_is_never_raised_or_taken_away_by_a_change(repo):
     _write(repo, {"host/tests/budget/budget.json": _budget(11)})
     assert "raised by 1" in "\n".join(sb.judge(repo)[1]) and _red(repo)
+    for odd in ("NaN", "true"):
+        _write(repo, {"host/tests/budget/budget.json":
+                      _budget(10).replace("10,", odd + ",")})
+        assert _red(repo), odd
     _write(repo, {"host/tests/budget/budget.json": None})
     assert _red(repo)
 
@@ -219,7 +223,7 @@ def test_a_table_counts_its_rows_and_a_computed_one_by_the_runs_ids(
                            for n in range(3)])
     # Tests that only a run finds, and a name pytest takes as well.
     for hidden in ("test_x = make()\n", "if 1:\n    def test_x(): pass\n",
-                   "class TestB(A): pass\n", "def pytest_generate_tests(m): pass\n",
+                   "class TestB(A): pass\n", "from tests.cases import *\n", "def pytest_generate_tests(m): pass\n",
                    "@pytest.fixture(params=[1, 2])\ndef f(): pass\n"):
         assert sb.only_a_run_can_count(hidden)
     assert not sb.only_a_run_can_count(_tests("test_x"))
@@ -321,6 +325,30 @@ def test_what_hides_a_new_test_from_the_count_does_not_help(repo, monkeypatch):
     _write(repo, {"panel/Tests/T/T.swift": BASE["panel/Tests/T/T.swift"],
                   relay: BASE[relay] + "test('b', () => {})\n"})
     assert "other is over: still owes 1 tests" in "\n".join(sb.judge(repo)[1])
+
+
+def test_what_cannot_be_counted_is_red_or_collected(repo, monkeypatch):
+    new = "host/tests/test_b.py"
+    _write(repo, {new: "def test_x(:\n"})
+    assert "cannot read " + new in "\n".join(sb.judge(repo)[1]) and _red(repo)
+    # Two whole collections where the change decides what is collected.
+    monkeypatch.setattr(sb, "base_tree", lambda root, base, dest: True)
+    monkeypatch.setattr(sb, "collect_counts", lambda tree, python, files:
+                        {"tests/test_a.py::check_x": 5 if tree == repo else 3})
+    for rel, text in (("host/pytest.ini", "python_functions = check_*\n"),
+                      ("host/tests/conftest.py",
+                       "def pytest_generate_tests(metafunc): pass\n")):
+        _write(repo, {new: "\n", rel: text})
+        assert "still owes 2 tests" in "\n".join(sb.judge(repo)[1])
+        _write(repo, {rel: "# a word\n"})
+        assert not _red(repo)
+    swift = "panel/Tests/T/T.swift"
+    _write(repo, {swift: "@Test(\"a\") func adds() {}\n"})
+    assert "still owes 1 tests" in "\n".join(sb.judge(repo)[1])
+    base = "class A: XCTestCase {\n  func testA() {}\n  func testB() {}\n}\n"
+    monkeypatch.setitem(BASE, swift, base)
+    _write(repo, {swift: base + "final class B: A {}\n"})
+    assert "still owes 2 tests" in "\n".join(sb.judge(repo)[1])
 
 
 def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):

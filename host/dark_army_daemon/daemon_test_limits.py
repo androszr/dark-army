@@ -16,9 +16,11 @@ import asyncio
 import functools
 import json
 import logging
+import math
 import re
 import secrets
 import time
+import unicodedata
 
 from . import chief, paths
 
@@ -39,14 +41,27 @@ WISH_REFUSAL = ("give the line that `python3 tools/suite_budget.py ask-raise` "
                 "printed in the card's folder, unchanged, as the question")
 
 
+def plain(words) -> str:
+    """An agent's words for the person's question: one line, no quote marks to
+    close ours, nothing unseen that turns or hides text."""
+    kept = "".join(
+        " " if unicodedata.category(c)[0] in "CZ" else c for c in str(words or "")
+        if unicodedata.category(c) != "Cf"
+        and (c in "'\u2019" or not (
+            c in "\"`\u2033\u2036\uff02" or unicodedata.category(c) in ("Pi", "Pf")
+            or "QUOTATION" in unicodedata.name(c, ""))))
+    return " ".join(kept.split())
+
+
 def read_raises(data) -> list:
     """The record's rows; anything damaged is no yes."""
     rows = data.get("raises") if isinstance(data, dict) else None
     return [r for r in rows if isinstance(r, dict)
-            and r.get("suite") in PARTS and r.get("stage") in ("asking", "allowed")
-            and all(isinstance(r.get(k), str) and r[k]
-                    for k in ("id", "card", "branch", "tests"))
-            and all(type(r.get(k)) in (int, float) and r[k] >= 0
+            and all(isinstance(r.get(k), str) and r[k] for k in (
+                "id", "card", "branch", "tests", "suite", "stage"))
+            and r["suite"] in PARTS and r["stage"] in ("asking", "allowed")
+            and all(type(r.get(k)) in (int, float) and math.isfinite(r[k])
+                    and r[k] >= 0
                     for k in ("cases", "seconds"))][-MAX_RAISES:] \
         if isinstance(rows, list) else []
 
@@ -106,14 +121,15 @@ class TestLimitsMixin:
                "branch": branch, "suite": suite, "cases": int(said[2]),
                "seconds": float(said[3]), "tests": said[5],
                "stage": "asking", "at": time.time()}
-        title = chief._clip(str(card.get("title") or ""), 100)
+        title = chief._clip(plain(card.get("title")), 100)
         self._queue_add(state, {
             "id": row["id"], "session_id": session_id, "target": "",
             "who": chief.NAME, "question": (
                 f"Raise the test limit for {PARTS[suite]} by {row['cases']} "
-                f"tests and {row['seconds']:g} seconds, for \u201c{title}\u201d?"
-                f" The agent's reason: {reason[:200]}"),
-            "about": "The number of tests may not grow without your yes.",
+                f"tests and {row['seconds']:g} seconds, for \u201c{title}\u201d?"),
+            # Its own line under the question, in both apps.
+            "about": chief._clip(f"The agent's reason: {plain(reason)}",
+                                 chief.GIST_CHARS),
             "options": [
                 {"label": YES, "detail": "Once, for these tests only."},
                 {"label": NO, "detail": "The card takes other tests out."}],

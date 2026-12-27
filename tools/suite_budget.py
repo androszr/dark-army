@@ -62,7 +62,7 @@ GUARD = "host/tests/guard_tier.py"
 PINS = "host/tests/swift_pin_keep.py"
 TOOL = "tools/suite_budget.py"
 #: What judges a change: said out loud when the change edits it.
-RULE = (TOOL, "tools/landing_check.py", "host/tests/budget_watch.py",
+RULE = (TOOL, "tools/landing_check.py", "tools/train_blame.py", "host/tests/budget_watch.py",
         "host/tests/budget/")
 #: The raises the person pressed yes to, as Dark Army hands them to a merge
 #: check, and its own record, which only a run outside a merge check reads.
@@ -103,7 +103,10 @@ SECRET_LIKE = re.compile(
 
 
 class Unreadable(Exception):
-    """Git could not say what changed: nothing may be called green."""
+    """What changed could not be read: nothing may be called green."""
+
+    def __init__(self, what="the change could not be read"):
+        super().__init__(what)
 
 _SWIFT_FUNC = re.compile(r"\bfunc\s+(test[A-Za-z0-9_]*)\s*\(\s*\)")
 _SWIFT_TYPE = re.compile(
@@ -195,7 +198,10 @@ def test_files(root, suite):
     if suite == "other":
         if not (Path(root) / ".git").exists():
             return []
-        return [rel for rel in (_git(root, "ls-files", "-z") or "").split("\0")
+        listed = _git(root, "ls-files", "-z")
+        if listed is None:
+            raise Unreadable()
+        return [rel for rel in listed.split("\0")
                 if is_test_file(suite, rel) and (Path(root) / rel).is_file()]
     found = []
     for place in PLACES[suite]:
@@ -274,6 +280,17 @@ def _parsed(source):
     return ast.parse(source)
 
 
+def must_parse(rel, source):
+    """A test file this Python cannot read holds nobody knows how many."""
+    if rel.endswith(".py"):
+        try:
+            _parsed(source)
+        except (SyntaxError, ValueError):
+            raise Unreadable("Python %d.%d cannot read %s, so its tests cannot "
+                             "be counted" % (*sys.version_info[:2], rel))
+    return source
+
+
 def host_functions(source):
     """`{name or Class::name: cases, or None when computed}` for one file."""
     try:
@@ -313,7 +330,40 @@ def swift_tests(source):
             owner = kind.group(1)
         for name in _SWIFT_FUNC.findall(line):
             out["%s.%s" % (owner, name)] += 1
+    text = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    for name in re.findall(r"@Test\b[^{}]*?\bfunc\s+(\w+)", text):
+        out["@Test." + name] += 1
     return dict(out)
+
+
+_SWIFT_CHILD = re.compile(r"\bclass\s+(\w+)\s*:\s*(\w+)")
+
+
+def inherited(root, base, suite, changed):
+    """The tests that a Swift class new in this change takes over from
+    another class of its suite."""
+    new = collections.Counter()
+    for rel in changed:
+        if suite in ("panel", "phone") and is_test_file(suite, rel):
+            new.update(_SWIFT_CHILD.findall(_now(root, rel)))
+            new.subtract(_SWIFT_CHILD.findall(_at(root, base, rel)))
+    new = [pair for pair, n in new.items() if n > 0 and pair[1] != "XCTestCase"]
+    if not new:
+        return 0
+    parents, tests = {}, collections.Counter()
+    for rel in test_files(root, suite):
+        source = _now(root, rel)
+        parents.update(_SWIFT_CHILD.findall(source))
+        for key, n in swift_tests(source).items():
+            tests[key.split(".", 1)[0]] += n
+    total = 0
+    for _child, above in new:
+        seen = set()
+        while above and above not in seen:
+            seen.add(above)
+            total += tests[above]
+            above = parents.get(above)
+    return total
 
 
 def _looped(test, names):
@@ -323,6 +373,52 @@ def _looped(test, names):
     return sum(max(0, (_rows(node.iter, names) or 1) - 1)
                for node in ast.walk(test) if isinstance(node, ast.For)
                and any(isinstance(n, ast.Assert) for n in ast.walk(node)))
+
+
+def _makes_tests(node):
+    """A fixture with values, or a hook that decides what is collected."""
+    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
+        node.name == "pytest_generate_tests"
+        or node.name.startswith(("pytest_collect", "pytest_pycollect"))
+        or any(k.arg == "params" for d in node.decorator_list
+               if isinstance(d, ast.Call) for k in d.keywords))
+
+
+def _reaches_every_file(rel, source):
+    """What this file says about tests in others, or None: pytest's settings,
+    a `conftest.py`'s fixtures and hooks, a helper that holds tests."""
+    name = rel.rsplit("/", 1)[-1]
+    if rel in ("host/pytest.ini", "host/tox.ini", "host/setup.cfg",
+               "host/pyproject.toml", "host/.pytest.ini"):
+        return [line for line in source.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")]
+    if not (rel.startswith("host/") and name.endswith(".py")):
+        return None
+    if name == "conftest.py":
+        return [ast.dump(node) for node in _parsed(must_parse(rel, source)).body
+                if _makes_tests(node) or isinstance(node, ast.ImportFrom)
+                and any(a.name == "*" for a in node.names)
+                or isinstance(node, ast.Assign) and "pytest_plugins" in ast.dump(node)]
+    if rel.startswith("host/tests/") and not is_test_file("host", rel):
+        return host_functions(source)
+    return None
+
+
+def whole_growth(root, base, changed):
+    """How many more host tests a run finds than at `base`, where this change
+    touched what decides about other files' tests; None otherwise."""
+    if not any(_reaches_every_file(rel, _at(root, base, rel))
+               != _reaches_every_file(rel, _now(root, rel)) for rel in changed):
+        return None
+    python = _python(root)
+    now = collect_counts(root, python, None)
+    with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
+        was = collect_counts(dest, python, None) \
+            if base_tree(root, base, dest) else None
+    if was is None or now is None:
+        raise Unreadable("the host tests could not be collected: run the check "
+                         "again")
+    return sum(now.values()) - sum(was.values())
 
 
 def only_a_run_can_count(source):
@@ -344,10 +440,9 @@ def only_a_run_can_count(source):
                 and any(getattr(n, "name", "") and n.name.lower().startswith("test")
                         for n in ast.walk(node)):
             return True
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and (
-                node.name == "pytest_generate_tests" or any(
-                    k.arg == "params" for d in node.decorator_list
-                    if isinstance(d, ast.Call) for k in d.keywords)):
+        elif _makes_tests(node) or isinstance(node, ast.ImportFrom) and any(
+                (a.asname or a.name).startswith(("*", "test", "Test"))
+                for a in node.names):
             return True
     return any(name.startswith(("test", "Test")) for name in _assigned(body))
 
@@ -666,8 +761,13 @@ def _write(path, value):
 
 
 def load_budget(root):
+    """The limits. One that is no finite number from 0 up is not there."""
     suites = _json(Path(root) / BUDGET, {}).get("suites")
-    return suites if isinstance(suites, dict) else {}
+    return {suite: {name: value for name, value in held.items()
+                    if type(value) in (int, float) and math.isfinite(value)
+                    and value >= 0}
+            for suite, held in (suites if isinstance(suites, dict) else {}).items()
+            if isinstance(held, dict)}
 
 
 def load_times(root, base=None):
@@ -763,6 +863,8 @@ class Change:
         self.slower: list = []
         #: More rows inside loops than before.
         self.loops = 0
+        #: What two whole collections say, where the change calls for them.
+        self.grown = None
         #: Which tests came, went or changed size: what a yes is bound to.
         self.tests = ""
 
@@ -787,11 +889,12 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
     reworked = set()  # files whose shared part changed
     for rel in changed:
         if is_test_file(suite, rel):
-            was, now = _at(root, base, rel), _now(root, rel)
+            was, now = _at(root, base, rel), must_parse(rel, _now(root, rel))
             before.update(items_of(suite, rel, was))
             after.update(items_of(suite, rel, now))
             if measured and host_helpers(was) != host_helpers(now):
                 reworked.add(rel)
+    a_run = ids is not None  # what a whole run found is judged at the gate
     was_run, ids_now = counted or ({}, {})
     if suite == "host" and counted:  # tests only the run found
         for rel in computed_files(root, base, changed):
@@ -897,6 +1000,18 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
                  for item in (before.get(key), now)]
         if sizes[0] != sizes[1]:
             said.append([key, *sizes])
+    more = inherited(root, base, suite, changed)
+    out.added += more
+    out.cost += table.flat * more
+    if more:
+        said.append(["inherited", more])
+    if suite == "host" and not a_run:
+        out.grown = whole_growth(root, base, changed)
+    if out.grown is not None:
+        more = max(0, out.grown - (out.added - out.removed))
+        out.added += more
+        out.cost += table.flat * more
+        said.append(["grown", out.grown])
     out.tests = hashlib.sha256(json.dumps(said).encode()).hexdigest()
     return out
 
@@ -928,9 +1043,11 @@ def collect_counts(tree, python, files):
     """`{key: cases}` as pytest collects `files` in `tree`, or None."""
     env = dict(os.environ)
     env.pop("DARK_ARMY_BUDGET_TIMES", None)
-    there = [f[len("host/"):] for f in files if (Path(tree) / f).is_file()]
-    if not there:
-        return {}
+    there = []  # all of them
+    if files is not None:
+        there = [f[len("host/"):] for f in files if (Path(tree) / f).is_file()]
+        if not there:
+            return {}
     try:
         done = subprocess.run(
             [python, "-m", "pytest", "--collect-only", "-q", "-p",
@@ -963,7 +1080,7 @@ def computed_counts(root, base, changed, ids=None):
 def suite_items(root, suite):
     out = {}
     for rel in test_files(root, suite):
-        out.update(items_of(suite, rel, _now(root, rel)))
+        out.update(items_of(suite, rel, must_parse(rel, _now(root, rel))))
     return out
 
 
@@ -1035,8 +1152,8 @@ def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
     from a whole run."""
     try:
         return _judge(root, base, suites, ids, measured, timed, protected)
-    except Unreadable:
-        return True, ["test budget: the change could not be read"]
+    except Unreadable as error:
+        return True, ["test budget: %s" % error]
 
 
 def _judge(root, base, suites, ids, measured, timed, protected):
@@ -1094,6 +1211,14 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                                                   found.seconds))
             lines += ["test budget: warning: much slower than its reference "
                       "time: %s" % k for k in found.slower]
+            if found.grown is not None:
+                lines.append("test budget: host: this change decides which "
+                             "tests are found: %+d by a run" % found.grown)
+            if host and counted is not None:
+                more = len(ids) - totals(root, ("host",), times)["host"]["count"]
+                if more > 0:  # product code's rows, or a shape nobody knows
+                    lines.append("test budget: warning: this run found %d more "
+                                 "host tests than the source shows" % more)
             if found.loops > 0:
                 lines.append("test budget: %s: %d more rows inside loops, "
                              "counted as tests" % (suite, found.loops))
@@ -1517,7 +1642,14 @@ def main(argv=None, root=None):
     one.add_argument("--log", required=True)
     one.add_argument("--suite", choices=("panel", "phone"))
     given = ask.parse_args(argv)
-    root = Path(given.root).resolve()
+    try:
+        return _run(given, Path(given.root).resolve())
+    except Unreadable as error:
+        print("test budget: %s" % error)
+        return 1
+
+
+def _run(given, root):
 
     if given.verb in ("card", "landing"):
         red, lines = judge(root, base=getattr(given, "base", None))

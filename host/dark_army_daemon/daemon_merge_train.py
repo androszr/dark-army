@@ -292,7 +292,8 @@ class MergeTrainMixin:
 
     @staticmethod
     def _train_blamed_sync(log: str) -> tuple:
-        """`(at fault, may be at fault)`: merge commits. **Executor.**"""
+        """`(at fault, may be at fault)`: merge commits, from the check's last
+        lines alone: a test's output stands above them. **Executor.**"""
         try:
             fd = os.open(log, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as handle:
@@ -301,6 +302,12 @@ class MergeTrainMixin:
                 text = handle.read().decode("utf-8", "replace")
         except OSError:
             return set(), set()
+        last = []
+        for line in reversed(text.rstrip("\n").split("\n")):
+            if not (_BLAMED.match(line) or _MAYBE.match(line)):
+                break
+            last.append(line)
+        text = "\n".join(last)
         fault = set(_BLAMED.findall(text))
         return fault, set(_MAYBE.findall(text)) - fault
 

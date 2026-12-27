@@ -12,7 +12,7 @@ from tests.test_chief_queue import _as_bob
 from tests.test_mission_control import checkout, daemon  # noqa: F401 — fixtures
 
 BRANCH = "card/1-x"
-WISH = "host +3 tests +0.42 s on %s as %s because it guards the merge" % (
+WISH = "host +3 tests +0.42 s on %s as %s because it \u201dguards\u2066 the merge\u00ab" % (
     BRANCH, "a" * 64)
 
 
@@ -23,7 +23,8 @@ def asked(daemon, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(paths, "TEST_LIMITS_PATH", tmp_path / "limits.json")
 
     async def cards(*_args, **_kw):
-        return [{"id": "c1", "worktree_branch": BRANCH, "title": "A card"}]
+        return [{"id": "c1", "worktree_branch": BRANCH,
+                 "title": "A \u201dcard\"\u202e"}]
 
     async def typed(*_args, **_kw):
         return True, ""
@@ -48,6 +49,7 @@ async def test_a_press_lets_exactly_that_change_land_once(asked):
     assert item["lane"] == "risky" and item["question"].startswith(
         "Raise the test limit for the main part by 3 tests and 0.42 seconds, "
         "for \u201cA card\u201d?")
+    assert item["about"] == "The agent's reason: it guards the merge"
     assert not (await d._limits_file("bob", WISH))[0]     # it waits already
     assert _told(d) == []
     assert (await d.chief_queue_answer(ident, option=1))[0]
@@ -78,5 +80,5 @@ async def test_nothing_but_a_press_on_yes_counts(asked):
     assert not (await d.chief_queue_answer(ident, option=1, surface="chat"))[0]
     assert (await d._queue_answer_item(item, 1, "", "mac", bulk=True))[0]
     assert _told(d) == []
-    rows = [{"stage": "allowed"}, "x", {"suite": "host", "stage": "allowed"}]
+    rows = [{"stage": "allowed"}, "x", {"suite": [], "stage": "allowed"}]
     assert tl.read_raises({"raises": rows}) == tl.read_raises([]) == []

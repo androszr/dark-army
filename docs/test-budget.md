@@ -25,7 +25,17 @@ do not matter. There is no margin.
   touches, are collected on both sides, `git archive` of the comparison commit
   beside the tree. Rows such a table gains because product code grew are not
   charged to the change: counting every table twice at every merge cost more
-  than the rows. They show in `check --collect`.
+  than the rows. They show in `check --collect`, and a whole run prints how
+  many more tests it found than the source shows.
+- A change to what decides about tests in other files (`pytest.ini`, a hook, a
+  fixture with values or a star import in `conftest.py`, tests in a helper file)
+  is counted by collecting the whole suite on both sides, about a minute.
+- A test file the running Python cannot read is red. A Swift `@Test` counts, and
+  a new Swift class counts the tests it inherits.
+- **Not seen by the gate:** a test added to a Swift class that others already
+  inherit counts once; the arguments of a Swift `@Test`; names made with
+  `globals()` or `setattr`; what a plugin outside `conftest.py` adds. On the
+  host the whole run's printed line shows them; nothing charges them.
 - A renamed or moved test, known by its body or its name, keeps its price.
 - Renamed and edited at once, a test that pays nothing is set against a new one
   only when the two are evidently the same test: same file, the new one pays
@@ -69,7 +79,8 @@ red, whatever reason it gives, until the person has pressed yes to it:
 2. The Chief Agent files that line with `dark_army_queue_ask`, `card_id`
    `test-limits`. Dark Army writes the question, the two answers and the lane
    (`risky`, so never from the chat): "Raise the test limit for the main part
-   by 3 tests and 0.42 seconds, for “<card>”? The agent's reason: …"
+   by 3 tests and 0.42 seconds, for “<card>”?", and the agent's reason on its
+   own line under it, both without quote marks or hidden characters.
 3. Only a press on **Yes, raise it** counts, not a typed line and not an answer
    to several at once (`daemon_test_limits.py`). The merge check of that card is
    told of it by Dark Army, from its memory, in `DARK_ARMY_TEST_RAISES`. The
@@ -102,7 +113,7 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
   again, never carried over from an earlier check. The first parent's own copy
   of the tool judges, so a change to the rule holds from the next merge on, and
   a change that edits the rule is named in the output for the reviewer. Not so
-  `landing_check.py` itself, which runs as the merge commit has it: an edit
+  `landing_check.py` and `train_blame.py`, which run as the merge commit has them: an edit
   there could switch this gate, or any suite, off in the same merge, and only
   the reviewer reading the diff stands there. Nor `times.json`: an edited price
   counts from the next change on, so the reviewer asks for a ratchet's reason.
