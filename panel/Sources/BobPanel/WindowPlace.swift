@@ -81,7 +81,8 @@ struct WindowSpot: Equatable, Hashable {
 }
 
 /// Back and forward. Never two equal neighbours; a spot naming an agent the
-/// snapshot no longer lists is skipped and dropped.
+/// snapshot no longer lists, or an agent's place whose conversation has
+/// closed, is skipped and dropped.
 struct WindowTrail: Equatable {
     static let cap = 50
     private(set) var backStack: [WindowSpot] = []
@@ -109,24 +110,30 @@ struct WindowTrail: Equatable {
     }
 
     mutating func back(from current: WindowSpot,
-                       live: (String) -> Bool) -> WindowSpot? {
-        guard let spot = Self.pop(&backStack, current: current, live: live) else { return nil }
+                       live: (String) -> Bool,
+                       open: (WindowPlace) -> Bool = { _ in true }) -> WindowSpot? {
+        guard let spot = Self.pop(&backStack, current: current, live: live, open: open)
+        else { return nil }
         push(current, onto: &forwardStack)
         return spot
     }
 
     mutating func forward(from current: WindowSpot,
-                          live: (String) -> Bool) -> WindowSpot? {
-        guard let spot = Self.pop(&forwardStack, current: current, live: live) else { return nil }
+                          live: (String) -> Bool,
+                          open: (WindowPlace) -> Bool = { _ in true }) -> WindowSpot? {
+        guard let spot = Self.pop(&forwardStack, current: current, live: live, open: open)
+        else { return nil }
         push(current, onto: &backStack)
         return spot
     }
 
     private static func pop(_ stack: inout [WindowSpot], current: WindowSpot,
-                            live: (String) -> Bool) -> WindowSpot? {
+                            live: (String) -> Bool,
+                            open: (WindowPlace) -> Bool) -> WindowSpot? {
         while let spot = stack.popLast() {
             if spot == current { continue }
             if let agent = spot.agent, !live(agent) { continue }
+            if !open(spot.place) { continue }
             return spot
         }
         return nil

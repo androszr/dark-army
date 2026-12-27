@@ -57,6 +57,9 @@ struct FleetTile: Equatable, Identifiable {
     var detail = ""
     /// The detail is a waiting hand-off.
     var handoff = false
+    /// Why the last press on this agent was refused, in the daemon's words
+    /// (`RowActions.refusals`): a jump that opened nothing says so here.
+    var refusal = ""
     var help = ""
 }
 
@@ -153,7 +156,8 @@ enum FleetTiles {
 
     static func build(agents: Agents, mission: MissionSection, cards: [BoardCard],
                       sessionCards: [String: BoardCard],
-                      needsYou: Set<String>) -> [Section] {
+                      needsYou: Set<String>,
+                      refusals: [String: String] = [:]) -> [Section] {
         let context = Context(agents: agents, mission: mission, cards: cards,
                               sessionCards: sessionCards, needsYou: needsYou)
         let buckets: [(Category, [Agent])] = [
@@ -217,7 +221,8 @@ enum FleetTiles {
             }.map(\.tile)
         }
         return FleetTileBand.allCases.compactMap { band in
-            guard let tiles = bands[band], !tiles.isEmpty else { return nil }
+            guard var tiles = bands[band], !tiles.isEmpty else { return nil }
+            for at in tiles.indices { tiles[at].refusal = refusals[tiles[at].sessionId] ?? "" }
             return Section(band: band, tiles: tiles,
                            needsYou: tiles.filter(\.needsYou).count)
         }

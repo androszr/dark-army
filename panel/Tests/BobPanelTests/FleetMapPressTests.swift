@@ -25,37 +25,25 @@ final class FleetMapPressTests: XCTestCase {
         mission(chief: "c", support: "s", main: "m", extra: ["b", "ch", "d"])
     }
 
-    func testMainLeadOpensTheMainTab() {
-        XCTAssertEqual(target("m", full), .missionTab(""))
+    func testEveryStandingAgentOpensItsOwnTabAndAnyOtherRowItself() {
+        let table: [(String, FleetMapPress.Target)] = [
+            ("m", .missionTab("")), ("b", .missionTab("t0")), ("ch", .missionTab("t1")),
+            ("d", .missionTab("t2")), ("c", .missionTab("t-chief")), ("s", .missionTab("t-support")),
+            // A Lead's row no tab holds any more: itself, never the main Lead.
+            ("gone", .row),
+        ]
+        for (sid, wanted) in table { XCTAssertEqual(target(sid, full), wanted, sid) }
+        XCTAssertEqual(target("p1", full, origin: "card-start"), .row)
     }
 
-    func testEachExtraLeadOpensItsOwnTab() {
-        XCTAssertEqual(target("b", full), .missionTab("t0"))
-        XCTAssertEqual(target("ch", full), .missionTab("t1"))
-        XCTAssertEqual(target("d", full), .missionTab("t2"))
-    }
-
-    func testChiefAndSupportOpenTheirTabs() {
-        XCTAssertEqual(target("c", full), .missionTab("t-chief"))
-        XCTAssertEqual(target("s", full), .missionTab("t-support"))
-    }
-
-    func testMainLeadAfterAClearOpensTheMainTab() {
-        let m = mission(chief: "c", support: "s", main: "m2", extra: ["b", "ch", "d"])
+    func testAfterAClearTheNewSessionOpensTheSameTab() {
+        let m = mission(chief: "c", support: "s", main: "m2", extra: ["b2", "ch", "d"])
         XCTAssertEqual(target("m2", m), .missionTab(""))
+        XCTAssertEqual(target("b2", m), .missionTab("t0"))
         // The predecessor is not drawn, so no press can reach it.
         let rows = ["m", "m2"]
         let drawn = FleetMap.mapRows(rows, sessionId: { $0 }, originBy: { _ in "mission" }, mission: m)
         XCTAssertEqual(drawn, ["m2"])
-    }
-
-    func testExtraLeadAfterAClearOpensItsTab() {
-        let m = mission(chief: "c", support: "s", main: "m", extra: ["b2", "ch", "d"])
-        XCTAssertEqual(target("b2", m), .missionTab("t0"))
-    }
-
-    func testCardAgentIsARow() {
-        XCTAssertEqual(target("p1", full, origin: "card-start"), .row)
     }
 
     func testOlderMacWithNoSectionSendsAStampedRowToMain() {

@@ -173,6 +173,16 @@ enum HistoryRules {
         return best
     }
 
+    /// Every part of an average card's time, under the Mac's own lead; empty
+    /// where the Mac sent neither.
+    static func timeParts(lead: String,
+                          parts: [(label: String, text: String)]) -> [String] {
+        guard !lead.isEmpty || !parts.isEmpty else { return [] }
+        return ["Where an average card's time goes"]
+            + (lead.isEmpty ? [] : [lead])
+            + parts.map { "\($0.label), \($0.text)" }
+    }
+
     // MARK: - Did not load
 
     /// One "History did not load" for the whole page: only when the half on

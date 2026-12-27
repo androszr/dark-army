@@ -667,9 +667,18 @@ final class ChatHoldsStillTests: XCTestCase {
     /// reader's own says they are there, and it still follows once it lifts.
     func testAFingerThatOnlyRestsAtTheEndIsFollowedOnceItLifts() throws {
         let line = "The part under review is read again here, in plain words, so the row has height."
-        for text in [turns(45)[43].text,
-                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+        let short = turns(45)[43].text
+        let long = "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")
+        // Also down to the phone's own lower edge: the button's line takes the
+        // chat off that edge and its bottom inset with it, and no words move.
+        for (text, toTheEdge) in [(short, false), (long, false), (short, true)] {
             let chat = try open()
+            if toTheEdge {
+                chat.window.frame = try XCTUnwrap(chat.window.windowScene).screen.bounds
+                settle(chat.view, 40)
+                XCTAssertGreaterThan(chat.scroll.adjustedContentInset.bottom, 0,
+                                     "the chat does not reach the phone's edge")
+            }
             atNewest(chat.scroll, "opened")
             let keeper = try keeper(chat)
             keeper.touchedInTest = true
@@ -987,6 +996,24 @@ final class ChatHoldsStillTests: XCTestCase {
             XCTAssertLessThanOrEqual(Set(all(ChatPlaceMarkView.self, in: chat.view).map(\.id)).count,
                                      CommChat.shownAtFirst, "\(steps): an earlier page loaded by itself")
         }
+    }
+
+    /// On a busy phone the last frame of the chat's own scroll lands after the
+    /// correction, on the end as it was before the last row grew. Near enough
+    /// to count as the end, it stayed there, a line short. A reader's own few
+    /// points up are left alone.
+    func testALateFrameOfTheScrollDoesNotLeaveTheChatALineShort() throws {
+        let chat = try open()
+        let keeper = try keeper(chat)
+        keeper.toEnd()
+        chat.scroll.setContentOffset(
+            CGPoint(x: 0, y: chat.scroll.contentOffset.y - 46.0 / 3), animated: false)
+        XCTAssertGreaterThan(gap(chat.scroll), Self.resting, "the late frame did not land")
+        atNewest(chat.scroll, "a late frame")
+        settle(chat.view, 40)
+        drag(chat, to: chat.scroll.contentOffset.y - 25)
+        settle(chat.view, 40)
+        XCTAssertEqual(gap(chat.scroll), 25, accuracy: 1, "the reader's own place was taken")
     }
 
     /// Reaching the top loads one earlier page, above the words being read.

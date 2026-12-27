@@ -70,26 +70,24 @@ def test_one_sheet_and_one_full_screen_terminal():
     # flag's facts under Advanced, and a rebuild's steps. One in
     # `FleetView.swift` (4b): New terminal, a half sheet that is not a route.
     # And one stage of the Dashboard's road, a half sheet too (26 Dec 2026).
-    # And History's day (10c), a half sheet that is not a route; a card
-    # pressed in it goes through the router once it is gone.
+    # And History's day (10c): a card pressed in it goes through the router
+    # once it is gone.
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
                               "DashboardView.swift",
                               "FlagsView.swift", "FleetView.swift",
                               "HistoryWeekView.swift", "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
-                              "RebuildView.swift"]
+                              "RebuildView.swift", "SettingsPages.swift"]
     # Two covers. The terminal: the agent sheet's, opened with the Terminal
-    # button. And Profile's *New look* sample page (22 Dec 2026): its own
+    # button. And About's *New look* sample page (22 Dec 2026): its own
     # presentation, so its Light switch stays inside it. The Comm tab has
     # none since 1 Dec 2026: Lead Agents' terminal is the tab's main view.
     assert sorted(covers) == ["AgentDetailView.swift", "MessageField.swift",
-                              "ProfileView.swift"]
-    # Profile links to the phone doors' access log
-    # and to the bundled Design system (UI audit Q11, off the Menu grid).
-    # The composer links to Profile ("Add a key under Profile").
+                              "SettingsPages.swift"]
+    # The composer links to the key's page ("Add a key"); Settings pushes by
+    # state, not by link.
     assert Counter(links) == Counter({"UsageView.swift": 2,
-                                      "ProfileView.swift": 2,
                                       "ComposerView.swift": 1})
 
 

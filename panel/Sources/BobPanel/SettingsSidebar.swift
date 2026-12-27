@@ -13,6 +13,9 @@ struct SettingsSidebar: View {
     /// The sections the open proposals sit on, one each.
     let proposals: [SettingsSectionID]
     @FocusState private var listFocused: Bool
+    /// False from a click until a key is used or the keyboard leaves: the ring
+    /// is for a person moving by keyboard.
+    @State private var byKeys = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -24,17 +27,18 @@ struct SettingsSidebar: View {
             .padding(.horizontal, 8)
             // Clear of the window's three buttons.
             .padding(.top, 36)
-            .focusable()
-            .focused($listFocused)
-            .focusEffectDisabled()
-            .onKeyPress(.upArrow) {
-                state.select(section: Self.step(from: state.section, by: -1))
-                return .handled
+            // The keyboard stop sits behind the rows, not round them: round
+            // them, every row would read as focused and draw a ring.
+            .background {
+                Color.clear
+                    .focusable()
+                    .focused($listFocused)
+                    .focusEffectDisabled()
+                    .accessibilityHidden(true)
             }
-            .onKeyPress(.downArrow) {
-                state.select(section: Self.step(from: state.section, by: 1))
-                return .handled
-            }
+            .onKeyPress(.upArrow) { move(by: -1) }
+            .onKeyPress(.downArrow) { move(by: 1) }
+            .onChange(of: listFocused) { _, now in if !now { byKeys = true } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sections")
             Spacer(minLength: 12)
@@ -57,6 +61,13 @@ struct SettingsSidebar: View {
         return all[((index + delta) % count + count) % count]
     }
 
+    private func move(by delta: Int) -> KeyPress.Result {
+        state.select(section: Self.step(from: state.section, by: delta))
+        byKeys = true
+        listFocused = true
+        return .handled
+    }
+
     private func sectionRow(_ section: SettingsSectionID) -> some View {
         let chosen = state.section == section && !state.isSearching
         let badge = SettingsSections.badge(for: section, security: security,
@@ -64,6 +75,7 @@ struct SettingsSidebar: View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.field, style: .continuous)
         return Button {
             state.select(section: section, via: .sidebar)
+            byKeys = false
             listFocused = true
         } label: {
             HStack(spacing: 8) {
@@ -96,6 +108,8 @@ struct SettingsSidebar: View {
             .background { if chosen { shape.fill(Look.selected) } }
         }
         .buttonStyle(LookBareStyle(shape: shape))
+        // `state.section`, not `chosen`: the ring also shows during a search.
+        .lookFocusRing(shape, on: listFocused && byKeys && state.section == section)
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityHint("Command \(section.keyDigit)")
     }

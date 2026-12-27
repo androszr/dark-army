@@ -13,7 +13,7 @@ import SwiftUI
 //
 // Glass is drawn only when all three hold: the system has it (iOS 26),
 // Reduce Transparency is off, and the person has not switched on Classic
-// look (`look.classic`, the phone's own switch under Menu). Otherwise every
+// look (`look.classic`, the phone's *Solid bars* switch under Settings, Look). Otherwise every
 // call draws the fallback fill it was given — today's opaque look,
 // unchanged.
 // The Mac's twin is panel/Sources/BobPanel/Glass.swift; keep them in step.
@@ -55,9 +55,13 @@ enum GlassTint: Equatable {
     var color: Color? {
         switch self {
         case .none: return Glass.deepGreen
-        case .accent: return Theme.accent.opacity(Double(SignalTokens.Glass.tintAccent) / 100)
+        // The accent tint in light is the look's soft wash: accent words on
+        // 22% of the accent would not read.
+        case .accent: return SignalTokens.accent.opacity(Double(SignalTokens.Glass.tintAccent) / 100)
+            .inLight(Look.accentSoft)
         case .needsYou: return Theme.needsYou.opacity(Double(SignalTokens.Glass.tintNeedsYou) / 100)
         case .well: return Color.black.opacity(Double(SignalTokens.Glass.tintWell) / 100)
+            .inLight(Look.glassFill)
         }
     }
 }
@@ -65,10 +69,11 @@ enum GlassTint: Equatable {
 enum Glass {
     /// The smoke every glass surface lies on: Signal's canvas at 55%, so glass
     /// over a light menu bar or wallpaper reads as dark smoked glass, never
-    /// milky (the Magpie rollout's lesson).
-    static let smoke = SignalTokens.canvas.opacity(0.55)
+    /// milky (the Magpie rollout's lesson). In light, the look's own smoke.
+    static let smoke = SignalTokens.canvas.opacity(0.55).inLight(Look.glassSmoke)
     /// Plain glass is not untinted: a deep Signal green at 55%.
     static let deepGreen = Color(red: 10 / 255, green: 46 / 255, blue: 28 / 255).opacity(0.55)
+        .inLight(Look.glassFill)
 
     /// Corner radius of a tile or card when glass is on (10 → 14).
     static let cardRadius = SignalTokens.Glass.cardRadius

@@ -23,6 +23,7 @@ TOP_BAR = ROOT / "ios" / "BobPhone" / "PhoneTopBar.swift"
 MENU = ROOT / "ios" / "BobPhone" / "MenuView.swift"
 BOARD = ROOT / "ios" / "BobPhone" / "BoardView.swift"
 PROFILE = ROOT / "ios" / "BobPhone" / "ProfileView.swift"
+SETTINGS_PAGES = PROFILE.parent / "SettingsPages.swift"
 PHONE_DIR = ROOT / "ios" / "BobPhone"
 
 # The dialog wording, moved verbatim from the old bar menu — a person who has
@@ -161,13 +162,13 @@ def test_the_board_lost_its_new_chip():
 
 
 def test_the_profile_shows_the_three_sections():
-    text = _read(PROFILE)
-    for title in ("THIS PHONE", "PAIRED MAC", "CONNECTION"):
+    text = _read(SETTINGS_PAGES)
+    for title in ("This phone", "Paired Mac", "Connection"):
         assert f'"{title}"' in text, title
 
 
 def test_the_profile_shows_the_live_address_and_identity():
-    text = _read(PROFILE)
+    text = _read(SETTINGS_PAGES)
     # `promote` rewrites `record.host`, so showing it is showing the live
     # polling address; the record stores no device name to prefer.
     assert "record.host" in text
@@ -186,7 +187,7 @@ def test_the_last_heard_line_ticks_alone():
 def test_forget_moved_to_the_profile_with_its_wording():
     text = _read(PROFILE)
     assert text.count("Forget this Mac") >= 2  # row/button + dialog
-    assert DIALOG_MESSAGE in text
+    assert DIALOG_MESSAGE in _read(SETTINGS_PAGES.parent / "SettingsRules.swift")
     assert "Keep it" in text
     assert "onForget" in text
 
@@ -239,9 +240,10 @@ def test_no_manual_poll_button_appeared():
     # `Try again` buttons; the pipeline page and its pull are gone.
     # Twenty-five since the redesign's step 10a: the Accounts, Rebuild and
     # Flags pulls are Your Mac's and Advanced's two.
+    # Twenty-six since step 10b: the access log pulls for its alerts.
     count = sum(
         text.count("refreshNow")
         for path in sorted(PHONE_DIR.glob("*.swift"))
         for text in [path.read_text()]
     )
-    assert count == 25, f"refreshNow appears {count} times; the frozen count is 25"
+    assert count == 26, f"refreshNow appears {count} times; the frozen count is 26"

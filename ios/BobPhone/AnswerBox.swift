@@ -127,6 +127,7 @@ struct AnswerBox: View {
             takeNote()
         }
         .onAppear {
+            client.restoreOwnWords(session: agent.sessionId, question: agent.question.id)
             // A refusal that landed while this box was not on screen is
             // still the Mac's last word about this agent: drawn is read.
             takeNote()
@@ -257,13 +258,16 @@ struct AnswerBox: View {
     }
 
     /// The typed words live beside the picks, not in this view: the sheet is
-    /// rebuilt when a page behind it closes.
+    /// rebuilt when a page behind it closes. `setOwnWords` saves them too.
     private var ownWords: String { drafts.entry(draftKey).words }
     private var ownWordsText: Binding<String> {
         let key = draftKey
         let drafts = drafts
+        let client = client
+        let session = agent.sessionId
+        let question = agent.question.id
         return Binding(get: { drafts.entry(key).words },
-                       set: { drafts.setWords(key, $0) })
+                       set: { client.setOwnWords($0, session: session, question: question) })
     }
 
     private var trimmedWords: String {
@@ -296,14 +300,12 @@ struct AnswerBox: View {
         let question = agent.question
         let session = agent.sessionId
         let client = client
-        let key = draftKey
         Task { @MainActor in
             let refused = await Self.answerInOwnWords(text: text, question: question,
                                                       session: session, client: client)
             note = refused
             if refused.isEmpty {
-                drafts.setWords(key, "")
-                drafts.setWriting(key, false)
+                client.clearOwnWords(session: session, question: question.id)
             }
         }
     }

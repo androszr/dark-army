@@ -1,5 +1,55 @@
 import SwiftUI
 
+extension BoardCard {
+    /// The score as every board form writes it, "P" keeping it apart from a
+    /// place in line. "" is a card nobody scored; "0" is a score.
+    var scoreWords: String { priority.isEmpty ? "" : "P\u{00A0}\(priority)" }
+    var scoreSpoken: String { priority.isEmpty ? "" : "priority \(priority)" }
+}
+
+/// A line's title, then what stands before the state, then the state: the
+/// shorter of title and state is drawn whole and the other gets the rest.
+/// Neither may take `maxWidth: .infinity`: two such halves cut a title
+/// beside an empty half row (27 Dec 2026).
+struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
+    /// Short states share this column; it gives way in a narrow row.
+    var stateColumn: CGFloat = 112
+    /// Where a state shorter than its column stands in it.
+    var stateAlignment: Alignment = .leading
+    @ViewBuilder var title: Title
+    @ViewBuilder var middle: Middle
+    @ViewBuilder var state: Words
+
+    var body: some View {
+        HStack(spacing: 0) {
+            title
+            Spacer(minLength: 8).layoutPriority(-1)
+            middle
+            ZStack(alignment: stateAlignment) {
+                Color.clear.frame(maxWidth: stateColumn, maxHeight: 1)
+                state
+            }
+        }
+    }
+}
+
+/// The ground every one-line row stands on: its height, its inset, its fill
+/// and the hairline under it.
+struct BoardLineGround<Fill: View>: ViewModifier {
+    @ViewBuilder var fill: Fill
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .frame(height: BoardCardView.lineHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { fill }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Look.line).frame(height: 1)
+            }
+    }
+}
+
 /// One card on the board: what it waits for, its title, its state in words,
 /// and its one button (`docs/panel-window-contract.md`, *A card says one
 /// state*). Everything else a card can do is in `BoardCardMenu`, behind a
@@ -98,10 +148,10 @@ struct BoardCardView: View {
 
     /// The state as the card says it: the held word, a press just made, else
     /// the rule's reading. A card that calls for the person says the detail
-    /// here, its short words standing above.
-    private func stateWords(at now: Date = Date()) -> String {
+    /// here, its short words standing above. The group's name stands last:
+    /// the end is what a narrow row cuts.
+    func stateWords(at now: Date = Date()) -> String {
         var parts: [String] = []
-        if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         if facts.starting && reading.kind != .starting {
             parts.append("Starting")
         } else if facts.refiningPressed && reading.kind != .planning {
@@ -113,6 +163,7 @@ struct BoardCardView: View {
             parts.append(reading.short)
         }
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
+        if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         return parts.joined(separator: " \u{00B7} ")
     }
 
@@ -123,9 +174,10 @@ struct BoardCardView: View {
         return nil
     }
 
-    /// What VoiceOver hears: title, project, state, time left, refusal.
+    /// What VoiceOver hears: title, score, project, state, time left, refusal.
     var spoken: String {
         var parts = [card.title.isEmpty ? "untitled" : card.title]
+        if !card.scoreSpoken.isEmpty { parts.append(card.scoreSpoken) }
         if !card.project.isEmpty { parts.append(card.project) }
         if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         parts.append(reading.short)
@@ -220,11 +272,7 @@ struct BoardCardView: View {
                 .lookFont(.detail, .semibold)
                 .foregroundStyle(Look.needsYou)
             }
-            Text(card.title.isEmpty ? "untitled" : card.title)
-                .lookFont(.body, .semibold)
-                .foregroundStyle(Look.text)
-                .lineLimit(2)
-                .truncationMode(.tail)
+            titleText(lines: 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let progress = reading.progress {
@@ -263,35 +311,45 @@ struct BoardCardView: View {
                 }
                 portrait(size: 18)
                     .frame(width: 24)
-                HStack(spacing: 8) {
+                BoardLineRoom {
                     HStack(spacing: 6) {
-                        Text(card.title.isEmpty ? "untitled" : card.title)
-                            .lookFont(.body, .semibold)
-                            .foregroundStyle(Look.text)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        titleText(lines: 1)
+                            .modifier(BoardFrameReport(key: "title:\(card.id)"))
                         if calling {
-                            Label(reading.short, systemImage: "hand.raised.fill")
-                                .lookFont(.detail, .semibold)
-                                .foregroundStyle(Look.needsYou)
-                                .lineLimit(1)
+                            // The words whole, or the hand alone; the
+                            // title's hover text and VoiceOver keep them.
+                            ViewThatFits(in: .horizontal) {
+                                Label(reading.short, systemImage: "hand.raised.fill")
+                                    .lineLimit(1)
+                                Image(systemName: "hand.raised.fill")
+                            }
+                            .lookFont(.detail, .semibold)
+                            .foregroundStyle(Look.needsYou)
+                            .modifier(BoardFrameReport(key: "needs:\(card.id)"))
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                } middle: {
                     if facts.showsProjectChip && !card.project.isEmpty {
-                        HStack(spacing: 5) {
+                        // Where room is short the name goes first and its
+                        // two letters stay.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 5) {
+                                badge
+                                Text(card.project)
+                                    .lookFont(.detail)
+                                    .foregroundStyle(Look.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .frame(width: 130, alignment: .leading)
                             badge
-                            Text(card.project)
-                                .lookFont(.detail)
-                                .foregroundStyle(Look.muted)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
                         }
-                        .frame(minWidth: 0, idealWidth: 130, maxWidth: 130,
-                               alignment: .leading)
+                        .modifier(BoardFrameReport(key: "project:\(card.id)"))
+                        .padding(.trailing, 8)
                     }
+                } state: {
                     stateLine
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(BoardFrameReport(key: "state:\(card.id)"))
                 }
                 .modifier(CardSpoken(card: card, label: spoken, actions: actions, open: open))
                 hoverControls
@@ -304,10 +362,7 @@ struct BoardCardView: View {
                        maxWidth: Self.verbColumn, alignment: .trailing)
                 .modifier(CardAskPopover(question: facts.ask, actions: actions))
             }
-            .padding(.horizontal, 6)
-            .frame(height: Self.lineHeight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
+            .modifier(BoardLineGround {
                 if facts.dropTargeted {
                     Rectangle().fill(Look.accentSoft)
                 } else if calling {
@@ -315,15 +370,12 @@ struct BoardCardView: View {
                 } else {
                     CardHoverFill(pointer: pointer, always: drawsHover)
                 }
-            }
+            })
             .overlay(alignment: .top) {
                 // A release on a line lands before it; the bar says where.
                 if facts.dropTargeted {
                     Rectangle().fill(Look.accent).frame(height: 2)
                 }
-            }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Look.line).frame(height: 1)
             }
             .overlay {
                 if facts.revealed {
@@ -343,6 +395,23 @@ struct BoardCardView: View {
     }
 
     // MARK: - Pieces
+
+    /// The title; resting the pointer on it shows it whole, and on a line
+    /// what a narrow one leaves out: what it needs and its project.
+    private func titleText(lines: Int) -> some View {
+        let title = card.title.isEmpty ? "untitled" : card.title
+        var whole = [title]
+        if lines == 1 {
+            if calling { whole.append(reading.short) }
+            if facts.showsProjectChip && !card.project.isEmpty { whole.append(card.project) }
+        }
+        return Text(title)
+            .lookFont(.body, .semibold)
+            .foregroundStyle(Look.text)
+            .lineLimit(lines)
+            .truncationMode(.tail)
+            .help(whole.joined(separator: "\n"))
+    }
 
     private var badge: some View {
         Group {
@@ -383,6 +452,8 @@ struct BoardCardView: View {
                     .lookFont(.detail)
                     .foregroundStyle(Look.text)
                     .lineLimit(1)
+                    // The seconds left to take it back are never cut.
+                    .fixedSize()
             }
         } else {
             HStack(spacing: 5) {
@@ -418,6 +489,7 @@ struct BoardCardView: View {
     }
 
     /// Jump to terminal and the three dots, in a slot that is always there.
+    /// The card's score rests in it, so it takes no room from the words.
     private var hoverControls: some View {
         HStack(spacing: 2) {
             if facts.canJump {
@@ -450,7 +522,8 @@ struct BoardCardView: View {
         }
         .frame(width: Self.hoverSlot, alignment: .trailing)
         .modifier(CardHoverReveal(pointer: pointer, always: drawsHover,
-                                  focused: slotFocus))
+                                  focused: slotFocus,
+                                  resting: card.scoreWords))
     }
 
     /// The card's one button, outlined, in `CardVerbWords`' words.
@@ -584,7 +657,7 @@ struct BoardCardView: View {
 /// Whether the pointer is on one card, as its own object so the card's body
 /// never reads it.
 @MainActor
-private final class CardPointer: ObservableObject {
+final class CardPointer: ObservableObject {
     @Published private(set) var on = false
 
     func note(_ hovering: Bool) {
@@ -592,21 +665,34 @@ private final class CardPointer: ObservableObject {
     }
 }
 
-/// Jump and the three dots, shown under the pointer or the keyboard.
+/// Jump and the three dots, shown under the pointer or the keyboard; the
+/// card's score stands in their place the rest of the time.
 private struct CardHoverReveal: ViewModifier {
     @ObservedObject var pointer: CardPointer
     let always: Bool
     let focused: Bool
+    let resting: String
 
     func body(content: Content) -> some View {
         content
             .opacity(pointer.on || always || focused ? 1 : 0)
             .allowsHitTesting(pointer.on || always)
+            .overlay(alignment: .trailing) {
+                if !resting.isEmpty && !(pointer.on || always || focused) {
+                    Text(resting)
+                        .lookFont(.fine)
+                        .monospacedDigit()
+                        .foregroundStyle(Look.muted)
+                        .fixedSize()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 
 /// A line's fill under the pointer.
-private struct CardHoverFill: View {
+struct CardHoverFill: View {
     @ObservedObject var pointer: CardPointer
     let always: Bool
 

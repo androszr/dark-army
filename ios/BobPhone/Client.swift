@@ -190,7 +190,9 @@ final class PhoneClient: ObservableObject {
     /// `snapshot.decisionItems`, stored.
     var decisionItems: [PhoneInboxItem] { index.decisionItems }
     /// `snapshot.needsYouCount`, off the stored list.
-    var needsYouCount: Int { index.decisionItems.count }
+    var needsYouCount: Int {
+        snapshot.needsYou.available ? snapshot.needsYou.count : index.decisionItems.count
+    }
     /// `snapshot.agents.row(session:)` in one lookup.
     func fleetRow(session: String) -> (Agent, String)? { index.rowBySession[session] }
     /// The row for a session in any bucket (`AgentDetailView.agent`'s walk).
@@ -261,8 +263,57 @@ final class PhoneClient: ObservableObject {
     let chatDrafts = ChatDrafts()
 
     /// Read the drafts file, from a view that exists only once unlocked.
+    /// Every screen that reads or writes a draft calls it first; a second
+    /// call costs nothing.
     func openChatDrafts() {
         if let token = record?.token { chatDrafts.open(pairingToken: token) }
+    }
+
+    /// Sessions whose half-typed answer moved to Chat, until their sheet
+    /// says so.
+    @Published private(set) var wordsMoved: Set<String> = []
+    static let wordsMovedLine = "Your words are in Chat."
+
+    /// The line for this session's sheet, once.
+    func takeWordsMoved(session: String) -> String {
+        guard wordsMoved.contains(session) else { return "" }
+        wordsMoved.remove(session)
+        return Self.wordsMovedLine
+    }
+
+    /// "Something else…" as it is typed: beside the picks for the sheet, and
+    /// in the drafts file so neither a lock nor iOS ending the app takes it.
+    func setOwnWords(_ words: String, session: String, question: String) {
+        answerDrafts.setWords(AnswerDrafts.key(sessionId: session, questionId: question), words)
+        chatDrafts.setText(words, for: ChatDrafts.ownKey(session, question))
+    }
+
+    /// The saved words of a question that is still open, back in its box.
+    func restoreOwnWords(session: String, question: String) {
+        openChatDrafts()
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        let saved = chatDrafts.text(ChatDrafts.ownKey(session, question))
+        guard !saved.isEmpty, answerDrafts.entry(key).words.isEmpty else { return }
+        answerDrafts.setWords(key, saved)
+        answerDrafts.setWriting(key, true)
+    }
+
+    /// Sent: gone from both, and from the file at once.
+    func clearOwnWords(session: String, question: String) {
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        answerDrafts.setWords(key, "")
+        answerDrafts.setWriting(key, false)
+        chatDrafts.clear(ChatDrafts.ownKey(session, question))
+        chatDrafts.flushNow()
+    }
+
+    private func gatherOwnWords() {
+        let a = snapshot.agents
+        let open = Set((a.waiting + a.running + a.sleeping).map {
+            ChatDrafts.ownKey($0.sessionId, $0.question.id)
+        })
+        let moved = chatDrafts.gatherOwnWords(keeping: open)
+        if !moved.isEmpty { wordsMoved.formUnion(moved) }
     }
 
     enum Status: Equatable {
@@ -477,18 +528,54 @@ final class PhoneClient: ObservableObject {
     /// DISCARD in the profile list. A Magpie press the Mac never took goes
     /// from Recent too, or its Failed row would keep offering Try again.
     func discardPress(_ id: String) {
-        if let receipt = receipts.receipts.first(where: { $0.id == id }),
-           receipt.action == PhoneActions.magpieAdd,
-           receipt.state != .accepted, receipt.state != .done {
-            let sendId = receipt.fields["send_id"] ?? ""
-            magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+        if let receipt = receipts.receipts.first(where: { $0.id == id }) {
+            dropMagpieRow(of: receipt)
         }
         receipts.remove(id)
     }
 
-    /// The Discard sheet's yes, read again as it fires: a press that is
-    /// going out, or has gone since it was asked about, is kept and the
-    /// returned line says so.
+    private func dropMagpieRow(of receipt: Receipt) {
+        guard receipt.action == PhoneActions.magpieAdd,
+              receipt.state != .accepted, receipt.state != .done else { return }
+        let sendId = receipt.fields["send_id"] ?? ""
+        magpieStore.drop(sendId.isEmpty ? receipt.id : sendId, keepingMac: true)
+    }
+
+    /// The rows of the not-sent list that stopped: what Discard all takes.
+    /// A press still on its way is never one of them, and neither is one that
+    /// holds words the person typed: this list is their only copy.
+    var stoppedPresses: [Receipt] {
+        receipts.queueRows.filter {
+            Receipt.stoppedStates.contains($0.state) && !ReceiptLedger.holdsWords($0)
+        }
+    }
+
+    /// Whether a stopped press with typed words stays behind.
+    var stoppedWordsStay: Bool {
+        receipts.queueRows.contains {
+            Receipt.stoppedStates.contains($0.state) && ReceiptLedger.holdsWords($0)
+        }
+    }
+
+    /// Discard all: the phone's own list alone. Nothing is sent, undone or
+    /// cancelled on the Mac. What was taken comes back for Undo.
+    func discardStopped() -> [Receipt] {
+        let taken = stoppedPresses
+        for receipt in taken { dropMagpieRow(of: receipt) }
+        receipts.remove(Set(taken.map(\.id)))
+        return taken
+    }
+
+    /// Undo of a discard: the records as they were, with the marks they had,
+    /// so the Mac still knows a press it has done.
+    func undoDiscard(_ taken: [Receipt]) {
+        guard let record else { return }
+        receipts.restore(taken, pairingToken: record.token)
+    }
+
+    /// Discard on one press, read again as it fires: a press that is going
+    /// out, or has gone since the row was drawn, is kept and the returned
+    /// line says so.
     func discardUnlessGone(_ id: String, asked: Receipt.State) -> String? {
         guard let now = receipts.receipts.first(where: { $0.id == id })?.state
         else { return "That press was already sent." }
@@ -538,6 +625,10 @@ final class PhoneClient: ObservableObject {
     private let catchUpRequests = CatchUpRequests()
     private var historyGeneration = 0
     private var record: PairingRecord?
+
+    /// The pairing's addresses and identity for `ConnectionDetailsPage`; no
+    /// token or key leaves the client.
+    var connectionFacts: ConnectionFacts? { ConnectionFacts(record: record) }
     /// The write currently out, per scope — key: the scope `post` resolved
     /// (the session being written to, else the card, else `verb:<action>`),
     /// value: the action name. Published so a view can dim every acting
@@ -1743,11 +1834,16 @@ final class PhoneClient: ObservableObject {
             // sheet per relay attempt, a PENDING line contradicting the
             // refusal already on screen, and the press finally executing
             // hours later when the lease was renewed at home.
-            if tap && refusal != AwayKeys.slowDown {
-                receipts.tapRefusal(refusal, refusal: parsed.refusalCode)
+            if parsed.queued {
+                if tap { receipts.tapAccepted() }
+                receipts.putInLine(mark)
+            } else {
+                if tap && refusal != AwayKeys.slowDown {
+                    receipts.tapRefusal(refusal, refusal: parsed.refusalCode)
+                }
+                receipts.refuse(mark, detail: refusal, surfaced: firstPress,
+                                refusal: parsed.refusalCode)
             }
-            receipts.refuse(mark, detail: refusal, surfaced: firstPress,
-                            refusal: parsed.refusalCode)
             // Away keys the Mac refused for pace alone are the terminal
             // pane's to retry (`AwayKeys`), in order and unasked: they are
             // not a refused press, so no REFUSED line and no note on the
@@ -1826,6 +1922,9 @@ final class PhoneClient: ObservableObject {
                        let cid = fields["card_id"], !cid.isEmpty {
                         beginSettlingCard(cid)
                     }
+                } else if parsed.queued {
+                    if tap { receipts.tapAccepted() }
+                    receipts.putInLine(mark)
                 } else {
                     // `viaRelay`'s rule on this leg: any non-200 is final.
                     if tap && parsed.detail != AwayKeys.slowDown {
@@ -2643,7 +2742,7 @@ final class PhoneClient: ObservableObject {
     /// snapshot-driven cadence as `pruneSettling`. The keys kept are exactly
     /// the ones a live `AnswerBox` could be reading: each listed agent's
     /// current flat question id, which is what the box keys on.
-    private func pruneAnswerDrafts() {
+    func pruneAnswerDrafts() {
         let a = snapshot.agents
         var keys = Set<String>()
         for agent in a.waiting + a.running + a.sleeping {
@@ -2651,6 +2750,7 @@ final class PhoneClient: ObservableObject {
                                          questionId: agent.question.id))
         }
         answerDrafts.prune(keeping: keys)
+        gatherOwnWords()
     }
 
     /// The Mac said where it is. Anything this record does not already hold
@@ -3129,6 +3229,21 @@ final class PhoneClient: ObservableObject {
     /// A bulk review moves the view token once per card. Thirty-eight fetches
     /// for one gesture is what this trailing floor exists to prevent.
     static let doneArchiveCoalesce: TimeInterval = 2
+    static let pagedRetryFloor: TimeInterval = 20
+    /// How many pages the last read of Done took, and whether the Mac left
+    /// older cards out at its end.
+    private var doneArchivePages = 0
+    private var doneArchiveShort = false
+
+    /// The open cards a check-in had no room for, fetched and held the same
+    /// way (`ShortRow.swift`). Memory only.
+    private var heldLeftOut: [BoardCard] = []
+    private var heldLeftOutToken = ""
+    /// Where each of them stands, from the last board that said so.
+    private var leftOutPlaces: [String: Int] = [:]
+    @Published private(set) var leftOutState: DoneArchiveState = .loading
+    private var leftOutInFlight = false
+    private var leftOutAskedAt: Date?
 
     /// Fold the held finished cards into a card list. The snapshot's own copy
     /// always wins on an id collision — it is the one the Mac decorated
@@ -3169,6 +3284,7 @@ final class PhoneClient: ObservableObject {
     @discardableResult
     private func mergeDoneArchive(into board: inout Board) -> Bool {
         let before = board.cards.count
+        defer { board.doneReadEnded = doneReadEnded(for: board) }
         board.cards = Self.spliceDone(board.cards, archive: heldDoneArchive)
         // Whether the assignment is worth making. On the `unchanged` branch
         // the board on screen already holds the spliced cards, so re-assigning
@@ -3181,6 +3297,11 @@ final class PhoneClient: ObservableObject {
                                heldView: doneArchiveViewStamp) {
         case .keep:
             return changed
+        case .dropAndRefresh where doneArchivePages > 1
+            && board.doneCount >= heldDoneArchive.count:
+            // Cards came and none went: a long column stays on screen until
+            // it has been read again.
+            askForDoneArchive()
         case .dropAndRefresh:
             heldDoneArchive = []
             doneArchiveClearStamp = ""
@@ -3200,8 +3321,13 @@ final class PhoneClient: ObservableObject {
         // thirty-eight fetches; making the first fill wait two seconds would
         // leave the page saying it is reading when it could already have read.
         let cold = heldDoneArchive.isEmpty && doneArchiveClearStamp.isEmpty
+        // A read that stopped half way is a poor link, and a long column is
+        // many pages: both are given time. The stamps still differ, so a
+        // later check-in asks and the last change is read.
+        let floor = doneArchiveState == .failed || doneArchivePages > 1
+            ? Self.pagedRetryFloor : Self.doneArchiveCoalesce
         if !cold, let asked = doneArchiveAskedAt,
-           Date().timeIntervalSince(asked) < Self.doneArchiveCoalesce { return }
+           Date().timeIntervalSince(asked) < floor { return }
         doneArchiveAskedAt = Date()
         doneArchiveInFlight = true
         Task { [weak self] in
@@ -3214,24 +3340,53 @@ final class PhoneClient: ObservableObject {
     /// Nothing is held or spliced: the board draws what it drew. `complete`
     /// only when the last page left nothing out; nil when nothing was read.
     func finishedCards() async -> (cards: [BoardCard], complete: Bool)? {
-        guard let record, !backgroundRun, canReadDone else { return nil }
+        guard let read = await readFinished() else { return nil }
+        return (read.cards, read.end == .whole)
+    }
+
+    private struct FinishedRead {
         var cards: [BoardCard] = []
+        /// The first page's stamps: a column that moved between two pages is
+        /// then held as older than it is, and read again.
+        var clear = ""
+        var view = ""
+        var end = End.stopped
+        var pages = 0
+        /// `short`: the Mac left cards out and names no way on. `stopped`: a
+        /// page was refused, never came, or nobody is waiting any more.
+        enum End { case whole, short, stopped }
+    }
+
+    /// Every page of the `done` read. `first` is handed the first page while
+    /// the rest are still on their way.
+    private func readFinished(
+        first: (@MainActor (DoneArchivePage) -> Void)? = nil) async -> FinishedRead? {
+        guard let record, !backgroundRun, canReadDone else { return nil }
+        var read = FinishedRead()
         var offset = 0
         var pages = 0
         while true {
-            let answer = await doneAnswer(offset: offset, record: record)
+            let answer = await pageAnswer(kind: "done", offset: offset, record: record)
             guard record.token == self.record?.token else { return nil }
             guard let answer, let page = Self.donePage(answer) else {
-                return pages == 0 ? nil : (cards, false)
+                return pages == 0 ? nil : read
             }
-            cards += page.cards
+            read.cards += page.cards
             pages += 1
+            read.pages = pages
+            if pages == 1 {
+                read.clear = page.doneClearToken
+                read.view = page.doneViewToken
+                first?(page)
+            }
             switch HistoryRules.finishedStep(offset: offset, next: page.nextOffset,
                                              more: page.more, pages: pages) {
             case .fetch(let next): offset = next
-            case .whole: return (cards, true)
-            case .short: return (cards, false)
+            case .whole: read.end = .whole; return read
+            case .short: read.end = .short; return read
             }
+            // Nobody is looking any more: what was read is enough.
+            if Task.isCancelled || backgroundRun || departedAt != nil { return read }
         }
     }
 
@@ -3239,16 +3394,17 @@ final class PhoneClient: ObservableObject {
         (knowsItIsAway && channel != nil) || homeChannel != nil
     }
 
-    /// One page of the sealed `done` read, `fetchCard`'s ladder.
-    private func doneAnswer(offset: Int,
+    /// One page of a sealed card read (`done`, `open_cards`), `fetchCard`'s
+    /// ladder.
+    private func pageAnswer(kind: String, offset: Int,
                             record: PairingRecord) async -> RelayChannel.Answer? {
         let body: [String: Any] = ["offset": offset]
         if knowsItIsAway, let channel {
-            return await channel.request(kind: "done", body: body,
+            return await channel.request(kind: kind, body: body,
                                          timeout: Self.relayLegCap)
         }
         return await homeChannel?.request(
-            kind: "done", body: body, host: record.host,
+            kind: kind, body: body, host: record.host,
             port: record.port, timeout: 8)
     }
 
@@ -3259,27 +3415,54 @@ final class PhoneClient: ObservableObject {
         return page
     }
 
-    /// Fetch the finished column and put it on screen.
+    /// Fetch the finished column, every page of it, and put it on screen.
     ///
-    /// `fetchCard`'s ladder exactly — relay first once the last poll went by
-    /// relay, home otherwise — and `fetchCard`'s rule about failure: a fetch
-    /// that misses leaves whatever is held standing rather than blanking a
-    /// page.
+    /// The first page is drawn at once where nothing is held, so Done is not
+    /// blank while a long column is read. `fetchCard`'s rule about failure: a
+    /// fetch that misses leaves whatever is held standing rather than
+    /// blanking a page.
     func loadDoneArchive() async {
-        guard let record, !backgroundRun, canReadDone else { return }
-        let answer = await doneAnswer(offset: 0, record: record)
-        guard record.token == self.record?.token else { return }
-        guard let answer, let page = Self.donePage(answer) else {
+        guard record != nil, !backgroundRun, canReadDone else { return }
+        let token = record?.token
+        let read = await readFinished { [weak self] page in
+            guard let self, self.heldDoneArchive.isEmpty else { return }
+            self.heldDoneArchive = page.cards
+            self.showDoneArchive()
+        }
+        guard token == self.record?.token else { return }
+        guard let read else {
             if heldDoneArchive.isEmpty { doneArchiveState = .failed }
             return
         }
-        heldDoneArchive = page.cards
-        doneArchiveClearStamp = page.doneClearToken
-        doneArchiveViewStamp = page.doneViewToken
-        doneArchiveState = .ready
+        if read.end == .stopped {
+            // Unstamped, so the next check-ins ask again; what was held of
+            // the pages that did not come stays.
+            heldDoneArchive = Self.spliceDone(read.cards, archive: heldDoneArchive)
+            doneArchiveState = .failed
+        } else {
+            heldDoneArchive = read.cards
+            doneArchiveClearStamp = read.clear
+            doneArchiveViewStamp = read.view
+            doneArchivePages = read.pages
+            doneArchiveShort = read.end == .short
+            doneArchiveState = .ready
+        }
+        showDoneArchive()
+    }
+
+    private func showDoneArchive() {
         var board = snapshot.board
         board.cards = Self.spliceDone(board.cards, archive: heldDoneArchive)
+        board.doneReadEnded = doneReadEnded(for: board)
         snapshot.board = board
+    }
+
+    /// Whether a finished card still missing is one that will not come: the
+    /// Mac left older ones out, or the read is of this very column.
+    private func doneReadEnded(for board: Board) -> Bool {
+        doneArchiveState == .ready && (doneArchiveShort
+            || (board.doneClearToken == doneArchiveClearStamp
+                && board.doneViewToken == doneArchiveViewStamp))
     }
 
     /// Ask again after a failed fetch — the Retry button's whole action.
@@ -3287,6 +3470,113 @@ final class PhoneClient: ObservableObject {
         if heldDoneArchive.isEmpty { doneArchiveState = .loading }
         doneArchiveAskedAt = nil
         askForDoneArchive()
+    }
+
+    /// Fold the held left-out cards into a board and ask for them again when
+    /// the Mac's token moved. A held copy that is a little old still beats a
+    /// card that vanishes from the list, and the board's own row wins.
+    /// Beside `mergeDoneArchive`, on both exits of `applyState`.
+    @discardableResult
+    private func mergeLeftOut(into board: inout Board) -> Bool {
+        guard !board.leftOut.token.isEmpty else {
+            heldLeftOut = []
+            heldLeftOutToken = ""
+            leftOutPlaces = [:]
+            return false
+        }
+        if board.leftOut.token != heldLeftOutToken {
+            askForLeftOut()
+        } else if board.leftOut.places.count == heldLeftOut.count {
+            leftOutPlaces = Dictionary(zip(heldLeftOut.map(\.id), board.leftOut.places),
+                                       uniquingKeysWith: { first, _ in first })
+        }
+        guard board.leftOutHere.isEmpty, !heldLeftOut.isEmpty else { return false }
+        let carried = Set(board.cards.map(\.id))
+        let rows = heldLeftOut.filter { !carried.contains($0.id) }
+        board.leftOutHere = CardsLeftOut.tally(rows)
+        board.cards = CardsLeftOut.placed(rows, among: board.cards, places: leftOutPlaces)
+        return !rows.isEmpty
+    }
+
+    /// Summary and stages for the short rows, from the phone's own copy of
+    /// the same revision. The prompt stays empty: the row is still short, and
+    /// Save still waits for the full card.
+    private func fillShortRows(_ board: inout Board) {
+        for index in board.cards.indices where ShortRow.isShort(board.cards[index]) {
+            let row = board.cards[index]
+            guard row.summary.isEmpty, let held = cardCache.card(row.id),
+                  held.revision == row.revision else { continue }
+            board.cards[index].summary = held.summary
+            board.cards[index].workflow = held.workflow
+        }
+    }
+
+    private func askForLeftOut() {
+        guard !leftOutInFlight, !backgroundRun else { return }
+        if let asked = leftOutAskedAt,
+           Date().timeIntervalSince(asked) < Self.pagedRetryFloor { return }
+        leftOutAskedAt = Date()
+        leftOutInFlight = true
+        Task { [weak self] in
+            await self?.loadLeftOut()
+            self?.leftOutInFlight = false
+        }
+    }
+
+    /// Every page of the `open_cards` read, then on screen. A set that moved
+    /// between two pages is read once more from the start.
+    func loadLeftOut() async {
+        guard let record, !backgroundRun, canReadDone else { return }
+        for _ in 0..<2 {
+            guard let read = await readLeftOut(record) else {
+                guard record.token == self.record?.token else { return }
+                setIfChanged(\.leftOutState, .failed)
+                return
+            }
+            guard !read.moved else { continue }
+            heldLeftOut = read.cards
+            heldLeftOutToken = read.token
+            setIfChanged(\.leftOutState, .ready)
+            // The board as it came, so a card that was held and is gone goes.
+            guard heldWire.generatedAt != 0 else { return }
+            var board = snapshot.board
+            board.cards = Self.spliceDone(heldWire.board.cards, archive: heldDoneArchive)
+            board.leftOutHere = [:]
+            mergeLeftOut(into: &board)
+            fillShortRows(&board)
+            snapshot.board = board
+            return
+        }
+        setIfChanged(\.leftOutState, .failed)
+    }
+
+    private func readLeftOut(_ record: PairingRecord) async
+        -> (cards: [BoardCard], token: String, moved: Bool)? {
+        var cards: [BoardCard] = []
+        var token = ""
+        var offset = 0
+        for page in 0..<HistoryRules.finishedPageLimit {
+            let answer = await pageAnswer(kind: "open_cards", offset: offset, record: record)
+            guard record.token == self.record?.token, let answer,
+                  answer.failure.isEmpty, answer.status == 200,
+                  let read = try? JSONDecoder().decode(OpenCardsPage.self, from: answer.body),
+                  read.available else { return nil }
+            if page == 0 { token = read.token }
+            guard read.token == token else { return ([], "", true) }
+            cards += read.cards
+            guard let next = read.nextOffset, next > offset else {
+                return (cards, token, false)
+            }
+            offset = next
+        }
+        return nil
+    }
+
+    /// Try again, for the cards that are not here yet.
+    func retryLeftOut() {
+        leftOutState = .loading
+        leftOutAskedAt = nil
+        askForLeftOut()
     }
 
     /// Write a published value only when it differs: Combine publishes an
@@ -3395,7 +3685,8 @@ final class PhoneClient: ObservableObject {
             // writes no `closed_by` — so it is withheld the instant it
             // lands, and its receipt would never confirm.
             var keptBoard = snapshot.board
-            if mergeDoneArchive(into: &keptBoard) {
+            let finished = mergeDoneArchive(into: &keptBoard)
+            if mergeLeftOut(into: &keptBoard) || finished {
                 snapshot.board = keptBoard
             }
             pruneSettling()
@@ -3496,6 +3787,8 @@ final class PhoneClient: ObservableObject {
         // Before the assignment, for the reason stated on the keep branch.
         var freshBoard = decoded.board
         mergeDoneArchive(into: &freshBoard)
+        mergeLeftOut(into: &freshBoard)
+        fillShortRows(&freshBoard)
         decoded.board = freshBoard
         snapshot = decoded
         // Before `settled`, which stamps what this picture confirms.
@@ -4555,8 +4848,29 @@ final class PhoneClient: ObservableObject {
     /// A person's RETRY on the profile screen: a fresh token, the backoff
     /// reset, and one send now.
     func retryReceipt(_ id: String) async {
+        if let moved = wordsForTheNewChief(id) {
+            _ = await resendElsewhere(id, fields: moved.fields, to: moved.session)
+            return
+        }
         receipts.retry(id)
         await flushReceipts()
+    }
+
+    /// Words refused by a Chief Agent session that has since ended go to the
+    /// one he runs in now, as his chat's own Try again does. Nil for any other
+    /// press, and while he is not running.
+    private func wordsForTheNewChief(
+        _ id: String) -> (fields: [String: String], session: String)? {
+        guard let receipt = receipts.receipts.first(where: { $0.id == id }),
+              receipt.action == PhoneActions.terminalInput, receipt.holdsUnsentWords,
+              let old = receipt.fields["session_id"],
+              CommView.pageHomes[old] == ChatDrafts.chiefKey,
+              let session = snapshot.mission.tabs
+                  .first(where: { $0.chief && $0.alive })?.sessionId,
+              !session.isEmpty, session != old else { return nil }
+        var fields = ["session_id": session, "text": receipt.fields["text"] ?? ""]
+        if let paths = receipt.fields["attachments"] { fields["attachments"] = paths }
+        return (fields, session)
     }
 
     func fetchCatchUp(query: String) async -> CatchUpPage? {
@@ -4684,6 +4998,16 @@ final class PhoneClient: ObservableObject {
         readMemo.forget()
         receipts.forget()
         heldPicture.forget()
+        heldLeftOut = []
+        heldLeftOutToken = ""
+        leftOutPlaces = [:]
+        doneArchivePages = 0
+        doneArchiveShort = false
+        // The finished cards too, stamped or half read.
+        heldDoneArchive = []
+        doneArchiveClearStamp = ""
+        doneArchiveViewStamp = ""
+        doneArchiveState = .loading
         magpieStore.forget()
         magpieToken = ""
         magpieLive = false
@@ -4694,12 +5018,14 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         chatDrafts.drop()
+        wordsMoved = []
         // A merge's result is about this Mac's cards.
         UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
         // A press held for this pairing is never sent to the next.
         LookPresses.shared.undo()
         AgentPresses.shared.forget()
+        VerdictHold.answers.drop(prefix: SettingsRules.alertScope(""))
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil
@@ -5001,7 +5327,7 @@ final class PhoneClient: ObservableObject {
         }
         let counts = snapshot.board.counts
         let summary = FleetSummary(
-            needsYou: snapshot.counts.attention,
+            needsYou: snapshot.glanceNeedsYou,
             working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,

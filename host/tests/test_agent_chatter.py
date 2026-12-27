@@ -297,15 +297,15 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "ScoutReportsView.swift", "ScoutingScreen.swift",
                          "YourMacView.swift", "AgentSheetViews.swift",
                          "AgentFactsView.swift", "ManualChecksView.swift",
-                         "HistoryWeekView.swift"):
+                         "AccessLogView.swift", "HistoryWeekView.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
         assert ("wait: .refreshing" in text
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
-    # 8 since the agent's pages (step 4b), Checks for you and History's one
-    # redesigned page (10c) pull with the system's spinner too.
+    # 8 since the agent's pages (step 4b), Checks for you and History (10c)
+    # pull with the system's spinner too.
     assert found >= 8, f"only {found} refreshable screens found; the sweep is not looking"
 
 

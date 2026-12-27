@@ -2,7 +2,9 @@ import CryptoKit
 import Foundation
 
 /// What is written and not yet sent, one page at a time: the words, the
-/// staging folder and the pictures, keyed `chief` or `lead:<tab id>`.
+/// staging folder and the pictures, keyed `chief`, `lead:<tab id>`,
+/// `agent:<session>`, `own:<session>|<question>` (an answer typed in the
+/// sheet's box) or `new` (New terminal's first message).
 ///
 /// Held by `PhoneClient`, so a lock does not take it, and written to a small
 /// protected file so a relaunch does not either. Words and the Mac's names
@@ -15,6 +17,10 @@ final class ChatDrafts: ObservableObject {
     nonisolated static let chiefKey = "chief"
     nonisolated static func leadKey(_ tab: String) -> String { "lead:\(tab)" }
     nonisolated static func agentKey(_ session: String) -> String { "agent:\(session)" }
+    nonisolated static func ownKey(_ session: String, _ question: String) -> String {
+        "own:\(session)|\(question)"
+    }
+    nonisolated static let newTerminalKey = "new"
 
     /// A terminal opened with + becomes the showing page once the Mac lists
     /// it, never before; until then the kept one stands.
@@ -62,8 +68,9 @@ final class ChatDrafts: ObservableObject {
         var stagingId = ""
         var pictures: [FilePicture] = []
         var saved = 0.0
+        var reason = ""
 
-        enum CodingKeys: String, CodingKey { case text, stagingId, pictures, saved }
+        enum CodingKeys: String, CodingKey { case text, stagingId, pictures, saved, reason }
         init() {}
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,6 +78,7 @@ final class ChatDrafts: ObservableObject {
             stagingId = (try? c.decodeIfPresent(String.self, forKey: .stagingId)) ?? ""
             pictures = (try? c.decodeIfPresent([FilePicture].self, forKey: .pictures)) ?? []
             saved = (try? c.decodeIfPresent(Double.self, forKey: .saved)) ?? 0
+            reason = (try? c.decodeIfPresent(String.self, forKey: .reason)) ?? ""
         }
     }
 
@@ -111,8 +119,8 @@ final class ChatDrafts: ObservableObject {
     }
 
     /// Read the file for this pairing, once unlocked. Another pairing's file,
-    /// or one older than seven days, is left behind; what memory already holds
-    /// wins over what is on disk.
+    /// or one older than seven days, is left behind. Words typed before the
+    /// file was read stand after the ones it holds: neither overwrites.
     func open(pairingToken: String, now: Double = Date().timeIntervalSince1970) {
         let digest = Self.digest(pairingToken)
         guard digest != pairing else { return }
@@ -125,12 +133,22 @@ final class ChatDrafts: ObservableObject {
               let file = try? JSONDecoder().decode(File.self, from: data),
               file.pairing == digest else { return }
         restored = file.restored + restored
-        for (key, held) in file.drafts where drafts[key] == nil && now - held.saved < Self.maxAge {
-            drafts[key] = Draft(
-                text: held.text, stagingId: held.stagingId,
-                pictures: held.pictures.map { Picture(path: $0.path, name: $0.name) },
-                edited: held.saved)
+        var joined = false
+        for (key, held) in file.drafts where now - held.saved < Self.maxAge {
+            let pictures = held.pictures.map { Picture(path: $0.path, name: $0.name) }
+            guard var mine = drafts[key], mine.holdsAnything else {
+                drafts[key] = Draft(text: held.text, stagingId: held.stagingId,
+                                    pictures: pictures, reason: held.reason, edited: held.saved)
+                continue
+            }
+            if !held.text.isEmpty, held.text != mine.text {
+                mine.text = mine.text.isEmpty ? held.text : held.text + "\n" + mine.text
+            }
+            mine.pictures = pictures.filter { !mine.paths.contains($0.path) } + mine.pictures
+            drafts[key] = mine
+            joined = true
         }
+        if joined { save() }
     }
 
     /// Un-pairing: nothing of it stays.
@@ -261,11 +279,33 @@ final class ChatDrafts: ObservableObject {
             // An agent's words age out on their own (`maxAge`): the leads'
             // tab list, which prunes, never names an agent.
             $0 != Self.chiefKey && $0 != Self.leadKey("") && !$0.hasPrefix("agent:")
+                && !$0.hasPrefix("own:") && $0 != Self.newTerminalKey
                 && !keys.contains($0)
         }
         guard !gone.isEmpty else { return }
         for key in gone { drafts[key] = nil }
         save()
+    }
+
+    /// Answers typed for a question nobody asks any more move into their
+    /// agent's chat field, after what stands there. The sessions they moved
+    /// for, so the sheet can say so.
+    func gatherOwnWords(keeping keys: Set<String>) -> Set<String> {
+        let gone = drafts.keys.filter { $0.hasPrefix("own:") && !keys.contains($0) }.sorted()
+        guard !gone.isEmpty else { return [] }
+        var moved: Set<String> = []
+        for key in gone {
+            let words = text(key)
+            drafts[key] = nil
+            let session = String(key.dropFirst("own:".count).prefix { $0 != "|" })
+            guard !session.isEmpty,
+                  !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let chat = Self.agentKey(session)
+            restore(text: words, paths: [], reason: draft(chat).reason, to: chat)
+            moved.insert(session)
+        }
+        flushNow()
+        return moved
     }
 
     private func change(_ key: String, _ edit: (inout Draft) -> Void) {
@@ -300,6 +340,7 @@ final class ChatDrafts: ObservableObject {
                 FilePicture(path: $0.path, name: $0.name)
             }
             held.saved = draft.edited
+            held.reason = draft.reason
             file.drafts[key] = held
         }
         guard !file.drafts.isEmpty || !file.restored.isEmpty else {
@@ -310,6 +351,12 @@ final class ChatDrafts: ObservableObject {
                                                  withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(file) {
             try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            // Unsent words stay on this phone, out of its backups. An atomic
+            // write makes a new file, so this is said each time.
+            var kept = url
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? kept.setResourceValues(values)
         }
     }
 }

@@ -47,6 +47,9 @@ struct HistoryCardRow: Equatable, Identifiable {
     var cost: Double?
     var reported: Double?
     var phases: [HistoryWeekCardLine.Phase] = []
+    /// Empty and 0 where the Mac did not say.
+    var provider = ""
+    var runs = 0
     /// The whole finished column was read, so a card with no name has left.
     var finishedKnown = false
 
@@ -55,15 +58,27 @@ struct HistoryCardRow: Equatable, Identifiable {
     }
     var costWords: String { cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced }
 
-    /// The project, or what a card that left the board still says of itself.
+    /// The one phase of a card on the board costs what the line already says,
+    /// so it is named without its price.
+    private var phasesPriced: Bool { name == nil || phases.count > 1 }
+
+    var detailHasMoney: Bool {
+        reported != nil || (phasesPriced && !phases.isEmpty)
+    }
+
+    /// The project, who ran it, how often, and each phase with its cost.
     var detail: String {
         var parts: [String] = []
-        if let name {
-            if !name.project.isEmpty { parts.append(name.project) }
-        } else {
-            parts.append(contentsOf: phases.map {
-                "\($0.name) \($0.cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced)"
-            })
+        if let name, !name.project.isEmpty { parts.append(name.project) }
+        if !provider.isEmpty { parts.append(HistoryWeekWords.name(provider)) }
+        if runs > 0 { parts.append(runs == 1 ? "1 run" : "\(runs) runs") }
+        for phase in phases {
+            let cost = phase.cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced
+            if phasesPriced {
+                parts.append("\(phase.name) \(cost)")
+            } else if phase.name != "run" {
+                parts.append(phase.name)
+            }
         }
         if let reported { parts.append("\(LedgerWeek.reportedWords(reported)), not added in") }
         return parts.joined(separator: " · ")
@@ -204,7 +219,7 @@ struct HistoryWeekView: View {
         }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            await load()
+            await load(asked: true)
         }
         .task {
             resolveNames()
@@ -235,10 +250,11 @@ struct HistoryWeekView: View {
     private func retry() {
         week.retrying()
         figures[shownRange]?.retrying()
-        Task { await load() }
+        Task { await load(asked: true) }
     }
 
-    private func load() async {
+    /// `asked`: the person pulled or pressed Try again, so nothing is skipped.
+    private func load(asked: Bool = false) async {
         guard preview == nil else { return }
         // The last week read draws at once; the ask below revalidates it.
         if let held = client.heldHistoryWeek() {
@@ -256,18 +272,20 @@ struct HistoryWeekView: View {
             week.take(nil, reason: fetched?.reason ?? "", isEmpty: { _ in false })
         }
         adopt()
-        await lookUpNames()
+        await lookUpNames(asked: asked)
     }
 
     /// A card with no name on the board is looked for in the whole finished
-    /// column. Asked only from `load()`, never by the poll, and not again
-    /// while the last whole read still stands.
-    private func lookUpNames() async {
-        guard !lookingUp, fold.lines.contains(where: { names[$0.id] == nil }) else { return }
+    /// column. Asked only from `load()`, never by the poll. One read, whole or
+    /// short, stands until the column or the week's cards change; then it is
+    /// read again even with every name found, so a deleted card loses its own.
+    private func lookUpNames(asked: Bool) async {
+        guard !lookingUp, !finished.isEmpty
+                || fold.lines.contains(where: { names[$0.id] == nil }) else { return }
         let stamp = client.snapshot.board.doneClearToken + "/"
             + client.snapshot.board.doneViewToken
             + "/" + fold.lines.map(\.id).joined(separator: ",")
-        guard !finishedKnown || stamp != finishedStamp else { return }
+        guard asked || stamp != finishedStamp else { return }
         let ids = Set(fold.lines.map(\.id))
         lookingUp = true
         defer { lookingUp = false }
@@ -275,6 +293,8 @@ struct HistoryWeekView: View {
             finishedKnown = false
             return
         }
+        // Left half way (the page closed, the app went behind): not a read.
+        guard !Task.isCancelled, client.departedAt == nil else { return }
         finished = found.complete ? found.cards
             : PhoneClient.spliceDone(found.cards, archive: finished)
         finishedKnown = found.complete
@@ -337,6 +357,8 @@ struct HistoryWeekView: View {
                 }
                 // The two report pages need no figures.
                 if shownFigures.value == nil { section(nil) }
+                // Without the week, the parts of the time still have a home.
+                if fold.picture == nil { howCounted(nil) }
                 if let limits = week.value?.limits.pressure() {
                     pressure(limits)
                 }
@@ -351,6 +373,7 @@ struct HistoryWeekView: View {
                 VStack(alignment: .leading, spacing: Look.Size.gap) {
                     HistoryInsightsHeadline(report: report)
                     section(report)
+                    howCounted(nil)
                 }
             }
             if shownFigures.value == nil { section(nil) }
@@ -504,6 +527,7 @@ struct HistoryWeekView: View {
     private func row(_ line: HistoryWeekCardLine) -> HistoryCardRow {
         HistoryCardRow(id: line.id, name: names[line.id], cost: line.token,
                        reported: line.reported, phases: line.phases,
+                       provider: line.provider, runs: line.runs,
                        finishedKnown: HistoryRules.lookedFor(
                         line.id, known: finishedKnown, checked: checked))
     }
@@ -563,7 +587,21 @@ struct HistoryWeekView: View {
 
     // MARK: - How this is counted
 
-    private func howCounted(_ picture: LedgerWeek.Picture) -> some View {
+    /// The week's figures where there is a week, and every part of an average
+    /// card's time for the time chosen. Nothing to say, nothing drawn.
+    @ViewBuilder
+    private func howCounted(_ picture: LedgerWeek.Picture?) -> some View {
+        let lines = (picture.map(countedLines) ?? []) + timeParts
+        if !lines.isEmpty { countedCard(lines) }
+    }
+
+    private var timeParts: [String] {
+        guard let breakdown = shownFigures.value?.breakdown else { return [] }
+        return HistoryRules.timeParts(lead: breakdown.lead,
+                                      parts: breakdown.segments.map { (label: $0.label, text: $0.text) })
+    }
+
+    private func countedCard(_ lines: [String]) -> some View {
         LookCard {
             VStack(alignment: .leading, spacing: 8) {
                 DecryptButton { counted.toggle() } label: {
@@ -583,7 +621,7 @@ struct HistoryWeekView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(counted ? .isSelected : [])
                 if counted {
-                    ForEach(countedLines(picture), id: \.self) { line in
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                         Text(line)
                             .lookFont(.detail)
                             .foregroundStyle(Look.muted)
@@ -711,7 +749,7 @@ struct HistoryCardList: View {
                         .lookFont(.detail)
                         .foregroundStyle(Look.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                        .privacySensitive(row.name == nil || row.reported != nil)
+                        .privacySensitive(row.detailHasMoney)
                 }
             }
             .multilineTextAlignment(.leading)

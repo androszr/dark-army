@@ -68,11 +68,11 @@ def test_the_arrow_on_a_leads_tile_reaches_that_leads_terminal():
     view = _read("PanelView.swift")
     assert "jumpFromFleet(" in _block(view, "private func chiefColumn()")
     receive = _block(view, "private func receiveNavigation(")
-    lead = receive.index("isMissionSession(sid)")
+    lead = receive.index("FleetMapPress.tab(of: sid")
     assert lead < receive.index("focusableRow(sid)")
-    branch = _block(receive[lead:], "isMissionSession(sid)")
+    branch = _block(receive[lead:], "FleetMapPress.tab(of: sid")
     assert "ChiefPlacement.flippedForTerminal(" in branch
-    assert "openMissionTab(" in branch
+    assert "openMissionTab(tab)" in branch
     jump = _block(view, "private func jumpFromFleet(")
     assert "actions.jump(" in jump
 

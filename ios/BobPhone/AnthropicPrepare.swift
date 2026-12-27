@@ -38,18 +38,24 @@ enum AnthropicKeyStore {
     static func save(_ key: String) -> Bool {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { return false }
-        remove()
-        let query: [String: Any] = [
+        let item: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
+        ]
+        let value: [String: Any] = [
             // Stricter than the pairing's item on purpose: the pairing is
             // read by the widget's background refresh with the screen off;
             // this key is read only from a press in the foreground.
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             kSecValueData as String: data,
         ]
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        // In place where there is one, so a failed write leaves the old key.
+        let updated = SecItemUpdate(item as CFDictionary, value as CFDictionary)
+        if updated == errSecSuccess { return true }
+        guard updated == errSecItemNotFound else { return false }
+        let added = item.merging(value) { current, _ in current }
+        return SecItemAdd(added as CFDictionary, nil) == errSecSuccess
     }
 
     static func load() -> String? {

@@ -61,6 +61,7 @@ final class SnapshotStreamTests: XCTestCase {
         (.enrollment, "enrollment", #"{"available": true, "enrolled": []}"#),
         (.devices, "devices", #"{"available": true, "devices": []}"#),
         (.inbox, "inbox", #"{"available": true, "acks": []}"#),
+        (.needsYou, "needs_you", #"{"available": true, "count": 2}"#),
         (.security, "security", #"{"available": true, "alerts": []}"#),
         (.mission, "mission", #"{"available": true, "alive": false}"#),
         (.power, "power", #"{"available": true, "present": true, "percent": 40}"#),
@@ -83,9 +84,9 @@ final class SnapshotStreamTests: XCTestCase {
 
     func testEverySectionIsCoveredByTheCarryRule() {
         // The set the decoder marks and the set the client copies are the
-        // same twenty-six — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
+        // same twenty-seven — the daemon's `_OMITTABLE_SECTIONS` minus `mesh` and
         // `rebuild`, which the panel does not decode as sections.
-        XCTAssertEqual(Snapshot.Section.allCases.count, 26)
+        XCTAssertEqual(Snapshot.Section.allCases.count, 27)
         XCTAssertEqual(Set(Self.sectionSamples.map(\.0)),
                        Set(Snapshot.Section.allCases))
     }
@@ -97,8 +98,8 @@ final class SnapshotStreamTests: XCTestCase {
             """.utf8))
             XCTAssertFalse(snap.carried.contains(section),
                            "\(key) was present and must not be carried")
-            // The other twenty-five were absent, so they are.
-            XCTAssertEqual(snap.carried.count, 25, key)
+            // The other twenty-six were absent, so they are.
+            XCTAssertEqual(snap.carried.count, 26, key)
         }
     }
 
@@ -223,7 +224,7 @@ final class SnapshotStreamTests: XCTestCase {
         {"generated_at": 42, "counts": {}, "notifications": [],
          "agents": {"running":[]}, "signals": [], "mesh": [], "collaboration": {"version":1,"available":false},
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
-         "security": {}, "mission": {}, "power": {}, "vitals": {},
+         "needs_you": {}, "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
          "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}, "local_split": {},
          "factory": {}, "work_road": {}}
