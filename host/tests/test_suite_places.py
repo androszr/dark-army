@@ -61,9 +61,18 @@ def lock(tmp_path, monkeypatch) -> Path:
     return path
 
 
-def _child(marks: Path, name: str, seconds: float) -> str:
-    return ("import time; f=open(%r,'a'); f.write('start %s\\n'); f.flush(); time.sleep(%s); "
-            "f.write('end %s\\n'); f.close()" % (str(marks), name, seconds, name))
+def _child(marks: Path, name: str, seconds: "float | None") -> str:
+    """Marks its start and end. `None` seconds: it goes on until `let_go`, so
+    no test counts on how fast a loaded Mac starts the next run."""
+    pause = "time.sleep(%s)" % seconds if seconds is not None else (
+        "[time.sleep(0.05) for _ in range(1200) if not os.path.exists(%r)]"
+        % str(_gate(marks, name)))
+    return ("import os, time; f=open(%r,'a'); f.write('start %s\\n'); f.flush(); %s; "
+            "f.write('end %s\\n'); f.close()" % (str(marks), name, pause, name))
+
+
+def _gate(marks: Path, name: str) -> Path:
+    return marks.with_name("go-" + name)
 
 
 @pytest.fixture
@@ -72,22 +81,25 @@ def runs(lock, tmp_path):
     started = []
     marks = tmp_path / "marks"
 
-    def run(name: str, kind: str, seconds: float = 0.3, *flags: str, tool_path=None, wait=True):
+    def run(name: str, kind: str, seconds: "float | None" = 0.3, *flags: str, tool_path=None, wait=True):
         before = len(_tickets(lock))
         command = [sys.executable, "-c", _child(marks, name, seconds), WORDS[kind]]
         if tool_path is None:
             argv = [sys.executable, str(tmp_path / "driver.py"), str(TOOL)]
         else:
             argv = [sys.executable, str(tool_path)]
-        proc = subprocess.Popen([*argv, "--label", name, *flags, "--", *command], text=True,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                start_new_session=True)
+        with open(tmp_path / (name + ".err"), "w") as err:
+            proc = subprocess.Popen([*argv, "--label", name, *flags, "--", *command],
+                                    stdout=subprocess.DEVNULL, stderr=err,
+                                    start_new_session=True)
+        proc.said = Path(err.name).read_text
         started.append(proc)
         if wait:  # until it is in the line or already running
             _until(lambda: len(_tickets(lock)) > before or name in _started(marks))
         return proc
 
     run.marks = marks
+    run.let_go = lambda name: _gate(marks, name).touch()
     yield run
     for proc in started:
         if proc.poll() is None:
@@ -135,9 +147,10 @@ def _most_at_once(marks: Path, names=None) -> int:
 
 
 def _finish(*procs) -> list:
-    out = [proc.communicate(timeout=90) for proc in procs]
-    assert [p.returncode for p in procs] == [0] * len(procs), out
-    return [err for _, err in out]
+    codes = [proc.wait(timeout=90) for proc in procs]
+    said = [proc.said() for proc in procs]
+    assert codes == [0] * len(procs), said
+    return said
 
 
 def _setting(lock: Path, value) -> None:
@@ -303,10 +316,11 @@ def test_the_tool_and_the_app_ship_the_same_number():
 
 
 def test_a_host_and_a_panel_run_go_side_by_side(lock, runs):
-    host = runs("h", "host", 3.0)
+    host = runs("h", "host", None)
     _until(lambda: _started(runs.marks) == ["h"])
-    panel = runs("p", "panel", 0.2)
-    _finish(host, panel)
+    _finish(runs("p", "panel", 0.2))
+    runs.let_go("h")
+    _finish(host)
     assert _most_at_once(runs.marks) == 2
     rows = {row["label"]: row for row in _rows(lock)}
     assert rows["h"]["kind"] == "host" and rows["h"]["place"] == 2
@@ -316,9 +330,11 @@ def test_a_host_and_a_panel_run_go_side_by_side(lock, runs):
 @pytest.mark.parametrize("kind, why", [("host", "another host run is going"),
                                        ("phone", "another phone run is going")])
 def test_two_of_one_kind_go_one_after_the_other(lock, runs, kind, why):
-    first = runs("a", kind, 1.5)
+    first = runs("a", kind, None)
     _until(lambda: _started(runs.marks) == ["a"])
     second = runs("b", kind)
+    _until(lambda: "waiting for" in second.said())
+    runs.let_go("a")
     _, waited = _finish(first, second)
     assert _most_at_once(runs.marks) == 1
     assert "0 ahead of you: %s" % why in waited
@@ -327,10 +343,12 @@ def test_two_of_one_kind_go_one_after_the_other(lock, runs, kind, why):
 
 def test_setting_one_stops_the_next_pair(lock, runs):
     _setting(lock, 2)
-    host = runs("h", "host", 2.0)
+    host = runs("h", "host", None)
     _until(lambda: _started(runs.marks) == ["h"])
     _setting(lock, 1)
     panel = runs("p", "panel")
+    _until(lambda: "waiting for" in panel.said())
+    runs.let_go("h")
     _, waited = _finish(host, panel)
     assert _most_at_once(runs.marks) == 1
     assert "Settings allows one at a time" in waited
@@ -354,12 +372,13 @@ def test_a_killed_second_place_holder_frees_it(lock, runs):
 
 
 def test_a_front_run_goes_next_and_a_later_kind_passes_a_waiter(lock, runs):
-    host = runs("h1", "host", 2.5)
+    host = runs("h1", "host", None)
     _until(lambda: _started(runs.marks) == ["h1"])
     waiting = runs("h2", "host")
     front = runs("h3", "host", 0.3, "--front")
-    panel = runs("p", "panel")  # joined last, may go now
-    _finish(host, waiting, front, panel)
+    _finish(runs("p", "panel"))  # joined last, may go now
+    runs.let_go("h1")
+    _finish(host, waiting, front)
     started = _started(runs.marks)
     assert started.index("p") < started.index("h3") < started.index("h2"), started
     assert _most_at_once(runs.marks, {"h1", "h2", "h3"}) == 1
@@ -377,13 +396,14 @@ def test_old_copies_never_put_two_phone_runs_together(lock, runs, old):
 
 @pytest.mark.parametrize("old", OLD_TOOLS, ids=["12-22", "12-24"])
 def test_an_old_waiter_gets_in_while_new_ones_keep_arriving(lock, runs, old):
-    first = runs("p", "phone", 2.0)
+    first = runs("p", "phone", None)
     _until(lambda: _started(runs.marks) == ["p"])
     before = len(_tickets(lock))
     waiter = runs("old", "phone", 0.2, tool_path=old, wait=False)
     if old != OLD_TOOLS[0]:  # the oldest copy polls the lock and takes no ticket
         _until(lambda: len(_tickets(lock)) > before)
     later = [runs("n%d" % i, "phone") for i in range(3)]
+    runs.let_go("p")
     _finish(first, waiter, *later)
     started = _started(runs.marks)
     if old != OLD_TOOLS[0]:
