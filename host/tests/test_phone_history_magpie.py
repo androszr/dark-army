@@ -28,7 +28,7 @@ precondition(MagpieEntry.kind("  ") == .nothing)
 precondition(MagpieEntry.line(.question) == "Magpie answers from your notes. This uses Claude.")
 precondition(MagpieEntry.match(source: "A", recent: [(title: "A", url: "https://a.example"),
                                                      (title: "A", url: "https://b.example")]) == nil)
-precondition(MagpieEntry.line(for: "https://a.example/" + String(repeating: "a", count: 2000))
+precondition(MagpieEntry.line(for: "why " + String(repeating: "a", count: 2000))
              == MagpieEntry.tooLongLine)
 precondition(MagpieEntry.page("https://a.example") != nil && MagpieEntry.page("ftp://a.example") == nil)
 precondition(HistoryRules.timeParts(lead: "", parts: []).isEmpty)

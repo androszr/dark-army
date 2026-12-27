@@ -8,7 +8,7 @@ enum CardSessionLinks {
         enum Kind: String { case chat, terminal }
         let kind: Kind
         let title: String
-        let spoken: String
+        let voice: String
         var id: String { kind.rawValue }
     }
 
@@ -19,11 +19,11 @@ enum CardSessionLinks {
         guard let row, !row.sessionId.isEmpty else { return [] }
         let name = row.nickname.isEmpty ? "this agent" : row.nickname
         var out = [row.ownTerminal
-            ? Link(kind: .chat, title: "Chat", spoken: "Open the chat with \(name)")
-            : Link(kind: .chat, title: "Open agent", spoken: "Open the page of \(name)")]
+            ? Link(kind: .chat, title: "Chat", voice: "Open the chat with \(name)")
+            : Link(kind: .chat, title: "Open agent", voice: "Open the page of \(name)")]
         if row.isJumpable {
             out.append(Link(kind: .terminal, title: "Terminal",
-                            spoken: "Jump to the terminal of \(name)"))
+                            voice: "Jump to the terminal of \(name)"))
         }
         return out
     }
@@ -52,7 +52,7 @@ struct CardSessionButtons: View {
             Button(link.title) { press(link.kind) }
                 .controlSize(.small)
                 .clickable()
-                .accessibilityLabel(link.spoken)
+                .accessibilityLabel(link.voice)
         }
     }
 
