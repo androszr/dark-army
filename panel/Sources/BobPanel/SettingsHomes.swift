@@ -179,6 +179,12 @@ enum SettingsHomes {
         "submenu:temporary-folders", "submenu:design-system", "submenu:agent-models",
     ]
 
+    /// Old names of a row, never drawn, so a search still finds it.
+    static let searchWords: [String: [String]] = [
+        "toggle:set_relay_ws": ["Socket link"],
+        "custom:relaySocketAddress": ["Socket address"],
+    ]
+
     private static let projectPrefix = "submenu:project:"
 
     static func matches(_ pattern: String, _ id: String) -> Bool {
@@ -255,7 +261,7 @@ enum SettingsHomes {
                     var entry = SettingsEntry(row: row, block: block, foldedUnder: fold)
                     entry.words = parents.filter { undrawn.contains($0.id) }
                         .flatMap { [$0.title, $0.tooltip] }
-                        .filter { !$0.isEmpty }
+                        .filter { !$0.isEmpty } + (searchWords[row.id] ?? [])
                     order += 1
                     let rank = home.ordered
                         ? home.patterns.firstIndex { matches($0, row.id) } ?? Int.max : 0

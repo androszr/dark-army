@@ -316,6 +316,18 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(found.flatMap { $0.entries.map(\.id) }, ["toggle:set_board_close_terminal"])
     }
 
+    /// A renamed row is still found by its old name, which is drawn nowhere.
+    func testTheLiveLinkIsFoundByItsOldName() {
+        var devices = pairedOne()
+        devices.relayWSStated = true
+        let hits = SettingsSearch.hits(pages: SettingsHomes.pages(rows(devices: devices)),
+                                       query: "socket")
+        XCTAssertEqual(Set(hits.map(\.entry.id)),
+                       ["toggle:set_relay_ws", "custom:relaySocketAddress"])
+        XCTAssertFalse(hits.contains { ($0.entry.row.title + $0.entry.row.tooltip)
+            .localizedCaseInsensitiveContains("socket") })
+    }
+
     func testANestedRowIsReachableWithoutNamingItsParent() {
         let found = SettingsSearch.filter(groups(rows(enrollment: enrolledOne())),
                                           query: "un-enrol")
