@@ -89,6 +89,16 @@ final class DashboardRenderTests: XCTestCase {
                  edit: { picture in quiet(&picture); Self.road(&picture) }),
             Shot(name: "road-stage", size: NSSize(width: 1180, height: 860), items: [],
                  edit: { Self.road(&$0) }, stage: .merge),
+            Shot(name: "road-deploy", size: NSSize(width: 1180, height: 860), items: [],
+                 edit: { picture in
+                     Self.road(&picture)
+                     var road = picture["work_road"] as? [String: Any] ?? [:]
+                     road["projects"] = (road["projects"] as? [Any] ?? []) + [[
+                         "project": "inkwell",
+                         "main": ["deploy": ["known": false, "note": "No remote set"]],
+                     ] as [String: Any]]
+                     picture["work_road"] = road
+                 }, stage: .main),
             Shot(name: "road-team", size: NSSize(width: 1180, height: 1100), items: [],
                  edit: { picture in
                      Self.road(&picture)
@@ -140,7 +150,10 @@ final class DashboardRenderTests: XCTestCase {
                       "cards": rows(slow ? [14, 11, 8, 6, 5, 5, 4, 4, 3, 2, 2, 1, 0.1] : [1],
                                     "Waits for \u{201C}Join finished cards\u{201D}: both change the "
                                         + "same part of the code.", first: "c-check")],
-            "main": ["landed": 19, "finished": 29, "cards": rows([1, 2], "", first: "m")],
+            "main": ["landed": 19, "finished": 29, "cards": rows([1, 2], "", first: "m"),
+                     "deploy": ["known": true, "count": 26, "other": 9,
+                                "cards": rows((0..<26).map { 15 - Double($0) * 0.55 }, "",
+                                              first: "o")]],
         ] as [String: Any]]]
     }
 

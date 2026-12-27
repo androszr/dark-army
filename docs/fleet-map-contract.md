@@ -13,7 +13,7 @@ the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no
 
 The Dashboard's Map opens on the **road** (**Work**); the org chart below is its
 second view (**Team**), and stays the phone's Menu > Map. The road is where
-work waits: Prep, Queue, Building, Tests, Review & merge, main.
+work waits: Prep, Queue, Building, Tests, Review & merge, Ready for deploy.
 
 **The Mac decides, the clients draw.** `work_road.py` is pure and composes one
 road a project; `daemon_work_road.py` gathers its facts every 15 seconds on the
@@ -24,7 +24,19 @@ needs 8 hours to clear or saw nothing land; then the queue's own pause; then a
 slow test line; then every place full with three ready; else work is flowing.
 The section is `work_road`, omittable, on both sealed doors: card ids, titles,
 counts, times and Dark Army's own sentences, never a path, a command or a key.
-Twenty cards a stage at most.
+Twenty cards a stage at most, a hundred at Ready for deploy.
+
+**Ready for deploy** (`road.main.deploy`; the wire's stage word stays `main`)
+is what the next deploy would carry: `work_road.outgoing` reads the Deploy
+group's own cached reading (`_deploy_cache`), so the Map and the board give one
+number, and `_reconcile_deploy` works the road out again when a reading moved,
+so one frame carries both. **A reading that cannot tell is never a 0**: `known`
+is false and `note` says why (not read yet, not a git project, could not be
+read, not on a branch, no remote set, not on its main branch), drawn as a dash.
+Another branch's cards are never listed. A block's age is the time since the
+card landed. While a deploy runs the cards stay. It is never the slowest stage:
+when to deploy is the person's choice. `landed` and `finished` still feed the
+merge pace and stand in the pressed sentence.
 
 A card under Building that is slowed while another card is tested for its merge
 says so in its line (`docs/machine-load.md`, *A quiet Mac while a merge is
