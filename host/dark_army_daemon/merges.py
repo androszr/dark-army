@@ -225,6 +225,8 @@ _MARKDOWN_LEAD = re.compile(
 
 #: What the card says while a merge runs, and the press's reply.
 MERGING_NOTE = "Merging this card's branch into main…"
+#: Added to it for every card of a merge train.
+TRAIN_SUFFIX = " Landing together with {0} other card{1}."
 #: While the project's merge checks run: `.format(n, total, label)` when the
 #: script said how many it runs (Dark Army's default does), else the second.
 MERGE_CHECKING_NOTE = "Merging: running check {0} of {1}, {2}…"
@@ -464,10 +466,11 @@ LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
-#: What the card says of a landing whose failed tests passed when run again.
+#: What the card says of a landing that went on past a failed test.
 RERUN_NOTE = (
-    "The Mac was overloaded during the merge check. What failed passed three "
-    "times when run again alone, so the merge went on: {0}")
+    "The merge check had failed tests that did not stop the merge. On an "
+    "overloaded Mac each passed three times when run again alone, except a "
+    "timing test, which is never counted: {0}")
 RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
 RERUN_CARD_SUMMARY = (
     "It failed three times in a week in merge checks on a busy Mac and passed "

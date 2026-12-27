@@ -151,7 +151,9 @@ waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
 A Lead may also join two to four finished cards into one review and one
-landing (`docs/card-worktrees.md`, *Several cards as one review*).
+landing (`docs/card-worktrees.md`, *Several cards as one review*), for cards
+that change the same code; unrelated ones land together by themselves
+(*The merge train*).
 
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
@@ -345,7 +347,7 @@ the startup bulk feed `set_board_parallel_overrides`.
 Places five and up wait on the Mac's load and the usage limits
 (`docs/speed-up.md`, *The same hold on a lasting limit above four*).
 **`_parallel_limit_for(root)` is the one resolution seam** — override, else the
-machine dial, floored at 1 — and nothing outside the setters, `__init__` and
+machine dial, floored at 1, plus a lent place (next paragraph) — and nothing outside the setters, `__init__` and
 the snapshot's scalar reads `board_parallel_limit`. The overrides dict is
 written from the panel reader thread and read on the executor, so it is
 **replaced, never mutated**. A press on a card whose project has no free place
@@ -360,6 +362,25 @@ back of the line, and a queued replay is held only by cards queued *before* it.
 A person's (or their Lead's) change of a queued card's score re-places it
 through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
+
+**A card that only waits for a test lends its place** (27 Dec 2026,
+`waiting_places.py`, `_waiting_places_refresh`, read at each drain pass with a
+card queued). A Claude card counts as only waiting when a run from its own
+worktree stands in the test line or is going (`tools/suite_lock.py`'s tickets
+and holder lines, which name the folder) and neither its session nor a helper
+has written a word for 2 minutes. Its project may then start **one** card past
+its limit, never two, and only while at most one run waits in the line on the
+whole Mac, fewer than 8 cards run on it and no speed-up is on; the load
+ceiling, the order and `dispatch.guard` stand as for any start. A card that
+comes back is never stopped or refused: three run at a limit of two, and
+nothing more starts until the count is under the limit. **Why the line must be
+short:** measured 23 to 27 Dec 2026, the line was busy 94% of the time and held
+two or more waiting runs 73% of it. There the tests are the bottleneck, and one
+more card only lengthens the line; so the rule helps little until tests are
+cheaper, and by itself more as they get so. The card's published
+`parallel_limit` stays the limit as set (`_set_limit_for`), since the pickers
+show it; `queue_lines`' `places` counts the lent one. A start there sends
+`card_started_on_lent_place`. Pinned by `test_waiting_places.py`.
 
 **Review & merge lines up per project**, two unrelated cards side by side in
 Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
@@ -435,7 +456,7 @@ refuses a press with. The panel shows it verbatim on the first row of the
 Queue column, on a board tile and in the card window's QUEUED section
 (`BoardCard.queuedLine(autostart:)`), with two plain fallback lines for an
 older daemon. **The limit is published resolved, per card**: `parallel_limit`
-— `_parallel_limit_for` of its own root, written at decoration beside
+— `_set_limit_for` of its own root, written at decoration beside
 `work_active` / `run_active` — plus the board's scalar `parallel_limit` (the
 *clamped* machine default, never `preferences.json`) and `parallel_overrides`,
 for the picker's tick-state alone and **never a denominator**. The board's

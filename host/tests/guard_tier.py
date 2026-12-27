@@ -1,7 +1,9 @@
-"""The guard set: the tests every small (touched) run holds, whatever changed.
+"""The guard set: the tests a small (touched) run holds beside its own.
 
-`tools/touched_tests.py` picks the tests a change touches; these run beside
-them every time. Two lists: ``REPO_WIDE``, the checks that walk the whole tree
+`tools/touched_tests.py` picks the tests a change touches. A small run that is
+the last before `main` moves (a fast track, a carried landing) holds all of
+these, whatever changed; one that a whole run follows holds those the change
+can affect. Two lists: ``REPO_WIDE``, the checks that walk the whole tree
 (size limits, name lists, brief and copy pins), and ``SAFETY``, every test for
 access, secrets, the phone's locked doors, data loss and destructive actions.
 The byte-equal copies come from ``swift_pin_keep.pin_index()`` rather than
@@ -305,6 +307,13 @@ NOT_SAFETY: dict[str, str] = {
     "test_relay_latency_bench.py":
         "a timing harness for the relay round trip; it refuses nothing",
 }
+
+
+#: Of ``REPO_WIDE``, a slow one that reads one app alone: a small run that a
+#: whole run follows holds it only when the change can reach it.
+NARROW: frozenset[str] = frozenset({
+    "test_phone_offline_and_receipts.py",
+})
 
 
 def guard_entries() -> list[str]:

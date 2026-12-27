@@ -26,6 +26,9 @@ struct LinkWorld {
     /// Watch the network path until the returned closure is called.
     var watchPath: (@escaping @MainActor (PathState) -> Void) -> (() -> Void)
     var defaults: UserDefaults
+    /// An answer unpacked off the main actor, always `StateFrame.offMain` on
+    /// the phone. Here so a test's clock can see the work and wait for it.
+    var unpack: (Data) async -> StateFrame = { await StateFrame.offMain($0) }
 
     static var live: LinkWorld {
         LinkWorld(
