@@ -53,6 +53,13 @@ PARALLEL_CHOICES = (1, 2, 3, 4, 6, 8)
 PARALLEL_FREE_PLACES = 4
 
 
+class InLine(str):
+    """Why a Start opened no terminal, when the card was put (or already
+    stands) in line. `dispatch_card` still answers `(False, words)`, because
+    True means a terminal opened; a door that has to tell this from a refusal
+    asks `isinstance`."""
+
+
 def in_open_projects(cards, projects) -> list:
     """The cards filed in one of `projects` (the board's published
     `[{name, root}]`), by root string. No list, or a card with no root,

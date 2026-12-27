@@ -56,6 +56,13 @@ struct NeedsYou {
         }
     }
 
+    /// Whether a card entry opens the card even while its agent is live: what
+    /// it asks about, a parked question or a review's STOP, is on the card.
+    static func opensCard(_ item: InboxItem, _ card: BoardCard) -> Bool {
+        item.wire == .decision
+            || (item.wire == .endedWork && card.reviewVerdict == "stop")
+    }
+
     /// The entry after `id` in rank order, wrapping; the first when `id` is
     /// nil or no longer listed. ⌘J walks this.
     func next(after id: String?) -> InboxItem? {

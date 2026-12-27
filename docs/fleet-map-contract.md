@@ -26,6 +26,10 @@ The section is `work_road`, omittable, on both sealed doors: card ids, titles,
 counts, times and Dark Army's own sentences, never a path, a command or a key.
 Twenty cards a stage at most.
 
+A card under Building that is slowed while another card is tested for its merge
+says so in its line (`docs/machine-load.md`, *A quiet Mac while a merge is
+tested*); "Nobody is working on it now" goes first.
+
 **One rule file, one drawing.** `WorkRoad.swift` and `WorkRoadView.swift` are
 byte-equal on the Mac and the phone below their first type
 (`test_work_road.py`). A block is a waiting card, brighter with age (under 4 h,

@@ -190,3 +190,41 @@ def test_increase_contrast_strengthens_lines_and_muted_text_on_the_phone():
         COLORS["line"], COLORS["canvas"])
     assert contrast(COLORS["text"], COLORS["canvas"]) > contrast(
         COLORS["muted"], COLORS["canvas"])
+
+
+#: old name -> (its Signal token, its light partner). `docs/design-system.md`.
+LIGHT_PARTNERS = {
+    "canvas": ("canvas", "canvas"), "surface": ("surface", "card"),
+    "raised": ("raised", "raised"), "field": ("well", "raised"),
+    "text": ("text", "text"), "muted": ("muted", "muted"),
+    "subtle": ("subtle", "subtle"), "accent": ("accent", "accent"),
+    "accentInk": ("accentInk", "accentInk"), "line": ("line", "line"),
+    "control": ("control", "subtle"), "attention": ("attention", "warning"),
+    "danger": ("danger", "danger"), "needsYou": ("needsYou", "needsYou"),
+    "onNeedsYou": ("onNeedsYou", "needsFillInk"), "card": ("raised", "card"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(LIGHT_PARTNERS))
+def test_every_old_phone_name_has_its_light_partner(name: str):
+    theme = (ROOT / "ios/BobPhone/Theme.swift").read_text()
+    token, look = LIGHT_PARTNERS[name]
+    line = next(row for row in theme.splitlines()
+                if row.startswith(f"    static let {name} = "))
+    assert line.startswith(f"    static let {name} = SignalTokens.{token}"), line
+    assert line.endswith(f".inLight(Look.{look})"), line
+
+
+@pytest.mark.parametrize("ground", ("canvas", "card", "raised"))
+@pytest.mark.parametrize("name", ("text", "muted", "subtle", "accent", "attention",
+                                  "danger", "needsYou"))
+@pytest.mark.parametrize("light", ("light", "lightContrast"))
+def test_every_light_text_role_reads(name: str, ground: str, light: str):
+    ratio = contrast(LOOK[LIGHT_PARTNERS[name][1]][light], LOOK[ground][light])
+    assert ratio >= 4.5, f"{name} on {ground} is {ratio:.2f}:1"
+
+
+@pytest.mark.parametrize("light", ("light", "lightContrast"))
+def test_the_light_fills_carry_their_ink(light: str):
+    assert contrast(LOOK["needsFillInk"][light], LOOK["needsYou"][light]) >= 4.5
+    assert contrast(LOOK["accentInk"][light], LOOK["accent"][light]) >= 4.5

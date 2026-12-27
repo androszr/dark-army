@@ -273,8 +273,9 @@ struct ProcessRow: View, Equatable {
     /// The state in full words for the screen reader — `slp` is a column
     /// width decision, not a pronunciation.
     private var fullState: String {
-        let quiet = category == .sleeping ? Self.quietWords(agent) : ""
-        if !quiet.isEmpty { return quiet }
+        if category == .sleeping && !agent.withWho.isEmpty {
+            return Self.withWords(agent.withWho)
+        }
         switch category {
         case .waiting: return "waiting"
         case .running: return "running"
@@ -379,7 +380,6 @@ struct ProcessRow: View, Equatable {
     private var stateLabel: String {
         // The 36pt column says "with"; the work line starts with the name.
         if category == .sleeping && !agent.withWho.isEmpty { return "with" }
-        if category == .sleeping && agent.yourTurn { return "turn" }
         switch category {
         // The daemon's word, "done" only where a report says so; an older
         // daemon sends none and the column keeps its old word.
@@ -391,12 +391,6 @@ struct ProcessRow: View, Equatable {
     /// "with Bravo", or "" for a row whose question is nobody else's.
     static func withWords(_ withWho: String) -> String {
         withWho.isEmpty ? "" : "with \(withWho)"
-    }
-
-    /// A sleeping row's own words: who has its question, else that its last
-    /// turn asked nothing, else "".
-    static func quietWords(_ agent: Agent) -> String {
-        agent.withWho.isEmpty && agent.yourTurn ? "your turn" : withWords(agent.withWho)
     }
 
     /// The row's state word, the one the fleet's tiles draw too.

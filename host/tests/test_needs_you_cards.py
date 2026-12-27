@@ -234,6 +234,16 @@ def test_stop_unwatched_asks_when_nobody_carries_the_verdict(tmp_path,
         assert row()["needs_you_mark"] == "review_stop:" + "b" * 40
         daemon._run_figures_drifted = lambda: False
         daemon._reconcile_board(_running())
+        # Dismissed, it stays so while the Chief Agent comes and goes.
+        from dark_army_daemon import inbox_ack
+        daemon._inbox_acks = inbox_ack.InboxAckStore(None)
+        daemon._agents_snapshot_cache = {}
+        kind, fp = inbox_ack.card_kind_and_fp(row())
+        daemon._inbox_acks.ack("c:" + cid, kind, fp)
+        for sid in ("bob", ""):
+            chief["sid"] = sid
+            daemon._refresh_board_state()
+            assert [a["fp"] for a in daemon._inbox_acks.records()] == [fp]
         chief["sid"] = "bob"
         assert row()["needs_you"] is False
         assert daemon._reconcile_board(_running()) is True   # it clears itself

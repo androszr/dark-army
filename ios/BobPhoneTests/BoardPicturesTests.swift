@@ -30,6 +30,7 @@ final class BoardPicturesTests: XCTestCase {
         card.root = "/sample/\(project)"
         card.column = column
         card.tool = "claude"
+        card.priority = String(100 - 3 * n)
         if column != "prep" { card.planPath = "plans/sample.md" }
         change(&card)
         return card
@@ -85,6 +86,10 @@ final class BoardPicturesTests: XCTestCase {
                 $0.reviewMergeOffered = true
             },
             card(12, "done", "Trail photos load once") { $0.mergeState = "merged" },
+            card(13, "done", "A longer pretend hike") {
+                $0.worktreeBranch = "card/third"
+                $0.reviewMergePlace = 2
+            },
         ]
         board.queueLines = [QueueLine(project: "inkwell", queued: 2, queueLimit: 20,
                                       taken: 1, places: 1)]

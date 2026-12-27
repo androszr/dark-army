@@ -369,10 +369,14 @@ enum BoardStageRule {
 
     // MARK: - Empty
 
-    enum DoneState: Equatable { case loading, ready, failed }
+    /// `onMac`: read to the end, and older finished cards stay on the Mac.
+    enum DoneState: Equatable { case loading, ready, failed, onMac }
+
+    /// Done past the Mac's limit: read to the end, and older ones remain.
+    static let olderDone = "Older finished cards are on your Mac."
 
     enum EmptyAction: Equatable {
-        case newIdea, open(BoardStage), allProjects, retryDone, refresh, none
+        case newIdea, open(BoardStage), allProjects, retryDone, retryMissing, refresh, none
     }
 
     struct Empty: Equatable {
@@ -384,8 +388,20 @@ enum BoardStageRule {
 
     /// One sentence and one thing to do. `elsewhere` is a chosen project with
     /// no card here while other projects have some.
+    /// `missing` is for Prep and Backlog: whether the Mac holds cards of this
+    /// stage that are not here yet.
     static func empty(_ stage: BoardStage, elsewhere: Bool,
-                      done: DoneState = .ready) -> Empty {
+                      done: DoneState = .ready,
+                      missing: DoneState = .ready) -> Empty {
+        if missing == .loading {
+            return Empty(symbol: "hourglass", title: "Reading your \(stage.title) cards",
+                         button: "", action: .none)
+        }
+        if missing == .failed {
+            return Empty(symbol: "exclamationmark.triangle",
+                         title: "Your \(stage.title) cards are not here yet",
+                         button: "Try again", action: .retryMissing)
+        }
         if stage == .done && done == .loading {
             return Empty(symbol: "hourglass", title: "Reading your finished cards",
                          button: "", action: .none)
@@ -394,6 +410,10 @@ enum BoardStageRule {
             return Empty(symbol: "exclamationmark.triangle",
                          title: "Your finished cards did not load",
                          button: "Try again", action: .retryDone)
+        }
+        if stage == .done && done == .onMac {
+            return Empty(symbol: "desktopcomputer", title: olderDone,
+                         button: "", action: .none)
         }
         if elsewhere {
             return Empty(symbol: "folder", title: "Nothing here for this project",

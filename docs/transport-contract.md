@@ -293,23 +293,43 @@ board comes when `cards` is absent (older phones quote `sections` and
 cannot merge), the quote is not in the ring, after a restart, or when a card
 id is missing or repeated; an older Mac ignores the key. The short line,
 `sections_unchanged`, the digests, `_POLL_ECHO_FIELDS` and
-`_CLOCK_FIELDS` are as before, `_board_within_budget` runs first, and
+`_CLOCK_FIELDS` are as before, `phone_board.fit` runs first, and
 nothing new rides the picture but ids and a bool. Pinned by
 `test_phone_board_delta.py` (sixty cards, one moves: under a tenth of the
 bytes), `test_unchanged_state.py` and `test_phone_section_delta.py`.
 **The phone's picture is budgeted, because a frame the phone cannot open is
-a check-in that fails without a word.** The phone refuses a frame that
+a check-in that fails without a word.** (*A board too big for one check-in*.) The phone refuses a frame that
 inflates to `RELAY_FRAME_MAX_BYTES` or more, and the reply embeds the picture
-as a JSON string with its escapes doubled. `phone_picture` therefore sheds
-cards until the picture fits `PHONE_PICTURE_MAX_BYTES`, in `_SHED_TIERS`
-order: every Done card oldest `done_at` first, then Prep, then Backlog, each
-oldest `updated_at` first — never a card in any other column, because a board
-of a few hundred open cards outgrows the frame with nothing finished to shed.
-The board carries `cards_withheld`, a present count, before either digest is
-taken; a withheld card still opens in full through the `card` kind. `relay.seal_frame` refuses a frame
+as a JSON string with its escapes doubled. The board gives way in steps
+(`phone_board.fit`), each only as far as `PHONE_PICTURE_MAX_BYTES` asks:
+every field at the phone's own decode default leaves (`DEFAULTS`, checked
+against `Models.swift` by test); a waiting Prep or Backlog card becomes a
+**short row** (`SHORT_DROPS`: no prompt, summary or run figures,
+`prompt_truncated` true with no prompt is the mark; `dependencies` stay,
+because the phone writes them back); then Done leaves, oldest first; then
+Prep and Backlog, oldest first, `LEAVE_STEP` at a time so the set does not
+churn. A card somebody waits on, works, queues or was refused stays whole
+(`stays_whole`), whatever its column. The board then carries
+`cards_withheld` (how many are missing in all) and, where open cards are,
+`cards_left_out`: `{token, counts: {project: {column: n}}, places: [n]}`, present keys taken before either digest
+(`places`: for each left-out card, in `open_cards` order, how many sent cards
+stand before it, which is where the phone puts it back). A short row that waits
+on an unmet card keeps its `dependency_line`. The paired bot has the same frame
+limit and no second read, so its short rows say `shortened: true` and its board
+`shortened_note` (`phone_board.say_shortened`). The
+phone fetches those rows with the sealed `open_cards` read, counts what is
+still missing in every number and says it in words; it never draws a zero
+for cards the Mac holds. The full card (`card` kind) carries `listed`, the
+board's own row, which completes a short one. An older phone ignores the new
+keys and draws the short rows; an older Mac sends neither, and a project's number is
+then said as "N+". Finished cards past the Mac's limit
+(`done_archive_cards`) never come: once Done is read to its end the phone says
+"Older finished cards are on your Mac." A Done of more than one page is read
+again at most every 20 s. `phone_board_fitted` counts how often each step is
+reached. `relay.seal_frame` refuses a frame
 whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by
-`test_phone_picture_budget.py`.
+`test_phone_picture_budget.py` and `test_phone_big_board.py`.
 An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no row id, digest, phone mark or source token (`docs/steering-queue.md`, *What the agent detail shows*). Each item also carries `message_id` (a random mark, `""` where neither act is offered), `can_cancel` and `can_resend`; they ride the sealed doors as part of the row and open nothing there. Their two verbs, `waiting_message_cancel` and `waiting_message_resend`, are **desk only**: `POST /api/action` with `session_id` and `message_id` behind the desk token and Origin, on neither `LAN_ACTIONS`, `REMOTE_ACTIONS` nor `SESSION_ACTIONS` (*Taking a message back, and sending it again*, there).
 
 **A board card's `lead_label` rides both sealed doors** (the name of the Lead
@@ -1068,7 +1088,7 @@ providers key as neutral legacy Spenders, honors an explicit empty list,
 and replaces attribution on both successful transport legs; pairing reset
 clears it. The desktop panel keeps its existing legacy response.
 
-The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
+The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `open_cards`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
 
 ## The phone doors keep an access log
 

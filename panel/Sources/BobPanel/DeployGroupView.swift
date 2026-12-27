@@ -635,7 +635,7 @@ struct DeployBranchLine: View {
     private var wide: some View {
         HStack(spacing: 8) {
             symbol
-            told(BoardLineRoom { title } middle: {} state: { quiet })
+            told(BoardLineRoom(stateAlignment: .trailing) { title } middle: {} state: { quiet })
             if offered {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)

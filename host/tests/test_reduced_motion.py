@@ -93,7 +93,7 @@ def test_every_motion_caller_reads_the_system_setting():
     callers = [p for p in _swept() if "Motion.anim" in _code(_read(p))]
     assert {p.name for p in callers} >= {
         "PanelView.swift", "BoardView.swift", "BoardCardView.swift",
-        "ProjectTabs.swift", "AgentDetailView.swift"}
+        "ProjectTabs.swift"}
     for path in callers:
         code = _code(_read(path))
         assert "@Environment(\\.accessibilityReduceMotion) private var reduceMotion" in code, path.name

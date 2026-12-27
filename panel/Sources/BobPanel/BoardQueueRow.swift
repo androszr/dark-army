@@ -358,6 +358,7 @@ struct BoardQueueRow: View {
                                     .monospacedDigit()
                                     .foregroundStyle(Look.muted)
                                     .fixedSize()
+                                    .modifier(BoardFrameReport(key: "score:\(card.id)"))
                                     .padding(.trailing, 8)
                             }
                             if !mark.isEmpty {

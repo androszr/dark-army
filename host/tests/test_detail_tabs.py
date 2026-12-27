@@ -3,8 +3,8 @@
 
 `plans/2026-09-06-detail-tabs-terminal-and-summary.md`. The rules themselves
 are tabled in `panel/Tests/BobPanelTests/DetailTabTests.swift`; what this
-file pins is what the Swift tests cannot see: that the phone's copy of the
-enum is written exactly as the panel's, that nothing about the tab is
+file pins is what the Swift tests cannot see: that the phone holds no copy (its
+recorded exception, `AgentScreen`), that nothing about the tab is
 persisted, that a waiting ask is drawn on every tab, and that both panes read
 `TerminalWhereabouts` rather than the literal. The pane's counted literals
 are `ui_counts.EXACT_COUNTS` (`test_ui_counts.py`); the tab bar's layout
@@ -25,6 +25,7 @@ LAYOUT = PANEL / "RailLayout.swift"
 TAB = PANEL / "DetailTab.swift"
 MEMORY = PANEL / "DetailMemory.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
+PHONE_FACTS = ROOT / "ios" / "BobPhone" / "AgentFactsView.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "DetailTabTests.swift"
 
 ENUM = "enum DetailTab: String, CaseIterable {"
@@ -55,10 +56,14 @@ def test_the_rules_are_pure_and_live_in_their_own_file():
     assert "DetailTab" not in _read(LAYOUT)
 
 
-def test_the_phone_copy_is_written_exactly_as_the_panels():
-    panel = _squashed(_block(_read(TAB), ENUM))
-    phone = _squashed(_block(_read(PHONE_DETAIL), ENUM))
-    assert panel == phone
+def test_the_phone_draws_one_sheet_the_recorded_exception():
+    """The phone holds no copy of the Mac's tabs (4b): one sheet with two
+    buttons, `AgentScreen`, and the contract says why."""
+    for path in sorted((ROOT / "ios" / "BobPhone").glob("*.swift")):
+        assert "DetailTab" not in _code(_read(path)), path.name
+    screen = _code(_read(ROOT / "ios" / "BobPhone" / "AgentScreen.swift"))
+    assert "static let buttons: [AgentScreen] = [.conversation, .details]" in screen
+    assert "## One sheet, two buttons" in _read(ROOT / "docs" / "phone-contract.md")
 
 
 def test_the_rules_are_tabled_in_swift():
@@ -176,11 +181,11 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
 # the enum itself did not move.
 
 
-def test_the_phone_reply_box_comes_back_on_details():
+def test_the_phone_terminal_takes_typing_only_on_its_screen():
     gate = _code(_block(_read(PHONE_DETAIL), "private var terminalInputHere: Bool"))
     assert "agent.ownTerminal && agent.canTerminalInput" in gate
     assert "client.snapshot.board.terminalStreamSupported" in gate
-    assert "hostedTab == .terminal" in gate
+    assert "AgentScreen.terminalAttached(hosted: hostedTerminal, screen: screen)" in gate
 
 
 # --- nothing reached the daemon ----------------------------------------------
@@ -241,7 +246,7 @@ def test_both_detail_panes_read_the_whereabouts_and_never_the_literal():
     assert "find it in the editor yourself" not in band
     # The jump button is the editor's verb: absent on a gone terminal.
     assert "if agent.canJump && (whereabouts == .editor || whereabouts == .window) {" in band
-    phone = _code(_read(PHONE_DETAIL))
+    phone = _code(_read(PHONE_FACTS))
     phone_view = phone[phone.index("private var elsewhereTerminal"):
                        phone.index("private var elsewhereTerminal") + 2500]
     assert "TerminalWhereabouts.of(originBy: agent.originBy," in phone_view

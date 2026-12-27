@@ -9,6 +9,8 @@ import XCTest
 final class AskPressTests: XCTestCase {
     private var client: PhoneClient!
     private var asks = 0
+    /// Where the not-sent sheet's Discard bar was laid out, newest last.
+    private var bars: [CGRect] = []
 
     override func setUp() async throws {
         client = PhoneClient()
@@ -299,6 +301,158 @@ final class AskPressTests: XCTestCase {
         XCTAssertEqual(client.receipts.receipts.count, 1)
         XCTAssertNil(client.discardUnlessGone(one.id, asked: .accepted))
         XCTAssertNotNil(client.discardUnlessGone(one.id, asked: asked))
+    }
+
+    /// Discard all takes what has stopped and leaves a press on its way; Undo
+    /// puts back exactly that, with the marks the Mac knows the presses by.
+    func testDiscardAllTakesStoppedPressesAndUndoBringsThemBack() throws {
+        let pairing = try record()
+        client.standForTests(record: pairing)
+        let ids = ["a", "b", "c"].map { scope in
+            client.receipts.enqueue(action: PhoneActions.boardReview, scope: scope,
+                                    fields: [:], effect: .none, pairingToken: pairing.token,
+                                    authorised: false).id
+        }
+        client.receipts.refuse(ids[0], detail: "It is not in Done.", surfaced: true)
+        client.receipts.gaveUp(ids[1])
+        let taken = client.discardStopped()
+        XCTAssertEqual(taken.map(\.id), [ids[0], ids[1]])
+        XCTAssertEqual(client.receipts.receipts.map(\.id), [ids[2]])
+        client.undoDiscard(taken)
+        XCTAssertEqual(client.receipts.receipts.map(\.id), ids)
+        client.undoDiscard(taken)
+        XCTAssertEqual(client.receipts.receipts.count, 3, "never a second copy")
+    }
+
+    /// Undo never carries one Mac's press to another.
+    func testUndoAfterAnotherPairingBringsNothingBack() throws {
+        try stop(["a", "b"])
+        let taken = client.discardStopped()
+        XCTAssertEqual(taken.count, 2)
+        client.standForTests(record: try JSONDecoder().decode(PairingRecord.self, from: Data(
+            #"{"token":"other","host":"127.0.0.1","port":1,"deviceId":"d"}"#.utf8)))
+        client.undoDiscard(taken)
+        XCTAssertTrue(client.receipts.receipts.isEmpty)
+    }
+
+    func testDiscardInTheSheetAsksNothing() throws {
+        try stop(["a"])
+        try onUnsentSheet { window in
+            XCTAssertNil(self.button("Discard all", in: window))
+            try self.tap("Discard", in: window)
+            XCTAssertTrue(self.client.receipts.receipts.isEmpty)
+            XCTAssertNil(window.rootViewController?.presentedViewController)
+            XCTAssertTrue(self.says("1 press discarded", in: window))
+            XCTAssertNotNil(self.button("Undo", in: window))
+        }
+    }
+
+    /// Discard all is in view however long the list is and wherever it is
+    /// scrolled to; typed words and a press on its way stay behind it.
+    func testDiscardAllStaysInViewAndUndoes() throws {
+        try stop((0..<12).map { "c\($0)" })
+        let words = try stop(["s"], action: PhoneActions.terminalInput,
+                             fields: ["session_id": "s", "text": "hello"])
+        let waiting = client.receipts.enqueue(
+            action: PhoneActions.boardReview, scope: "w", fields: [:], effect: .none,
+            pairingToken: try record().token, authorised: false).id
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            try onUnsentSheet(size) { window in
+                let bar = try XCTUnwrap(self.discardBar, "no bar at \(size)")
+                XCTAssertTrue(window.bounds.insetBy(dx: -0.5, dy: -0.5).contains(bar), "\(size)")
+                let list = try XCTUnwrap(self.scroller(in: window))
+                list.setContentOffset(CGPoint(x: 0, y: max(
+                    0, list.contentSize.height - list.bounds.height)), animated: false)
+                self.settle()
+                XCTAssertEqual(self.discardBar, bar, "\(size)")
+                XCTAssertTrue(self.says("Messages you typed stay.", in: window))
+                try self.tap("Discard all", in: window)
+                XCTAssertEqual(Set(self.client.receipts.receipts.map(\.id)),
+                               Set(words + [waiting]))
+                try self.tap("Undo", in: window)
+                XCTAssertEqual(self.client.receipts.receipts.count, 14)
+            }
+        }
+    }
+
+    private var discardBar: CGRect? { bars.last }
+
+    @discardableResult
+    private func stop(_ scopes: [String], action: String = PhoneActions.boardReview,
+                      fields: [String: String] = [:]) throws -> [String] {
+        let token = try record().token
+        return scopes.map { scope in
+            let id = client.receipts.enqueue(action: action, scope: scope, fields: fields,
+                                             effect: .none, pairingToken: token,
+                                             authorised: false).id
+            client.receipts.gaveUp(id)
+            return id
+        }
+    }
+
+    private func settle() {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+    }
+
+    /// The not-sent sheet's page in a window of its own.
+    private func onUnsentSheet(_ size: DynamicTypeSize = .large,
+                               _ check: (UIWindow) throws -> Void) throws {
+        let spoken = SpokenScreen.set(true)
+        defer { SpokenScreen.set(spoken ?? false) }
+        bars = []
+        let page = UnsentSheet(client: client, outbox: OutboxStore())
+            .environment(\.dynamicTypeSize, size)
+            .environment(\.lookProbe) { [weak self] part, frame in
+                if part == "discard-bar" { self?.bars.append(frame) }
+            }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: page)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        settle()
+        try check(window)
+    }
+
+    private func button(_ prefix: String, in window: UIWindow) -> NSObject? {
+        var found: NSObject?
+        BoardStageScreenTests.elements(window) { object in
+            if found == nil, object.accessibilityTraits.contains(.button),
+               object.accessibilityLabel?.hasPrefix(prefix) == true { found = object }
+        }
+        return found
+    }
+
+    private func tap(_ prefix: String, in window: UIWindow) throws {
+        XCTAssertTrue(try XCTUnwrap(button(prefix, in: window), "no button \(prefix)")
+            .accessibilityActivate(), prefix)
+        settle()
+    }
+
+    private func says(_ words: String, in window: UIWindow) -> Bool {
+        var found = false
+        BoardStageScreenTests.elements(window) { object in
+            if object.accessibilityLabel == words { found = true }
+        }
+        return found
+    }
+
+    private func scroller(in view: UIView) -> UIScrollView? {
+        if let found = view as? UIScrollView { return found }
+        for child in view.subviews {
+            if let found = scroller(in: child) { return found }
+        }
+        return nil
+    }
+
+    /// A Start the Mac put in line answers 409 with `queued`: it worked.
+    func testAStartPutInLineIsNotARefusal() {
+        let parse = { (json: String) in
+            PhoneActionResult.parse(data: Data(json.utf8), code: 409)
+        }
+        XCTAssertTrue(parse(#"{"ok": false, "detail": "Queued", "queued": true}"#).queued)
+        XCTAssertFalse(parse(#"{"ok": false, "detail": "Not allowed"}"#).queued)
     }
 
     /// Needs you takes the edge swipe while it stands and hands it back.

@@ -79,15 +79,10 @@ final class AgentsRulesTests: XCTestCase {
 
     func testTheEndWords() {
         func word(_ group: AgentsRules.Group, _ bucket: String, left: String = "",
-                  finish: String = "", turn: Bool = false) -> String {
+                  finish: String = "") -> String {
             AgentsRules.endWord(group: group, bucket: bucket, finishWord: finish,
-                                waited: "4 min", left: left, running: "12 min",
-                                yourTurn: turn).words
+                                waited: "4 min", left: left, running: "12 min").words
         }
-        XCTAssertEqual(word(.resting, "sleeping", turn: true), "Your turn")
-        XCTAssertEqual(word(.resting, "sleeping"), "")
-        XCTAssertEqual(word(.resting, "finished", turn: true), "Done")
-        XCTAssertEqual(word(.waiting, "waiting", turn: true), "4 min")
         XCTAssertEqual(word(.waiting, "waiting"), "4 min")
         XCTAssertEqual(word(.working, "running",
                             left: AgentsRules.timeLeft(remainingSeconds: 480, over: false)),
@@ -182,6 +177,17 @@ final class AgentsRulesTests: XCTestCase {
 /// The list itself, drawn.
 @MainActor
 final class AgentsListDrawnTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the screen's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
+
     func testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow() throws {
         let client = PhoneClient()
         client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data("""

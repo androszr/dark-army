@@ -55,7 +55,8 @@ final class BoardTileTests: XCTestCase {
 
     /// Where a one-line card draws its title and its state.
     private func line(_ card: BoardCard, _ facts: BoardTileFacts, width: CGFloat,
-                      hover: Bool = false) throws -> (title: CGRect, state: CGRect) {
+                      hover: Bool = false) throws
+    -> (title: CGRect, state: CGRect, project: CGFloat, needs: CGFloat) {
         _ = NSApplication.shared
         let frames = Frames()
         let window = DemoWindow(size: NSSize(width: width, height: 60)) {
@@ -65,7 +66,8 @@ final class BoardTileTests: XCTestCase {
         }
         defer { window.close() }
         window.settle(0.05)
-        return (try XCTUnwrap(frames.values["title:t"]), try XCTUnwrap(frames.values["state:t"]))
+        return (try XCTUnwrap(frames.values["title:t"]), try XCTUnwrap(frames.values["state:t"]),
+                frames.values["project:t"]?.width ?? 0, frames.values["needs:t"]?.width ?? 0)
     }
 
     private static let long = String(repeating: "Halve the made-up garden tests ", count: 8)
@@ -91,16 +93,35 @@ final class BoardTileTests: XCTestCase {
                     let scored = try line(card, one, width: width)
                     XCTAssertEqual(scored.title, drawn.title, at)
                     XCTAssertEqual(scored.state, drawn.state, at)
+                    if project {
+                        // The name whole, or the two letters alone.
+                        XCTAssertEqual(drawn.project, width < 500 ? 22 : 130, accuracy: 0.5, at)
+                    }
                     let end = width - 6 - BoardCardView.verbColumn - 8 - BoardCardView.hoverSlot - 8
                     if drawn.title.width < whole.title.width - 1 {
                         XCTAssertLessThanOrEqual(end - drawn.state.minX,
                                                  max(112, drawn.state.width + 24) + 0.5, at)
                     }
                     if drawn.state.width < whole.state.width - 1 {
-                        let used = drawn.title.maxX + (project ? 138 : 0)
+                        let used = drawn.title.maxX + (project ? drawn.project + 8 : 0)
                         XCTAssertLessThanOrEqual(drawn.state.minX - used, 24, at)
                     }
                 }
+            }
+        }
+        // What a card needs is said whole after the hand, or the hand is alone.
+        for title in [Self.long, "Tidy up"] {
+            let card = Self.card { $0.title = title }
+            var one = facts(card)
+            one.reading = Self.reading(.needsAnswer, tone: .needsYou,
+                                       short: "Waiting for your answer", detail: "Waiting 12 minutes.")
+            let whole = try line(card, one, width: 5000).needs
+            XCTAssertGreaterThan(whole, 100)
+            for width in [CGFloat(420), 700, 1000, 1400] {
+                let drawn = try line(card, one, width: width).needs
+                XCTAssertTrue(drawn < 24 || abs(drawn - whole) < 0.5, "\(width): \(drawn)")
+                if width == 420 { XCTAssertLessThan(drawn, 24) }
+                if width == 1400 { XCTAssertEqual(drawn, whole, accuracy: 0.5) }
             }
         }
     }
@@ -178,7 +199,7 @@ final class BoardTileTests: XCTestCase {
             }
             defer { window.close() }
             window.settle(0.1)
-            let labels = window.labels()
+            let labels = window.words()
             for words in ["abcdef0", "3 commits", "Review, fix and merge?", "Cancel",
                           "Reviewing the branch…", "No places are free."] {
                 XCTAssertTrue(labels.contains(words), "\(width) \(words): \(labels)")

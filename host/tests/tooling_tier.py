@@ -27,13 +27,14 @@ ALWAYS: tuple[str, ...] = (
     "host/pytest.ini", "host/conftest.py", "host/requirements",
     "host/tests/conftest.py", "host/tests/__init__.py",
     "host/tests/tooling_tier.py", "host/tests/state_fence.py",
-    "host/tests/balance.py", "host/tests/worker_share.py", "tools/run_tmp.py",
+    "host/tests/balance.py", "host/tests/gate_setup.py",
+    "host/tests/worker_share.py", "tools/run_tmp.py",
 )
 _GATE = (".claude/skills/buildidea/gate.sh",
          ".claude/skills/buildidea/low-priority.sh")
 _PACK = ("host/dark_army_menubar/agent_pack/",)
 _PACK_GATE = ("host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/",)
-_LINE = ("tools/suite_lock.py", "tools/phone_test_guard.py",
+_LINE = ("tools/suite_lock.py", "tools/quiet_mac.py", "tools/phone_test_guard.py",
          "tools/phone_run_check.py", "tools/phone_archive_check.py")
 _PICKER = ("tools/touched_tests.py", "host/tests/guard_tier.py",
            "host/tests/swift_pin_keep.py")
@@ -60,6 +61,7 @@ TOOLING: dict[str, tuple[str, ...]] = {
                                    "host/tests/fixtures/gate_logs/"),
     "test_landing_check.py": (*_GATE, *_LINE, *_PICKER, "tools/landing_check.py",
                               "tools/train_blame.py", "host/dark_army_daemon/merges.py"),
+    "test_quiet_mac.py": (*_LINE,),
     "test_run_tmp.py": (*_LINE,),
     "test_ship_brief_eval.py": (*_GATE, ".claude/agents/", "tools/ship_brief_eval.py",
                                 ".claude/skills/buildidea/templates/",

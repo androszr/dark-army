@@ -64,6 +64,10 @@ struct PhoneTerminalPane: View {
     /// opening one is a decision to type. The Comm tab says no — the
     /// keyboard waits for a tap on the grid, SwiftTerm's own tap.
     var keyboardOnOpen = true
+    /// The bar's Reconnect presses, beside the notice's own.
+    var reconnects = 0
+    /// Told whether the session has ended, so the bar drops its Reconnect.
+    var onEnded: (Bool) -> Void = { _ in }
 
     static let olderMacSentence = "This Mac's Dark Army is too old to stream a terminal."
 
@@ -99,7 +103,7 @@ struct PhoneTerminalPane: View {
                     // landed, so its first call is the first paint.
                     onSpoken: { spoken = $0; painted = true },
                     onPending: { pending = $0 },
-                    retries: retries,
+                    retries: retries + reconnects,
                     onFeed: { feed = $0 },
                     onCleared: {
                         painted = false
@@ -145,6 +149,16 @@ struct PhoneTerminalPane: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PhoneTerminalLook.background)
                 }
+                if exited {
+                    Text("This terminal has ended.")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PhoneTerminalLook.background)
+                }
                 // The away hint and the Mac's note sit **under** the
                 // grid, in the stack, never over it: as a bottom overlay
                 // they covered the last rows — which, with the keyboard
@@ -172,7 +186,7 @@ struct PhoneTerminalPane: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(PhoneTerminalLook.background)
                 }
-                if !note.isEmpty {
+                if !note.isEmpty, note != lostReason {
                     Text(note)
                         .font(Theme.mono(11))
                         .foregroundStyle(Theme.attention)
@@ -189,6 +203,7 @@ struct PhoneTerminalPane: View {
             for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(
             for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
+        .onChange(of: exited) { _, ended in onEnded(ended) }
         .onChange(of: agent.sessionId) { _, _ in
             title = ""
             note = ""
@@ -200,102 +215,88 @@ struct PhoneTerminalPane: View {
             rows = 0
             feed = nil
         }
+        // A terminal stays dark on a light phone, its header and notices too:
+        // those words stand on the dark ground.
+        .environment(\.colorScheme, .dark)
     }
 
-    /// Why the away terminal cannot be read, nil while it can or has ended.
+    /// Why the terminal cannot be read, nil while it can or has ended: the
+    /// away feed's reason, or at home a stream that stopped being retried.
+    /// Reconnect is drawn only beside a reason.
+    static func lostReason(exited: Bool, away: Bool, feed: AwayTerminalFeed.State?,
+                           linked: Bool, note: String) -> String? {
+        guard !exited else { return nil }
+        if away {
+            guard case .lost(let reason) = feed else { return nil }
+            return ReadTrouble.plain(reason)
+        }
+        return !linked && note == PhoneTerminalHost.Coordinator.unreachableNote ? note : nil
+    }
+
     private var lostReason: String? {
-        guard !exited, client.knowsItIsAway, case .lost(let reason) = feed else { return nil }
-        return ReadTrouble.plain(reason)
+        Self.lostReason(exited: exited, away: client.knowsItIsAway, feed: feed,
+                        linked: linked, note: note)
     }
 
     /// Centred over a grid with no words on it, scrolling at large sizes.
     private func centredTrouble(_ reason: String) -> some View {
         ViewThatFits(in: .vertical) {
-            troubleNotice(reason, title: true)
-            ScrollView { troubleNotice(reason, title: true) }
+            troubleNotice(reason)
+            ScrollView { troubleNotice(reason) }
         }
         .padding(.horizontal, 24)
     }
 
-    private func troubleNotice(_ reason: String, title: Bool = false) -> some View {
-        VStack(spacing: 8) {
-            if title {
-                Text(FetchedRule.failedTitle("The terminal"))
-                    .font(Theme.mono(13))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .accessibilityAddTraits(.isHeader)
+    private func troubleNotice(_ reason: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("The connection to the terminal was lost")
+                .lookFont(.strong)
+                .foregroundStyle(Look.text)
+                .accessibilityAddTraits(.isHeader)
+            Text("\(nickname) keeps working on your Mac.")
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+            if reason != PhoneTerminalHost.Coordinator.unreachableNote {
+                Text(reason)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.warning)
             }
-            Text(reason)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.attention)
-            DecryptButton("Try again") {
+            DecryptButton(action: {
                 PhoneAnalytics.shared.retryPressed()
                 retries += 1
+            }) {
+                Label("Reconnect", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(AlarmOutline(color: Theme.phosphor))
-            .frame(minHeight: 44)
+            .buttonStyle(.look(.main, wide: true))
         }
-        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(Look.Size.edge)
+        .lookGlass(in: RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous))
+        // The terminal is dark on a light phone too.
+        .environment(\.colorScheme, .dark)
     }
 
-    /// What the line is doing, in the header's third slot: the agent's
-    /// own ending first, then whether there is a feed at all.
-    private var state: String {
-        if exited { return "ended" }
-        if connecting { return "connecting" }
-        return linked ? "live" : "offline"
-    }
-
-    /// Away, waiting for the first piece of the screen.
-    private var connecting: Bool {
-        client.knowsItIsAway && client.snapshot.board.terminalStreamSupported
-            && !linked && (feed == .connecting || feed == nil)
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("# terminal")
-                .foregroundStyle(Theme.faint)
-            Text("·")
-                .foregroundStyle(Theme.faint)
-            Text(title.isEmpty ? (agent.nickname.isEmpty
-                                  ? String(agent.sessionId.prefix(8))
-                                  : agent.nickname)
-                               : title)
-                .foregroundStyle(Theme.phosphorBright)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("·")
-                .foregroundStyle(Theme.faint)
-            Text(state)
-                .foregroundStyle(exited || connecting ? Theme.dim
-                                        : (linked ? Theme.phosphor : Theme.alarm))
-            Spacer(minLength: 4)
-            if cols > 0 {
-                Text("\(cols)×\(rows)")
-                    .foregroundStyle(Theme.faint)
-            }
-            DecryptButton("−") { fontSize = max(PhoneTerminalLook.minFontSize, fontSize - 1) }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
-                .disabled(fontSize <= PhoneTerminalLook.minFontSize)
-                .accessibilityLabel("Smaller terminal text")
-            DecryptButton("+") { fontSize = min(PhoneTerminalLook.maxFontSize, fontSize + 1) }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
-                .disabled(fontSize >= PhoneTerminalLook.maxFontSize)
-                .accessibilityLabel("Larger terminal text")
-            if keyboardUp {
+    /// The bar above carries who this is and the text size; the pane keeps
+    /// only the way to put the keyboard away.
+    @ViewBuilder private var header: some View {
+        if keyboardUp {
+            HStack {
+                Spacer(minLength: 0)
                 DecryptButton(action: KeyboardHideButton.hide) {
                     Image(systemName: "keyboard.chevron.compact.down")
                 }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor))
+                .buttonStyle(.look(.plain, .small))
                 .accessibilityLabel("Hide keyboard")
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
         }
-        .font(Theme.mono(10))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.well)
-        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The agent's name, as the sheet's head says it; a terminal's own
+    /// title is whatever the program last wrote there.
+    private var nickname: String {
+        agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
     }
 }
 
@@ -481,7 +482,11 @@ struct PhoneTerminalHost: UIViewRepresentable {
         coordinator.setActive(active)
         if retries > coordinator.retries {
             coordinator.retries = retries
-            coordinator.askAgain()
+            if coordinator.away {
+                coordinator.askAgain()
+            } else {
+                coordinator.attach(session: coordinator.session)
+            }
         }
     }
 

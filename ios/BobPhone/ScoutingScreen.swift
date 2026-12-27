@@ -36,16 +36,19 @@ final class BorrowModel: ObservableObject {
 
     var list: ScoutingList { fetch.value ?? ScoutingList() }
 
-    func load(_ client: PhoneClient) async {
-        guard !handed else { return }
+    /// Whether the Mac answered with its list.
+    @discardableResult
+    func load(_ client: PhoneClient) async -> Bool {
+        guard !handed else { return true }
         let fetched = await client.scoutingList()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return false }
         let good = fetched?.available == true
         fetch.take(good ? fetched : nil, reason: good ? "" : (fetched?.detail ?? ""),
                    isEmpty: { $0.sources.isEmpty && $0.pending.isEmpty })
+        return good
     }
 
-    /// After a sent press: read until the chosen ideas read `planned`. What
+    /// After a sent press: read until the chosen ideas have left the list. What
     /// the reload does not confirm is said in the Mac's own words.
     func confirm(_ keys: [String], client: PhoneClient) async {
         sending = true
@@ -61,7 +64,8 @@ final class BorrowModel: ObservableObject {
                 refusal = note.text
                 return
             }
-            await load(client)
+            // A read that failed says nothing about the ideas.
+            guard await load(client) else { continue }
             let ideas = list.sources.flatMap(\.ideas)
             let states = Dictionary(ideas.map { ($0.key, $0.state) },
                                     uniquingKeysWith: { first, _ in first })

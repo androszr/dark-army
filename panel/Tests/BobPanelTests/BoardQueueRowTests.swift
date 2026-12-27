@@ -105,6 +105,9 @@ final class BoardQueueRowTests: XCTestCase {
         XCTAssertGreaterThan(second.minY, third.minY)
         XCTAssertLessThanOrEqual(next.maxY, heading.minY + 0.5)
         XCTAssertLessThan(heading.minY - next.maxY, 16, "nothing stands between them")
+        let score = try XCTUnwrap(frames.values["score:\(cards[1].id)"])
+        XCTAssertGreaterThan(score.width, 0)
+        XCTAssertTrue(second.contains(score), "the score stands on its own card's line")
     }
 
     /// Three cards start under their group; forty open at the foot, where the

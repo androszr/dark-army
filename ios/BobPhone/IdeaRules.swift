@@ -179,7 +179,7 @@ enum IdeaBarRule {
     /// there means a copy left and nothing answered, which is not the Mac
     /// having the idea.
     static func waitingWord(_ mark: String) -> String {
-        mark == "SENT" ? waitingForMac : mark
+        mark == "SENT" || mark == "NO ANSWER" ? waitingForMac : mark
     }
 
     static func face(_ page: IdeaPage, _ facts: IdeaFacts) -> IdeaBarFace {

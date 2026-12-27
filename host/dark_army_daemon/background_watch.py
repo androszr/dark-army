@@ -37,9 +37,9 @@ Three bounds, all deliberate:
 * **`PARK_MAX_SECONDS` is a ceiling on being wrong.** Over the longest thing a
   person here waits on in the background (a TestFlight archive, up to 45
   minutes), under the overnight outlier in the measurement. A task past it
-  no longer holds its session, marker or not. One exception, on proof: while
-  the session's own run is in the test line (`suite_line`), the caller asks
-  again with `LINE_PARK_MAX_SECONDS`.
+  no longer holds its session, marker or not. One exception, on proof: a
+  tool call still open while the session's own run is in the test line
+  (`suite_line`) is asked for again with `LINE_PARK_MAX_SECONDS`.
 * **Failure means "not running".** An unreadable, missing, oddly named or
   not-a-regular-file output returns nothing, because a hit here *suppresses*
   a card a person would otherwise be shown. This fails open, towards telling
@@ -78,7 +78,7 @@ from typing import Optional
 # And over a run that waited its hour in the test line and then ran its half
 # hour (`tools/suite_lock.py`): 31 of 1,506 runs passed the hour, none 75 min.
 PARK_MAX_SECONDS = 90 * 60
-# The ceiling while the session's run is proven to be in the test line: one
+# An open call's ceiling while its run is proven to be in the test line: one
 # command stood in it twice and was 1 h 52 min old and at work (26 Dec 2026).
 LINE_PARK_MAX_SECONDS = 4 * 60 * 60
 
@@ -268,8 +268,7 @@ def _launches(line: bytes):
                 break
 
 
-def launched(transcript_path: str, ceiling: Optional[float] = None
-             ) -> "dict[str, tuple[str, Optional[float]]]":
+def launched(transcript_path: str) -> "dict[str, tuple[str, Optional[float]]]":
     """Every background launch in the transcript's tail that has not been
     notified back: `{task_id: (claimed output path, launch time)}`.
 
@@ -278,7 +277,7 @@ def launched(transcript_path: str, ceiling: Optional[float] = None
     """
     if not transcript_path or "\x00" in transcript_path:
         return {}
-    tail = _read_window(transcript_path, ceiling=ceiling)
+    tail = _read_window(transcript_path)
     if not tail:
         return {}
     out: "dict[str, tuple[str, Optional[float]]]" = {}
@@ -293,17 +292,16 @@ def launched(transcript_path: str, ceiling: Optional[float] = None
 
 
 def still_running(task_id: str, claimed: str, launched_at: Optional[float],
-                  now: Optional[float] = None,
-                  ceiling: Optional[float] = None) -> bool:
+                  now: Optional[float] = None) -> bool:
     """Whether the task the transcript announced is still running.
 
     True only where every proof lines up: a launch time inside
-    `ceiling` (`PARK_MAX_SECONDS`), an output file at the one name the harness writes,
+    `PARK_MAX_SECONDS`, an output file at the one name the harness writes,
     and no exit marker on its tail. Everything else is "not running".
     """
     if launched_at is None:
         return False
-    if (now or time.time()) - launched_at > (ceiling or PARK_MAX_SECONDS):
+    if (now or time.time()) - launched_at > PARK_MAX_SECONDS:
         return False
     path = output_path(task_id, claimed)
     if path is None:
@@ -314,15 +312,14 @@ def still_running(task_id: str, claimed: str, launched_at: Optional[float],
     return EXIT_MARKER not in tail
 
 
-def running_tasks(transcript_path: str, now: Optional[float] = None,
-                  ceiling: Optional[float] = None) -> "list[str]":
+def running_tasks(transcript_path: str,
+                  now: Optional[float] = None) -> "list[str]":
     """The ids of this session's background tasks still running, in launch
     order — empty for anything that is not a Claude Code transcript."""
     return [
         task_id
-        for task_id, (claimed, at) in launched(
-            transcript_path, ceiling).items()
-        if still_running(task_id, claimed, at, now, ceiling)
+        for task_id, (claimed, at) in launched(transcript_path).items()
+        if still_running(task_id, claimed, at, now)
     ]
 
 
@@ -366,28 +363,26 @@ def _open_calls(transcript_path: str, ceiling: Optional[float] = None
 
 
 def judge_launches(launches: "dict[str, tuple[str, Optional[float]]]",
-                   now: Optional[float] = None,
-                   ceiling: Optional[float] = None
+                   now: Optional[float] = None
                    ) -> "tuple[list[str], bool, Optional[float]]":
     """What `launched()`'s answer says right now: `(running ids, whether any
     launch is visible, newest mtime among the output files that still
-    count)`. An output counts while its launch is inside `ceiling`
-    (`PARK_MAX_SECONDS`) or once it carries the exit marker: an expired command that goes on
+    count)`. An output counts while its launch is inside `PARK_MAX_SECONDS`
+    or once it carries the exit marker: an expired command that goes on
     writing (a server, `tail -f`) is evidence of nothing.
 
     Split from the read so a caller may remember the launches of a file that
     has not changed; the output files are looked at afresh every time."""
     now = now or time.time()
-    ceiling = ceiling or PARK_MAX_SECONDS
     running: "list[str]" = []
     newest: Optional[float] = None
     for task_id, (claimed, at) in launches.items():
-        if still_running(task_id, claimed, at, now, ceiling):
+        if still_running(task_id, claimed, at, now):
             running.append(task_id)
         path = output_path(task_id, claimed)
         if path is None:
             continue
-        if at is None or now - at > ceiling:
+        if at is None or now - at > PARK_MAX_SECONDS:
             tail = _read_tail(path, OUTPUT_TAIL_BYTES)
             if tail is None or EXIT_MARKER not in tail:
                 continue

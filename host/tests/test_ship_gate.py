@@ -24,6 +24,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_setup import quick_toolchain  # noqa: F401  (a fixture)
+
+pytestmark = pytest.mark.usefixtures("quick_toolchain")
+
 REPO = Path(__file__).resolve().parents[2]
 GATE = REPO / ".claude/skills/buildidea/gate.sh"
 PYTEST = Path(sys.executable).with_name("pytest")
@@ -68,7 +72,7 @@ def _template_repo(tmp_path_factory) -> tuple[Path, str]:
     (repo / "host" / "tests").mkdir(parents=True)
     (repo / "host/tests/test_thing.py").write_text(
         "def test_a():\n    assert True\n\n\ndef test_b():\n    assert False\n", encoding="utf-8")
-    _git(repo, "init", "-q", ".")
+    _git(repo, "init", "-q", "--template=", ".")
     _git(repo, "config", "core.trustctime", "false")
     _git(repo, "config", "core.checkStat", "minimal")
     # No detached `git maintenance run` racing the copy (`test_merge_card`).
@@ -93,8 +97,9 @@ def run(tmp_path: Path, _template_repo):
     (scratch / "pre-ship-status.txt").write_text("", encoding="utf-8")
     (scratch / "ship-delta-paths.txt").write_text("host/dark_army_daemon/other.py\n", encoding="utf-8")
     (scratch / "ship-delta.patch").write_text("+one\n+two\n-three\n", encoding="utf-8")
-    yield repo, scratch
-    _gate(repo, scratch, "baseline", "--remove")
+    # A baseline worktree a test leaves lives in `tmp_path` like all the rest,
+    # so nothing is run to take it down.
+    return repo, scratch
 
 
 def _ledger(scratch: Path) -> list[dict]:

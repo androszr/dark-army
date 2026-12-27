@@ -262,7 +262,9 @@ final class CardCacheStore: ObservableObject {
         let now = Date().timeIntervalSince1970
         let listed = Set(board.cards.map(\.id))
         var dropped = false
-        for id in cards.keys where !listed.contains(id) {
+        // A card that has not reached the phone yet is not a card that is gone.
+        let whole = !board.isStillArriving
+        for id in cards.keys where whole && !listed.contains(id) {
             cards[id] = nil
             dropped = true
             if let url = planURL(id) { try? fm.removeItem(at: url) }

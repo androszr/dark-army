@@ -185,6 +185,24 @@ any revised column, a review, merge work and a Done card's `lead_label`
 (`_done_view_now`). `BoardStore.done_tokens()` reads both
 under one lock, so they can never disagree about which cards exist.
 
+**The phone reads every page** (`PhoneClient.readFinished`, shared by the
+Board and History): the first is drawn at once where nothing is held, the
+stamps kept are the first page's, and a read that stops half way keeps what
+is held and says Done did not load.
+
+## `open_cards` is a sealed read
+
+`log`'s sibling and `log`'s rule: no lease, no `remote_activity`, on both
+sealed doors. It serves the open cards the check-in had no room for
+(`docs/transport-contract.md`, *A board too big for one check-in*), in the
+row shape that check-in uses: `available`, `token`, `cards`, `more`,
+`next_offset`, one page inside `CARD_SYNC_MAX_BYTES`. The payload is an integer
+`offset`; anything else is a 400. `token` equals the board's
+`cards_left_out.token`; a phone that sees it move between two pages starts
+again. An older Mac answers 404 and is never asked, because it publishes no
+`cards_left_out`. **The `card` read carries `listed`** beside `cards`: the
+board's own row for that card, whole.
+
 ## `bearings` is a sealed read
 
 **`bearings` is a sealed read**, `log`'s sibling and `log`'s rule:

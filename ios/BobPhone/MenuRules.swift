@@ -26,6 +26,8 @@ enum MenuRules {
         var mapLine = ""
         var comm = false
         var commLine = ""
+        /// The Mac's open alerts, for the Settings row's line.
+        var openAlerts = 0
 
         init(macLine: String = "") { self.macLine = macLine }
     }
@@ -37,7 +39,12 @@ enum MenuRules {
         let line: String
     }
 
-    static let settingsLine = "This phone, your Mac and pairing"
+    static let settingsLine = "Connection, look, access"
+
+    static func settings(openAlerts: Int) -> String {
+        guard openAlerts > 0 else { return settingsLine }
+        return openAlerts == 1 ? "1 alert to look at" : "\(openAlerts) alerts to look at"
+    }
 
     /// Whether the word still opens a page of the Menu. A row that only takes
     /// people to a tab is gone without an edit here.
@@ -80,7 +87,8 @@ enum MenuRules {
             back.append(Item(id: id, title: title, line: line))
         }
         let mac = [Item(id: "yourMac", title: "Your Mac", line: f.macLine),
-                   Item(id: "settings", title: "Settings", line: settingsLine)]
+                   Item(id: "settings", title: "Settings",
+                        line: settings(openAlerts: f.openAlerts))]
         return [work, back, mac].filter { !$0.isEmpty }
     }
 

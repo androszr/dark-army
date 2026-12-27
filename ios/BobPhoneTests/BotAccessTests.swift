@@ -117,4 +117,28 @@ final class BotAccessTests: XCTestCase {
         // Every other verb keeps its ordinary rule.
         XCTAssertFalse(ReceiptLedger.evidenceBeforeSending(.none, in: snapshot))
     }
+
+    // MARK: - time left
+
+    func testTimeLeftAndShareForEachMode() {
+        let cases: [(String, Double)] = [("1h", 3600), ("6h", 21600), ("24h", 86400)]
+        for (mode, total) in cases {
+            XCTAssertEqual(BotAccessRules.share(mode: mode, until: now + total / 2, now: now), 0.5)
+            XCTAssertNotNil(BotAccessRules.timeLeft(mode: mode, until: now + 60, now: now))
+        }
+        XCTAssertEqual(BotAccessRules.timeLeft(mode: "1h", until: now + 42 * 60, now: now),
+                       "42 min")
+        XCTAssertEqual(BotAccessRules.timeLeft(mode: "6h", until: now + 2 * 3600, now: now), "2 h")
+        XCTAssertEqual(BotAccessRules.timeLeft(mode: "24h", until: now + 3660, now: now),
+                       "1 h 1 min")
+    }
+
+    func testNoTimerPastItsEndAndAnUnknownWordSayNothing() {
+        for mode in ["off", "forever", "9h", ""] {
+            XCTAssertNil(BotAccessRules.timeLeft(mode: mode, until: now + 60, now: now))
+            XCTAssertNil(BotAccessRules.share(mode: mode, until: now + 60, now: now))
+        }
+        XCTAssertNil(BotAccessRules.timeLeft(mode: "1h", until: now - 1, now: now))
+        XCTAssertNil(BotAccessRules.share(mode: "1h", until: now - 1, now: now))
+    }
 }

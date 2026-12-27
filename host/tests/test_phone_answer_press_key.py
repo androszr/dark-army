@@ -29,13 +29,13 @@ def test_the_pressed_control_is_read_off_the_queue_when_state_is_gone():
 def test_the_rule_maps_every_verb_the_box_sends_to_its_own_key():
     box = (PHONE / "AnswerBox.swift").read_text()
     rule = box[box.index("enum AnswerPressKey"):]
-    # The keys `send(key:)` is called with, each derivable from the press.
     for key in ('"opt:\\(index)"', '"all"', '"reply:\\(text)"', '"send"'):
         assert key in rule, key
     assert 'fields["question_id"] == questionId' in rule
-    for sent in ('send(key: "opt:\\(index)"', 'send(key: "all"',
-                 'send(key: "reply:\\(label)"', 'send(key: "send"'):
-        assert sent in box, sent
+    # The offered reply buttons are the ones that wear their own mark; an
+    # answer is drawn as held, then sent, by `AskPress`.
+    assert 'sendingKey = busy ? "reply:\\(label)" : nil' in box
+    assert "AnswerPressKey.key(action: receipt.action" in box
 
 
 def test_the_client_hands_out_the_marked_press():

@@ -95,7 +95,11 @@ stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the
 Board with nowhere behind does nothing. The opening rule stands aside when a
 banner, a card, the talk bubble or a menu moved the window while it was away
 (`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
-that agent's tab. A refused Chief or Support open is said under the row, or as
+that agent's tab, and skips a place whose conversation has closed
+(`WindowNav.isOpen`). One that closes while it is on show, or a Lead's that
+Back returns to, says **This conversation has closed.** with a button to open
+it or the main Lead, and draws no composer
+(`PanelView.conversationClosed`): never another agent's conversation. A refused Chief or Support open is said under the row, or as
 a banner while the sidebar is folded. A picked agent chooses its place before
 the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
 terminal place on Terminals when its terminal is hosted, else on the Board;
@@ -603,7 +607,8 @@ drawn over the board and takes no press.
 
 In `docs/context-panel.md`, the board's drawing. A line's title and state share the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
 the shorter is drawn whole and the other gets the rest, so nothing is cut beside empty room. Short states share a column (112pt; 48 in the Queue, where the
-short one is "Ready"). Resting the pointer on a title shows it whole.
+short one is "Ready"). In a narrow line the project's name goes first and its two letters stay, and the words after the red hand are whole or absent. Resting the
+pointer on a title shows it whole, with both of those.
 
 **The score is on every form** as a quiet "P 97": in the slot Jump and the three dots appear in, so it costs the words nothing and gives way under the pointer
 or the keyboard; before the state in the Queue, which has no such slot. "" is not scored and draws nothing, "0" is a score, and VoiceOver hears "priority 97"
@@ -691,20 +696,13 @@ the footer's `dispatchError`, once. Pinned by
 
 ## The Agents page
 
-The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`,
-`AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
-Active, Recently finished, Abandoned, an empty group left out
-(`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and
-the Chief Agent's own sessions stay out by its one rule. Live rows stand in
-start order and never move; the records stand newest first. Only Abandoned
-starts rolled up. A row names its project where the list mixes several. The
-sidebar's number is the live sessions listed. A press opens the agent over the
-page and Back returns to it, with that row in view (`WindowNav.lastAgent`); with
-an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change
-the project filter, which would take the other projects' rows off the list.
-A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a
-refusal is said under that row. With nothing to list it is a `LookEmptyPage`.
-The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
+The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`, `AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
+Active, Recently finished, Abandoned, an empty group left out (`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and the Chief Agent's
+own sessions stay out by its one rule. Live rows stand in start order and never move; the records stand newest first. Only Abandoned starts rolled up. A row
+names its project where the list mixes several. The sidebar's number is the live sessions listed. A press opens the agent over the page and Back returns to it,
+with that row in view (`WindowNav.lastAgent`); with an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change the project filter, which
+would take the other projects' rows off the list. A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a refusal is said under that row.
+With nothing to list it is a `LookEmptyPage`. The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
 
 ## The Terminals view
 
@@ -846,28 +844,17 @@ from the row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 
-(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved
-mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar**
-on top of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the
-project and the two assistants (Codex is always on); none of those controls is
-drawn twice. Under the bar, in the mock-up's order: the headline sentence and
-its sub line, three large figures each with a line for the change against the
-previous range, the trend chart (waiting for you in amber, agent working in
-green, release lines dotted, shaded spans where a rule fired) with cards
-finished per day under it and its source line, **What to do next**, then
-*Where an average card's time goes* beside *Tokens per finished card* (stacked
-when narrow, `HistoryDeskLayout.wideThreshold`); then *By project* (pressing
-sets the project filter), *By model*, *Helpers* (the project's own list under a
-project, never the machine's), *Skills*, *Rhythm* and *Limits*, and the
-acceptance and footnote lines. Every word and number above the lower panels is
-the daemon's (`Insights.Report`), drawn verbatim. The per-day card list, its
-cost drill-in, the costliest-cards list, the person switch and the four chart
-modes are gone. The phone's History puts the same insights above the week
-(`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a
-large title, a two-by-two tile grid, the chart with an axis and an average
-line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(`
-is capped at two in `test_phone_sheets.py`) and the costliest cards; its
-payload is sealed and carries no card title, so a card is named by its id.
+(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar** on top
+of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the project and the two assistants (Codex is always on); none of those controls is drawn twice.
+Under the bar, in the mock-up's order: the headline sentence and its sub line, three large figures each with a line for the change against the previous range,
+the trend chart (waiting for you in amber, agent working in green, release lines dotted, shaded spans where a rule fired) with cards finished per day under it
+and its source line, **What to do next**, then *Where an average card's time goes* beside *Tokens per finished card* (stacked when narrow,
+`HistoryDeskLayout.wideThreshold`); then *By project* (pressing sets the project filter), *By model*, *Helpers* (the project's own list under a project, never
+the machine's), *Skills*, *Rhythm* and *Limits*, and the acceptance and footnote lines. Every word and number above the lower panels is the daemon's
+(`Insights.Report`), drawn verbatim. The per-day card list, its cost drill-in, the costliest-cards list, the person switch and the four chart modes are gone.
+The phone's History puts the same insights above the week (`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a large title, a
+two-by-two tile grid, the chart with an axis and an average line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(` is capped at two in
+`test_phone_sheets.py`) and the costliest cards; its payload is sealed and carries no card title, so a card is named by its id.
 
 ## The dashboard is live and follows the project rail
 

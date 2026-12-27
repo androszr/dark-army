@@ -214,7 +214,11 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch):
     await d.answer_card_by_session("rm-2", "VERDICT: STOP — it is unsafe\n\nx")
     # Its verdict is on the card, so its own terminal asks nobody ...
     assert d._card_verdict("rm-2", stop) == ("", True)
-    # ... a machine's line does not change that, and typing to it does.
+    # ... unless that turn asks something too, or its reminder follows one.
+    assert d._card_verdict("rm-2", dict(stop, asks_person=True)) == ("", False)
+    assert d._card_verdict("rm-2", dict(stop, hook="Notification")) == ("", False)
+    assert d._card_verdict("rm-2", stop) == ("", True)
+    # A machine's line does not change that, and typing to it does.
     typed = {"event": "dismiss", "hook": "UserPromptSubmit",
              "session_id": "rm-2"}
     await d._handle_message(dict(typed, machine_prompt=True))

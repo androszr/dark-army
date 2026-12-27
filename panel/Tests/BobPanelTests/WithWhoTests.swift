@@ -1,4 +1,3 @@
-import SwiftUI
 import XCTest
 @testable import BobPanel
 
@@ -24,13 +23,6 @@ final class WithWhoTests: XCTestCase {
     func testTheWords() throws {
         XCTAssertEqual(ProcessRow.withWords("Bravo"), "with Bravo")
         XCTAssertEqual(ProcessRow.withWords(""), "")
-        for (json, words) in [(#""your_turn": true"#, "your turn"), (#""your_turn": 7"#, ""),
-                              (#""project": "app""#, ""),
-                              (#""your_turn": true, "with_who": "Bravo""#, "with Bravo")] {
-            XCTAssertEqual(ProcessRow.quietWords(try agent("{\"session_id\": \"s\", \(json)}")),
-                           words)
-        }
-        XCTAssertEqual(NeedsYouBand<EmptyView>.kind(permission: false, choices: false), "STOPPED")
     }
 
     func testTheWorkLineStartsWithTheName() throws {

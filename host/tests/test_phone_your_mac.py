@@ -151,7 +151,7 @@ show("zero", zero)
     out = _run(tmp_path, ["PhoneLanding.swift", "MenuRules.swift"], harness)
     lines = dict(line.split(" ", 1) for line in out.strip().splitlines())
     assert lines["bare"] == ("yourMac=Connected;"
-                             "settings=This phone, your Mac and pairing")
+                             "settings=Connection, look, access")
     first, second, third = lines["full"].split("|")
     assert first == ("plans=1 plan waits for approval;autopilot=1 running;"
                      "checks=2 open;magpie=Last link sent 07:59")

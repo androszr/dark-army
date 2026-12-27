@@ -25,7 +25,6 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     # CLAUDE.md, *Shared rules are byte-pinned across clients*.
     "BoardRowFold": (_T + "test_board_rows.py",),
     "BoardEpics": (_T + "test_board_epics_pin.py",),
-    "DetailTab": (_T + "test_detail_tabs.py",),
     "TerminalWhereabouts": (_T + "test_detail_tabs.py",),
     "CardSections": (_T + "test_card_sections.py",),
     "CardTimeline": (_T + "test_card_timeline.py",),
@@ -61,6 +60,7 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "BoardQueueRules": (_T + "test_mac_board_columns.py",),
     "MergeRunRule": (_T + "test_mac_board_lines.py",),
     # The other invariants a Swift-reading test guards.
+    "DetailTab": (_T + "test_detail_tabs.py",),
     "CardActionWeight": (_T + "test_card_action_weight.py",
                          _T + "test_phone_parity_verbs.py"),
     "product name": (_T + "test_product_name.py",),

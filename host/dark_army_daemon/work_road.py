@@ -41,6 +41,8 @@ _STOPPED = {
     "unsaved": "Unsaved edits on main are in its way. Open the card to fix it.",
     "folder_dirty": "Its folder holds uncommitted work. Open the card to fix it.",
 }
+#: A card under Building whose own commands step back for another's merge.
+SLOWED = "Slowed down while another card is tested for its merge"
 #: Kinds that are not built and merged: a scout writes a report, a goal plans.
 _OFF_ROAD = ("scout", "goal")
 
@@ -168,9 +170,10 @@ def headline(road: dict, *, holds_queue: bool, paused: str, oldest: float,
 
 def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
             holds_queue: bool = False, paused: str = "", log_lines=(),
-            test_line=None, now: float) -> dict:
+            test_line=None, slowed=frozenset(), now: float) -> dict:
     """One project's road. `cards` are the board's own published cards,
-    `done_cards` the store's finished ones, `places` its `queue_lines` entry."""
+    `done_cards` the store's finished ones, `places` its `queue_lines` entry,
+    `slowed` the short ids of the cards slowed for a merge."""
     cards = [c for c in cards if str(c.get("project") or "") == project]
     done_cards = [c for c in done_cards if str(c.get("project") or "") == project]
     said = {c.get("id"): c for c in cards}
@@ -203,10 +206,12 @@ def compose(project: str, cards, done_cards, *, places: dict, held: str = "",
         "building": {
             "count": int(places.get("taken") or 0),
             "limit": int(places.get("places") or 0),
-            # A line only on a card nobody works on: it takes no place.
+            # A line on a card nobody works on (it takes no place), or one
+            # slowed while another is tested.
             "cards": [row(c, c.get("dispatched_at"),
                           "Nobody is working on it now"
-                          if c.get("being_worked") is False else "")
+                          if c.get("being_worked") is False else
+                          SLOWED if str(c.get("id") or "")[:8] in slowed else "")
                       for c in building[:ROW_CAP]]},
         "merge": {
             "count": len(waiting), "hours": hours,
