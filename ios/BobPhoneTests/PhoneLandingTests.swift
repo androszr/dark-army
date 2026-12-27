@@ -27,6 +27,7 @@ final class PhoneLandingTests: XCTestCase {
         XCTAssertEqual(link("usage"), Spot(tab: "dashboard", usage: true))
         XCTAssertEqual(link("menu"), Spot(tab: "dashboard", menu: true))
         XCTAssertEqual(link("comm"), Spot(tab: "fleet", agents: "comm"))
+        XCTAssertEqual(link("catchup"), Spot(tab: "fleet", agents: "catchup"))
         XCTAssertNil(link("nonsense"))
         XCTAssertNil(link(""))
     }
@@ -126,6 +127,7 @@ final class PhoneLandingTests: XCTestCase {
                        Spot(tab: "fleet", agents: "terminals"))
         XCTAssertEqual(place("terminals"), Spot(tab: "fleet", agents: "terminals"))
         XCTAssertEqual(place("fleet", "unknown"), Spot(tab: "fleet"))
+        XCTAssertEqual(place("fleet", "catchup"), Spot(tab: "fleet", agents: "catchup"))
         for tab in ["dashboard", "chief", "board", "fleet", "search"] {
             XCTAssertEqual(place(tab), Spot(tab: tab), tab)
         }
@@ -142,6 +144,13 @@ final class PhoneLandingTests: XCTestCase {
                        Spot(tab: "chief", menu: true, settings: true))
         XCTAssertEqual(place("menu", "", "profile"),
                        Spot(tab: "dashboard", menu: true, settings: true))
+    }
+
+    /// A build before this one saved the Catch up list as a sheet.
+    func testTheOldSavedCatchUpSheetOpensThePage() {
+        XCTAssertTrue(PhoneLanding.isCatchUpSheet(kind: "catchUp", key: "all"))
+        XCTAssertFalse(PhoneLanding.isCatchUpSheet(kind: "catchUp", key: "r1"))
+        XCTAssertFalse(PhoneLanding.isCatchUpSheet(kind: "card", key: "all"))
     }
 
     /// A draft must be stamped with a tab that has a root, or it never reopens.

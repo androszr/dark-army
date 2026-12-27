@@ -136,6 +136,79 @@ def _memberships_of(facts):
     return tuple(out)
 
 
+def _project_report(snapshot, *, start, end, as_of, limit, offset, sort, **rest):
+    """``metrics.build_report`` for a whole project or every project, fed one
+    episode and one card at a time. It reads every row it is given once per
+    episode, and a project's samples run to hundreds of thousands; handed
+    only the rows that can count, it gives the same numbers. The observed
+    time (a union over all cards for review) is its own single pass."""
+    spans, episodes = snapshot["spans"], snapshot["episodes"]
+    cards = snapshot["cards"]
+    report = metrics.build_report(
+        start=start, end=end, as_of=as_of, limit=limit, offset=offset,
+        sort=sort, cards={}, episodes=[], spans=spans, boundaries=[],
+        attempts=[], **rest)
+    of_episode, gaps_of_card, of_card = {}, {}, {}
+    for span in spans:
+        of_card.setdefault(span.get("card_id"), []).append(span)
+        if span.get("episode_id") in (None, ""):
+            if span.get("coverage") == "gap":
+                gaps_of_card.setdefault(span.get("card_id"), []).append(span)
+        else:
+            of_episode.setdefault(int(span["episode_id"]), []).append(span)
+    bounds = {}
+    for row in snapshot["boundaries"]:
+        bounds.setdefault(row.get("episode_id"), []).append(row)
+    durations = {category: [] for category in metrics.CATEGORIES}
+    counted = {category: set() for category in metrics.CATEGORIES}
+    episodes_of_card = {}
+    for episode in episodes:
+        episodes_of_card.setdefault(episode.get("card_id"), []).append(episode)
+        kind = str(episode.get("kind") or "")
+        category = "review" if kind == "manual_check" else kind
+        if category not in durations:
+            continue
+        one = metrics.category_summary(
+            category, [episode],
+            of_episode.get(int(episode["id"]), [])
+            + gaps_of_card.get(episode.get("card_id"), []),
+            bounds.get(episode["id"], []), start, as_of)
+        total = report["summaries"][category]
+        for key in ("n", "N", "open", "cancelled", "partial", "unknown",
+                    "left_censored"):
+            total[key] += one[key]
+        for key, value in one["carry_in"].items():
+            total["carry_in"][key] += value
+        if one["n"]:
+            durations[category].append(one["p50"])
+        if one["N"]:
+            counted[category].add(episode.get("card_id"))
+    for category, total in report["summaries"].items():
+        values = durations[category]
+        total["cards"] = len(counted[category])
+        total["sample_count"] = total["n"]
+        if total["N"]:
+            total["coverage"] = total["n"] / total["N"]
+        if values:
+            total["p50"] = metrics.nearest_rank(values, 0.5)
+            total["p90"] = metrics.nearest_rank(values, 0.9)
+            total["min"] = min(values)
+            total["max"] = max(values)
+            total["buckets"] = metrics.histogram(values)
+    if not rest.get("available", True):
+        return report
+    rows = []
+    for card_id, meta in cards.items():
+        rows += metrics._delayed_cards(
+            {card_id: meta}, of_card.get(card_id, []),
+            episodes_of_card.get(card_id, []), start, as_of, report["sort"],
+            snapshot["deleted_ids"])
+    rows.sort(key=lambda r: (-float(r["period_observed"] or 0.0), r["card_id"]))
+    report["cards"] = rows[offset:offset + limit]
+    report["next_offset"] = offset + limit if len(rows) > offset + limit else None
+    return report
+
+
 class LifecycleStoreMixin:
     def _connect_lifecycle(self):
         self._conn.executescript(SCHEMA)
@@ -1016,7 +1089,8 @@ class LifecycleStoreMixin:
         }
 
     def lifecycle_report(self, *, root=None, card_id=None, start, end, as_of=None,
-                         limit=25, offset=0, sort="queue", generation=None, now=None):
+                         limit=25, offset=0, sort="queue", generation=None, now=None,
+                         every_root=False):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("limit must be 1..100 and offset nonnegative")
         if type(offset) is not int or offset < 0:
@@ -1044,18 +1118,17 @@ class LifecycleStoreMixin:
                 else:
                     root = meta["root"]
                     snapshot = self._snapshot_locked(root=root, card_id=card_id)
+            elif every_root:
+                snapshot = self._every_root_snapshot_locked()
             else:
                 root = str(Path(root).resolve()) if root else ""
                 snapshot = self._snapshot_locked(root=root, card_id="")
             snapshot["generation"] = gen
             snapshot["now"] = now
             snapshot["unavailable"] = unavailable
-        report = metrics.build_report(
+        facts = dict(
             root=snapshot["root"], card_id=snapshot["card_id"],
-            start=start, end=end, as_of=as_of, now=now,
-            cards=snapshot["cards"], episodes=snapshot["episodes"],
-            spans=snapshot["spans"], boundaries=snapshot["boundaries"],
-            attempts=snapshot["attempts"], generation=gen,
+            start=start, end=end, as_of=as_of, now=now, generation=gen,
             tracking_since=snapshot["tracking_since"],
             retention=snapshot["retention"],
             deleted_ids=snapshot["deleted_ids"],
@@ -1064,7 +1137,12 @@ class LifecycleStoreMixin:
             measurements_available=not unavailable,
             reason="" if not unavailable else "lifecycle collection is unavailable",
         )
-        return report
+        if not card_id:
+            return _project_report(snapshot, **facts)
+        return metrics.build_report(
+            cards=snapshot["cards"], episodes=snapshot["episodes"],
+            spans=snapshot["spans"], boundaries=snapshot["boundaries"],
+            attempts=snapshot["attempts"], **facts)
 
     def lifecycle_insight_facts(self, *, root="", since, until):
         """What History's insights read, under one lock: the cards whose
@@ -1181,6 +1259,41 @@ class LifecycleStoreMixin:
             "episodes": episodes, "spans": spans, "boundaries": boundaries,
             "attempts": attempts, "tracking_since": tracking,
             "retention": retention, "deleted_ids": deleted,
+        }
+
+    def _every_root_snapshot_locked(self):
+        """Every project at once, joined to the cards table rather than
+        named in one long list, and only what a report with no card reads
+        (no attempts: those are a card timeline's)."""
+        cards = {r["card_id"]: dict(r) for r in self._conn.execute(
+            "SELECT * FROM lifecycle_cards")}
+        if not cards:
+            return self._empty_snapshot("", "")
+
+        def joined(table, order):
+            return [dict(r) for r in self._conn.execute(
+                f"SELECT t.* FROM {table} t JOIN lifecycle_cards c "
+                f"ON c.card_id=t.card_id ORDER BY {order}")]
+
+        retention = {}
+        for row in self._conn.execute(
+                "SELECT category, SUM(expired_count) AS n, SUM(expired_seconds) AS s "
+                "FROM lifecycle_retention GROUP BY category"):
+            retention[row["category"]] = {
+                "expired_count": int(row["n"] or 0),
+                "expired_seconds": float(row["s"] or 0),
+            }
+        return {
+            "root": "", "card_id": "", "cards": cards,
+            "episodes": joined("lifecycle_episodes", "t.id"),
+            "spans": joined("lifecycle_spans", "t.id"),
+            "boundaries": joined("lifecycle_boundaries", "t.ts, t.id"),
+            "attempts": [],
+            "tracking_since": min((c["tracking_since"] for c in cards.values()),
+                                  default=None),
+            "retention": retention,
+            "deleted_ids": {cid for cid, meta in cards.items()
+                            if meta.get("deleted_at")},
         }
 
     def lifecycle_prune(self, *, now=None, keep_days=None):

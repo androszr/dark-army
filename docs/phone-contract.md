@@ -45,8 +45,9 @@ for every account*).
 
 ## The phone opens a card, not a screen
 
-Agent details, board cards, Catch up, saved decisions, changed files and
-notifications share one sheet presenter on `ContentView`. `PhoneSheetRouter`
+Agent details, board cards, saved decisions, changed files and
+notifications share one sheet presenter on `ContentView` (Catch up is a page,
+*Catch up is one list*, below). `PhoneSheetRouter`
 keeps at most three subjects: following a link appends, the same subject
 refreshes, and a fourth replaces the top. Back removes one subject; Close or
 a swipe clears the trail. A notification tap resets it to that receipt.
@@ -98,13 +99,13 @@ still settles. These two effects are never judged "already landed" before sendin
 
 | Subject | Ordinary text | Accessibility text |
 |---|---|---|
-| Agent | Medium, draggable to large | Large only |
+| Agent, past question (`decision`) | Medium, draggable to large | Large only |
 | Card in In progress | Medium, draggable to large | Large only |
-| Card in Prep, Backlog or Done, Catch up, decision, changed file, notification | Large only | Large only |
+| Card in Prep, Backlog or Done, changed file, notification | Large only | Large only |
 
 `PhoneSheet.swift` holds the five Foundation-only rules on `PhoneSheetKind`;
-`answers(_:column:)` names the two answering cases, the agent and a card in
-In progress, and the card's column is the one subject fact the table reads.
+`answers(_:column:)` names the answering cases, the agent, a past question and a
+card in In progress, and the card's column is the one subject fact the table reads.
 `PhoneSheet` exposes them without re-deriving them. A keyboard opening grows
 the sheet to large; the terminal cover's keyboard leaves the sheet height
 alone, and hiding a keyboard never shrinks the sheet automatically. Changing
@@ -503,8 +504,8 @@ Pinned by `host/tests/test_phone_card_batch_rank.py`.
 ## One decision list
 
 Needs you is the live decision list, not a second waiting-only feed and not
-Catch up (Catch up remains a historical episode list behind its own link,
-which is a row at the foot of **Agents**, not above the decisions). Each subject is
+Catch up (Catch up is the history, a page behind one row at the foot of
+**Agents**, not above the decisions). Each subject is
 one row: `s:<sessionId>`, `c:<cardId>`, `r:<run id>` (a review run waiting on
 picks) or `p:<root>` (a project whose automatic starts are paused), stable as
 the reason changes.
@@ -1061,6 +1062,7 @@ it behind the face check.
 | `chief`, `board`, `search` | that tab; `worktrees` the Board |
 | `compose` | the new idea's sheet over the Board |
 | `fleet` | the Agents tab |
+| `catchup` | the Agents tab with Catch up pushed |
 | `terminals` | the Agents tab, showing only agents with a terminal |
 | `usage` | the Dashboard, its usage sheet open |
 | `menu` | the Menu over the Dashboard |
@@ -1075,7 +1077,9 @@ page saved by an older build lands the same way; a place written here saves
 
 A saved place with `tab: "menu"` opens the Menu over its `menuHost`; a section
 `fleet` there opens the Agents tab, a section `comm` the Agents tab with the
-leads' chat pushed, a section `terminals` Agents with that filter on, and `push: "profile"` opens Settings. A
+leads' chat pushed, a section `terminals` Agents with that filter on, a section
+`catchup` Agents with Catch up pushed (a place an older build saved with Catch
+up as its first sheet lands the same way), and `push: "profile"` opens Settings. A
 draft stamped with a tab that has no root (`menu`, `comm`, `search`) reopens on
 the Dashboard (`composerTab`). Any link closes an open Menu.
 
@@ -1917,8 +1921,8 @@ the foreground drain refuses and `bank` keeps accepting, so the pairing
 the old Mac's entries under the new token; the cold launch and the gate's
 `.restart` lose nothing because the unlock block drains before it calls
 `start`, and a same-token restart keeps the bank. **Catch up reads it when the Mac is out of reach**: with
-`offline || client.status != .live`, a `NOTIFICATIONS SEEN ON THIS PHONE`
-section under `HeldPictureBanner` (its tail the fleet's rule: `checking
+`offline || client.status != .live`, a *Notifications this phone saw*
+group under `HeldPictureBanner` (its tail the fleet's rule: `checking
 with the Mac` until `status == .unreachable`) lists
 `notificationLog.entries` newest first (title, second line, `FleetAge` age,
 one `spoken` sentence), each row a `DecryptButton` that resolves through
@@ -2096,7 +2100,7 @@ once; the trail waits for a picture (`generatedAt != 0`, the held one or the
 first live one) — or is dropped, its text kept, the moment the person
 moves off the restored tab or section first — and is cut by
 `PhonePlaceRules.cut`: from the bottom, an
-agent by session over all five buckets, a card by id, Catch up only whole,
+agent by session over all five buckets, a card by id,
 stopping at the first rung the picture no longer lists — a decision, a
 changed file, a notification or a Catch up group is never restored, and
 nothing is fetched to resolve one. The rungs are rebuilt in one assignment
@@ -3147,14 +3151,14 @@ every screen tracks the system setting at once. There is **no cap** — no
 modifier**, because clamping a subtree is that ceiling by another name.
 Layouts reflow instead: ten files read `@Environment(\.dynamicTypeSize)`
 and fork on `isAccessibilitySize` (`Theme`, `LookCards`, `UsageView`,
-`BoardQueueGroup`, `RecentlyView`, `BrandBar`, `FleetView`, `BoardView`,
+`BoardQueueGroup`, `CatchUpView`, `BrandBar`, `FleetView`, `BoardView`,
 `AgentDetailView`, `PhoneSheetHost`),
 an Agents row stacking its face, words and end word.
 `AdaptiveStack` is the shared `HStack`-becomes-`VStack`; the threshold is
 always **read**, never measured off a `GeometryReader` or `UIScreen`.
 VoiceOver side: every icon-only control carries a label or is hidden,
 `PhoneQueueGroup`'s one button per line is labelled with its card, an arm-then-confirm button says which step it is on, and
-`BoardTile` / `RecentlyRow` / `UsageWindowRow`
+`BoardTile` / `UsageWindowRow`
 are each one element with a composed `spoken`, and `LookRow` combines its drawn
 words — assembled **only** from
 the fields that row already draws, with the Mac's own sentences
@@ -3278,7 +3282,7 @@ Six comfort rules, pinned by `host/tests/test_phone_usability_pass.py` and
   The Board's one `.sensoryFeedback(.selection, …)` stays its only SwiftUI one.
   `Haptics` is a no-op where UIKit is absent, because the host suite compiles
   `Arm.swift` and `Receipts.swift` alone with `swiftc`.
-- **Pull to refresh and RETRY.** Comm, Agents, Recently,
+- **Pull to refresh and RETRY.** Comm, Agents, Catch up,
   Checks, Plans, Scout reports, Knowledge, Rebuild, Flags, the card screen, both
   agent pages and the project screen pull. A screen whose content is the poll's
   state asks the client to poll now; the Library and Ideas to borrow re-ask
@@ -3332,9 +3336,53 @@ open menu, question or Undo keeps its place (a menu holds it for a minute at
 most, because the system may never say it closed). A lead's chat opens on its
 tab once, so coming back to it moves nothing.
 
-At the foot: **Catch up** (the sheet) and **Recently** (`RecentlyPage`, the
-Mac's diary). Pinned by `host/tests/test_phone_agents.py`,
-`AgentsRulesTests`, `AgentPressesTests`; pictured by `AgentsPicturesTests`.
+At the foot: one row, **Catch up**, with its line. Pinned by
+`host/tests/test_phone_agents.py`, `AgentsRulesTests`, `AgentPressesTests`;
+pictured by `AgentsPicturesTests`.
+
+## Catch up is one list
+
+A page pushed on Agents (the foot row, the Filter menu, the `catchup` word),
+with the Lock-bar title, the time of the last mark under it and a filter (time
+window and project). One `LookCard` list under day headings (**Still open**
+first, then **Tonight** from 22:00 to 07:00, read until noon, **Today**,
+**Yesterday**, the date), newest first, joining the Mac's diary (`log`, asked
+with `client.fetchLog(force: true)`) and the sealed `catch_up` pages
+(`CatchUpTimeline`, Foundation only). A diary line within two minutes of a
+record of the same kind for the same session or card is one row: it shows the
+diary's sentence and opens the record. A record row says the question. A row
+new since the mark colours its symbol; there is no dot. An answer already sent
+is not **Still open**. A row opens the past question, else the agent, else the
+card; the next page loads as the list's end comes up. Out of reach, the
+notifications this phone saw are drawn above the list.
+
+**I am caught up** is the bar's one button, visible without scrolling: it first
+loads the rest, then holds five seconds with Undo (`CatchUpPress`), and writes
+the mark (`catchup.cursor.<generation>`, `catchup.at.<generation>`; only ever
+forward) on this phone alone. It is offered only over a list read for **Since
+last time** with no fresh read running (`CatchUpBar.covers`), and not where
+the diary or the records did not load: the lines the phone holds are still
+drawn, the missing list is named with the Mac's reason, and Try again is
+there. More rows that fail to arrive leave the list as it is. On a filtered
+list the button becomes **Show everything**. Reading and marking never answer,
+dismiss or clear anything on the Mac. Agents' row counts what is new past the
+mark, again on pull to refresh and when the press leaves the bar.
+
+**A past question** is a sheet (`DecisionDetailView`): when it was asked, the
+question in full, the answer given as a bubble and how it ended, the card it
+was used in, and the other choices. **Change my answer** opens the agent's
+chat with the opening written into an empty reply field; it sends nothing. A
+card event shows what happened and when, with no answer or status words.
+
+**Both reports** open from the usage page, filled. *Who did the work* covers
+the last 30 days, orderable by cost, runs or time; each helper has its plain
+role, and the named helpers wear their stage mark, not a face
+(`Specialists.face`). *Where time went* covers 7, 30 or 90 days and every
+project (`all=1`, where the Mac says `lifecycle_all_supported`; an older Mac
+gets one project, chosen on the page, or says it has none). Each draws its one
+`FetchedPage` for loading, failing and Try again. Pinned by
+`test_phone_catch_up_page.py`, `CatchUpTimelineTests`, `LifecycleReportTests`;
+pictured by `CatchUpPicturesTests`.
 
 ## Quick decisions walks Done and planned cards one at a time
 

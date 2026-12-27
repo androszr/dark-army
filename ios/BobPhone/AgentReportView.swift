@@ -14,7 +14,7 @@ import SwiftUI
 
 // MARK: - The wire
 
-struct AgentReport: Decodable {
+struct AgentReport: Decodable, Equatable {
     var supported = false
     var available = false
     var reason = ""
@@ -75,7 +75,7 @@ struct AgentReport: Decodable {
 /// One kind of helper. `costUsd` and `cacheHitRatio` are optional because the
 /// Mac sends `null` for a figure it cannot vouch for, and a `0` in either cell
 /// would read as a measurement.
-struct AgentReportRow: Decodable, Identifiable {
+struct AgentReportRow: Decodable, Identifiable, Equatable {
     var id: String { name }
     var name = ""
     var role = ""
@@ -114,7 +114,7 @@ struct AgentReportRow: Decodable, Identifiable {
     }
 }
 
-struct AgentReportCard: Decodable, Identifiable {
+struct AgentReportCard: Decodable, Identifiable, Equatable {
     var id: String { cardId }
     var cardId = ""
     var title = ""
@@ -152,7 +152,7 @@ struct AgentReportCard: Decodable, Identifiable {
     }
 }
 
-struct AgentReportSummary: Decodable {
+struct AgentReportSummary: Decodable, Equatable {
     var acceptedOutcomes = 0
     var submittedCards = 0
     var reworkedCards = 0
@@ -217,9 +217,81 @@ enum AgentReportFormat {
         return "\(seconds / 3600)h"
     }
 
+    /// What the list is sorted and measured by, most first.
+    enum Order: String, CaseIterable {
+        case cost, runs, time
+
+        var title: String {
+            switch self {
+            case .cost: return "Cost"
+            case .runs: return "Runs"
+            case .time: return "Time"
+            }
+        }
+    }
+
+    /// The figure the order reads; nil where the Mac does not know it.
+    static func figure(_ row: AgentReportRow, by order: Order) -> Double? {
+        switch order {
+        case .cost: return row.costUsd
+        case .runs: return Double(row.dispatches)
+        case .time: return row.durationMs > 0 ? Double(row.durationMs) : nil
+        }
+    }
+
+    /// Most first; an unknown figure goes last.
+    static func ordered(_ rows: [AgentReportRow], by order: Order) -> [AgentReportRow] {
+        rows.sorted { a, b in
+            let x = figure(a, by: order) ?? -1, y = figure(b, by: order) ?? -1
+            return x != y ? x > y : a.name < b.name
+        }
+    }
+
+    /// The row's bar against the largest; nil draws none.
+    static func share(_ row: AgentReportRow, by order: Order,
+                      of rows: [AgentReportRow]) -> Double? {
+        guard let value = figure(row, by: order) else { return nil }
+        let top = rows.compactMap { figure($0, by: order) }.max() ?? 0
+        return top > 0 ? value / top : nil
+    }
+
+    static func value(_ row: AgentReportRow, by order: Order) -> String {
+        switch order {
+        case .cost: return cost(row.costUsd)
+        case .runs: return "\(row.dispatches) runs"
+        case .time: return duration(ms: row.durationMs)
+        }
+    }
+
+    /// The top line: the sum, naming what had no figure.
+    static func total(_ rows: [AgentReportRow], by order: Order) -> String {
+        let known = rows.compactMap { figure($0, by: order) }
+        let missing = rows.count - known.count
+        guard !known.isEmpty else {
+            return order == .cost ? "no price" : order == .time ? "not known" : "0 runs"
+        }
+        let sum = known.reduce(0, +)
+        var words: String
+        switch order {
+        case .cost: words = cost(sum)
+        case .runs: words = "\(Int(sum)) runs"
+        case .time: words = duration(ms: Int(sum))
+        }
+        if missing > 0 {
+            words += ", and \(missing) with no \(order == .cost ? "price" : "time")"
+        }
+        return words
+    }
+
+    /// The helper's plain role; a name Dark Army has never heard of stays.
+    static func plainName(_ name: String) -> String {
+        guard let role = Specialists.role(for: name) else { return name }
+        return role.prefix(1).uppercased() + role.dropFirst()
+    }
+
     /// What one helper's row says out loud, as one sentence.
     static func spoken(_ row: AgentReportRow) -> String {
-        var parts = ["\(row.name), \(row.dispatches) runs"]
+        var parts = ["\(plainName(row.name)), \(row.dispatches) runs"]
         parts.append(row.costUsd == nil ? "no price recorded"
                                         : "\(cost(row.costUsd)) spent")
         if let ratio = row.cacheHitRatio {
@@ -231,82 +303,62 @@ enum AgentReportFormat {
 
 // MARK: - The screen
 
-/// A pushed screen inside Usage, fetch-on-appear. An older Mac draws no
-/// link, so this view is never mounted there. The 30s floor re-asks only
-/// while this screen is showing; popping stops it.
+/// Who did the work: a pushed screen inside Usage, fetch-on-appear. An older
+/// Mac draws no link, so this view is never mounted there. The 30s floor
+/// re-asks only while this screen is showing; popping stops it.
+@MainActor
 struct PhoneAgentReport: View {
-    @Environment(\.decryptFeedback) private var decryptFeedback
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var client: PhoneClient
+    /// A test or a picture hands in the read.
+    private let read: ((String) async -> AgentReport?)?
     @State private var root = ""
-    @State private var fetch: Fetch = .idle
+    @State private var order = AgentReportFormat.Order.cost.rawValue
+    @State private var fetched: Fetched<AgentReport> = Fetched()
+    @State private var shownRoot = ""
     @State private var lastFetch = Date.distantPast
-    @State private var refreshing = false
 
-    /// Failure, "still going" and "this Mac recorded no helper work" are three
-    /// different facts, and holding the answer as a bare `AgentReport?` drew
-    /// all three as the same empty box — the picker with nothing under it.
-    /// The scan takes seconds, and the sealed read comes back `nil` for a
-    /// relay that is down, a timeout or a background run, so the two cases
-    /// that are not an answer say so in words.
-    private enum Fetch {
-        case idle
-        case loading
-        case failed
-        case loaded(AgentReport, root: String)
+    init(client: PhoneClient, read: ((String) async -> AgentReport?)? = nil) {
+        self.client = client
+        self.read = read
+    }
+
+    private var by: AgentReportFormat.Order {
+        AgentReportFormat.Order(rawValue: order) ?? .cost
+    }
+
+    private var projectName: String {
+        client.snapshot.board.projects.first { $0.root == root }?.name ?? "All projects"
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                if refreshing {
-                    AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                     spoken: "Checking with the Mac")
-                        .id("refresh")
-                }
-                PromptLine(path: "~/usage/agents")
-                Picker("Project", selection: $root.decrypting(decryptFeedback)) {
-                    Text("Every project").tag("")
-                    ForEach(client.snapshot.board.projects, id: \.root) { project in
-                        Text(project.name).tag(project.root)
-                    }
-                }
-                .accessibilityLabel("Project")
-                switch fetch {
-                case .idle:
-                    EmptyView()
-                case .loading:
-                    // No spinner: nothing spins on either client. A sentence
-                    // that says what is happening does the same job and can be
-                    // read aloud.
-                    note("Asking Dark Army for the report… this can take a few "
-                         + "seconds.")
-                case .failed:
-                    note("Dark Army could not be reached.")
-                case .loaded(let report, _):
-                    if report.available {
-                        agentRows(report)
-                    } else {
-                        note(report.reason.isEmpty
-                             ? "Dark Army could not produce this report."
-                             : report.reason)
-                    }
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                LookSegments(items: AgentReportFormat.Order.allCases.map { ($0.rawValue, $0.title) },
+                             choice: $order)
+                FetchedPage(thing: "Who did the work", state: fetched,
+                            empty: LookEmptyPage(
+                                symbol: "person.2", title: "No helper work yet",
+                                detail: "What each kind of helper cost shows up here."),
+                            retry: retry) { report in
+                    content(report)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(Look.Size.edge)
         }
-        .font(Theme.mono(12))
-        .background(Theme.bg)
+        .background(Look.canvas)
+        .lookBars(top: {
+            LookTopBar(lead: .back { dismiss() }, title: "Who did the work",
+                       detail: "Last 30 days · \(projectName)", buttons: [projectButton])
+        }, bottom: { EmptyView() })
         .navigationTitle("agents")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackKeeper())
         .decryptSurface("PhoneAgentReport")
-        .tint(Theme.phosphor)
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            refreshing = true
             await load()
-            refreshing = false
         }
         .task(id: root) { await load() }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
@@ -314,99 +366,143 @@ struct PhoneAgentReport: View {
                 Task { await load() }
             }
         }
+        .onAppear { PhoneAnalytics.shared.pushOverlay("report_agents") }
+        .onDisappear { PhoneAnalytics.shared.popOverlay("report_agents") }
     }
 
-    /// One line of prose about the fetch itself — never clipped, and sized
-    /// through `Theme.mono` like everything else here.
-    private func note(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.mono(12))
-            .foregroundStyle(Theme.dim)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func agentRows(_ report: AgentReport) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(report.agents.prefix(12)) { row in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.name)
-                        .font(Theme.mono(13))
-                        .foregroundStyle(Theme.phosphor)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("\(row.dispatches) runs · \(AgentReportFormat.cost(row.costUsd)) · "
-                         + "\(AgentReportFormat.duration(ms: row.durationMs)) · "
-                         + "cache \(AgentReportFormat.percent(row.cacheHitRatio))")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AgentReportFormat.spoken(row))
-            }
-            if report.agents.isEmpty {
-                Text(report.agentScope == "project"
-                     ? "No helper work recorded for this project in this period."
-                     : "No helper work recorded in this period.")
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if report.agentScope == "project" {
-                // What the narrowing actually is. The Mac filters on the
-                // sessions `outcome_runs` recorded, so ad-hoc work in the
-                // same folder is absent — calling them the project's
-                // sessions outright claimed a completeness the store cannot
-                // give.
-                Text("These are the sessions this project's cards were worked by; ad-hoc work in the same folder is not counted.")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            outcomes(report)
+    private var projectButton: LookBarButton {
+        var menu = [LookVerb(id: "all", title: "All projects",
+                             symbol: root.isEmpty ? "checkmark" : nil, role: .plain) { root = "" }]
+        menu += client.snapshot.board.projects.map { project in
+            LookVerb(id: project.root, title: project.name,
+                     symbol: root == project.root ? "checkmark" : nil,
+                     role: .plain) { root = project.root }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        return LookBarButton(id: "project", symbol: "line.3.horizontal.decrease",
+                             label: "Project", menu: menu)
+    }
+
+    private func content(_ report: AgentReport) -> some View {
+        let rows = AgentReportFormat.ordered(report.agents, by: by)
+        return VStack(alignment: .leading, spacing: Look.Size.gap) {
+            if rows.isEmpty {
+                words(report.agentScope == "project"
+                      ? "No helper work recorded for this project in this period."
+                      : "No helper work recorded in this period.")
+            } else {
+                LookCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(AgentReportFormat.total(rows, by: by))
+                            .lookFont(.headline)
+                            .foregroundStyle(Look.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.bottom, 8)
+                        ForEach(rows) { row in
+                            MacDivider()
+                            helper(row, among: rows)
+                        }
+                    }
+                }
+            }
+            notes(report)
+        }
+    }
+
+    private func helper(_ row: AgentReportRow, among rows: [AgentReportRow]) -> some View {
+        HStack(alignment: .top, spacing: Look.Size.gap) {
+            face(row.name)
+            VStack(alignment: .leading, spacing: 6) {
+                AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: 4) {
+                    Text(AgentReportFormat.plainName(row.name))
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(AgentReportFormat.value(row, by: by))
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                }
+                if let share = AgentReportFormat.share(row, by: by, of: rows) {
+                    LookProgressBar(value: share, spoken: "")
+                }
+                Text("\(row.dispatches) runs · \(AgentReportFormat.cost(row.costUsd)) · "
+                     + "\(AgentReportFormat.duration(ms: row.durationMs)) · "
+                     + "cache \(AgentReportFormat.percent(row.cacheHitRatio))")
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AgentReportFormat.spoken(row))
     }
 
     @ViewBuilder
-    private func outcomes(_ report: AgentReport) -> some View {
+    private func face(_ name: String) -> some View {
+        let slug = Specialists.face(for: name)
+        if slug.isEmpty {
+            StageMark(name: name)
+                .frame(minWidth: LookRow.iconSide)
+        } else {
+            LookFace(slug: slug, state: .quiet)
+        }
+    }
+
+    private func words(_ text: String) -> some View {
+        Text(text)
+            .lookFont(.fine)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private func notes(_ report: AgentReport) -> some View {
         let summary = report.summary
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
+            if report.agentScope == "project" && !report.agents.isEmpty {
+                // The Mac filters on the sessions its cards were worked by, so
+                // ad-hoc work in the same folder is absent.
+                words("These are the sessions this project's cards were worked by; ad-hoc work in the same folder is not counted.")
+            }
             if report.outcomesAvailable {
-                Text("\(summary.acceptedOutcomes) accepted · \(summary.submittedCards) submitted "
-                     + "· rework \(AgentReportFormat.percent(summary.reworkRate))")
-                Text("\(summary.manualChecksOutstanding) manual checks outstanding")
+                words("\(summary.acceptedOutcomes) accepted · \(summary.submittedCards) submitted "
+                      + "· rework \(AgentReportFormat.percent(summary.reworkRate))")
+                words("\(summary.manualChecksOutstanding) manual checks outstanding")
             } else if !report.outcomesReason.isEmpty {
-                Text(report.outcomesReason)
+                words(report.outcomesReason)
             }
             if summary.partial {
-                Text("Some of this work is older than the history Dark Army keeps, so the spend beside it is a floor.")
+                words("Some of this work is older than the history Dark Army keeps, so the spend beside it is a floor.")
             }
             if report.sessionsTruncated {
-                Text("Too many sessions to join in one report; these figures cover the earliest of them.")
+                words("Too many sessions to join in one report; these figures cover the earliest of them.")
             }
             if report.agentsTruncated {
-                Text("This report was too long to send in one piece, so the list above stops early. Open it on the Mac to see all of it.")
+                words("This report was too long to send in one piece, so the list above stops early. Open it on the Mac to see all of it.")
             }
         }
-        .font(Theme.mono(11))
-        .foregroundStyle(Theme.dim)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func retry() {
+        fetched.retrying()
+        Task { await load() }
     }
 
     private func load() async {
         lastFetch = Date()
         let wanted = root
-        // Only the *first* fetch for this project draws the waiting line: a
-        // 30s refresh that replaced a drawn report with "asking…" would
-        // blank a screen somebody is reading.
-        if case .loaded(_, let shown) = fetch, shown == wanted {} else {
-            fetch = .loading
+        // Another project's figures never stand in for this one's.
+        if wanted != shownRoot {
+            fetched.reset()
+            shownRoot = wanted
         }
-        let fresh = await client.agentReport(root: wanted)
+        let fresh: AgentReport?
+        if let read { fresh = await read(wanted) }
+        else { fresh = await client.agentReport(root: wanted) }
         guard !Task.isCancelled, root == wanted else { return }
-        fetch = fresh.map { Fetch.loaded($0, root: wanted) } ?? .failed
+        let usable = fresh.flatMap { $0.available ? $0 : nil }
+        fetched.take(usable, reason: fresh?.reason ?? client.lastError,
+                     isEmpty: { $0.agents.isEmpty && !$0.outcomesAvailable })
     }
 }

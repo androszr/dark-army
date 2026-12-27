@@ -1,15 +1,11 @@
-# host/tests/test_phone_event_log.py
-"""The phone's Recently section — source pins over the Swift.
+"""The phone's copy of the Mac's diary, drawn in Catch up — source pins.
 
-`ios/` has no test target by decision; this suite reads the Swift as text.
-What it pins: `LogEntry` decodes every key the daemon publishes
-(`event_log.PUBLISHED_KEYS` is imported, so the two cannot drift apart
-silently); the client asks for the diary as the sealed `log` kind on both
-legs and defines `fetchLog` exactly once; the Fleet tab calls it and offers
-Catch up once, above the fleet and never again inside the section; the section
-remembers its fold; the widget, the background check-in and the push code
-never touch it; the file is in all four project slots; and the view composes
-no sentence of its own.
+`LogEntry` decodes every key the daemon publishes (`event_log.PUBLISHED_KEYS`
+is imported, so the two cannot drift apart silently); the client asks for the
+diary as the sealed `log` kind on both legs and defines `fetchLog` exactly
+once; Agents calls it and offers Catch up once; the widget, the background
+check-in and the push code never touch it; and the view composes no sentence
+of its own.
 """
 
 from __future__ import annotations
@@ -24,7 +20,8 @@ PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
 CLIENT = PHONE / "Client.swift"
 FLEET = PHONE / "FleetView.swift"
-RECENTLY = PHONE / "RecentlyView.swift"
+CATCH_UP = PHONE / "CatchUpView.swift"
+TIMELINE = PHONE / "CatchUpTimeline.swift"
 REFRESH = PHONE / "BackgroundRefresh.swift"
 PUSH = PHONE / "Push.swift"
 WIDGET_DIR = ROOT / "ios" / "BobPhoneWidget"
@@ -82,8 +79,8 @@ def test_the_log_is_fetched_behind_both_polls_and_on_the_fleet_tab():
     assert "await fetchLog(host: host)" in _block(client, "private func pollDirect(")
     assert "await fetchLog()" in _block(client, "private func pollViaRelay(")
     assert "client.fetchLog(force: true)" in _read(FLEET)
-    assert "RecentlyPage(client: client)" in _read(FLEET)
-    assert "RecentlySection(client: client)" in _read(PHONE / "AgentsListViews.swift")
+    assert "CatchUpView(client: client)" in _read(FLEET)
+    assert "client.fetchLog(force: true)" in _read(CATCH_UP)
 
 
 def test_the_background_run_never_fetches_it():
@@ -100,36 +97,25 @@ def test_un_pairing_clears_the_log():
     assert "log = []" in _block(_read(CLIENT), "private func forgetPairing()")
 
 
-def test_the_section_remembers_its_fold():
-    view = _read(RECENTLY)
-    assert '@AppStorage("fleet.recently.collapsed")' in view
-    assert "RECENTLY (" in view
-
-
 def test_the_view_composes_no_sentence():
-    view = _read(RECENTLY)
-    assert "entry.text" in view
-    assert '" started' not in view
-    assert '" finished' not in view
-    assert "Trouble." not in view
+    """A diary row's sentence is the Mac's `text`, drawn as it came."""
+    assert "row.text = line.text" in _read(TIMELINE)
+    view = _read(CATCH_UP)
+    assert "Text(row.text)" in view
+    for composed in ('" started', '" finished', "Trouble."):
+        assert composed not in view + _read(TIMELINE), composed
 
 
 def test_the_fleet_tab_offers_catch_up_once():
-    """One Catch up row, at the foot of Agents (the Filter menu offers it too).
-
-    The Recently page must not carry a second one. Exactly one, not zero:
-    losing the row is as wrong as doubling it."""
-    literal = 'title: "Catch up", '
+    """One Catch up row, at the foot of Agents (the Filter menu offers it
+    too). Exactly one, not zero: losing the row is as wrong as doubling it."""
     hits = {path.name: _read(path).count('title: "Catch up"')
-            for path in sorted(PHONE.glob("*.swift"))}
-    found = {name: n for name, n in hits.items() if n}
-    assert found.get("AgentsListViews.swift") == 1, (literal, found)
+            for path in sorted(PHONE.glob("*Views.swift"))}
+    assert hits.get("AgentsListViews.swift") == 1, hits
     assert _read(FLEET).count("AgentsFoot(") == 1
-    recently = _read(RECENTLY)
-    assert "sheets.show(.catchUp())" not in recently
 
 
 def test_the_view_routes_to_agents_and_cards():
-    view = _read(RECENTLY)
+    view = _read(CATCH_UP)
     assert "sheets.show(.agent(agent, category))" in view
     assert "sheets.show(.card(card))" in view

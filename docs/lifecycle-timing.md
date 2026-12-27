@@ -105,7 +105,13 @@ still commits.
 
 `GET /api/lifecycle` and sealed kind `lifecycle` (home allowlist **and**
 `_sealed_run`; no lease, not on the action tuples). One paged collection
-per response (`cards` for a project, `episodes` for a card). No duration
+per response (`cards` for a project, `episodes` for a card). `all=1`, with
+neither `root` nor `card` (any other value or pairing is refused), is every
+project in one report; the board says `lifecycle_all_supported`. A project
+report is built episode by episode (`_project_report` in
+`board_lifecycle_store.py`) and matches `metrics.build_report` over the same
+rows (`test_a_report_fed_in_parts_is_the_same_report`), so a large project
+answers in about a second. No duration
 arrays on SSE. The board snapshot carries per-card `run_figures` — the
 execution total at **minute** granularity beside the outcome ledger's cost
 (`docs/context-board.md`, *Cost and time on the card*); duration arrays

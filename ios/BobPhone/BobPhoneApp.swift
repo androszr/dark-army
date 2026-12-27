@@ -625,6 +625,8 @@ struct ContentView: View {
     @State private var menuSettings = false
     /// The leads' chat, pushed over Agents.
     @State private var leadsOpen = false
+    /// Whether Catch up is pushed on Agents.
+    @State private var catchUpOpen = false
     @State private var deliveryOpen = false
     /// The lead whose chat is pushed, `""` for the main one. Not saved.
     @State private var leadTab = ""
@@ -759,6 +761,7 @@ struct ContentView: View {
         .onChange(of: selectedTab) { projectChoice.clearRefusal() }
         .onChange(of: menuState) { menuMoved() }
         .onChange(of: leadsOpen) { stashPlace() }
+        .onChange(of: catchUpOpen) { stashPlace() }
         .onChange(of: frontScreen) {
             PhoneAnalytics.shared.setTab(frontScreen.tab)
             PhoneAnalytics.shared.setMenu(frontScreen.menu)
@@ -851,7 +854,8 @@ struct ContentView: View {
                           leadsOpen = true
                       },
                       openDelivery: { deliveryOpen = true },
-                      openBoard: { selectedTab = .board })
+                      openBoard: { selectedTab = .board },
+                      catchUpOpen: $catchUpOpen)
                 .modifier(LeadsPush(open: $leadsOpen, tab: leadTab, client: client,
                                     front: selectedTab == .fleet))
                 .modifier(DeliveryPush(open: $deliveryOpen, client: client,
@@ -940,6 +944,7 @@ struct ContentView: View {
         // A landing on the leads opens the main one.
         leadTab = ""
         leadsOpen = spot.agents == "comm"
+        catchUpOpen = spot.agents == "catchup"
         if spot.agents == "terminals" { terminalsOnly = true }
         if spot.menu {
             openMenu(section: MenuSection(rawValue: spot.section), part: spot.part,
@@ -967,8 +972,15 @@ struct ContentView: View {
             place.setAside()
             return
         }
-        guard let saved = place.take() else { return }
+        guard var saved = place.take() else { return }
         PhoneAnalytics.shared.arrive(.restore)
+        // A build before this one saved Catch up as a sheet.
+        if let first = saved.trail.first,
+           PhoneLanding.isCatchUpSheet(kind: first.kind, key: first.key) {
+            saved.trail.removeFirst()
+            saved.tab = PhoneTab.fleet.rawValue
+            saved.menuSection = "catchup"
+        }
         apply(PhoneLanding.place(tab: saved.tab, section: saved.menuSection,
                                  push: saved.push, menuHost: saved.menuHost,
                                  sections: Set(MenuSection.allCases.map(\.rawValue))))
@@ -1036,7 +1048,9 @@ struct ContentView: View {
                           // The leads keep the section word they had, so an
                           // older build still opens a page.
                           menuSection: !menu && selectedTab == .fleet && leadsOpen
-                              ? MenuSection.comm.rawValue : section,
+                              ? MenuSection.comm.rawValue
+                              : !menu && selectedTab == .fleet && catchUpOpen
+                                  ? "catchup" : section,
                           push: settings ? "profile" : "",
                           trail: pendingTrail ?? sheets.placeTrail(),
                           magpieLink: place.magpieLink,

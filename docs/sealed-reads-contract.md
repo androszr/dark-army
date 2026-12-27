@@ -47,9 +47,8 @@ a *read* beside `state` and `usage`, so `LAN_ACTIONS` and
 `REMOTE_ACTIONS` did not grow; plaintext `GET /api/log` on LAN is 426
 like the other three. `since` (float ≥ 0, strictly newer) and `limit`
 (1..`MAX_ENTRIES`), 400 otherwise; `available` is stated, never inferred.
-Not on `/api/state`, not on SSE. The phone's Recently page, off Agents, draws it as
-**RECENTLY (n)** (`RecentlyView.swift`, fold
-remembered in `fleet.recently.collapsed`), fetched by `fetchLog` behind a
+Not on `/api/state`, not on SSE. The phone draws it in Catch up, joined with the decision
+history (`CatchUpTimeline.swift`), fetched by `fetchLog` behind a
 state 200 every 30 s on whichever leg the poll used and on tab open; the
 widget and `backgroundRefresh` never fetch it (`backgroundRun`). Pinned
 by `test_event_log.py`, `test_event_log_hooks.py` and
@@ -76,7 +75,7 @@ Mac's Dark Army is too old"**, never as "no record".
 
 ## `lifecycle` is a sealed read
 
-**`lifecycle` is a sealed read**, `outcomes`' sibling and `log`'s rule: `_lifecycle_report_for(query)` is one body behind loopback `GET /api/lifecycle` and the sealed kind on both doors, **above** the `action` branch, so neither action tuple grew, **no lease is checked** and no `remote_activity` is written. The kind is on `_lan_home`'s allowlist **and** in `_sealed_run`; a kind handled only in `_sealed_run` still 404s at home. Query forms are `root` (project) or `card` (retained timeline), mutually exclusive, with the same frozen `[from,to)` UTC period (default last 30 days, at most 366) and `as_of`. Default page 25, allowed 1..100; UTF-8 JSON is capped at 300 KB before sealing. `lifecycle_supported` on `_pipeline_writable()` is the version marker. Full measurement contract: `docs/lifecycle-timing.md`. Pinned by `test_lifecycle_api.py`.
+**`lifecycle` is a sealed read**, `outcomes`' sibling and `log`'s rule: `_lifecycle_report_for(query)` is one body behind loopback `GET /api/lifecycle` and the sealed kind on both doors, **above** the `action` branch, so neither action tuple grew, **no lease is checked** and no `remote_activity` is written. The kind is on `_lan_home`'s allowlist **and** in `_sealed_run`; a kind handled only in `_sealed_run` still 404s at home. Query forms are `root` (project), `card` (retained timeline) or `all=1` (every project, marked by `lifecycle_all_supported`), mutually exclusive, with the same frozen `[from,to)` UTC period (default last 30 days, at most 366) and `as_of`. Default page 25, allowed 1..100; UTF-8 JSON is capped at 300 KB before sealing. `lifecycle_supported` on `_pipeline_writable()` is the version marker. Full measurement contract: `docs/lifecycle-timing.md`. Pinned by `test_lifecycle_api.py`.
 
 ## `history_week` is a sealed read
 

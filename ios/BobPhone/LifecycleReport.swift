@@ -1,7 +1,7 @@
 import Foundation
 
 /// Tolerant lifecycle timing report. The wire owns the arithmetic.
-struct LifecycleReport: Decodable {
+struct LifecycleReport: Decodable, Equatable {
     var supported = false
     var available = false
     var measurementsAvailable = false
@@ -79,7 +79,7 @@ struct LifecycleReport: Decodable {
     init() {}
 }
 
-struct LifecycleRetention: Decodable {
+struct LifecycleRetention: Decodable, Equatable {
     var expiredCount = 0
     var expiredSeconds: Double = 0
 
@@ -97,7 +97,7 @@ struct LifecycleRetention: Decodable {
     init() {}
 }
 
-struct LifecycleSummary: Decodable {
+struct LifecycleSummary: Decodable, Equatable {
     var category = ""
     var observedSeconds: Double = 0
     var n = 0
@@ -160,7 +160,7 @@ struct LifecycleSummary: Decodable {
     init() {}
 }
 
-struct LifecycleCarryIn: Decodable {
+struct LifecycleCarryIn: Decodable, Equatable {
     var open = 0
     var completed = 0
     var cancelled = 0
@@ -184,7 +184,7 @@ struct LifecycleCarryIn: Decodable {
     init() {}
 }
 
-struct LifecycleDelayedCard: Decodable, Identifiable {
+struct LifecycleDelayedCard: Decodable, Identifiable, Equatable {
     var id: String { cardId }
     var cardId = ""
     var title = ""
@@ -214,7 +214,7 @@ struct LifecycleDelayedCard: Decodable, Identifiable {
     }
 }
 
-struct LifecycleEpisode: Decodable, Identifiable {
+struct LifecycleEpisode: Decodable, Identifiable, Equatable {
     var id: Int { episodeId }
     var episodeId = 0
     var kind = ""
@@ -269,7 +269,23 @@ struct LifecycleEpisode: Decodable, Identifiable {
 
 enum LifecycleFormat {
     static let overlapNote = "Rework overlaps the other categories; do not add these rows."
-    static let empty = "No observed episodes in this period"
+    static let empty = "Nothing to time in this period"
+    static let noProject = "This Mac answers for one project at a time, and it has none yet."
+    static let reworkNote = "Time spent doing it again is also counted in the lines above, so do not add it to them."
+    static let countingNote = "\"2 of 4 finished\" means four started in this period and two of them have ended. "
+        + "\"Usually\" is the middle one: half took less and half took more."
+
+    /// The days the figures cover; `to` itself is not part of them.
+    static func period(from: Double, to: Double, calendar: Calendar = .current) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        format.dateFormat = "d MMMM"
+        let first = format.string(from: Date(timeIntervalSince1970: from))
+        let last = format.string(from: Date(timeIntervalSince1970: max(from, to - 1)))
+        return "From \(first) to \(last)."
+    }
     static let removed = "No longer on the board"
     static let categories = ["queue", "execution", "review", "rework"]
     static let labels = [
@@ -278,6 +294,64 @@ enum LifecycleFormat {
         "review": "Human review",
         "rework": "Rework",
     ]
+
+    /// What each stage is called where a person reads it.
+    static let stageNames = [
+        "queue": "Waiting in line",
+        "execution": "Working",
+        "review": "Waiting for you",
+        "rework": "Doing it again",
+    ]
+
+    /// The stages that add up side by side; rework overlaps them.
+    static let stages = ["queue", "execution", "review"]
+
+    static func headline(_ summaries: [String: LifecycleSummary]) -> String {
+        let spent = stages.map { ($0, summaries[$0]?.observedSeconds ?? 0) }
+        guard let top = spent.max(by: { $0.1 < $1.1 }), top.1 > 0 else { return empty }
+        switch top.0 {
+        case "queue": return "Most time is spent waiting in line"
+        case "execution": return "Most time is spent on the work itself"
+        default: return "Most time is spent waiting for you"
+        }
+    }
+
+    /// "40 s", "12 min", "2 h", "3 days"; a figure the Mac does not know says
+    /// so, never 0.
+    static func plain(_ value: Double?) -> String {
+        guard let value else { return "not known" }
+        if value < 60 { return "\(Int(value.rounded())) s" }
+        if value < 3600 { return "\(Int((value / 60).rounded())) min" }
+        if value < 48 * 3600 { return "\(Int((value / 3600).rounded())) h" }
+        return "\(Int((value / 86400).rounded())) days"
+    }
+
+    static func usually(_ summary: LifecycleSummary) -> String {
+        guard let usual = summary.p50 else { return "how long it usually takes is not known" }
+        guard let worst = summary.max else { return "usually \(plain(usual))" }
+        return "usually \(plain(usual)), at worst \(plain(worst))"
+    }
+
+    /// Which project the report names; `""` is all of them. An older Mac
+    /// answers for one only: the chosen one, else the shared choice, else the
+    /// first.
+    static func shownRoot(all: Bool, chosen: String, shared: String,
+                          roots: [String]) -> String {
+        if roots.contains(chosen) { return chosen }
+        if all { return "" }
+        if roots.contains(shared) { return shared }
+        return roots.first ?? ""
+    }
+
+    /// An episode's end, in words: the stored word is never drawn.
+    static func ending(_ disposition: String) -> String {
+        switch disposition {
+        case "completed": return "finished"
+        case "open": return "still going"
+        case "cancelled", "removed": return "stopped"
+        default: return "ended"
+        }
+    }
 
     static func seconds(_ value: Double?) -> String {
         guard let value else { return "—" }
@@ -288,19 +362,18 @@ enum LifecycleFormat {
     }
 
     static func nOfN(_ summary: LifecycleSummary) -> String {
-        "\(summary.n) of \(summary.N) episodes"
+        "\(summary.n) of \(summary.N) finished"
     }
 
     static func coverage(_ summary: LifecycleSummary) -> String {
-        if summary.N == 0 { return "coverage unavailable" }
-        if summary.n == 0 { return "\(summary.n) of \(summary.N) complete; quantiles unavailable" }
+        if summary.N == 0 { return "nothing to count yet" }
         return nOfN(summary)
     }
 
     static func retentionLine(_ retention: [String: LifecycleRetention]) -> String {
         let n = retention.values.reduce(0) { $0 + $1.expiredCount }
         guard n > 0 else { return "" }
-        return "Outside retention: \(n) expired records. Coverage is not complete."
+        return "\(n) older records are no longer kept, so these times are not the whole picture."
     }
 
     /// A generation mismatch is not a loaded success — retry with a fresh token.

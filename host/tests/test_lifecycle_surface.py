@@ -87,7 +87,7 @@ def test_overlap_note_is_the_daemon_sentence():
 
 def test_the_phone_carries_the_empty_state_copy():
     text = PHONE.read_text()
-    assert "No observed episodes in this period" in text
+    assert "Nothing to time in this period" in text
     assert "No longer on the board" in text
 
 

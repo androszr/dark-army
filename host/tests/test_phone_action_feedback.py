@@ -37,7 +37,7 @@ pinned next door in `test_phone_card_write_feedback.py`.
 The app-wide sweep at the bottom is the standing floor: every phone view that
 draws an acting control must say a press was received. Recorded here because
 it is the fact that makes the sweep's negative half meaningful —
-`RecentlyView.swift`, `UsageView.swift`, `FleetView.swift` and
+`UsageView.swift`, `FleetView.swift` and
 `ProcessTable.swift` draw **no** acting control at all, so a `Button(`
 appearing in one of them is a new gap rather than an exception, and the sweep
 fails rather than letting it ship silent.
@@ -516,7 +516,7 @@ def test_the_needs_you_note_is_a_refusal_in_the_macs_words():
 def test_the_phone_authored_lines_are_spelled_once():
     """`stillSendingRefusal`'s own discipline: a sentence spelled twice is a
     sentence the next rewording splits."""
-    for sentence in ("Marked done.", "Sent back.", "Caught up to here."):
+    for sentence in ("Marked done.", "Sent back."):
         hits = {path.name: path.read_text().count(sentence)
                 for path in sorted(PHONE.glob("*.swift"))
                 if sentence in path.read_text()}
@@ -524,16 +524,13 @@ def test_the_phone_authored_lines_are_spelled_once():
             f"{sentence!r} is spelled in {hits}, not once at its constant")
 
 
-def test_mark_caught_up_confirms_and_then_goes_inert():
-    """It writes UserDefaults and nothing else, so the confirming line plus
-    the button going inert is the only feedback available at all."""
+def test_i_am_caught_up_is_held_and_then_says_so():
+    """It writes UserDefaults and nothing else, so the held line with Undo and
+    "You are caught up" once it is written are the only feedback there is."""
     text = _read(CATCH_UP)
-    assert text.count("PhoneClient.catchUpMarkedLine") == 1
-    start = text.index("Button(\"Mark caught up\")")
-    disabled = text[start:text.index("Text(\"Reading never answers", start)]
-    assert ".disabled(" in disabled, "the button lost its gate entirely"
-    assert "checkpoint" in disabled and "<=" in disabled, (
-        "the button can still be pressed on a cursor already covered")
+    assert "presses.press(id: id, words: words)" in text
+    assert "return .holding(words: held.words" in text
+    assert 'return .waiting(words: "You are caught up"' in text
 
 
 def test_the_outbox_sweep_is_observable():
@@ -578,18 +575,18 @@ ACTING_VIEWS = [
 #: Files that draw no acting control at all. A `Button(` appearing in one is
 #: a new gap, not an exception.
 QUIET_VIEWS = [
-    "RecentlyView.swift", "UsageView.swift", "FleetView.swift",
+    "UsageView.swift", "FleetView.swift",
     "ProcessTable.swift",
 ]
 #: The words that say a press was received. Three of them name a request
-#: still out; the fourth is *Mark caught up*'s, which writes UserDefaults and
+#: still out; the fourth is *I am caught up*'s, which writes UserDefaults and
 #: nothing else — there is no request to be out, so the honest word is that it
 #: landed. A view whose control writes but says none of these is the gap.
 #: Since 20 Sep 2026 a press is queued, not awaited, and the pressed control
 #: wears the queue's own mark — `QUEUED`, `SENDING…`, `SENT` — read through
 #: `client.queueMark(`; a view that draws that mark says it was pressed.
 SENDING_WORDS = ("SENDING…", "SAVING…", "HIDING…",
-                 "Sending…", "PhoneClient.catchUpMarkedLine", "client.queueMark(")
+                 "Sending…", "Marking you as caught up", "client.queueMark(")
 
 
 #: Views whose acting controls say the press on the control and are never
@@ -639,17 +636,6 @@ def test_the_sweep_is_not_vacuous():
 def test_the_quiet_views_still_draw_no_button(name):
     """Routing a sheet submits no action and needs no in-flight wording."""
     source = _read(PHONE / name)
-    # Only the inventoried navigation controls are exempt. A button with
-    # any other action still requires the acting-view feedback contract.
-    routes = {
-        "RecentlyView.swift": [".agent(agent, category)", ".card(card)"],
-    }
-    routed = 0
-    for route in routes.get(name, []):
-        control = f"DecryptButton(action: {{ sheets.show({route}) }})"
-        routed += source.count(control)
-        source = source.replace(control, "Sheet route")
-    assert routed == {"RecentlyView.swift": 2}.get(name, 0)
     # The usage sheet's Try again re-reads; it writes nothing.
     # Agents' two filter presses open a page or lift a filter: nothing is sent.
     if name == "FleetView.swift":

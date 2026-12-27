@@ -11,7 +11,7 @@ from tests import card_screen
 
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
-CONVERTED = ("NeedsYouView", "FleetView", "RecentlyView", "BoardView",
+CONVERTED = ("NeedsYouView", "FleetView", "BoardView",
              "CardDetailView", "AgentDetailView",
              "WorkRecordView", "CatchUpView")
 
@@ -119,7 +119,7 @@ def test_frame_reaims_and_grows_without_collapsing_on_keyboard_hide():
                    ".overlay(ScanlineOverlay())", ".environment(\\.decryptActive, true)",
                    ".onChange(of: router.topState?.id)", ".onChange(of: dynamicTypeSize)",
                    ".id(router.topState?.id)", "PhoneSheet.initialDetent(", "PhoneSheet.detents(",
-                   "PhoneSheet.initialDetent(kind, column,", "PhoneSheet.detents(kind, column,",
+                   "PhoneSheet.initialDetent(shown, lane,", "PhoneSheet.detents(shown, lane,",
                    "detent = PhoneSheet.onKeyboard(detent)", "Back to ", "Image(systemName: \"xmark\")",
                    ".accessibilityLabel(\"Close\")"]:
         assert needle in frame, needle
