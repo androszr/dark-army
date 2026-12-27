@@ -398,6 +398,15 @@ def test_the_daemons_backstop_timeout_outlasts_both_budgets():
     assert merges.MERGE_CHECK_TIMEOUT_SECONDS == 1800.0
 
 
+def test_the_merge_check_runs_at_normal_priority(tree):
+    low = tree / ".claude/skills/buildidea/low-priority.sh"
+    low.parent.mkdir(parents=True, exist_ok=True)
+    low.write_text("")
+    argv = lc.queued(tree, "", ["true"], (60.0, 60.0))
+    assert argv[1] == str(tree / "tools/suite_lock.py") and argv[2] == "--front"
+    assert str(low) not in argv
+
+
 def test_the_front_flag_is_the_landing_checks_alone():
     found = subprocess.run(
         ["git", "-C", str(REPO), "grep", "-l", "--untracked", "-e", "--front", "--",

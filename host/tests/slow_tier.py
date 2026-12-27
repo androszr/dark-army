@@ -137,6 +137,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_suite_places.py",
     "test_run_tmp.py",
     "test_suite_lock.py",
+    "test_quiet_mac.py",
     "test_swift_build.py",
     "test_taste_planning.py",
     "test_tests_first.py",

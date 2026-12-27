@@ -24,6 +24,11 @@ ordinary waiter that joined first. The place is only a file name, so a copy of
 this tool that knows nothing of it honours it too
 (``docs/card-worktrees.md``, *Review and merge*).
 
+While a front run goes, the commands of running cards are slowed by a helper it
+starts (``tools/quiet_mac.py``) and a new ordinary run waits for it, unless the
+helper is resting. A run slowed this way does not have that time counted against
+its own limits.
+
 An app build with no tests takes a short lane by the same means: it goes next
 after the current run, and after a front or short run it stands behind the
 ordinary waiter that joined first, so at most one build goes ahead of a waiting
@@ -198,6 +203,9 @@ SIMCTL_TIMEOUT = 20.0
 RUN_TMP = Path(__file__).resolve().parent / "run_tmp.py"
 #: Words that name a Swift or Xcode build, whose lock files stay shared.
 SWIFT_WORDS = ("swift", "xcodebuild", "phone_")
+#: Slows other cards while a merge is tested. Loaded by path; a copy of this
+#: tool without it does nothing new.
+QUIET_MAC = Path(__file__).resolve().parent / "quiet_mac.py"
 SIMULATOR_HELPER = (Path(__file__).resolve().parents[1]
                     / ".claude" / "skills" / "buildidea" / "gate.sh")
 
@@ -449,7 +457,8 @@ def turn(mine: str, ahead: "List[str]", going: "Dict[int, str]", both: bool,
 def write_holder(fd: int, label: str, front: bool = False, short: bool = False,
                  kind: str = "") -> None:
     info = {"pid": os.getpid(), "label": label, "kind": kind,
-            "since": int(time.time()), "began": time.time(), "cwd": os.getcwd()}
+            "since": int(time.time()), "began": time.time(), "cwd": os.getcwd(),
+            "slowable": True}  # this copy leaves slowed time out of its limits
     if front:
         info["front"] = True  # read by the next front waiter; absent is ordinary
     if short:
@@ -662,6 +671,62 @@ def join_line(path: Path, front: bool = False, lock_fd: "Optional[int]" = None,
     return ticket
 
 
+_quiet_module: list = []
+
+
+def _quiet():
+    """`tools/quiet_mac.py`, or None: a missing or broken one does nothing."""
+    if not _quiet_module:
+        module = None
+        if QUIET_MAC.is_file():
+            wrote = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec = importlib.util.spec_from_file_location("dark_army_quiet_mac",
+                                                              str(QUIET_MAC))
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            except Exception:  # never the reason a run cannot happen
+                module = None
+            finally:
+                sys.dont_write_bytecode = wrote
+        _quiet_module.append(module)
+    return _quiet_module[0]
+
+
+def merge_holds(path: Path, going: "Dict[int, dict]") -> bool:
+    """Whether a merge is being tested, so a new ordinary run waits: a living
+    front holder, the switch on and the hold not resting."""
+    front = any(info.get("front") is True and type(info.get("pid")) is int
+                and info["pid"] > 0 and _alive(info["pid"]) for info in going.values())
+    if not front:
+        return False
+    quiet = _quiet()
+    return quiet is not None and quiet.switched_on(path) and not quiet.resting(path, time.time())
+
+
+def _slowed_now(lock: Path) -> bool:
+    """Whether a living helper says this very process is slowed."""
+    quiet = _quiet()
+    if quiet is None:
+        return False
+    record = quiet.read_record(lock)
+    helper = record.get("pid")
+    return (type(helper) is int and helper > 0 and _alive(helper)
+            and os.getpid() in quiet.slowed_of(record))
+
+
+def _undo_left(lock: Path) -> None:
+    """Undo a hold whose helper is gone. Never why a run fails."""
+    try:
+        quiet = _quiet()
+        if quiet is not None:
+            tool = argparse.Namespace(read_ps=read_ps, birth=birth, children_of=children_of)
+            quiet.undo_left(lock, tool)
+    except Exception:
+        pass
+
+
 def place_key(command: "List[str]", cwd: str) -> str:
     """Which run a row was, without writing the command: a whole suite by its
     card folder, anything else by its exact words and folder."""
@@ -739,6 +804,9 @@ def _look(path: Path, lock_fd: int, second: "Optional[int]", ticket: "Optional[T
         return turn(kind, kinds, {p: holder_kind(i) for p, i in going.items()},
                     both_places(path), ask)
 
+    if not front and merge_holds(path, going):
+        return (None, None, "a merge is being tested, so this run starts after it",
+                going, len(before), False)
     place, why = decide(before)
     if place is None:
         return None, None, why, going, len(before), bool(why) and why in guard
@@ -985,6 +1053,15 @@ class Watch:
         self._phones: "Dict[Tuple[int, str], Optional[Tuple[set, set]]]" = {}
         self._app_seconds: Dict[Tuple[int, str], float] = {}
         self._names: Dict[str, str] = {}
+        #: Seconds this run was slowed for a merge: not counted by its limits.
+        self.paused_s = 0.0
+
+    def pause(self, gap: float, now: float) -> None:
+        """`gap` seconds were slowed: leave them out of the time limit and start
+        the idle window again."""
+        self.started += gap
+        self.paused_s += gap
+        self._samples = collections.deque([(now, self._work)])
 
     def _phone_name(self, folder: str) -> "Optional[str]":
         if folder not in self._names:
@@ -1159,7 +1236,7 @@ def end_run(proc: "subprocess.Popen", watch: Watch) -> None:
 
 
 def watch_run(proc: "subprocess.Popen", watch: Watch,
-              label: str = "") -> "Tuple[int, Optional[str]]":
+              label: str = "", lock: "Optional[Path]" = None) -> "Tuple[int, Optional[str]]":
     """Wait for the child, looking every `CHECK_EVERY` seconds (sooner under a
     short limit). Returns (its return code, why it was ended or None)."""
     limits = [v for v in (watch.idle_limit, watch.run_limit) if v]
@@ -1170,12 +1247,17 @@ def watch_run(proc: "subprocess.Popen", watch: Watch,
     done = threading.Event()
     noting = threading.Thread(target=watch.keep_noting, args=(done,), daemon=True)
     noting.start()
+    looked = time.monotonic()
     try:
         while True:
             try:
                 return proc.wait(timeout=every), None
             except subprocess.TimeoutExpired:
                 pass
+            now = time.monotonic()
+            if lock is not None and _slowed_now(lock):
+                watch.pause(now - looked, now)
+            looked = now
             reason = watch.look(read_ps(), time.monotonic())
             # A child that ended by itself keeps its own code.
             if reason is None or proc.poll() is not None:
@@ -1507,13 +1589,18 @@ def record(lock: Path, row: dict, trim: bool = False) -> None:
 def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: float = 0.0,
          device: str = "", tries: int = 0, quiet_s: float = 0.0, peak_gb: float = 0.0,
          front: bool = False, build: str = "", command: "Tuple[str, ...]" = (),
-         place: int = 1, room_s: float = 0.0) -> dict:
+         place: int = 1, room_s: float = 0.0, slowed_s: float = 0.0,
+         calm: "Optional[Tuple[float, int]]" = None) -> dict:
     row = {"v": 1, "at": round(at, 1), "label": label, "cwd": _cwd(),
            "wait_s": round(wait_s, 1), "held_s": round(held_s, 1), "device": device,
            "ended": ended, "tries": tries, "code": code,
            "quiet_s": round(quiet_s, 1), "peak_gb": peak_gb}
     if front:
         row["front"] = True
+    if calm is not None:
+        row["calm_s"], row["calm_most"] = calm  # what the merge held others back
+    if round(slowed_s, 1) > 0:
+        row["slowed_s"] = round(slowed_s, 1)
     if for_review():
         row["review"] = True
     if build:
@@ -1634,7 +1721,8 @@ def run_folder(command: "List[str]"):
 
 
 def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
-              started: float = 0.0, label: str = "", folder=None):
+              started: float = 0.0, label: str = "", folder=None,
+              lock: "Optional[Path]" = None):
     """(exit code, why it was ended or None, the watch or None, was it
     signalled). Without `limits` the child is only waited for. With a `folder`
     the child gets it as its temporary folder and holds its helper's pipe."""
@@ -1669,7 +1757,7 @@ def run_child(argv: List[str], holder_pid: Optional[int], limits=None,
             code = proc.wait()
         else:
             watch = Watch(proc.pid, *limits, started=started, born=time.monotonic())
-            code, reason = watch_run(proc, watch, label)
+            code, reason = watch_run(proc, watch, label, lock)
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
@@ -1689,35 +1777,57 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               folder=None, place: int = 1, room_s: float = 0.0,
               line: "Optional[dict]" = None) -> int:
     """Run the command under its turn: watched, tried once more when a phone
-    test is stuck, and written down."""
-    run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
-    limits = (max(0.0, args.idle_limit), max(0.0, run_limit), max(0.0, args.memory_limit))
-    started = time.monotonic()
-    device = iphone_of(command)
-    tries, quiet, peak = 0, 0.0, 0.0
-    while True:
-        tries += 1
-        code, reason, watch, signalled = run_child(command, holder_pid, limits, started,
-                                                   label, folder)
-        if watch is not None:
-            quiet, peak = max(quiet, watch.quiet_s), max(peak, watch.peak_gb)
-        out_of_time = limits[1] and time.monotonic() - started >= limits[1]
-        if reason != "stuck" or tries > 1 or signalled or out_of_time:
-            break
-        other = another_iphone(device) if device and retryable(command) else None
-        if other is None:
-            break
-        print("suite lock: trying once more on %s instead of %s" % (other, device),
-              file=sys.stderr, flush=True)
-        command, device = renamed(command, device, other), other
-    if reason is not None:
-        print("suite lock: this run proved nothing — not a pass and not a failure; "
-              "start it again once", file=sys.stderr, flush=True)
-        code = EXIT_STUCK
-    row = _row(label, at, waited, reason or "own", code, time.monotonic() - started,
-               device, tries, quiet, peak, args.front, build, command, place, room_s)
-    record(path, dict(row, **(line or {})), trim=locked)
-    return code
+    test is stuck, and written down. A merge check also holds other cards back
+    while it goes."""
+    hold = None
+    if args.front:
+        try:
+            quiet = _quiet()
+            if quiet is not None:
+                hold = quiet.start(path, _cwd())
+        except Exception as err:
+            print("quiet Mac: cannot hold others back (%s)" % err, file=sys.stderr, flush=True)
+    try:
+        run_limit = run_limit_for(command) if args.run_limit is None else args.run_limit
+        limits = (max(0.0, args.idle_limit), max(0.0, run_limit), max(0.0, args.memory_limit))
+        began = time.monotonic()
+        #: `began` moved on by the time this run was slowed: what limits count.
+        started = began
+        device = iphone_of(command)
+        tries, quiet_s, peak, slowed = 0, 0.0, 0.0, 0.0
+        while True:
+            tries += 1
+            code, reason, watch, signalled = run_child(command, holder_pid, limits, started,
+                                                       label, folder, path)
+            if watch is not None:
+                quiet_s, peak = max(quiet_s, watch.quiet_s), max(peak, watch.peak_gb)
+                slowed += watch.paused_s
+                started += watch.paused_s
+            out_of_time = limits[1] and time.monotonic() - started >= limits[1]
+            if reason != "stuck" or tries > 1 or signalled or out_of_time:
+                break
+            other = another_iphone(device) if device and retryable(command) else None
+            if other is None:
+                break
+            print("suite lock: trying once more on %s instead of %s" % (other, device),
+                  file=sys.stderr, flush=True)
+            command, device = renamed(command, device, other), other
+        if reason is not None:
+            print("suite lock: this run proved nothing — not a pass and not a failure; "
+                  "start it again once", file=sys.stderr, flush=True)
+            code = EXIT_STUCK
+        # Switched off, the row says nothing: the report counts it without.
+        calm = (hold.figures() if hold is not None and _quiet().switched_on(path)
+                else None)
+        row = _row(label, at, waited, reason or "own", code, time.monotonic() - began,
+                   device, tries, quiet_s, peak, args.front, build, command, place,
+                   room_s, slowed, calm)
+        record(path, dict(row, **(line or {})), trim=locked)
+        return code
+    finally:
+        if hold is not None:
+            hold.stop()
+            _undo_left(path)
 
 
 def admitted(path: Path, command: "List[str]", label: str, at: float, waited: float,
@@ -1801,6 +1911,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return run_child(command, None)[0]
 
     path = lock_path()
+    _undo_left(path)
     at = time.time()
     # The merge check writes its own command, so it is never read.
     phone = not args.front and any("xcodebuild" in word for word in command)
