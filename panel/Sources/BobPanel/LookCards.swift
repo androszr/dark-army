@@ -144,11 +144,21 @@ struct LookOptionButton: View {
     }
 }
 
+private struct LookKeysLeftKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
 private struct LookKeysSinceKey: EnvironmentKey {
     static let defaultValue = Date.distantPast
 }
 
 extension EnvironmentValues {
+    /// Told when Escape lets go of a card's keyboard: a terminal under the
+    /// card takes the caret back.
+    var lookKeysLeft: (() -> Void)? {
+        get { self[LookKeysLeftKey.self] }
+        set { self[LookKeysLeftKey.self] = newValue }
+    }
     /// A card that stayed mounted while the window was away starts its guard
     /// again from here.
     var lookKeysSince: Date {
@@ -172,6 +182,7 @@ struct LookCardKeys: ViewModifier {
     @FocusState private var holdsKeys: Bool
     @State private var shownAt = Date()
     @Environment(\.lookKeysSince) private var keysSince
+    @Environment(\.lookKeysLeft) private var keysLeft
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
@@ -210,6 +221,7 @@ struct LookCardKeys: ViewModifier {
         // for it.
         if result == .ignored && pressed.key == .escape {
             holdsKeys = false
+            keysLeft?()
             return .handled
         }
         return result

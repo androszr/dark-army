@@ -51,7 +51,6 @@ struct AgentDetailPane: View {
     /// to another tab switches again.
     var terminalRequest: Int? = nil
 
-    @State private var terminalHasCaret = false
     /// The question the page opened on, or the person asked to answer: it is
     /// given the keyboard. One that arrives later never takes it.
     @State private var keysFor = ""
@@ -107,7 +106,7 @@ struct AgentDetailPane: View {
             case .summary: summary(ask)
             case .card: cardPage(ask)
             case .chat: chat
-            case .terminal: terminal(ask)
+            case .terminal: terminal
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -191,36 +190,20 @@ struct AgentDetailPane: View {
             .id(agent.sessionId)
     }
 
-    private func terminal(_ ask: Ask?) -> some View {
-        VStack(spacing: 0) {
-            if let ask, !ask.isChoices {
-                AgentAskView(ask: ask, from: .agent,
-                             parts: AgentAskView.parts(of: agent, ask: ask),
-                             keyboard: !terminalHasCaret, ownWords: .hidden,
-                             onHold: onAskHold)
-                    .equatable()
-                    .padding(.horizontal, Look.Size.edge)
-                    .padding(.vertical, Look.Size.gap)
-                    .background(Look.card)
-                    .id(Self.key(ask))
-            }
-            GeometryReader { geo in
-                TerminalPane(agent: agent, client: client,
-                             cols: PanelMetrics.terminalCols(forWidth: geo.size.width),
-                             rows: PanelMetrics.terminalRows(forHeight: geo.size.height),
-                             onInputFocus: onInputFocus,
-                             onTerminalFocus: {
-                                 terminalHasCaret = $0
-                                 onTerminalFocus($0)
-                             })
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-            // Over the output, so the terminal keeps its size.
-            .overlay(alignment: .top) {
-                if let queue = agent.messageQueue, !queue.items.isEmpty {
-                    MessageQueueBand(queue: queue).background(Look.card)
-                }
-            }
+    private var terminal: some View {
+        GeometryReader { geo in
+            TerminalPane(agent: agent, client: client,
+                         cols: PanelMetrics.terminalCols(forWidth: geo.size.width),
+                         rows: PanelMetrics.terminalRows(forHeight: geo.size.height),
+                         asks: true,
+                         onInputFocus: onInputFocus,
+                         onTerminalFocus: onTerminalFocus,
+                         onAskHold: onAskHold,
+                         // The page's own close: armed, then confirmed above.
+                         onClose: agent.canClose
+                             ? { actions.wrapUp(agent, client: client) } : nil,
+                         onReport: { show(.summary) })
+                .frame(width: geo.size.width, height: geo.size.height)
         }
     }
 
@@ -256,6 +239,9 @@ struct AgentDetailPane: View {
     /// A Jump lands on the live screen; a plain open keeps the tab this
     /// session was left on.
     private func applyTerminalRequest() {
+        if let terminalRequest {
+            TerminalWindows.shared.jump(agent.sessionId, request: terminalRequest)
+        }
         memory.setTab(AgentDetailPane.landing(
             hosted: agent.ownTerminal, terminalAsked: terminalRequest != nil,
             current: memory.place(for: agent.sessionId).tab), for: agent.sessionId)

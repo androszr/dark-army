@@ -755,11 +755,11 @@ def test_the_width_owner_is_live_on_the_panels_own_message_path():
     # And the producer at the other end of that pipe: the pane states the
     # session id only while the panel can be seen.
     pane = (Path(__file__).resolve().parents[2] / "panel" / "Sources"
-            / "BobPanel" / "TerminalPane.swift").read_text()
-    assert re.search(r'if client\.visible \{\s*\n\s*Panel\.send\(action: "panel_terminal", '
-                     r'value: agent\.sessionId\)', pane), \
+            / "BobPanel" / "TerminalBeat.swift").read_text()
+    assert 'Panel.send(action: "panel_terminal", value: $0)' in pane
+    assert re.search(r'guard visible, !inGrace else \{ return "" \}', pane), \
         "the heartbeat must stay gated on client.visible — it is the visibility"
-    assert 'Panel.send(action: "panel_terminal", value: "")' in pane
+    assert "client.$visible" in pane
 
 
 def test_evaluate_unions_the_panel_focused_set():

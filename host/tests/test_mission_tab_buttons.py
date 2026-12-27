@@ -50,15 +50,14 @@ def test_the_plus_stands_at_the_end_and_is_gone_where_it_cannot_open():
 def test_no_strip_level_close_under_the_panes_way_back():
     """13 Dec 2026: the strip's own "Close" sat under the pane's "close"
     (back to the board) and read as the same verb twice. Each extra tab
-    closes from its own × or right-click; the pane's way back reads
-    "‹ board"; the tab being closed says so itself."""
+    closes from its own × or right-click; the way back is the toolbar's; the
+    tab being closed says so itself."""
     strip = _strip()
     assert '"Close"' not in strip and '"closing…" : "Close"' not in strip
     code = RAIL.read_text()
     assert 'if !id.isEmpty, closing == id { return "closing…" }' in code
     pane = (RAIL.parent / "TerminalsPane.swift").read_text()
-    assert 'Button("close", action: onClose)' not in pane
-    assert 'Button("\\u{2039} board", action: onClose)' in pane
+    assert "onClose" not in pane
 
 
 def test_chat_and_terminal_is_a_switch_in_the_toolbar():

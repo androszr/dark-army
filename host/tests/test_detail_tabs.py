@@ -86,13 +86,13 @@ def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
 def test_a_waiting_ask_is_drawn_on_every_tab():
     """Whatever tab a session reopens on, its question is on screen: Summary
     leads with it, Chat hands it to the message field's dock, the Terminal
-    wears it as a strip, and Card says it is there with the way to it."""
+    lays it over its foot, and Card says it is there with the way to it."""
     pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
     assert "ask: ask" in _block(pane, "private func summary(")
     assert "ask: ask" in _block(pane, "private func cardPage(")
     assert "answers: CommAnswers(" in _block(pane, "private var chat: some View")
-    terminal = _block(pane, "private func terminal(")
-    assert terminal.index("AgentAskView(") < terminal.index("TerminalPane(")
+    terminal = _block(pane, "private var terminal: some View")
+    assert "asks: true" in terminal[terminal.index("TerminalPane("):]
     assert "AskModel.ask(session: agent.sessionId, in: client.snapshot)" in pane
 
 
@@ -115,7 +115,9 @@ def test_the_disconnect_is_the_view_and_no_new_verb():
     """Not drawing the pane *is* the disconnect and the width hand-back. If
     a step had needed a daemon verb it would be the wrong step."""
     pane = _read(PANEL / "TerminalPane.swift")
-    assert 'Panel.send(action: "panel_terminal"' in pane
+    assert "TellsTerminalBeat(" in pane
+    gone = _read(PANEL / "TerminalBeat.swift")
+    assert ".onDisappear { TerminalBeat.shared.gone(id) }" in gone
     assert ".onDisappear" in pane
     for path in (DETAIL, TAB, PHONE_DETAIL):
         assert "panel_terminal" not in _read(path), path

@@ -128,7 +128,7 @@ answered on its own screen, and the session's verbs are one box
 (`AgentVerbBars`). Each session reopens on the tab it was left on
 (`DetailMemory`, panel memory, pruned with the snapshot). **Leaving the
 Terminal tab is the disconnect**: not drawing the pane fires its
-`.onDisappear`, which cancels the socket and sends `panel_terminal` empty, so
+`.onDisappear`, which cancels the socket and ends its beat (`TerminalBeat`), so
 `_panel_focused_sessions()` empties and the pty's width goes to the phone;
 returning re-attaches, and `Screen.paint()` opens every connection, so
 leaving loses nothing. `alerts.py` re-arms this session's banners while
@@ -698,19 +698,20 @@ waiting on picks is one Needs you entry that opens the run's terminal row
 *The Terminals view*. Both draw one tab row (`TerminalTabRow`): waiting tabs
 first and held under the pointer (the agents' row only), a × and a right-click
 menu per tab, one close question, ⇧⌘W and ⌘W; Lead Agents' Chat | Terminal
-switch is the toolbar's segments.
+switch is the toolbar's segments. Under the row stands one slim line and the
+output; a question lies over its foot, and `TerminalBeat` alone sends
+`panel_terminal`.
 
 **Comm talks to Lead Agents** (`CommRail.swift`, `CommRules.swift`),
 inside the **Terminals view**, opened from the sidebar's **Lead Agents** row
 (or ⇧⌘L). It is no project
-tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
-no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
+tab: with `TerminalsPane.missionShown` the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
-(`docs/local-model.md`, *Lead Agents on the local model*). The project tabs list only the rail's chosen projects
+(`docs/local-model.md`, *Lead Agents on the local model*). The terminals listed are the sidebar's chosen projects'
 (`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). Open and End are
 `missionOpen` / `missionEnd` on `BoardClient`, `X-Bob-Token` through `post`. The column is
 a second `TerminalPane` for the mission session drawn **only** there —
-`AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
+`AgentDetailPane` only on Agents — so one pane holds
 that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals

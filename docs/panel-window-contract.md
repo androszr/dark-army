@@ -264,8 +264,7 @@ tab that is no longer offered draws Summary. `DetailTab` is the Mac's own
 **The page remembers its tab.** `DetailMemory`: keyed by session id, held in
 the panel process only — never a preference, a file or a snapshot key — and
 pruned when the snapshot stops listing the session. `PanelView` keeps
-**two**: the Agents detail's and the Terminals view's, whose constant Jump
-puts every session it shows on Terminal. Neither is observed by the window
+one, for the agents' pages; the Terminals view draws terminals, not pages. It is not observed by the window
 (`DetailWatch` wraps the toolbar alone), and every write assigns only on a
 change. The place is derived from the session id on every pass, never copied
 into `@State`, so no frame draws one row on another's tab. A Jump still wins
@@ -743,10 +742,33 @@ The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
 
 ## The Terminals view
 
-**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place, under a title strip
-(**terminals | git**, *‹ board*), one row of tabs, then the chosen session's `AgentDetailPane` on its Terminal tab. **git** draws `ProjectGitPane`: the checkout's branch,
-upstream counts, operation in progress, changed files and one file's diff against `HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). No
-Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`).
+**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place. Above the output stand
+one row of tabs (36 pt) and one slim line (28 pt) and nothing else (`TerminalFrameView.topInset`). Summary, card, chat, Stop, Low priority, the local model and the hand check
+are one press away on the agent's page (*Open agent*). No Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in
+`TerminalTabs.entries`); the agent places are drawn whole on this frame (`missionShown`).
+
+**The slim line and what lies over the output** (`TerminalFrameView`, drawn by every `TerminalPane`): name, project, card, branch, then *Connecting*, *Live*, *Reconnecting* or
+*Ended*; the size and *click to type* are its hover help. Whatever comes and goes over a running terminal is an **overlay**, so no size is sent to the pty and the agent's
+screen never repaints for it: queued messages at the top (`MessageQueueBand`), the stream's note at the foot (`TerminalNoteHold`, else *Reconnecting. The screen repaints
+when it is back.*), a 2 pt ring while the caret is inside, and **the waiting question** (`TerminalAskBar`): `AgentAskView` on one glass bar, 18 pt from the sides, 12 from
+the bottom, at most 720 wide and 60 % of the height, then it scrolls. It keeps no answer (`AskPresses`). While the terminal has the caret the bar takes no key and draws no
+hint. A mouse press or a typed key in the terminal folds it to *Answer here*; a caret the pane took by itself does not, and a new question opens it. Escape on the bar gives
+the terminal the caret (`lookKeysLeft`). A Lead's terminal has no bar. An ended session has one row under it: *Close terminal* and, with a `workReport`, *Open the report*.
+
+**The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
+project* opens Settings ▸ Projects), and git with no project chosen, each in its own words. **Git** is one toolbar button that says whether it is on: `ProjectGitPane` under
+the same tabs, for the shown tab's project, else the sidebar's one: the checkout's branch, upstream counts, operation in progress, changed files and one file's diff against
+`HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). A press on a tab goes back to its terminal. **New terminal**'s own tab is shown when
+its row comes, unless another was chosen meanwhile (`AdhocArrival`).
+
+**One voice.** The daemon keeps one session as "being read" (`panel_terminal`), so `TerminalBeat.shared` alone sends it: panes and the standing chats
+(`MissionFocusHeartbeat`) only say *shown*, *used* and *gone*. It names the pane used last in the window with the keys, else in the one that had them last, a terminal
+before a chat where none was used; at once on a change and every two seconds while something is read. Hidden and covered say `""`; a hand-over between two panes never does.
+
+**A terminal in its own window** (`TerminalWindows`, *Move to a new window* in a tab's menu, never a Lead's): the panel's process and `DaemonClient`, at least 480 × 320, at
+most six, the seventh refused in words under the row. One session is drawn in one place: its tab leaves the row, and any other place says *This terminal is in its own window*
+with *Show the window*; a Jump brings that window forward. ⌘W or the red button puts the tab back and ends nothing; ⇧⌘W asks there. `KeyMonitor` gives such a window its
+terminal's keys and nothing else reaches the main window. Both hide paths call `forceClose()`, and `seenNow()` counts it.
 
 **The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt row, 3 apart, corners 9: face
 (`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn. The row scrolls to the chosen tab; tabs past the right edge stand
@@ -759,8 +781,8 @@ phone's is unchanged). `OrderHold` holds the drawn order under the pointer, a sc
 happens to the card (In progress: finished, or back to Backlog if nothing was built; a goal stays; any other stays); else with `can_stop`, *Vex is still working*
 (*waiting for your answer* over a permission), *Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says
 so, a new case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping, or a rename in progress, is
-not asked) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
-offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
+not asked; a session whose terminal said it ended, with no card, closes at once) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
+offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Move to a new window*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
 (`terminal_tab_names`, `panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing with the caret
 in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every key (`KeyRouter.popupKeepsKeys`).
 

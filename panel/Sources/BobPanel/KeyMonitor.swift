@@ -12,6 +12,59 @@ extension AppDelegate {
         askUp && (boardOnShow || inPopover)
     }
 
+    /// A key for the hosted terminal that has the caret in `window`; `triage`
+    /// hears the window's own keys. Nil: taken.
+    private func terminalKey(_ event: NSEvent, in window: NSWindow?,
+                             triage: (TriageIntent) -> Void) -> NSEvent? {
+        switch TerminalKeys.verdict(
+            keyCode: event.keyCode,
+            flags: event.modifierFlags,
+            characters: event.charactersIgnoringModifiers) {
+        case .type(let bytes):
+            return TerminalFocus.send(bytes, to: window)
+                ? nil : event
+        case .triage(let intent):
+            // ⌥⌘1 to ⌥⌘4: the page's tabs. Consumed even where no
+            // tabs are on show (Lead Agents' column), so the
+            // press never reaches SwiftTerm's unhandled-selector
+            // print; the view does nothing with it there.
+            triage(intent)
+            return nil
+        case .app(let action):
+            guard let view = TerminalFocus.terminal(in: window) else {
+                return event
+            }
+            switch action {
+            case .copy:
+                // **Validated, as the Edit menu validates it.**
+                // `validateUserInterfaceItem` gates `copy:` on
+                // `selection.active`, but calling the method straight
+                // bypasses that — and SwiftTerm's `copy(_:)` is
+                // unconditional: with no selection it does
+                // `clearContents()` and writes an empty string, so
+                // ⌘C on an unselected screen would **wipe the system
+                // clipboard**. With no selection this does nothing,
+                // exactly as VS Code.
+                guard view.selection?.active == true else { return nil }
+                view.copy(self)
+            case .paste: view.paste(self)
+            case .selectAll: view.selectAll(self)
+            }
+            return nil
+        case .nobody:
+            // Only where a terminal really holds the caret. This
+            // branch is entered on the 0.15s poll *or* `holdsCaret`,
+            // so for up to 150 ms after the caret leaves the pane the
+            // flag is still true — and swallowing ⌘X / ⌘Z there would
+            // take them away from the board's search field, which had
+            // them before this table existed.
+            return TerminalFocus.terminal(in: window) != nil
+                ? nil : event
+        case .swiftTerm:
+            return event
+        }
+    }
+
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -113,6 +166,12 @@ extension AppDelegate {
                 || self.hardRulesWindow?.isKey == true {
                 return event
             }
+            // **And a terminal in its own window**: its terminal types as the
+            // main window's does, ⇧⌘W asks there, and nothing pressed in it
+            // reaches the agents behind.
+            if let own = TerminalWindows.shared.owner(of: event.window ?? NSApp.keyWindow) {
+                return own.key(event) { self.terminalKey($0, in: $1) { _ in } }
+            }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
             if self.manualChecksWindow?.owns(event.window) == true
@@ -180,53 +239,7 @@ extension AppDelegate {
                 // ⇧⏎ arrives with its modifiers already discarded. One pure
                 // table decides for every combination — `TerminalKeys` —
                 // and this is the only place its verdicts are performed.
-                switch TerminalKeys.verdict(
-                    keyCode: event.keyCode,
-                    flags: event.modifierFlags,
-                    characters: event.charactersIgnoringModifiers) {
-                case .type(let bytes):
-                    return TerminalFocus.send(bytes, to: terminalWindow)
-                        ? nil : event
-                case .triage(let intent):
-                    // ⌥⌘1 to ⌥⌘4: the page's tabs. Consumed even where no
-                    // tabs are on show (Lead Agents' column), so the
-                    // press never reaches SwiftTerm's unhandled-selector
-                    // print; the view does nothing with it there.
-                    self.keys.send(intent)
-                    return nil
-                case .app(let action):
-                    guard let view = TerminalFocus.terminal(in: terminalWindow) else {
-                        return event
-                    }
-                    switch action {
-                    case .copy:
-                        // **Validated, as the Edit menu validates it.**
-                        // `validateUserInterfaceItem` gates `copy:` on
-                        // `selection.active`, but calling the method straight
-                        // bypasses that — and SwiftTerm's `copy(_:)` is
-                        // unconditional: with no selection it does
-                        // `clearContents()` and writes an empty string, so
-                        // ⌘C on an unselected screen would **wipe the system
-                        // clipboard**. With no selection this does nothing,
-                        // exactly as VS Code.
-                        guard view.selection?.active == true else { return nil }
-                        view.copy(self)
-                    case .paste: view.paste(self)
-                    case .selectAll: view.selectAll(self)
-                    }
-                    return nil
-                case .nobody:
-                    // Only where a terminal really holds the caret. This
-                    // branch is entered on the 0.15s poll *or* `holdsCaret`,
-                    // so for up to 150 ms after the caret leaves the pane the
-                    // flag is still true — and swallowing ⌘X / ⌘Z there would
-                    // take them away from the board's search field, which had
-                    // them before this table existed.
-                    return TerminalFocus.terminal(in: terminalWindow) != nil
-                        ? nil : event
-                case .swiftTerm:
-                    return event
-                }
+                return self.terminalKey(event, in: terminalWindow) { self.keys.send($0) }
             }
             // **The window's own keys** (`WindowCommands`, the one table).
             // Below the terminal branch, which takes only the ⌘ rows; above

@@ -507,8 +507,9 @@ def test_comm_states_mission_control_while_it_draws_as_a_chat():
     chat = chat[:chat.index("} else {")]
     assert "MissionFocusHeartbeat(session: activeSession" in chat
     beat = (ROOT / "panel/Sources/BobPanel/MissionFocusHeartbeat.swift").read_text()
-    assert 'Panel.send(action: "panel_terminal", value: session)' in beat
-    assert 'Panel.send(action: "panel_terminal", value: "")' in beat
+    assert "TellsTerminalBeat(session: session, kind: .chat" in beat
+    voice = (ROOT / "panel/Sources/BobPanel/TerminalBeat.swift").read_text()
+    assert 'Panel.send(action: "panel_terminal", value: $0)' in voice
 
 
 def test_the_brief_keeps_the_settings_section_whole():

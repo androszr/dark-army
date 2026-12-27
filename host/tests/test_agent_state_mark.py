@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
-MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView",
+MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalTabView",
                 "FleetMapView", "AgentPaneBar", "BoardCardSheet",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.

@@ -29,7 +29,7 @@ final class TerminalTabRulesTests: XCTestCase {
     private func words(_ ask: TerminalCloseRule.Ask) -> TerminalCloseRule.Words? {
         switch ask {
         case .close(let words), .stop(let words): return words
-        case .refuse: return nil
+        case .refuse, .now: return nil
         }
     }
 
@@ -86,6 +86,36 @@ final class TerminalTabRulesTests: XCTestCase {
                        "The session ends. This cannot be undone.")
     }
 
+    func testAnEndedSessionWithNoCardIsNotAskedAbout() {
+        func ask(_ agent: Agent, _ card: BoardCard?) -> TerminalCloseRule.Ask {
+            TerminalCloseRule.ask(agent: agent, card: card, permissionOpen: false, name: "Vex",
+                                  ended: true)
+        }
+        XCTAssertEqual(ask(agent(canClose: true), nil), .now)
+        XCTAssertNotNil(words(ask(agent(canClose: true), card("in_progress"))),
+                        "a card may move with it, so it is asked")
+        XCTAssertNotNil(words(ask(agent(canStop: true), nil)), "a working one is never closed so")
+    }
+
+    @MainActor
+    func testTheDeskClosesAnEndedOneAtOnce() {
+        let desk = TerminalTabDesk()
+        var closed: [String] = []
+        var facts = TerminalCloseFacts(agent: agent(canClose: true), card: nil,
+                                       permissionOpen: false, name: "Vex")
+        desk.press("s", byKey: false, facts: facts) { closed.append($0.sessionId) }
+        XCTAssertEqual(closed, [])
+        XCTAssertNotNil(desk.question)
+        desk.note("s", ended: true)
+        facts.ended = desk.ended.contains("s")
+        desk.press("s", byKey: false, facts: facts) { closed.append($0.sessionId) }
+        XCTAssertEqual(closed, ["s"])
+        XCTAssertNil(desk.question)
+        // Live again: it is asked about again.
+        desk.note("s", ended: false)
+        XCTAssertFalse(desk.ended.contains("s"))
+    }
+
     func testAWorkingAgentIsOfferedStop() {
         XCTAssertEqual(ask(agent(canStop: true), card("in_progress")), .stop(.init(
             title: "Vex is still working",
@@ -118,9 +148,10 @@ final class TerminalTabRulesTests: XCTestCase {
     func testTheMenuWithAndWithoutACardRenamedOrNot() {
         XCTAssertEqual(TerminalTabMenu.items(hasCard: true, renamed: true).map(\.title),
                        ["Open agent", "Open card", "Rename\u{2026}", "Reset name", "",
-                        "Close terminal\u{2026}"])
+                        "Move to a new window", "", "Close terminal\u{2026}"])
         XCTAssertEqual(TerminalTabMenu.items(hasCard: false, renamed: false).map(\.title),
-                       ["Open agent", "Rename\u{2026}", "", "Close terminal\u{2026}"])
+                       ["Open agent", "Rename\u{2026}", "", "Move to a new window", "",
+                        "Close terminal\u{2026}"])
     }
 
     func testTheLeadMenu() {

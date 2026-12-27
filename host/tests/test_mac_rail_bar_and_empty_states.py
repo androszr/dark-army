@@ -59,8 +59,8 @@ def test_one_blankslate_is_drawn_by_terminals_and_board():
     assert "struct Blankslate<Caption: View>: View {" in slate
     assert "case portrait(String)" in slate and "case symbol(String)" in slate
     assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
-    for name in ("TerminalsPane.swift", "BoardView.swift"):
-        assert "Blankslate(" in _code(_read(name)), name
+    assert "Blankslate(" in _code(_read("BoardView.swift"))
+    assert "LookEmptyPage(" in _code(_read("TerminalsPane.swift"))
 
 
 def test_the_empty_states_say_the_plan_s_words():
@@ -83,8 +83,8 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
         ("PageColumnHeader.swift", "LoadingLine(text: PageFreshness.words("),
         ("KnowledgeView.swift", 'LoadingLine(text: "loading…"'),
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the project\'s git")'),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the changes")'),
         ("AccessLogWindow.swift", 'LoadingLine(text: "Loading…"'),
         ("BoardView.swift", 'LoadingLine(text: "Reading the \\(doneCount) finished items…"'),
         ("BoardCardSheet.swift", 'LoadingLine(text: "Reading the branch…"'),
