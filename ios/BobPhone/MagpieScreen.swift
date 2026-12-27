@@ -83,6 +83,8 @@ struct MagpieScreen: View {
     /// Why the last press sent nothing, in the Mac's words.
     @State private var note: String
     @State private var asking = false
+    /// The answer grows with the words around it.
+    @ScaledMetric(relativeTo: .body) private var answerSize: CGFloat = 16
     @State private var sending = false
     @State private var showAll: Bool
     @State private var pasteboardHasLink: Bool
@@ -386,7 +388,7 @@ struct MagpieScreen: View {
                     .foregroundStyle(Look.warning)
                     .fixedSize(horizontal: false, vertical: true)
             default:
-                MarkdownText(source: ask.answerMarkdown, base: 16).equatable()
+                MarkdownText(source: ask.answerMarkdown, base: answerSize).equatable()
                     .textSelection(.enabled)
                 sources(ask)
                 if !ask.notCovered.isEmpty {

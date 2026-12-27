@@ -1281,7 +1281,10 @@ there, in the whole finished column, which History reads for itself page by
 page through the same sealed `done` read (`PhoneClient.finishedCards`, never
 spliced into the board, never from the poll). "No longer on the board" is said
 only when every page was read; until then, or when a read failed, the row says
-"Name not on this phone yet". Either has its cost and no arrow. The two report
+"Name not on this phone yet". Either has its cost and no arrow. One read, whole
+or short, stands until the Done column or the week's cards change, then it is
+read again even with every name found, so a deleted card loses its name; a pull
+or Try again always reads. The two report
 rows stand while the figures load or after they fail. The arithmetic is `LedgerWeek` and the words are
 `Insights`, both byte-pinned with the Mac (`test_ledger_week.py`,
 `test_insights_pin.py`), and neither sealed read is widened
@@ -1521,7 +1524,8 @@ record is the only copy of the words. One the Mac accepted is not counted.
 Its bubble stays with the page, not the session (`ChatPageRules.showsMessage`):
 after the Chief Agent restarts it is still in his chat, a closed lead tab's
 words are on the main lead's page, and **Try again** sends to the session the
-page talks to now, once however often it is pressed (`resendElsewhere`). Words
+page talks to now, once however often it is pressed (`resendElsewhere`); the
+Menu's list of unsent presses does the same for the Chief Agent. Words
 from an earlier session that may have landed there (`Receipt.mayHaveArrived`:
 any send but a single one the Mac refused) are not drawn where that session's
 cached turns hold them, and otherwise read *May have arrived*, never *Not

@@ -4753,8 +4753,29 @@ final class PhoneClient: ObservableObject {
     /// A person's RETRY on the profile screen: a fresh token, the backoff
     /// reset, and one send now.
     func retryReceipt(_ id: String) async {
+        if let moved = wordsForTheNewChief(id) {
+            _ = await resendElsewhere(id, fields: moved.fields, to: moved.session)
+            return
+        }
         receipts.retry(id)
         await flushReceipts()
+    }
+
+    /// Words refused by a Chief Agent session that has since ended go to the
+    /// one he runs in now, as his chat's own Try again does. Nil for any other
+    /// press, and while he is not running.
+    private func wordsForTheNewChief(
+        _ id: String) -> (fields: [String: String], session: String)? {
+        guard let receipt = receipts.receipts.first(where: { $0.id == id }),
+              receipt.action == PhoneActions.terminalInput, receipt.holdsUnsentWords,
+              let old = receipt.fields["session_id"],
+              CommView.pageHomes[old] == ChatDrafts.chiefKey,
+              let session = snapshot.mission.tabs
+                  .first(where: { $0.chief && $0.alive })?.sessionId,
+              !session.isEmpty, session != old else { return nil }
+        var fields = ["session_id": session, "text": receipt.fields["text"] ?? ""]
+        if let paths = receipt.fields["attachments"] { fields["attachments"] = paths }
+        return (fields, session)
     }
 
     func fetchCatchUp(query: String) async -> CatchUpPage? {
