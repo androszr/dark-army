@@ -114,6 +114,10 @@ struct Snapshot: Decodable {
     /// loopback-only; `docs/local-model.md`, *Split traffic*). Absent from an
     /// older daemon: `mode == ""`, and Settings draws Off.
     var localSplit = LocalSplitSection()
+    /// How work flows and the Delivery Lead's fixes (`factory`,
+    /// `DeliveryLead.swift`). Absent from an older daemon:
+    /// `available == false`, and its strip draws nothing.
+    var factory = FactorySection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -136,13 +140,15 @@ struct Snapshot: Decodable {
     /// (`local_model`, `docs/local-model.md`). Absent from an older daemon:
     /// `state == ""`, and the dashboard draws no box.
     var localModel = LocalModelSection()
+    /// Where work waits, stage by stage (`WorkRoad.swift`).
+    var workRoad = WorkRoad.Section()
     /// Feature flags (`feature_flags.section`): every switch with its rules and
     /// the daemon's answer per enrolled project. Absent from an older daemon:
     /// `available == false`, and the Flags window says so.
     var flags = FlagsSection()
     /// The Claude accounts by name with their readings, the choice, the two
     /// limits and the hand-off switch (`launch_accounts.accounts_section`):
-    /// the tiles under Settings ▸ Board ▸ Accounts. Absent from an older
+    /// the tiles under Settings ▸ Accounts. Absent from an older
     /// daemon: `available == false`, and no tiles are drawn.
     var accounts = AccountsSection()
 
@@ -165,12 +171,14 @@ struct Snapshot: Decodable {
         case fleetActivity
         case spend
         case localModel
+        case workRoad
         case flags
         case accounts
         case maintenance
         case settingAsks
         case modelRouter
         case localSplit
+        case factory
     }
 
     enum CodingKeys: String, CodingKey {
@@ -179,8 +187,9 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
-        case spend, flags, accounts, maintenance
+        case spend, flags, accounts, maintenance, factory
         case localModel = "local_model"
+        case workRoad = "work_road"
         case settingAsks = "setting_asks"
         case modelRouter = "model_router"
         case localSplit = "local_split"
@@ -266,6 +275,9 @@ struct Snapshot: Decodable {
             localModel = try c.decode(LocalModelSection.self,
                                       forKey: .localModel)
         } else { carried.insert(.localModel) }
+        if c.contains(.workRoad) {
+            workRoad = try c.decode(WorkRoad.Section.self, forKey: .workRoad)
+        } else { carried.insert(.workRoad) }
         if c.contains(.flags) {
             flags = try c.decode(FlagsSection.self, forKey: .flags)
         } else { carried.insert(.flags) }
@@ -288,6 +300,9 @@ struct Snapshot: Decodable {
             localSplit = try c.decode(LocalSplitSection.self,
                                       forKey: .localSplit)
         } else { carried.insert(.localSplit) }
+        if c.contains(.factory) {
+            factory = try c.decode(FactorySection.self, forKey: .factory)
+        } else { carried.insert(.factory) }
     }
 
     init() {}
@@ -856,6 +871,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// A finished agent a person may clear off Fleet (`dismiss_finished`);
     /// the daemon decides, the client only offers it.
     var canDismiss = false
+    /// An ended session Dark Army can continue in its own terminal
+    /// (`reopen_session`); false on an older daemon, so the button is absent.
+    var canReopen = false
     /// When a finished row finished (`finished_at`); 0 when the daemon did
     /// not send it, and the age then counts from `startedAt` as before.
     var finishedAt: Double = 0
@@ -968,6 +986,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case canJump = "can_jump"
         case canHide = "can_hide"
         case canDismiss = "can_dismiss"
+        case canReopen = "can_reopen"
         case finishedAt = "finished_at"
         case goalPilot = "goal_pilot"
         case question
@@ -1060,6 +1079,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         canJump = c.value(.canJump, false)
         canHide = c.value(.canHide, false)
         canDismiss = c.value(.canDismiss, false)
+        canReopen = c.value(.canReopen, false)
         finishedAt = c.value(.finishedAt, 0)
         goalPilot = c.value(.goalPilot, false)
         alive = c.maybe(.alive)

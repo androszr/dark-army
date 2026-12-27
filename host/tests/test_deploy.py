@@ -226,12 +226,24 @@ def test_the_deploy_runs_every_ci_suite_whole_before_its_first_step():
     text = review_run.prompt(run)
     assert deploys.FULL_SUITE in text
     assert text.index(deploys.FULL_SUITE) < text.index("authorised steps")
-    for words in (".github/workflows", ".venv/bin/pytest -q", "ruff check .",
-                  "swift test", "BLOCK", "STEP push: skipped"):
+    for words in (".github/workflows", "python3 tools/deploy_suites.py",
+                  "BLOCK", "STEP push: skipped", "whole"):
         assert words in deploys.FULL_SUITE
     skill = (ROOT / ".claude/skills/review/SKILL.md").read_text()
     deploy_section = skill.split("### A deploy run", 1)[1].split("\n## ", 1)[0]
     assert "every suite the project" in deploy_section and "whole" in deploy_section
+
+
+def test_the_deploy_tests_go_through_the_one_command_and_never_one_core():
+    words = deploys.FULL_SUITE
+    assert "python3 tools/deploy_suites.py" in words
+    assert ".venv/bin/pytest -q," not in words
+    assert "a REUSED line counts as run" in words
+    assert "WAITED OUT" in words and "after any change to a file" in words
+    assert "a second STUCK is a BLOCK" in words
+    assert "tools/phone_archive_check.py" in words
+    assert "tools/semgrep_gate.py scan" in words
+    assert (ROOT / "tools/deploy_suites.py").is_file()
 
 
 def test_the_deploy_scans_for_security_mistakes_before_the_push():
@@ -874,3 +886,49 @@ def test_the_review_skill_checks_tests_that_hold_only_on_this_mac():
             / ".claude/skills/review/SKILL.md").read_text(encoding="utf-8")
     assert "### A test that holds only on this Mac" in text
     assert "graded **FIX**" in text.split("### A test that holds only on this Mac")[1]
+
+
+# --- a batch's one commit (several cards merged together) ------------------------
+
+
+def test_a_batch_commit_names_every_card_it_carries():
+    a, b, c = "1" * 32, "2" * 32, "3" * 32
+    commits = deploys.parse_log(
+        f"{'a' * 40}\x1fMerge batch/01234567: 3 cards\x1e\n".encode())
+    assert deploys.batch_shas(commits) == ["a" * 40]
+    deploys.add_batch_cards(commits, (
+        f"{'a' * 40}\x00Card: {a}\nReview: SHIP\n\nCard: {b}\n\n"
+        f"Card: {c}\n\x00").encode())
+    assert commits[0]["cards"] == [a, b, c]
+    cards = {x[:8]: {"id": x, "title": x[:1]} for x in (a, b, c)}
+    entry = deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin", remote_url="",
+        vis="private", commits=commits, total=1, changed=0,
+        cards_by_short=cards)
+    assert [r["id"] for r in entry["cards"]] == [a, b, c]
+    assert {r["sha"] for r in entry["cards"]} == {"a" * 12}
+    assert entry["other"] == []
+
+
+def test_a_batch_commit_names_cards_only_under_the_batch_subject():
+    commits = deploys.parse_log(
+        f"{'a' * 40}\x1fTidy the docs\x1e".encode())
+    assert deploys.batch_shas(commits) == []
+    deploys.add_batch_cards(
+        commits, f"{'a' * 40}\x00Card: {'1' * 32}\x00".encode())
+    assert commits[0].get("cards", []) == []
+    entry = deploys.build_entry(
+        root="/p", project="p", branch="main", remote="origin", remote_url="",
+        vis="private", commits=commits, total=1, changed=0,
+        cards_by_short={"11111111": {"id": "1" * 32, "title": "one"}})
+    assert entry["cards"] == [] and len(entry["other"]) == 1
+
+
+def test_bodies_are_read_apart_from_the_subjects():
+    argv = deploys.argv_unpushed("/r", "origin", "main", True)
+    assert not any("%b" in part for part in argv)
+    bodies = deploys.argv_bodies("/r", ["a" * 40])
+    assert "-z" in bodies and "--format=%H%x00%b" in bodies
+    how = deploys.steps_for(remote="origin", branch="main",
+                            vis="private")[1]["how"]
+    assert "Merge batch/" in how

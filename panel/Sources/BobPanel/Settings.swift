@@ -77,6 +77,9 @@ extension DaemonClient {
         /// Whether a Lead may plan, make and commit a small change on main
         /// in one run. Off unless the daemon says otherwise.
         var fastTrack = false
+        /// Whether the Delivery Lead may put its own checked repairs on main.
+        /// Off unless the daemon says otherwise.
+        var factoryFixes = false
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -133,7 +136,7 @@ extension DaemonClient {
         /// older menu bar omits both: off, unpicked.
         var missionLocalEnabled = false
         var missionLocalModel = ""
-        /// Settings → Board → Model router (`model_router_enabled`,
+        /// Settings ▸ Models ▸ Model router (`model_router_enabled`,
         /// `model_router_models`, `model_router_key_set`): the switch, the
         /// names typed when the router lists none, and whether a client key
         /// file exists (never the key). An older menu bar omits them: off,
@@ -141,7 +144,7 @@ extension DaemonClient {
         var modelRouterEnabled = false
         var modelRouterModels: [String] = []
         var modelRouterKeySet = false
-        /// Settings → Board → Local model → Send some work to the local model
+        /// Settings ▸ Models ▸ Local models ▸ Send some work to the local model
         /// (`local_split_mode`: `off`, `background`, `helpers`) and the
         /// model it runs on (`local_split_model`, `""` is the default). An
         /// older menu bar omits them: off, default.
@@ -209,9 +212,6 @@ extension DaemonClient {
         /// Whether the global talk key goes to the Chief Agent (default) or
         /// to Lead Agents (`talk_to_chief`; absent from an older Mac = on).
         var talkToChief = true
-        /// Whether the Chief Agent's reply to a spoken line is read aloud on
-        /// this Mac (`speak_replies`; absent = off).
-        var speakReplies = false
         var talkShortcut = TalkShortcut.Combo.standard
         /// Live Accessibility grant for the menu-bar process, which is the
         /// bundle that posts the key. Read on every context push, not latched.
@@ -311,6 +311,7 @@ extension DaemonClient {
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
             if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
             if let v = raw["fast_track"] as? Bool { fastTrack = v }
+            if let v = raw["factory_fixes"] as? Bool { factoryFixes = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
@@ -354,7 +355,6 @@ extension DaemonClient {
             }
             if let v = raw["talk_enabled"] as? Bool { talkEnabled = v }
             if let v = raw["talk_to_chief"] as? Bool { talkToChief = v }
-            if let v = raw["speak_replies"] as? Bool { speakReplies = v }
             if let combo = TalkShortcut.Combo(raw: raw["talk_shortcut"]) { talkShortcut = combo }
             if let v = raw["accessibility_trusted"] as? Bool { accessibilityTrusted = v }
             if let v = raw["macwhisper_installed"] as? Bool { macwhisperInstalled = v }

@@ -624,6 +624,11 @@ struct ContentView: View {
     @State private var menuSettings = false
     /// The leads' chat, pushed over Agents.
     @State private var leadsOpen = false
+    @State private var deliveryOpen = false
+    /// The lead whose chat is pushed, `""` for the main one. Not saved.
+    @State private var leadTab = ""
+    /// Agents shows only the agents with a terminal. Not saved.
+    @State private var terminalsOnly = false
     /// The section a landing is about to open, one turn after the Menu.
     @State private var menuPending: MenuSection?
     /// The page under Your Mac a landing asked for, taken by that page.
@@ -723,6 +728,8 @@ struct ContentView: View {
             applyPendingTab()
         }
         .onDisappear { place.compose = nil }
+        // A verb that later went through, from any screen, ends its refusal.
+        .onReceive(client.receipts.$receipts) { AgentPresses.shared.retire($0) }
         .onChange(of: place.armSignal) { applyPlace() }
     }
 
@@ -836,9 +843,18 @@ struct ContentView: View {
     /// `fleet`.
     private var agentsPage: some View {
         page(.fleet) {
-            FleetView(client: client, headline: "Agents", openLeads: { leadsOpen = true })
-                .modifier(LeadsPush(open: $leadsOpen, client: client,
+            FleetView(client: client, terminalsOnly: $terminalsOnly,
+                      openLeads: { tab in
+                          leadTab = tab
+                          leadsOpen = true
+                      },
+                      openDelivery: { deliveryOpen = true },
+                      openBoard: { selectedTab = .board })
+                .modifier(LeadsPush(open: $leadsOpen, tab: leadTab, client: client,
                                     front: selectedTab == .fleet))
+                .modifier(DeliveryPush(open: $deliveryOpen, client: client,
+                                       front: selectedTab == .fleet,
+                                       askChief: { selectedTab = .chief }))
         }
     }
 
@@ -919,7 +935,10 @@ struct ContentView: View {
     /// Where `PhoneLanding` said to go. The Menu closes before a tab changes.
     private func apply(_ spot: PhoneLanding.Spot) {
         let tab = spot.tab.flatMap(PhoneTab.init(rawValue:))
-        leadsOpen = spot.leads
+        // A landing on the leads opens the main one.
+        leadTab = ""
+        leadsOpen = spot.agents == "comm"
+        if spot.agents == "terminals" { terminalsOnly = true }
         if spot.menu {
             openMenu(section: MenuSection(rawValue: spot.section), part: spot.part,
                      settings: spot.settings,

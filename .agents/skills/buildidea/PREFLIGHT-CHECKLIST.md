@@ -5,6 +5,8 @@ and grep only. No agent spawn — that is the point: these must be cheap, boring
 and identical every time.
 
 `$PLAN` = the plan path. Classify each finding `BLOCK` or `WARN`.
+`.claude/skills/buildidea/preflight.sh <plan>` runs every fenced `bash` block
+below, so a new check needs no change there.
 
 ---
 
@@ -204,7 +206,7 @@ dropped there.
 ```bash
 awk '/^## Interview record/{f=1;next} /^## /{f=0} f && /^- / && !/^- none/' "$PLAN" \
   | grep -vE '^- \*\*Asked:\*\*.*\*\*Options:\*\*.*\*\*Chose:\*\*.*\*\*By:\*\*.*\*\*Why:\*\*' \
-  | sed 's/^/  /' | grep -q . \
+  | sed 's/^/  /' | grep . \
   && echo "WARN: an ## Interview record line lacks one of Asked / Options / Chose / By / Why (lines above) — it will not reach the card"
 ```
 

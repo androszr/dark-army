@@ -4,30 +4,33 @@ import SwiftUI
 /// Signal's semantic palette. Generated values come from
 /// `design-system/tokens.json`; aliases keep older drawing sites compatible.
 enum Theme {
-    static let canvas = SignalTokens.canvas
-    static let surface = SignalTokens.surface
-    static let raised = SignalTokens.raised
-    static let field = SignalTokens.well
-    static let text = SignalTokens.text
+    static let canvas = SignalTokens.canvas.inLight(Look.canvas)
+    static let surface = SignalTokens.surface.inLight(Look.card)
+    static let raised = SignalTokens.raised.inLight(Look.raised)
+    static let field = SignalTokens.well.inLight(Look.raised)
+    static let text = SignalTokens.text.inLight(Look.text)
     /// Under Increase Contrast (`colorSchemeContrast == .increased`) the
     /// second tier reads as `text` (B7).
-    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text)
+    static let muted = SignalTokens.muted.increasedContrast(SignalTokens.text).inLight(Look.muted)
     /// The third text tier (F2): quieter than `muted`, still 4.5:1 on the
     /// canvas. `faint` maps here; `dim` stays `muted`.
-    static let subtle = SignalTokens.subtle
-    static let accent = SignalTokens.accent
-    static let accentInk = SignalTokens.accentInk
+    static let subtle = SignalTokens.subtle.inLight(Look.subtle)
+    static let accent = SignalTokens.accent.inLight(Look.accent)
+    static let accentInk = SignalTokens.accentInk.inLight(Look.accentInk)
     /// Under Increase Contrast a divider is drawn in `control` (B7).
-    static let line = SignalTokens.line.increasedContrast(SignalTokens.control)
-    static let control = SignalTokens.control
-    static let attention = SignalTokens.attention
-    static let danger = SignalTokens.danger
+    static let line = SignalTokens.line.increasedContrast(SignalTokens.control).inLight(Look.line)
+    static let control = SignalTokens.control.inLight(Look.subtle)
+    static let attention = SignalTokens.attention.inLight(Look.warning)
+    static let danger = SignalTokens.danger.inLight(Look.danger)
     /// The one alarm colour (F1): a person is waiting. Never a destructive
     /// verb (`danger`) and never a warning (`attention`); raw `Color.red`
     /// is refused by `test_no_raw_system_colours.py`.
-    static let needsYou = SignalTokens.needsYou
+    static let needsYou = SignalTokens.needsYou.inLight(Look.needsYou)
     /// Ink drawn on a `needsYou` fill — a badge count, a pill.
-    static let onNeedsYou = SignalTokens.onNeedsYou
+    static let onNeedsYou = SignalTokens.onNeedsYou.inLight(Look.needsFillInk)
+    /// The small helper monitor's ground: it stays a dark screen on a light
+    /// page.
+    static let screen = Color.black.opacity(0.55).inLight(Look.canvas.dark, moreContrast: Look.canvas.darkContrast)
     static let controlRadius = SignalTokens.Radii.control
     static let cardRadius = SignalTokens.Radii.card
 
@@ -42,12 +45,18 @@ enum Theme {
     static let rule = line
     static let alarm = danger
     static let amber = attention
-    static let card = raised
+    static let card = SignalTokens.raised.inLight(Look.card)
     static let corner: CGFloat = 6
 
     static var nsBg: NSColor {
         // Derived, never typed: the window edge follows `tokens.json`.
-        NSColor(SignalTokens.canvas)
+        NSColor(canvas)
+    }
+
+    /// The name under a helper monitor, on the page: the role's tint in dark,
+    /// the page's own words in light.
+    static func page(_ tint: Color) -> Color {
+        tint.inLight(Look.text)
     }
 
     static func prose(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
@@ -98,13 +107,58 @@ extension Color {
         let base = NSColor(self)
         let high = NSColor(increased)
         return Color(nsColor: NSColor(name: nil) { appearance in
-            switch appearance.bestMatch(from: [.darkAqua, .aqua,
-                                               .accessibilityHighContrastDarkAqua,
-                                               .accessibilityHighContrastAqua]) {
-            case .accessibilityHighContrastDarkAqua?, .accessibilityHighContrastAqua?:
-                return high
-            default:
-                return base
+            Color.contrastPick(appearance.bestMatch(from: [.darkAqua, .aqua,
+                                                           .accessibilityHighContrastDarkAqua,
+                                                           .accessibilityHighContrastAqua]),
+                               base: base, high: high)
+        })
+    }
+
+    /// The contrast rule on the look's name: a made-up look cannot carry more
+    /// contrast, so the rule is tested by name.
+    static func contrastPick(_ match: NSAppearance.Name?, base: NSColor,
+                             high: NSColor) -> NSColor {
+        switch match {
+        case .accessibilityHighContrastDarkAqua?, .accessibilityHighContrastAqua?:
+            return high
+        default:
+            return base
+        }
+    }
+}
+
+/// Which set the Mac draws from. Only light and its contrast twin are light.
+enum ThemeShade {
+    case dark, light, lightContrast
+
+    static func of(_ match: NSAppearance.Name?) -> ThemeShade {
+        switch match {
+        case .aqua?: return .light
+        case .accessibilityHighContrastAqua?: return .lightContrast
+        default: return .dark
+        }
+    }
+}
+
+extension Color {
+    /// This colour in dark, more contrast included; the look's own in light.
+    func inLight(_ look: LookColor) -> Color {
+        inLight(look.light, moreContrast: look.lightContrast)
+    }
+
+    /// The same for a value that is not a whole `LookColor`.
+    func inLight(_ light: LookRGBA, moreContrast: LookRGBA) -> Color {
+        let dark = NSColor(self)
+        let pale = NSColor(light.color)
+        let strong = NSColor(moreContrast.color)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            switch ThemeShade.of(appearance.bestMatch(from: [
+                .darkAqua, .aqua,
+                .accessibilityHighContrastDarkAqua,
+                .accessibilityHighContrastAqua])) {
+            case .dark: return dark
+            case .light: return pale
+            case .lightContrast: return strong
             }
         })
     }
@@ -177,6 +231,8 @@ struct PixelMark: View {
                 .padding(.bottom, 2)
         }
         .frame(width: size, height: size)
+        // Every face keeps its dark square on a light page.
+        .environment(\.colorScheme, .dark)
         // The face is information — who this is and whether they are working,
         // asleep or need someone — so it is named, not hidden. Rows that
         // already speak both facts (`ProcessRow`) put their own label on the

@@ -55,8 +55,8 @@ left is skipped), the column's per-place choice (`chief_column_flips`; an
 older `fleet_rail_hidden` answers for the Dashboard only while the key is
 absent), `sidebar_width` and `sidebar_folded`, all in `panel-position.json`.
 `PanelView`'s old flags are computed from it. The sidebar lists Dashboard,
-Board, Terminals, Library, the projects, the three agents, then Autopilot,
-Scouting and History. The window opens on the Dashboard at launch and
+Board, Agents, Terminals, Library, the projects, the five agents, then Autopilot
+and History. The window opens on the Dashboard at launch and
 whenever something waits, else where it was (`WindowOpening`).
 
 **One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
@@ -65,7 +65,7 @@ and the Dashboard's cell all read it. Lead, Support and Chief rows show a
 hand, never a number.
 
 **One key table.** `WindowCommands` names every window key, its menu and its
-analytics word: ⌘1 to ⌘7 the seven views, ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
+analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
 and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
 ⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
 Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
@@ -170,81 +170,7 @@ anchor the menu bar sends on `show` picks the *screen*, nothing more.
 
 ## Settings is a window with a sidebar, built from one descriptor tree
 
-**Lead Agents' proposals** draw as `SettingProposalBar`, one strip above
-the page whose row each concerns: the daemon's sentence verbatim, **Apply**
-(which calls `SettingsActions.sendToggle`, the row's own call, only when
-`SettingProposalRules.command` finds a live toggle row on the panel's own twin
-of `setting_asks.PROPOSABLE`) and **Dismiss**. `SettingsLocator` finds a row's
-page for the entry's press and for Lead Agents' open request, and
-flattens the inventory `SettingsInventoryPublisher` posts: a projection of
-`SettingsMenuModel.rows`, never a second inventory. `SettingsOpenWatcher`
-records the first frame's serial and acts on nothing, and acts later only on
-a higher serial stamped within 30 s.
-
-`SettingsMenuModel.rows` is the only inventory; the ⋯ button, **Settings…**
-and ⌘, open `SettingsWindowController` (`SettingsWindow.swift`; `show` never
-re-presents it). `SettingsSearch.groups` heads each submenu and files loose
-rows under `looseSection`'s headings (**Sessions**, **Board**, **This app** —
-headings, never rows); `filter` matches every token against title, tooltip,
-block and heading. The toggle overlay clears **only** on a `$context` publish.
-A **key is never renamed** — `preferences.json` is written in keys, so a
-rename reads as *absent* and silently resets that switch. `session_timeout`
-lives in `preferences.DEFAULTS`.
-
-**`SettingsSections.placement` is the second heading table**, beside
-`looseSection` (`SettingsSections.swift`, Foundation only): it places every
-*group* on one of nine sidebar sections — **General** (Notifications, Panel
-size, Hosted terminal, Dictation), **Sessions**, **Board** (the loose board switches, then
-Pipeline), **Models**, **Projects**, **Devices**, **Security**, **Pilot lessons** (the shared lessons
-pilots keep about running a goal, `docs/pilot-lessons.md`), **Advanced**
-(Advanced, then Design system) — or in the sidebar's **foot** (the kill
-switch, Restart, Quit, on every section). It names groups, never rows, and a
-group it does not know has no placement at all: there is no fallback section,
-and `SettingsSectionsTests` fails on it. The tree is not reordered to match —
-the kill switch is still the inventory's first row
-(`testKillSwitchLeadsTheInventory`), *drawn* in the foot.
-
-**Every row shows its explanation.** One row shape (`SettingsRows.swift`):
-the label, the tooltip drawn as a second line under it (the hover stays),
-the control on the right — a switch, a segmented control for a pick run of
-up to four, a pop-up above that, a bordered button for a verb (never the
-unchosen-option look), facts in a fixed-width selectable face.
-**`SettingsSections.dependents`** names the rows that only matter while a
-master switch is on (*Dark Army may start sessions* → Pipeline; *Phone
-access* → the away rows): drawn indented and dimmed on the master's *drawn*
-(optimistic) state, and **never `.disabled`** — the phone's two switches are
-independent by design. A phone's away lengths stay `.custom` rows ticked from
-`SettingsRow.checked`, never `.pick`, whose channel knows nothing of
-`relay.json`.
-
-**Models is a table**: `SettingsModelsTable` regroups the Agent models pick
-runs into roles down and assistants across, one pop-up per cell, sending
-only a changed choice. **Projects is a list and a detail**
-(`SettingsProjectsPage`): the enrolled folders keyed by the root off
-`submenu:project:<root>`, never the label; the chosen one's agent pack,
-Knowledge and Checks beside the list, then its own model table (Inherit
-first) and Un-enrol under both panes at full width — beside the list three
-columns do not fit. `SettingsModelsGridMetrics.minimumWidth` fits the page
-at 720 and at 860, and cells anchor and flash, never a `GridRow`.
-
-**Search spans every section.** `SettingsSearch.hits` runs the unchanged
-`filter` page by page, the foot last, and each hit carries a **crumb**: the
-section's title, then the group's unless it repeats the section or the
-section holds one group, then the entry's block (*Board › Pipeline*,
-*Projects › proj*; the foot is *Sidebar*). Pressing a hit opens its section
-(and project), scrolls to the row and flashes it — an outline instead under
-Reduce Motion — and the row clears the mark when the flash ends;
-`jump(to:)` clears it itself after `markSeconds`, so a target that draws no
-flash never strands it.
-
-**Keys.** ⌘1…⌘9 pick a section through zero-size buttons on this window only
-(never the main menu, which would make them app-wide); ↑ / ↓ move the
-sidebar's selection, wrapping, once it holds the keyboard; Escape clears the
-query first and closes the window second. The section, the project and the
-frame are remembered for the life of the process and never persisted.
-`SettingsWindowMetrics`: opens at **860 × 620**, floors at **720 × 520**, a
-210pt sidebar; the frame is clamped back on screen on every present. The
-window is **unscaled**.
+In full: `docs/settings-window.md`.
 
 ## The keyboard is one reader, and the verbs are one object
 
@@ -340,7 +266,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   performs, each with the key that does the same: the selected agent's
   letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
   only while an agent is selected, so Stop and Delete still arm first);
-  the seven views (⌘1…⌘7), the waiting list and the three agent places;
+  the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
   All, More projects… ⇧⌘O); every agent row; every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
@@ -442,7 +368,7 @@ intent sent to the view (`KeyRouter.send`).
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
 | ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
-| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; closing the panel hides it and the pty belongs to the broker |
+| ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; ⌘W asks about a tab that can be closed (*The tab row*), else hides the panel, and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
 
 Ordering inside the function is load-bearing: ⇧⏎ / ⌥⏎ first (Shift alone would
@@ -606,13 +532,12 @@ the chat exactly as from Finder. `TerminalDropTests`,
 The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross),
 on the board tile, the card window and the phone alike.
 
-- **Verbs are sentence case** (F6): Start, Done, Refine, Review & merge,
-  Merge, Fix, Leave batch, Start project, Start n together; section headers
-  may stay caps. HERE is the `Start ▾` split: Start, and a menu whose one
-  item is **Start in a new tab** (`.startHere`, Dark Army's own terminal,
-  never primary). `[ ] auto` / `[ ] start when planned` is a real checkbox,
-  **Start when planned**. `CardActionWeight` keeps its rule byte-equal on
-  both platforms; only labels moved (`test_card_action_weight.py`).
+- **A board card shows one button**, outlined, in `CardVerbWords`' words: the
+  next step by `CardActionWeight`, or nothing while it cannot be pressed
+  (`CardMainVerb`). The rest are **one list** (`BoardCardMenu`), behind a
+  right-click and the three dots in every row. **Every gate is written once**
+  (`CardOffers`); every board write leaves from `BoardCardActions`, and the
+  daemon re-checks it. Start in a new tab is in the list, never primary.
 - **No Done while a card is being worked on** (22 Dec 2026). The daemon
   publishes `being_worked` on every In progress card: the link is
   `dispatching`; or `live` and the session's turn is still open (registered,
@@ -621,8 +546,8 @@ on the board tile, the card window and the phone alike.
   mid-turn; or it is a running goal whose pilot is heard. Before the first
   agents snapshot it answers `run_active`. While it is true `CardActionWeight`
   outlines nothing there (Answer still leads a waiting decision): the tile
-  draws dim "In progress" before a dim Done, the line draws the words in the
-  verb's place, the card window keeps Done under its other actions. Once it
+  and line draw no button and Mark as done is in the list, the card window
+  keeps Done under its other actions. Once it
   is false Done is primary again, and in the window it leads the header above
   the message box, with the status line "The assistant has stopped — not
   marked done yet". An absent field (an older Mac) never hides Done and never
@@ -633,24 +558,25 @@ on the board tile, the card window and the phone alike.
   `CardActionWeight` (`answerOffered`) outlines
   Answer and `CardSections.nextAction` returns `.answer`, drawn like `.reply`
   in the body's DECISION section, never in the header. The tile and line
-  Answer opens the card window and writes nothing. Done, Start and Refine are dim words (the window's `startButton` / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
-- **One confirmation rule** (B2): a reversible, expected verb fires at once
-  — Refine, Start on a planned card, Done that clears nothing, Reviewed —
-  and Done and Reviewed leave a 5-second **Undo** on the tile
-  (`BoardState.offerUndo`; Done's Undo moves the card back to In progress;
-  Reviewed has no reversing verb, so `BoardState.hold` delays it 5 s
-  client-side and Undo cancels it). An irreversible verb — Delete, Done that
-  types `/clear`, Start unplanned, Merge, Fix, Review & merge, Clear all
-  done, a batch Start — arms, and an inline pair (the question, Cancel, then
-  the verb: `Delete card? [Cancel] [Delete]`) takes the verbs' place
-  (`BoardCardView.pendingConfirm`, `RowBatchControl`), never a second press
-  on the arming spot. Clear all done keeps its two confirmations against the
-  exact set, its final confirm one place further right. Off the card, Stop,
-  Delete and Close terminal arm in place: the question keeps its line and
-  the trailing pair becomes `[Verb] [Cancel]`, Cancel on the arming spot so
-  a double click cancels and nothing jumps across the pane (`RowBars.swift`); keys press twice. The phone's Inbox Dismiss fires at
-  once with a 5-second Undo, held client-side (`NeedsYouView`).
-  Every button verb is sentence case; in-flight marks stay caps.
+  Answer opens the card window and writes nothing (the window's `startButton`
+  / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
+- **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
+  five seconds with Undo (`LookPresses`, one at a time, the card read again when
+  the wait ends; another next step, a move or a remove drops the card's held
+  press unsent), **asked about** in one pop-up (`BoardState.cardAsk`: unplanned or changed plan, done
+  while a session works, merge nobody reviewed, remove), or **sent** at once
+  (Run review, Take out, Move up and down). Moves to Prep or Backlog and a
+  starting drop are held. The question is drawn at the tile, or the board's top
+  edge where no tile shows it; while it is up the key monitor hands it every
+  key; Return acts once, Escape nothing. A refusal stays under the card, with
+  Try again where `RefusalRecovery` offers it (never for a move), and ✕. **The
+  card window keeps its own inline pair** for its other verbs; its Done and
+  Reviewed are the tile's held press. Clear all done keeps its two confirmations
+  against the exact set, its final confirm one place further right. Off the
+  card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`,
+  Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
+  Inbox Dismiss fires at once with a 5-second Undo (`NeedsYouView`). Every
+  button verb is sentence case; in-flight marks stay caps.
 - **Row headings** (B6): chevron, name, the count in a pill, `+` on Prep
   (the composer) and a `⋯` holding Select…, Review & merge all and Clear
   done…, each only where it can act (the menu is absent when none can). The
@@ -669,13 +595,15 @@ on the board tile, the card window and the phone alike.
   case (`CardSectionTitle`), the shared `CardSections` words re-cased at the
   draw.
 
+## A card says one state
+
+In `docs/context-panel.md`, the board's drawing.
+
 ## The user sizes the window; content scrolls inside it
 
 `PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`
 and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
-window from the window. `PanelView` still measures process-list content through
-`ListHeightKey` into its own `listMeasured`; `tableHeight` uses that measurement
-for the inner list, not for the outer window. The Chief column is 340 logical
+window from the window. The Chief column is 340 logical
 points by default and dragged between 300 and 560 (above), while adaptive
 board tiles use 420–600 points in the remaining pane.
 Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
@@ -689,8 +617,7 @@ SwiftUI into a canvas `1 / factor` as many points across, so every
 `PanelMetrics` constant, every `Theme.mono` size, every literal frame and
 every padding grows together. Neither `PanelMetrics` nor `Theme.mono` is
 edited; they stay in logical points. The four named steps (100/125/150/175)
-are `PanelScale.steps`; the settings window's **Panel size** row, gone on
-20 Sep 2026, came back on 25 Sep 2026 as one pick per step (ticked through
+are `PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through
 `PanelScale.resolved`), because the dial was otherwise unreachable — the key
 is never renamed and `set_panel_scale` still rides the stdin/stdout channel
 and no daemon action table.
@@ -753,34 +680,56 @@ with the refining caret, then `batchPlanningLine`; the unplanned note stays
 the footer's `dispatchError`, once. Pinned by
 `host/tests/test_card_window_refining_status.py`.
 
+## The Agents page
+
+The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`,
+`AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
+Active, Recently finished, Abandoned, an empty group left out
+(`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and
+the Chief Agent's own sessions stay out by its one rule. Live rows stand in
+start order and never move; the records stand newest first. Only Abandoned
+starts rolled up. A row names its project where the list mixes several. The
+sidebar's number is the live sessions listed. A press opens the agent over the
+page and Back returns to it, with that row in view (`WindowNav.lastAgent`); with
+an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change
+the project filter, which would take the other projects' rows off the list.
+A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a
+refusal is said under that row. With nothing to list it is a `LookEmptyPage`.
+The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
+
 ## The Terminals view
 
-**The Terminals view** (the brand bar's *terminals* segment,
-`RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in
-the board's place, the rail kept — project tabs on top, one tab per session
-under them saying *needs you*, *failed*, *working* or *idle* (`TerminalTabs`,
-byte-equal with `ios/BobPhone/TerminalTabs.swift`, `test_terminal_tabs.py`)
-beside a mark in the tab's colour — `!`, `✗`, `▸`, `◦`
-(`TerminalTabs.Entry.mark`, which is `AgentStateMark`'s, from the bucket and
-the daemon's `waiting_reason`, on Lead Agents' tabs too; the word is its
-too, and `TerminalsPane.colour` follows `Entry.state`) — the chosen
-session's `AgentDetailPane` on its Terminal tab below. Its **git** switch
-draws `ProjectGitPane`: the project checkout's branch, upstream counts,
-operation in progress, changed files and one file's diff against `HEAD`
-(`GET /api/project-git`, sealed kind `project_git`; the phone's Files
-screen). No Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`); they live under Lead Agents and the Chief's team.
+**The Terminals view** (the sidebar's *Terminals*, `RailLayout.LeftPane.terminals`, `TerminalsPane`): every hosted terminal in the board's place, under a title strip
+(**terminals | git**, *‹ board*), one row of tabs, then the chosen session's `AgentDetailPane` on its Terminal tab. **git** draws `ProjectGitPane`: the checkout's branch,
+upstream counts, operation in progress, changed files and one file's diff against `HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). No
+Lead Agents tab is listed (main, extra or the Chief Agent's, helpers or not: `CommRules.isMissionRow`, in `TerminalTabs.entries`).
 
-**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`):
-`mission_tab_open` / `mission_tab_close` (both phone tuples), drawn as a strip
-with **+** above the Comm column, a *terminal* / *chat* flip beside it
-(`docs/context-panel.md`, *Comm talks to Lead Agents*), and **Close**
-on an extra tab, which arms only: the confirm is an inline
-`Close this Lead Agents terminal? [Cancel] [Close]` on its own line
-under the strip (`ArmedVerbStrip`, UI audit B2), never a second press on the
-same button (a confirmation dialog on the phone). End confirms the same way,
-`End Lead Agents? [Cancel] [End]` under the controls (`CommRules.endQuestion`,
-both platforms); `mission_snapshot()["tabs"]` carries id, session,
-alive and opened-at, never a handle; Send goes to the chosen tab.
+**The tab row** (`TerminalTabRow`; rules in `TerminalTabRules.swift`) is shared with Lead Agents. A tab is 196 × 32 pt in a 36 pt row, 3 apart, corners 9: face
+(`LookFace` 18), state mark (`Entry.mark`), project's two letters, name, and a 20 pt × always drawn. The row scrolls to the chosen tab; tabs past the right edge stand
+behind *N more* (waiting first); **+** opens New terminal where `AdhocSpawn` offers it. VoiceOver: one button per tab (`TerminalTabs.spoken`), menu as custom actions; on
+the keyboard ← → show the next, Return opens the agent. **Waiting tabs come first** (`TerminalsScope.ordered`, failed and question included, else `entries`' order; the
+phone's is unchanged). `OrderHold` holds the drawn order under the pointer, a scroll, a menu, a rename or a question. A new order never changes the shown terminal
+(written into `terminalsSession` once drawn); closing the shown tab shows the right one, else the left.
+
+**One close question** (`TerminalCloseRule`) for ×, the menu, ⇧⌘W and ⌘W, a `lookAsk` at the tab (*Keep it* filled): with `can_close`, *Close Vex's terminal?* saying what
+happens to the card (In progress: finished, or back to Backlog if nothing was built; a goal stays; any other stays); else with `can_stop`, *Vex is still working*
+(*waiting for your answer* over a permission), *Stop Vex*; else no question and the line under the row says why. The press reads the row again by session id (gone says
+so, a new case asks again; a tab that leaves under its question says so under the row until the next press; one already closing or stopping, or a rename in progress, is
+not asked) and uses `RowActions.closeTerminal` / `stopNow`; no process is signalled. A refusal is `LookRefused` under the row, *Try again* only where `RefusalRecovery`
+offers it. **Menu**: *Open agent*, *Open card*, *Rename…*, *Reset name*, *Close terminal…*; a name is this Mac's, 40 characters at most, the default name never stored
+(`terminal_tab_names`, `panel-position.json`). **Keys**: ⇧⌘W is `WindowCommand.closeTerminal` (`closableTab`); the File menu's ⌘W asks instead of closing with the caret
+in a closable terminal and does nothing over a question (`WindowMenus`); a pop-up of the main window keeps every key (`KeyRouter.popupKeepsKeys`).
+
+**Lead Agents has up to four terminal tabs** (`MAX_MISSION_TABS`; `mission_tab_open` / `mission_tab_close`, both phone tuples), the same row in the fixed order main, then
+as opened. Its **+** is a menu *New conversation on* where the Mac offers the local model; Support Agents' stops at two, the Chief's has none. **Chat | Terminal** is the
+toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead Agents terminal?` / *Its
+conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*, *Close terminal…*. End confirms
+inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
+handle; Send goes to the chosen tab.
+**The Delivery Lead** has one tab and its own row under Agents
+(`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
+conversation stand the steps of the work (`DeliveryStrip`, the `factory`
+section), below it **Ask the Chief Agent** (`DeliveryFoot`).
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the
@@ -857,8 +806,9 @@ shared word), and the board card: the live agent row, the compact line's
 order and the spoken sentence stay plain), the opened card and the card
 window, and the project rail's tile (`!` beside the waiting number, `▸` for
 work, on a `Theme.bar` notch in place of the red disc and the green dot).
-Phone: the Fleet row (`PhoneProcessRow`, both layouts), Needs you's
-rows and ask cards (the face's own ring, `LookFace`), the agent sheet's status line, the board card line and the
+Phone: the Agents rows, Needs you's
+rows and ask cards (the face's own ring, `LookFace`, under a heading that says
+the state on Agents), the agent sheet's status line, the board card line and the
 project chip (`!` beside the waiting number, `▸` for work, in place of the red
 pill and the green dot).
 
@@ -918,7 +868,13 @@ page to keep open: it shows the rail's project choice and keeps time.
 **The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 
-**The layout.** The answer band (*Answering in place*); a 56pt strip of five
+**With a `work_road` section** the page is the answer band, the Map box across
+the page (the road, or **Team**, the org chart: `docs/fleet-map-contract.md`,
+*The road*), three gauges (agents working, this Mac, spend), the limits, and the
+machine boxes. The strip and the stack below are for a daemon without it: the
+road holds their counts.
+
+**The layout without it.** The answer band (*Answering in place*); a 56pt strip of five
 counts (needs you, working, to review, spend, machine;
 `DashboardDense.cells`); the Map
 (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt
@@ -1060,7 +1016,13 @@ the chat's own scroll just before the frame is committed. Where the end comes
 to them (room opening below), the scroll view may take its new size after the
 geometry has reported it, so the arrival waits for those sizes
 (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of
-reach at them, when they scroll, or on a release. A button over the
+reach at them, when they scroll, or on a release. That arrival is only the
+quick way: **where the chat rests decides**. After each settle a reader who
+rests within reach of the end, or whose own last move reached it
+(`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`),
+counts as at the bottom, so the button and its count go and, where the end has
+moved on since, the chat follows. macOS 14 keeps the foot row's signal.
+A button over the
 lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them to the
 newest; their own send and a session change go there too
 (`ChatHoldsStillTests`).

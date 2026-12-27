@@ -84,8 +84,7 @@ final class HardRulesTests: XCTestCase {
 
     func testTheProjectRowSaysTheLineAndOpensTheList() throws {
         let rows = SettingsMenuModel.flattened(SettingsMenuModel.projectRows(
-            try enrollment(), unenrolArmed: nil, pack: DaemonClient.AgentPack(),
-            packArmed: nil, stopSyncArmed: nil))
+            try enrollment(), pack: DaemonClient.AgentPack()))
         let row = try XCTUnwrap(rows.first { $0.id == "custom:hardRules:/a/one" })
         XCTAssertEqual(row.title, "Hard rules · \(line)")
         XCTAssertEqual(row.kind, .custom(.hardRules(root: "/a/one")))

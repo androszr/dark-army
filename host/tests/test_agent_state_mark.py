@@ -23,11 +23,12 @@ ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
-MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane",
-                "FleetMapView", "AgentDetailPane", "BoardCardView", "BoardCardSheet",
+MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView",
+                "FleetMapView", "AgentDetailPane", "BoardCardSheet",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
-PHONE_SURFACES = ("ProcessTable", "AgentDetailView")
+# Agents draws faces too, under a heading that says the state in words.
+PHONE_SURFACES = ("AgentDetailView",)
 
 
 def _text(path: Path) -> str:
@@ -163,10 +164,7 @@ def test_every_surface_draws_the_mark():
 
 def test_the_drawing_surfaces_name_the_view_or_the_labelled_words():
     for path in _surfaces():
-        if path.name == "BoardCardView.swift":
-            assert ".labelled(" in _text(path), path
-        else:
-            assert "StateMarkView(" in _text(path), path
+        assert "StateMarkView(" in _text(path), path
 
 
 def test_one_colour_function_chooses_a_state_colour():
@@ -182,15 +180,8 @@ def test_one_colour_function_chooses_a_state_colour():
             assert chooser not in text, (path.name, chooser)
     terminals = _text(MAC / "TerminalsPane.swift")
     assert "StateMarkView.colour(state.mark)" in terminals
-
-
-def test_the_card_line_decorates_at_the_text_only_so_the_words_stay_pinned():
-    card = _text(MAC / "BoardCardView.swift")
-    assert "AgentStateMark.waiting.labelled(word)" in card
-    assert "AgentStateMark.working.labelled(word)" in card
-    assert "ForEach(lineMarks, id: \\.text)" in card
-    spoken = card[card.index("lineSpoken"):]
-    assert "labelled" not in spoken.split("\n    }\n")[0]
+    # The tabs themselves draw the mark, which chooses its own colour.
+    assert "StateMarkView(mark: item.mark" in _text(MAC / "TerminalTabView.swift")
 
 
 # --- what went, and what deliberately stayed ---------------------------------
@@ -222,9 +213,8 @@ def test_the_mark_slot_is_reserved_in_the_header_and_every_row():
     table = _text(MAC / "ProcessTable.swift")
     assert "Color.clear.frame(width: ProcessRow.markSlot, height: 14)" in table
     assert ".frame(width: Self.markSlot)" in table
-    phone = _text(PHONE / "ProcessTable.swift")
-    assert "Color.clear.frame(width: PhoneProcessRow.markSlot, height: 12)" in phone
-    assert "Text(stateLabel)" in phone
+    phone = _text(PHONE / "FleetView.swift")
+    assert "AgentsHeading(title: group.title)" in phone
 
 
 def test_the_docs_name_the_rule():

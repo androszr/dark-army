@@ -39,7 +39,7 @@ where that is absent.
 
 ## Stored state
 
-Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'` or `'papercut'`) and
+Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'`, `'papercut'` or, on a plan Scout ordered, `'scout'`, which reads `workflow`; `docs/scout-agent.md`) and
 `finding_key` (`<improve|rebuild|add|track>:<snake_case_event>`,
 `papercut:<kind>:<subject>` or `''`), both
 `TEXT NOT NULL DEFAULT ''` through the ADD COLUMN list. They are written by
@@ -53,9 +53,9 @@ line and no Added-by section in the Filter.
 
 ## The badge
 
-Drawn beside the area and the project on the Mac card's line and tile, **not** as a
-mark (`lineMarks` are status marks),
-and read out in the accessibility label. The words come from
+Not on the Mac board's tile or line, which say one state
+(`docs/panel-window-contract.md`, *A card says one state*): the card window
+says "Added by …" and the Filter narrows by it. The words come from
 `BoardFacets.badge` / `addedLine`.
 
 ## The face

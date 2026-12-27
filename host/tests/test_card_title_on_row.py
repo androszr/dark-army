@@ -136,7 +136,9 @@ def test_the_phone_reads_the_card_title_first():
     assert "var cardTitle" in models
     assert 'case cardTitle = "card_title"' in models
     assert 'cardTitle = c.value(.cardTitle, "")' in models
-    body = _command_body((PHONE / "ProcessTable.swift").read_text())
+    fleet = (PHONE / "FleetView.swift").read_text()
+    start = fleet.index("private func agentFacts(")
+    body = fleet[start:fleet.index("private func leadFacts(", start)]
     assert "agent.cardTitle" in body
     # The detail's own card line leads, so the row names what opens.
     assert "cardLine" in body

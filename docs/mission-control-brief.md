@@ -107,8 +107,8 @@ starting `From Dark Army, for the card you coordinate`:
   **Any other question is the person's**: say it waits.
 - **The person answered**: the same action with
   `persons_word` (quoted) and `question` (the agent's words).
-- **`message`**: a fact to a working agent, or work ("repair this") to one
-  stopped with no question open.
+- **`message`**: a note to a busy or parked agent, work to a stopped
+  one. `target: "review"`: its review.
 - **its plan is attached** — press `start` if the hand-off asked for the
   build.
 - **it finished** (moved to Done) — press Review & merge, unless you

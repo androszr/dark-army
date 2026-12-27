@@ -207,7 +207,7 @@ def _check_local_workflow(provider, text):
     bug = _section(text, 'Phase 6.7: bug scan')
     assert '`bc-bug-auditor`' in bug
     assert 'Max 3 iterations' in bug and 'at most three audit/repair rounds' in bug
-    full = _section(text, 'Phase 6.10: the one full run')
+    full = _section(text, 'Phase 6.10: the last check')
     for obligation in (
         'gate.sh reuse pytest-full', 'gate.sh run pytest-full', 'pass: closing',
         'AT THE FULL RUN', 'gate.sh classify', '`PRE-EXISTING` or `IN-FLIGHT`',
@@ -325,7 +325,7 @@ def test_scope_routing_per_provider(name, text):
 def test_authoritative_implementer_keeps_development_bundle_strict():
     text = (ROOT / '.claude/agents/bc-implementer.md').read_text()
     gates = _section(text, 'Gates')
-    assert '| Bundle (`bundle`) | `cd host && ./build.sh --allow-untagged`' in gates
+    assert '| Bundle (`bundle`) | `./build.sh --allow-untagged`' in gates
     assert 'never substitute `--dev` or `--install`' in gates
     assert 'Release builds still require the strict tagged, clean version gate' in gates
 

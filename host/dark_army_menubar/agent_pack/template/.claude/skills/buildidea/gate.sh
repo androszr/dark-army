@@ -1358,6 +1358,7 @@ COMPILE = [re.compile(p) for p in (
     r"^(?:[\w.+-]+: )?(?:fatal )?error: ",
     r"\berror TS\d+:",
     r"^\s*\d+:\d+\s+error\s",
+    r"^[^:\s][^:]*:\d+:\d+: [A-Z]+\d+ ",  # a linter's row: `a.py:1:1: F401 …`
 )]
 # Says that something failed, not what.
 ONLY_FAILED = re.compile(
@@ -1365,7 +1366,8 @@ ONLY_FAILED = re.compile(
     r"|failed with a nonzero exit code|[Cc]ommand failed with exit code"
     r"|^npm (?:error|ERR!) "
     r"|^g?make(?:\[\d+\])?: \*\*\* .*\bError \d+"
-    r"|Process '.*' exited with|^error: fatalError$")
+    r"|Process '.*' exited with|^error: fatalError$"
+    r"|^\s*Found \d+ errors?\b")
 OWN_TOOLS = ("Command line invocation:", "Test Suite '", "Building for ")
 ERROR_WORD = re.compile(r"\b[Ee][Rr][Rr][Oo][Rr]\b|\b\w+Error\b")
 NOT_AN_ERROR = re.compile(
@@ -1478,11 +1480,13 @@ PY
 
 cmd_dispatch() {
     local n="${1:?dispatch ordinal}" reason="${2:?reason}"
+    [[ "$n" =~ ^[0-9]+$ ]] || { echo "gate.sh dispatch: <n> is the dispatch's number (1, 2, …), not '$n'" >&2; exit 2; }
     append_row dispatch null "" null "$n" "" "$reason"
     echo "dispatch $n ($reason) recorded in $LEDGER"
 }
 
 cmd_run() {
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "gate.sh run: <dispatch> is the dispatch's number (1, 2, …), not '${2:-}'; nothing ran, not an attempt" >&2; exit 2; }
     local gate="${1:?gate}" dispatch="${2:?dispatch}" budget=""
     shift 2
     if [ "${1:-}" = "--budget" ]; then budget="$2"; shift 2; fi

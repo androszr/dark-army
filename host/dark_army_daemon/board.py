@@ -49,6 +49,7 @@ from typing import Iterable, Optional
 from . import (attachments, board_outcomes, board_queue, card_source, merges,
                scout_report, work_record, worktrees)
 from . import change_risk as _risk_rules
+from . import goals
 from . import decision_delivery
 from . import procedure_check as _procedure_rules
 from .board_epic_store import EpicStoreMixin
@@ -753,6 +754,9 @@ CREATE TABLE IF NOT EXISTS cards (
     -- (YYYY-MM-DD) the person's last Keep going for a week press extended
     -- the loop to, '' on every other card. `renew_loop` writes it alone.
     loop_renewed_until TEXT NOT NULL DEFAULT '',
+    -- A goal's own raised card limit (no version of its own): the number as
+    -- text, '' for the default. `set_goal_card_limit` writes it alone.
+    goal_card_limit TEXT NOT NULL DEFAULT '',
     -- What a person wants changed on a reopened card (no version of its own):
     -- ring 1, `_WRITABLE`, cleared by `change_request_delivered`.
     change_request TEXT NOT NULL DEFAULT '',
@@ -1193,6 +1197,9 @@ SINGLE_WRITER = {
     # the one writer (`renew_loop`), so no agent can renew a loop
     # (`docs/standing-loops.md`).
     "loop_renewed_until": "renew_loop",
+    # A goal's card limit: the person's word, through the `goal_limit`
+    # hand-off action, is the one way in, so no agent can raise its own.
+    "goal_card_limit": "set_goal_card_limit",
     # Epics (v36): `set_card_epic` for a person's placement,
     # `apply_epic_regroup` for the helper's, whose every UPDATE carries
     # `epic_pinned=''` in its own WHERE.
@@ -1243,6 +1250,8 @@ REVISED_COLUMNS = frozenset({
     # A loop's renewal date: drawn on the card's line, so a stale phone
     # re-fetches.
     "loop_renewed_until",
+    # A goal's card limit: the goal line is worded from it.
+    "goal_card_limit",
     # What the person wants changed: drawn on the card, so a stale phone
     # re-fetches and a stale save is refused.
     "change_request",
@@ -1705,6 +1714,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
         # A standing loop's renewal (no version of its own). Same spelling as
         # `_SCHEMA` above: an older build INSERTs without it, never reads it.
         ("loop_renewed_until", "TEXT NOT NULL DEFAULT ''"),
+        # A goal's raised card limit (no version of its own). Same spelling
+        # as `_SCHEMA` above: an older build INSERTs without it, never reads
+        # it and holds the goal at the default.
+        ("goal_card_limit", "TEXT NOT NULL DEFAULT ''"),
         # The reopened card's asked-for change (no version of its own). Same
         # spelling as `_SCHEMA` above.
         ("change_request", "TEXT NOT NULL DEFAULT ''"),
@@ -4270,10 +4283,11 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             if goal is None:
                 return None, "no such goal"
             kids = [c for c in self.cards() if str(c.get("goal_id") or "") == gid]
-            if max_children and len(kids) + len(steps) > max_children:
-                return None, (f"this goal has {len(kids)} cards and the route "
-                              f"adds {len(steps)}; one goal may file "
-                              f"{max_children}")
+            if max_children:
+                capped = goals.limit_refusal(len(kids), len(steps),
+                                             "the route", max_children)
+                if capped:
+                    return None, capped
             places = [int(c["route_step"]) for c in kids
                       if str(c.get("route_step") or "").isdigit()]
             place = max(places or [0])
@@ -4555,6 +4569,42 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return current, "already renewed"
         return None, "that card moved or was deleted — nothing was renewed"
 
+    def set_goal_card_limit(self, card_id: str, limit: int) -> tuple:
+        """Set how many cards one goal may file. `(card_or_None, detail)`.
+
+        The one writer of `goal_card_limit` (`SINGLE_WRITER`). A whole number
+        from the default to the ceiling; the default is stored as `''`.
+        `renew_loop`'s shape: the guard rides in the UPDATE's own WHERE, a
+        goal that is not Done at the moment of the write.
+        """
+        if (isinstance(limit, bool) or not isinstance(limit, int)
+                or not goals.MAX_GOAL_CARDS <= limit
+                <= goals.GOAL_CARDS_CEILING):
+            return None, (f"a card limit is a whole number from "
+                          f"{goals.MAX_GOAL_CARDS} to "
+                          f"{goals.GOAL_CARDS_CEILING}")
+        stored = "" if limit == goals.MAX_GOAL_CARDS else str(limit)
+        if self.get(card_id) is None:
+            return None, "no such card"
+        now = time.time()
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE cards SET goal_card_limit = ?,"
+                " updated_at = ?, revision = revision + 1"
+                " WHERE id = ? AND kind = 'goal' AND column_name <> 'done'"
+                " AND goal_card_limit <> ?",
+                (stored, now, str(card_id), stored))
+            self._conn.commit()
+            changed = cur.rowcount
+        if changed:
+            return self.get(card_id), "set"
+        current = self.get(card_id)
+        if (current is not None
+                and str(current.get("kind") or "") == "goal"
+                and str(current.get("column_name") or "") != "done"):
+            return current, "already set"
+        return None, "that card moved or was deleted — nothing was changed"
+
     def approve_plan(self, card_id: str, plan_path: str, digest: str,
                      approved_at: float) -> tuple:
         """Record that a person read *this version* of the card's plan.
@@ -4723,6 +4773,39 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             if card is None:
                 return None, detail
             return card, "filled"
+
+    def add_plan_dependencies(self, card_id: str, ids) -> tuple:
+        """Add the cards a newly attached plan names to what this one already
+        waits on. `(card_or_None, detail, added)`; nothing is ever removed.
+
+        `detail` is `"filled"` (the list was empty), `"added"`, `"nothing to
+        add"`, `"already started"` or, with `None` for the card, the refusal's
+        words. All under `_lock`, and written through `_update_locked` so the
+        self-wait, cycle and other-project refusals apply. A list that would
+        pass `MAX_BLOCKERS` is refused whole: `join_ids` would drop the ninth
+        without a word. The attach's alone — Start keeps
+        `fill_dependencies_if_empty`, or it would put a removed wait back.
+        """
+        with self._lock:
+            current = self.get(card_id)
+            if current is None:
+                return None, "no such card", []
+            if (current.get("column_name") not in ("prep", "backlog")
+                    or current.get("link_state") in ("dispatching", "live")):
+                return current, "already started", []
+            have = parse_ids(current.get("blocked_by"))
+            added = [i for i in parse_ids(ids) if i not in have]
+            if not added:
+                return current, "nothing to add", []
+            total = len(have) + len(added)
+            if total > MAX_BLOCKERS:
+                return None, (f"that would make {total} cards, and a card "
+                              f"waits on at most {MAX_BLOCKERS}"), []
+            card, detail = self._update_locked(
+                card_id, {"blocked_by": join_ids(have + added)})
+            if card is None:
+                return None, detail, []
+            return card, "added" if have else "filled", added
 
     def fill_workflow_if_empty(self, card_id: str, names) -> tuple:
         """Declare stages only while the card still has no workflow.

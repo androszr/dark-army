@@ -49,7 +49,7 @@ and every bound is decided by Dark Army, never by the run:
    the Prep card to Backlog, and `dark_army_attach_plan` and every other
    channel verb but `add_card` are denied in the run's argv.
 
-**What it does not change.** *The daemon acts on a session in exactly seven
+**What it does not change.** *The daemon acts on a session in exactly eight
 places* (`docs/session-state-contract.md`) is untouched: the scheduler starts
 a session, types into none, closes none and answers no prompt. A run that
 meets a permission prompt waits in Needs you; autopilot's rule holds, Dark
@@ -302,7 +302,7 @@ to a stamp. Any other session is untouched.
   [{id, title, enabled, line}]}`. `line` is prose with absolute clock times
   only (no "in 3 hours", no "ago"); **no handle, path or run id** rides it.
   Both clients draw `line` verbatim.
-- The Maintenance group in Settings shows Dark Army's own checkout's
+- The Night maintenance group on Settings ▸ This Mac shows Dark Army's own checkout's
   hard-rules line above the switch, with *See the rules*
   (`docs/goal-readiness.md`); it warns and never gates the chores.
 - Markers in `_pipeline_writable()`: `maintenance_supported`,
@@ -313,7 +313,7 @@ to a stamp. Any other session is untouched.
   `REMOTE_ACTIONS`, handed through `request_preference` to the menu-bar app
   (`PHONE_PREFERENCES`, `PREFERENCE_REQUESTS`). **The start hour stays at the
   desk**: `set_maintenance_hour` is a `PANEL_ACTIONS` verb only.
-- Panel: `MaintenanceModels.swift`, the Board page's Maintenance group
+- Panel: `MaintenanceModels.swift`, the This Mac page's Night maintenance group
   (`SettingsMenuModel.maintenanceRows`). Phone: `MaintenanceView.swift`, Your
   Mac's Night maintenance page, a press held as `settlingPreferences` until a
   snapshot reports it.

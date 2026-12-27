@@ -380,7 +380,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie", "model_router", "local_split",
+    "magpie", "model_router", "local_split", "factory", "work_road",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -767,7 +767,8 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
-BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
+                     "Delivery Lead's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -1169,6 +1170,11 @@ class ApiServer:
             # stated, never inferred; no handle, path or run id rides here.
             "maintenance": self._daemon.maintenance_snapshot()
             if hasattr(self._daemon, "maintenance_snapshot") else {},
+            # How work flows and the Delivery Lead's fixes
+            # (docs/delivery-lead.md): words and counts, no clock, path,
+            # commit or session id.
+            "factory": self._daemon.factory_snapshot()
+            if hasattr(self._daemon, "factory_snapshot") else {},
             # Magpie on the phone: the switch, whether Magpie was found, the
             # last sends and asks. No path of any kind rides here
             # (docs/phone-contract.md, Magpie).
@@ -1179,6 +1185,11 @@ class ApiServer:
             # phone's two picture sites go through `phone_picture`.
             "fleet_activity": self._daemon.fleet_activity_snapshot()
             if hasattr(self._daemon, "fleet_activity_snapshot") else {},
+            # Where each project's work waits, stage by stage: counts, card
+            # ids and titles, when each began to wait and the words both
+            # apps draw (`work_road.py`). No path or command rides here.
+            "work_road": self._daemon.work_road_snapshot()
+            if hasattr(self._daemon, "work_road_snapshot") else {},
             # Today's spend at API prices for the panel's dashboard
             # (`spend_today.py`), composed on the executor and memoised.
             # `available` is stated; loopback-only, like `fleet_activity`.
@@ -1211,12 +1222,12 @@ class ApiServer:
             # `available` is stated; no secret and no moving clock ride here.
             "flags": self._daemon.flags_snapshot()
             if hasattr(self._daemon, "flags_snapshot") else {},
-            # The host Mac's power source for the phone's Fleet tab.
+            # The host Mac's power source for the phone's Your Mac.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
             if hasattr(self._daemon, "power_snapshot") else {},
             # The host Mac's CPU, memory and internet round trip, for the
-            # panel's dashboard and the phone's Fleet tab. Quantised; no
+            # panel's dashboard and the phone's Your Mac. Quantised; no
             # clock, no address and no process name ride here.
             "vitals": self._daemon.vitals_snapshot()
             if hasattr(self._daemon, "vitals_snapshot") else {},
@@ -2053,6 +2064,16 @@ class ApiServer:
             if spawn is not None:
                 status, ctype, body = await self._spawn_terminal(*spawn)
                 await self._respond(writer, status, ctype, body)
+                return
+            # Open an ended session again: a terminal and money, so awaited
+            # for its refusal like the spawn above. Desk only, on neither
+            # phone tuple.
+            reopen = self._reopen_request(request)
+            if reopen is not None:
+                ok, detail = await self._daemon.reopen_finished_session(reopen)
+                await self._respond(
+                    writer, 200 if ok else 409, "application/json",
+                    json.dumps({"ok": ok, "detail": detail or ""}).encode())
                 return
             # Test speed: the Mac panel's own button, behind `_authorised`
             # like every panel write and on neither phone tuple. It spends
@@ -3033,7 +3054,7 @@ class ApiServer:
         reason: a verb, not a board write. It is deliberately **not** in
         `BOARD_ACTIONS` (that list is writes to `board.db`, and this writes
         none). Since 3 Dec 2026 it is on both phone tuples — the phone's
-        Terminals screen has a + Terminal, armed then confirmed — and
+        Agents list has a New terminal…, armed then confirmed — and
         `_lan_run` hands it the same `open_adhoc_terminal`. Behind the existing `_authorised` — `X-Bob-Token` **and** the
         Origin allowlist, neither re-implemented here. Returning None sends
         the request back down `_route`, which is what answers 403/405/400.
@@ -3047,6 +3068,18 @@ class ApiServer:
             return None
         return (str(payload.get("root") or ""), str(payload.get("tool") or ""),
                 str(payload.get("model") or ""))
+
+    def _reopen_request(self, request: _Request) -> Optional[str]:
+        """The session id of an authorised `reopen_session`, else None."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        if payload.get("action") != "reopen_session":
+            return None
+        session_id = payload.get("session_id")
+        return session_id if isinstance(session_id, str) and session_id else None
 
     def _local_speed_test_request(self, request: _Request) -> bool:
         """Whether this is an authorised `local_model_speed_test` (desk token
@@ -3153,6 +3186,10 @@ class ApiServer:
                       "scouting here", "sources": [], "pending": []}
         else:
             report = await handler()
+            scout = getattr(self._daemon, "scout_view", None)
+            if scout is not None:
+                # Scout's day beside the list (`docs/scout-agent.md`).
+                report = dict(report, scout=scout())
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
 
@@ -3160,6 +3197,7 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
+                       "scout_open", "scout_set", "delivery_open",
                        "chief_ask_dismiss", "chief_queue_answer",
                        "chief_queue_snooze")
 
@@ -3285,6 +3323,19 @@ class ApiServer:
             # The rail's Chief Agent tile and the phone's Chief Agent tab: no
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
+        elif action == "scout_open":
+            # The Scout row: found alive or opened, no field read. Desk only.
+            ok, detail = await self._daemon.scout_open()
+        elif action == "scout_set":
+            # The person's three settings for him, from his page. Desk only.
+            payload = request.json() if request is not None else {}
+            payload = payload if isinstance(payload, dict) else {}
+            ok, detail = await self._daemon.scout_set(
+                payload.get("field"), payload.get("value"))
+        elif action == "delivery_open":
+            # The Delivery Lead's row on the Mac and the phone: no payload
+            # field is read; at most one, found alive or opened.
+            ok, detail = await self._daemon.open_mission_tab(delivery=True)
         elif action == "chief_ask_dismiss":
             # The Chief Agent's Actions tab: Dismiss, or an answer the panel
             # typed itself. Loopback desk token only (not on LAN_ACTIONS or
@@ -5055,6 +5106,9 @@ class ApiServer:
         # read, at most one alive, found alive or opened. The phone's Chief Agent tab
         # opens him. No parenthesis in this block.
         "chief_open",
+        # The Delivery Lead's row: chief_open's reach, no field read, at most
+        # one alive. What it says is read there, never answered there.
+        "delivery_open",
         # Answering a queued question from the paired phone: an option, a
         # typed line or a whole group answered with its recommended choice.
         # A person's decision, on the lease like every write and absent from
@@ -5384,6 +5438,9 @@ class ApiServer:
         # to from the train. mission_tab_open's reach, no field read, at most
         # one alive. No parenthesis in this block.
         "chief_open",
+        # Away as well as at home, and its own decision: the Delivery Lead's
+        # row opens the one conversation the person only reads.
+        "delivery_open",
         # Away as well as at home, and its own decision: the answer to a
         # queued question is the one an agent waits on, and the person who
         # answers it on the train expects it to land. One answer by id, the
@@ -5538,6 +5595,8 @@ class ApiServer:
         "autopilot_fix",
         # Opening the Chief Agent, who starts cards, is the person's call.
         "chief_open",
+        # So is opening the Delivery Lead, who changes Dark Army itself.
+        "delivery_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
         # So is putting a blocking question out of sight.
@@ -5649,7 +5708,9 @@ class ApiServer:
             # Claude, judged by the verified sender and never a payload name.
             payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
-            return await self._board_action(action, payload, by="phone")
+            bot = bool(device_id) and devices.is_bot(device_id)
+            return await self._board_action(
+                action, payload, by="bot" if bot else "phone")
         if action == "hide_session":
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id.strip():
@@ -5945,9 +6006,12 @@ class ApiServer:
         if action == "chief_queue_snooze":
             return self._chief_queue_snooze_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename", "chief_open"):
+                      "mission_tab_rename", "chief_open", "delivery_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
+            if action == "delivery_open":
+                self._daemon.track_event("delivery_opened",
+                                         {"surface": "phone"})
             return await self._mission(action, _PayloadOnly(payload))
         if action == "spawn_terminal":
             root = payload.get("root")
@@ -7997,6 +8061,16 @@ class ApiServer:
         """
         return {k: str(payload.get(k) or "") for k in keys if k in payload}
 
+    async def _person_starts(self, by: str, start, card_ids=(),
+                             epic_id: str = "", root: str = "") -> tuple:
+        """The person's own Start: `start()` run as their press, so a card
+        Scout ordered may go (`docs/scout-agent.md`). The paired bot's press
+        is not theirs."""
+        press = getattr(self._daemon, "scout_person_start", None)
+        if press is None or by == "bot":
+            return await start()
+        return await press(start, card_ids, epic_id=epic_id, root=root)
+
     async def _board_action(self, action: str, payload: dict,
                             by: str = "mac"):
         """Run one board write and answer with its outcome. `by` is which
@@ -8082,7 +8156,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.start_project(root)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_project(root), root=root)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_trip_resume":
@@ -8103,7 +8178,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.speed_up_stop(root, by=by)
+            ok, detail = await self._daemon.speed_up_stop(
+                root, by="phone" if by == "bot" else by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
@@ -8166,7 +8242,8 @@ class ApiServer:
             ids = self._card_ids(payload)
             if ids is None:
                 return 400, "application/json", b'{"error":"no card_ids"}'
-            ok, detail = await self._daemon.start_cards(ids)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_cards(ids), ids)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("board_epic_create", "board_epic_rename",
@@ -8203,7 +8280,9 @@ class ApiServer:
                 elif action == "board_epic_delete":
                     ok, detail = await self._daemon.epic_delete(epic_id)
                 else:
-                    ok, detail = await self._daemon.start_epic(epic_id)
+                    ok, detail = await self._person_starts(
+                        by, lambda: self._daemon.start_epic(epic_id),
+                        epic_id=epic_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_batch":
@@ -8333,9 +8412,10 @@ class ApiServer:
             body = json.dumps({"ok": card is not None, "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body
         if action == "board_dispatch":
-            ok, detail = await self._daemon.dispatch_card(
-                card_id, allow_unplanned=skip_plan_gate,
-                own_terminal=own_terminal)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.dispatch_card(
+                    card_id, allow_unplanned=skip_plan_gate,
+                    own_terminal=own_terminal), [card_id])
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_refine":
@@ -8457,6 +8537,9 @@ class ApiServer:
             card, detail = await self._daemon.approve_card_plan(
                 card_id, str(payload.get("plan_path") or ""),
                 str(payload.get("plan_digest") or ""))
+            approved = getattr(self._daemon, "scout_plan_approved", None)
+            if approved is not None and by != "bot":
+                await approved(card)
             body = json.dumps({"ok": card is not None,
                                "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body
@@ -9530,6 +9613,11 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
+        check = getattr(self._daemon, "delivery_reply_refusal", None)
+        refusal = check(session_id) if check else ""
+        if isinstance(refusal, str) and refusal:
+            return 409, "application/json", json.dumps(
+                {"ok": False, "detail": refusal}).encode()
         with steering.from_door():
             ok, detail = await self._daemon.reply_to_session(session_id, text)
         if ok or detail in self._LEFT_ON_THE_LINE:

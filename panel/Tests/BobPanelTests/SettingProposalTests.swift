@@ -11,7 +11,7 @@ final class SettingProposalTests: XCTestCase {
         SettingsMenuModel.rows(
             settings: DaemonClient.Settings(), context: DaemonClient.PanelContext(),
             enrollment: Enrollment(), devices: Devices(),
-            recordingShortcut: false, unenrolArmed: nil)
+            recordingShortcut: false)
     }
 
     private func compact(on: Bool = true) -> SettingProposal {
@@ -94,7 +94,7 @@ final class SettingProposalTests: XCTestCase {
                                            rows: tree)?.section, .general)
         let kill = try XCTUnwrap(
             SettingsLocator.hit(rowId: SettingsMenuModel.killRowId, rows: tree))
-        XCTAssertNil(kill.section)
+        XCTAssertEqual(kill.section, .thisMac)
         XCTAssertNil(SettingsLocator.hit(rowId: "toggle:nothing", rows: tree))
     }
 
@@ -178,5 +178,16 @@ final class SettingProposalTests: XCTestCase {
                                                     section: .board).count, 1)
         XCTAssertEqual(SettingProposalBar.proposals(all, rows: tree,
                                                     section: .general).count, 0)
+    }
+
+    func testAChangedSettingBringsTheBookedLookForwardAndALiveUpdateNeverDoes() {
+        let now = Date()
+        let slow = now.addingTimeInterval(SettingsInventoryPublisher.snapshotInterval)
+        let soon = now.addingTimeInterval(SettingsInventoryPublisher.minInterval)
+        XCTAssertTrue(SettingsInventoryPublisher.rebooks(due: nil, wanted: slow))
+        XCTAssertTrue(SettingsInventoryPublisher.rebooks(due: slow, wanted: soon))
+        XCTAssertFalse(SettingsInventoryPublisher.rebooks(due: soon, wanted: slow))
+        XCTAssertFalse(SettingsInventoryPublisher.rebooks(
+            due: slow, wanted: slow.addingTimeInterval(1)))
     }
 }

@@ -361,6 +361,9 @@ def test_the_bot_never_list_is_exactly_these_four():
         # Opening the Chief Agent: the person's delegate, who starts cards
         # and presses Review & merge for them (`docs/chief-agent.md`).
         "chief_open",
+        # Opening the Delivery Lead starts a standing session
+        # (`docs/delivery-lead.md`).
+        "delivery_open",
         # An answer to a queued question is a person's decision
         # (`test_chief_queue.py`).
         "chief_queue_answer", "chief_queue_snooze"}
@@ -660,6 +663,7 @@ def test_a_changed_note_or_verb_gets_a_new_request_key():
 def test_the_comm_chat_reads_the_conversation_the_mac_serves():
     chat = _read(PHONE / "CommChatView.swift")
     assert "client.catchUpConversation(own)" in chat
+    assert "client.askConversationAgain(own)" in chat
     assert "PhoneCommHistory" not in _read(PHONE / "ParityVerbs.swift")
     # Nothing new is exposed by the daemon: the kind already exists.
     assert '"conversation"' in _read(API) or "kind == \"conversation\"" in _read(API)

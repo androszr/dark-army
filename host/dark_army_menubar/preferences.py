@@ -104,6 +104,9 @@ DEFAULTS = {
     # A Lead may plan, make and commit a small change on main in one run
     # (daemon_fast_track.py). Off by default: only the person turns it on.
     "fast_track": False,
+    # The Delivery Lead may put its own checked repairs on main
+    # (daemon_factory_fix.py). Off by default: only the person turns it on.
+    "factory_fixes": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"
     # and then a working variant, seen in three separate sessions, is told to
     # new sessions in that project at their start. Only the commands agents
@@ -422,9 +425,6 @@ DEFAULTS = {
     # from 21 Dec 2026) or to Lead Agents. New key, read as `is not False`;
     # an older build ignores it.
     "talk_to_chief": True,
-    # Whether the Chief Agent's reply to a spoken line is read aloud on the
-    # Mac. Off by default. New key, read as `is True`; an older build ignores it.
-    "speak_replies": False,
     # Which Claude account the sessions Dark Army opens run on
     # (`docs/launch-accounts.md`). **Off** by default — while off nothing
     # changes and every launch is Main. `launch_accounts` is the person's

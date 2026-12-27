@@ -13,7 +13,7 @@ final class SettingsSearchTests: XCTestCase {
     ) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: settings, context: context, enrollment: enrollment,
-            devices: devices, recordingShortcut: false, unenrolArmed: nil)
+            devices: devices, recordingShortcut: false)
     }
 
     private func groups(_ rows: [SettingsRow]) -> [SettingsGroup] {
@@ -109,6 +109,7 @@ final class SettingsSearchTests: XCTestCase {
         let board = grouped.first { $0.title == "Board" }!
         XCTAssertEqual(board.entries.map(\.id),
                        ["toggle:set_board_dispatch", "toggle:set_chief_rebuilds", "toggle:set_fast_track",
+                        "toggle:set_factory_fixes",
                         "toggle:set_board_close_terminal",
                         "toggle:set_board_compact", "toggle:set_board_epics",
                         "send:regroup_epics", "info:epic-regroup"])

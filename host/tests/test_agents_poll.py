@@ -247,7 +247,11 @@ async def test_timeout_kills_the_group_after_the_cli_has_exited(tmp_path, monkey
     cli = fake_cli("sleep 120 &\necho $! > %s\nexit 0\n" % pidfile)
     pid = None
     try:
-        result, elapsed, spawned = await _timed_query(monkeypatch, cli)
+        # A busy Mac may not have run the fake at all within the first limit.
+        for limit in (5, 20):
+            result, elapsed, spawned = await _timed_query(monkeypatch, cli, timeout=limit)
+            if pidfile.exists() and pidfile.read_text().strip():
+                break
         pid = _read_pid(pidfile)
         assert result is None
         assert elapsed < 30.0

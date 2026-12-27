@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from . import work_record
+from . import merges, work_record
 
 #: The review run's mode for a deploy (`review_run.RECORD_DEFAULTS["mode"]`
 #: is `""` for an ordinary review).
@@ -303,6 +303,34 @@ def parse_log(raw) -> list:
     return out
 
 
+def batch_shas(commits: list) -> list:
+    """The commits that are a group's one merge: only their bodies are read."""
+    return [c["sha"] for c in commits
+            if str(c.get("subject") or "").startswith("Merge batch/")]
+
+
+def argv_bodies(root: str, shas) -> list:
+    """The bodies of exactly these commits, NUL-separated: a commit message
+    holds no NUL, so no body can forge another record."""
+    return work_record._git_read(root) + [
+        "log", "--no-walk=unsorted", "--no-color", "-z",
+        "--format=%H%x00%b", *[str(s) for s in shas], "--"]
+
+
+def add_batch_cards(commits: list, raw) -> None:
+    """Put `cards`, the ids a group commit's body names
+    (`merges.batch_cards_in`), on its row, off `argv_bodies`' output."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    fields = text.split("\x00")
+    bodies = {sha.strip(): body
+              for sha, body in zip(fields[::2], fields[1::2])}
+    for commit in commits:
+        cards = merges.batch_cards_in(commit["subject"],
+                                      bodies.get(commit["sha"], ""))
+        if cards:
+            commit["cards"] = cards
+
+
 def card_short_id(subject) -> str:
     """The card id8 a merge commit's subject names, or `""`: Dark Army's own
     `Merge card/<id8>…: <title>` or git's `Merge branch 'card/<id8>…'`."""
@@ -312,6 +340,16 @@ def card_short_id(subject) -> str:
 
 
 # --- the entry -------------------------------------------------------------------
+
+def commit_short_ids(commit: dict) -> list:
+    """The short ids of every card a commit carries: a group's list, else the
+    one its subject names."""
+    listed = [str(c)[:8] for c in commit.get("cards") or ()]
+    if listed:
+        return listed
+    short = card_short_id(commit.get("subject"))
+    return [short] if short else []
+
 
 def _clip(text, limit: int = 200) -> str:
     text = " ".join(str(text or "").split())
@@ -329,12 +367,14 @@ def build_entry(*, root: str, project: str, branch: str, remote: str,
     cards = []
     other = []
     for commit in commits[:MAX_COMMITS]:
-        short = card_short_id(commit["subject"])
-        card = cards_by_short.get(short) if short else None
-        if card is not None:
-            cards.append({"id": str(card.get("id") or ""),
-                          "title": _clip(card.get("title")),
-                          "sha": commit["sha"][:12]})
+        found = [cards_by_short.get(short)
+                 for short in commit_short_ids(commit)]
+        found = [c for c in found if c is not None]
+        if found:
+            for card in found:
+                cards.append({"id": str(card.get("id") or ""),
+                              "title": _clip(card.get("title")),
+                              "sha": commit["sha"][:12]})
         else:
             other.append({"sha": commit["sha"][:12],
                           "subject": _clip(commit["subject"])})
@@ -515,11 +555,18 @@ CI_REPAIR = (
 #: passed its own tests went red on CI twice on 16 Dec 2026. A deploy now
 #: runs every suite its CI runs, on the outgoing tree, before the security
 #: step reads it; a red suite is a BLOCK, and a BLOCK means no push.
+#: Dark Army's lint, host and panel suites are one command,
+#: ``tools/deploy_suites.py``: eight workers in the shared queue, or the guard
+#: set alone where exactly the same code already passed (``docs/deploy.md``).
 FULL_SUITE = (
     "Then, before the first step, run every test suite the project's CI "
     "runs, whole and on this working tree — read .github/workflows for the "
-    "exact commands (in Dark Army: cd host && .venv/bin/pytest -q, ruff "
-    "check ., and cd panel && swift build --build-tests && swift test, and "
+    "exact commands (in Dark Army: python3 tools/deploy_suites.py, the "
+    "linter and the host and panel suites in one command — a REUSED line "
+    "counts as run, a WAITED OUT line means run it again, a STUCK line means "
+    "run it once more and a second STUCK is a BLOCK, after any "
+    "change to a file run it again, and it can outlast a tool call, so run it "
+    "in the background or one --suite lint|host|panel at a time — and "
     "python3 tools/suite_lock.py --timeout 1800 --label phone-archive -- "
     "python3 tools/phone_archive_check.py --since <remote>/<branch>, the "
     "phone app's release build, where exit 1 or 2 is a BLOCK like any red "
@@ -563,7 +610,8 @@ def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
                 "name, never git add -A, git add . or git commit -a, and read "
                 "git diff --cached before committing — a file that changed "
                 "after the check is left out; the message names the cards "
-                "whose Merge card/… commits are going out; with nothing to "
+                "whose Merge card/… commits are going out, and every card a "
+                "Merge batch/… commit's Card: lines name; with nothing to "
                 "commit write STEP commit: skipped — nothing to commit"},
         {"id": "push", "label": f"Push to {remote}",
          "how": f"git push {remote} refs/heads/{branch}:refs/heads/{branch} "

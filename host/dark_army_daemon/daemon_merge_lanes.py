@@ -17,6 +17,7 @@ snapshot reads them on the executor.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import re
@@ -24,15 +25,31 @@ import shutil
 import subprocess
 import time
 
-from . import (dispatch, enrollment, merge_overlap, merges, project_scripts,
-               subprocess_env)
+from . import (card_source, dispatch, enrollment, git_fingerprint,
+               merge_order, merge_overlap, merges, papercut, project_scripts,
+               subprocess_env, work_record)
 
 logger = logging.getLogger("dark-army.merge-lanes")
 
 #: The code map's one query is given this long (0.8 s measured).
 MAP_TIMEOUT_SECONDS = 20.0
+#: And all the queries of one pair together.
+MAP_BUDGET_SECONDS = 30.0
+#: How long a comparison that failed is believed before it is asked again.
+UNSURE_SECONDS = 60
+#: A pair that timed out waits twice as long each time, up to this.
+SLOW_WAIT_MAX_SECONDS = 3600
+#: Answers that are a failure rather than a fact about the two cards.
+_ASK_AGAIN = (merge_overlap.MAP_FAILED, merge_overlap.UNREAD)
+#: Reasons counted as `merge_pair_unsure`.
+_UNSURE = (merge_overlap.TOO_BIG, merge_overlap.TOO_MANY,
+           merge_overlap.MAP_FAILED, merge_overlap.UNREAD)
+#: The most card ids a hand order may name.
+_HAND_MAX = 50
 #: Where `node` lives when the app's own PATH is launchd's short one.
 _TOOL_DIRS = ("/opt/homebrew/bin", "/usr/local/bin")
+#: How long a waiting card may be passed by cards it could not be compared with.
+PASSED_SECONDS = 4 * 3600.0
 #: Answers remembered by both tips and the main line's.
 _CACHE_MAX = 200
 #: Cards remembered as reviewed without the whole suite, oldest dropped.
@@ -40,6 +57,12 @@ _SKIPPED_MAX = 500
 _FAILED_CHECK = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b",
                            re.MULTILINE)
 _LOG_TAIL_BYTES = 256_000
+_CARRIED = (b"merge check: skipped ", b"merge check: carried ")
+_RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
+                           re.MULTILINE)
+_RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
+                         re.MULTILINE)
+_RERUNS_MOST = 20
 
 
 def _without(table, key) -> dict:
@@ -56,11 +79,27 @@ class MergeLanesMixin:
         self._lane_relations: dict = {}
         #: (tip, tip, main tip) -> (related, reason).
         self._lane_cache: dict = {}
+        #: The same key -> (verdict, until) of a comparison that failed.
+        self._lane_unsure: dict = {}
+        #: root -> when its code map last ran out of time.
+        self._lane_map_down: dict = {}
+        #: The same key -> how often this pair ran the map out of time.
+        self._lane_map_slow: dict = {}
+        self._lane_clock = time.monotonic
+        #: card -> (other, why) last written to the log.
+        self._lane_said: dict = {}
+        #: (pair, reason) already counted.
+        self._lane_tracked: set = set()
+        #: root -> (its refs' fingerprint, {ref: tip}). Loop only.
+        self._lane_tips: dict = {}
         self._lane_titles: dict = {}
         #: card -> why its press was just held (`_queue_review_merge`).
         self._lane_held: dict = {}
-        #: Cards another unfinished card waits on: they land first.
-        self._lane_waited_for: frozenset = frozenset()
+        #: card -> (cards waiting for it, its priority, what it waits for),
+        #: and root -> the ids a Lead put in order. Replaced whole: the
+        #: snapshot reads them on the executor.
+        self._line_facts: dict = {}
+        self._merge_hand_order: dict = {}
         #: SHIPs whose merge is under way, for a restart.
         self._review_merge_landing: dict = {}
         #: card -> pressed_at, rounds, review_seconds, beside, the next
@@ -110,21 +149,28 @@ class MergeLanesMixin:
 
     # -- related or not --
 
-    def _lane_work_sync(self, root: str, base: str, tip: str):
-        """The `merge_overlap.Work` from `base` to `tip`, or None when git
-        could not say. **Executor.**"""
-        ok, paths, _why = self._git_blocking(
+    def _lane_work_sync(self, root: str, base: str, tip: str) -> tuple:
+        """`(work, why)`: the `merge_overlap.Work` from `base` to `tip`, or
+        None with the reason git could not say. **Executor.**"""
+        def failed(why) -> tuple:
+            return None, (merge_overlap.TOO_BIG
+                          if why == work_record.TOO_MUCH_REASON
+                          else merge_overlap.UNREAD)
+
+        ok, paths, why = self._git_blocking(
             merges.argv_incoming(root, base, tip), root)
         if not ok:
-            return None
-        ok, diff, _why = self._git_blocking(
-            merges.argv_changed_lines(root, base, tip), root)
+            return failed(why)
+        ok, diff, why = self._git_blocking(
+            merges.argv_changed_lines(root, base, tip), root,
+            limit=merge_overlap.MAX_DIFF_BYTES)
         if not ok:
-            return None
+            return failed(why)
         return merge_overlap.work(merges.parse_paths_z(paths),
-                                  diff.decode("utf-8", "replace"))
+                                  diff.decode("utf-8", "replace")), ""
 
-    def _lane_map_sync(self, root: str, query: str):
+    def _lane_map_sync(self, root: str, query: str,
+                       timeout: float = MAP_TIMEOUT_SECONDS):
         """The code map's answer to `query`, or None: no map, no node, a
         timeout or anything that does not parse. An argument list, no shell.
         **Executor.**"""
@@ -141,7 +187,7 @@ class MergeLanesMixin:
             done = subprocess.run(
                 [node, script, "cypher", query, "--repo", root], cwd=root,
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, timeout=MAP_TIMEOUT_SECONDS,
+                stderr=subprocess.DEVNULL, timeout=timeout,
                 env={**env, "PATH": path})
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
@@ -149,42 +195,105 @@ class MergeLanesMixin:
             return None
         return merge_overlap.parse_answer(done.stdout)
 
-    def _lane_pair_sync(self, root: str, a, b) -> tuple:
+    def _lane_pair_sync(self, root: str, a, b, why: str = "",
+                        hold: bool = False,
+                        slow: "list | None" = None) -> tuple:
         """`merge_overlap.related` for two `Work`s, asking the map only when
-        the files do not already answer. **Executor.**"""
+        the files do not already answer. `why` is what a side that could not
+        be read said. With `hold`, a map that ran out of time for this root
+        under `UNSURE_SECONDS` ago is not asked. A failure that was a timeout
+        or a spent budget starts that hold and is noted in `slow`; a fast one
+        does neither. **Executor.**"""
         answer: "list | None" = []
         if a is not None and b is not None and a.files and b.files \
                 and not a.files & b.files:
-            query = merge_overlap.map_query(a, b)
-            if query is None:
+            queries, why = merge_overlap.map_queries(a, b)
+            if why:
                 answer = None
-            elif query:
-                answer = self._lane_map_sync(root, query)
-        return merge_overlap.related(a, b, answer)
+            down = self._lane_map_down.get(root)
+            if hold and queries and down is not None \
+                    and self._lane_clock() - down < UNSURE_SECONDS:
+                answer, why, queries = None, merge_overlap.MAP_FAILED, []
+            deadline = time.monotonic() + MAP_BUDGET_SECONDS
+            for query in queries:
+                left = deadline - time.monotonic()
+                given = min(MAP_TIMEOUT_SECONDS, left)
+                began = self._lane_clock()
+                got = self._lane_map_sync(root, query, timeout=given) \
+                    if left > 0 else None
+                if got is None:
+                    answer, why = None, merge_overlap.MAP_FAILED
+                    if left <= 0 or self._lane_clock() - began >= given:
+                        self._lane_map_down = {
+                            **self._lane_map_down, root: self._lane_clock()}
+                        if slow is not None:
+                            slow.append(True)
+                    break
+                answer += got
+        return merge_overlap.related(a, b, answer, why)
 
     def _lane_related_sync(self, root: str, main_tip: str, tip_a: str,
                            tip_b: str) -> tuple:
-        """Two cards' branches, each from where it left the main line.
-        **Executor.**"""
+        """Two cards' branches, each from where it left the main line. A
+        comparison that failed is asked again after `UNSURE_SECONDS`. A map
+        that ran out of time is not asked about any other pair of the root
+        until then, so a hanging map costs one `MAP_BUDGET_SECONDS`, not one
+        per pair; the pair it ran out on waits longer than the root does,
+        twice as long each time, so the others get asked. **Executor.**"""
         if not (main_tip and tip_a and tip_b):
-            return True, merge_overlap.NO_MAP
+            return True, merge_overlap.UNREAD
         key = (tip_a, tip_b, main_tip)
         held = self._lane_cache.get(key)
         if held is not None:
             return held
-        sides = []
+        unsure = self._lane_unsure.get(key)
+        if unsure is not None and self._lane_clock() < unsure[1]:
+            return unsure[0]
+        sides, whys = [], []
         for tip in (tip_a, tip_b):
             ok, base, _why = self._git_blocking(
                 merges.argv_merge_base(root, main_tip, tip), root)
             base = base.decode("utf-8", "replace").strip() if ok else ""
-            sides.append(self._lane_work_sync(root, base, tip)
-                         if merges.is_tip(base) else None)
-        verdict = self._lane_pair_sync(root, *sides)
-        cache = dict(self._lane_cache) if len(self._lane_cache) < _CACHE_MAX \
-            else {}
-        cache[key] = verdict
-        self._lane_cache = cache
+            work, why = self._lane_work_sync(root, base, tip) \
+                if merges.is_tip(base) else (None, merge_overlap.UNREAD)
+            sides.append(work)
+            whys.append(why)
+        slow: list = []
+        verdict = self._lane_pair_sync(
+            root, *sides, why=next(filter(None, whys), ""), hold=True,
+            slow=slow)
+        again = verdict[1] in _ASK_AGAIN
+        table = self._lane_unsure if again else self._lane_cache
+        table = dict(table) if len(table) < _CACHE_MAX else {}
+        if again:
+            table[key] = (verdict, self._lane_ask_again_at(
+                root, key, verdict[1], bool(slow)))
+        else:
+            table[key] = verdict
+        if again:
+            self._lane_unsure = table
+        else:
+            self._lane_cache = table
         return verdict
+
+    def _lane_ask_again_at(self, root: str, key: tuple, why: str,
+                           slow: bool) -> float:
+        """When a failed comparison is asked again, on `_lane_clock`."""
+        now = self._lane_clock()
+        if slow:
+            table = dict(self._lane_map_slow) \
+                if len(self._lane_map_slow) < _CACHE_MAX else {}
+            table[key] = times = table.get(key, 0) + 1
+            self._lane_map_slow = table
+            return now + min(UNSURE_SECONDS * 2 ** min(times, 10),
+                             SLOW_WAIT_MAX_SECONDS)
+        down = self._lane_map_down.get(root)
+        if why == merge_overlap.MAP_FAILED and down is not None \
+                and now - down < UNSURE_SECONDS:
+            # Held with the root (or failed fast while it was): no longer
+            # than the root is.
+            return down + UNSURE_SECONDS
+        return now + UNSURE_SECONDS
 
     def _lane_others(self, cid: str) -> list:
         """Every other card in flight or in a line, of any project."""
@@ -208,25 +317,74 @@ class MergeLanesMixin:
         others = self._lane_others(cid)
         found: dict = {}
         titles = dict(self._lane_titles)
+        # Taken before any tip is read, so a branch that moves later is
+        # read again at the next look (`_lane_tip`).
+        refs = await loop.run_in_executor(
+            None, git_fingerprint.fingerprint, root)
         main_tip = mine = ""
         if others:
             trunk = await self._merge_trunk(root)
             if trunk:
-                main_tip = await self._merge_tip(root, f"refs/heads/{trunk}")
-            mine = await self._lane_card_tip(cid, root, titles)
+                main_tip = await self._lane_tip(
+                    root, f"refs/heads/{trunk}", refs)
+            mine = await self._lane_card_tip(cid, root, titles, refs)
+        # A joined group is related to another card when any pair of their
+        # members is (`daemon_review_batch`).
+        group = getattr(self, "_batch_of", lambda _cid: None)
+        ours = [mine]
+        for member in (group(cid) or {}).get("cards", ())[1:] if others else ():
+            ours.append(await self._lane_card_tip(member, root, titles, refs))
         for other in others:
-            tip = await self._lane_card_tip(other, root, titles)
-            if tip is None:
-                continue  # another project's card
-            found[(cid, other)] = await loop.run_in_executor(
-                None, self._lane_related_sync, root, main_tip, mine or "", tip)
+            theirs = (group(other) or {}).get("cards") or [other]
+            for one in theirs:
+                tip = await self._lane_card_tip(one, root, titles, refs)
+                if tip is None:
+                    continue  # another project's card
+                for own in ours:
+                    verdict = await loop.run_in_executor(
+                        None, self._lane_related_sync, root, main_tip,
+                        own or "", tip)
+                    held = found.get((cid, other))
+                    if held is None or not held[0]:
+                        found[(cid, other)] = verdict
+        for (_cid, other), verdict in found.items():
+            self._lane_count_unsure(cid, other, verdict[1])
         self._lane_titles = titles
         self._lane_relations = {
             **{k: v for k, v in self._lane_relations.items() if k[0] != cid},
             **found}
         return True
 
-    async def _lane_card_tip(self, cid: str, root: str, titles: dict):
+    def _lane_count_unsure(self, cid: str, other: str, reason: str) -> None:
+        """`merge_pair_unsure`, once per pair and reason. Loop."""
+        if reason not in _UNSURE:
+            return
+        seen = (frozenset((cid, other)), reason)
+        if seen in self._lane_tracked:
+            return
+        if len(self._lane_tracked) >= _CACHE_MAX:
+            self._lane_tracked = set()
+        self._lane_tracked.add(seen)
+        self.track_event("merge_pair_unsure", {"reason": reason})
+
+    async def _lane_tip(self, root: str, ref: str, refs) -> str:
+        """`_merge_tip`, remembered while the repository's refs stand still
+        (`refs`, the caller's `git_fingerprint`): each card in the line asks
+        for every other card's tip. For the relation only; a merge reads its
+        tips fresh."""
+        held = self._lane_tips.get(root)
+        if refs is None or held is None or held[0] != refs:
+            held = (refs, {})
+            if refs is not None:
+                self._lane_tips = {**self._lane_tips, root: held}
+        tip = held[1].get(ref)
+        if not tip:
+            tip = await self._merge_tip(root, ref)
+            if tip:
+                held[1][ref] = tip
+        return tip
+
+    async def _lane_card_tip(self, cid: str, root: str, titles: dict, refs):
         """The card's branch tip, `""` when unreadable, None for a card of
         another project. Notes its title on the way."""
         card = await self._board_call("get", cid) or {}
@@ -235,7 +393,7 @@ class MergeLanesMixin:
             return None
         titles[cid] = str(card.get("title") or "")
         branch = str(card.get("worktree_branch") or "")
-        return await self._merge_tip(root, f"refs/heads/{branch}") \
+        return await self._lane_tip(root, f"refs/heads/{branch}", refs) \
             if branch else ""
 
     # -- who may start --
@@ -256,14 +414,18 @@ class MergeLanesMixin:
         It waits while a card in flight came from a build without lanes, while
         `merges.REVIEW_LANES` helpers are reviewing, or while it is related to
         a card that is reviewing, waiting to land, landing or ahead of it in
-        the line."""
-        def held(other: str, reason: str) -> dict:
+        the line (`_lane_ahead_holding` says which of those ahead)."""
+        def held(other: str, reason: str, why: str = "") -> dict:
             entry = (self._consults or {}).get(other) \
                 or (self._review_merge_pending or {}).get(other) \
                 or (self._merging or {}).get(other) or {}
-            return {"id": other, "reason": reason,
-                    "title": self._lane_titles.get(other)
-                    or str(entry.get("title") or "")}
+            found = {"id": other, "reason": reason,
+                     "title": self._lane_titles.get(other)
+                     or str(entry.get("title") or "")}
+            if why:
+                found["why"] = why
+                self._lane_say(cid, other, why)
+            return found
 
         reviewing = self._lane_reviewing(root, but=cid)
         pending = [
@@ -281,18 +443,56 @@ class MergeLanesMixin:
             if other != cid and dispatch.normalise_root(
                 str((entry or {}).get("root") or "")) == root]
         line = self._review_merge_line(root)
-        if cid in line:
-            ahead = line[:line.index(cid)]
-        elif (getattr(self, "_review_merge_rounds", None) or {}).get(cid):
-            ahead = []  # Dark Army's own next round goes to the front
-        else:
-            ahead = line
+        if cid not in line:
+            if (getattr(self, "_review_merge_rounds", None) or {}).get(cid):
+                line = [cid]  # Dark Army's own next round goes to the front
+            else:
+                line = self._review_merge_line(root, joining=cid)
+        ahead = line[:line.index(cid)]
         for other in ([c for c, _e in reviewing] + [c for c, _e in pending]
-                      + merging + ahead):
+                      + merging + self._lane_ahead_holding(cid, ahead)):
             verdict = self._lane_relations.get((cid, other))
             if verdict is None or verdict[0]:
-                return held(other, "related")
+                return held(other, "related",
+                            "not_compared" if verdict is None
+                            else verdict[1])
         return None
+
+    def _lane_ahead_holding(self, cid: str, ahead: list) -> list:
+        """The cards of `ahead` that hold this one although they only wait.
+        One that could merely not be compared (`merge_overlap.CERTAIN`) holds
+        nobody: whichever goes first, the other brings the main line in and is
+        compared with it before it lands. Never passed: one placed by hand, one
+        this card waits for, and one that has waited `PASSED_SECONDS`. (The
+        line's order may still put a later card ahead of it, until
+        `merge_order.DAY_SECONDS`.)"""
+        now = time.time()
+        by_hand = {i for ids in (self._merge_hand_order or {}).values()
+                   for i in ids}
+        waits_for = (self._line_facts.get(cid) or (0, 0, ()))[2]
+
+        def holds(other: str) -> bool:
+            if other in by_hand or other in waits_for:
+                return True
+            verdict = self._lane_relations.get((cid, other))
+            if verdict is None or not verdict[0] \
+                    or verdict[1] in merge_overlap.CERTAIN:
+                return True
+            since = self._press_since(
+                (self._card_press_waiting or {}).get(other))
+            return now - since >= PASSED_SECONDS
+
+        return [other for other in ahead if holds(other)]
+
+    def _lane_say(self, cid: str, other: str, why: str) -> None:
+        """One line per change of why a card waits. Short ids only."""
+        if self._lane_said.get(cid) == (other, why):
+            return
+        if len(self._lane_said) >= _CACHE_MAX:
+            self._lane_said = {}
+        self._lane_said[cid] = (other, why)
+        logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
+                    other[:8], why)
 
     # -- what is remembered about a press --
 
@@ -355,25 +555,79 @@ class MergeLanesMixin:
 
     # -- who lands next --
 
-    def _landing_key(self, item) -> tuple:
-        cid, entry = item
-        return (0 if cid in self._lane_waited_for else 1,
-                self._press_since(entry))
+    async def _line_facts_refresh(self) -> None:
+        """Read what the order needs off the board: for every card, how many
+        cards not in Done name it in `blocked_by`, its priority and what it
+        waits for. Loop; the count runs on the executor."""
+        if self._board is None:
+            return
+        cards = await self._board_call("cards") or []
+        self._line_facts = await asyncio.get_running_loop().run_in_executor(
+            None, self._line_facts_count, cards)
+
+    def _line_facts_count(self, cards: list) -> dict:
+        """Pure. A priority that is not a number is 0."""
+        waiting: dict = {}
+        behind: dict = {}
+        for card in cards:
+            cid = str(card.get("id") or "")
+            behind[cid] = tuple(self._lane_blockers(card))
+            if str(card.get("column_name") or "") != "done":
+                for other in set(behind[cid]):
+                    waiting[other] = waiting.get(other, 0) + 1
+        found: dict = {}
+        for card in cards:
+            cid = str(card.get("id") or "")
+            try:
+                priority = int(card.get("priority") or 0)
+            except (TypeError, ValueError):
+                priority = 0
+            found[cid] = (waiting.get(cid, 0), priority, behind[cid])
+        return found
+
+    def _line_row(self, cid: str, entry, root: str = "",
+                  since: "float | None" = None) -> "merge_order.Row":
+        """One card as `merge_order` reads it, from its entry in the line or
+        among the SHIPs. A card with no facts counts as (0, 0)."""
+        entry = entry if isinstance(entry, dict) else {}
+        since = self._press_since(entry) if since is None else since
+        try:
+            again = int(entry.get("round") or 0) > 0 or since == 0.0
+        except (TypeError, ValueError):
+            again = since == 0.0
+        where = str(entry.get("root") or root)
+        hand = (getattr(self, "_merge_hand_order", None) or {}).get(where) or ()
+        facts = getattr(self, "_line_facts", None) or {}
+        waiting, priority, behind = facts.get(cid) or (0, 0, ())
+        batch = getattr(self, "_batch_of", lambda _cid: None)(cid)
+        if batch:
+            # A group counts as its most urgent card, and waits for what any
+            # of its cards waits for outside it.
+            rows = [facts.get(c) or (0, 0, ()) for c in batch["cards"]]
+            waiting = max(r[0] for r in rows)
+            priority = max(r[1] for r in rows)
+            behind = tuple(dict.fromkeys(
+                i for r in rows for i in r[2] if i not in batch["cards"]))
+        return merge_order.Row(
+            str(cid), since=since, again=again,
+            hand=hand.index(cid) if cid in hand else None,
+            waiting=waiting, priority=priority, behind=behind)
+
+    def _landing_order(self, pending: list) -> list:
+        """`[(card, entry)]` of SHIPs, in the line's order."""
+        table = dict(pending)
+        return [(cid, table[cid]) for cid in merge_order.order(
+            [self._line_row(c, e) for c, e in table.items()], time.time())]
 
     async def _lane_landing_order(self, pending: list) -> list:
-        """The pending SHIPs with the side-by-side ones in landing order: a
-        card another unfinished card waits for first, then by when its SHIP
-        came. Everything else keeps its own order, ahead of them."""
+        """The pending SHIPs with the side-by-side ones in the line's order.
+        Everything else keeps its own order, ahead of them."""
         side = [(c, e) for c, e in pending if (e or {}).get("lanes")]
         if not side:
             return pending
-        waited: set = set()
-        for card in await self._board_call("cards") or []:
-            if str(card.get("column_name") or "") != "done":
-                waited.update(self._lane_blockers(card))
-        self._lane_waited_for = frozenset(waited)
+        await self._line_facts_refresh()
         return [(c, e) for c, e in pending if not (e or {}).get("lanes")] \
-            + sorted(side, key=self._landing_key)
+            + self._landing_order(side)
 
     @staticmethod
     def _lane_blockers(card: dict) -> list:
@@ -386,12 +640,84 @@ class MergeLanesMixin:
             return bool((entry or {}).get("lanes")) and dispatch.normalise_root(
                 str((entry or {}).get("root") or "")) == root
 
-        line = sorted(
-            ((c, e) for c, e in list((self._review_merge_pending or {}).items())
-             if here(e)), key=self._landing_key)
+        line = self._landing_order(
+            [(c, e) for c, e in
+             list((self._review_merge_pending or {}).items()) if here(e)])
         place = [c for c, _e in line].index(cid) + 1
         return place + (1 if any(
             here(e) for e in list((self._merging or {}).values())) else 0)
+
+    # -- the order a Lead set --
+
+    async def set_merge_order(self, ids) -> tuple:
+        """`order_merges`: the cards waiting to merge, first to last, by
+        hand; an empty list goes back to the rule. Starts nothing. `(ok,
+        detail)`; a refusal changes nothing."""
+        if not isinstance(ids, list) or len(ids) > _HAND_MAX \
+                or not all(isinstance(i, str) and 0 < len(i) <= 64
+                           for i in ids):
+            return False, (f"give card_ids: up to {_HAND_MAX} card ids, first "
+                           "to last, or an empty list to go back to the rule")
+        if not ids:
+            self._merge_hand_order = {}
+            return await self._hand_order_done(
+                0, "the merge line is back to its own order")
+        if len(set(ids)) != len(ids):
+            return False, "a card is named twice; nothing was changed"
+        roots: set = set()
+        for cid in ids:
+            card = await self._board_call("get", cid) or {}
+            name = str(card.get("title") or cid)
+            entry = (self._card_press_waiting or {}).get(cid) or {}
+            if entry.get("verb") != "review_merge" \
+                    or entry.get("why") != "queued":
+                if cid in (self._review_merge_pending or {}) \
+                        or cid in (self._merging or {}):
+                    where = f"'{name}' is landing already"
+                elif ((self._consults or {}).get(cid) or {}).get("purpose") \
+                        == "review_merge":
+                    where = f"'{name}' is being reviewed already"
+                else:
+                    where = f"'{name}' is not waiting in the merge line"
+                return False, f"{where}; nothing was changed"
+            roots.add(str(entry.get("root") or "")
+                      or dispatch.normalise_root(str(card.get("root") or "")))
+        if len(roots) != 1:
+            return False, ("those cards are of two projects; name one "
+                           "project's cards. Nothing was changed")
+        root = roots.pop()
+        # Asked again with no await before the store: a card may have started
+        # or left while the others were read.
+        now_waiting = set(self._review_merge_line())
+        if not all(cid in now_waiting for cid in ids):
+            return False, ("a card left the merge line while this was being "
+                           "read; nothing was changed. Try again")
+        self._merge_hand_order = {
+            **(self._merge_hand_order or {}), root: tuple(ids)}
+        await self._line_facts_refresh()
+        line = self._review_merge_line(root)
+        names: dict = {}
+        for cid in line:
+            card = await self._board_call("get", cid) or {}
+            names[cid] = merges.lane_title(card.get("title"))
+        words = "the merge line is now: " + "; ".join(
+            f"{n}. {names[cid]}" for n, cid in enumerate(line, 1))
+        for cid in line:
+            for other in (self._line_facts.get(cid) or (0, 0, ()))[2]:
+                if other in line and cid in ids \
+                        and line.index(other) < line.index(cid) \
+                        and (other not in ids
+                             or ids.index(other) > ids.index(cid)):
+                    words += (f". {names[cid]} stays behind {names[other]}, "
+                              "which it waits for")
+        return await self._hand_order_done(len(ids), words)
+
+    async def _hand_order_done(self, count: int, words: str) -> tuple:
+        await self._save_review_merge_state()
+        await self._publish_board()
+        self.track_event("merge_line_ordered",
+                         {"cards": count, "cleared": not count})
+        return True, words
 
     # -- the card's words --
 
@@ -412,6 +738,13 @@ class MergeLanesMixin:
             if held.get("why") != "queued":
                 return ""
             if why.get("reason") == "related":
+                if why.get("why") == "not_compared":
+                    return merges.REVIEW_WAITING_UNCOMPARED_LINE.format(
+                        merges.lane_title(why.get("title")))
+                unsure = merges.REVIEW_UNSURE_WORDS.get(why.get("why"))
+                if unsure:
+                    return merges.REVIEW_WAITING_UNSURE_LINE.format(
+                        merges.lane_title(why.get("title")), unsure)
                 return merges.REVIEW_WAITING_RELATED_LINE.format(
                     merges.lane_title(why.get("title")))
             if why.get("reason") == "places":
@@ -449,18 +782,83 @@ class MergeLanesMixin:
                           branch_tip: str) -> "str | None":
         if not merges.is_tip(seen):
             return "another change"
-        card = self._lane_work_sync(root, seen, branch_tip)
-        landed = self._lane_work_sync(root, seen, base_tip)
-        if not self._lane_pair_sync(root, card, landed)[0]:
+        card, card_why = self._lane_work_sync(root, seen, branch_tip)
+        landed, why = self._lane_work_sync(root, seen, base_tip)
+        if not self._lane_pair_sync(root, card, landed, card_why or why)[0]:
             return None
         ok, out, _why = self._git_blocking(
             merges.argv_first_parents(root, seen, base_tip), root)
         landings = merges.parse_landings(out) if ok else []
         for sha, title in landings:
-            one = self._lane_work_sync(root, sha + "^1", sha)
-            if title and self._lane_pair_sync(root, card, one)[0]:
+            one, why = self._lane_work_sync(root, sha + "^1", sha)
+            if title and self._lane_pair_sync(
+                    root, card, one, card_why or why)[0]:
                 return title
         return next((t for _s, t in landings if t), "another change")
+
+    @staticmethod
+    def _lane_reruns_sync(log_path: str) -> tuple:
+        """`(tests that passed only when run again, those that need a card of
+        their own)`, off the end of a passed check's log. **Executor.**"""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                size = os.fstat(handle.fileno()).st_size
+                handle.seek(max(0, size - _LOG_TAIL_BYTES))
+                text = handle.read().decode("utf-8", "replace")
+        except OSError:
+            return [], []
+        return tuple(
+            list(dict.fromkeys(found.findall(text)))[:_RERUNS_MOST]
+            for found in (_RERUN_PASSED, _RERUN_CARD))
+
+    @staticmethod
+    def _lane_carried_sync(log_path: str) -> int:
+        """How many suites a check did not run whole, because they had passed
+        on this branch before. **Executor.**"""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                return min(9, sum(1 for line in handle
+                                  if line.startswith(_CARRIED)))
+        except OSError:
+            return 0
+
+    async def _lane_note_reruns(self, card: dict, passed: list,
+                                needs_card: list) -> None:
+        """The card says which tests passed only when run again, and a test
+        that keeps needing it gets a Prep card, once while that is open.
+        Never the reason a landing fails."""
+        if not passed:
+            return
+        try:
+            await self._board_call(
+                "add_message", str(card.get("id") or ""), "bob",
+                merges.RERUN_NOTE.format(", ".join(passed)), "note")
+            cards = await self._board_call("cards") or []
+            open_keys = {c.get("finding_key") for c in cards
+                         if c.get("column_name") != "done"}
+            for name in needs_card:
+                key = papercut.subject_key("tool", "busy-mac-test-" + hashlib
+                                           .sha256(name.encode()).hexdigest()[:12])
+                if key in open_keys:
+                    continue
+                filed, detail = await self.create_card({
+                    "title": merges.RERUN_CARD_TITLE.format(
+                        name.rsplit("/", 1)[-1])[:120],
+                    "summary": merges.RERUN_CARD_SUMMARY,
+                    "prompt": merges.RERUN_CARD_PROMPT.format(name),
+                    "project": str(card.get("project") or ""),
+                    "root": str(card.get("root") or ""),
+                    "column_name": "prep",
+                    "author": card_source.AUTHOR_DARK_ARMY,
+                    "filed_by": card_source.FILED_BY_PAPERCUT,
+                    "finding_key": key,
+                })
+                if filed is None:
+                    logger.warning("no card for a test run again: %s", detail)
+        except Exception:
+            logger.warning("could not note the tests run again", exc_info=True)
 
     @staticmethod
     def _lane_failed_check_sync(log_path: str, fallback: str) -> str:

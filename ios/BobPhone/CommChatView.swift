@@ -46,6 +46,8 @@ struct CommChatView: View {
     /// working sign over it (the Chief's and a lead's chat). False, the
     /// agent sheet: its own dock, permission card and working line.
     var asksInField: Bool = false
+    /// A page of the look around the chat, which keeps its own ask cards.
+    var followsLook: Bool = false
     @Environment(\.colorScheme) private var scheme
     /// The chat's reply size: the body type, growing with the person's text.
     @ScaledMetric(relativeTo: .body) private var replyBase: CGFloat = 17
@@ -94,6 +96,9 @@ struct CommChatView: View {
     @State private var loadingEarlier = false
     /// The first read has not landed in `loadStallSeconds`.
     @State private var loadStalled = false
+    /// Stepped by Try again: restarts the 20 s clock even when nothing else
+    /// about the page changed.
+    @State private var loadTry = 0
     private static let loadStallSeconds: UInt64 = 20
     /// A thumbnail's picture, full screen over the chat (`PicturePopup`).
     @State private var picture: PicturePick?
@@ -228,7 +233,8 @@ struct CommChatView: View {
                             else if !settled { loadingShapes }
                             else if let emptyPage { emptyPage }
                             else { empty }
-                        } else if settled { empty } else { loadingRow }
+                        } else if let reason = failure { loadingRow(reason) }
+                        else if settled { empty } else { waitingRow }
                     }
                     // Only the newest bubbles are drawn: a long chat held
                     // whole made the phone slow and hungry.
@@ -292,6 +298,7 @@ struct CommChatView: View {
                     }) { prompt in
                         ChatPermissionCard(prompt: prompt, client: client)
                     }
+                    if let reason = staleReason { staleRow(reason) }
                     // The foot holds the space below the last message, so
                     // its lower edge is the end itself: a `scrollTo` whose
                     // last frame lands late cannot leave the chat short.
@@ -315,6 +322,7 @@ struct CommChatView: View {
                                                                  heldFrom: held.from) > 0) {
                 // The top is never the bottom, whichever is heard first.
                 setAtBottom(false)
+                keeper.leaveEnd()
                 showEarlier(bubbles, proxy)
             })
             .modifier(ChatFollowsBottom(atBottom: atBottom, keeper: keeper,
@@ -401,7 +409,7 @@ struct CommChatView: View {
         }
         .background(ChatInk.bg)
         // The agent sheet around this chat is the old dark one.
-        .environment(\.colorScheme, asksInField ? scheme : .dark)
+        .environment(\.colorScheme, asksInField || followsLook ? scheme : .dark)
         .overlay(alignment: .top) {
             if copied {
                 Text(Self.copiedWord)
@@ -446,7 +454,12 @@ struct CommChatView: View {
             toBottom()
             take()
         }
-        .task(id: "\(session)|\(settled)") {
+        .onChange(of: staleReason == nil) { _, _ in
+            // The line under the last message came or went: keep a reader
+            // at the foot there, and leave one scrolled up where they are.
+            if atBottom { keepAtEnd() }
+        }
+        .task(id: "\(session)|\(settled)|\(loadTry)") {
             loadStalled = false
             guard !settled else { return }
             try? await Task.sleep(nanoseconds: Self.loadStallSeconds * 1_000_000_000)
@@ -614,35 +627,45 @@ struct CommChatView: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// One quiet row until the first read has landed: no welcome flash. When
-    /// the phone knows the Mac is unreachable, or the read has not landed in
-    /// `loadStallSeconds`, it says so and offers Retry instead of waiting
-    /// for ever.
-    @ViewBuilder
-    private var loadingRow: some View {
-        if client.status == .unreachable || loadStalled {
-            VStack(spacing: 6) {
-                Text("Can't reach the Mac")
-                    .font(Theme.Text.meta.mono())
-                    .foregroundStyle(ChatInk.dim)
-                DecryptButton("Retry") {
-                    loadStalled = false
-                    let own = session
-                    // The conversation's own read, not a poll: the phone has
-                    // no Sync button (`test_phone_top_bar.py`).
-                    Task { await client.catchUpConversation(own) }
-                }
+    /// The read failed or has not landed in `loadStallSeconds`: why, and Try
+    /// again, which asks again every time it is pressed.
+    private func loadingRow(_ reason: String) -> some View {
+        VStack(spacing: 6) {
+            Text(reason)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChatInk.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            // The conversation's own read, not a poll: the phone has no Sync
+            // button (`test_phone_top_bar.py`).
+            DecryptButton("Try again") { tryAgain() }
                 .font(Theme.Text.meta.mono(.semibold))
                 .foregroundStyle(ChatInk.phosphor)
                 .frame(minWidth: 44, minHeight: 44)
-            }
-            .padding(.top, 20)
-            .frame(maxWidth: .infinity)
-        } else {
-            waitingRow
         }
+        .padding(.top, 20)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
     }
 
+    /// Under the last message: at once while the Mac is out of reach, else
+    /// once two chat reads in a row have failed (`staleWords`).
+    private func staleRow(_ reason: String) -> some View {
+        VStack(spacing: 4) {
+            Text("Not up to date. " + reason)
+                .font(Theme.Text.meta.mono())
+                .foregroundStyle(ChatInk.dim)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            DecryptButton("Try again") { tryAgain() }
+                .font(Theme.Text.meta.mono(.semibold))
+                .foregroundStyle(ChatInk.phosphor)
+                .frame(minWidth: 44, minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// One quiet row until the first read has landed: no welcome flash.
     private var waitingRow: some View {
         HStack(spacing: 8) {
             CommPhoneCaret()
@@ -1055,11 +1078,58 @@ struct CommChatView: View {
         }
     }
 
-    /// Why nothing can be shown: the Mac's reason, or that it is out of reach.
+    /// Why nothing can be shown (`failureWords`).
     private var failure: String? {
-        ChatPageRules.loadFailure(reason: client.conversationUnavailable[session] ?? "",
-                                  settled: settled,
-                                  unreachable: client.status == .unreachable || loadStalled)
+        Self.failureWords(reason: client.conversationUnavailable[session] ?? "",
+                          settled: settled, miss: client.conversationMisses[session],
+                          unreachable: client.status == .unreachable,
+                          lastError: client.lastError, stalled: loadStalled)
+    }
+
+    /// In order: the Mac's reason for this session; nothing once caught up;
+    /// the read's own failure; why the Mac is out of reach; that no answer
+    /// has come in `loadStallSeconds`.
+    static func failureWords(reason: String, settled: Bool, miss: ReadMiss?,
+                             unreachable: Bool, lastError: String,
+                             stalled: Bool) -> String? {
+        if !reason.isEmpty {
+            return ChatPageRules.loadFailure(reason: reason, settled: settled,
+                                             unreachable: false).map(ReadTrouble.plain)
+        }
+        if settled { return nil }
+        if let miss { return ReadTrouble.plain(miss.reason) }
+        if unreachable {
+            return ReadTrouble.plain(lastError.isEmpty ? ReadTrouble.noAnswer : lastError)
+        }
+        return stalled ? ReadTrouble.notYet : nil
+    }
+
+    private var staleReason: String? {
+        Self.staleWords(hasBubbles: !bubbles.isEmpty,
+                        miss: client.conversationMisses[session],
+                        unreachable: client.status == .unreachable,
+                        lastError: client.lastError)
+    }
+
+    /// Said under messages already on screen: at once when the Mac is out of
+    /// reach (no chat read is made then, so none can fail), else after a
+    /// second chat read in a row has failed.
+    static func staleWords(hasBubbles: Bool, miss: ReadMiss?,
+                           unreachable: Bool = false, lastError: String = "") -> String? {
+        guard hasBubbles else { return nil }
+        if unreachable {
+            return ReadTrouble.plain(lastError.isEmpty ? ReadTrouble.noAnswer : lastError)
+        }
+        guard let miss, miss.again else { return nil }
+        return ReadTrouble.plain(miss.reason)
+    }
+
+    private func tryAgain() {
+        PhoneAnalytics.shared.retryPressed()
+        loadStalled = false
+        loadTry += 1
+        let own = session
+        Task { await client.askConversationAgain(own) }
     }
 
     private func failedPage(_ reason: String) -> some View {
@@ -1073,12 +1143,8 @@ struct CommChatView: View {
             Text(Self.failedSafe)
                 .lookFont(.detail)
                 .foregroundStyle(Look.muted)
-            DecryptButton("Try again") {
-                loadStalled = false
-                let own = session
-                Task { await client.catchUpConversation(own) }
-            }
-            .buttonStyle(.look(.main))
+            DecryptButton("Try again") { tryAgain() }
+                .buttonStyle(.look(.main))
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -1285,6 +1351,16 @@ struct ChatFollowsBottom: ViewModifier {
                 case .stay: break
                 }
             }
+            // The arrival above is only the quick way: once the chat has
+            // come to rest, where it rests decides.
+            .onAppear {
+                keeper.rested = { behind in
+                    changed(true)
+                    if behind { follow() }
+                }
+            }
+            // The closure holds this view, and so the keeper: let it go.
+            .onDisappear { keeper.rested = nil }
         } else {
             content
         }
@@ -1303,6 +1379,10 @@ struct ChatFollowsBottom: ViewModifier {
 final class ChatPlaceKeeper {
     /// Whether the reader is scrolled up: only then is the place held.
     var reading: () -> Bool = { false }
+    /// A reader scrolled up whose chat has come to rest at the end, with no
+    /// finger or fling on it, whatever was heard on the way; `behind` when
+    /// the end has moved on since (`confirmRest`). Unset before iOS 18.
+    var rested: ((_ behind: Bool) -> Void)?
 
     private struct Held {
         let id: Int
@@ -1339,6 +1419,11 @@ final class ChatPlaceKeeper {
     /// What the last capture saw: at the bottom an idle turn with nothing
     /// moved does no work.
     private var seen: [CGFloat] = []
+    /// Whether the reader's own moves have reached the end
+    /// (`CommChat.reachedEnd`), and where the chat was last seen.
+    private var reachedEnd = false
+    private var lastGap: CGFloat = 0
+    private var lastTop: CGFloat = 0
     private var offsetWatch: NSKeyValueObservation?
     private var commitWatch: CFRunLoopObserver?
 
@@ -1411,6 +1496,7 @@ final class ChatPlaceKeeper {
     func attach(_ scroll: UIScrollView) {
         guard self.scroll !== scroll else { return }
         detach()
+        reachedEnd = false
         self.scroll = scroll
         offsetWatch = scroll.observe(\.contentOffset) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.scrolled() }
@@ -1438,7 +1524,11 @@ final class ChatPlaceKeeper {
     func release() {
         held = []
         arrival = nil
+        reachedEnd = false
     }
+
+    /// The reader is at the top now, not at an end once reached.
+    func leaveEnd() { reachedEnd = false }
 
     /// The geometry says a reader who was not following has reached the
     /// end. It is read before the place is put back, so content folding
@@ -1469,23 +1559,71 @@ final class ChatPlaceKeeper {
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating
     }
 
+    /// How far the reader is from the end.
+    private var gap: CGFloat {
+        guard let scroll else { return 0 }
+        return scroll.contentSize.height + scroll.adjustedContentInset.bottom
+            - (scroll.contentOffset.y + scroll.bounds.height)
+    }
+
     private func scrolled() {
-        guard !correcting, measure() == shape else { return }
+        guard !correcting else { return }
+        let own = measure() == shape
+        // A new size alone can move the offset too, and is no move.
+        let at = scroll?.contentOffset.y ?? 0
+        if own || abs(at - lastTop) > 0.25 {
+            reachedEnd = CommChat.reachedEnd(reachedEnd, gap: Double(gap), from: Double(lastGap),
+                                             resized: !own)
+        }
+        lastGap = gap
+        lastTop = at
+        guard own else { return }
         capture()
     }
 
     private func confirmArrival() {
-        guard let arrived = arrival, let scroll else { return }
+        guard let arrived = arrival, scroll != nil else { return }
         arrival = nil
-        let gap = scroll.contentSize.height + scroll.adjustedContentInset.bottom
-            - (scroll.contentOffset.y + scroll.bounds.height)
         guard gap <= CommChat.bottomSlack else { return }
         DispatchQueue.main.async { arrived() }
     }
 
+    /// The chat has settled: where it rests decides, so an arrival that was
+    /// missed (a message or a resize in the same turn, or under a finger) is
+    /// put right. Asked again a turn later, outside the layout pass.
+    private func confirmRest() {
+        lastGap = gap
+        lastTop = scroll?.contentOffset.y ?? 0
+        guard rested != nil, restsAtEnd else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.restsAtEnd else { return }
+            self.rested?(Double(self.gap) > CommChat.bottomSlack)
+        }
+    }
+
+    private var restsAtEnd: Bool {
+        scroll?.window != nil && reading() && !moving
+            && CommChat.restsAtEnd(gap: Double(gap), reachedEnd: reachedEnd)
+    }
+
     private func settle() {
         guard let scroll, scroll.window != nil else { return }
-        defer { confirmArrival() }
+        defer {
+            confirmArrival()
+            confirmRest()
+        }
+        if moving, !reading(), let kept = anchorMark(), rowsMoved() {
+            // A finger on a chat at its end: what lands below, and the oldest
+            // row that leaves above for it, move no word from under it. The
+            // end is followed once it lifts (`confirmRest`), also when the
+            // finger only rested there and moved nothing.
+            if lastGap <= CommChat.bottomSlack { reachedEnd = true }
+            scroll.layoutIfNeeded()
+            let moved = top(of: kept.mark) - kept.y
+            if abs(moved) > 0.25 { move(to: scroll.contentOffset.y + moved) }
+            capture()
+            return
+        }
         guard reading(), !held.isEmpty else {
             let now = [scroll.contentSize.height, scroll.bounds.height,
                        scroll.contentOffset.y, top(of: scroll)]
@@ -1530,6 +1668,13 @@ final class ChatPlaceKeeper {
         }
         shape = measure()
         offset = scroll.contentOffset.y
+    }
+
+    /// The rows changed since the place was last read, not only the frame. One
+    /// leaving above for an equal one below changes no height.
+    private func rowsMoved() -> Bool {
+        let now = measure()
+        return abs(now.content - shape.content) > 0.25 || abs(now.anchor - shape.anchor) > 0.25
     }
 
     @discardableResult
