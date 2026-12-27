@@ -426,6 +426,7 @@ class Proof:
     while it tested, and the lines that name what failed."""
 
     KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |test budget: red|"
+                      r"test budget: \w+ is over: |"
                       r"merge check: at fault: |=* ?\d+ (failed|passed|error))")
 
     def __init__(self) -> None:
@@ -923,9 +924,13 @@ def train_over_budget(root: Path, env: dict, runner, base: str,
     return bool(over)
 
 
-def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1") -> bool:
+_OWES = re.compile(r"test budget: \w+ is over: ")
+
+
+def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1",
+              owed: "list | None" = None) -> bool:
     """After a green Swift suite, the budget's time rule on the lines it
-    passed on."""
+    passed on. What is owed is added to `owed`."""
     times = getattr(proof[0], "times", None) if proof else None
     try:
         tool = budget_tool(root, base) if times else None
@@ -939,6 +944,8 @@ def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1") -> bool:
         root, "panel" if key == "panel_tests" else "phone", times, base)
     for line in said:
         print("merge check: %s" % line)
+    if red and owed is not None:
+        owed += [line for line in said if _OWES.match(line)]
     if red:
         print("merge check: test_budget failed (more test time added than "
               "removed in %s)" % key, flush=True)
@@ -997,6 +1004,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
         return EXIT_RED
     red = untested = False
     blamed: list = []
+    owed: list = []
     wait_limit = wait_budget(env)
     waited = tested = 0.0
     for key in keys:
@@ -1043,7 +1051,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
             nonlocal red
             leave_verdict(beside, root, True, proof[0] if proof else None)
             slow = key != "host_tests" and not left \
-                and over_time(root, key, proof, base)
+                and over_time(root, key, proof, base, owed)
             red = red or slow
             if slow and train:
                 blamed.extend(blame(key, root, main_root, child, runner,
@@ -1073,6 +1081,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                     and not queue_ended and key == "host_tests" else None
                 note_whole(root, key, branch, names if names
                            and len(names) <= CARRY_RED else None)
+            owed += [line for line in (proof[0].lines if proof else ())
+                     if _OWES.match(line)]
             print("merge check: %s failed (exit %d)" % (key, code), flush=True)
             if too_long:
                 print("merge check: the tests ran past %d minutes"
@@ -1087,7 +1097,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                 tested += testing
     if red:
         # Last, where the app reads them, below every suite's own output.
-        for line in blamed:
+        for line in [*owed, *blamed]:
             print(line, flush=True)
         return EXIT_RED
     if untested:

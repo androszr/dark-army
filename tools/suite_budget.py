@@ -75,6 +75,12 @@ FLAT = 0.005
 #: A test the change adds is charged its measured time only from here on: one
 #: clock reading of a quick test on a busy Mac says nothing.
 CLEAR = 0.5
+#: Less than this is nothing: it would be printed as 0.00.
+TINY = 0.005
+#: Before a run's slow reading makes a change red, its dearest tests are timed
+#: again, alone: this many functions, all together within this many seconds.
+AGAIN_MOST = 8
+AGAIN_SECONDS = 60
 #: How alike two names or two bodies are for one test renamed and edited.
 SIMILAR = 0.6
 #: Rows of the retire list, at most.
@@ -862,6 +868,10 @@ class Change:
         self.added = self.removed = 0
         self.cost = self.paid = 0.0
         self.slower: list = []
+        #: `{key: seconds}` charged for this run's reading of a test, and how
+        #: much slower than the table the run was.
+        self.read: dict = {}
+        self.factor = 1.0
         #: More rows inside loops than before.
         self.loops = 0
         #: What two whole collections say, where the change calls for them.
@@ -881,7 +891,7 @@ class Change:
 
 
 def change(root, base, suite, times, protected, ids=None, measured=None,
-           changed=None, counted=None):
+           changed=None, counted=None, factor=None):
     """`ids` is `{key: cases}` from a run, `measured` `{key: seconds}`,
     `counted` what `computed_counts` collected on both sides."""
     table = Table(suite, times)
@@ -914,8 +924,10 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
     head = {k: ids.get(k) or table.cases(k, after[k][0]) for k in new}
     everything = dict(ids)
     everything.update(head)
-    factor = load_factor(table, measured, everything, new)
+    if factor is None:
+        factor = load_factor(table, measured, everything, new)
     out = Change()
+    out.factor = factor
 
     def add(cases, seconds, guarded):
         if cases > 0:
@@ -937,6 +949,7 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         was, now = before[key], after[key]
         if was[3] != now[3] or now[1] in reworked:
             out.cost += took - known
+            out.read[key] = took - known
         elif table.known(key):
             out.slower.append(key)
 
@@ -964,7 +977,10 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         """Reference seconds of a test that was not there before."""
         if suite == "host" and not table.known(key):
             took = measured.get(key, 0.0) / factor
-            return took if took >= CLEAR else table.flat * n
+            if took >= CLEAR:
+                out.read[key] = took
+                return took
+            return table.flat * n
         return table.price(key, n)  # a Swift one: `swift_time` measures
 
     stood = stand_ins(suite, before, after, moved, protected)
@@ -1015,6 +1031,47 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
         said.append(["grown", out.grown])
     out.tests = hashlib.sha256(json.dumps(said).encode()).hexdigest()
     return out
+
+
+_READING = re.compile(r"\s*([\d.]+)s (?:setup|call|teardown)\s+(tests/[^\[\s]+)")
+
+
+def time_again(root, keys):
+    """`{key: seconds}` of these host tests run alone, or {} when they could not
+    be: too many for the time, or one is red."""
+    env = {k: v for k, v in os.environ.items()
+           if k != "DARK_ARMY_BUDGET_TIMES" and not k.startswith("PYTEST_")}
+    try:
+        done = subprocess.run(
+            [_python(root), "-m", "pytest", "-vv", "--durations=0", "-p",
+             "no:cacheprovider", *keys], cwd=str(Path(root) / "host"), env=env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=AGAIN_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    took = collections.defaultdict(float)
+    for line in done.stdout.decode("utf-8", "replace").splitlines():
+        found = _READING.match(line)
+        if found and found.group(2) in keys:
+            took[found.group(2)] += float(found.group(1))
+    return dict(took) if done.returncode == 0 else {}
+
+
+def read_again(root, found, measured, before):
+    """`(measured, lines)` with the lower of two readings of each charged test.
+    One that was there before and cannot be timed again is only said: a busy Mac
+    is no reason to hold a change that adds nothing."""
+    dearest = sorted(found.read, key=found.read.get, reverse=True)
+    again = time_again(root, dearest[:AGAIN_MOST])
+    measured, lines = dict(measured), []
+    for key in dearest:
+        if key in again:
+            measured[key] = min(measured[key], again[key] * found.factor)
+        elif key in before:
+            measured[key] = 0.0
+            lines.append("test budget: warning: slow in this run and not timed "
+                         "again, so not counted: %s" % key)
+    return measured, lines
 
 
 # --- computed tables ----------------------------------------------------------
@@ -1212,10 +1269,17 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                     red = True
                     lines.append("test budget: the computed tables could not "
                                  "be counted: run the check again")
-            found = change(root, base, suite, times, guarded,
-                           ids=counted if host else None,
-                           measured=measured if host else None,
-                           changed=changed, counted=tables)
+            def look(measured, factor=None):
+                return change(root, base, suite, times, guarded,
+                              ids=counted if host else None,
+                              measured=measured if host else None,
+                              changed=changed, counted=tables, factor=factor)
+            found = look(measured)
+            if timed and found.read and found.seconds >= TINY:
+                there = {k for rel in changed if is_test_file(suite, rel)
+                         for k in items_of(suite, rel, _at(root, base, rel))}
+                again, said = read_again(root, found, measured, there)
+                found, lines = look(again, found.factor), lines + said
             lines.append("test budget: %s: %d tests added, %d taken out; "
                          "net %+d and %+.2f s" % (suite, found.added,
                                                   found.removed, found.cases,
@@ -1237,7 +1301,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             seconds = found.seconds if timed else 0.0
             lifted = dict(raised.get(suite) or {})
             lift = (lifted.pop("ceiling", 0), lifted.pop("seconds", 0.0))
-            if (lift > (0, 0.0) or cases > 0 or seconds > 1e-6) \
+            if (lift > (0, 0.0) or cases > 0 or seconds >= TINY) \
                     and not lifted and allowed(raises, suite, found, lift):
                 lines.append("test budget: %s: the person said yes to this "
                              "raise" % suite)
@@ -1248,7 +1312,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                           % (suite, name, "taken away" if by == math.inf
                              else "raised by %g" % round(by, 2))
                           for name, by in raised[suite].items()]
-            if not timed and found.seconds > 1e-6:
+            if not timed and found.seconds >= TINY:
                 lines.append("test budget: %s time is over, printed only here"
                              % suite)
         ceiling = (budget.get(suite) or {}).get("ceiling")
@@ -1261,7 +1325,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             if count > ceiling:  # on main never red: it is no one change's debt
                 lines.append("test budget: warning: %s is %d over its ceiling"
                              % (suite, count - ceiling))
-        if cases > 0 or seconds > 1e-6:
+        if cases > 0 or seconds >= TINY:
             red = True
             lines += _over(root, suite, cases, seconds)
     if protected and base is not None:
@@ -1362,7 +1426,7 @@ def swift_time(root, suite, lines, base):
     out = ["test budget: %s: net %+.2f s after measuring the new tests"
            % (suite, net)]
     found.cost += extra
-    if extra > 0 and net > 1e-6 \
+    if extra > 0 and net >= TINY \
             and not allowed(approvals(root), suite, found):
         return True, out + _over(root, suite, found.cases, net)
     return False, out
@@ -1462,10 +1526,10 @@ def ask_raise(root, suite, reason, seconds=0.0):
     except Unreadable:
         return 1, ["test budget: the change could not be read"]
     cases = max(0, found.cases)
+    if not cases and max(found.seconds, seconds) < TINY:
+        return 1, ["test budget: %s owes nothing, nothing to ask" % suite]
     # Rounded up, so that the yes covers the whole of it.
     seconds = math.ceil(max(0.0, found.seconds, seconds) * 100 - 1e-6) / 100
-    if not cases and not seconds:
-        return 1, ["test budget: %s owes nothing, nothing to ask" % suite]
     budget = _json(Path(root) / BUDGET, {"version": 1})
     now = budget.setdefault("suites", {}).setdefault(suite, {})
     for name, by in (("ceiling", cases), ("seconds", seconds)):

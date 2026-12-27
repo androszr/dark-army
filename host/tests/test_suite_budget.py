@@ -91,6 +91,7 @@ def repo(tmp_path, monkeypatch):
         return "" if args[0] == "ls-files" else "base\n"
 
     monkeypatch.setattr(sb, "_git", git)
+    monkeypatch.setattr(sb, "time_again", lambda root, keys: {})  # starts pytest
     return tmp_path
 
 
@@ -354,6 +355,8 @@ def test_what_cannot_be_counted_is_red_or_collected(repo, monkeypatch):
 def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
     """Edited, or its file's helper edited: charged. Only slower: said."""
     monkeypatch.setitem(BASE, A, BASE[A] + "def helper():\n    pass\n")
+    again = {"tests/test_a.py::test_one": 2.0}  # as slow when it runs alone
+    monkeypatch.setattr(sb, "time_again", lambda root, keys: again)
     ids = ["tests/test_a.py::test_one", KNOWN]
     for text, red in ((BASE[A] + "# a word\n", False),
                       (BASE[A].replace("one():\n    pass", "one():\n    go()"),
@@ -364,6 +367,11 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
         for took in (0.4, 2.0):
             measured = {ids[0]: took, KNOWN: 1.0}
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
+    again[ids[0]] = 0.1  # it was the Mac that was busy
+    assert not _red(repo, ids=ids, measured=measured)
+    again.clear()  # not timed again: said, and no red for a test it did not add
+    red, lines = sb.judge(repo, ids=ids, measured=measured)
+    assert not red and "not timed again" in "\n".join(lines)
     slow = "class S: XCTestCase {\n  func testA() { %s }\n}\n"
     monkeypatch.setitem(BASE, "panel/Tests/T/S.swift", slow % "a()")
     _write(repo, {A: BASE[A], "panel/Tests/T/S.swift": slow % "b()"})

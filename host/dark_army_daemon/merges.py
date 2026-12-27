@@ -243,10 +243,10 @@ CONFLICT_NOTE = ("Merge needs you: merging {0} into this card's branch stopped "
 CHECKS_FAILED_NOTE = ("Merge needs you: the project's merge checks failed "
                       "({0}) — see {1}.")
 #: The merge check's limit on tests (`docs/test-budget.md`):
-#: `.format(what it is over by, log)`.
-TEST_LIMIT_NOTE = ("Merge needs you: this change adds more tests than it "
-                   "removes{0}. It goes back to take some out, or the Chief "
-                   "Agent asks you for a yes — see {1}.")
+#: `.format(what of, what it is over by, log)`.
+TEST_LIMIT_NOTE = ("Merge needs you: this change adds more {0} than it "
+                   "removes{1}. It goes back to take some out, or the Chief "
+                   "Agent asks you for a yes — see {2}.")
 #: What the assistant who gets it back does about it.
 TEST_LIMIT_ORDERS = (
     "This is the limit on tests (docs/test-budget.md), not a failing test. The "
@@ -257,7 +257,13 @@ TEST_LIMIT_ORDERS = (
     "taking it out, never a protected one, or fold new cases into existing "
     "tests. Only where the work cannot do with fewer, run `ask-raise` and give "
     "the line it prints in your answer: the Chief Agent asks the person with "
-    "it.")
+    "it. merge-check.sh on this branch does not predict the limit's answer.")
+#: Added to a conflict's orders where the project holds the limit's tool.
+TEST_LIMIT_CONFLICT_ORDERS = (
+    "If host/tests/budget/budget.json is in conflict, never edit it by hand: "
+    "`python3 tools/suite_budget.py settle` writes it, then `git add` it. "
+    "Whether the branch is inside the limit on tests, `python3 "
+    "tools/suite_budget.py card` says; merge-check.sh on the branch does not.")
 #: A test can print such a line too, so only these shapes reach a person.
 _LIMIT_OWED_RE = re.compile(
     r"^(?:merge check: )?test budget: (host|panel|phone|other) is over: "
@@ -841,16 +847,25 @@ def red_notes(text: str, failure, log: str) -> tuple:
     """What a red merge check says: `(on the card, to the next reviewer)`, from
     the log's text and its path. Pure."""
     found = _FAILED_CHECK_RE.findall(text)
-    owed = _LIMIT_OWED_RE.findall(text)
-    if found and found[0] == "test_budget" and owed:
+    # Said again at the log's end, so once is enough.
+    owed = [o for o in dict.fromkeys(_LIMIT_OWED_RE.findall(text))
+            if int(o[1]) or float(o[2])]
+    # The gate's own red, or a host run that is red on the limit and no test.
+    alone = not found or found[0] == "test_budget" or found[0] == "host_tests" \
+        and "\ntest budget: red" in text \
+        and not re.search(r"^(?:FAILED|ERROR) ", text, re.M)
+    if owed and alone:
         # A train's log holds several cards' numbers: none is said then.
-        over = "" if found.count("test_budget") > 1 else " (too many: " + "; ".join(
-            "%s, %s" % (LIMIT_PARTS.get(suite, suite), " and ".join(
+        several = len({o[0] for o in owed}) < len(owed) or len(set(
+            re.findall(r"^merge check: at fault: (\S+)$", text, re.M))) > 1
+        over = "" if several else " (too many: " + "; ".join(
+            "%s, %s" % (LIMIT_PARTS[suite], " and ".join(
                 [f"{tests} tests"] * (int(tests) > 0)
                 + [f"{seconds} seconds"] * (float(seconds) > 0)))
             for suite, tests, seconds in owed) + ")"
-        return (TEST_LIMIT_NOTE.format(over, log),
-                f"the change adds more tests than it removes{over}; the log is "
+        what = "tests" if any(int(o[1]) for o in owed) else "tests or test time"
+        return (TEST_LIMIT_NOTE.format(what, over, log),
+                f"the change adds more {what} than it removes{over}; the log is "
                 f"at {log}. {TEST_LIMIT_ORDERS}")
     label = check_label(found[0]) if found else failure
     return (CHECKS_FAILED_NOTE.format(failure, log),

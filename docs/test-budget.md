@@ -108,6 +108,10 @@ reading of a quick test on a busy Mac proves nothing; its real price comes at
 the next ratchet. A test that became much slower in place (three times, and half
 a second) is charged when the change edited it or its file's helpers; a Swift
 one by its class. Any other is printed as a warning and priced at the ratchet.
+Before a host run's readings make a change red, its dearest charged tests (8, in
+60 s) are timed again, alone, and the lower reading counts. One the change did
+not add that cannot be timed again is said and not charged. An excess under
+0.005 s is nothing.
 
 ## Where it goes red
 

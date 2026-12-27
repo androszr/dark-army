@@ -2235,6 +2235,8 @@ def merge_fix_prompt(card: dict, *, branch: str, worktree: str, trunk: str,
     else:
         parts.append("What happened: merging the main line into this branch "
                      "stopped on conflicts.")
+        if os.path.isfile(os.path.join(str(worktree), "tools/suite_budget.py")):
+            parts.append(merges.TEST_LIMIT_CONFLICT_ORDERS)
     if detail:
         parts.append("Dark Army's note: " + str(detail))
     parts.append("")

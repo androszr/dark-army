@@ -320,7 +320,7 @@ def test_lost_in_the_middle_it_runs_here_in_its_first_place(ground, away, said, 
 
 @pytest.mark.parametrize("here, code", [("green", 0), ("red", 1)])
 def test_red_there_only_this_macs_red_counts(ground, away, said, capfd, here, code):
-    _om, tool, folder, says = away
+    om, tool, folder, says = away
     says("green", here)
     said({"ready": True, "have": ""}, _done(code=1, failed=1, passed=4,
                                             names=["tests/test_a.py::test_x"]))
@@ -335,6 +335,11 @@ def test_red_there_only_this_macs_red_counts(ground, away, said, capfd, here, co
         assert _run(tool, ground[0]) == 1
         assert capfd.readouterr().out.splitlines()[-3:] == [
             "test budget: host is over", "test budget: red", "5 passed in 9.00s"]
+        with pytest.MonkeyPatch.context() as patch, pytest.raises(om.Nothing):
+            patch.setattr(om, "_git", lambda *a, **k: str(ground[0]))
+            patch.setattr(om.subprocess, "run", lambda argv, **k: (_ for _ in ()).throw(
+                subprocess.TimeoutExpired(argv, 1)))
+            om._over_budget(ground[0])
     if code:
         assert "FAILED tests/test_a.py::test_x - boom" in out
     else:

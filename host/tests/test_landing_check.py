@@ -867,7 +867,10 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
     _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
     for _ in range(2):
         assert lc.main(tree, ENV, runner) == 1
-        assert "test_budget failed (more test time" in capsys.readouterr().out
+        said = capsys.readouterr().out
+        assert "test_budget failed (more test time" in said
+        # What is owed, once more where the app still reads.
+        assert said.splitlines()[-1].startswith("test budget: panel is over: ")
     assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
     slow, base = lc._git_out(tree, "rev-parse", "HEAD", "HEAD^1").split()
     _commit(tree, "c.txt")  # the same slow line, and no test added

@@ -646,10 +646,13 @@ def _over_budget(root: Path) -> str:
         return ""
     python = Path(_git("-C", str(root), "rev-parse", "--path-format=absolute",
                        "--git-common-dir")).parent / "host/.venv/bin/python"
-    done = subprocess.run([str(python) if python.exists() else sys.executable,
-                           str(rule), "card"], cwd=str(root),
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, timeout=300)
+    try:
+        done = subprocess.run([str(python) if python.exists() else sys.executable,
+                               str(rule), "card"], cwd=str(root),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=300)
+    except subprocess.TimeoutExpired:
+        raise _unclear() from None
     return done.stdout.decode("utf-8", "replace") + "test budget: red" \
         if done.returncode else ""
 
