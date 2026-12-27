@@ -174,7 +174,11 @@ struct CyberTextField: UIViewRepresentable {
         if focused, !view.textView.isFirstResponder, view.window != nil {
             DispatchQueue.main.async { view.textView.becomeFirstResponder() }
         } else if !focused, view.textView.isFirstResponder {
-            DispatchQueue.main.async { view.textView.resignFirstResponder() }
+            // The caret may be arriving while this is drawn (a slow phone, the
+            // keyboard still loading): ask again before dropping it.
+            DispatchQueue.main.async {
+                if !coordinator.parent.focused { view.textView.resignFirstResponder() }
+            }
         }
         if !view.plain { view.layer2.wake() }
     }
