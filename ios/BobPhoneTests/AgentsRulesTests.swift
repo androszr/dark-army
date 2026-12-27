@@ -177,6 +177,17 @@ final class AgentsRulesTests: XCTestCase {
 /// The list itself, drawn.
 @MainActor
 final class AgentsListDrawnTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the screen's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
+
     func testAnAbandonedAgentAndAnAbandonedLeadReachADrawnRow() throws {
         let client = PhoneClient()
         client.snapshot = try JSONDecoder().decode(Snapshot.self, from: Data("""
