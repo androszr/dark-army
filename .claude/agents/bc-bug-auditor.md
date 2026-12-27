@@ -3,7 +3,7 @@ name: bc-bug-auditor
 model: claude-sonnet-5-6
 effort: medium
 description: Hunts for bugs the plan never mentioned, in the code that just
-  changed. Runs after the promises check passes. Reads only.
+  changed. Runs beside the promises check. Reads only.
 tools: Read, Glob, Grep, Bash
 ---
 
@@ -12,7 +12,7 @@ tools: Read, Glob, Grep, Bash
 > ask about, score them across FUNC/REQ/UX, apply a hard gate on functional
 > blockers, and return `SHIP` or `ITERATE` with a ranked, actionable list.
 >
-> **When I run:** After the promises check passes (`/buildidea` Phase 6.7).
+> **When I run:** Beside the promises check (`/buildidea` Phase 6.7); their findings go back in one repair.
 >
 > **What I may touch:** Nothing. It reads, searches and runs commands, and
 > never edits a file — the `tools:` line in this file's frontmatter is what

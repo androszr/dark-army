@@ -31,7 +31,7 @@ READS = {
              "argv_incoming", "argv_stash_count", "argv_carry_check",
              "argv_trial_merge", "argv_ls_files_tagged", "argv_git_path",
              "argv_status_tracked", "argv_raw_diff", "argv_file_patch",
-             "argv_added_paths"],
+             "argv_added_paths", "argv_batch_own"],
     worktrees: ["argv_remote_url", "argv_base_ref", "argv_branch_exists",
                 "argv_any_commit", "argv_is_ancestor", "argv_setup_status",
                 "argv_index_dotfiles", "argv_worktree_list",
@@ -42,7 +42,7 @@ READS = {
                   "argv_log_unpushed", "argv_merge_base", "argv_log_pushed",
                   "argv_stash", "argv_operation", "argv_file_diff"],
     deploys: ["argv_remotes", "argv_head_branch", "argv_tracking",
-              "argv_unpushed", "argv_unpushed_count"],
+              "argv_unpushed", "argv_unpushed_count", "argv_bodies"],
     branch_merges: ["argv_unmerged", "argv_ahead"],
     feature_flags: ["argv_head", "argv_tags_merged", "argv_is_ancestor"],
 }
@@ -50,7 +50,7 @@ WRITES = {
     merges: ["argv_checkout_detach", "argv_checkout_branch", "argv_merge",
              "argv_merge_abort", "argv_ff", "argv_stash_create",
              "argv_update_ref", "argv_branch_delete", "argv_branch_delete_ref",
-             "argv_restore_head", "argv_commit_tree"],
+             "argv_restore_head", "argv_commit_tree", "argv_branch_create"],
     worktrees: ["argv_fetch", "argv_worktree_add", "argv_worktree_prune",
                 "argv_worktree_remove", "argv_rm_cached", "argv_intent_to_add",
                 "argv_skip_worktree", "argv_restore_committed"],
@@ -59,7 +59,12 @@ WRITES = {
 WRITE_HEAD_USERS = (
     {f"{m.__name__.rsplit('.', 1)[-1]}:{n}"
      for m, names in WRITES.items() for n in names}
-    | {"work_record:_git_read", "enrollment:_run_git"})
+    | {"work_record:_git_read", "enrollment:_run_git"}
+    # The Delivery Lead's lane: save its work, make and free the fresh copy,
+    # build the commit. All writes; the first two switch hooks off themselves.
+    | {f"daemon_factory_fix:{n}" for n in (
+        "_fix_save_work", "_fix_fresh_copy", "_fix_drop_fresh",
+        "_fix_commit")})
 
 
 def _call(fn):

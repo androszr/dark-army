@@ -62,7 +62,7 @@ from the current numbers (`_extra_place_hold`, `running` = places taken):
 | Place being filled | Hold |
 |---|---|
 | `running` at or over the project's own limit (a speed-up's place) | the speed-up's |
-| `running` 4 or more, under the project's own limit | the lasting hold |
+| `running` 4 or more, under the project's own limit or on a lent place (`docs/context-board.md`) | the lasting hold |
 | `running` under 4, under the project's own limit | none |
 
 The lasting hold (`_lasting_place_hold`) is the speed-up's test without a

@@ -619,8 +619,8 @@ async def test_write_off_refuses_every_keystroke_on_the_stream(
     assert on_input(b"rm") == (False, relay.BOT_WRITE_REFUSAL)
     assert typed == [b"ls"]
     # A phone's keystrokes are never judged by the bot's grants.
-    relay.create_channel("phone-1")
-    assert srv._lan_stream_input("phone-1", "h2")(b"q") == (True, "")
+    _token, phone_id, _detail = devices.redeem(devices.begin(), "iPhone")
+    assert srv._lan_stream_input(phone_id, "h2")(b"q") == (True, "")
 
 
 @pytest.mark.asyncio

@@ -26,7 +26,11 @@ def _dotted(node):
 def _is_typing_call(call: ast.Call) -> bool:
     name = _dotted(call.func)
     if name in ("session_io.send_text", "self._pty.write",
-                "self._leader.prompt", "codex_input.submit"):
+                "self._leader.prompt", "codex_input.submit",
+                # The one typed-line helper, and the Ctrl-U loop for Dark
+                # Army's own words.
+                "typed_line.put", "typed_line.press",
+                "self._clear_own_words"):
         return True
     if name.endswith("push_channel_event"):
         # Only the person's own words: `{"kind": "user"}`.
@@ -174,3 +178,28 @@ def test_the_walker_finds_an_unlaned_caller_and_lets_a_laned_lambda_through():
             "    return await self._steer('k', 's', {}, work=lambda: "
             "self._message_card_now(1, 'x'))\n")
     assert _references(good, {"_message_card_now"}) == []
+
+
+#: Functions that may write a lone carriage return beside `typed_line`: the
+#: question burst's own key, and raw keys (which hand on what was pressed).
+_ENTER_WRITERS = {"_type_answer_burst"}
+
+
+def test_one_helper_presses_enter_behind_a_typed_line():
+    """No function in `session_io.py` or `daemon*.py` writes a lone `\\r` to
+    a terminal: that is `typed_line`'s, which looks before and after."""
+    offenders = set()
+    files = [DAEMON_DIR / "session_io.py", *sorted(DAEMON_DIR.glob("daemon*.py"))]
+    for path in files:
+        for fn in _functions(ast.parse(path.read_text())):
+            for node in _own_nodes(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = _dotted(node.func)
+                if not (name.endswith(("write", "send", "send_text"))):
+                    continue
+                if any(isinstance(a, ast.Constant) and a.value == "\r"
+                       for a in list(node.args)
+                       + [k.value for k in node.keywords]):
+                    offenders.add(fn.name)
+    assert offenders <= _ENTER_WRITERS, sorted(offenders - _ENTER_WRITERS)

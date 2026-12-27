@@ -284,6 +284,117 @@ final class TabsPicturesTests: XCTestCase {
         }
     }
 
+    // MARK: - a lock right after typing in Search
+
+    /// The app's own root, cut to the two branches a lock moves between, on
+    /// the real `LockGate`. Glass as shipped unless `DARK_ARMY_LOCK_LOOK` is
+    /// `solid`.
+    private struct AppLock: View {
+        @ObservedObject var lock: LockGate
+        let client: PhoneClient
+        let solid: Bool
+        @State private var decryptFeedback = DecryptFeedback()
+
+        var body: some View {
+            Group {
+                if !lock.unlocked {
+                    LockedView(busy: lock.busy, error: lock.error) {}
+                } else {
+                    ContentView(client: client, pairing: PairingStore(), outbox: OutboxStore())
+                }
+            }
+            .environment(\.decryptFeedback, decryptFeedback)
+            .environment(\.signalGlassAllowed, !solid)
+            .preferredColorScheme(.dark)
+            .background(Theme.bg)
+        }
+    }
+
+    /// This test's own walk to every search controller on a navigation page,
+    /// so the assertion does not lean on the app's helper.
+    private func searchControllers(_ controller: UIViewController?) -> [UISearchController] {
+        guard let controller else { return [] }
+        let own = (controller as? UINavigationController)?
+            .viewControllers.compactMap { $0.navigationItem.searchController } ?? []
+        return own + controller.children.flatMap { searchControllers($0) }
+    }
+
+    private func searchIsOpen(_ window: UIWindow) -> Bool {
+        searchControllers(window.rootViewController).contains { $0.isActive }
+    }
+
+    /// The app unlocked, on Search, three letters typed and the keyboard up.
+    private func typeInSearch(_ body: (LockGate, UIWindow, UISearchTextField) throws -> Void) throws {
+        let solid = ProcessInfo.processInfo.environment["DARK_ARMY_LOCK_LOOK"] == "solid"
+        print("ZZLOCK look: \(solid ? "solid" : "glass")")
+        let client = PhoneClient()
+        client.snapshot = try DemoShotsTests.mainFrame()
+        client.status = .live
+        let lock = LockGate()
+        lock.unlocked = true
+        let window = try show(AppLock(lock: lock, client: client, solid: solid), scheme: .dark)
+        defer { close(window) }
+        func fields(_ view: UIView) -> [UISearchTextField] {
+            (view as? UISearchTextField).map { [$0] } ?? view.subviews.flatMap(fields)
+        }
+        wait(1.0)
+        PhoneRouter.shared.go(.dashboard)
+        wait(0.5)
+        PhoneRouter.shared.go(.search)
+        // Until it is so, not a fixed pause: a CI runner is slower than a Mac.
+        wait(upTo: 20) { !fields(window).isEmpty }
+        wait(1.0)
+        let field = try XCTUnwrap(fields(window).first, "no search field")
+        XCTAssertTrue(field.isFirstResponder || field.becomeFirstResponder())
+        wait(upTo: 20) { field.isFirstResponder && searchIsOpen(window) }
+        wait(1.0)
+        for letter in ["t", "r", "a"] {
+            field.insertText(letter)
+            wait(0.15)
+        }
+        XCTAssertTrue(field.isFirstResponder)
+        XCTAssertTrue(field.text?.hasSuffix("tra") == true, "typed: \(field.text ?? "")")
+        try body(lock, window, field)
+    }
+
+    private func lockAfterTyping(dropKeyboard: Bool) throws {
+        try typeInSearch { lock, window, field in
+            if dropKeyboard {
+                field.resignFirstResponder()
+                wait(0.05)
+            }
+            XCTAssertTrue(searchIsOpen(window), "no search was open to end")
+            lock.lock()
+            // No wait: the lock and the end of the search are one turn.
+            XCTAssertFalse(lock.unlocked)
+            XCTAssertFalse(searchIsOpen(window), "a search was still open when lock() returned")
+            wait(1.5)
+        }
+    }
+
+    func testALockWhileTypingInSearch() throws {
+        try lockAfterTyping(dropKeyboard: false)
+    }
+
+    func testALockJustAfterTheSearchKeyboardDrops() throws {
+        try lockAfterTyping(dropKeyboard: true)
+    }
+
+    /// Ending a search can send the tab bar back to the earlier tab; the
+    /// saved place must still say Search.
+    func testALockFromSearchKeepsThePlace() throws {
+        let place = PhonePlaceStore.shared
+        place.adopt(identity: "lock-from-search-test")
+        defer { place.forget() }
+        try typeInSearch { lock, _, _ in
+            place.flushNow()
+            XCTAssertEqual(place.record?.tab, "search")
+            lock.lock()
+            wait(1.5)
+            XCTAssertEqual(place.record?.tab, "search")
+        }
+    }
+
     // MARK: - where a project press lands
 
     /// A tab root with the Menu closed or open over it, the way
@@ -351,7 +462,6 @@ final class TabsPicturesTests: XCTestCase {
         let cases: [(menu: Bool, section: MenuSection?, needs: Bool, slot: PhoneTab)] = [
             (false, nil, false, .chief),      // Needs you from the Chief tab's label
             (true, nil, true, .menu),         // Needs you from the Menu's label
-            (true, .terminals, false, .menu), // Terminals' second chip press
         ]
         for one in cases {
             let choice = PhoneProjectChoice(defaults: UserDefaults(suiteName: "push-landing")!)
@@ -359,9 +469,12 @@ final class TabsPicturesTests: XCTestCase {
                                        section: one.section, menuNeedsYou: one.needs),
                                   scheme: .dark)
             defer { close(window) }
+            // Until it is so, not a fixed pause: a busy Mac draws a push late.
+            wait(upTo: 60) { titles(window).count > 1 }
             wait(2.0)
             choice.handle(.open(name), on: one.slot)
-            wait(2.0)
+            wait(upTo: 60) { titles(window).last == "project" }
+            wait(0.5)
             XCTAssertEqual(titles(window).last, "project", "\(one): \(titles(window))")
         }
     }
@@ -386,12 +499,19 @@ final class TabsPicturesTests: XCTestCase {
             gate.unlocked = pressed
             let window = try show(Pressed(gate: gate, client: client), scheme: .dark)
             defer { close(window) }
+            // Until it is so, not a fixed pause: a busy Mac draws a push late.
+            let bottom = pressed ? 2 : 1
+            wait(upTo: 60) { titles(window).count >= bottom }
+            XCTAssertGreaterThanOrEqual(titles(window).count, bottom,
+                                        "pressed \(pressed): the page under the link never came")
             wait(2.0)
             gate.unlocked = false
             wait(0.5)
-            PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://terminals")))
-            wait(3.0)
-            XCTAssertEqual(titles(window).last, "terminals", "pressed \(pressed): \(titles(window))")
+            PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://designSystem")))
+            wait(upTo: 60) { titles(window).last == "Design system" }
+            // Still there once everything settled, not only passed through.
+            wait(1.0)
+            XCTAssertEqual(titles(window).last, "Design system", "pressed \(pressed): \(titles(window))")
         }
     }
 
@@ -559,6 +679,11 @@ final class TabsPicturesTests: XCTestCase {
 
     private func wait(_ seconds: TimeInterval) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    private func wait(upTo limit: TimeInterval, until ready: () -> Bool) {
+        let end = Date().addingTimeInterval(limit)
+        while !ready(), Date() < end { wait(0.1) }
     }
 
     private func scrolls(in view: UIView) -> [UIScrollView] {

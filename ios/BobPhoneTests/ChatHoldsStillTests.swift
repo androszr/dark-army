@@ -554,6 +554,176 @@ final class ChatHoldsStillTests: XCTestCase {
         assertFollows(chat, "after release") { hold(chat.client, plus(turns(45), 1)) }
     }
 
+    // MARK: - At the end, whatever was heard on the way there
+
+    private func keeper(_ chat: Chat) throws -> ChatPlaceKeeper {
+        try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
+    }
+
+    /// Scrolled up a little, the button on screen, then a finger put down and
+    /// dragged to the end: within reach of it, a few points short, so the
+    /// scroll view's own bottom anchor does not carry the chat along. The
+    /// finger is left down.
+    private func toTheEndUnderAFinger(_ chat: Chat) throws -> ChatPlaceKeeper {
+        scrollUp(chat, 150)
+        wait("no button to hide") { self.button(chat) != nil }
+        let keeper = try keeper(chat)
+        keeper.touchedInTest = true
+        chat.scroll.setContentOffset(
+            CGPoint(x: 0, y: chat.scroll.contentOffset.y + gap(chat.scroll) - 20),
+            animated: false)
+        settle(chat.view, 15)
+        XCTAssertNil(button(chat), "the finger never reached the end")
+        return keeper
+    }
+
+    private func oneMore(_ text: String) -> [ConversationTurn] {
+        turns(45) + [ConversationTurn(seq: 45, kind: "agent", ts: now, text: text)]
+    }
+
+    private func assertButtonHides(_ chat: Chat, _ what: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+        settle(chat.view, 50)
+        let deadline = Date().addingTimeInterval(10)
+        while button(chat) != nil, Date() < deadline { turn(0.02) }
+        XCTAssertNil(button(chat),
+                     "\(what): the button stayed, \"\(label(chat))\", \(gap(chat.scroll)) pt from the end",
+                     file: file, line: line)
+    }
+
+    func testAMessageLandingUnderTheFingerAtTheEndHidesTheButton() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in ["M45. Done.",
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            let keeper = try toTheEndUnderAFinger(chat)
+            hold(chat.client, oneMore(text))
+            settle(chat.view, 15)
+            keeper.touchedInTest = false
+            assertButtonHides(chat, "\(text.count) characters landing")
+            atNewest(chat.scroll, "\(text.count) characters landing")
+        }
+    }
+
+    func testTheKeyboardOrTheFieldMovingUnderTheFingerAtTheEndHidesTheButton() throws {
+        for (from, to) in [(CGFloat(0), CGFloat(30)), (CGFloat(300), CGFloat(330))] {
+            let chat = try open()
+            chat.around.keyboard = from
+            settle(chat.view, 30)
+            let keeper = try toTheEndUnderAFinger(chat)
+            chat.around.keyboard = to
+            settle(chat.view, 15)
+            keeper.touchedInTest = false
+            assertButtonHides(chat, "the keyboard from \(from) to \(to)")
+        }
+    }
+
+    /// The same on a phone that is slow to draw the button leaving: the chat
+    /// is back at a spot it was seen at before, and the place is read again.
+    func testNothingMovesUnderTheFingerAfterASlowTurn() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in ["M45. Done.",
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            scrollUp(chat, 150)
+            wait("no button to hide") { self.button(chat) != nil }
+            let keeper = try keeper(chat)
+            keeper.touchedInTest = true
+            chat.scroll.setContentOffset(
+                CGPoint(x: 0, y: chat.scroll.contentOffset.y + gap(chat.scroll) - 20),
+                animated: false)
+            for _ in 0..<4 {
+                chat.view.layoutIfNeeded()
+                Thread.sleep(forTimeInterval: 0.15)
+                turn(0.02)
+            }
+            wait("the button stayed") { self.button(chat) == nil }
+            assertHolds(chat, "\(text.count) characters after a slow turn") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            atNewest(chat.scroll, "\(text.count) characters after a slow turn, the finger up")
+        }
+    }
+
+    /// The chat is at its very end by then: the button's line has gone and
+    /// given it the room. A message lands below and the oldest one drawn
+    /// leaves above, and neither may move the words.
+    func testNothingMovesWhileTheFingerIsDown() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in ["M45. Done.",
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            let keeper = try toTheEndUnderAFinger(chat)
+            assertHolds(chat, "\(text.count) characters under the finger") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            atNewest(chat.scroll, "\(text.count) characters, the finger up")
+        }
+    }
+
+    /// The finger only rests on a chat that opened at its end: no move of the
+    /// reader's own says they are there, and it still follows once it lifts.
+    func testAFingerThatOnlyRestsAtTheEndIsFollowedOnceItLifts() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in [turns(45)[43].text,
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            atNewest(chat.scroll, "opened")
+            let keeper = try keeper(chat)
+            keeper.touchedInTest = true
+            assertHolds(chat, "\(text.count) characters under a resting finger") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            assertButtonHides(chat, "\(text.count) characters, the resting finger up")
+            atNewest(chat.scroll, "\(text.count) characters, the resting finger up")
+        }
+    }
+
+    func testAShortChatStaysAtItsTopWhenAnEarlierPageLoads() throws {
+        let list = (0..<40).map {
+            ConversationTurn(seq: $0, kind: $0 % 2 == 0 ? "user" : "agent",
+                             ts: now - 4000 + Double($0), text: "M\($0). Go.")
+        }
+        let chat = try open(list: list)
+        chat.window.frame = CGRect(x: 0, y: 0, width: 390, height: 1500)
+        settle(chat.view, 40)
+        let rows = { Set(self.all(ChatPlaceMarkView.self, in: chat.view).map(\.id)) }
+        let before = rows()
+        drag(chat, to: 0)
+        settle(chat.view, 40)
+        XCTAssertGreaterThan(rows().count, before.count, "no earlier page loaded")
+        let first = try XCTUnwrap(before.min())
+        let y = try XCTUnwrap(place(first, chat))
+        XCTAssertLessThan(abs(y - top(of: chat.scroll)), 120, "the words being read moved")
+        XCTAssertNotNil(button(chat), "taken to the end")
+    }
+
+    func testScrollingUpAfterwardsBringsTheButtonBack() throws {
+        let chat = try open()
+        let keeper = try toTheEndUnderAFinger(chat)
+        keeper.touchedInTest = false
+        assertButtonHides(chat, "at the end")
+        scrollUp(chat, 150)
+        wait("the button never came back") { self.button(chat) != nil }
+        assertHolds(chat, "a message after scrolling up again") {
+            hold(chat.client, plus(turns(45), 2))
+        }
+        wait("the count: \(label(chat))") { self.label(chat) == "2 new messages, go to them" }
+    }
+
+    /// What the resting check runs holds the view that holds the keeper, so
+    /// it is dropped with the view.
+    func testUnmountingTheChatLetsTheRestingCheckGo() throws {
+        let chat = try open()
+        let keeper = try keeper(chat)
+        XCTAssertNotNil(keeper.rested, "the resting check was never set")
+        chat.window.rootViewController = nil
+        wait("the check was kept") { keeper.rested == nil }
+    }
+
     func testAnotherConversationOpensOnItsNewest() throws {
         let chat = try open()
         scrollUp(chat)
@@ -603,8 +773,15 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(view, 50)
         atNewest(scroll, "followed at the bottom")
         try quiet(view)
+        // A finger does it. A pending `scrollTo` once took them back down.
+        let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: view).first?.keeper)
+        keeper.touchedInTest = true
         scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentOffset.y - 400), animated: false)
         settle(view, 30)
+        try quiet(view)
+        keeper.touchedInTest = false
+        settle(view, 15)
+        XCTAssertGreaterThan(gap(scroll), 100, "the pane did not scroll up")
         let left = scroll.contentOffset.y
         holdHelper(client, plus(turns(45), 3))
         settle(view, 50)

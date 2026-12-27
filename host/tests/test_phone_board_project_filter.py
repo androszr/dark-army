@@ -60,12 +60,14 @@ def _block(text: str, signature: str) -> str:
 # --- one strip, two tabs --------------------------------------------------------
 
 
-def test_the_strip_is_declared_once_and_drawn_by_both_tabs():
+def test_the_strip_is_declared_once_and_drawn_by_the_board():
     declared = [p.name for p in PHONE.glob("*.swift")
                 if "struct PhoneProjectStrip" in _read(p)]
     assert declared == ["FleetView.swift"]
     fleet, board = _code(_read(FLEET)), _code(_read(BOARD))
-    assert "PhoneProjectStrip(" in _block(fleet, "private func projectStrip")
+    # Agents filters through its Filter menu instead of the strip.
+    assert "PhoneProjectStrip(" not in fleet
+    assert "AgentsFilterButton(" in fleet
     assert "PhoneProjectStrip(" in _block(board, "private var projectStrip")
     # The Board draws no chip of its own: the chip view, its count text and
     # its cap live in the shared strip alone.
@@ -92,7 +94,7 @@ def test_every_tab_reads_the_one_shared_choice():
         text = _code(_read(path))
         assert not re.search(r'@SceneStorage\("[a-z.]*project"\)', text), path.name
     for name in ("FleetView.swift", "BoardView.swift",
-                 "TerminalsView.swift", "PhoneSheetHost.swift"):
+                 "PhoneSheetHost.swift"):
         text = _code(_read(PHONE / name))
         assert "@EnvironmentObject private var choice: PhoneProjectChoice" in text \
             or "@EnvironmentObject var choice: PhoneProjectChoice" in text, name
@@ -331,10 +333,6 @@ print(String(data: try! JSONSerialization.data(withJSONObject: out), encoding: .
 
 
 def test_every_strip_carries_the_live_marks():
-    """The Mac rail's tile marks on every phone strip (1 Dec 2026): Fleet
-    and Board both hand the strip the same snapshot facts."""
-    for path in (FLEET, BOARD):
-        # Fleet's strip is a function of the per-body fold; the others are vars.
-        head = "private func projectStrip" if path == FLEET else "private var projectStrip"
-        block = _block(_code(_read(path)), head)
-        assert "projectChipFacts" in block, path.name
+    """The Mac rail's tile marks on the Board's strip (1 Dec 2026)."""
+    block = _block(_code(_read(BOARD)), "private var projectStrip")
+    assert "projectChipFacts" in block

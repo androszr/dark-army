@@ -10,8 +10,10 @@ are imported here.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,8 @@ from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _settle, _stub_spawn, _template_repo, daemon, repo)
 from tests.test_review_merge import (  # noqa: F401  (fixtures and helpers)
     _armed, _gone, _open_check_card, _ship_round, _sitting, _snap, _stub_close)
+
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "suite_lock.py"
 
 
 # -- The card's own assistant finished but still sits in its terminal --
@@ -309,6 +313,54 @@ async def test_a_head_held_by_its_own_blocker_does_not_freeze_the_line(
     assert third["id"] in d._consults and len(opened) == 2
 
 
+@pytest.mark.asyncio
+async def test_a_held_press_is_not_repeated_while_nothing_moves(
+        daemon, repo, monkeypatch):
+    """Each repeat ran git and rebuilt the whole board, for every card in the
+    line, on every agents push (26 Dec 2026). A still line does neither; a
+    moved branch, a freed turn or `PRESS_RETRY_SECONDS` presses again."""
+    d, store = daemon
+    opened: list = []
+    _stub_spawn(d, monkeypatch, repo, opened)
+    first = await _done_card(d, store, repo, title="one", file="a.txt")
+    second = await _done_card(d, store, repo, title="two", file="b.txt")
+    for card in (first, second):
+        assert (await d.review_merge_card(card["id"]))[0] is True
+    d._consults[first["id"]]["session_id"] = "rm-1"
+    presses, published = [], []
+    real_press, real_publish = d.review_merge_card, d._publish_board
+
+    async def press(cid, **kw):
+        presses.append(cid)
+        return await real_press(cid, **kw)
+
+    async def publish():
+        published.append(1)
+        await real_publish()
+    monkeypatch.setattr(d, "review_merge_card", press)
+    monkeypatch.setattr(d, "_publish_board", publish)
+    await d._flush_card_press_waiting()
+    settled = len(published)
+    for _ in range(5):
+        await d._flush_card_press_waiting()
+    assert presses == [second["id"]]
+    assert len(published) == settled
+    # A branch of the project moved: asked again, and still no board frame.
+    _git(repo, "branch", "elsewhere")
+    await d._flush_card_press_waiting()
+    assert len(presses) == 2 and len(published) == settled
+    # The bound on what the mark cannot see.
+    monkeypatch.setattr(d, "PRESS_RETRY_SECONDS", 0.0)
+    await d._flush_card_press_waiting()
+    assert len(presses) == 3
+    monkeypatch.setattr(d, "PRESS_RETRY_SECONDS", 30.0)
+    # The turn comes free: it starts on the very next push.
+    d._consults.pop(first["id"])
+    await d._flush_card_press_waiting()
+    assert second["id"] in d._consults
+    assert not d._card_press_waiting
+
+
 def test_ordinal_words():
     assert [merges.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22)] \
         == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st",
@@ -423,12 +475,52 @@ def test_both_rounds_say_when_to_test():
         assert (prompt.index("`git merge main`")
                 < prompt.index("Commit the fixes on the card branch")
                 < prompt.index(dispatch.REVIEW_TEST_ORDERS))
-        assert "A test you could not run is a STOP, never a SHIP" in prompt
+        assert ("A test you could not run for any other reason is a STOP, "
+                "never a SHIP") in prompt
     orders = dispatch.REVIEW_TEST_ORDERS
     for words in ("CLAUDE.md", "run each of those suites whole, once",
                   "one after another", "on that last commit",
-                  "makes that run stale", "STOP if a third wait"):
+                  "makes that run stale", "never answer STOP for it"):
         assert words in orders
+
+
+@pytest.mark.parametrize("kw", [{}, {"retry_note": "Merge needs you: moved."},
+                                {"red_note": "the check failed."}],
+                         ids=["first", "retry", "red"])
+@pytest.mark.parametrize("landing", [False, True], ids=["review", "landing"])
+def test_slow_line_orders_are_in_every_round(kw, landing):
+    prompt = _orders(landing_runs_all=landing, **kw)
+    assert dispatch.SLOW_LINE_ORDERS in prompt
+    assert "third wait" not in prompt
+    assert "`VERDICT: WAIT — the test queue is slow`" in prompt
+
+
+def test_slow_line_three_hours_is_the_tools_own_bound():
+    spec = importlib.util.spec_from_file_location("suite_lock_orders", TOOL)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.WAIT_MOST == 3 * 3600
+    assert "three hours" in dispatch.SLOW_LINE_ORDERS
+    for orders in (dispatch.REVIEW_TEST_ORDERS, dispatch.LANDING_TEST_ORDERS):
+        assert orders.rstrip().endswith(dispatch.SLOW_LINE_ORDERS)
+    for words in ("pytest", "suite_lock", "host/", "-n 8", "gate.sh"):
+        assert words not in dispatch.SLOW_LINE_ORDERS
+
+
+def test_slow_line_is_not_excused_by_the_landing_orders():
+    orders = dispatch.LANDING_TEST_ORDERS
+    assert "A test the queue" not in orders
+    assert ("A run still waiting for its turn is not that: follow the next "
+            "rule. " + dispatch.SLOW_LINE_ORDERS) in orders
+
+
+def test_slow_line_orders_are_in_a_joined_review_too():
+    prompt = dispatch.review_batch_prompt(
+        [{"id8": "aaaaaaaa", "title": "t", "tip": "c" * 40, "rubric": "r"}],
+        branch="review-batch/x", trunk="main", worktree="/w",
+        waited_note="WAITED-NOTE")
+    assert dispatch.SLOW_LINE_ORDERS in prompt and "WAITED-NOTE" in prompt
+    assert "`VERDICT: WAIT — the test queue is slow`" in prompt
 
 
 def test_a_goal_cards_review_gets_the_same_test_orders():
@@ -544,3 +636,29 @@ async def test_a_landed_merge_starts_no_round(daemon, repo, monkeypatch):
     await _settle(d)
     assert store.get(card["id"])["merge_state"] == "merged"
     assert spawned == [] and not d._review_merge_auto
+
+
+# -- the order of the line (`merge_order`) --
+
+@pytest.mark.asyncio
+async def test_places_follow_priority_and_a_hand_order(
+        daemon, repo, monkeypatch):
+    d, store = daemon
+    cards = [await _done_card(d, store, repo, title=f"card {n}",
+                              file=f"f{n}.txt") for n in range(3)]
+    root = dispatch.normalise_root(repo)
+    now = time.time()
+    d._card_press_waiting = {
+        c["id"]: {"verb": "review_merge", "why": "queued", "root": root,
+                  "since": now - 30 + n} for n, c in enumerate(cards)}
+    ids = [c["id"] for c in cards]
+    store.update(ids[2], {"priority": "90"}, bump=False)
+    await d._line_facts_refresh()
+    assert d._review_merge_line(root) == [ids[2], ids[0], ids[1]]
+    assert d._review_merge_place(cards[2]) == 1
+    d._merge_hand_order = {root: (ids[1], ids[0])}
+    assert d._review_merge_line(root) == [ids[1], ids[0], ids[2]]
+    d._drop_card_press_waiting(ids[1])
+    assert d._merge_hand_order == {root: (ids[0],)}
+    d._drop_card_press_waiting(ids[0])
+    assert d._merge_hand_order == {}

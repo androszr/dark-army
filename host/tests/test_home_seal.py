@@ -513,6 +513,45 @@ async def test_a_stale_timestamp_is_a_sealed_err_and_an_origin_a_plain_403(
     assert json.loads(out)["error"] == "that phone is not paired"
 
 
+@pytest.mark.asyncio
+async def test_the_same_press_sent_twice_at_home_runs_once(server, monkeypatch):
+    """A slow press resent by the phone joins the run already in progress."""
+    srv, _daemon, lan_port = server
+    paired = await pair_plain(lan_port)
+    release = asyncio.Event()
+    runs, arrived = [], []
+
+    async def held(action, payload, device_id=""):
+        runs.append(action)
+        await release.wait()
+        return 200, "application/json", json.dumps({"run": len(runs)}).encode()
+
+    real = srv._sealed_run
+
+    async def counting(*args, **kwargs):
+        arrived.append(1)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(srv, "_lan_run", held)
+    monkeypatch.setattr(srv, "_sealed_run", counting)
+    body = {"action": "dismiss", "session_id": "s",
+            "command_token": "press-0001"}
+    copies = []
+    for ctr in (1, 2):
+        copies.append(asyncio.ensure_future(
+            inner(lan_port, paired["key"], "action", dict(body), ctr)))
+        for _ in range(1000):
+            if len(arrived) == ctr:
+                break
+            await asyncio.sleep(0.01)
+        assert len(arrived) == ctr
+    release.set()
+    first, second = await asyncio.gather(*copies)
+    assert first == second
+    assert first[0] == 200
+    assert runs == ["dismiss"]
+
+
 # --- the home path is not the away path ----------------------------------------
 
 

@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// Arm-then-confirm. Separate slots so Start cannot re-aim Delete.
+/// Arm-then-confirm. Separate slots so one verb cannot re-aim another.
 ///
 /// Setting one slot does not write into another. `arm` clears the rest first
 /// so only one verb is waiting; `confirm` is true only when that slot is
@@ -16,12 +16,8 @@ final class Arm: ObservableObject {
     static let timeoutSeconds: TimeInterval = 30
 
     enum Slot: Equatable {
-        case start
         case startHere
-        case stop
         case deleteCard
-        case deleteAgent
-        case close
         case permission
         case done
         case lowPriority
@@ -33,10 +29,9 @@ final class Arm: ObservableObject {
         /// checked arm can never confirm an outcome.
         case manualOutcome
         case review
-        /// MERGE and Fix on a Done card (`CardMerge`). Their own slots, so
-        /// an arm for one can never confirm the other or any verb above.
+        /// MERGE on a Done card (`CardMerge`). Its own slot, so an arm for it
+        /// can never confirm any verb above.
         case merge
-        case mergeFix
         /// Review & merge on a Done card: it ends in a merge onto main, so it
         /// is armed then confirmed, in its own slot.
         case reviewMerge
@@ -45,13 +40,6 @@ final class Arm: ObservableObject {
         /// Rebuild & restart, on the Menu screen and on an agent's screen. Its
         /// own slot, so nothing else armed can confirm a Mac restart.
         case rebuild
-        /// + Terminal on the Terminals screen: starts an assistant with no
-        /// card behind it. Its own slot, armed on the folder and assistant.
-        case spawnTerminal
-        /// Wrap up on an agent: closes the terminal and finishes its card.
-        /// Its own slot, armed on the session, so Close terminal armed beside
-        /// it can never confirm it.
-        case wrapUp
         /// Accept outcome and Ask for revision on the card screen. Each its
         /// own slot, armed on the card id, so one can never confirm the other.
         case acceptOutcome
@@ -65,12 +53,8 @@ final class Arm: ObservableObject {
         case doneClose
     }
 
-    @Published private(set) var start: String?
     @Published private(set) var startHere: String?
-    @Published private(set) var stop: String?
     @Published private(set) var deleteCard: String?
-    @Published private(set) var deleteAgent: String?
-    @Published private(set) var close: String?
     @Published private(set) var permission: String?
     @Published private(set) var done: String?
     @Published private(set) var lowPriority: String?
@@ -79,12 +63,9 @@ final class Arm: ObservableObject {
     @Published private(set) var manualOutcome: String?
     @Published private(set) var review: String?
     @Published private(set) var merge: String?
-    @Published private(set) var mergeFix: String?
     @Published private(set) var reviewMerge: String?
     @Published private(set) var missionEnd: String?
     @Published private(set) var rebuild: String?
-    @Published private(set) var spawnTerminal: String?
-    @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
     @Published private(set) var decisionAnswer: String?
@@ -99,12 +80,8 @@ final class Arm: ObservableObject {
     func arm(_ slot: Slot, id: String = "") {
         Haptics.light()
         timeoutTask?.cancel()
-        start = nil
         startHere = nil
-        stop = nil
         deleteCard = nil
-        deleteAgent = nil
-        close = nil
         permission = nil
         done = nil
         lowPriority = nil
@@ -113,23 +90,16 @@ final class Arm: ObservableObject {
         manualOutcome = nil
         review = nil
         merge = nil
-        mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil
-        spawnTerminal = nil
-        wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil
         doneClose = nil
         switch slot {
-        case .start: start = id
         case .startHere: startHere = id
-        case .stop: stop = id
         case .deleteCard: deleteCard = id
-        case .deleteAgent: deleteAgent = id
-        case .close: close = id
         case .permission: permission = id
         case .done: done = id
         case .lowPriority: lowPriority = id
@@ -138,12 +108,9 @@ final class Arm: ObservableObject {
         case .manualOutcome: manualOutcome = id
         case .review: review = id
         case .merge: merge = id
-        case .mergeFix: mergeFix = id
         case .reviewMerge: reviewMerge = id
         case .missionEnd: missionEnd = id
         case .rebuild: rebuild = id
-        case .spawnTerminal: spawnTerminal = id
-        case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
         case .decisionAnswer: decisionAnswer = id
@@ -170,12 +137,8 @@ final class Arm: ObservableObject {
     func confirm(_ slot: Slot, id: String = "") -> Bool {
         let armed: String?
         switch slot {
-        case .start: armed = start
         case .startHere: armed = startHere
-        case .stop: armed = stop
         case .deleteCard: armed = deleteCard
-        case .deleteAgent: armed = deleteAgent
-        case .close: armed = close
         case .permission: armed = permission
         case .done: armed = done
         case .lowPriority: armed = lowPriority
@@ -184,12 +147,9 @@ final class Arm: ObservableObject {
         case .manualOutcome: armed = manualOutcome
         case .review: armed = review
         case .merge: armed = merge
-        case .mergeFix: armed = mergeFix
         case .reviewMerge: armed = reviewMerge
         case .missionEnd: armed = missionEnd
         case .rebuild: armed = rebuild
-        case .spawnTerminal: armed = spawnTerminal
-        case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
         case .decisionAnswer: armed = decisionAnswer
@@ -206,12 +166,8 @@ final class Arm: ObservableObject {
     func disarm() {
         timeoutTask?.cancel()
         timeoutTask = nil
-        start = nil
         startHere = nil
-        stop = nil
         deleteCard = nil
-        deleteAgent = nil
-        close = nil
         permission = nil
         done = nil
         lowPriority = nil
@@ -220,12 +176,9 @@ final class Arm: ObservableObject {
         manualOutcome = nil
         review = nil
         merge = nil
-        mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil
-        spawnTerminal = nil
-        wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil

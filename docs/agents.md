@@ -8,7 +8,7 @@ anything.
 
 Cipher is chief of staff; the other nineteen faces lead product areas. The
 steps under a lead keep their canonical agent names. A portrait changes neither
-a helper's job nor what it may touch. See [Delivery leads and areas](delivery-leads.md).
+a helper's job nor what it may touch. See [Area leads and areas](area-leads.md).
 
 ## The seven
 
@@ -20,7 +20,7 @@ In the order they take their turn.
 | `bc-planner` | Overwatch (Cipher's alter ego — chief of staff) | Turns an idea into a written plan a person can read and approve. | First, before anything is built (`/buildidea` Phase 3), and again on `iterate` (Phase 5). | One new file under `plans/`, and nothing else |
 | `bc-implementer` | — | Builds an approved plan, then runs the tests and the lint. | When somebody presses Start (`/buildidea` Phase 6). | Yes — source, tests and docs. Never commits or pushes |
 | `bc-verifier` | — | Answers *did it do what the plan said*, one promise at a time, without reading the builder's own account of it. | Straight after the build (`/buildidea` Phase 6f). | No |
-| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | After the promises check passes (`/buildidea` Phase 6.7). | No |
+| `bc-bug-auditor` | — | Answers *is it broken in a way the plan never mentioned*, in the code that just changed, and says of each finding whether it is inside the plan's scope. | Beside the promises check (`/buildidea` Phase 6.7). | No |
 | `bc-integration-reviewer` | — | Answers *does it survive being installed* — as a real app, not only in the test suite. | Before release (`/buildidea` Phase 6.8), when packaging, saved data or a press that ends or deletes something changed, and on demand via `/integration-pass`. | No |
 | `bc-security-reviewer` | — | Answers *can something outside get in* — the phone, pairing, enrolment, and the secrets the app must never hand out. | Before release (`/buildidea` Phase 6.9) when the change touches a door into the app, and on demand. | No |
 
@@ -146,7 +146,7 @@ verifier runs `check`, re-runs the tests itself and reports one line,
 `Tests first: RED BEFORE / NOT FIRST / NOT RECORDED / NONE`, that never fails
 the run. A finished card lists its tests first.
 
-## Delivery leads and banners
+## Area leads and banners
 
 Area selection belongs to the card. Its usual lead is offered in the Area
 picker; Start names the session from the area's available pool. Refine

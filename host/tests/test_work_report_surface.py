@@ -127,7 +127,9 @@ def test_both_models_decode_the_parts_tolerantly(root):
 def test_neither_row_puts_the_headline_before_the_title(root):
     # The headline in front pushed the title off the row's lines, so the row
     # read "Changed: …" over a detail titled something else (25 Sep 2026).
-    table = (root / "ProcessTable.swift").read_text(encoding="utf-8")
+    # The phone's agent row is drawn by Agents, not by a table of its own.
+    name = "FleetView.swift" if root == PHONE else "ProcessTable.swift"
+    table = (root / name).read_text(encoding="utf-8")
     assert "WorkReport.rowLead(" not in table
     assert "cardLine" in table
 
@@ -156,9 +158,9 @@ def test_the_mac_press_opens_the_flagged_card_check():
 
 
 def test_the_phone_press_opens_the_flagged_card():
-    text = (PHONE / "AgentDetailView.swift").read_text(encoding="utf-8")
+    text = (PHONE / "AgentFactsView.swift").read_text(encoding="utf-8")
     body = text[text.index("private func workReport(for agent: Agent"):]
-    body = body[:body.index("    /// The reply, on the Details tab")]
+    body = body[:body.index("struct PhoneDetailsSection")]
     assert "manualCheckCard(forSession:" in body
     assert "sheets.show(.card(" in body
 

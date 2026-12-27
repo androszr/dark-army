@@ -652,6 +652,7 @@ class _Rig:
         daemon.answer_permission = AsyncMock(return_value=(True, ""))
         daemon.answer_question = AsyncMock(return_value=(True, ""))
         daemon.reply_to_session = AsyncMock(return_value=(True, ""))
+        daemon.delivery_reply_refusal = MagicMock(return_value="")
         daemon.reply_option_text = MagicMock(return_value=("Iterate", ""))
         daemon._permission_requests = {"req1": _prompt()}
         app._daemon = daemon
@@ -1080,3 +1081,11 @@ def test_the_compose_read_never_loses_a_notification(rig):
     rig.daemon._permission_requests = None
     ident, content = rig.ask(_permission_alert())
     assert content.title
+
+
+def test_a_notification_types_nothing_to_the_delivery_lead(rig):
+    rig.daemon.delivery_reply_refusal.return_value = "Ask the Chief Agent."
+    rig.app._agents_snapshot = {"waiting": [_offer_row()]}
+    rig.press("answer", rig.ask(), "neither")
+    rig.wait(5)
+    rig.daemon.reply_to_session.assert_not_called()

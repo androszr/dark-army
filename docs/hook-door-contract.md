@@ -155,7 +155,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > text and is not a lock on the file. Protected: `key` in a `.dark-army` or
 > `.bob-companion` folder anywhere but directly under home, and `api-token`,
 > `relay.json`, `devices.json`, `grok-bot.json`, `grok-bot.secrets`,
-> `grok-bot-mcp-token` and `offsite.env` in Dark Army's own. **Refused:** a `Read` of one (a
+> `grok-bot-mcp-token`, `offsite.env`, `router-settings.json` and
+> `analytics.json` in Dark Army's own. **Refused:** a `Read` of one (a
 > link followed); a shell command whose argument or `<` source names an
 > existing one, spelled out or with a wildcard matched against that short
 > list (no folder is ever listed, a leading dot must be typed and letter case
@@ -173,7 +174,21 @@ handler's `ps` listing is read with the bad bytes replaced.
 > `Bash`, a Codex call told by its `turn_id`, `--no-ignore-files`, or a
 > `.gitignore` that is not exactly `*`). A search passes when `--exclude-dir`
 > (or an exclusion glob or pathspec) names the folder, or its `--include` /
-> `-g` globs cannot match `key`, or `grep --exclude` names `key`. The Codex rule follows its published hook
+> `-g` globs cannot match `key`, or `grep --exclude` names `key`. **Dark
+> Army's own folder** has its own check, run before those early passes: a
+> recursive search (and, in a Claude session, its own `grep` naming the
+> folder without `-r`) is refused when a listed secret exists there, it prints
+> lines (`-l`, `-c`, `-q` and the like pass; `--json` does not), it reaches
+> the folder (the folder itself, or from above when it goes into dot folders,
+> as an `rg` inclusion matching the folder makes it, and no folder exclusion
+> names it as typed, which no `rg` glob does when the command runs in the
+> folder itself; `!…/.dark-army/**` drops the files only until a later
+> inclusion, and through the `.bob-companion` link only
+> when links are followed; a subfolder never counts), and some secret's name
+> survives its file filters (the last matching filter wins; unsure means read,
+> and so does `git` pathspec magic the guard does not know).
+> So one file, one subfolder, only the logs (`--include='*.jsonl'`,
+> `rg -g '*.jsonl'`) or exclusions covering every secret pass. The Codex rule follows its published hook
 > fields and has not been tried live.
 > **Allowed:** commands that only name a file (`ls`, `stat`, `test`,
 > `rm`, `chmod`, `git status` and the like), a search pattern that spells a
@@ -184,8 +199,10 @@ handler's `ps` listing is read with the bad bytes replaced.
 > a relative path, is allowed. **It cannot see** a name built from a
 > variable, a script file the agent wrote, a heredoc fed to an interpreter,
 > an archive of the whole project, a search of a parent folder holding
-> several projects or of Dark Army's own folder, or what an already-allowed
-> test or build runs. These also still print a key: a path built by a
+> several projects, or what an already-allowed
+> test or build runs. A plain `grep -r` also prints a project's key in a
+> Claude session whose shell has no `grep` function of Claude's own (the
+> Mac's own `grep` then runs, and it reads ignored files). These also still print a key: a path built by a
 > substitution (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with
 > no key path spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an
 > unquoted heredoc.
@@ -235,7 +252,7 @@ handler's `ps` listing is read with the bad bytes replaced.
 > Grok's hooks file carries no `timeout` key at all (`grok_hooks_config()`
 > strips it); Codex asks arrive by its PermissionRequest
 > (`docs/cli-permission-modes.md`). Refused for a **subagent's ask**, for
-> **AskUserQuestion**, for a session with a **live channel**, for a session
+> **AskUserQuestion**, for a session with a **live channel that proves its asks**, for a session
 > Dark Army has no state for, and for a **request id already open** — a refused
 > hold still runs the ordinary `permission` event, so the row goes to
 > `waiting` either way. Daemon side: `permission_ask` / `permission_poll`
@@ -247,3 +264,53 @@ handler's `ps` listing is read with the bad bytes replaced.
 > secret with the channel secret's discipline — stripped in
 > `_permission_snapshot`, never published, asserted absent. An open prompt
 > also clears `can_close`.
+
+## Who may write an ask
+
+**Whoever supplies the text is the only one who can receive the verdict.** The
+door above authenticates nothing, so an open request's words are written once:
+a second message with its id is turned away, the row, its `asked_at`, the
+counters and the diary unchanged, with one log line that names no id and no
+text (an exact resend logs nothing).
+
+- **A Claude channel** sends its attach secret with `channel_permission_request`
+  and says `proves_asks: true` in `channel_attach`. An ask without the secret,
+  or with a wrong one, shows nothing. The row keeps only a digest of the secret
+  (private, on no snapshot); Allow or Deny is sent only while the port's secret
+  still matches it, else the row is dropped as "its channel was replaced" and
+  the press says the session is no longer listening.
+- **The hook broker** was already held to this by its `claim`.
+- **Grok** rows are bound to the newest unresolved line of Grok's own
+  `events.jsonl`: while Dark Army runs, the same request keeps its first words,
+  even after its row was dropped (every open request is remembered, and settled
+  ones up to 64 in all), and the log's command is shown, as the description and
+  the preview, before anything a message says. A newest line that cannot be
+  read shows nothing new, and Allow or Deny presses the key only while the
+  request that was read is still the newest open one. A session id that is not
+  one plain folder name reads no log.
+
+**Old channel copies** send no secret with an ask, so it is refused and their
+session is held by the hook route, which still shows Allow and Deny. An idle
+copy renews itself; one with a prompt open does not.
+
+**What stays possible** for a program running as the same user. This closes one
+cheap door, a line of JSON to a socket, and is no wall against the user's own
+account. Such a program can still:
+
+- replace the hook socket file, or answer on the old network port while Dark
+  Army is down, and so hear a channel's secret at its next heartbeat;
+- edit the installed channel or hook script or Claude Code's own permission
+  rules, or attach a debugger;
+- take a port or a session first after a restart or a long silence, without the
+  secret: real requests are then hidden, or an Allow reads as delivered when it
+  was not (the real dialog stays unanswered, never answered with foreign text);
+- send forged hook events that hide an open request or show an invented one (an
+  Allow on an invented one goes to the forger, not to the agent);
+- for Grok, send its words between Grok's log entry and Grok's own hook, when
+  that entry holds no command: those words stand, and Allow presses the key;
+- for Grok, after Dark Army restarts: the first words were held in memory only,
+  so for a request still open whose entry holds no command, the next message's
+  words are taken.
+
+None of these changes the dialog in the agent's own terminal, which shows the
+true command.

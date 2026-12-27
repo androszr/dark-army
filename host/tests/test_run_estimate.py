@@ -214,8 +214,12 @@ def test_both_rows_draw_the_ring_from_the_bound_card():
     panel = PANEL_ROW.read_text()
     for src in (phone, panel):
         assert "struct EstimateRing: View" in src
-        assert "RunEstimate.fraction(estimate)" in src
-        assert "RunEstimate.spoken(estimate)" in src
+    # Agents says "N min left"; on the agent's own sheet the card carries the
+    # estimate as a bar (step 4b), the daemon's figure drawn verbatim.
+    sheet = (REPO / "ios" / "BobPhone" / "AgentSheetViews.swift").read_text()
+    assert "LookProgressBar(value: progress, spoken: left)" in sheet
+    assert "RunEstimate.fraction(estimate)" in panel
+    assert "RunEstimate.spoken(estimate)" in panel
     assert "runEstimate" in (REPO / "ios" / "BobPhone" / "FleetView.swift").read_text()
     assert "bound?.runEstimate" in (
         REPO / "panel" / "Sources" / "BobPanel" / "PanelView.swift").read_text()

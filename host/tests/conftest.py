@@ -10,6 +10,8 @@ import tempfile
 # run's. `test_run_tmp.py` copies this block into a throwaway project.
 import atexit
 import importlib.util
+import subprocess
+import types
 
 
 def _load_run_tmp():
@@ -28,6 +30,21 @@ def _load_run_tmp():
 
 _run_tmp = _load_run_tmp()
 
+
+def _start_prune(store):
+    """Once a day, beside the run: drop the bytecode of folders that are gone
+    (`tools/pycache_prune.py`). Never the reason a run fails."""
+    try:
+        subprocess.Popen(
+            ["/usr/bin/nice", "-n", "15", sys.executable, "-I", os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir,
+                "tools", "pycache_prune.py"), store],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
 # Bytecode for anything a test imports goes to a temp folder, never beside the
 # source. Tests load the agent pack's shunt wrappers straight from the vendored
 # template (`test_work_record._wrapper_module`), and a `__pycache__` left there
@@ -37,6 +54,8 @@ _run_tmp = _load_run_tmp()
 if not sys.pycache_prefix:
     sys.pycache_prefix = os.path.join(_run_tmp.shared(),
                                       "dark-army-tests-pycache")
+    if not os.environ.get("PYTEST_XDIST_WORKER"):
+        _start_prune(sys.pycache_prefix)
 
 _run_folder = None if _run_tmp.inherited() else _run_tmp.make()
 if _run_folder is not None:
@@ -78,6 +97,8 @@ import dark_army_daemon.grok_billing as grok_billing
 import dark_army_daemon.claude_usage as claude_usage
 import dark_army_daemon.identity as identity
 import dark_army_daemon.codex_rollouts as codex_rollouts
+import dark_army_daemon.machine_vitals as machine_vitals
+import dark_army_daemon.power_source as power_source
 import dark_army_daemon.usage_hold as usage_hold
 import dark_army_daemon.enrollment as enrollment
 import dark_army_daemon.paths as paths
@@ -155,6 +176,18 @@ def _no_real_footprints(monkeypatch):
     from dark_army_daemon import process_memory
     monkeypatch.setattr(process_memory, "read_footprint",
                         lambda pid, lib=None: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_typed_lines_carried_over():
+    """`typed_line.RECORDS` and `session_io`'s watch are module-wide, as one
+    daemon's are; no test inherits another's."""
+    from dark_army_daemon import session_io, typed_line
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
+    yield
+    typed_line.RECORDS.clear()
+    session_io.set_watch(None)
 
 
 @pytest.fixture(autouse=True)
@@ -364,6 +397,9 @@ def _isolate_sessions(tmp_path, monkeypatch, request):
     # The person's question queue (`chief.py`'s `load_queue`): the same rule.
     monkeypatch.setattr(paths, "CHIEF_QUEUE_PATH", tmp_path / "chief-queue.json",
                         raising=False)
+    # A typed line not yet taken (`typed_line.py`): the same rule.
+    monkeypatch.setattr(paths, "TYPED_LINES_PATH", tmp_path / "typed-lines.json",
+                        raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -471,6 +507,19 @@ def _no_live_claude_usage(monkeypatch):
     claude_usage.reset_cache()
 
 
+@pytest.fixture(autouse=True)
+def _no_live_machine_readings(monkeypatch):
+    """A test that pushes a snapshot runs no real `ping`, `ioreg` or `pmset`:
+    about a tenth of a second each time, and longer on a busy Mac. A reader
+    handed its own `run` (the tests about the readers) is untouched, and so is
+    a test that puts its own `subprocess.run` on the module."""
+    def refused(argv, *args, **kwargs):
+        raise OSError("a test reads no live machine figures")
+
+    for module in (machine_vitals, power_source):
+        monkeypatch.setattr(module, "subprocess", types.SimpleNamespace(run=refused))
+
+
 def pytest_configure(config):
     """Keep the test run out of the Dock.
 
@@ -492,14 +541,22 @@ def pytest_configure(config):
     and `tests/slow_tier.py`, the `slow` marker's registry and
     its spawn guard — a plugin module of its own, so its
     `pytest_collection_modifyitems` never shares a name with one here.
+    `tests/line_record.py`, the opt-in line recorder, is imported and
+    registered only when `DARK_ARMY_LINE_RECORD` names a folder.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import guard_tier, slow_tier
+    from tests import guard_tier, slow_tier, tooling_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
     if plugins is not None and not plugins.is_registered(guard_tier):
         plugins.register(guard_tier, "dark-army-guard-tier")
+    if plugins is not None and not plugins.is_registered(tooling_tier):
+        plugins.register(tooling_tier, "dark-army-tooling-tier")
+    if plugins is not None and os.environ.get("DARK_ARMY_LINE_RECORD"):
+        from tests import line_record
+        if not plugins.is_registered(line_record):
+            plugins.register(line_record, "dark-army-line-record")
     try:
         from AppKit import NSApplication
         from Foundation import NSBundle
@@ -534,7 +591,12 @@ def pytest_collection_modifyitems(config, items):
     `tools/swift_pin_audit.py check-marker` proves no reader is left out).
     The deliberate counts those checks hold are `tests/ui_counts.py`, never
     imported here.
+
+    Only a run that asks by the mark pays for the reading: it was a fifth of
+    collecting the suite, in every worker of every run.
     """
+    if "swift_pin" not in (config.getoption("markexpr", "") or ""):
+        return
     global _SWIFT_ANALYSER
     from pathlib import Path
     from tests import swift_pin_static

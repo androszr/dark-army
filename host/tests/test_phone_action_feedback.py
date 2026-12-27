@@ -59,6 +59,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 CLIENT = PHONE / "Client.swift"
 ANSWER_BOX = PHONE / "AnswerBox.swift"
 DETAIL = PHONE / "AgentDetailView.swift"
+SHEET = PHONE / "AgentSheetViews.swift"
 ARM = PHONE / "Arm.swift"
 OUTBOX = PHONE / "Outbox.swift"
 NEEDS_YOU = PHONE / "NeedsYouView.swift"
@@ -165,26 +166,29 @@ def test_each_view_posts_through_one_scoped_helper(path):
     # the synchronous `post` so a rebuild is never banked in the queue and
     # fired later on the phone's clock (`PhoneActions.rebuildApp`).
     rebuild = "client.post(action: PhoneActions.rebuildApp)"
-    # The answer held on the Dashboard or in Needs you has its own
-    # synchronous seam in the box, so the box stays the only answer sender.
-    held = "client.enqueueHeld(action: PhoneActions.answerQuestion,"
-    assert text.count("client.enqueueHeld(") == (path == ANSWER_BOX)
+    # A press held five seconds with Undo writes synchronously when the
+    # seconds are over: the box's two answer seams (so it stays the only
+    # answer sender), and the sheet's Review & merge on the card's scope.
+    held = (["client.enqueueHeld(action: PhoneActions.answerQuestion,",
+             "client.enqueueHeld(action: PhoneActions.answerQuestions,"]
+            if path == ANSWER_BOX else
+            ["client.enqueueHeld(action: PhoneActions.boardReviewMerge,"])
+    assert text.count("client.enqueueHeld(") == len(held)
+    for needle in held:
+        assert text.count(needle) == 1, needle
     posts = [line for line in text.splitlines()
              if ("client.post" in line or "client.enqueue" in line)
-             and rebuild not in line and held not in line]
+             and rebuild not in line and not any(h in line for h in held)]
     assert len(posts) == 1, f"{path.name} posts from {len(posts)} places"
     assert "client.post(" not in text.replace(rebuild, ""), (
         f"{path.name} still awaits a press")
-    # The agent screen's helper takes a card scope for the card's own press
-    # (Review & merge); the session stays the default every other verb gets.
-    assert ("scope: agent.sessionId" in text
-            or "scope: card ?? agent.sessionId" in text), (
+    assert "scope: agent.sessionId" in text or "scope: scope" in text, (
         f"{path.name}'s send helper lost the session scope — a permission "
         "verdict's fields carry only request_id, so without the scope that "
         "write keys on the bare verb and locks nothing")
 
 
-@pytest.mark.parametrize("path", [ANSWER_BOX, DETAIL], ids=["box", "detail"])
+@pytest.mark.parametrize("path", [ANSWER_BOX, SHEET], ids=["box", "sheet"])
 def test_each_view_relabels_from_the_queue(path):
     """A press is queued, not awaited (20 Sep 2026): the pressed control
     wears the queue's mark for this agent — QUEUED, SENDING…, SENT — read
@@ -192,8 +196,10 @@ def test_each_view_relabels_from_the_queue(path):
     in-flight record (`writeInFlight`) is `post`'s own lock and is read by
     no view any more."""
     text = _read(path)
-    assert "SENDING…" in text, f"{path.name} lost the label swap"
-    assert "client.queueMark(for: agent.sessionId)" in text, (
+    assert "SENDING…" in text or "SENDING\\u{2026}" in text, (
+        f"{path.name} lost the label swap")
+    assert ("client.queueMark(for: agent.sessionId)" in text
+            or "client.queueMark(for: session)" in text), (
         f"{path.name} does not wear the queue's mark")
     assert "writeInFlight(" not in text, (
         f"{path.name} still reads the transmit lock")
@@ -207,15 +213,18 @@ def test_the_detail_screen_dims_only_while_the_row_is_leaving():
 
 
 def test_the_detail_screen_holds_stop_and_close_through_settling():
-    """After a confirmed Stop or Close is accepted, the button stays dimmed
-    and reads SENDING… until the agent leaves the list — a Mac that takes a
-    few seconds to comply must never read as a dropped press."""
-    text = _read(DETAIL)
-    assert "settlingHere" in text
-    for label in ("stopLabel", "closeLabel"):
-        body = text[text.find(f"private var {label}"):]
-        body = body[:body.find("}\n")]
-        assert "settlingHere" in body, f"{label} snaps back during settling"
+    """After a confirmed Stop or Close is accepted, the sheet goes on saying
+    SENDING… until the agent leaves the list — a Mac that takes a few seconds
+    to comply must never read as a dropped press. One view says it on every
+    page of the sheet, beside the Undo of a press still held."""
+    text = _read(SHEET)
+    lines = text.split("struct AgentVerbLines: View", 1)[1].split(
+        "struct AgentSheetMain", 1)[0]
+    assert 'client.settling.contains(session) ? "SENDING\\u{2026}" : nil' in lines
+    assert "LookUndoBar(" in lines and "agentPresses.undo()" in lines
+    for page in (SHEET, PHONE / "AgentFactsView.swift",
+                 PHONE / "ConversationView.swift"):
+        assert "AgentVerbLines(agent: agent, client: client" in _read(page), page.name
 
 
 # --- Settling: the panel's stopping rule at poll cadence ----------------------
@@ -265,16 +274,19 @@ def test_the_arm_waits_long_enough_to_read_the_armed_copy():
 
 def test_the_only_choice_wipes_are_the_dialog_change_and_the_send():
     """Exactly two wipe paths: the `.onChange` sweep when the dialog itself
-    changes (`drafts.reset`, which keeps the new id's slot) and the
-    post-ANSWER-ALL clear (`drafts.clear`). The picks live in the shared
-    `AnswerDrafts` store rather than view `@State`, so both surfaces show
-    one set of picks; a third wipe is a new path nobody argued for."""
+    changes (`drafts.reset`, which keeps the new id's slot) and the clear
+    once the held set of answers is written (`AskPress.answerAll`). The picks
+    live in the shared `AnswerDrafts` store rather than view `@State`, so
+    both surfaces show one set of picks; a third wipe is a new path nobody
+    argued for."""
     box = _read(ANSWER_BOX)
     assert "choices = [:]" not in box, "picks must live in AnswerDrafts, not @State"
     assert box.count("drafts.reset(") == 1
-    assert box.count("drafts.clear(") == 1
-    assert ".onChange(of: agent.question.id)" in box, (
+    assert box.count("drafts.clear(") == 0
+    assert _read(PHONE / "AskPress.swift").count("answerDrafts.clear(") == 1
+    assert ".onChange(of: asked)" in box, (
         "the wipe no longer watches the dialog's own id")
+    assert "AskedQuestion(id: agent.question.id, text: agent.question.text)" in box
 
 
 # --- Daemon side: can a poll catch the row out of `waiting`? ------------------
@@ -416,15 +428,18 @@ async def test_an_idle_prompt_leaves_the_standing_question_alone():
 
 def test_codex_hide_uses_existing_scope_and_waits_for_snapshot_removal():
     detail, client = _read(DETAIL), _read(CLIENT)
-    assert 'if agent.canHide {' in detail
-    # The label is the shared word list's (`Verbs.swift`) since 25 Sep 2026.
-    assert 'Verbs.hide.label' in detail
-    assert 'send(PhoneActions.hideSession, ["session_id": agent.sessionId])' in detail
+    # Hide is one of the menu's verbs, offered by the one rule and pressed
+    # through the one place that holds an agent's verbs.
+    assert 'InboxAgentVerb.offered(' in detail
+    assert 'await AgentPresses.shared.press(verb, session: session,' in detail
+    assert 'if agent.canHide' in _read(NEEDS_YOU)
     assert 'PhoneActions.deleteAgent, PhoneActions.hideSession,' in client
-    assert 'hideAccepted = true' in detail
+    assert 'if Self.leaves(action) { hideAccepted = true }' in detail
+    assert ('action == PhoneActions.hideSession || '
+            'action == PhoneActions.dismissFinished') in detail
     assert 'if hideAccepted && !rowPresent { dismiss() }' in detail
     assert '.onChange(of: client.snapshot.generatedAt)' in detail
-    # `outAction` is the queued verb (for the label swap), never a dim.
+    # `outAction` is the queued verb, never a dim.
     assert 'private var busy: Bool { settlingHere || hideAccepted }' in detail
     assert 'client.queuedAction(for: agent.sessionId)' in detail
     assert 'if !result.detail.isEmpty { note = result.detail }' in detail
@@ -432,22 +447,24 @@ def test_codex_hide_uses_existing_scope_and_waits_for_snapshot_removal():
 
 def test_phone_codex_explanation_replaces_generic_caption_in_shared_box():
     source = _read(ANSWER_BOX)
-    assert 'Text(agent.interactionNote)' in source
+    assert 'line(agent.interactionNote, ink: Look.muted)' in source
     assert 'if agent.interactionNote.isEmpty {' in source
-    assert 'if agent.canType {' in source
-    assert 'stopped && agent.channel' in source
+    assert 'if !agent.canType {' in source
+    assert 'stopped, agent.channel' in source
 
 
 def test_codex_hide_acceptance_recovers_if_refresh_outlasted_settling_timeout():
     detail = _read(DETAIL)
-    # The recovery is in the same helper called immediately after acceptance,
-    # not only in an observer whose transition could precede the response.
-    helper = detail.split('private func leaveHiddenDetail()', 1)[1].split('var body:', 1)[0]
+    helper = detail.split('private func leaveHiddenDetail()', 1)[1].split(
+        'private func takeNote', 1)[0]
     assert 'hideAccepted && rowPresent && !settlingHere' in helper
+    assert '&& !Self.leaves(outAction)' in helper
     assert 'hideAccepted = false' in helper
     assert 'note = "The Mac still lists this thread;' in helper
-    acceptance = detail.split('if await send(PhoneActions.hideSession', 1)[1].split('.buttonStyle', 1)[0]
-    assert acceptance.index('hideAccepted = true') < acceptance.index('leaveHiddenDetail()')
+    # The end of the settling hold calls the same recovery, so a refresh that
+    # outlasted it still finds its way back.
+    assert ('.onChange(of: settlingHere) { _, settling in\n'
+            '                if !settling { leaveHiddenDetail() }') in detail
 
 
 # --- The four gaps this plan closed ------------------------------------------
@@ -553,7 +570,7 @@ def test_the_receipt_retry_dims_on_the_id_it_pressed():
 #: Every phone view that draws a control which writes something. A file
 #: added here without a sending word and a disable fails below.
 ACTING_VIEWS = [
-    "NeedsYouView.swift", "AgentDetailView.swift", "AnswerBox.swift",
+    "NeedsYouView.swift", "AgentSheetViews.swift", "AnswerBox.swift",
     "CardDetailView.swift", "BoardQueueGroup.swift", "ShipView.swift",
     "IdeaPages.swift",
     "BoardView.swift", "ProfileView.swift", "CatchUpView.swift",
@@ -626,15 +643,21 @@ def test_the_quiet_views_still_draw_no_button(name):
     # any other action still requires the acting-view feedback contract.
     routes = {
         "RecentlyView.swift": [".agent(agent, category)", ".card(card)"],
-        "FleetView.swift": [".catchUp()", ".agent(row.agent, row.category)"],
     }
     routed = 0
     for route in routes.get(name, []):
         control = f"DecryptButton(action: {{ sheets.show({route}) }})"
         routed += source.count(control)
         source = source.replace(control, "Sheet route")
-    assert routed == {"RecentlyView.swift": 2, "FleetView.swift": 3}.get(name, 0)
+    assert routed == {"RecentlyView.swift": 2}.get(name, 0)
     # The usage sheet's Try again re-reads; it writes nothing.
+    # Agents' two filter presses open a page or lift a filter: nothing is sent.
+    if name == "FleetView.swift":
+        for press in ("DecryptButton(project) { choice.handle(.open(project), on: .fleet) }",
+                      'DecryptButton("Clear", action: clearFilter)',
+                      "AgentsFilterButton("):
+            assert source.count(press) == 1, press
+            source = source.replace(press, "Filter press")
     again = 'LookVerbButton(verb: LookVerb(\n                    id: "try-again"'
     assert source.count(again) == (name == "UsageView.swift")
     source = source.replace(again, "Read again")

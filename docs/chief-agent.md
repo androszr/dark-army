@@ -124,6 +124,15 @@ clear replaces him (*New rules at a clear*).
   The person opened him and delegates through him, so his call is their
   standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
   `chief_card_started`.
+- **`dark_army_handoff_action`, `message` only**, with `persons_word`
+  (refused without it) and never `question` (`CHIEF_NOTE_ONLY_REFUSAL`: he
+  answers nothing): a note to a card's agent, or work for one that stopped
+  with nothing open, or a note to its review with
+  `target: "review"`, judged like a Lead's (*What a Lead may press*) and typed
+  behind *A note from the Chief Agent*. Every other action of the tool refuses
+  him, the board's dispatch switch stops it as it stops a Lead's, and it makes
+  nobody the card's coordinator. The diary's `detail.by`
+  says who pressed.
 - **`dark_army_delegate`** (`chief_delegate_request`) takes `target`
   (`mission` or `support`), `message` (at most `chief.message_room` —
   1640 on the tool, `channel_server.DELEGATE_MESSAGE_CHARS` — characters)
@@ -238,6 +247,12 @@ clear replaces him (*New rules at a clear*).
   Presses on one project wait in its line exactly as the person's: one card
   at a time, or two unrelated ones reviewed side by side in Dark Army's own
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
+  Its second form, `card_ids` (two to four) with a `reason`, joins finished
+  cards into one review and one landing (`review_merge_batch`; each card is
+  followed and logged as a single press is). It is for cards that change the
+  same code: unrelated cards pressed one by one are reviewed side by side and
+  land together by themselves (*The merge train* there). Exactly one of `card_id` and
+  `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only
@@ -438,7 +453,7 @@ the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
 connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
-`setting`, `delete_done`, `hide_live`) never read the records: they need a
+`setting`, `delete_done`, `hide_live`, `order_merges`) never read the records: they need a
 hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
 the guarded settings and the `send:restart` / `send:quit_app` rows the
 person's quoted word as well. `rebuild` alone also takes
@@ -458,11 +473,13 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
-| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
+| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
+| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo. `message` takes `target`: `building` (the default, the card's live session) or `review` |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
+| `goal_limit` | no press: how many cards one goal may file (`card_limit`, 40–100, 40 puts it back), on a handed goal card that is unfinished and no standing loop: `set_goal_card_limit`; needs `persons_word`, never `standing_decision`; touches no pilot |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: with `persons_word`, `request_rebuild` (refused mid-merge; installs and restarts); with `standing_decision: true`, `request_standing_rebuild` (*He decides on Rebuild & restart*) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
@@ -470,7 +487,7 @@ has been handed work. The ask grants nothing.
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
-`deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
+`goal_limit`, `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
@@ -527,7 +544,7 @@ never committed on main by the Lead (`docs/fast-track.md`).
 **The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
 the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but
-`remove`, `close`, `request_start` and `unqueue`, or `dark_army_review_merge` — is
+`remove`, `close`, `request_start`, `unqueue` and `goal_limit`, or `dark_army_review_merge` — is
 recorded as coordinated by that tab (`_chief_coordinate`,
 `_chief_state()["coordinating"]`, kept in `chief-lines.json` so a restart
 keeps it, `chief.COORDINATE_TTL_SECONDS` since the last milestone, dropped
@@ -550,7 +567,7 @@ that tab through its delegate line (`_delegate_queue`, the text
 | `finished` | the card moved to Done, not yet merged; the tab presses Review & merge at once, unless it was told to hold it |
 | `stopped` | In progress with the run `ended`, or a new `dispatch_error`, unchanged for `STOP_SETTLE_SECONDS` (15) |
 | `merged` | the card's branch merged; told once, then the record is dropped (no `⇢` line: Bob gets `⤴`) |
-| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, or no verdict) in place of "blocked" |
+| `merge_stopped` | `merge_state` conflict, checks_failed or blocked, or a STOP verdict (no `⇢` line: Bob gets `⛔`). A review that ended with no verdict is named (a usage limit, no verdict, or a slow test line) in place of "blocked" |
 | `cancelled` | the Chief Agent cancelled the card; told once, first in the line (no `⇢` line) |
 | `taken_back` | the Chief Agent took the card back from a tab other than the one he addressed; told once, first in the line (no `⇢` line). It gives that tab no right to the card, whoever holds it by then; a new hand-off of the card to that tab drops it, and a hand-off to another tab drops the milestones still waiting for the old one |
 
@@ -656,6 +673,13 @@ too), so `message`, `answer` and `close` answer
 `PLANNING_PICK_ONLY_REFUSAL`, and a card with nobody on it
 `NO_SESSION_REFUSAL`. A parked question is only a building session's.
 
+**The review as a target.** `message` with `target: "review"` reaches the
+session reviewing or merging the card (`_consults`, purpose `review` or
+`review_merge`, neither ended nor answering), never a guess: with none it is
+refused. The card's link does not name it, so a `building` message to a card
+whose link is not live is refused too, and says so when a review is at work.
+The Fix helper, an Ask helper and a planning agent are no target.
+
 `_lead_route_open` (a parked question, from `flag_decision_by_session` before
 the push) and `_lead_route_open_dialog` (a pop-up, at its `PreToolUse`, before
 the state turns `waiting`) answer False on any doubt: exactly one card, either
@@ -689,17 +713,28 @@ counts a routed tab, so no unnamed hand-off takes it meanwhile.
 
 ### What a Lead may press
 
-One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`
-(refusal `PERSONS_ONLY_REFUSAL`), for a routed turn and a coordinator alike. A
-permission prompt refuses all of them.
+One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`,
+for a routed turn, a coordinator and the Chief Agent alike. A permission prompt
+refuses all of them. Each refusal answers with the one sentence of its reason
+(`lead_route.REFUSAL_WORDS`) and, where words were matched, quotes them; it
+writes one log line (act, card, target, row, reason and rule, never the words)
+and, for a message refused at the press, counts `lead_message_refused`.
 
 | Act | Allowed only when |
 |---|---|
 | `pick`, the Lead's choice | the open pop-up is routine and is the one read at the press; the only act a planning card takes |
 | `answer`, the Lead's words | the parked question is marked routine, its words are the ones read at the press, and the agent has asked nothing since (`asked_since`) |
 | any of the three with `persons_word` and `question` | the person's own answer: `question` (12 characters or more, spaces collapsed) is found in what the agent asks **now**: the pop-up, the parked question or the standing stop's closing words. It may answer an unmarked question |
-| `message`, a fact | the agent is working or thinking and its turn has not ended parked (`_turn_parked_over`) |
-| `message`, work for a stopped agent | `lead_route.question_open` finds nothing open |
+| `message`, a note | the agent is working or thinking. When its turn ended parked on its own background work (`_turn_parked_over`), `lead_route.question_open(..., parked=True)` also finds nothing open |
+| `message`, work for a stopped agent | `lead_route.question_open` finds nothing open. A review is never sent work |
+
+A review takes a note or the person's quoted answer, behind
+`lead_route.REVIEW_NOTE`. `persons_word` on a `message` with no `question`
+answers nothing: it goes with the note or work as *The person said: "…"*. The
+Chief Agent's message is always of this shape. A review is judged on its own
+state and cards, not on the builder's parked question, and a turn holding only
+one card's question (a `route`) cannot reach the review: that takes a Lead
+that holds the card.
 
 A quote answers a pop-up of several questions only when `question` holds every
 one of them, and a quote with a control character is refused. `pick` and
@@ -713,13 +748,51 @@ when a new turn started since the press.
 
 **Work for a stopped agent** is refused on: a prompt, pop-up or parked
 question; a closing message that cannot be read, was cut or is not the
-standing stop's (`session_stats.standing_closing`); a `bob-tldr` or
-`bob-actions` marker; a question anywhere in it; a last 900 characters that
-speak of a decision, choice, permission or being held, or trip the word
-screen, unless it is a finished report; a usage limit or service error; and an
-earlier question still open (`state["open_ask"]`: set by a stop that asks, or
-a pop-up the turn ended over, cleared only by the person's own turn, Dark
-Army's launch or their answer handed on; unknown counts as open).
+standing stop's (`session_stats.standing_closing`, which walks past what a
+compaction or a local command writes); a closing that leaves something open
+(`lead_route.closing_match`); a usage limit or service error; and an earlier
+question still open (`state["open_ask"]`).
+
+**What leaves something open** is a sentence that asks the person or says it
+is held for them, never a topic word: a report that says work was *merged into
+main* asks nothing. In order: a `bob-tldr` or `bob-actions` marker or a
+closing question block (`mark`); a question mark, or words that ask, an offer
+("if you want") and a "please" included (`asks`); and, in the last 900
+characters, words that say something is held for the person (`held`: theirs,
+up to or for the person, needs them or an approval, "unless told otherwise",
+"if so" or "if approved" beside an offer to act, a recommendation between
+choices, a choice named and left standing ("the decision between A and B is
+open", "approve or reject"), a "nothing is waiting" taken back by *except* or *apart from*, or by
+a *but* whose remainder is about money, deleting, publishing or security), or
+that a step about one of those four is left (`risky`, the word screen
+`screen_text` over the sentences there: something *is needed*, or an "I'll
+push" or "I'll remove", or a step named as next, remaining or not done yet). A finished report is read for all of that; one that
+is not finished is also risky where the agent stopped before such a step, or
+says something is still blocked, pending, missing or waited for (a wait on a
+test run or a review does not count). The report's `**Asked:**` line, "nothing
+is waiting on you" and a condition such as "if a step fails" are not read; a
+condition that names the person or an approval is. A parked turn is judged by
+the marker and the question alone (`person_match`). `asks_anything` and
+`screen_text`, which decide whether a Lead may *answer*, are unchanged.
+
+`open_ask` is set by a stop that leaves something open, with the sentence in
+`open_ask_words` and its kind in `open_ask_rule`; also by a pop-up the turn
+ended over (its question), and by a stop whose words could not be read (no
+sentence; read again after 2, 10 and 30 seconds, for the same turn, and only
+while the mark is still as the stop left it). It is cleared only by the person's own turn, Dark
+Army's launch or their answer handed on; unknown counts as open. A card's
+review keeps it like a card's own session. **A mark without its sentence is
+rechecked once at start-up** (`_lead_recheck_open_asks`, after the board is
+read, and not at all without one): the whole transcript is read, and the mark is cleared only when no ended turn ever asked anything.
+It stays, now naming the last one that did; a file that is missing, cut, over
+32 MiB, holds a pop-up call, a call that parked a card's question or an unreadable record, or whose last turn's words
+cannot be read is left alone.
+
+**A refusal quotes its match** as *It matched: “…”*, one line of at most 120
+characters with angle brackets made `‹ ›`, in two places only: the reply to a refused press and the line
+pushed to the Lead or Chief Agent whose words were dropped. It is never written
+to the card's thread, a log, the diary, analytics, the steering journal or a
+lane's returned text.
 
 **The words Dark Army types** are its own first: *A note from <Lead>, not an
 answer…* before a fact, *Work from <Lead>, not an answer…* before work, *The
@@ -963,8 +1036,11 @@ cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
 `since` moves when the reason changes, except between `loop` and `turn`, which
 are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
-`question`, `draft` (somebody's unsent words sit in the input box; named only
-where it is what blocks, the turn over or the first message replacing;
+`question`, `own` (a message Dark Army typed there is not sent yet; the line
+names the sender: the Chief Agent, the person's chat or Dark Army), `draft`
+(unsent words sit in the input box, a person's or, where Dark Army cannot
+tell, it says so; both named only
+where they are what blocks, the turn over or the first message replacing;
 `docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
@@ -976,7 +1052,15 @@ the phone. It types nothing into any session.
 A tab with a draft is not free and not ready, so untargeted work goes to
 another Lead; a named one, a new job, a milestone and a relayed answer wait
 in its line and are typed once the box is empty. Work handed back after three
-hours of this says the box held unsent words, not that the tab stayed busy. A
+hours of this says the box held unsent words, and whose where that is known,
+not that the tab stayed busy. **"handed to" means seen to be taken.** A line
+typed and not confirmed answers "typed for …, not confirmed yet; Dark Army
+watches it and tells you if it was not taken" (or that it cannot read the chat
+box), and one later never taken is cleared and told as one `⚠ … did not get
+your hand-off` line, to be handed over again (an answer or a card notice is
+named as that, and a routed question climbs instead) (`chief.handed_words`,
+`lost_line`; `docs/pty-broker-contract.md`, *A typed line is the words, then
+Enter*). A
 hand-off waiting on a `/clear` or a new tab's opening is never dropped for a
 draft: past `DELIVERY_WAIT_SECONDS` it goes first in that tab's line with its
 hand-over, under the same three hours.
@@ -1052,12 +1136,12 @@ starts `Hold the merge:`, and he tells the person why in one line, never as a
 question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
-helper could not repair, and a card they asked to see first. A Lead does not
+helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
-once, as the same `⛔ Merge stopped on …` line, saying a usage limit or a
-review with no verdict (`merges.unjudged_cause`, position 10 of
+once, as the same `⛔ Merge stopped on …` line, saying a usage limit, a
+review with no verdict or a slow test line, nothing wrong with the change (`merges.unjudged_cause`, position 10 of
 `chief.card_marks`; the Lead's `merge_stopped` line says the same). A review
 that is requeued or waiting for room sends no stop line.
 
@@ -1165,7 +1249,9 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above.
+its Lead first*, above. The Delivery Lead's questions are his to settle, never
+filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
+whom*).
 
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision
@@ -1318,10 +1404,8 @@ prompt keeps its name.
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
   (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
-  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). Behind a
-  switch, off by default, his next reply after a *spoken* line is read aloud
-  on the Mac; the phone does not read aloud for now (Swift 6.4.2 crashes
-  compiling that code; `docs/comm-composer.md`, *His replies read aloud*).
+  chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
+  are words only: nothing is read aloud on either device.
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.
@@ -1371,7 +1455,6 @@ prompt keeps its name.
   `queue_item_snoozed` (`lane`, `source`, `choice`) and `queue_item_woke`
   (`reason`: `time` or `pressed`); the panel's `chief_ask_answered` keeps
   `chat` and `dismiss`.
-- `reply_spoken` (`ended`, `cut`, `code`, `question`, `duration_seconds`).
 
 All are in `analytics/events.md`.
 

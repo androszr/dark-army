@@ -314,15 +314,15 @@ def test_the_helper_never_switches_a_healthy_phone_off(gate, tmp_path):
 
 
 @HELPERS
-@pytest.mark.parametrize("slept,said", [
-    ("60", "could not start iPhone 17"), ("1", "home screen not settled"),
+@pytest.mark.parametrize("slept,budget,said", [
+    ("60", "3", "could not start iPhone 17"), ("0", "10", "home screen not settled"),
 ], ids=["a-start-that-hangs", "a-settle-that-gets-what-is-left"])
-def test_the_start_and_the_settle_share_one_deadline(gate, slept, said, tmp_path):
+def test_the_start_and_the_settle_share_one_deadline(gate, slept, budget, said, tmp_path):
     _devices(tmp_path)
     began = time.monotonic()
     done = _boot(gate, tmp_path, _quick(
         tmp_path, XCRUN_BOOT_SLEEP=slept, XCRUN_CHANGES="100000",
-        DARK_ARMY_SIMULATOR_BOOT_BUDGET="3", DARK_ARMY_SIMULATOR_SETTLE_MAX="60"))
+        DARK_ARMY_SIMULATOR_BOOT_BUDGET=budget, DARK_ARMY_SIMULATOR_SETTLE_MAX="60"))
     assert done.returncode == 0, done.stderr
     assert said in done.stderr, done.stderr
     assert (tmp_path / "ran").exists()
@@ -644,7 +644,7 @@ def test_the_pack_briefs_hand_the_whole_row_to_one_shell():
     assert f"written `{QUOTE_TOKEN}`" in " ".join(fragment.split())
     for role in ("implementer", "verifier"):
         assert "'\\\\''" not in _brief(role)
-        assert "longest timeout" in _brief(role)
+        assert "`run_in_background: true`" in _brief(role)
 
 
 @pytest.fixture
@@ -819,8 +819,10 @@ def _report(folder: Path, proc: str = POSTER, udid: str = UDID_17, at: float = 2
 
 
 def _twice(folder: Path, **kwargs) -> None:
-    _report(folder, at=2, **kwargs)
-    _report(folder, at=12, **kwargs)
+    # Far enough ahead that a slow start of the helper is never after them: only
+    # reports newer than its own start count.
+    _report(folder, at=60, **kwargs)
+    _report(folder, at=70, **kwargs)
 
 
 def _crashing(tmp_path: Path, **extra: str) -> dict:

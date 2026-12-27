@@ -127,11 +127,15 @@ jobs:
           # No `-quiet` and no `| tail`: a failed xcodebuild run's interesting
           # output is in the middle. The panel job pipes into nothing but
           # `tee`, under `pipefail`, for the same reason.
+          #
+          # One phone, in order: a Mac runs the scheme on several copies of
+          # the phone at once, so both ways of running stay proved.
           xcodebuild test \
             -project ios/BobPhone.xcodeproj \
             -scheme BobPhone \
             -configuration Debug \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -parallel-testing-enabled NO \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \

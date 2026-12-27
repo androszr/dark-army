@@ -127,8 +127,10 @@ def test_the_constants_are_the_read_ones():
 
 def test_steering_has_no_new_typing_site():
     # Eighteen, plus `_input_line_ready`, which clears Dark Army's own unsent
-    # words (`docs/pty-broker-contract.md`, *A draft keeps apart*).
-    assert len(steering.TYPING_SITES) == 19
+    # words (`docs/pty-broker-contract.md`, *A draft keeps apart*), and the
+    # typed-line watch's three: one more Enter, clearing a line never taken,
+    # and the Ctrl-U loop both share.
+    assert len(steering.TYPING_SITES) == 22
     assert "_type_answer_burst" in steering.TYPING_SITES
 
 

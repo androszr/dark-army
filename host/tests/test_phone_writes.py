@@ -22,14 +22,11 @@ ABSENT = (
 
 #: Every `Arm.Slot`. `manualClear` and `review` are the card screen's Mark
 #: checked / Mark reviewed — their own slots so Start cannot re-aim one.
-#: `merge` and `mergeFix` are the Done card's MERGE and Fix (3 Oct 2026).
+#: `merge` is the Done card's MERGE (3 Oct 2026). The `start` and `mergeFix`
+#: slots went with Quick decisions' two presses: it holds them with Undo.
 ARM_SLOTS = (
-    "start",
     "startHere",
-    "stop",
     "deleteCard",
-    "deleteAgent",
-    "close",
     "permission",
     "done",
     "lowPriority",
@@ -38,7 +35,6 @@ ARM_SLOTS = (
     "switchLocal",
     "manualClear",
     "merge",
-    "mergeFix",
     # Review & merge on a Done card (15 Nov 2026): its own slot, so a MERGE
     # armed elsewhere can never confirm a review-and-merge, nor the reverse.
     "reviewMerge",
@@ -52,9 +48,8 @@ ARM_SLOTS = (
     # Rebuild & restart (3 Oct 2026): its own slot, so nothing else armed can
     # confirm a restart of the Mac's Dark Army.
     "rebuild",
-    # The 3 Dec 2026 parity verbs: each its own slot.
-    "spawnTerminal",
-    "wrapUp",
+    # The 3 Dec 2026 parity verbs: each its own slot. An agent's own verbs
+    # are asked or held with Undo (`AgentPresses`), and keep none.
     "acceptOutcome",
     "requestRevision",
     "decisionAnswer",

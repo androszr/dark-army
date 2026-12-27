@@ -93,15 +93,6 @@ def test_the_mapping_lives_on_the_mark():
     assert 'case "grok": return "Grok"' not in switch
 
 
-def test_the_phone_process_row_draws_the_mark_in_both_layouts():
-    """Columns and the stacked accessibility layout both carry it, and the
-    row's one spoken sentence names the provider in words."""
-    row = _block(_read(PHONE), "struct PhoneProcessRow")
-    assert row.count("PhoneProviderMark(provider: agent.provider") == 2
-    spoken = _block(row, "private var spoken: String")
-    assert "PhoneProviderMark.label(for: agent.provider)" in spoken
-
-
 def test_the_phone_pipeline_row_wears_the_cards_assistant():
     view = _read(PHONE_PIPELINE)
     row = _block(view, "private func row(_ card: BoardCard")
@@ -114,11 +105,10 @@ def test_the_phone_pipeline_row_wears_the_cards_assistant():
 
 
 def test_the_phone_detail_spells_the_name_beside_the_mark():
-    detail = _read(PHONE_DETAIL)
-    identity = _block(detail, "private var identity: some View")
-    assert "PhoneProviderMark(provider: agent.provider" in identity
-    assert "PhoneProviderMark.label(for: agent.provider)" in identity
-
+    facts = (PHONE_DETAIL.parent / "AgentFactsView.swift").read_text()
+    row = facts.split("struct PhoneFactRow: View", 1)[1].split("\nextension View", 1)[0]
+    assert "PhoneProviderMark(provider: fact.value" in row
+    assert "PhoneProviderMark.label(for: fact.value)" in row
 
 def test_the_phone_mark_reads_empty_as_claude():
     """An `Agent.provider` arrives `""` for Claude's own rows; a mark that

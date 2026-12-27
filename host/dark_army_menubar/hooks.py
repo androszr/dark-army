@@ -82,12 +82,15 @@ GROK_RULES_TEXT = (
     "at your home folder, or at Documents, Desktop, Downloads, Pictures, "
     "Music, Movies or Library inside it. On this Mac such a walk is charged "
     "to Dark Army and raises Photos, Music and Documents privacy prompts "
-    "naming it. Search only inside this project, Dark Army's own folder "
-    "~/.dark-army, this session's own scratch folder, and the folders Dark "
+    "naming it. Search only inside this project, this session's own "
+    "scratch folder, and the folders Dark "
     "Army knows (its checkout and every project onboarded to it, either "
     "direction): they are listed in ~/.dark-army/search-scope.json - read "
     "that one file (it holds folder paths and nothing else); never search "
-    "for it. Reading a file at a known exact path is always fine. A plan or "
+    "for it. The folder ~/.dark-army holds key files, so never search it "
+    "whole: name one file or one subfolder in it, or keep to its logs with "
+    "--include='*.jsonl' (rg: -g '*.jsonl'). "
+    "Reading a file at a known exact path is always fine. A plan or "
     "card file is never something to search for: a session started from a "
     "Dark Army card was handed its plan path, a card's plan_path is on the "
     "board (the dark_army_* board tools or Dark Army's panel), and "
@@ -287,8 +290,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         "Documents, Desktop, Downloads, Pictures, Music, Movies or Library "
         "inside it. On this Mac such a walk is charged to Dark Army and "
         "raises Photos, Music and Documents privacy prompts naming it. "
-        "Search only inside this project, Dark Army's own folder "
-        "~/.dark-army, this session's own scratch folder, and these folders "
+        "The folder ~/.dark-army holds key files, so never search it whole: "
+        "name one file or one subfolder in it, or keep to its logs with "
+        "--include='*.jsonl' (rg: -g '*.jsonl'). "
+        "Search only inside this project, this session's own scratch "
+        "folder, and these folders "
         "Dark Army knows (its checkout and every project onboarded to it, "
         "either direction):\\n{roots}\\n"
         "Reading a file at a known exact path is always fine. A plan or card "
@@ -299,7 +305,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     )
     SEARCH_SCOPE_FALLBACK = (
         "(Dark Army has not written its folder list yet - search only this "
-        "project, ~/.dark-army and your scratch folder)"
+        "project and your scratch folder)"
     )
 
     # The fifth standing instruction, same vehicle: where build output goes.
@@ -1235,6 +1241,57 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return _stamped(seen, {"event": "compact"})
 
 
+    # A helper that waits inside a shell call holds its card for nothing:
+    # Claude Code wakes it when a background command exits
+    # (`docs/session-state-contract.md`, *A helper never waits in a shell
+    # call*).
+    _HEREDOC_RE = re.compile(
+        r"<<-?[ ]*(['\\"]?)(\\w+)\\1[^\\n]*\\n.*?^\\t*\\2$", re.M | re.S)
+    _AT_COMMAND = r"(?:^|[;&({\\n]|\\|\\||\\bdo\\b|\\bthen\\b|-c ['\\"])\\s*"
+    _LONG_SLEEP_RE = re.compile(
+        _AT_COMMAND + r"sleep\\s+(?:[3-9]\\d|\\d{3,}|\\d+[mh])(?![\\d.])")
+    _POLL_SLEEP_RE = re.compile(
+        _AT_COMMAND + r"sleep\\s+(?:[5-9]|\\d{2,})(?![\\d.])")
+    _LOOP_RE = re.compile(_AT_COMMAND + r"(?:until|while|for)\\s")
+    WAIT_REFUSAL = (
+        "Do not wait inside a shell call. For your own background command, "
+        "end your turn now: you are woken when it exits. For anything else, "
+        "run this same command with run_in_background: true and end your turn.")
+
+
+    def _waits_in_shell(command):
+        """Whether this shell text sleeps 30 s or more, or polls in a loop.
+        A heredoc's body is data. An over-long command is left alone."""
+        if "sleep" not in command or len(command) > 20000:
+            return False
+        text = _HEREDOC_RE.sub("", command)
+        if _LONG_SLEEP_RE.search(text):
+            return True
+        polls = list(_POLL_SLEEP_RE.finditer(text))
+        return bool(polls) and bool(_LOOP_RE.search(text[:polls[-1].end()]))
+
+
+    def _wait_refusal(hook, msg):
+        """The refusal for a helper's foreground wait, or None. Only for an
+        interactive Claude session's helper in an enrolled project: nobody
+        else is sure to be woken."""
+        if (msg.get("event") != "tool_use" or msg.get("tool_name") != "Bash"
+                or msg.get("provider") != "claude" or not msg.get("agent_id")
+                or not msg.get("key")
+                or os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "cli"):
+            return None
+        asked = _get(hook, "tool_input", "toolInput", default=None)
+        if not isinstance(asked, dict) or asked.get("run_in_background"):
+            return None
+        command = asked.get("command")
+        if not isinstance(command, str) or not _waits_in_shell(command):
+            return None
+        return json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": WAIT_REFUSAL}})
+
+
     # session_stats.quiet_report's rule, byte for byte in behaviour: a work
     # report or the close-out "left open" line as the last line, and neither
     # the bob-tldr nor the bob-actions marker. A parity test pins the two.
@@ -1548,6 +1605,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 delivered = True
         except (OSError, ValueError):
             pass
+
+        refusal = _wait_refusal(hook, msg)
+        if refusal:
+            print(refusal)
+            return
 
         # Ask for the TL;DR and the completion report only when someone just
         # took delivery: no daemon means no row, and a standing instruction to

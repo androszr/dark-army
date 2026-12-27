@@ -59,13 +59,11 @@ HELP_SITES = {
     "AgentDetailPane.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
-    "BoardCardView.swift": 3,
     "BoardProjectControls.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way.
     "BoardQueueRow.swift": 1,
     "ChiefBanner.swift": 1,
-    "CommRail.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
     "DashboardStack.swift": 1,
@@ -79,8 +77,11 @@ HELP_SITES = {
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
+    # A terminal tab's whole name on hover, and its × says which terminal it
+    # closes (25 Dec 2026: these two moved from `TerminalsPane` and
+    # `CommRail`).
+    "TerminalTabView.swift": 2,
     "UsageChip.swift": 1,
-    "TerminalsPane.swift": 1,
     # The top bar's speed-up: a narrow bar cuts its line or its refusal, and
     # the hover text keeps the whole of it (23 Dec 2026).
     # 2026-12-23 the new look's quiet icon buttons say what they do.
@@ -132,7 +133,11 @@ HELP_SITES = {
 #: `FetchedPage`, which draws no typed line.
 #: Phone 25 to 22 (25 Dec 2026, step 10a): the Accounts, Rebuild and Flags
 #: pages became parts of Your Mac, which draws no typed line.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
+#: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
+#: system's spinner, as the other redesigned pages do.
+#: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
+#: Then to 17 (step 10c): History is one redesigned page and does the same.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -140,14 +145,12 @@ CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
 PHONE_LINE_LIMIT_CEILING = {
     "ChiefAgent.swift": 1,
     "FleetView.swift": 1,
-    "ProcessTable.swift": 1,
     "Theme.swift": 1,
     "BrandBar.swift": 2,
     "ComposerView.swift": 2,
-    "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "ChatHeader.swift": 2,
-    "AgentDetailView.swift": 1,
+    "AgentFactsView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,
 }
@@ -155,21 +158,22 @@ PHONE_LINE_LIMIT_CEILING = {
 #: The floor of `.fixedSize(horizontal: false, vertical: true)` under each
 #: phone file the no-clip sweep touched (`test_phone_text_in_full.py`).
 PHONE_FIXED_SIZE_FLOOR = {
-    "ProcessTable.swift": 5,
+    "LookCards.swift": 5,
     "ProfileView.swift": 3,
     "UsageView.swift": 2,
     "ComposerView.swift": 2,
     "RecentlyView.swift": 2,
-    "AgentDetailView.swift": 5,
+    "AgentFactsView.swift": 5,
+    "AgentSheetViews.swift": 5,
 }
 
 #: Every `.navigationTitle` argument on the phone, as written
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
     '"agents"', '"timing"',
-    '"usage"', '"ideas"', '"manual checks"',
-    '"Design system"', '"history"', '"terminals"', '"changes"',
-    '"magpie"', '"quick decisions"', '"library"', '"project"', '"goals"', '"comm"', '"map"', '"fleet"'}
+    '"usage"', '"ideas"', '"Checks for you"',
+    '"Design system"', '"history"', '"changes"', '"recently"',
+    '"magpie"', '"Decide"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

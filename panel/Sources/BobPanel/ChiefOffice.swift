@@ -265,40 +265,107 @@ enum ChiefOffice {
 
 /// The scene, drawn live. It holds its first frame under Reduce Motion and
 /// stops its clock while the panel is not on screen.
+///
+/// An AppKit view with its own clock, not a `TimelineView`: a tick inside the
+/// window's SwiftUI tree laid the whole window out again, twenty times a
+/// second, and was most of the panel's processor time (26 Dec 2026). Here a
+/// tick repaints this one view.
 struct ChiefOfficeView: View {
     let mood: ChiefBannerRules.Mood
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var onScreen = NSApp.occlusionState.contains(.visible)
 
     var body: some View {
-        let scene = ChiefOffice.scene(mood)
-        // `AnimationTimelineSchedule` spelled out, as the fleet map does, so
-        // the reduced-motion sweep sees no bare modifier.
-        TimelineView(AnimationTimelineSchedule(minimumInterval: 1.0 / 20.0,
-                                               paused: reduceMotion || !onScreen)) { context in
-            Canvas { gc, size in
-                let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-                draw(&gc, size: size, frame: ChiefOffice.frame(scene, t: t))
-            }
-        }
-        .accessibilityHidden(true)
-        .onReceive(NotificationCenter.default.publisher(
-            for: NSApplication.didChangeOcclusionStateNotification)) { _ in
-            onScreen = NSApp.occlusionState.contains(.visible)
-        }
+        ChiefOfficeCanvas(scene: ChiefOffice.scene(mood), still: reduceMotion)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ChiefOfficeCanvas: NSViewRepresentable {
+    let scene: ChiefOffice.Scene
+    let still: Bool
+
+    func makeNSView(context: Context) -> ChiefOfficeNSView { ChiefOfficeNSView() }
+
+    func updateNSView(_ view: ChiefOfficeNSView, context: Context) {
+        view.show(scene, still: still)
     }
 
-    private func draw(_ gc: inout GraphicsContext, size: CGSize, frame: ChiefOffice.Frame) {
+    static func dismantleNSView(_ view: ChiefOfficeNSView, coordinator: ()) { view.stop() }
+}
+
+final class ChiefOfficeNSView: NSView {
+    static let interval: TimeInterval = 1.0 / 20.0
+
+    private var scene = ChiefOffice.Scene.away
+    private var still = false
+    private var clock: Timer?
+    private var occlusion: NSObjectProtocol?
+
+    var ticking: Bool { clock != nil }
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ scene: ChiefOffice.Scene, still: Bool) {
+        guard scene != self.scene || still != self.still else { return }
+        self.scene = scene
+        self.still = still
+        needsDisplay = true
+        settleClock()
+    }
+
+    func stop() {
+        clock?.invalidate()
+        clock = nil
+        if let occlusion { NotificationCenter.default.removeObserver(occlusion) }
+        occlusion = nil
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        stop()
+        guard window != nil else { return }
+        occlusion = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeOcclusionStateNotification, object: nil,
+            queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settleClock() }
+            }
+        settleClock()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    private func settleClock() {
+        let runs = window != nil && !still && NSApp.occlusionState.contains(.visible)
+        guard runs != ticking else { return }
+        clock?.invalidate()
+        clock = nil
+        guard runs else { return }
+        let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.needsDisplay = true }
+        }
+        timer.tolerance = Self.interval / 5
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let gc = NSGraphicsContext.current?.cgContext else { return }
+        let frame = ChiefOffice.frame(scene, t: still ? 0 : Date().timeIntervalSinceReferenceDate)
         let cols = CGFloat(ChiefOffice.columns), rows = CGFloat(ChiefOffice.rows)
-        let step = min(size.width / cols, size.height / rows)
-        let x0 = (size.width - step * cols) / 2, y0 = (size.height - step * rows) / 2
+        let step = min(bounds.width / cols, bounds.height / rows)
+        let x0 = (bounds.width - step * cols) / 2, y0 = (bounds.height - step * rows) / 2
         let d = step * 0.78
         let layers: [(ChiefOffice.Dots, Color)] = [
             (frame.skyline, Theme.line), (frame.figure, Theme.muted),
             (frame.soft, Theme.subtle), (frame.accent, Theme.accent),
         ]
         for (dots, colour) in layers {
-            var path = Path()
+            let path = CGMutablePath()
             for y in 0..<dots.h {
                 for x in 0..<dots.w where dots.p[y * dots.w + x] {
                     path.addEllipse(in: CGRect(x: x0 + CGFloat(x) * step + (step - d) / 2,
@@ -306,7 +373,9 @@ struct ChiefOfficeView: View {
                                                width: d, height: d))
                 }
             }
-            gc.fill(path, with: .color(colour))
+            gc.addPath(path)
+            gc.setFillColor(NSColor(colour).cgColor)
+            gc.fillPath()
         }
     }
 }

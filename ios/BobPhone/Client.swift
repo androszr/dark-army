@@ -825,6 +825,9 @@ final class PhoneClient: ObservableObject {
     @Published private(set) var conversationWatching: String?
     /// Last `available: false` reason per session, the status line's words.
     @Published private(set) var conversationUnavailable: [String: String] = [:]
+    /// The chat read that failed, per session: why, and whether the one
+    /// before it failed too. A page that lands clears it.
+    @Published private(set) var conversationMisses: [String: ReadMiss] = [:]
     /// The work card's reading per chat (`WorkInHandCard`): memory only,
     /// never in the conversation cache.
     @Published private(set) var workReadings: [String: WorkInHandReading] = [:]
@@ -854,6 +857,8 @@ final class PhoneClient: ObservableObject {
     /// which owns the emulator. Set while a pane is on screen and away;
     /// nil otherwise, and the bytes are simply not asked for.
     var onTerminalBytes: ((TerminalBytesFrame) -> Void)?
+    /// Why an away terminal read did not land, under the same sink claim.
+    var onTerminalTrouble: ((String) -> Void)?
     /// Who installed `onTerminalBytes` and the phone-size claim. A pane
     /// clears them only while the claim is still its own, so a pane torn down
     /// late never wipes the sink another pane has since installed.
@@ -897,6 +902,7 @@ final class PhoneClient: ObservableObject {
         cardSyncUnsupported = false
         terminalUnsupported = false
         conversationUnsupported = false
+        conversationMisses = [:]
         self.record = record
         // No home key means this record predates sealed home access: the
         // Mac refuses its every request, so say so at once and poll nothing.
@@ -3208,6 +3214,55 @@ final class PhoneClient: ObservableObject {
         }
     }
 
+    /// The finished column read whole, page by page, for History's names.
+    /// Nothing is held or spliced: the board draws what it drew. `complete`
+    /// only when the last page left nothing out; nil when nothing was read.
+    func finishedCards() async -> (cards: [BoardCard], complete: Bool)? {
+        guard let record, !backgroundRun, canReadDone else { return nil }
+        var cards: [BoardCard] = []
+        var offset = 0
+        var pages = 0
+        while true {
+            let answer = await doneAnswer(offset: offset, record: record)
+            guard record.token == self.record?.token else { return nil }
+            guard let answer, let page = Self.donePage(answer) else {
+                return pages == 0 ? nil : (cards, false)
+            }
+            cards += page.cards
+            pages += 1
+            switch HistoryRules.finishedStep(offset: offset, next: page.nextOffset,
+                                             more: page.more, pages: pages) {
+            case .fetch(let next): offset = next
+            case .whole: return (cards, true)
+            case .short: return (cards, false)
+            }
+        }
+    }
+
+    private var canReadDone: Bool {
+        (knowsItIsAway && channel != nil) || homeChannel != nil
+    }
+
+    /// One page of the sealed `done` read, `fetchCard`'s ladder.
+    private func doneAnswer(offset: Int,
+                            record: PairingRecord) async -> RelayChannel.Answer? {
+        let body: [String: Any] = ["offset": offset]
+        if knowsItIsAway, let channel {
+            return await channel.request(kind: "done", body: body,
+                                         timeout: Self.relayLegCap)
+        }
+        return await homeChannel?.request(
+            kind: "done", body: body, host: record.host,
+            port: record.port, timeout: 8)
+    }
+
+    private static func donePage(_ answer: RelayChannel.Answer) -> DoneArchivePage? {
+        guard answer.failure.isEmpty, answer.status == 200,
+              let page = try? JSONDecoder().decode(DoneArchivePage.self, from: answer.body),
+              page.available else { return nil }
+        return page
+    }
+
     /// Fetch the finished column and put it on screen.
     ///
     /// `fetchCard`'s ladder exactly — relay first once the last poll went by
@@ -3215,24 +3270,10 @@ final class PhoneClient: ObservableObject {
     /// that misses leaves whatever is held standing rather than blanking a
     /// page.
     func loadDoneArchive() async {
-        guard let record, !backgroundRun else { return }
-        let body: [String: Any] = ["offset": 0]
-        let answer: RelayChannel.Answer?
-        if knowsItIsAway, let channel {
-            answer = await channel.request(kind: "done", body: body,
-                                           timeout: Self.relayLegCap)
-        } else if let home = homeChannel {
-            answer = await home.request(
-                kind: "done", body: body, host: record.host,
-                port: record.port, timeout: 8)
-        } else {
-            return
-        }
+        guard let record, !backgroundRun, canReadDone else { return }
+        let answer = await doneAnswer(offset: 0, record: record)
         guard record.token == self.record?.token else { return }
-        guard let answer, answer.failure.isEmpty, answer.status == 200,
-              let page = try? JSONDecoder().decode(
-                DoneArchivePage.self, from: answer.body), page.available
-        else {
+        guard let answer, let page = Self.donePage(answer) else {
             if heldDoneArchive.isEmpty { doneArchiveState = .failed }
             return
         }
@@ -3601,7 +3642,7 @@ final class PhoneClient: ObservableObject {
             // Read off the main actor, straight after the transport's own
             // await (`StateFrame`): a whole picture parsed here stalled the
             // screen mid-scroll.
-            let frame = await StateFrame.offMain(answer.body)
+            let frame = await world.unpack(answer.body)
             // The pairing is read again after both awaits, as the relay
             // path does: an unpair or re-pair while this answer was on the
             // wire or being read must not be drawn over.
@@ -3708,7 +3749,7 @@ final class PhoneClient: ObservableObject {
                                            timeout: stateLeg)
         // Off the main actor, and before the pairing check below, so the
         // check still reads the moment the answer is applied (`StateFrame`).
-        let frame = await StateFrame.offMain(answer.body)
+        let frame = await world.unpack(answer.body)
         guard record.token == self.record?.token else { return false }
         // Home answered while this was out: nothing of it may draw AWAY.
         guard homeLandings == beganHome else { return false }
@@ -3890,6 +3931,38 @@ final class PhoneClient: ObservableObject {
         let next = (sessionId?.isEmpty ?? true) ? nil : sessionId
         guard next != conversationWatching else { return }
         conversationWatching = next
+        // A screen opened afresh starts with no old failure to show.
+        if let next, conversationMisses[next] != nil { conversationMisses[next] = nil }
+    }
+
+    /// Try again on a chat: ask now. An empty chat forgets what was said
+    /// about it and reads as loading until the reply; one that holds messages
+    /// keeps the line under them, which only a page that lands removes.
+    func askConversationAgain(_ sessionId: String) async {
+        let wasAgain = conversationMisses[sessionId]?.again ?? false
+        let holdsMessages = conversationCache.conversations[sessionId]?.turns.isEmpty == false
+        if !holdsMessages, conversationMisses[sessionId] != nil {
+            conversationMisses[sessionId] = nil
+        }
+        if conversationUnavailable[sessionId] != nil { conversationUnavailable[sessionId] = nil }
+        watchConversation(sessionId)
+        await catchUpConversation(sessionId)
+        // A failed Try again is still a failure in a row: the line under the
+        // last message must not go away as though the chat were up to date.
+        if wasAgain, var miss = conversationMisses[sessionId], !miss.again {
+            miss.again = true
+            conversationMisses[sessionId] = miss
+        }
+    }
+
+    /// One failed read of the watched chat, written only on a change. A trip
+    /// that never came back is counted, without a word from it.
+    private func noteConversationMiss(_ sessionId: String, status: Int, words: String,
+                                      away: Bool) {
+        noteUnanswered("conversation", status: status, away: away)
+        guard conversationWatching == sessionId else { return }
+        let miss = ReadMiss.next(after: conversationMisses[sessionId], reason: words)
+        if conversationMisses[sessionId] != miss { conversationMisses[sessionId] = miss }
     }
 
     /// The same, from a screen that may no longer be the watched one: a
@@ -3914,7 +3987,8 @@ final class PhoneClient: ObservableObject {
         body["query"] = ConversationSubject.query(key: sid, since: since, cursorKey: key,
                                                   work: workReadings[sid]?.rev ?? "0")
         let answer: RelayChannel.Answer?
-        if knowsItIsAway, let channel {
+        let away = knowsItIsAway
+        if away, let channel {
             answer = await channel.request(kind: "conversation", body: body,
                                            timeout: AwayRules.followLimit)
         } else if let home = homeChannel {
@@ -3925,12 +3999,24 @@ final class PhoneClient: ObservableObject {
             return false
         }
         guard record.token == self.record?.token else { return false }
-        guard let answer else { return false }
+        guard let answer else {
+            noteConversationMiss(sid, status: 0, words: ReadTrouble.noAnswer, away: away)
+            return false
+        }
         if answer.status == 403 {
             forgetPairing()
             return false
         }
+        // An unsealed home answer could be anybody's, a 421 included: none of
+        // its words are drawn, and it latches nothing.
+        if answer.unverified || answer.misdirected {
+            noteConversationMiss(sid, status: answer.status,
+                                 words: ReadTrouble.noAnswer, away: away)
+            return false
+        }
         if answer.status == 404 {
+            // The Mac answered: an older failed read no longer stands.
+            if conversationMisses[sid] != nil { conversationMisses[sid] = nil }
             // Two Macs say 404 here. One that has never heard of the
             // `conversation` kind — the snapshot carries no
             // `conversation_supported` — is an older Mac, and the latch
@@ -3954,8 +4040,19 @@ final class PhoneClient: ObservableObject {
         guard answer.failure.isEmpty, answer.status == 200,
               let page = try? JSONDecoder().decode(ConversationPage.self,
                                                    from: answer.body)
-        else { return false }
+        else {
+            // Leaving is not failing: a cut-short read says nothing.
+            if answer.failure != RelayChannel.Trouble.cutShort {
+                noteConversationMiss(sid, status: answer.status,
+                                     words: ReadTrouble.words(
+                                        failure: answer.failure, status: answer.status,
+                                        detail: answer.detail, readable: false),
+                                     away: away)
+            }
+            return false
+        }
         guard conversationWatching == sid else { return false }
+        if conversationMisses[sid] != nil { conversationMisses[sid] = nil }
         if page.available {
             // Written only on a change: a check-in that brought nothing
             // must not publish a screen of thousands of rows.
@@ -4058,6 +4155,10 @@ final class PhoneClient: ObservableObject {
         guard !terminalFetchInFlight else { return }
         terminalFetchInFlight = true
         defer { terminalFetchInFlight = false }
+        // A latched 404 asks no more, but a second terminal is told at once.
+        if terminalUnsupported, !backgroundRun, knowsItIsAway, terminalWatching != nil {
+            onTerminalTrouble?(PhoneTerminalPane.olderMacSentence)
+        }
         guard let record, !backgroundRun, !terminalUnsupported, knowsItIsAway,
               let sessionId = terminalWatching, onTerminalBytes != nil,
               snapshot.board.terminalStreamSupported, let channel else { return }
@@ -4080,10 +4181,33 @@ final class PhoneClient: ObservableObject {
         guard answer.failure.isEmpty, answer.status == 200,
               let frame = try? JSONDecoder().decode(TerminalBytesFrame.self,
                                                     from: answer.body)
-        else { return }
+        else {
+            // Leaving is not failing: a cut-short read says nothing, and a
+            // pane re-aimed meanwhile is not told about another's read.
+            if answer.failure != RelayChannel.Trouble.cutShort {
+                noteUnanswered("terminal", status: answer.status, away: true)
+                if terminalWatching == sessionId {
+                    // An unsealed answer's words are never drawn.
+                    onTerminalTrouble?(answer.unverified ? ReadTrouble.noAnswer
+                        : answer.status == 404 ? PhoneTerminalPane.olderMacSentence
+                        : ReadTrouble.words(failure: answer.failure, status: answer.status,
+                                            detail: answer.detail, readable: false))
+                }
+            }
+            return
+        }
         guard terminalWatching == sessionId else { return }
         if frame.available, frame.bytesRead >= 0 { terminalCursor = frame.bytesRead }
         onTerminalBytes?(frame)
+    }
+
+    /// Try again on the away terminal: ask now, whatever an earlier answer
+    /// latched. While a read is already out nothing more is sent; its result
+    /// answers the press.
+    func askTerminalAgain(_ session: String) async {
+        terminalUnsupported = false
+        if terminalWatching != session { watchTerminal(session) }
+        await self.fetchTerminalBytes()
     }
 
     /// One card, in full, with the plan document it points at.
@@ -4580,6 +4704,7 @@ final class PhoneClient: ObservableObject {
         // A press held for this pairing is never sent to the next.
         LookPresses.shared.undo()
         VerdictHold.answers.drop(prefix: SettingsRules.alertScope(""))
+        AgentPresses.shared.forget()
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil
@@ -4593,6 +4718,15 @@ final class PhoneClient: ObservableObject {
     // MARK: The phone's own usage notes (`PhoneAnalytics`)
 
     private var usageNotesAllowed: Bool { !backgroundRun && departedAt == nil }
+
+    /// A read that never came back (status 0) on a chat or terminal. Trips
+    /// that came back are counted by `noteTripForUsage`.
+    private func noteUnanswered(_ kind: String, status: Int, away: Bool) {
+        guard status == 0, usageNotesAllowed else { return }
+        PhoneAnalytics.shared.requestFailed(
+            kind: kind, door: away ? LinkTimingRoute.away : LinkTimingRoute.home,
+            status: status)
+    }
 
     /// `.live` ⇄ `.unreachable` is the one pair the Mac's absence and return
     /// are noted by. A background run or a departed phone records nothing,

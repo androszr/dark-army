@@ -14,6 +14,7 @@ import Foundation
 final class ChatDrafts: ObservableObject {
     nonisolated static let chiefKey = "chief"
     nonisolated static func leadKey(_ tab: String) -> String { "lead:\(tab)" }
+    nonisolated static func agentKey(_ session: String) -> String { "agent:\(session)" }
 
     /// A terminal opened with + becomes the showing page once the Mac lists
     /// it, never before; until then the kept one stands.
@@ -76,18 +77,24 @@ final class ChatDrafts: ObservableObject {
     private struct File: Codable {
         var pairing = ""
         var drafts: [String: FileDraft] = [:]
+        var restored: [String] = []
 
-        enum CodingKeys: String, CodingKey { case pairing, drafts }
+        enum CodingKeys: String, CodingKey { case pairing, drafts, restored }
         init() {}
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             pairing = (try? c.decodeIfPresent(String.self, forKey: .pairing)) ?? ""
             drafts = (try? c.decodeIfPresent([String: FileDraft].self, forKey: .drafts)) ?? [:]
+            restored = (try? c.decodeIfPresent([String].self, forKey: .restored)) ?? []
         }
     }
 
     private let url: URL
     private var pairing = ""
+    /// The refused presses whose words already came back, newest last: a
+    /// receipt outlives a relaunch, so this does too.
+    private var restored: [String] = []
+    static let restoredCap = 100
     /// The clock, replaced by a test.
     var now: () -> Double = { Date().timeIntervalSince1970 }
     private var pending: Task<Void, Never>?
@@ -109,11 +116,15 @@ final class ChatDrafts: ObservableObject {
     func open(pairingToken: String, now: Double = Date().timeIntervalSince1970) {
         let digest = Self.digest(pairingToken)
         guard digest != pairing else { return }
-        if !pairing.isEmpty { drafts = [:] }
+        if !pairing.isEmpty {
+            drafts = [:]
+            restored = []
+        }
         pairing = digest
         guard let data = try? Data(contentsOf: url),
               let file = try? JSONDecoder().decode(File.self, from: data),
               file.pairing == digest else { return }
+        restored = file.restored + restored
         for (key, held) in file.drafts where drafts[key] == nil && now - held.saved < Self.maxAge {
             drafts[key] = Draft(
                 text: held.text, stagingId: held.stagingId,
@@ -126,6 +137,7 @@ final class ChatDrafts: ObservableObject {
     func drop() {
         pending?.cancel()
         drafts = [:]
+        restored = []
         pairing = ""
         try? FileManager.default.removeItem(at: url)
     }
@@ -212,6 +224,18 @@ final class ChatDrafts: ObservableObject {
         save()
     }
 
+    /// Whether `flushNow` writes anything: a pairing is open.
+    var canWrite: Bool { !pairing.isEmpty }
+
+    /// A refused press's words, back once: every later reading of the same
+    /// receipt adds nothing.
+    func restoreOnce(_ receipt: String, text: String, reason: String, to key: String) {
+        guard !restored.contains(receipt) else { return }
+        restored = Array((restored + [receipt]).suffix(Self.restoredCap))
+        restore(text: text, paths: [], reason: reason, to: key)
+        flushNow()
+    }
+
     /// Words and pictures coming back from a message that did not go: what is
     /// already in the field stays, and the returned words follow on a new line.
     func restore(text: String, paths: [String], reason: String, to key: String) {
@@ -233,7 +257,12 @@ final class ChatDrafts: ObservableObject {
     /// may say so, so the caller passes `fresh`.
     func prune(keeping keys: Set<String>, fresh: Bool) {
         guard fresh else { return }
-        let gone = drafts.keys.filter { $0 != Self.chiefKey && $0 != Self.leadKey("") && !keys.contains($0) }
+        let gone = drafts.keys.filter {
+            // An agent's words age out on their own (`maxAge`): the leads'
+            // tab list, which prunes, never names an agent.
+            $0 != Self.chiefKey && $0 != Self.leadKey("") && !$0.hasPrefix("agent:")
+                && !keys.contains($0)
+        }
         guard !gone.isEmpty else { return }
         for key in gone { drafts[key] = nil }
         save()
@@ -262,6 +291,7 @@ final class ChatDrafts: ObservableObject {
         guard !pairing.isEmpty else { return }
         var file = File()
         file.pairing = pairing
+        file.restored = restored
         for (key, draft) in drafts where draft.holdsAnything && now() - draft.edited < Self.maxAge {
             var held = FileDraft()
             held.text = draft.text
@@ -272,7 +302,7 @@ final class ChatDrafts: ObservableObject {
             held.saved = draft.edited
             file.drafts[key] = held
         }
-        guard !file.drafts.isEmpty else {
+        guard !file.drafts.isEmpty || !file.restored.isEmpty else {
             try? FileManager.default.removeItem(at: url)
             return
         }

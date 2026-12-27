@@ -315,10 +315,56 @@ def test_a_stream_that_cannot_open_says_so_and_stops_asking():
     stream = _read(STREAM)
     assert "var onRefused: ((Int, String, Bool) -> Void)?" in stream
     assert 'isFinal = (payload["re"] as? String ?? "") == frameId' in stream
-    # And the header never says `live` about a line that is not up.
+    # And a line that is down is said over the screen, never a black
+    # rectangle: the notice reads the coordinator's own words.
     view = _block(_read(PANE), "struct PhoneTerminalPane")
-    assert 'return linked ? "live" : "offline"' in view
+    assert "Coordinator.unreachableNote" in view
     assert "onLink: { linked = $0 }" in view
+
+
+def test_the_away_pane_says_connecting_until_a_frame_has_arrived():
+    """Away, the header said `live` the moment the pane opened, over nothing."""
+    pane = _read(PANE)
+    coordinator = _block(_block(pane, "struct PhoneTerminalHost"), "final class Coordinator")
+    polled = _block(coordinator, "private func openPolled(_ gen: Int)")
+    assert "onLink(true)" not in _code(polled)
+    assert "AwayTerminalFeed(now:" in polled
+    assert "client.onTerminalTrouble = {" in polled
+    assert "every check-in." not in pane
+    view = _block(pane, "struct PhoneTerminalPane")
+    assert "if feed == .connecting, client.knowsItIsAway, !exited {" in view
+    assert "Connecting to your Mac. Away from home this can take half a minute." in view
+
+
+def test_a_terminal_that_cannot_be_read_says_why_and_offers_try_again():
+    pane = _read(PANE)
+    view = _block(pane, "struct PhoneTerminalPane")
+    assert "arrow.clockwise" in view and '"Reconnect"' in view
+    assert "PhoneAnalytics.shared.retryPressed()" in view
+    assert 'Text("The connection to the terminal was lost")' in view
+    assert "ReadTrouble.plain(" in view
+    # The centred notice comes after the grid's single accessibility element.
+    assert view.index(".accessibilityElement(children: .ignore)") < view.index("centredTrouble")
+    coordinator = _block(_block(pane, "struct PhoneTerminalHost"), "final class Coordinator")
+    again = _block(coordinator, "func askAgain()")
+    assert "attach(" not in _code(again)
+    assert "setup(isReset" not in again
+    assert "DispatchQueue.main.async" in again
+    assert "openPolled(" in again and "askTerminalAgain(" in again
+    release = _block(coordinator, "private func releaseSink()")
+    assert "client.onTerminalTrouble = nil" in release
+
+
+def test_a_failed_terminal_read_is_reported_and_a_cut_short_one_is_not():
+    src = _read(CLIENT)
+    fetch = _block(src, "func fetchTerminalBytes(")
+    assert "onTerminalTrouble?(" in fetch
+    assert "RelayChannel.Trouble.cutShort" in fetch
+    assert "PhoneTerminalPane.olderMacSentence" in fetch
+    ask = _block(src, "func askTerminalAgain(")
+    assert "terminalUnsupported = false" in ask
+    assert "watchTerminal(session)" in ask
+    assert "await self.fetchTerminalBytes()" in ask
 
 
 def test_the_size_readout_is_observed_state_and_not_a_reference():
@@ -364,9 +410,10 @@ def test_the_pane_speaks_as_one_element_and_names_its_size_buttons():
     view = _block(pane, "struct PhoneTerminalPane")
     assert ".accessibilityElement(children: .ignore)" in view
     assert ".accessibilityLabel(spoken)" in view
-    assert 'accessibilityLabel("Smaller terminal text")' in view
-    assert 'accessibilityLabel("Larger terminal text")' in view
     assert '@AppStorage("terminalFontSize")' in view
+    # The two sizes are named entries in the terminal bar's menu.
+    menu = _block(_read(DETAIL), "private func terminalMenu(")
+    assert 'title: "Smaller text"' in menu and 'title: "Larger text"' in menu
     speak = _block(_block(pane, "final class Coordinator"), "private func speak()")
     assert "getLine(row: row)" in speak
     assert "translateToString(trimRight: true)" in speak
@@ -380,92 +427,56 @@ def test_a_hosted_row_draws_the_pane_outside_the_scroll_view():
     detail = _read(DETAIL)
     gate = _block(detail, "private var hostedTerminal: Bool")
     assert "agent.ownTerminal && client.snapshot.board.terminalSupported" in gate
-    hosted = _block(detail, "var body: some View")
-    assert "PhoneTerminalPane(" not in hosted
-    assert "PhoneAgentScreenBar(screen: $screen" in hosted
+    assert "PhoneTerminalPane(" not in _block(detail, "var body: some View")
     cover = _block(detail, "private var terminalCover: Binding<Bool>")
-    assert "DetailTab.terminalAttached(hosted: hostedTerminal, tab: hostedTab)" in cover
+    assert "AgentScreen.terminalAttached(hosted: hostedTerminal, screen: screen)" in cover
     screen = _block(detail, "private var terminalScreen: some View")
-    assert "PhoneTerminalPane(agent: agent, client: client)" in screen
-    # Full-screen terminal stays a sibling of the strip, outside its scroll.
-    strip = _block(screen, "ScrollView {")
-    assert "PhoneTerminalPane" not in strip
-    assert screen.index("ScrollView {") < screen.index("PhoneTerminalPane(")
+    assert "PhoneTerminalPane(agent: agent, client: client," in screen
+    assert "ScrollView" not in screen
     assert ".safeAreaInset(" not in detail
     assert "ScrollViewReader" not in detail
     assert "DragGesture(" not in detail
 
 
 def test_the_strip_above_the_terminal_is_folded_by_default():
-    """The tab is for the screen. With the emulator's keyboard up, an
-    always-open strip of controls left the terminal a sliver under its own
-    header (seen 2026-09-12); now the strip is one line until a tap or an
-    arriving ask opens it, and the opened strip is still bounded."""
+    """The screen is for the terminal: one slim bar, and only where the
+    agent asks something one line more, whose Answer goes to the sheet."""
     detail = _read(DETAIL)
-    assert "@State private var stripOpen = false" in detail
     screen = _code(_block(detail, "private var terminalScreen: some View"))
-    assert "if stripOpen {" in screen
-    strip = _block(screen, "if stripOpen {")
-    assert "ScrollView {" in strip
-    assert "PhoneTerminalPane" not in strip
-    assert "Self.hostedStripMaxHeight" in strip
-    # Done and the fold share one row: the terminal pays for neither twice.
-    assert screen.index('Text("Done")') < screen.index("stripOpen.toggle()")
-    assert "TerminalStrip.foldLabel(open: stripOpen" in screen
-    # An ask opens it by itself; nothing else does.
-    assert ".onChange(of: TerminalStrip.needsPress(" in screen
-    assert "if needs { stripOpen = true }" in screen
-    assert screen.count("stripOpen = true") == 1
+    assert "TerminalStrip.needsPress(" in screen and "askLine" in screen
+    assert screen.index("TerminalPagesHeader(") < screen.index("PhoneTerminalPane(")
+    line = _code(_block(detail, "private var askLine: some View"))
+    assert "asks you something" in line
+    assert line.index("rawReturn = .main") < line.index("dismissTerminal()")
     rules = _code(_block(detail, "enum TerminalStrip"))
     assert "static func needsPress(prompts: Int, questions: Int) -> Bool" in rules
     assert "prompts > 0 || questions > 0" in rules
-    assert "static func foldLabel(open: Bool, prompts: Int, questions: Int) -> String" in rules
-    # The opened strip may never take the screen back.
-    assert "static let hostedStripMaxHeight: CGFloat = 200" in detail
-    assert "static let hostedStripMaxHeightLarge: CGFloat = 320" in detail
     tests = _read(PHONE.parent / "BobPhoneTests" / "TerminalFramingTests.swift")
     assert "final class TerminalStripTests" in tests
     assert "TerminalStrip.needsPress(prompts: 1, questions: 0)" in tests
 
 
 def test_the_reply_box_still_yields_to_the_terminal():
+    """The sheet draws no reply box, so nothing competes with the terminal's
+    keyboard: it comes up only where the Mac takes typing."""
     detail = _read(DETAIL)
     gate = _block(detail, "private var terminalInputHere")
     assert "agent.ownTerminal && agent.canTerminalInput" in gate
     assert "client.snapshot.board.terminalStreamSupported" in gate
-    assert "terminalWins: terminalInputHere" in detail
-    box = _read(PHONE / "AnswerBox.swift")
-    assert "terminalWins: Bool = false" in box
-    assert "&& !terminalWins" in box
+    assert "keyboardOnOpen: terminalInputHere" in detail
     needs_you = _read(PHONE / "NeedsYouView.swift")
     assert "AnswerBox(" not in needs_you
-    assert "terminalWins" not in needs_you
 
 
 def test_the_terminal_tab_draws_no_second_copy_of_the_message():
-    """The last message and the live screen are two tabs now, never one
-    above the other. So `body(for:)` no longer special-cases a hosted row —
-    it is drawn on the Details tab, where there is no terminal on screen to
-    duplicate — and `hostedBody` itself draws no message document."""
-    detail = _read(DETAIL)
-    body = _block(detail, "private func body(for agent: Agent)")
+    """The last message and the live screen are never one above the other:
+    `body(for:)` is Details', and the terminal screen draws no message."""
+    facts = _read(PHONE / "AgentFactsView.swift")
+    body = _block(facts, "private func body(for agent: Agent)")
     assert "agent.ownTerminal" not in body
-    hosted = _code(_block(detail, "var body: some View"))
-    assert "body(for: agent)" not in hosted
-    details = _code(_block(detail, "private var detailsScreen: some View"))
-    assert "rest" in details
-    rest = _code(_block(detail, "private var rest: some View"))
-    assert "body(for: agent)" in rest
-    terminal = _code(_block(detail, "private var terminalScreen: some View"))
-    assert "body(for: agent)" not in terminal
-    # The still and the name are Main's page now, the first tab; Details
-    # starts at the question. It is not a second copy of the facts
-    # (`elsewhereTerminal` stays in `rest`).
-    assert "identity" not in details
-    main = _code(_block(detail, "private var mainScreen: some View"))
-    assert "identity" in main
-    assert hosted.index("PhoneAgentScreenBar(") < hosted.index("mainScreen")
-    assert "elsewhereTerminal" not in details
+    assert "body(for: agent)" in _code(_block(facts, "private var rest: some View"))
+    terminal = _code(_block(_read(DETAIL), "private var terminalScreen: some View"))
+    assert "lastSummary" not in terminal and "lastText" not in terminal
 
 
 def test_watching_starts_on_appear_and_stops_on_disappear():
@@ -474,11 +485,11 @@ def test_watching_starts_on_appear_and_stops_on_disappear():
     assert "client.watchTerminal(nil)" in detail
     # Both call sites are one helper now, and the helper asks the tab.
     watch = _code(_block(detail, "private func syncWatch()"))
-    assert "DetailTab.terminalAttached(hosted: hostedTerminal, tab: hostedTab)" in watch
+    assert "AgentScreen.terminalAttached(hosted: hostedTerminal, screen: screen)" in watch
     assert "client.watchTerminal(agent.sessionId)" in watch
     assert "client.watchTerminal(nil)" in watch
     # The cover reasserts the watch when UIKit hides its presenting view.
-    # Five call sites, plus the arrival call in `.onChange(of: coverSession)`:
+    # Six call sites, the one in `.onChange(of: coverSession)` among them:
     # paging the cover to another agent re-asks the one watched stream.
     assert detail.count("syncWatch()") == 6
     cover = _code(_block(detail, ".fullScreenCover(isPresented: terminalCover)"))
@@ -490,7 +501,7 @@ def test_watching_starts_on_appear_and_stops_on_disappear():
     assert "func claimKeyboard()" in pane
     assert "view?.resignFirstResponder()" in pane
     assert "if !terminalCover.wrappedValue { client.watchTerminal(nil) }" in detail
-    assert ".onChange(of: hostedTab)" in detail
+    assert ".onChange(of: screen)" in detail
 
 
 def test_the_comm_tab_never_takes_the_terminal():

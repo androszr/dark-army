@@ -317,6 +317,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case PhoneActions.prepareCard: return "Prepare a card"
         case PhoneActions.inboxAck: return "Acknowledge a Needs you item"
         case PhoneActions.boardManualClear: return "Mark a check done"
+        case PhoneActions.boardManualOutcome: return "Record a check"
         case PhoneActions.boardDecisionAnswer: return "Answer a decision"
         case PhoneActions.chiefQueueAnswer: return "Answer a queued question"
         case PhoneActions.chiefQueueSnooze: return "Snooze a queued question"
@@ -337,6 +338,10 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// say *which* card or *which* agent. `scope` is the id `post` resolved
     /// — already on the record and, until now, drawn nowhere.
     var subject: String {
+        // A verdict is aimed at a file: its folder names the check.
+        if action == PhoneActions.boardManualOutcome, let path = fields["path"], !path.isEmpty {
+            return URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent
+        }
         let id = fields["card_id"] ?? fields["session_id"] ?? scope
         guard !id.isEmpty, !id.hasPrefix("verb:"),
               !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:"),

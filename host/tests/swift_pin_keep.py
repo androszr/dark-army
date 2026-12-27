@@ -25,7 +25,6 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     # CLAUDE.md, *Shared rules are byte-pinned across clients*.
     "BoardRowFold": (_T + "test_board_rows.py",),
     "BoardEpics": (_T + "test_board_epics_pin.py",),
-    "DetailTab": (_T + "test_detail_tabs.py",),
     "TerminalWhereabouts": (_T + "test_detail_tabs.py",),
     "CardSections": (_T + "test_card_sections.py",),
     "CardTimeline": (_T + "test_card_timeline.py",),
@@ -55,9 +54,11 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     "AnotherPass": (_T + "test_change_request.py",),
     "RefusalRecovery": (_T + "test_refusal_recovery.py",),
     "AgentStateMark": (_T + "test_agent_state_mark.py",),
+    "WorkRoad": (_T + "test_work_road.py",),
     "WorkInHand": (_T + "test_work_in_hand_swift.py",),
     "BoardQueueLine": (_T + "test_board_queue_column.py",),
     # The other invariants a Swift-reading test guards.
+    "DetailTab": (_T + "test_detail_tabs.py",),
     "CardActionWeight": (_T + "test_card_action_weight.py",
                          _T + "test_phone_parity_verbs.py"),
     "product name": (_T + "test_product_name.py",),
@@ -70,12 +71,17 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
         _T + "test_phone_writes.py",
         _T + "test_terminal_socket.py",
         _T + "test_terminal_stream.py",
+        _T + "test_source_conventions.py::"
+        "test_the_panel_sends_x_bob_token_and_never_authorization",
     ),
     "CommRules": (_T + "test_comm_rules.py",),
     "CommChat": (_T + "test_comm_chat.py",),
     "CyberField": (_T + "test_cyber_field.py",),
     "RunFigures": (_T + "test_run_figures.py",),
     "CardMerge": (_T + "test_card_merge_rule.py",),
+    "CardStateRule": (_T + "test_mac_board_cards.py",),
+    "CardCheckRule": (_T + "test_mac_board_cards.py",),
+    "CardVerbWords": (_T + "test_mac_board_cards.py",),
 }
 
 #: What a pin's text must contain to be said to name the rule, where the

@@ -2,8 +2,8 @@
 processor are, how full its memory is, and how quickly the internet answers.
 
 Published as the omittable `vitals` section of `ApiServer.state()`, beside
-`power`, for the Mac panel's dashboard and the phone's Fleet tab
-(`docs/phone-contract.md`, *The Fleet tab names the Mac's vitals*).
+`power`, for the Mac panel's dashboard and the phone's Your Mac
+(`docs/phone-contract.md`, *Your Mac names the Mac's vitals*).
 
 Read on the snapshot executor, never on the loop
 (`BobDaemon._vitals_refresh`), at most once per `VITALS_INTERVAL`.

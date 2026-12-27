@@ -24,6 +24,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_setup import commit_all, copy_repo
+
 ROOT = Path(__file__).resolve().parents[2]
 TRIAL_DIR = ROOT / "host" / "tests" / "fixtures" / "brief_packet"
 TOOL = TRIAL_DIR / "packet_trial.py"
@@ -132,9 +134,9 @@ def _git(repo: Path, *args):
                            "-c", "commit.gpgsign=false", *args], check=True, capture_output=True, text=True).stdout
 
 
-@pytest.fixture
-def mini(tmp_path):
-    repo = tmp_path / "mini"
+@pytest.fixture(scope="module")
+def _mini_template(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("mini-template")
     (repo / ".claude" / "agents").mkdir(parents=True)
     for role in ROLES.values():
         shutil.copy(ROOT / ".claude" / "agents" / f"{role}.md", repo / ".claude" / "agents")
@@ -148,9 +150,12 @@ def mini(tmp_path):
     (answers / "labels.json").write_text("{}")
     (repo / "plans").mkdir()
     (repo / "plans" / "2026-12-24-helpers-stop-rereading-briefs.md").write_text("plan\n")
-    subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    _git(repo, "add", "-A", "-f")
-    _git(repo, "commit", "-q", "-m", "one")
+    return commit_all(repo)
+
+
+@pytest.fixture
+def mini(tmp_path, _mini_template):
+    repo = copy_repo(_mini_template, tmp_path / "mini")
     fixtures = tmp_path / "fixtures"
     for n in ROLES:
         d = fixtures / f"scenario-{n}"

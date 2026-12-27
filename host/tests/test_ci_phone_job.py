@@ -214,6 +214,15 @@ def test_the_phone_job_caches_packages_and_derived_data():
     assert body.index("actions/cache@") < body.index("xcodebuild test \\")
 
 
+def test_the_phone_suite_runs_on_one_phone_everywhere():
+    scheme = (REPO_ROOT / "ios/BobPhone.xcodeproj/xcshareddata/xcschemes/BobPhone.xcscheme"
+              ).read_text(encoding="utf-8")
+    bundles = re.findall(r"<TestableReference(.*?)>", scheme, re.S)
+    assert len(bundles) == 2
+    assert all('parallelizable="NO"' in attributes for attributes in bundles)
+    assert "-parallel-testing-enabled NO" in REUSABLE.read_text(encoding="utf-8")
+
+
 def test_the_gate_and_testflight_watch_the_reusable_file():
     assert "phone-tests" in _job("changes")
     assert r"(tests|phone-tests)\.yml$" in _job("changes")

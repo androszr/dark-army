@@ -36,8 +36,8 @@ enum SettingsHomes {
         ], ordered: true),
         SettingsHome(section: .general, heading: "Voice", patterns: [
             "submenu:talk", "submenu:dictation", "toggle:set_talk_enabled",
-            "toggle:set_talk_to_chief", "toggle:set_speak_replies",
-            "custom:recordTalkShortcut", "custom:openPrivacySettings", "info:talk-clash",
+            "toggle:set_talk_to_chief", "custom:recordTalkShortcut",
+            "custom:openPrivacySettings", "info:talk-clash",
             "info:talk-registration", "info:talk-consent", "custom:recordShortcut",
             "info:macwhisper", "send:open_accessibility_settings",
         ], ordered: true),
@@ -57,9 +57,11 @@ enum SettingsHomes {
             "toggle:set_channel", "toggle:set_auto_compact", "toggle:set_limit_resume",
             "toggle:set_repo_facts_enabled", "toggle:set_stuck_turn_enabled",
             "toggle:set_stuck_nudge_enabled", "toggle:set_tool_suggestions_enabled",
+            "submenu:suite-parallel", "pick:set_suite_parallel:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "Finishing", patterns: [
             "toggle:set_board_close_terminal", "toggle:set_fast_track",
+            "toggle:set_factory_fixes",
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [

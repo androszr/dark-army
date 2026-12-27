@@ -42,6 +42,8 @@ def lock(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(path))
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_HELD", raising=False)
     monkeypatch.delenv("DARK_ARMY_SUITE_LOCK_TIMEOUT", raising=False)
+    # A Review & merge helper runs this suite too.
+    monkeypatch.delenv("BOB_COMPANION_ORIGIN", raising=False)
     return path
 
 
@@ -268,6 +270,30 @@ def _queued(lock: Path, marks: Path, name: str, *flags: str) -> subprocess.Popen
     return proc
 
 
+def _suspend(proc: subprocess.Popen, lock: Path) -> None:
+    """Suspend a waiter between two of its looks. A stop signal lands late on a
+    busy Mac: the waiter may still freshen its ticket, or freeze in the middle
+    of a look holding the turn lock, which nobody gets past. So wait until it
+    has really stopped, and let it go on when it holds that lock."""
+    def stopped() -> bool:
+        state = subprocess.run(["/bin/ps", "-o", "state=", "-p", str(proc.pid)],
+                               capture_output=True, text=True, timeout=30).stdout
+        return state.strip().startswith("T")
+
+    def between_looks() -> bool:
+        proc.send_signal(signal.SIGSTOP)
+        _until(stopped, timeout=60)
+        with open(str(lock) + ".turn", "a+") as turn:
+            try:
+                fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                proc.send_signal(signal.SIGCONT)
+                return False
+
+    _until(between_looks, timeout=60)
+
+
 def _started(marks: Path) -> list:
     if not marks.is_file():
         return []
@@ -336,7 +362,7 @@ def test_order_a_suspended_waiter_is_passed_over_not_removed(lock, tmp_path):
     try:
         stopped = _queued(lock, marks, "a")
         (name,) = _tickets(lock)
-        stopped.send_signal(signal.SIGSTOP)
+        _suspend(stopped, lock)
         old = time.time() - 120
         os.utime(_queue(lock) / name, (old, old))
         second = _queued(lock, marks, "b")
@@ -507,6 +533,59 @@ def test_a_stuck_run_takes_the_grandchild_left_to_launchd(lock, tmp_path):
     _until(lambda: _gone(int(pid_file.read_text())), 5)
 
 
+def test_a_grandchild_whose_parent_no_look_ever_saw_is_still_the_runs(lock, tmp_path,
+                                                                      monkeypatch):
+    """On a loaded Mac one `ps` takes seconds: the parent came and went
+    between two looks, and its child was left running after the end."""
+    tool = _load()
+    pid_file, go = tmp_path / "grandchild", tmp_path / "go"
+    middle = ("import os, subprocess, time; p = subprocess.Popen(['sleep', '120']); "
+              "open(%r, 'w').write('%%d\\n' %% p.pid); "
+              "[time.sleep(0.05) for _ in range(2000) if not os.path.exists(%r)]"
+              % (str(pid_file), str(go)))
+    top = ("import subprocess, sys, time; subprocess.run([sys.executable, '-c', %r]); "
+           "time.sleep(120)" % middle)
+    listing, grandchild = tool.read_ps, []
+
+    def slow_ps():
+        """The first listing is asked for once launchd has the grandchild."""
+        if not grandchild:
+            _until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 60)
+            pid = int(pid_file.read_text())
+            _until(lambda: pid in watch.noted, 60)
+            go.touch()
+            _until(lambda: (listing() or {}).get(pid, (0,))[0] == 1, 60)
+            grandchild.append(pid)
+        return listing()
+
+    monkeypatch.setattr(tool, "read_ps", slow_ps)
+    proc = subprocess.Popen([sys.executable, "-c", top])
+    watch = tool.Watch(proc.pid, idle_limit=2, run_limit=0, memory_limit=0,
+                       started=time.monotonic())
+    try:
+        assert tool.watch_run(proc, watch, "unit")[1] == "stuck"
+        _until(lambda: _gone(grandchild[0]), 5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if grandchild and not _gone(grandchild[0]):
+            os.kill(grandchild[0], signal.SIGKILL)
+
+
+def test_a_programs_birth_reads_as_ps_prints_it():
+    tool = _load()
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        parent, start = tool.birth(child.pid)
+        assert (parent, start) == tool.read_ps()[child.pid][:2]
+        assert child.pid in tool.children_of(os.getpid())
+    finally:
+        child.kill()
+        child.wait()
+    assert tool.birth(child.pid) is None and tool.children_of(child.pid) == []
+
+
 def test_a_stuck_run_leaves_another_program_of_the_same_name_alone(lock, tmp_path):
     outside = subprocess.Popen(["sleep", "60"])
     try:
@@ -534,9 +613,9 @@ def test_a_stuck_rule_turned_off_leaves_a_quiet_run_alone(lock):
 def test_the_stuck_and_over_time_limits_are_the_documented_ones():
     tool = _load()
     assert (tool.IDLE_LIMIT, tool.IDLE_CPU, tool.RUN_LIMIT, tool.PYTEST_RUN_LIMIT,
-            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 900.0, 1800.0, 12.0, 10.0)
+            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 1200.0, 1800.0, 12.0, 10.0)
     assert tool.run_limit_for(["python", "-m", "pytest", "-q"]) == 1800.0
-    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 900.0
+    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 1200.0
 
 
 def test_the_phone_release_build_outlasts_its_own_limit_before_it_is_over_time():
@@ -624,9 +703,9 @@ FAKE_XCODEBUILD = """#!/bin/sh
 printf '%s\\n' "$*" >> "$CALLS"
 n=$(($(wc -l < "$CALLS")))
 case "$MODE" in
-  freeze-once) [ $n -eq 1 ] && exec sleep 60 ;;
-  freeze-twice) exec sleep 60 ;;
-  red-retry) [ $n -eq 1 ] && exec sleep 60; exit 3 ;;
+  freeze-once) [ $n -eq 1 ] && exec sleep 110 ;;
+  freeze-twice) exec sleep 110 ;;
+  red-retry) [ $n -eq 1 ] && exec sleep 110; exit 3 ;;
 esac
 exit 0
 """
@@ -664,7 +743,8 @@ def phone_fakes(lock, tmp_path, monkeypatch):
             monkeypatch.setenv(key, value)
         command = command or ("xcodebuild", "test", "-destination",
                               "platform=iOS Simulator,name=iPhone 17")
-        done = _run("--idle-limit", "2", "--label", "phone", "--", *command, timeout=60)
+        # Room for a loaded Mac: a fake that ends by itself needs over 2 s there.
+        done = _run("--idle-limit", "6", "--label", "phone", "--", *command, timeout=120)
         return done, (calls.read_text().splitlines() if calls.exists() else [])
 
     go.devices = devices
@@ -756,7 +836,7 @@ def test_the_record_holds_a_wait_and_never_the_command(lock, tmp_path):
     assert gave_up["ended"] == "gave_up" and gave_up["wait_s"] >= 2 and gave_up["held_s"] == 0
     assert own["ended"] == "own" and own["code"] == 4 and own["cwd"] == os.getcwd()
     assert set(own) == {"v", "at", "label", "cwd", "wait_s", "held_s", "device", "ended",
-                        "tries", "code", "quiet_s", "peak_gb"}
+                        "tries", "code", "quiet_s", "peak_gb", "key", "joined"}
     assert (lock.parent / "suite-runs.jsonl").stat().st_mode & 0o777 == 0o600
 
 
@@ -906,7 +986,7 @@ def test_front_does_not_wait_for_a_suspended_builder(lock, tmp_path):
     try:
         builder = _join(lock, marks, "b0")
         name = _ticket_of(lock, builder)
-        builder.send_signal(signal.SIGSTOP)
+        _suspend(builder, lock)
         old = time.time() - 120
         os.utime(_queue(lock) / name, (old, old))
         front = _join(lock, marks, "f0", "--front")
@@ -961,7 +1041,7 @@ def test_front_checks_again_under_the_lock_and_gives_it_back(lock, monkeypatch):
     def holder(fd):
         reads.append(1)
         # Unknown while joining and looking; front once the lock is taken.
-        return {} if len(reads) <= 2 else {"front": True}
+        return {} if len(reads) <= 2 else {"front": True, "since": 1}
 
     monkeypatch.setattr(tool, "holder", holder)
     fd = os.open(str(lock), os.O_RDWR | os.O_CREAT, 0o600)
@@ -1126,7 +1206,7 @@ def test_an_app_left_open_and_still_ends_stuck(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("command, limit", [
-    (["xcodebuild", "test"], 900.0),
+    (["xcodebuild", "test"], 1200.0),
     (["python3", "tools/phone_look_pictures.py"], 1800.0),
 ], ids=["phone", "pictures"])
 def test_a_busy_app_never_holds_the_run_past_its_over_time_limit(monkeypatch, tmp_path,
@@ -1155,6 +1235,23 @@ def test_the_destination_is_read_from_the_programs_own_arguments():
     assert read(_TEST + PHONE_DEST + " CODE_SIGNING_ALLOWED=NO") == (set(), {"iPhone Air"})
     assert read(_TEST + "-destination platform=iOS Simulator,id=AB"
                 " EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64") == ({"AB"}, set())
+
+
+@pytest.mark.parametrize("args, name, counted", [
+    (PHONE_DEST, "Clone 2 of iPhone Air", True),
+    (PHONE_DEST, "Clone 2 of iPhone 17", False),
+    ("-destination platform=iOS Simulator,id=AB", "Clone 1 of iPhone Air", True),
+])
+def test_a_copy_xcode_made_of_the_phone_counts_as_the_phone(tmp_path, args, name, counted):
+    tool = _load()
+    folder = tmp_path / "XCTestDevices/COPY"
+    folder.mkdir(parents=True)
+    (folder / "device.plist").write_bytes(plistlib.dumps({"name": name, "UDID": "COPY"}))
+    program = f"{folder}/data/Containers/Bundle/Application/CD/BobPhone.app/BobPhone"
+    found = tool.SIMULATOR_APP.match(program)
+    watch = tool.Watch(1, 300.0, 0.0, 0.0, 0.0)
+    assert watch._on(tool.phones_in(_TEST + args), found.group("udid"),
+                     found.group("phone")) is counted
 
 
 def test_the_table_names_the_program_of_every_row_spaces_and_all(monkeypatch):
@@ -1189,10 +1286,13 @@ def test_end_to_end_only_the_runs_own_phone_keeps_it_from_being_stuck(lock, tmp_
                                                                       udid, code):
     # The limit leaves a loaded Mac room: the app needs 1 s of processor time
     # in any 10 s. `xcodebuild` alone would be ended well before it finishes.
+    # The stuck case ends about 10 s in; its sleep is long because one look at
+    # the programs that comes back empty rightly starts the 10 s again.
     app = subprocess.Popen(_pretend(_app(tmp_path, udid), _SPIN % 60))
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 25"),
-                    timeout=90)
+        done = _run("--idle-limit", "10", "--",
+                    *_pretend_xcodebuild(tmp_path, "sleep %d" % (120 if code else 25)),
+                    timeout=180)
     finally:
         app.kill()
         app.wait()
@@ -1203,8 +1303,8 @@ def test_end_to_end_an_app_that_exits_lets_a_hanging_xcodebuild_be_ended(lock, t
     app = subprocess.Popen(_pretend(_app(tmp_path, UDID), _SPIN % 15))
     started = time.monotonic()
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 90"),
-                    timeout=90)
+        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 170"),
+                    timeout=180)  # an empty look starts the 10 s again, as above
     finally:
         app.kill()
         app.wait()
@@ -1485,9 +1585,310 @@ def test_a_wait_that_runs_out_says_what_to_do_next(lock):
         done = _run("--timeout", "1", "--", "true")
     finally:
         held.close()
-    assert ("suite lock: run the same command once more; if that wait runs out too, stop and "
-            "report it. No retry loop: a call moved to the background keeps its place") \
-        in done.stderr
+    assert ("suite lock: start the same command again: its place is kept for 15 minutes. "
+            "A slow line is no failure and no reason to stop (waited 0h 0m of at most "
+            "3h 0m); a call moved to the background keeps its place") in done.stderr
+
+
+# --- a run that comes back keeps its place -----------------------------------------
+
+
+def _gives_up(lock: Path, command: list) -> subprocess.CompletedProcess:
+    held = _hold(lock)
+    try:
+        done = _run("--timeout", "1", "--", *command)
+    finally:
+        held.close()
+    assert done.returncode == 75, done.stderr
+    return done
+
+
+def _cut_off(lock: Path, command: list) -> None:
+    held = _hold(lock)
+    try:
+        proc = _wrapper("--", *command)
+        _until(lambda: _ticket_of(lock, proc))
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=60)
+    finally:
+        held.close()
+    assert proc.returncode == 75
+
+
+def _age_rows(lock: Path, seconds: float) -> None:
+    rows = _rows(lock)
+    for row in rows:
+        row["at"] -= seconds
+    (lock.parent / "suite-runs.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in rows))
+
+
+def _comes_back_after_two_joined(lock: Path, marks: Path, away: float = 0.0,
+                                 tool: Path = TOOL, cut: bool = False) -> list:
+    """`back` waits in vain, two others join, `back` is started again. The
+    order in which the three then run."""
+    command = _mark(marks, "back")
+    (_cut_off if cut else _gives_up)(lock, command)
+    if away:
+        _age_rows(lock, away)
+    held = _hold(lock)
+    try:
+        others = [_join(lock, marks, name, tool=tool) for name in ("a", "b")]
+        back = _join_command(lock, command)
+    finally:
+        held.close()
+    _finish(back, *others)
+    _no_overlap(marks)
+    return _started(marks)
+
+
+def _join_command(lock: Path, command: list) -> subprocess.Popen:
+    proc = _wrapper("--", *command)
+    _until(lambda: _ticket_of(lock, proc) or proc.poll() is not None)
+    return proc
+
+
+@pytest.mark.parametrize("cut", [False, True], ids=["gave-up", "sigterm"])
+def test_keeps_place_a_returned_run_goes_first(lock, tmp_path, cut):
+    marks = tmp_path / "marks"
+    assert _comes_back_after_two_joined(lock, marks, cut=cut) == ["back", "a", "b"]
+    mine = [r for r in _rows(lock) if r.get("kept")]
+    assert len(mine) == 1 and mine[0]["ended"] == "own"
+    first = _rows(lock)[0]
+    assert mine[0]["joined"] == first["joined"] and isinstance(first["joined"], int)
+    assert mine[0]["key"] == first["key"] and re.match(r"^[0-9a-f]{16}$", first["key"])
+    # This wait alone, not the time since it first joined.
+    assert mine[0]["wait_s"] < 30
+
+
+def test_keeps_place_not_after_15_minutes(lock, tmp_path):
+    marks = tmp_path / "marks"
+    assert _comes_back_after_two_joined(lock, marks, away=1000.0) == ["a", "b", "back"]
+    assert not any(r.get("kept") for r in _rows(lock))
+
+
+def test_keeps_place_holds_nobody_up_when_never_reclaimed(lock, tmp_path):
+    _gives_up(lock, ["true"])
+    assert _tickets(lock) == []
+    started = time.monotonic()
+    assert _run("--", "true").returncode == 0
+    assert time.monotonic() - started < 15
+
+
+def test_keeps_place_and_says_so(lock):
+    _gives_up(lock, ["true"])
+    done = _run("--", "true")
+    assert re.search(r"suite lock: back in its place in the line, first joined "
+                     r"\d\d:\d\d:\d\d", done.stderr)
+
+
+def test_keeps_place_for_one_run_at_a_time(lock, tmp_path):
+    """A second identical start, while the first is back in the line, joins at
+    the end."""
+    marks = tmp_path / "marks"
+    command = _mark(marks, "same")
+    _gives_up(lock, command)
+    held = _hold(lock)
+    try:
+        first = _join_command(lock, command)
+        other = _join(lock, marks, "other")
+        second = _join_command(lock, command)
+        names = [_ticket_of(lock, p) for p in (first, other, second)]
+        assert names == sorted(names), names
+    finally:
+        held.close()
+    _finish(first, other, second)
+
+
+def _record(lock: Path, *rows: dict) -> None:
+    (lock.parent / "suite-runs.jsonl").write_text("".join(
+        r if isinstance(r, str) else json.dumps(r) + "\n" for r in rows))
+
+
+def _gave(key: str, joined, at: float, ended: str = "gave_up") -> dict:
+    return {"v": 1, "at": at, "wait_s": 0.0, "held_s": 0.0, "ended": ended,
+            "code": 75, "key": key, "joined": joined}
+
+
+def test_keeps_place_by_the_newest_row(lock):
+    tool = _load()
+    now = time.time()
+    joined = int((now - 7200) * 1e9)
+    key = tool.place_key(["true"], "/w")
+    keeps = lambda: tool.kept_place(lock, key, now)
+    assert keeps() is None  # no record
+    _record(lock, _gave(key, joined, now - 10))
+    assert keeps() == joined
+    _record(lock, _gave(key, joined, now - 10, "left"), "not json\n", "[1]\n")
+    assert keeps() == joined
+    refused = {"v": 1, "at": now - 5, "ended": "refused", "code": 77}
+    _record(lock, _gave(key, joined, now - 10), refused)
+    assert keeps() == joined  # a refused row has no key
+    for rows in ([_gave(key, joined, now - 10), _gave(key, joined, now - 5, "own")],
+                 [_gave(key, joined, now - 901)],
+                 [_gave(key, str(joined), now - 10)],
+                 [_gave(key, float(joined), now - 10)],
+                 [_gave(key, int((now + 60) * 1e9), now - 10)],
+                 [_gave(key, int((now - 90000) * 1e9), now - 10)],
+                 [_gave(tool.place_key(["true"], "/other"), joined, now - 10)],
+                 [_gave(tool.place_key(["false"], "/w"), joined, now - 10)]):
+        _record(lock, *rows)
+        assert keeps() is None, rows
+
+
+def test_keeps_place_not_once_taken_back(lock):
+    tool = _load()
+    now = time.time()
+    joined = int((now - 100) * 1e9)
+    key = tool.place_key(["true"], "/w")
+    _record(lock, _gave(key, joined, now - 10))
+    _queue(lock).mkdir()
+    ticket = tool.Ticket(_queue(lock), joined=joined)
+    assert ticket.name == "%020d-%d" % (joined, os.getpid())
+    ticket.write()
+    try:
+        assert tool.kept_place(lock, key, now) is None
+    finally:
+        ticket.remove()
+    assert tool.kept_place(lock, key, now) == joined
+
+
+def test_keeps_place_from_a_broken_record_nowhere_and_runs(lock):
+    (lock.parent / "suite-runs.jsonl").write_bytes(b"\xff\xfe{{{\n")
+    assert _run("--", "true").returncode == 0
+
+
+def test_keeps_place_key_ignores_only_the_build_folder(card_folder):
+    tool = _load()
+    phone = lambda folder: ["bash", "-c", PHONE_SCRIPT.replace('"$SCRATCH/build/phone"', folder)]
+    here = str(card_folder)
+    one = tool.place_key(phone("/a/build"), here)
+    assert one == tool.place_key(phone("/b/build"), here)
+    assert one == tool.place_key(phone("/b/build"), here + "/host")
+    assert one != tool.place_key(HOST_SUITE, here)
+    assert tool.place_key(["true"], here) != tool.place_key(["true"], here + "/host")
+
+
+def test_keeps_place_is_not_for_front_and_short_runs(lock, builds):
+    held = _hold(lock)
+    try:
+        front = builds("f0", "--front")
+        short = builds("s0")
+    finally:
+        held.close()
+    _finish(front, short)
+    for row in _rows(lock):
+        assert "key" not in row and "joined" not in row, row
+
+
+def test_keeps_place_and_front_still_goes_first(lock, tmp_path):
+    marks = tmp_path / "marks"
+    command = _mark(marks, "back")
+    _gives_up(lock, command)
+    held = _hold(lock)
+    try:
+        back = _join_command(lock, command)
+        front = _join(lock, marks, "f0", "--front")
+    finally:
+        held.close()
+    _finish(front, back)
+    assert _started(marks) == ["f0", "back"]
+
+
+@pytest.mark.parametrize("old", ["TICKETED_TOOL", "TICKETED_24"])
+def test_keeps_place_is_honoured_by_an_older_copy(lock, tmp_path, old):
+    tool = {"TICKETED_TOOL": TICKETED_TOOL, "TICKETED_24": TICKETED_24}[old]
+    marks = tmp_path / "marks"
+    assert _comes_back_after_two_joined(lock, marks, tool=tool) == ["back", "a", "b"]
+
+
+def test_keeps_place_still_shares_the_lock_with_the_oldest_copy(lock, tmp_path):
+    marks = tmp_path / "marks"
+    command = _mark(marks, "back")
+    _gives_up(lock, command)
+    held = _hold(lock)
+    try:
+        old = _either(OLD_TOOL, "--", *_mark(marks, "old"))
+        back = _join_command(lock, command)
+    finally:
+        held.close()
+    _finish(back, old)
+    _no_overlap(marks)
+    assert sorted(_started(marks)) == ["back", "old"]
+
+
+def test_keeps_place_beside_a_phone_run_never_another_host(lock, tmp_path):
+    """Two places: it pairs with the phone run, and never with another host."""
+    marks = tmp_path / "marks"
+    go = tmp_path / "go"
+    wait = ("[time.sleep(0.05) for _ in range(1200) if not os.path.exists(%r)]" % str(go))
+
+    def child(name, kind):
+        return [sys.executable, "-c",
+                "import os, time; f=open(%r,'a'); f.write('start %s\\n'); f.flush(); %s; "
+                "f.write('end %s\\n'); f.close()" % (str(marks), name, wait, name), kind]
+
+    # The room guard reads this Mac's load, so it is switched off.
+    driver = tmp_path / "driver.py"
+    driver.write_text(
+        "import importlib.util, sys\n"
+        "spec = importlib.util.spec_from_file_location('driven', %r)\n"
+        "tool = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(tool)\n"
+        "tool.room = lambda *a: None\n"
+        "sys.exit(tool.main(sys.argv[1:]))\n" % str(TOOL))
+
+    def start(command):
+        return _either(driver, "--", *command)
+
+    host = child("host", "pytest")
+    _gives_up(lock, host)
+    phone = start(child("phone", "simulator"))
+    _until(lambda: "phone" in _started(marks))
+    back = start(host)
+    _until(lambda: "host" in _started(marks))  # beside the phone run
+    second = start(child("second", "pytest"))
+    _until(lambda: _ticket_of(lock, second))
+    time.sleep(1.5)
+    assert "second" not in _started(marks)
+    go.touch()
+    _finish(phone, back, second)
+
+
+@pytest.mark.parametrize("waited, words", [
+    (3600, "start the same command again: its place is kept for 15 minutes. A slow line "
+           "is no failure and no reason to stop (waited 1h 0m of at most 3h 0m)"),
+    (10799, "(waited 2h 59m of at most 3h 0m)"),
+    (10920, "STILL WAITING: 3h 2m since it joined and nothing ran. Nothing is wrong with "
+            "the change: report it as still waiting, never as a failure, and start it "
+            "again later"),
+])
+def test_the_closing_line_of_a_still_waiting_run(waited, words):
+    tool = _load()
+    line = tool.next_step(int(1000 * 1e9), 1000 + waited)
+    assert line.startswith("suite lock: ") and words in line
+    assert line.endswith("a call moved to the background keeps its place")
+
+
+def test_a_still_waiting_run_counts_three_hours_since_it_first_joined(lock):
+    """Exit 75 both times; the total is measured from the first join."""
+    first = _gives_up(lock, ["true"])
+    assert "STILL WAITING" not in first.stderr
+    rows = _rows(lock)
+    rows[-1]["joined"] -= int(3 * 3600 * 1e9)
+    _record(lock, *rows)
+    again = _gives_up(lock, ["true"])
+    assert "suite lock: STILL WAITING: 3h 0m since it joined" in again.stderr
+
+
+def test_a_front_run_that_is_still_waiting_says_neither_line(lock):
+    held = _hold(lock)
+    try:
+        done = _run("--front", "--timeout", "1", "--", "true")
+    finally:
+        held.close()
+    assert done.returncode == 75
+    assert "STILL WAITING" not in done.stderr and "start the same command" not in done.stderr
 
 
 # --- a card's run allowance ------------------------------------------------------
@@ -1496,7 +1897,7 @@ CARD = "0a1b2c3d"
 GATE = REPO / ".claude/skills/buildidea/gate.sh"
 PLAYBACK = REPO / "host/tests/fixtures/suite_lock/card_runs_2026_12_24.jsonl"
 HOST_SUITE = [".venv/bin/pytest", "-q", "-n", "8", "-p", "no:cacheprovider"]
-PANEL_SUITE = ["sh", "-c", "swift build --build-tests && swift test --skip-build"]
+PANEL_SUITE = ["sh", "-c", "swift build --build-tests && python3 ../tools/panel_tests.py"]
 PHONE_SCRIPT = ('cd ios && xcodebuild test -project BobPhone.xcodeproj -scheme BobPhone '
                 '-destination "platform=iOS Simulator,name=iPhone Air" '
                 '-skipPackagePluginValidation -derivedDataPath "$SCRATCH/build/phone"')
@@ -1859,3 +2260,98 @@ def test_card_runs_playback_never_refuses_a_whole_suite_for_the_count(tmp_path, 
     suites = [a for a in _playback(tmp_path, first_row) if tool.suite_of(a[1])]
     assert suites
     assert not [a for a in suites if a[2] and a[2].startswith("CARD RUNS USED")]
+
+
+def test_a_reviews_runs_are_not_the_cards(lock, card_folder, monkeypatch):
+    _seed(lock, _card_rows(card_folder, 8, phone=True))
+    tool = _load()
+    say = (lock, NARROWED_PHONE, "phone", 0.0, 0.0, True)
+    assert tool.admitted(*say) is False
+    monkeypatch.setenv("BOB_COMPANION_ORIGIN", "card-review-merge|%s|" % CARD)
+    assert tool.admitted(*say) is True
+    row = tool._row("phone", 1.0, 0.0, "own", 0, command=tuple(NARROWED_PHONE))
+    assert row["review"] is True
+    _seed(lock, [row])
+    assert tool.card_tally(lock.parent, CARD)["phone"] == 8
+    _seed(lock, _card_rows(card_folder, 2, phone=True, ended="stuck", review=True))
+    assert tool.admitted(*say) is False
+
+
+# --- a quiet Mac while a merge is tested --------------------------------------------
+
+
+def test_merge_signal_a_front_runs_holder_line_has_the_documented_keys(lock):
+    read = "import sys; sys.stdout.write(open(%r).read())" % str(lock)
+    front = json.loads(_run("--front", "--", sys.executable, "-c", read).stdout)
+    assert set(front) == {"pid", "label", "kind", "since", "began", "cwd", "slowable", "front"}
+    assert front["front"] is True and front["slowable"] is True
+    assert isinstance(front["pid"], int) and isinstance(front["since"], int)
+    assert isinstance(front["began"], float) and isinstance(front["cwd"], str)
+    ordinary = json.loads(_run("--", sys.executable, "-c", read).stdout)
+    assert "front" not in ordinary and ordinary["slowable"] is True
+
+
+def test_merge_signal_a_front_row_says_what_was_slowed(lock):
+    assert _run("--front", "--", "true").returncode == 0
+    assert _run("--", "true").returncode == 0
+    front, ordinary = _rows(lock)
+    assert front["calm_s"] == 0 and front["calm_most"] == 0
+    assert "calm_s" not in ordinary and "slowed_s" not in ordinary
+
+
+def test_merge_signal_a_row_says_nothing_of_the_quiet_when_it_is_off(lock):
+    (lock.parent / "preferences.json").write_text('{"quiet_merges": false}')
+    assert _run("--front", "--", "true").returncode == 0
+    row = _rows(lock)[-1]
+    assert row["front"] is True
+    assert "calm_s" not in row and "calm_most" not in row
+
+
+SLOWED_DRIVER = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("suite_lock_slowed", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool._slowed_now
+tool._slowed_now = lambda lock: __import__("os").path.exists(sys.argv[2])
+sys.exit(tool.main(sys.argv[3:]))
+"""
+
+
+def _slowed_run(tmp_path, mark: Path, *args: str) -> subprocess.Popen:
+    (tmp_path / "driver.py").write_text(SLOWED_DRIVER)
+    return subprocess.Popen([sys.executable, str(tmp_path / "driver.py"), str(TOOL),
+                             str(mark), *args], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+
+
+@pytest.mark.parametrize("limit, script", [
+    (("--run-limit", "3"), "import time; time.sleep(6)"),
+    (("--idle-limit", "2"), "import time; time.sleep(6)"),
+], ids=["too-long", "stuck"])
+def test_slowed_run_time_does_not_count_and_the_limits_work_after(lock, tmp_path, limit, script):
+    mark = tmp_path / "slowed"
+    mark.touch()
+    proc = _slowed_run(tmp_path, mark, *limit, "--", sys.executable, "-c", script)
+    assert proc.wait(timeout=60) == 0
+    row = _rows(lock)[-1]
+    assert row["ended"] == "own" and row["slowed_s"] > 0
+    assert row["held_s"] >= 5  # the turn's own time is not shortened
+    mark.unlink()
+    proc = _slowed_run(tmp_path, mark, *limit, "--", sys.executable, "-c",
+                       "import time; time.sleep(60)")
+    assert proc.wait(timeout=60) == 76
+    assert "slowed_s" not in _rows(lock)[-1]
+
+
+def test_slowed_run_is_read_from_a_living_helpers_record(lock):
+    tool = _load()
+    record = Path(str(lock) + ".slowed")
+    assert tool._slowed_now(lock) is False
+    record.write_text(json.dumps({"pid": os.getpid(), "slowed": [[os.getpid(), "s"]]}))
+    assert tool._slowed_now(lock) is True
+    record.write_text(json.dumps({"pid": os.getpid(), "slowed": [[1, "s"]]}))
+    assert tool._slowed_now(lock) is False
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    record.write_text(json.dumps({"pid": dead.pid, "slowed": [[os.getpid(), "s"]]}))
+    assert tool._slowed_now(lock) is False

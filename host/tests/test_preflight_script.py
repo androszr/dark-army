@@ -243,17 +243,29 @@ NO_WRITES = ["sandbox-exec", "-p",
              "(version 1)(allow default)(deny file-write*)"]
 
 
+def _refused_writes(tmp_path):
+    """`subprocess.run` arguments under which bash can make no temp file, and
+    the command to put in front. A sandbox cannot nest: inside one (the sealed
+    fault check's box) its own refusal of the shared temporary folders is
+    used, with the two writable places bash would try taken away."""
+    if not subprocess.run(NO_WRITES + ["/usr/bin/true"],
+                          capture_output=True, timeout=60).returncode:
+        return NO_WRITES, {"cwd": tmp_path}
+    shut = tmp_path / "shut"
+    shut.mkdir(mode=0o500)
+    return [], {"cwd": shut, "env": dict(os.environ, TMPDIR=str(shut))}
+
+
 def test_refused_writes_do_not_lose_a_block(tmp_path):
     """macOS's bash 3.2 backs a here-string with a temp file: where writes are
     refused the findings vanish and a blocked plan passes."""
-    if subprocess.run(NO_WRITES + ["/usr/bin/true"],
-                      capture_output=True, timeout=60).returncode:
-        pytest.skip("sandbox-exec cannot be applied inside this sandbox")
+    front, how = _refused_writes(tmp_path)
+    how.update(stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    if subprocess.run(front + ["/bin/bash", "-c", "cat <<< kept"], **how).stdout:
+        pytest.skip("this sandbox neither nests nor refuses bash its temp file")
     script = _install(tmp_path)
     plan = _plan(tmp_path, "MARK\n")
-    done = subprocess.run(
-        NO_WRITES + ["/bin/bash", str(script), str(plan)], cwd=tmp_path,
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    done = subprocess.run(front + ["/bin/bash", str(script), str(plan)], **how)
     assert done.returncode == 1, done.stdout + done.stderr
     assert "BLOCK: marked" in done.stdout.splitlines()
 

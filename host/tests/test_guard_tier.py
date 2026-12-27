@@ -8,12 +8,14 @@ excused by name, and the marker really lands.
 from __future__ import annotations
 
 import ast
+import re
 import sys
 from pathlib import Path
 
-from tests import guard_tier
+from tests import guard_tier, tooling_tier
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 
 #: A word in a test file's name that makes it a safety test until somebody
 #: says otherwise. `lan` is a whole word (`test_plan_review.py` is no door);
@@ -93,6 +95,33 @@ def test_a_file_excused_from_safety_says_why():
         assert reason.strip(), name
 
 
+def test_every_protected_name_is_a_file_that_exists():
+    for name in sorted(guard_tier.PROTECTED_EXTRA):
+        assert name.startswith("test_") and (HERE / name).is_file(), name
+    for path in sorted(guard_tier.PROTECTED_CODE):
+        assert path.startswith("host/dark_army_") and (ROOT / path).is_file(), path
+    for path in sorted(guard_tier.PROTECTED_SWIFT):
+        assert path.startswith(("panel/Tests/", "ios/BobPhoneTests/")), path
+        assert path.endswith(".swift") and (ROOT / path).is_file(), path
+
+
+def test_the_protected_entries_hold_all_four_sources():
+    from tests import swift_pin_keep
+    files, nodes = swift_pin_keep.pin_index()
+    entries = guard_tier.protected_entries()
+    for names in (guard_tier.SAFETY, guard_tier.PROTECTED_EXTRA):
+        assert {"tests/" + name for name in names} <= entries
+    assert files | nodes <= entries
+    assert guard_tier.PROTECTED_SWIFT <= entries
+    assert "tests/test_claude_md_size.py" not in entries  # repo-wide is not protected
+
+
+def test_the_protected_lists_do_not_join_the_guard_set():
+    guarded = set(guard_tier.guard_entries())
+    assert not guard_tier.PROTECTED_SWIFT & guarded
+    assert "tests/test_refusals.py" not in guarded
+
+
 def test_the_guard_marker_is_applied_to_this_run(request):
     """`guard_tier.py` is in its own set, so the registered plugin marks this."""
     assert request.node.get_closest_marker("guard") is not None
@@ -133,3 +162,29 @@ def test_the_guard_share_of_the_suite_is_printed():
     files = {e.split("::")[0] for e in guard_tier.guard_entries()}
     print(f"guard set: {len(files)} of {everything} test files")
     assert len(files) < everything / 2, "past half, every small run is a full run"
+
+
+def test_the_timing_list_holds_a_few_single_tests_and_no_safety_test():
+    """A name on it stops guarding `main`, so what may be there is held here."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import landing_check as lc
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    assert len(lc.TIMING) <= lc.TIMING_MOST <= 8
+    pinned = guard_tier.protected_entries()
+    for name, why in lc.TIMING.items():
+        assert re.search(r"\d+ \w{3} 20\d\d|red in ", why) and len(why) > 40, name
+        if name.startswith("tests/"):
+            path, _, test = name.partition("::")
+            assert "def %s(" % test in (ROOT / "host" / path).read_text(encoding="utf-8")
+            # The two files that test our own locks are protected as files; one
+            # stopwatch in them guards nothing of the app.
+            own = path[len("tests/"):] in tooling_tier.PROTECTED_TOOLS
+            assert name not in pinned and (own or path not in pinned), name
+        else:
+            _bundle, kind, test = name.split("/")
+            (path,) = [p for app in ("panel/Tests", "ios") for p in
+                       (ROOT / app).glob("**/%s.swift" % kind)]
+            assert "func %s(" % test in path.read_text(encoding="utf-8")
+            assert str(path.relative_to(ROOT)) not in pinned, name

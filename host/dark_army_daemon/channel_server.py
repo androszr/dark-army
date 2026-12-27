@@ -109,8 +109,8 @@ VERBS = ("add_card", "close_card", "attach_plan", "nothing_to_plan",
          "tidy_cards", "propose_setting", "open_setting",
          "pilot_lessons_read", "pilot_lessons_write", "report_step",
          "start_card", "delegate", "queue_ask", "review_merge", "done_card",
-         "handoff_action", "fast_track", "speed_up", "change_waits",
-         "cancel_card", "waiting")
+         "handoff_action", "fast_track", "factory_fix", "speed_up", "change_waits",
+         "cancel_card", "waiting", "scout")
 
 
 def _known_name(name) -> str:
@@ -1347,8 +1347,11 @@ DELEGATE_MESSAGE_CHARS = 1640
 DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
-        "Hand one piece of work to Lead Agents ('mission', on Claude) or "
-        "Support Agents ('support', on the local model). It goes to a free "
+        "Hand one piece of work to Lead Agents ('mission', on Claude), "
+        "Support Agents ('support', on the local model) or Scout ('scout': "
+        "what he read, found or should read; one tab, no cards), or give the "
+        "Delivery Lead ('delivery') a question about how work flows, or its "
+        "answer: there is one, never cleared. It goes to a free "
         "tab, cleared first when it holds an earlier conversation; when "
         "every Lead Agents tab is busy and fewer than four are open, Dark "
         "Army opens one more and delivers it once it is up. The message "
@@ -1388,7 +1391,8 @@ DELEGATE_TOOL = {
     "inputSchema": {
         "type": "object",
         "properties": {
-            "target": {"type": "string", "enum": ["mission", "support"],
+            "target": {"type": "string",
+                       "enum": ["mission", "support", "delivery", "scout"],
                        "description": "Who does the work."},
             "message": {"type": "string",
                         "maxLength": DELEGATE_MESSAGE_CHARS,
@@ -1548,21 +1552,31 @@ REVIEW_MERGE_TOOL = {
         "fixes what it finds and merges when its verdict is SHIP. Every "
         "guard still applies, and presses on one project wait their turn "
         "in its line, one card at a time (in Dark Army's own checkout two "
-        "unrelated cards are reviewed side by side and still merge one at a "
-        "time). The Chief Agent or Lead Agents "
+        "unrelated cards are reviewed side by side, and all that are ready "
+        "land together by themselves, on one run of the tests). The Chief Agent or Lead Agents "
         "may call it, and need nobody's word: a Lead presses it on a finished "
         "card it follows or was handed, or that the person names in its tab, "
         "unless told to hold it. A STOP, a conflict or a failed check stays "
         "the person's. Each step reaches the Chief Agent in his briefings. "
-        "Give the card's id."
+        "Give the card's id — or, in Dark Army's own checkout, card_ids: two "
+        "to four finished cards of one project that change the same code, "
+        "combined and reviewed by one helper (never needed for unrelated "
+        "ones: press each). Give one of the "
+        "two, never both."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card's id."},
+                        "description": "The card's id, to press one card."},
+            "card_ids": {"type": "array", "maxItems": 4,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": ("Two to four card ids, first to "
+                                         "last, to review and merge as one.")},
+            "reason": {"type": "string", "maxLength": 300,
+                       "description": ("Why these cards are joined; it is "
+                                       "written on each card.")},
         },
-        "required": ["card_id"],
     },
 }
 
@@ -1607,14 +1621,16 @@ HANDOFF_TOOL_NAME = tool_name("handoff_action")
 HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
-                   "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
-                   "delete_done", "hide_live")
+                   "unqueue", "goal_limit", "deploy", "rebuild", "enroll",
+                   "unenroll", "setting",
+                   "delete_done", "hide_live", "order_merges")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "the Chief Agent. Only Lead Agents may call it (the Chief Agent may "
+        "call message alone, with persons_word and never question): a card action on a "
         "card you were handed (until it is merged, removed or taken back), "
         "any other action only while working on a hand-off — except start "
         "and start_new_tab, which "
@@ -1626,16 +1642,20 @@ HANDOFF_TOOL = {
         "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
-        "attach_report (path), review_only, message (text, typed to the "
-        "card's session: a fact while it works, or work for one that "
-        "stopped with no question open), answer (text) and pick (picks: "
+        "attach_report (path), review_only, message (text: a note to an "
+        "agent at work or waiting for its own background work, or work for "
+        "one that stopped with no question open; target \"review\" sends a "
+        "note to the card's review instead, for a Lead that holds the "
+        "card), answer (text) and pick (picks: "
         "one list of 1-based option numbers per question), each only on a "
         "question its agent marked routine; every other question is the "
         "person's. To hand on the person's own answer on any of the three, "
         "add persons_word (their words) and question (the words of the "
         "question they answered). close "
         "(the card's terminal, finishing it), request_start, unqueue (take a "
-        "card out of the start queue; it waits in Backlog). deploy (root: "
+        "card out of the start queue; it waits in Backlog). goal_limit "
+        "(card_id of a goal, card_limit 40-100: how many cards that goal "
+        "may file) needs persons_word, and 40 puts it back. deploy (root: "
         "push, tag, release and TestFlight through the Deploy press) and "
         "rebuild (rebuild, install and restart Dark Army) need persons_word, "
         "the person's words quoted. rebuild alone also takes "
@@ -1652,7 +1672,9 @@ HANDOFF_TOOL = {
         "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
-        "call without the true ones is refused with them. Never answers a "
+        "call without the true ones is refused with them. order_merges "
+        "takes card_ids: the cards waiting to merge, first to last; an "
+        "empty list clears the hand order in every project. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
@@ -1664,8 +1686,14 @@ HANDOFF_TOOL = {
             "summary": {"type": "string", "maxLength": 400},
             "notes": {"type": "string", "maxLength": 4000},
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
+            "card_limit": {"type": "integer", "minimum": 40, "maximum": 100,
+                           "description": "For goal_limit: how many cards "
+                                          "that goal may file."},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "target": {"type": "string", "enum": ["building", "review"],
+                       "description": "For message: the card's building "
+                                      "agent (the default) or its review."},
             "picks": {"type": "array", "maxItems": 4,
                       "items": {"type": "array", "maxItems": 9,
                                 "items": {"type": "integer", "minimum": 1,
@@ -1680,6 +1708,10 @@ HANDOFF_TOOL = {
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
+            "card_ids": {"type": "array", "maxItems": 50,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": "For order_merges: the cards "
+                                        "waiting to merge, first to last."},
             "expected_count": {"type": "integer", "minimum": 1,
                                "description": "For delete_done: how many "
                                               "finished cards."},
@@ -1733,6 +1765,42 @@ SPEED_UP_TOOL = {
             "persons_word": {"type": "string", "maxLength": 400,
                              "description": "The person's words that asked "
                                             "for the speed-up, quoted."},
+        },
+        "required": ["action"],
+    },
+}
+
+
+#: Scout's one verb (`daemon_scout.ScoutAgentMixin`, `docs/scout-agent.md`).
+#: The daemon answers only his session, and nothing here starts a build.
+SCOUT_TOOL_NAME = tool_name("scout")
+
+SCOUT_TOOL = {
+    "name": SCOUT_TOOL_NAME,
+    "description": (
+        "Scout's alone. action brief files today's round: Dark Army checks "
+        "today's findings.json, lists the ideas for the person and, when they "
+        "switched it on, has a must-steal planned; give summary (one plain "
+        "sentence) and read (how many pieces were read in full). read has one "
+        "page, repository or YouTube video read in depth (url); use it for "
+        "every link the person pastes. plan has ideas planned the person "
+        "asked for (ideas: <folder>/<id>). sources lists what is read each "
+        "day; add_source (url, title) and drop_source (source: its id) change "
+        "it, only when the person or the Chief Agent asks."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string",
+                       "enum": ["brief", "read", "plan", "sources",
+                                "add_source", "drop_source"]},
+            "summary": {"type": "string", "maxLength": 300},
+            "read": {"type": "integer", "minimum": 0, "maximum": 20},
+            "url": {"type": "string", "maxLength": 2000},
+            "title": {"type": "string", "maxLength": 80},
+            "source": {"type": "string", "maxLength": 40},
+            "ideas": {"type": "array", "maxItems": 5,
+                      "items": {"type": "string", "maxLength": 240}},
         },
         "required": ["action"],
     },
@@ -2236,8 +2304,8 @@ def _tools_for_host(host: str) -> list[dict]:
             PILOT_LESSONS_READ_TOOL, PILOT_LESSONS_WRITE_TOOL,
             REPORT_STEP_TOOL, START_CARD_TOOL, DELEGATE_TOOL,
             QUEUE_ASK_TOOL, REVIEW_MERGE_TOOL, DONE_CARD_TOOL, HANDOFF_TOOL,
-            FAST_TRACK_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
-            WAITING_TOOL]
+            FAST_TRACK_TOOL, FACTORY_FIX_TOOL, SPEED_UP_TOOL, CHANGE_WAITS_TOOL, CANCEL_CARD_TOOL,
+            WAITING_TOOL, SCOUT_TOOL]
 
 
 #: A Lead's fast track (`daemon_fast_track.FastTrackMixin`,
@@ -2274,6 +2342,49 @@ FAST_TRACK_TOOL = {
             "persons_word": {"type": "string", "maxLength": 300},
         },
         "required": ["action", "card_id"],
+    },
+}
+
+
+#: The Delivery Lead's repair lane (`daemon_factory_fix.FactoryFixMixin`,
+#: `docs/delivery-lead.md`). The Chief Agent's three actions answer it.
+FACTORY_FIX_TOOL_NAME = tool_name("factory_fix")
+FACTORY_FIX_ACTIONS = ("start", "land", "stop", "take_back",
+                       "allow", "refuse", "resume")
+
+FACTORY_FIX_TOOL = {
+    "name": FACTORY_FIX_TOOL_NAME,
+    "description": (
+        "Build one small repair of Dark Army's own workings outside the "
+        "board and its queue. The Delivery Lead calls start (title, cause, "
+        "station: start, tests, review or restart, expect_percent: how much "
+        "shorter its wait should get, and files: every file it will change); Dark Army makes a copy of the code and says where. "
+        "Work only there, run the covering tests, never commit, then land: "
+        "Dark Army commits, runs every test, has a second agent read it and "
+        "puts it on main while the person's switch is on; it never pushes. "
+        "stop ends it with the work kept. take_back (fix) undoes a landed "
+        "one. One at a time, three hand-ins a day. The Chief Agent alone "
+        "calls allow or refuse (fix) on a fix that waits for a yes, and "
+        "resume (persons_word) after two fixes that did not help; in the "
+        "first two weeks allow is refused and he asks the person with "
+        "dark_army_queue_ask, card_id the fix's id."
+    ),
+    "inputSchema": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": list(FACTORY_FIX_ACTIONS)},
+            "fix": {"type": "string", "maxLength": 16},
+            "title": {"type": "string", "maxLength": 100},
+            "cause": {"type": "string", "maxLength": 400},
+            "station": {"type": "string",
+                        "enum": ["start", "tests", "review", "restart"]},
+            "expect_percent": {"type": "integer", "minimum": 5,
+                               "maximum": 95},
+            "files": {"type": "array", "maxItems": 12,
+                      "items": {"type": "string", "maxLength": 300}},
+            "persons_word": {"type": "string", "maxLength": 300},
+        },
+        "required": ["action"],
     },
 }
 
@@ -2607,6 +2718,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
 
     `secret` is this process's inbound password (see `ChannelServer.listen`).
     It travels only over the loopback hook socket and is never written down.
+    `"proves_asks"` says this copy sends it with every permission ask.
 
     `"channel"` is the name this process was registered under, which the
     daemon keeps so a question it pushes names the tool this session has.
@@ -2615,6 +2727,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
             "cwd": cwd, "channel": _known_name(name),
             "session_id": session_id, "is_channel": bool(channel),
             "secret": secret,
+            "proves_asks": host == HOST_CLAUDE,
             # The enrolment key of the project this session is in. A different
             # secret from `secret` above and pointing the other way: `secret`
             # guards *our* inbound port, this says the daemon may listen to us
@@ -3011,8 +3124,12 @@ class ChannelServer:
             return self._call_speed_up(args)
         if verb == "waiting":
             return self._call_waiting(args)
+        if verb == "scout":
+            return self._call_scout(args)
         if verb == "fast_track":
             return self._call_fast_track(args)
+        if verb == "factory_fix":
+            return self._call_factory_fix(args)
         if verb == "change_waits":
             return self._call_change_waits(args)
         if verb == "cancel_card":
@@ -3355,8 +3472,17 @@ class ChannelServer:
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
-        if not card_id:
-            return self._tool_result("name the card by its id", is_error=True)
+        raw = args.get("card_ids")
+        if raw is not None and not (
+                isinstance(raw, list) and 0 < len(raw) <= 4
+                and all(isinstance(i, str) and i.strip() for i in raw)):
+            return self._tool_result(
+                "give card_ids as two to four card ids", is_error=True)
+        card_ids = [i.strip()[:64] for i in raw or ()]
+        if bool(card_id) == bool(card_ids):
+            return self._tool_result(
+                "name one card by card_id, or several by card_ids — one of "
+                "the two", is_error=True)
         reply = self.call_daemon({
             "type": "chief_review_request",
             # Who is asking is resolved by the daemon from the port.
@@ -3364,6 +3490,8 @@ class ChannelServer:
             "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
+            "card_ids": card_ids,
+            "reason": str(args.get("reason") or "").strip()[:300],
         })
         if reply is None:
             return self._tool_result(
@@ -3423,9 +3551,15 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question")
+                "question", "target", "card_limit")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        ids = args.get("card_ids")
+        # Whole or not at all: a trimmed list is another order, and an empty
+        # one clears the order.
+        if isinstance(ids, list) and len(ids) <= 50 and all(
+                isinstance(i, str) and len(i) <= 64 for i in ids):
+            passed["card_ids"] = ids
         picks = args.get("picks")
         if isinstance(picks, list) and len(picks) <= 4:
             passed["picks"] = [
@@ -3456,9 +3590,10 @@ class ChannelServer:
             # Accepted, not done: the detail says so itself.
             return self._tool_result(
                 f"{reply.get('detail')} Tell the Chief Agent in one line.")
+        tell = ("" if reply.get("chief")
+                else " Tell the Chief Agent in one line.")
         return self._tool_result(
-            f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
-            "the Chief Agent in one line.")
+            f"{action} done{where}: {reply.get('detail') or 'done'}.{tell}")
 
     def _call_fast_track(self, args: dict) -> dict:
         """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""
@@ -3484,6 +3619,40 @@ class ChannelServer:
             return self._tool_result(
                 "Dark Army did not answer — check the card's thread before "
                 "trying again.", is_error=True)
+        if not reply.get("ok"):
+            return self._tool_result(
+                str(reply.get("detail") or "Dark Army refused it."),
+                is_error=True)
+        return self._tool_result(str(reply.get("detail") or "done"))
+
+    def _call_factory_fix(self, args: dict) -> dict:
+        """`dark_army_factory_fix`. See `FACTORY_FIX_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        if action not in FACTORY_FIX_ACTIONS:
+            return self._tool_result(
+                "action is " + ", ".join(FACTORY_FIX_ACTIONS), is_error=True)
+        files = args.get("files")
+        reply = self.call_daemon({
+            "type": "factory_fix_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "fix": str(args.get("fix") or "").strip()[:16],
+            # One past each limit, so the daemon refuses rather than cuts.
+            "title": str(args.get("title") or "").strip()[:101],
+            "cause": str(args.get("cause") or "").strip()[:401],
+            "station": str(args.get("station") or "").strip()[:16],
+            "expect_percent": args.get("expect_percent"),
+            "files": [f[:300] for f in files[:13] if isinstance(f, str)]
+            if isinstance(files, list) else [],
+            "persons_word": str(args.get("persons_word") or "").strip()[:300],
+        })
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer; nothing is known to have changed.",
+                is_error=True)
         if not reply.get("ok"):
             return self._tool_result(
                 str(reply.get("detail") or "Dark Army refused it."),
@@ -3525,15 +3694,40 @@ class ChannelServer:
             f"{reply.get('runs')} at once until {reply.get('until')}, budget "
             f"{reply.get('budget')}. Tell the person in one line.")
 
+    def _call_scout(self, args: dict) -> dict:
+        """`dark_army_scout`. See `SCOUT_TOOL`."""
+        action = str(args.get("action") or "").strip()[:16]
+        passed = {k: args[k] for k in ("summary", "read", "url", "title",
+                                       "source", "ideas")
+                  if isinstance(args.get(k), (str, int, list))}
+        reply = self.call_daemon({
+            "type": "scout_request",
+            # Who is asking is resolved by the daemon from the port.
+            "port": self.port,
+            "secret": self.secret,
+            "pid": os.getppid(),
+            "action": action,
+            "args": passed,
+        }, timeout=self.CANCEL_CALL_TIMEOUT)
+        if reply is None:
+            return self._tool_result(
+                "Dark Army did not answer in time; look at the list before "
+                "trying again.", is_error=True)
+        return self._tool_result(
+            str(reply.get("detail") or ("done" if reply.get("ok")
+                                        else "Dark Army refused it.")),
+            is_error=not reply.get("ok"))
+
     def _call_delegate(self, args: dict) -> dict:
         """`dark_army_delegate`. See `DELEGATE_TOOL`."""
         target = str(args.get("target") or "").strip().lower()[:16]
         # Never cut here: a cut message would arrive as if whole. The daemon
         # measures it and refuses a long one with the real limit.
         message = str(args.get("message") or "").strip()[:8000]
-        if target not in ("mission", "support"):
-            return self._tool_result("delegate to 'mission' or 'support'",
-                                     is_error=True)
+        if target not in ("mission", "support", "delivery", "scout"):
+            return self._tool_result(
+                "delegate to 'mission', 'support', 'delivery' or 'scout'",
+                is_error=True)
         if not message:
             return self._tool_result("say what the delegate should do",
                                      is_error=True)
@@ -4351,6 +4545,9 @@ class ChannelServer:
                     "tool_name": str(params.get("tool_name") or ""),
                     "description": str(params.get("description") or ""),
                     "input_preview": str(params.get("input_preview") or ""),
+                    # Proof that these words are this channel's. After the
+                    # long texts: the daemon logs the head of a bad line.
+                    "secret": self.secret,
                 })
         elif method == "tools/list":
             tools = tools_for_host(self.host, self.name) if self.active else []

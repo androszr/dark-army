@@ -53,7 +53,7 @@ WEEK_DAYS = 7
 DEFAULT_OPEN_CARDS = 2
 MAX_OPEN_CARDS = 5
 #: A loop files at most this many cards in any seven days: it is exempt from
-#: the goal's 40-card lifetime cap (`goals.MAX_GOAL_CARDS`) and bounded here.
+#: the goal's card limit (`goals.card_limit`) and bounded here.
 MAX_LOOP_CARDS_PER_WEEK = 10
 #: A reading older than this many local days is no reading.
 READING_FRESH_DAYS = 3
@@ -313,8 +313,9 @@ def stop_reason(goal: Mapping, charter: Mapping, now: float,
     """A reason no further card of this loop may start, `""` for none.
 
     A loop is bound by its week (and, where it files, by its cap), not by
-    the goal's 40-card lifetime cap. A caller that cannot hand over the
-    loop's cards (`kids=None`) cannot judge, so the loop holds: fail closed."""
+    the goal's card limit (`goals.card_limit`). A caller that cannot hand
+    over the loop's cards (`kids=None`) cannot judge, so the loop holds:
+    fail closed."""
     if kids is None:
         return LOOP_UNJUDGED
     if lapsed(goal, charter, now):

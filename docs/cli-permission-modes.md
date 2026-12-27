@@ -10,7 +10,7 @@ the executable and gives the same refusal if it disappears after a snapshot.
 |---|---|---|---|
 | Claude Code | Its own configured mode | A trusted `PermissionRequest` hook shows the tool and command | Allow or Deny once through the hook, on panel or phone |
 | Codex 0.155.1+ | Its own configured approval preset | A trusted `PermissionRequest` hook shows the tool and command | Pending a recorded concurrent-dialog check; until then the row says to answer in its Codex terminal |
-| Grok 1.0.41 | Normal mode | A `permission_prompt` notification plus an open `permission_requested` event shows the ask | A hosted terminal can be answered with the once-only digit, after Dark Army checks the live screen and event log |
+| Grok 1.0.116 | Auto-review: Grok approves routine work itself and asks for the rest | A `permission_prompt` notification plus an open `permission_requested` event shows the ask | A hosted terminal can be answered with the once-only digit, after Dark Army checks the live screen and event log |
 
 Dark Army never grants an always-allow rule, edits a permission policy, or
 answers an ask raised inside a helper agent. A helper ask says **Raised inside

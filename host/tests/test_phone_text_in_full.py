@@ -67,9 +67,6 @@ ALLOWED = {
         "says it in full, and a long one must not push Send off the screen",
     ("FleetView.swift", ".lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)"):
         "the project chip strip scrolls sideways, same shape",
-    ("ProcessTable.swift", ".lineLimit(1)"):
-        "AGE sits in a fixed-width cell and reads `12s` / `5m` / `1h` / `—`, "
-        "which can never need two lines",
     ("Theme.swift", ".lineLimit(1)"):
         "one-line top-bar chrome over a shipped vocabulary — every call site "
         "passes a literal — and `.accessibilityLabel(spoken)` carries it whole",
@@ -78,12 +75,7 @@ ALLOWED = {
         "the reconnect countdown reflows",
     ("ComposerView.swift", ".lineLimit(5...)"):
         "`5...` is a minimum, not a cap: it reserves five lines and grows",
-    ("AnswerBox.swift", ".lineLimit(5...)"):
-        "the same minimum on the answer field",
-    ("CommView.swift", ".lineLimit(1...)"):
-        "the Comm chat composer's minimum — one line of room that grows, a "
-        "minimum and never a cap; a messaging field starts one line high",
-    ("AgentDetailView.swift", ".lineLimit(1)"):
+    ("AgentFactsView.swift", ".lineLimit(1)"):
         "the cast quote on Details, under the origin lines, is a "
         "one-line caption shrinking to 0.7 before it truncates; it is "
         "flavour, never the agent's own words "
@@ -137,7 +129,7 @@ AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 SHEET_HEADERS = (
     ("CardStateViews.swift", 'Text(title.isEmpty ? "untitled" : title)'),
     ("WorkRecordView.swift", "Text(current.path)"),
-    ("AgentDetailView.swift", "Text(nickname)"),
+    ("AgentSheetViews.swift", "Text(name)"),
     ("CatchUpView.swift", "Text(item.title)"),
 )
 
@@ -301,9 +293,9 @@ def test_the_wrong_axis_is_never_used():
 
 
 def test_the_variable_height_row_keeps_its_touch_target():
-    """An uncapped command line makes the fleet row's height vary. The 44pt
-    floor is what stops a one-word row dropping under the touch target."""
-    assert "minHeight: 44" in _read(PHONE / "ProcessTable.swift")
+    """An uncapped line makes an Agents row's height vary. The row's floor is
+    what stops a one-word row dropping under the touch target."""
+    assert "minHeight: Look.Size.row" in _read(PHONE / "LookCards.swift")
 
 
 # --- the byte-pinned tile -------------------------------------------------------
@@ -336,4 +328,3 @@ def test_the_minimums_were_not_touched():
     """`5...` reserves height and caps nothing. `test_phone_field_wells.py`
     counts them; this states why they are on ALLOWED."""
     assert _read(PHONE / "ComposerView.swift").count("lineLimit(5...)") == 1
-    assert _read(PHONE / "AnswerBox.swift").count("lineLimit(5...)") == 1

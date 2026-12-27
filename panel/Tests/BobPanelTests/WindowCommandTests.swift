@@ -89,6 +89,69 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertTrue(view.items.allSatisfy { $0.keyEquivalent.isEmpty })
     }
 
+    /// ⇧⌘W is the tab's close; it is greyed with nothing to close.
+    func testCloseTerminalHasItsOwnChordAndGreys() {
+        XCTAssertEqual(press(13, "w", command: true, shift: true), .closeTerminal)
+        XCTAssertEqual(press(13, "w", command: true, shift: true, terminal: true), .closeTerminal)
+        XCTAssertEqual(WindowCommands.glyph(.closeTerminal), "\u{21E7}\u{2318}W")
+        var state = WindowCommandState()
+        XCTAssertFalse(state.enabled(.closeTerminal))
+        state.closableTab = true
+        XCTAssertTrue(state.enabled(.closeTerminal))
+    }
+
+    /// ⌘W asks about the tab with the caret in a closable terminal, closes the
+    /// window otherwise (Settings' too), and does nothing over a question.
+    @MainActor
+    func testCommandWDecidesBetweenTheTabAndTheWindow() throws {
+        _ = NSApplication.shared
+        let main = ClosingWindow(), settings = ClosingWindow()
+        let nav = WindowNav()
+        let keys = KeyRouter()
+        let menus = WindowMenus(nav: nav, keys: keys, window: { main }, show: {})
+        var key: NSWindow = main
+        menus.keyWindow = { key }
+        let file = menus.fileMenu()
+        func commandW() throws {
+            XCTAssertTrue(file.performKeyEquivalent(with: try commandKey("w", 13)))
+        }
+
+        try commandW()
+        XCTAssertEqual(main.closes, 1, "no terminal holds the caret")
+        nav.commandState.closableTab = true
+        try commandW()
+        XCTAssertEqual(main.closes, 2, "the caret is elsewhere")
+
+        keys.terminalFocused = true
+        try commandW()
+        XCTAssertEqual(main.closes, 2)
+        XCTAssertEqual(keys.event?.intent, .window(.closeTerminal))
+
+        let sent = keys.event?.seq
+        keys.tabQuestionOpen = true
+        try commandW()
+        try commandW()
+        XCTAssertEqual(main.closes, 2)
+        XCTAssertEqual(keys.event?.seq, sent, "a held ⌘W answers and doubles nothing")
+        key = settings
+        try commandW()
+        XCTAssertEqual(settings.closes, 1, "another window closes under an open question")
+        key = main
+
+        keys.tabQuestionOpen = false
+        XCTAssertTrue(file.performKeyEquivalent(with: try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "W",
+            charactersIgnoringModifiers: "W", isARepeat: false, keyCode: 13))))
+        XCTAssertEqual(keys.event?.intent, .window(.closeTerminal), "⇧⌘W is the tab's")
+        XCTAssertNotEqual(keys.event?.seq, sent)
+        XCTAssertEqual(main.closes, 2)
+        key = settings
+        try commandW()
+        XCTAssertEqual(settings.closes, 2)
+        XCTAssertEqual(main.closes, 2)
+    }
+
     /// A greyed item keeps no key, so the press reaches whoever owns it.
     @MainActor
     func testAGreyedMenuItemDoesNotEatItsKey() throws {
@@ -131,4 +194,16 @@ final class WindowCommandTests: XCTestCase {
             timestamp: 0, windowNumber: 0, context: nil, characters: characters,
             charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
     }
+}
+
+private final class ClosingWindow: NSWindow {
+    var closes = 0
+
+    init() {
+        super.init(contentRect: NSRect(x: -20_000, y: -20_000, width: 100, height: 100),
+                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+    }
+
+    override func performClose(_ sender: Any?) { closes += 1 }
 }

@@ -75,6 +75,8 @@ struct CardWindowRoot: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        // A press held in this window shows its Undo here as well.
+        .overlay(alignment: .bottom) { WindowToast() }
         .preferredColorScheme(.dark)
     }
 }

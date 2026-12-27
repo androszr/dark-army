@@ -1,17 +1,19 @@
 import SwiftUI
 
-/// + Terminal on the Terminals screen: pick a project, pick an assistant,
-/// optionally write a first prompt, press Start. The Mac's
-/// `AdhocTerminalSheet`, with the phone's arm-then-confirm in front of the
-/// press (it opens a terminal on the Mac). On success it waits for the new
-/// agent to appear and opens its terminal.
+/// The half sheet behind Agents' "New terminal…": an assistant, a project,
+/// optionally a first message, and Start. The press is held five seconds with
+/// Undo, then written once. On success the sheet waits for the new agent to
+/// appear and opens its terminal.
 struct NewTerminalSheet: View {
     @ObservedObject var client: PhoneClient
     let sheets: PhoneSheetRouter
     /// The shared project choice's name (`""` is ALL).
     let activeProject: String
+    /// Opens the new agent once this sheet has gone; a sheet asked for while
+    /// this one is leaving is dropped.
+    let open: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @StateObject private var arm = Arm()
+    @ObservedObject private var presses = LookPresses.shared
 
     @State private var root = ""
     @State private var tool = ""
@@ -20,134 +22,107 @@ struct NewTerminalSheet: View {
     @State private var prompt = ""
     @State private var refusal = ""
     @State private var working = false
-    @FocusState private var promptFocused: Bool
     /// The press's own work, kept so leaving the screen cancels it.
     @State private var startTask: Task<Void, Never>?
     /// The new agent, when its prompt could not be typed: Open stays here.
     @State private var openedSession = ""
+    /// The scope the written press queues under.
+    @State private var scope = ""
+
+    static let pressId = "terminal:new"
 
     private var board: Board { client.snapshot.board }
     private var enrolled: [EnrolledProject] { client.snapshot.enrollment.enrolled }
-    private var key: String { "\(root)|\(tool)|\(localModel)" }
     private var localChoices: [String] {
         PhoneAdhocTerminal.localChoices(
             tool: tool, models: board.localModels + board.routerModels,
             terminalSupported: client.snapshot.localModel.terminalSupported)
     }
-    private var armed: Bool { arm.spawnTerminal == key }
+    private var held: LookPresses.Press? {
+        presses.current?.id == Self.pressId ? presses.current : nil
+    }
+
+    private func projectName(_ root: String) -> String {
+        guard let project = enrolled.first(where: { $0.root == root })
+        else { return "Choose a project…" }
+        return project.label.isEmpty ? project.root : project.label
+    }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text(PhoneAdhocTerminal.title)
-                    .font(Theme.mono(15, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .accessibilityAddTraits(.isHeader)
-                Text(PhoneAdhocTerminal.blurb)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
+                    .lookFont(.headline)
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
 
-                Picker("Project", selection: $root) {
-                    if root.isEmpty { Text("Choose a project…").tag("") }
+                LookSegments(items: board.tools.map { name in
+                    (id: name, title: board.isInstalled(name)
+                        ? PhoneProviderMark.label(for: name)
+                        : "\(PhoneProviderMark.label(for: name)) (not installed)")
+                }, choice: $tool)
+
+                LookChoiceRow("Project", value: projectName(root)) {
                     ForEach(enrolled) { project in
-                        Text(project.label.isEmpty ? project.root : project.label)
-                            .tag(project.root)
+                        DecryptButton(projectName(project.root)) { root = project.root }
                     }
                 }
-                .pickerStyle(.menu)
-                .font(Theme.mono(13))
-                .frame(minHeight: 44)
-                .accessibilityLabel("Project")
 
-                Picker("Assistant", selection: $tool) {
-                    ForEach(board.tools, id: \.self) { name in
-                        Text(board.isInstalled(name) ? name : "\(name) (not installed)")
-                            .tag(name)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityLabel("Assistant")
-
-                // Claude on the local model, from the phone (`docs/local-model.md`).
-                // Drawn only when the Mac says it takes the choice.
+                // Claude on the local model (`docs/local-model.md`). Drawn
+                // only when the Mac says it takes the choice.
                 if !localChoices.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Run on")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.faint)
-                        Picker("Run on", selection: $localModel) {
-                            Text("Claude's servers").tag("")
+                        LookChoiceRow("Run on", value: localModel.isEmpty
+                                      ? "Claude's servers"
+                                      : Board.modelLabel(localModel)) {
+                            DecryptButton("Claude's servers") { localModel = "" }
                             ForEach(localChoices, id: \.self) { choice in
-                                Text(Board.modelLabel(choice)).tag(choice)
+                                DecryptButton(Board.modelLabel(choice)) { localModel = choice }
                             }
                         }
-                        .pickerStyle(.menu)
-                        .font(Theme.mono(13))
-                        .frame(minHeight: 44)
-                        .accessibilityLabel("Run on")
-                        if !PhoneAdhocTerminal.note(
+                        let caveat = PhoneAdhocTerminal.note(
                             picked: localModel, localNote: board.localNote,
-                            routerNote: board.routerNote).isEmpty {
-                            Text(PhoneAdhocTerminal.note(
-                                picked: localModel, localNote: board.localNote,
-                                routerNote: board.routerNote))
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.dim)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                            routerNote: board.routerNote)
+                        if !caveat.isEmpty { line(caveat, Look.muted) }
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("First prompt, optional")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                    TextField("", text: $prompt,
-                              prompt: Text("Typed once it is up").foregroundStyle(Theme.faint),
-                              axis: .vertical)
-                        .font(Theme.mono(13))
-                        .foregroundStyle(Theme.phosphor)
-                        .focused($promptFocused)
-                        .fieldWell(focused: promptFocused, multiline: true,
-                                   onTap: { promptFocused = true })
-                        .hidesKeyboard(when: promptFocused)
-                        .accessibilityLabel("First prompt, optional")
-                }
+                LookField("First message, if you like", text: $prompt, many: true,
+                          mic: "terminal.first")
 
                 if !refusal.isEmpty {
-                    Text(refusal)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
+                    line(refusal, Look.warning)
                         .accessibilityLabel("Dark Army says: \(refusal)")
+                }
+                if working, let mark = client.queueMark(for: scope) {
+                    line(mark, Look.muted)
+                        .accessibilityLabel(Receipt.spoken(mark: mark))
                 }
 
                 if !openedSession.isEmpty {
                     DecryptButton("Open its terminal") {
+                        open(openedSession)
                         dismiss()
-                        TerminalSwitcher.open(openedSession, client: client, sheets: sheets)
                     }
-                    .buttonStyle(AlarmOutline(size: 12))
+                    .buttonStyle(.look(.plain, wide: true))
                 }
 
-                HStack(spacing: 8) {
-                    DecryptButton("Cancel") { dismiss() }
-                        .buttonStyle(AlarmOutline(color: Theme.dim, size: 12))
-                        .disabled(working)
-                    Spacer(minLength: 0)
-                    DecryptButton(working ? "STARTING…"
-                                  : armed ? PhoneAdhocTerminal.armedLabel
-                                  : PhoneAdhocTerminal.startLabel) { press() }
-                        .buttonStyle(AlarmOutline(color: armed ? Theme.alarm : Theme.phosphor, size: 12))
-                        .disabled(working || !PhoneAdhocTerminal.canStart(root: root, tool: tool))
-                        .accessibilityLabel(armed ? "Confirm starting a terminal, step two of two"
-                                            : "Start a terminal, step one of two")
+                if let held {
+                    LookUndoBar(words: held.words, since: held.since) { undo() }
+                } else {
+                    DecryptButton(action: { press() }) {
+                        Label(working ? "Starting…" : PhoneAdhocTerminal.startLabel,
+                              systemImage: "play.fill")
+                    }
+                    .buttonStyle(.look(.main, wide: true))
+                    .disabled(working || !PhoneAdhocTerminal.canStart(root: root, tool: tool))
+                    .accessibilityLabel("Start a terminal")
                 }
             }
-            .padding(14)
+            .padding(Look.Size.edge)
         }
-        .background(Theme.bg)
+        .scrollDismissesKeyboard(.interactively)
         .onAppear {
             if root.isEmpty {
                 root = PhoneAdhocTerminal.defaultRoot(active: activeProject, enrolled: enrolled)
@@ -155,55 +130,120 @@ struct NewTerminalSheet: View {
             if tool.isEmpty {
                 tool = PhoneAdhocTerminal.defaultTool(tools: board.tools, installed: board.installed)
             }
+            PhoneAnalytics.shared.pushOverlay("new_terminal")
         }
-        .onChange(of: root) { _, _ in arm.disarm() }
+        // Anything the held press was made from changing drops it.
         .onChange(of: tool) { _, _ in
-            arm.disarm()
             localModel = ""
+            drop()
         }
-        .onChange(of: localModel) { _, _ in arm.disarm() }
+        .onChange(of: root) { _, _ in drop() }
+        .onChange(of: localModel) { _, _ in drop() }
+        .onChange(of: prompt) { _, _ in drop() }
         .onDisappear {
-            arm.disarm()
+            PhoneAnalytics.shared.popOverlay("new_terminal")
+            // Closing the sheet during the five seconds drops the press.
+            drop()
             startTask?.cancel()
         }
     }
 
-    private func press() {
-        guard PhoneAdhocTerminal.canStart(root: root, tool: tool), !working else { return }
-        if arm.confirm(.spawnTerminal, id: key) {
-            start()
-        } else {
-            refusal = ""
-            arm.arm(.spawnTerminal, id: key)
-        }
+    private func line(_ words: String, _ ink: LookColor) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func start() {
-        working = true
+    private func drop() {
+        guard presses.current?.id == Self.pressId else { return }
+        presses.undo()
+    }
+
+    private func undo() {
+        drop()
+        PhoneAnalytics.shared.undoPressed("new_terminal")
+    }
+
+    /// Face ID at the press, then five seconds with Undo. The held closure
+    /// carries only its fields and the client; the write is one.
+    private func press() {
+        // A late partial result would change the message and drop the hold.
+        DictationEngine.shared.stop()
+        guard PhoneAdhocTerminal.canStart(root: root, tool: tool), !working else { return }
         refusal = ""
         let chosenRoot = root
         let chosenTool = tool
         let chosenModel = PhoneAdhocTerminal.model(
             tool: tool, picked: localModel,
             models: board.localModels + board.routerModels)
-        let line = PhoneAdhocTerminal.promptLine(prompt)
-        let label = enrolled.first(where: { $0.root == chosenRoot })?.label ?? ""
-        let pressedAt = Date().timeIntervalSince1970
-        // Every bucket, so an agent that was finished or asleep before the
-        // press is never taken for the new one.
-        let before = Set(client.snapshot.agents.all.map(\.sessionId))
+        let first = PhoneAdhocTerminal.promptLine(prompt)
+        let fields = chosenModel.isEmpty
+            ? ["root": chosenRoot, "tool": chosenTool]
+            : ["root": chosenRoot, "tool": chosenTool, "model": chosenModel]
+        let written = "spawn:" + chosenRoot
+        let client = client
         startTask?.cancel()
         startTask = Task { @MainActor in
-            let result = await client.post(
-                action: PhoneActions.spawnTerminal,
-                fields: chosenModel.isEmpty
-                    ? ["root": chosenRoot, "tool": chosenTool]
-                    : ["root": chosenRoot, "tool": chosenTool,
-                       "model": chosenModel])
+            if client.knowsItIsAway {
+                guard await RemoteAuth.shared.authorize() else {
+                    refusal = ReceiptLedger.faceNeededLine
+                    return
+                }
+            }
+            // The sheet may have been closed while Face ID was asking.
             guard !Task.isCancelled else { return }
-            guard result.ok else {
+            LookPresses.shared.press(id: Self.pressId, words: "Starting a terminal") {
+                // Every bucket, so an agent that was finished or asleep before
+                // the press is never taken for the new one.
+                let before = Set(client.snapshot.agents.all.map(\.sessionId))
+                let pressedAt = Date().timeIntervalSince1970
+                let result = client.enqueueHeld(action: PhoneActions.spawnTerminal,
+                                                fields: fields, scope: written)
+                guard result.ok else {
+                    refusal = result.detail
+                    return
+                }
+                scope = written
+                follow(root: chosenRoot, first: first, before: before, pressedAt: pressedAt)
+            }
+        }
+    }
+
+    /// Waits for the Mac's answer, then for the new agent's row.
+    private func follow(root chosenRoot: String, first: String,
+                        before atPress: Set<String>, pressedAt atTime: Double) {
+        working = true
+        let label = enrolled.first(where: { $0.root == chosenRoot })?.label ?? ""
+        let written = "spawn:" + chosenRoot
+        startTask?.cancel()
+        startTask = Task { @MainActor in
+            let pause = UInt64(PhoneAdhocTerminal.findPauseSeconds * 1_000_000_000)
+            let spawn = PhoneActions.spawnTerminal
+            var before = atPress
+            var pressedAt = atTime
+            // The queue's own word stands until the Mac answers.
+            while let state = client.queuedState(action: spawn,
+                                                 for: written),
+                  [.queued, .sending, .sent].contains(state) {
+                // Still waiting to leave the phone: a terminal started at the
+                // desk meanwhile is not the one asked for here.
+                if state == .queued {
+                    before = Set(client.snapshot.agents.all.map(\.sessionId))
+                    pressedAt = Date().timeIntervalSince1970
+                }
+                try? await Task.sleep(nanoseconds: pause)
+                guard !Task.isCancelled else { return }
+            }
+            let receipt = client.receipts.receipts
+                .filter { $0.scope == written && $0.action == spawn }
+                .max { $0.createdAt < $1.createdAt }
+            if let halt = PhoneAdhocTerminal.halt(
+                state: client.queuedState(action: spawn, for: written),
+                lastError: receipt?.lastError ?? "",
+                note: client.queueNote(for: written)?.text ?? "") {
                 working = false
-                refusal = result.detail
+                refusal = halt
                 return
             }
             // The Mac says `started`; the agent's row arrives with its first
@@ -219,33 +259,36 @@ struct NewTerminalSheet: View {
                     },
                     projectLabel: label, pressedAt: pressedAt)
                 if found != nil { break }
-                try? await Task.sleep(nanoseconds: UInt64(PhoneAdhocTerminal.findPauseSeconds * 1_000_000_000))
+                try? await Task.sleep(nanoseconds: pause)
             }
             guard !Task.isCancelled else { return }
             working = false
             guard let session = found else {
-                refusal = line.isEmpty
+                refusal = first.isEmpty
                     ? "Started. It will show in the list when its first hook lands."
                     : "Started, but the new agent did not show up in time, so your first prompt was not typed. It will show in the list when its first hook lands; type the prompt there."
                 return
             }
-            if !line.isEmpty {
-                // The Mac's own prompt and control refusals apply to this
-                // line. A refusal is drawn here, in the Mac's words, and the
-                // terminal stays on this screen's Open button rather than
-                // hiding it.
-                let typed = await client.post(
-                    action: PhoneActions.terminalInput,
-                    fields: ["session_id": session, "text": line])
+            if !first.isEmpty {
+                let refused = await typePrompt(first, into: session)
                 guard !Task.isCancelled else { return }
-                if !typed.ok {
-                    refusal = "Started, but your first prompt was not typed: \(typed.detail)"
+                if let refused {
+                    refusal = "Started, but your first prompt was not typed: \(refused)"
                     openedSession = session
                     return
                 }
             }
+            open(session)
             dismiss()
-            TerminalSwitcher.open(session, client: client, sheets: sheets)
         }
+    }
+
+    /// The Mac's own prompt and control refusals apply to this line; nil when
+    /// it was typed.
+    private func typePrompt(_ line: String, into session: String) async -> String? {
+        let typed = await client.post(
+            action: PhoneActions.terminalInput,
+            fields: ["session_id": session, "text": line])
+        return typed.ok ? nil : typed.detail
     }
 }

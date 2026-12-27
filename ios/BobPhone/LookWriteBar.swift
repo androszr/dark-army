@@ -8,15 +8,18 @@ struct LookWriteBar: View {
     private let text: Binding<String>
     private let mic: String?
     private let cancel: (() -> Void)?
+    private let sendLabel: String
     private let send: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(prompt: String, text: Binding<String>, mic: String?,
-         cancel: (() -> Void)?, send: @escaping () -> Void) {
+         cancel: (() -> Void)?, sendLabel: String = "Send",
+         send: @escaping () -> Void) {
         self.prompt = prompt
         self.text = text
         self.mic = mic
         self.cancel = cancel
+        self.sendLabel = sendLabel
         self.send = send
     }
 
@@ -59,7 +62,7 @@ struct LookWriteBar: View {
                     }
                     .buttonStyle(.look(.main))
                     .disabled(empty)
-                    .accessibilityLabel("Send")
+                    .accessibilityLabel(sendLabel)
                 }
             }
         }

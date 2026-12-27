@@ -361,6 +361,9 @@ def test_the_bot_never_list_is_exactly_these_four():
         # Opening the Chief Agent: the person's delegate, who starts cards
         # and presses Review & merge for them (`docs/chief-agent.md`).
         "chief_open",
+        # Opening the Delivery Lead starts a standing session
+        # (`docs/delivery-lead.md`).
+        "delivery_open",
         # An answer to a queued question is a person's decision
         # (`test_chief_queue.py`).
         "chief_queue_answer", "chief_queue_snooze"}
@@ -529,22 +532,22 @@ def test_the_phone_contract_says_the_new_truth():
 
 def test_every_acting_verb_has_its_own_arm_slot_and_is_armed_before_it_fires():
     arm = _read(PHONE / "Arm.swift")
-    for slot in ("spawnTerminal", "wrapUp", "acceptOutcome", "requestRevision"):
+    for slot in ("acceptOutcome", "requestRevision"):
         assert f"case {slot}" in arm
         assert f"case .{slot}: armed = {slot}" in arm
         assert f"{slot} = nil" in arm
+    # Starting a terminal and wrapping up are held with Undo or asked once,
+    # never armed.
     sheet = _read(PHONE / "NewTerminalSheet.swift")
-    assert "arm.confirm(.spawnTerminal" in sheet
-    assert "arm.arm(.spawnTerminal" in sheet
+    assert "LookPresses.shared.press(id: Self.pressId" in sheet
+    assert "arm." not in sheet
+    assert "case .wrapUp: return PhoneActions.wrapUp" in _read(PHONE / "NeedsYouView.swift")
+    assert "AgentPresses.shared.press(verb" in _read(PHONE / "AgentDetailView.swift")
     # Yes accepts in one press; Not quite opens the card's text box, so
     # nothing is sent until words are written and Send is pressed.
     outcome = _read(PHONE / "OutcomeScreens.swift")
     assert "action: PhoneActions.boardAcceptOutcome" in outcome
     assert "notQuite(revision)" in outcome
-    agent = _read(PHONE / "AgentDetailView.swift")
-    assert "press(.wrapUp, action: PhoneActions.wrapUp" in agent
-    # The arm-then-confirm in `press` is shared by Close terminal.
-    assert "if arm.confirm(slot) {" in agent
 
 
 def test_wrap_up_is_offered_beside_close_terminal_where_the_mac_allows_it():
@@ -660,6 +663,7 @@ def test_a_changed_note_or_verb_gets_a_new_request_key():
 def test_the_comm_chat_reads_the_conversation_the_mac_serves():
     chat = _read(PHONE / "CommChatView.swift")
     assert "client.catchUpConversation(own)" in chat
+    assert "client.askConversationAgain(own)" in chat
     assert "PhoneCommHistory" not in _read(PHONE / "ParityVerbs.swift")
     # Nothing new is exposed by the daemon: the kind already exists.
     assert '"conversation"' in _read(API) or "kind == \"conversation\"" in _read(API)

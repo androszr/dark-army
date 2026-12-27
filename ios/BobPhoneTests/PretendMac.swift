@@ -5,7 +5,8 @@ import XCTest
 /// real ones keep (`relay_client._next_gap`, `relay/api/box.js`, the sealed
 /// envelope), with time moved by hand so a slow opening is repeated and
 /// measured without a phone in hand. The clock moves only to the next
-/// waiting sleep, once the main actor has been idle.
+/// waiting sleep, once the main actor has been idle and no answer is still
+/// being unpacked off it.
 @MainActor
 final class PretendMac {
     enum Home { case silent, reachable, foreign, down }
@@ -48,6 +49,16 @@ final class PretendMac {
     var failStatus = 429
     /// When each mailbox POST left the phone.
     private(set) var postTimes: [Date] = []
+    /// One read kind made to answer as set: nothing at all, or this status
+    /// and body. A kind not named answers as usual.
+    enum Read { case silent, answer(status: Int, body: String) }
+    var reads: [String: Read] = [:]
+    /// One read kind answered at the home address by a plain, unsealed
+    /// HTTP answer: anybody's, not the Mac's.
+    var homePlain: [String: (status: Int, body: String)] = [:]
+    /// The board's markers on the `state` picture, as a JSON object's words.
+    var board = ""
+
     /// Answer a press's frame but never deliver it.
     var losePressAnswers = false
     var reverseAnswers = false
@@ -104,7 +115,8 @@ final class PretendMac {
                 handler(self.path)
                 return { [weak self] in self?.pathHandler = nil }
             },
-            defaults: defaults)
+            defaults: defaults,
+            unpack: { [self] in await self.unpack($0) })
     }
 
     func changeNetwork(_ next: PathState) {
@@ -140,11 +152,36 @@ final class PretendMac {
         }
     }
 
+    /// Pictures being unpacked off the main actor: work the main actor's
+    /// own quiet does not show.
+    private var unpacking = 0
+    /// Real seconds one picture takes to unpack, as on a busy Mac.
+    var slowUnpack: TimeInterval = 0
+
+    private func unpack(_ body: Data) async -> StateFrame {
+        unpacking += 1
+        activity += 1
+        defer {
+            unpacking -= 1
+            activity += 1
+        }
+        let slow = slowUnpack
+        if slow > 0 {
+            await Task.detached { Thread.sleep(forTimeInterval: slow) }.value
+        }
+        return await StateFrame.offMain(body)
+    }
+
     private func settle() async {
         var last = -1
         for _ in 0..<60 {
             for _ in 0..<20 { await Task.yield() }
             try? await Task.sleep(nanoseconds: 3_000_000)
+            // Never move the clock past a picture still being unpacked.
+            let giveUp = Date().addingTimeInterval(10)
+            while unpacking > 0, Date() < giveUp {
+                try? await Task.sleep(nanoseconds: 1_000_000)
+            }
             if activity == last { return }
             last = activity
         }
@@ -314,6 +351,14 @@ final class PretendMac {
             presses[mark, default: 0] += 1
             if losePressAnswers { return nil }
         }
+        if let read = reads[kind] {
+            guard case .answer(let status, let body) = read else { return nil }
+            return { [self] in
+                self.seal(kind: "reply", body: ["re": id, "status": status,
+                                                "content_type": "application/json",
+                                                "body": body])
+            }
+        }
         return { [self] in
             self.seal(kind: "reply", body: ["re": id, "status": 200,
                                             "content_type": "application/json",
@@ -331,7 +376,8 @@ final class PretendMac {
     private func answerBody(_ kind: String) -> String {
         guard kind == "state" else { return #"{"events": []}"# }
         generation += 1
-        return #"{"generated_at": \#(Int(now.timeIntervalSince1970) + generation), "state_digest": "d\#(generation)", "usage": {"limits": {"bars": []}}}"#
+        let marks = board.isEmpty ? "" : #", "board": \#(board)"#
+        return #"{"generated_at": \#(Int(now.timeIntervalSince1970) + generation), "state_digest": "d\#(generation)", "usage": {"limits": {"bars": []}}\#(marks)}"#
     }
 
     // MARK: - The home address
@@ -358,6 +404,9 @@ final class PretendMac {
             let kind = frame["kind"] as? String ?? ""
             framesSeen.append((now, kind, "home", ctr))
             homeCtrFloor = max(homeCtrFloor, ctr)
+            if let plain = homePlain[kind] {
+                return (Data(plain.body.utf8), response(url, plain.status))
+            }
             var envelope: [String: Any] = ["re": frame["id"] as? String ?? "", "status": 200,
                                            "content_type": "application/json",
                                            "body": answerBody(kind)]

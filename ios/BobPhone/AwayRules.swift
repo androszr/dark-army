@@ -45,6 +45,11 @@ enum AwayRules {
     static let quickRetries = 10
     /// An opening with no picture is given up on after this.
     static let openingLimit: TimeInterval = 60
+    /// An away terminal that has had no frame since it opened says so.
+    static let terminalStall: TimeInterval = 20
+    /// The same, since the last frame. Above the worst case of one read
+    /// (about 40 s with the loop's pause), so one slow read never flips it.
+    static let terminalLiveStall: TimeInterval = 45
 
     static func rested(lastAnswered: Date?, now: Date) -> Bool {
         guard let lastAnswered else { return true }
@@ -211,5 +216,124 @@ struct OpeningRecord {
                           networkChanged: changed, lineHeld: lineHeld)
         self.startedAt = nil
         return ended
+    }
+}
+
+/// Why a chat or terminal read did not land, in words a person can read.
+enum ReadTrouble {
+    static let notYet = "Your Mac has not answered yet."
+    static let noAnswer = "Your Mac did not answer."
+    static let unreadable = "The Mac sent something this app could not read."
+
+    /// `""` for a landed read; else the transport's failure, else the Mac's
+    /// own detail, else what the status says.
+    static func words(failure: String, status: Int, detail: String, readable: Bool) -> String {
+        if failure.isEmpty, status == 200, readable { return "" }
+        if !failure.isEmpty { return failure }
+        if !detail.isEmpty { return detail }
+        if status == 0 { return noAnswer }
+        if status != 200 { return "The Mac refused (HTTP \(status))." }
+        return unreadable
+    }
+
+    /// The transport's sentences nobody can read, said again. Everything
+    /// else passes through.
+    static func plain(_ words: String) -> String {
+        switch words {
+        case "The relay refused the request (rate-limited).":
+            return "Too many requests in a short time. It works again within a minute."
+        case "The relay's storage is unavailable.":
+            return "The away connection has a fault of its own right now."
+        case "An envelope failed verification.":
+            return "An answer arrived that this phone could not open."
+        case "Could not seal the request.":
+            return "This phone could not prepare the request."
+        default:
+            return words
+        }
+    }
+}
+
+/// A chat read that failed: why, and whether the one before it failed too.
+struct ReadMiss: Equatable {
+    var reason: String
+    /// The second failure in a row, or later.
+    var again: Bool
+
+    static func next(after previous: ReadMiss?, reason: String) -> ReadMiss {
+        ReadMiss(reason: reason, again: previous != nil)
+    }
+}
+
+/// What the away terminal can honestly say about its feed, with `now` handed
+/// in: nothing is `live` before a frame has arrived.
+struct AwayTerminalFeed {
+    enum State: Equatable { case connecting, live, lost(reason: String) }
+
+    private let openedAt: Date
+    private var lastFrameAt: Date?
+    private var failures = 0
+    private var reason = ""
+    private var refusal: String?
+
+    init(now: Date) { openedAt = now }
+
+    mutating func landed(at now: Date) {
+        lastFrameAt = now
+        failures = 0
+        reason = ""
+        refusal = nil
+    }
+
+    mutating func failed(_ words: String, at now: Date) {
+        failures += 1
+        reason = words
+    }
+
+    /// The Mac answered that there is nothing to show.
+    mutating func refused(_ words: String, at now: Date) {
+        refusal = words
+    }
+
+    func state(at now: Date) -> State {
+        if let refusal { return .lost(reason: refusal) }
+        let why = reason.isEmpty ? ReadTrouble.notYet : reason
+        guard let lastFrameAt else {
+            if failures > 0 || now.timeIntervalSince(openedAt) >= AwayRules.terminalStall {
+                return .lost(reason: why)
+            }
+            return .connecting
+        }
+        if failures >= 2 || now.timeIntervalSince(lastFrameAt) >= AwayRules.terminalLiveStall {
+            return .lost(reason: why)
+        }
+        return .live
+    }
+
+    /// When time alone may next change the state, or nil when it cannot.
+    func nextLook(at now: Date) -> Date? {
+        guard refusal == nil else { return nil }
+        let due = lastFrameAt?.addingTimeInterval(AwayRules.terminalLiveStall)
+            ?? openedAt.addingTimeInterval(AwayRules.terminalStall)
+        return due > now ? due : nil
+    }
+}
+
+/// A Mac that has not answered lately: a try that failed, or an answer that
+/// is only slow. Decided by the status, never by a `lastError` left over.
+enum MacSilence: Equatable {
+    case slow
+    case failed(reason: String)
+
+    static func of(unreachable: Bool, lastError: String) -> MacSilence {
+        guard unreachable else { return .slow }
+        return .failed(reason: lastError.isEmpty ? ReadTrouble.noAnswer : lastError)
+    }
+
+    var sentence: String {
+        switch self {
+        case .slow: return "The answer is taking longer than usual. Nothing has failed so far."
+        case .failed(let reason): return ReadTrouble.plain(reason)
+        }
     }
 }

@@ -25,6 +25,7 @@ PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
 PROCESS = PHONE / "ProcessTable.swift"
 DETAIL = PHONE / "AgentDetailView.swift"
+FACTS = PHONE / "AgentFactsView.swift"
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "Models.swift"
 DAEMON = ROOT / "host" / "dark_army_daemon"
 SAMPLES = DAEMON / "samples.py"
@@ -120,9 +121,14 @@ def test_the_marker_is_guarded_on_the_optional():
     trend = _struct(_read(MODELS), "Trend")
     pace = _member(trend, "var pace: Pace? {")
     assert "guard let rate = ctxPctPerMin else { return nil }" in pace
-    row = _member(_read(PROCESS), "private var ctxLabel: String {")
-    assert "agent.trend.pace?.marker" in row
-    assert "?? 0" not in row
+
+
+def test_the_agents_list_draws_no_context_code():
+    """The list says one line per agent; context lives on the agent's own
+    screen, where the pace and the runway are."""
+    for name in ("FleetView.swift", "AgentsListViews.swift", "ProcessTable.swift"):
+        text = _read(PHONE / name)
+        assert '"CTX"' not in text and "ctxLabel" not in text, name
 
 
 def test_no_zero_rate_is_ever_printed():
@@ -143,49 +149,18 @@ def test_the_steady_band_is_one_constant():
 
 # --- text, never colour --------------------------------------------------------
 
-def test_the_marker_is_text_and_the_tint_is_untouched():
+def test_the_marker_is_text():
     trend = _struct(_read(MODELS), "Trend")
     pace_enum = trend[trend.index("enum Pace"):]
     for glyph in ('"↑"', '"→"', '"↓"'):
         assert glyph in pace_enum
-    colour = _member(_read(PROCESS), "private var ctxColor: Color {")
-    assert "exceeds200k" in colour
-    assert "pct >= 85" in colour
-    assert "pct >= 75" in colour
-    assert "trend" not in colour
 
 
-def test_voiceover_gets_the_pace_in_words():
-    process = _read(PROCESS)
-    assert ".accessibilityLabel(ctxSpoken)" in process
+def test_the_pace_has_words():
     trend = _struct(_read(MODELS), "Trend")
     spoken = trend[trend.index("var spoken: String"):trend.index("var pace: Pace?")]
     for word in ('"rising"', '"steady"', '"falling"'):
         assert word in spoken
-
-
-# --- the column does not widen -------------------------------------------------
-
-def test_the_header_and_row_ctx_widths_agree():
-    process = _read(PROCESS)
-    header = re.search(r'Text\("CTX"\)\.frame\(width: (\d+)', process)
-    assert header, "no CTX heading width"
-    after_label = process[process.index("Text(ctxLabel)"):]
-    row = re.search(r"\.frame\(width: (\d+)", after_label)
-    assert row, "no CTX cell width"
-    assert int(header.group(1)) == int(row.group(1))
-    ctx = int(row.group(1))
-    face = int(re.search(r"PixelMark\(.*?size: (\d+)", process, re.S).group(1))
-    state = int(re.search(r"Text\(stateLabel\).*?\.frame\(width: (\d+)",
-                          process, re.S).group(1))
-    age_width = int(re.search(r"static let width: CGFloat = (\d+)", process).group(1))
-    arithmetic = re.search(
-        r"(\d+) \+ (\d+) \+ (\d+) \+ (\d+) = (\d+)", process)
-    assert arithmetic, "the doc comment lost its width arithmetic"
-    a, b, age, c, total = (int(g) for g in arithmetic.groups())
-    assert (a, b, age, c) == (face, state, age_width, ctx)
-    assert a + b + age + c == total
-    assert "100%↑" in process, "the doc comment no longer records the measured marker"
 
 
 # --- the detail line -----------------------------------------------------------
@@ -202,9 +177,9 @@ def test_the_detail_line_is_the_signals_register():
 
 
 def test_the_detail_view_reads_the_trend_through_context_line():
-    detail = _read(DETAIL)
+    detail = _read(FACTS)
     facts = _member(detail, "private var runFacts: [AgentSheetLead.DetailFact] {")
-    assert "Self.contextLine(ctx: $0, trend: agent.trend)" in facts
+    assert "AgentDetailView.contextLine(ctx: $0, trend: agent.trend)" in facts
     assert '("context"' in facts
     # The label is a row's own now: no `ctx       ` prefix survives.
     assert detail.count('"ctx       \\(') == 0

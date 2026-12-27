@@ -28,12 +28,18 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
     var state = "open"
     var cardId = ""
     var cardLine = ""
+    /// From Scout's daily brief: `must` or `nice`, and the idea's own link.
+    /// Empty on a page's list and from an older Mac.
+    var bar = ""
+    var url = ""
+    var sourceTitle = ""
 
     var id: String { key }
 
     enum CodingKeys: String, CodingKey {
         case key, rank, priority, kind, title, summary, insights, touches, effort
-        case evidence, state
+        case evidence, state, bar, url
+        case sourceTitle = "source_title"
         case ideaId = "id"
         case cardId = "card_id"
         case cardLine = "card_line"
@@ -57,6 +63,56 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
         state = c.value(.state, "open")
         cardId = c.value(.cardId, "")
         cardLine = c.value(.cardLine, "")
+        bar = c.value(.bar, "")
+        url = c.value(.url, "")
+        sourceTitle = c.value(.sourceTitle, "")
+    }
+}
+
+/// One place Scout reads every day, and why it was not read if it was not.
+struct ScoutSource: Decodable, Equatable, Identifiable {
+    var id = ""
+    var title = ""
+    var url = ""
+    var trouble = ""
+    /// The day it was last read well, "" when never.
+    var read = ""
+
+    enum CodingKeys: String, CodingKey { case id, title, url, trouble, read }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.value(.id, "")
+        title = c.value(.title, "")
+        url = c.value(.url, "")
+        trouble = c.value(.trouble, "")
+        read = c.value(.read, "")
+    }
+}
+
+/// Scout's day (`docs/scout-agent.md`); `supported` false from an older Mac.
+struct ScoutDay: Decodable, Equatable {
+    var supported = false
+    var on = false
+    var orders = false
+    var hour = 7
+    var day = ""
+    var line = ""
+    var sources: [ScoutSource] = []
+
+    enum CodingKeys: String, CodingKey { case supported, on, orders, hour, day, line, sources }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        supported = c.value(.supported, false)
+        on = c.value(.on, false)
+        orders = c.value(.orders, false)
+        hour = c.value(.hour, 7)
+        day = c.value(.day, "")
+        line = c.value(.line, "")
+        sources = c.value(.sources, [ScoutSource]())
     }
 }
 
@@ -122,8 +178,9 @@ struct ScoutingList: Decodable, Equatable {
     var detail = ""
     var sources: [ScoutingSource] = []
     var pending: [ScoutingPending] = []
+    var scout = ScoutDay()
 
-    enum CodingKeys: String, CodingKey { case available, detail, sources, pending }
+    enum CodingKeys: String, CodingKey { case available, detail, sources, pending, scout }
 
     init() {}
 
@@ -133,6 +190,7 @@ struct ScoutingList: Decodable, Equatable {
         detail = c.value(.detail, "")
         sources = c.value(.sources, [ScoutingSource]())
         pending = c.value(.pending, [ScoutingPending]())
+        scout = c.value(.scout, ScoutDay())
     }
 
     /// Every open idea's key, in the page's order: what a selection may hold.

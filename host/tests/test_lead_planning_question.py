@@ -12,7 +12,6 @@ import pytest
 from dark_army_daemon import daemon_handoff_verbs as verbs, lead_route as lr
 from dark_army_daemon import origin
 from dark_army_daemon import daemon as daemon_mod
-from dark_army_daemon.daemon_lead_route import PERSONS_ONLY_REFUSAL
 from tests.test_lead_coordinates_cards import _card
 from tests.test_lead_route_daemon import _hook, _q
 from tests.test_lead_words import Words
@@ -106,7 +105,7 @@ async def test_a_red_row_is_still_the_persons(plan):
     plan.dialog(header="Routine")
     plan.bob = "bob"
     ok, detail = await plan.press("pick", picks=[1])
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not plan.typed
 
 
@@ -124,7 +123,7 @@ async def test_an_unmarked_popup_is_the_persons(plan, questions):
     assert plan.d._reconciled_categories()["s-card"] == "waiting"
     picks = [1] if len(questions) == 1 else [[1], [1]]
     ok, detail = await plan.press("pick", picks=picks)
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not plan.typed
     asked = " ".join(q["text"] for q in questions)
     ok, detail = await plan.press(
@@ -139,7 +138,7 @@ async def test_a_quote_of_another_question_is_refused(plan):
     ok, detail = await plan.press(
         "pick", picks=[1], persons_word="yes",
         question="Which font should it use?")
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("quote")
     assert not plan.typed
 
 
@@ -149,7 +148,7 @@ async def test_a_permission_prompt_refuses_it(plan, monkeypatch, quote):
     plan.dialog(header="Routine")
     _prompt_open(plan, monkeypatch)
     ok, detail = await plan.press("pick", picks=[1], **quote)
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("permission")
     assert not plan.typed
 
 
@@ -160,7 +159,7 @@ async def test_another_assistant_is_the_persons(plan, monkeypatch, provider):
     plan.dialog(header="Routine")
     assert plan.route() is None
     ok, detail = await plan.press("pick", picks=[1], **QUOTE)
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words("provider")
     assert not plan.typed
 
 
@@ -246,7 +245,8 @@ async def test_a_change_inside_the_last_check_types_nothing(plan, monkeypatch,
 
     monkeypatch.setattr(plan.d, "_type_answer_burst", changed_then_type)
     ok, detail = await plan.press("pick", picks=[1])
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail == lr.refusal_words(("permission" if change == "prompt_opens"
+                                        else "changed"))
     assert not plan.typed
     assert plan.dropped()[0]["act"] == "pick"
 
@@ -266,7 +266,7 @@ async def test_several_cards_in_one_session_stay_the_persons(
     w.dialog(header="Routine")
     assert w.route() is None and not w.with_who()
     ok, detail = await w.press("pick", picks=[1])
-    assert not ok and detail == PERSONS_ONLY_REFUSAL
+    assert not ok and detail.startswith(lr.refusal_words("question_open"))
     assert not w.typed
     ok, detail = await w.press("pick", picks=[2], **QUOTE)
     assert ok, detail

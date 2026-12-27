@@ -121,33 +121,15 @@ def test_an_older_mac_decodes_to_no_helpers():
 
 # --- the row -------------------------------------------------------------------
 
-def test_the_row_draws_the_summary_on_live_agents_only():
-    process = _read(PROCESS)
-    assert process.count("agent.subagentSummary") == 1
-    visible = _member(process, "private var helpersVisible: Bool {")
-    assert ".sleeping" in visible
-    assert "subagentSummary" in process[process.index("if helpersVisible"):]
-    assert ".finished" not in visible
-    assert ".abandoned" not in visible
-
-
-def test_state_label_is_unchanged():
-    label = _member(_read(PROCESS), "private var stateLabel: String {")
-    for word in ('"wait"', '"run"', '"slp"', '"done"', '"dead"'):
-        assert word in label
-    assert "subagents" not in label
-
-
-def test_context_trend_marker_is_not_reverted():
-    process = _read(PROCESS)
-    assert "Text(ctxLabel)" in process
-    assert "agent.trend.pace?.marker" in process
-    header = re.search(r'Text\("CTX"\)\.frame\(width: (\d+)', process)
-    assert header, "no CTX heading width"
-    after_label = process[process.index("Text(ctxLabel)"):]
-    row = re.search(r"\.frame\(width: (\d+)", after_label)
-    assert row, "no CTX cell width"
-    assert int(header.group(1)) == int(row.group(1)) == 44
+def test_the_row_counts_helpers_on_live_agents_only():
+    """Agents says "N helpers" in the row's one line; the names are on the
+    agent's own screen."""
+    facts = _member(_read(FLEET), "private func agentFacts(")
+    assert "helpers: live ? agent.liveHelpers : 0" in facts
+    live = facts[facts.index("let live ="):facts.index("var marks")]
+    assert ".sleeping" in live
+    assert ".finished" not in live
+    assert ".abandoned" not in live
 
 
 def test_helpers_are_not_a_nested_list():
@@ -159,12 +141,12 @@ def test_helpers_are_not_a_nested_list():
 # --- the detail screen ---------------------------------------------------------
 
 def test_the_detail_screen_lists_every_helper_name():
-    facts = _member(_read(DETAIL), "private var runFacts: [AgentSheetLead.DetailFact] {")
+    facts = _member(_read(PHONE / "AgentFactsView.swift"), "private var runFacts: [AgentSheetLead.DetailFact] {")
     assert '"helpers"' in facts
     assert "AgentSheetLead.helpersValue(" in facts
     assert "agent.subagents" in facts
     assert "subagentRows.count" not in facts
-    assert "Self.contextLine" in facts
+    assert "AgentDetailView.contextLine" in facts
 
 
 # --- not a second tally, not a widget, not a face ------------------------------

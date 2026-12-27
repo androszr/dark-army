@@ -1,0 +1,111 @@
+"""The fixes of 26 Dec 2026 that made Dark Army quick again, held in place.
+
+A card cut before them, or planned without knowing them, could bring the old
+cost back in a clean merge. These read the merged source, so that merge's
+check is red and names the rule (`docs/machine-load.md`, *Rules that keep
+Dark Army quick*). A person may change a rule; then this file and that section
+change together.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+PANEL = REPO / "panel" / "Sources" / "BobPanel"
+RULES = "docs/machine-load.md, *Rules that keep Dark Army quick*"
+
+#: The clocks faster than twice a second, and why each may stay: every one
+#: ends by itself or draws only while the person watches that very thing.
+FAST_CLOCKS = {
+    "CyberComposer.swift": 2,    # the send's rain and edge, about a second
+    "FleetMapView.swift": 1,     # the map, paused when nothing on it moves
+    "Markdown.swift": 1,         # a reply being typed out, then still
+    "MissionChatPane.swift": 1,  # the empty chat's rain
+}
+CLOCK = re.compile(r"TimelineView\((?:\.animation|AnimationTimelineSchedule\()"
+                   r"(?:\(?minimumInterval:\s*([^,)]+))?")
+
+
+def _code(path: Path) -> str:
+    return re.sub(r"^\s*//.*$", "", path.read_text(encoding="utf-8"), flags=re.M)
+
+
+def test_no_endless_swiftui_animation():
+    found = [p.name for p in sorted(PANEL.glob("**/*.swift"))
+             if "repeatForever" in _code(p)]
+    assert not found, (f"{found}: an endless SwiftUI animation lays the whole window out on "
+                       f"every frame; use LayerLoop ({RULES})")
+
+
+def test_no_new_fast_clock():
+    fast: dict[str, int] = {}
+    for path in PANEL.glob("**/*.swift"):
+        for found in CLOCK.finditer(_code(path)):
+            step = (found.group(1) or "").strip()
+            if step.endswith(".tick"):
+                continue
+            fast[path.name] = fast.get(path.name, 0) + 1
+    assert fast == FAST_CLOCKS, (
+        f"a clock this fast lays the whole window out on every tick; tick as often as what it "
+        f"draws changes, or use LayerLoop ({RULES})")
+    support = _code(PANEL / "CommComposerSupport.swift")
+    assert "static let tick: TimeInterval = 0.5" in support
+
+
+def test_the_decorations_stay_with_core_animation():
+    for name in ("MissionChatPane.swift", "CommComposerSupport.swift",
+                 "WorkInHandCard.swift", "ChiefBanner.swift"):
+        assert "LayerLoop(kind:" in _code(PANEL / name), f"{name} ({RULES})"
+    assert "TimelineView" not in _code(PANEL / "ChiefOffice.swift"), RULES
+
+
+def test_the_board_sleeps_out_of_sight():
+    board = _code(PANEL / "BoardView.swift")
+    assert "NearbyLines(height:" in board and "BoardVisible.near(" in board, RULES
+    assert _code(PANEL / "BoardBeside.swift").count("func explicitAlignment(") == 2, RULES
+
+
+def test_the_maps_clock_draws_only_what_flies():
+    view = _code(PANEL / "FleetMapView.swift")
+    clock = view[view.index("TimelineView("):]
+    clock = clock[:clock.index(".frame(")]
+    assert "drawMoving(" in clock and "drawStill" not in clock and "drawStations" not in clock, RULES
+    for still in ("drawStill", "drawStations"):
+        assert re.search(rf"func {still}\(_ gc: inout GraphicsContext, plan: \w+\)", view), RULES
+
+
+def test_a_closed_settings_window_is_not_drawn():
+    assert "content: SettingsWindowDoor(" in _code(PANEL / "SettingsWindow.swift"), RULES
+    door = _code(PANEL / "SettingsView.swift")
+    door = door[door.index("struct SettingsWindowDoor"):door.index("struct SettingsWindowRoot")]
+    assert "if state.isOpen" in door and "@ObservedObject var client" not in door, RULES
+
+
+def test_the_panel_suite_stays_split_and_out_of_sight():
+    for name in ("tools/suite_lock.py", "tools/deploy_suites.py", "tools/landing_check.py",
+                 ".claude/skills/buildidea/gate.sh", "CLAUDE.md"):
+        text = (REPO / name).read_text(encoding="utf-8")
+        assert "panel_tests.py" in text, f"{name} ({RULES})"
+        assert "swift test --skip-build" not in text, f"{name} ({RULES})"
+    package = (REPO / "panel/Package.swift").read_text(encoding="utf-8")
+    assert 'dependencies: ["BobPanel", "QuietWindows"]' in package, RULES
+    quiet = (REPO / "panel/Tests/QuietWindows/QuietWindows.m").read_text(encoding="utf-8")
+    # A card cut before this setting must not drop it in a clean merge.
+    assert 'setenv("AG_ASYNC_LAYOUTS", "0", 0)' in quiet, RULES
+
+
+def test_the_daemon_keeps_its_savings():
+    daemon = REPO / "host" / "dark_army_daemon"
+    board = (daemon / "daemon_board.py").read_text(encoding="utf-8")
+    assert "_priority_shop.make_room(" in board, RULES
+    assert "_press_held_marks" in board, RULES
+    lanes = (daemon / "daemon_merge_lanes.py").read_text(encoding="utf-8")
+    assert "git_fingerprint" in lanes and "_lane_tips" in lanes, RULES
+
+
+def test_the_rules_are_written_where_agents_read_them():
+    text = (REPO / "docs/machine-load.md").read_text(encoding="utf-8")
+    assert "## Rules that keep Dark Army quick" in text
+    assert "Rules that keep Dark Army quick" in (REPO / "CLAUDE.md").read_text(encoding="utf-8")

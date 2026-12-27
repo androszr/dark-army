@@ -11,15 +11,19 @@ away window.
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 
 import pytest
 
-from dark_army_daemon import command_receipts, relay
+from dark_army_daemon import api_server as api_mod
+from dark_army_daemon import command_receipts, devices, relay, steering
 from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.command_receipts import (MAX_RECEIPTS,
                                                    RECEIPT_SECONDS, TOKEN_RE,
                                                    CommandReceipts)
+from dark_army_daemon.daemon import BobDaemon
 
 
 # --- the ledger itself --------------------------------------------------------
@@ -209,11 +213,12 @@ async def test_a_lapsed_lease_refuses_before_the_ledger_is_consulted(
 @pytest.mark.asyncio
 async def test_a_prepare_still_being_written_is_a_202_the_ledger_skips(monkeypatch):
     """The phone's PREPARE from away (21 Sep 2026): a reply lost on the relay
-    is asked for again under the same `command_token`. A replay that lands
-    while the helper is still running meets `prepare_card_text`'s
-    single-flight refusal; that answer is a 202 — **not recorded** — so the
-    next replay reaches the daemon again and is handed the finished draft
-    the ledger recorded from the first press."""
+    is asked for again under the same `command_token`. A replay of a press
+    still running waits for it (`..._hands_the_copy_the_draft`); the busy
+    answer is what a press meets while the helper is writing for **another**
+    one. It is a 202 — **not recorded** — so asking again under the same
+    mark reaches the daemon and, once a draft is written, is handed it from
+    the ledger ever after."""
     from dark_army_daemon import daemon_board
 
     daemon = _CountingDaemon()
@@ -274,3 +279,327 @@ def test_the_busy_sentence_has_one_spelling():
     assert "already writing one" not in api_src
     assert "detail == daemon_board.PREPARE_BUSY_DETAIL" in api_src
 
+
+
+# --- a press that is still running ---------------------------------------------
+
+
+class _Held:
+    """`_lan_run` held on an event: what each run saw, and the answers to give
+    once released. An answer that is an exception is raised."""
+
+    def __init__(self, monkeypatch, answers=()):
+        self.daemon = _CountingDaemon()
+        self.daemon.tracked = []
+        self.daemon.remote = []
+        self.daemon.track_event = lambda event, props=None, source="": \
+            self.daemon.tracked.append((event, props, source))
+        self.daemon.record_remote_action = \
+            lambda *a: self.daemon.remote.append(a)
+        self.srv = ApiServer(self.daemon, port=0)
+        self.answers = list(answers)
+        self.release = asyncio.Event()
+        self.callers = []
+        self.cancelled = 0
+        monkeypatch.setattr(self.srv, "_lan_run", self._lan_run)
+
+    async def _lan_run(self, action, payload, device_id=""):
+        self.daemon.runs += 1
+        run = self.daemon.runs
+        self.callers.append(steering.CALLER.get())
+        try:
+            await self.release.wait()
+        except asyncio.CancelledError:
+            self.cancelled += 1
+            raise
+        answer = self.answers.pop(0) if self.answers else 200
+        if isinstance(answer, Exception):
+            raise answer
+        return answer, "application/json", json.dumps({"run": run}).encode()
+
+    def press(self, device="dev", *, token="press-0001", actions=("dismiss",),
+              check_lease=False, record=False):
+        payload = {"action": "dismiss"}
+        if token is not None:
+            payload["command_token"] = token
+        return asyncio.ensure_future(self.srv._sealed_run(
+            "action", payload, device, actions=actions,
+            check_lease=check_lease, record=record))
+
+
+async def _settle():
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_runs_once_and_both_copies_share_it(monkeypatch):
+    held = _Held(monkeypatch)
+    first, second = held.press(), held.press()
+    await _settle()
+    held.release.set()
+    assert await first == await second
+    assert held.daemon.runs == 1
+    assert len(held.srv._receipts) == 1
+    assert held.srv._receipts.in_progress() == []
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_is_shared_between_the_home_and_away_doors(
+        monkeypatch):
+    held = _Held(monkeypatch)
+    monkeypatch.setattr(relay, "lease_valid", lambda _d: True)
+    first = held.press(actions=ApiServer.LAN_ACTIONS)
+    await _settle()
+    second = held.press(actions=ApiServer.REMOTE_ACTIONS, check_lease=True,
+                        record=True)
+    await _settle()
+    held.release.set()
+    assert await first == await second
+    assert held.daemon.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_is_not_read_past_a_lapsed_lease(monkeypatch):
+    held = _Held(monkeypatch)
+    monkeypatch.setattr(relay, "lease_valid", lambda _d: True)
+    first = held.press(check_lease=True)
+    await _settle()
+    monkeypatch.setattr(relay, "lease_valid", lambda _d: False)
+    status, _ctype, body = await asyncio.wait_for(
+        held.press(check_lease=True), 5)
+    assert status == 403
+    assert json.loads(body)["detail"] == relay.LEASE_REFUSAL
+    held.release.set()
+    assert (await first)[0] == 200
+    assert held.daemon.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_is_not_read_by_a_bot_with_write_off(
+        monkeypatch):
+    held = _Held(monkeypatch)
+    grant = {"on": True}
+    monkeypatch.setattr(devices, "is_bot", lambda _d: True)
+    monkeypatch.setattr(relay, "materialise_bot_grants", lambda _d: None)
+    monkeypatch.setattr(relay, "bot_grant_valid", lambda _d, _s: grant["on"])
+    first = held.press()
+    await _settle()
+    grant["on"] = False
+    status, _ctype, body = await asyncio.wait_for(held.press(), 5)
+    assert status == 403
+    assert json.loads(body)["detail"] == relay.BOT_WRITE_REFUSAL
+    held.release.set()
+    assert (await first)[0] == 200
+    assert held.daemon.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_on_another_device_is_its_own_run(monkeypatch):
+    held = _Held(monkeypatch)
+    first, second = held.press("one"), held.press("two")
+    await _settle()
+    held.release.set()
+    await asyncio.gather(first, second)
+    assert held.daemon.runs == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [202, 503])
+async def test_a_running_press_shares_an_unkept_answer_then_forgets_it(
+        monkeypatch, status):
+    held = _Held(monkeypatch, [status, 200])
+    first, second = held.press(), held.press()
+    await _settle()
+    held.release.set()
+    assert await first == await second
+    assert (await first)[0] == status
+    assert held.daemon.runs == 1
+    assert len(held.srv._receipts) == 0
+    assert held.srv._receipts.in_progress() == []
+    assert (await held.press())[0] == 200
+    assert held.daemon.runs == 2
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_that_raises_leaves_nothing_behind(monkeypatch):
+    held = _Held(monkeypatch, [RuntimeError("boom")])
+    first, second = held.press(), held.press()
+    await _settle()
+    held.release.set()
+    for copy in (first, second):
+        with pytest.raises(RuntimeError, match="boom"):
+            await copy
+    assert held.daemon.runs == 1
+    assert held.srv._receipts.in_progress() == []
+    assert (await held.press())[0] == 200
+    assert held.daemon.runs == 2
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_that_raises_with_nobody_waiting_is_logged(
+        monkeypatch, caplog):
+    held = _Held(monkeypatch, [RuntimeError("boom")])
+    first = held.press()
+    await _settle()
+    first.cancel()
+    await _settle()
+    held.release.set()
+    await _settle()
+    assert held.srv._receipts.in_progress() == []
+    [record] = [r for r in caplog.records
+                if r.getMessage() == "action dismiss from device dev raised"]
+    assert record.levelname == "WARNING"
+    assert str(record.exc_info[1]) == "boom"
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_outlives_the_copy_that_started_it(monkeypatch):
+    held = _Held(monkeypatch)
+    first = held.press()
+    await _settle()
+    first.cancel()
+    await _settle()
+    assert held.cancelled == 0
+    held.release.set()
+    await _settle()
+    resent = await held.press()
+    assert resent[0] == 200
+    assert json.loads(resent[2])["run"] == 1
+    assert held.daemon.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_outlives_a_cancelled_waiting_copy(monkeypatch):
+    held = _Held(monkeypatch)
+    first, second = held.press(), held.press()
+    await _settle()
+    second.cancel()
+    await _settle()
+    held.release.set()
+    assert (await first)[0] == 200
+    assert second.cancelled()
+    assert held.cancelled == 0
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_is_counted_and_recorded_once(monkeypatch):
+    held = _Held(monkeypatch)
+    first = held.press(actions=ApiServer.REMOTE_ACTIONS, record=True)
+    second = held.press(actions=ApiServer.REMOTE_ACTIONS, record=True)
+    await _settle()
+    held.release.set()
+    await asyncio.gather(first, second)
+    events = [event for event, _props, _source in held.daemon.tracked]
+    assert events.count("phone_action_sent") == 1
+    assert events.count("phone_press_joined") == 1
+    assert ("phone_press_joined", {"action": "dismiss"}, "phone_away") \
+        in held.daemon.tracked
+    assert held.daemon.remote == [("dev", "dismiss", True)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [None, "nope"])
+async def test_without_a_mark_a_running_press_is_not_shared(monkeypatch,
+                                                            token):
+    held = _Held(monkeypatch)
+    first, second = held.press(token=token), held.press(token=token)
+    await _settle()
+    assert held.daemon.runs == 2
+    assert held.srv._receipts.in_progress() == []
+    second.cancel()
+    await _settle()
+    assert held.cancelled == 1
+    held.release.set()
+    assert (await first)[0] == 200
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_is_tagged_as_the_phones(monkeypatch):
+    held = _Held(monkeypatch)
+    before = steering.CALLER.get()
+    first = held.press()
+    await _settle()
+    assert steering.CALLER.get() == before
+    held.release.set()
+    await first
+    assert steering.CALLER.get() == before
+    assert held.callers[0].source == "phone"
+    assert held.callers[0].dedupe == steering.dedupe_digest("dev",
+                                                            "press-0001")
+
+
+@pytest.mark.asyncio
+async def test_a_running_press_of_prepare_hands_the_copy_the_draft():
+    daemon = _CountingDaemon()
+    srv = ApiServer(daemon, port=0)
+    release = asyncio.Event()
+
+    async def fake_prepare(_fields):
+        daemon.runs += 1
+        await release.wait()
+        return {"prompt": "Do the thing.", "workflow": ""}, ""
+
+    daemon.prepare_card_text = fake_prepare
+    payload = {"action": "prepare_card", "summary": "s", "root": "/tmp",
+               "command_token": "press-0001-prepare"}
+    copies = [asyncio.ensure_future(srv._sealed_run(
+        "action", dict(payload), "dev", actions=("prepare_card",),
+        check_lease=False, record=False)) for _ in range(2)]
+    await _settle()
+    release.set()
+    first, second = await asyncio.gather(*copies)
+    assert first == second
+    assert first[0] == 200
+    assert json.loads(first[2])["prompt"] == "Do the thing."
+    assert daemon.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_finished_running_press_does_not_remove_a_newer_one():
+    ledger = CommandReceipts()
+    loop = asyncio.get_running_loop()
+    old, new = loop.create_future(), loop.create_future()
+    ledger.begin("dev", "abcd1234", old)
+    old.set_result(None)
+    # The callback has not run yet: a finished run is never joined.
+    assert ledger.running("dev", "abcd1234") is None
+    ledger.begin("dev", "abcd1234", new)
+    await _settle()
+    assert ledger.running("dev", "abcd1234") is new
+    assert ledger.in_progress() == [new]
+    new.set_result(None)
+    await _settle()
+    assert ledger.in_progress() == []
+
+
+@pytest.mark.asyncio
+async def test_quit_gives_a_running_press_its_grace(monkeypatch):
+    monkeypatch.setattr(api_mod, "PRESS_SHUTDOWN_GRACE_SECONDS", 0.2)
+    held = _Held(monkeypatch)
+    first = held.press()
+    await _settle()
+    asyncio.get_running_loop().call_later(0.02, held.release.set)
+    await held.srv.finish_presses()
+    assert held.srv._receipts.look_up("dev", "press-0001") is not None
+    assert (await first)[0] == 200
+
+
+@pytest.mark.asyncio
+async def test_quit_stops_a_running_press_that_overstays(monkeypatch):
+    monkeypatch.setattr(api_mod, "PRESS_SHUTDOWN_GRACE_SECONDS", 0.02)
+    held = _Held(monkeypatch)
+    first = held.press()
+    await _settle()
+    await asyncio.wait_for(held.srv.finish_presses(), 5)
+    assert held.cancelled == 1
+    assert held.srv._receipts.in_progress() == []
+    assert len(held.srv._receipts) == 0
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+
+def test_quit_ends_a_running_press_between_the_lanes_and_the_stores():
+    source = inspect.getsource(BobDaemon._teardown)
+    assert source.index("_stop_steering") < source.index("finish_presses") \
+        < source.index("_CLOSED_AT_SHUTDOWN")

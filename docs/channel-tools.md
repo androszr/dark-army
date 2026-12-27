@@ -1,6 +1,6 @@
 # The channel's inbound verbs
 
-The thirty-seven tools `channel_server.tools_for_host` advertises, in full. Lifted out
+The thirty-eight tools `channel_server.tools_for_host` advertises, in full. Lifted out
 of `CLAUDE.md` for the reason the other contract documents were (6 Sep 2026):
 that file is the current contract and is held under 30,000 UTF-8 bytes
 (`host/tests/test_claude_md_size.py` pins the ceiling), and this is the
@@ -24,7 +24,7 @@ socket under the developer's session id.
 
 `tools_for_host` is the single capability boundary and `call_tool` re-checks
 it, because omitting a tool from `tools/list` is not a guard. Claude gets all
-thirty-seven; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
+thirty-eight; `HOST_CODEX` gets `dark_army_add_card` + `dark_army_close_card` +
 `dark_army_attach_plan` + `dark_army_nothing_to_plan` + `dark_army_split_card` + `dark_army_attach_report` + `dark_army_needs_manual_check`
 + `dark_army_needs_decision` + `dark_army_next_card` + `dark_army_report_issue` + `dark_army_report_papercut` + `dark_army_file_route` + `dark_army_pilot_lessons_read` + `dark_army_pilot_lessons_write` + `dark_army_report_step` — the fifteen that write a board row or Dark Army's own lessons file and type nothing, all
 attributed by `_board_request_session_fresh`; `channel_install`
@@ -406,7 +406,12 @@ they did not have:
   `persons_word`, or `standing_decision` (boolean) for the Chief Agent's own
   decision (*He decides on Rebuild & restart*). `setting` presses a Settings
   row the person asked to have changed (`docs/chief-agent.md`, *A setting the
-  person asked for*).
+  person asked for*). `goal_limit` takes a goal's `card_id`, `card_limit`
+  (integer, 40 to 100) and `persons_word`: how many cards that goal may file.
+  `message` takes `target` (`building`, the default, or `review`, the card's
+  review or Review & merge session), and the Chief Agent may call `message`
+  alone, with `persons_word` and never `question`. Each refusal says which reason it was
+  (`lead_route.REFUSAL_WORDS`).
 - `dark_army_propose_setting` — **the Chief Agent or Lead Agents proposes
   one Settings switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`).
   A change the person asked for is not proposed: it is pressed on a hand-off
@@ -469,8 +474,8 @@ they did not have:
   (`_pilot_goal_card`); without the secret it is refused outright, since a
   route has no unplanned form. **All or nothing**: the handler checks the
   shape, every plan file (`_plan_path_refusal`), every reference, a loop
-  among the steps (`_route_cycle`), `goals.MAX_GOAL_CARDS` (replaced steps
-  count) and `keep`, all before the write; then `BoardStore.file_route` is
+  among the steps (`_route_cycle`), the goal's card limit (`goals.card_limit`:
+  40 unless the person raised it; replaced steps count) and `keep`, all before the write; then `BoardStore.file_route` is
   one `BEGIN IMMEDIATE` transaction made under `_dispatch_lock` — each step
   created in Prep, its plan attached through `_attach_plan_locked`
   (Backlog), `blocked_by` through `_blocked_by_refusal`, `route_step`
@@ -529,6 +534,13 @@ they did not have:
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
 
+- `dark_army_scout` — **Scout's one verb** (`scout_request`,
+  `docs/scout-agent.md`). `action`: `brief`, `read`, `plan`, `sources`,
+  `add_source` or `drop_source`, with `summary`, `read`, `url`, `title`,
+  `source` and `ideas` as each needs. Only Scout's session is answered, proved
+  by the channel's secret; it lists on Claude only, last, and the channel waits
+  `CANCEL_CALL_TIMEOUT` (45 s).
+
 - `dark_army_waiting` — **the Chief Agent's `/waiting`**
   (`chief_waiting_request`, `docs/chief-agent.md`, *Typing /waiting*). One
   field, `action`: `show`, `more` or `answer`; **none for an answer**, which
@@ -544,6 +556,12 @@ they did not have:
 `dark_army_fast_track` (`start` / `land` / `stop` / `take_back`) lists on
 Claude only and answers only a Lead Agents tab: one small change planned, made
 and committed on main in one run (`docs/fast-track.md`).
+
+## The Delivery Lead's repairs
+
+`dark_army_factory_fix` lists on Claude only. `start` / `land` / `stop` /
+`take_back` answer the Delivery Lead's tab alone; `allow` / `refuse` /
+`resume` the Chief Agent alone (`docs/delivery-lead.md`).
 
 ## Two names, one script
 
@@ -567,7 +585,7 @@ remove never leaves only the passive `bob` registration); the adds then put `dar
   script with no flag, and that registration *is* the `bob` one, so
   `name_from_argv` reads an absent or unknown `--name=` as `bob`.
 
-The same thirty-seven verbs, spelled for a session born before the rename:
+The same thirty-eight verbs, spelled for a session born before the rename:
 
 - legacy `bob_add_card`, `bob_close_card`, `bob_attach_plan`, `bob_nothing_to_plan`, `bob_split_card`, `bob_attach_report`;
 - legacy `bob_needs_manual_check`, `bob_needs_decision`, `bob_answer_card`, `bob_knowledge_read`, `bob_knowledge_write`, `bob_goal_post`, `bob_goal_read`;

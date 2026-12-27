@@ -106,23 +106,24 @@ def test_agent_question_decodes_every_key_the_daemon_publishes():
 
 def test_the_option_buttons_are_gated_on_can_type():
     source = _read(ANSWER)
-    # The same expression decides the buttons and reads `canType`.
-    branch = re.search(r"if !options\.isEmpty \{\s*\n\s*if agent\.canType \{",
-                       source)
-    assert branch, "the option buttons are not gated on canType"
-    # And the ungated half says why, rather than drawing a dead button.
-    assert "optionCaptions" in source
-    assert "cannot type into this terminal" in source
+    # One branch: a dialog the Mac cannot type into draws words and why, and
+    # every button lives in the other half.
+    parts = source.split("private var sheetParts", 1)[1].split("private func questionText", 1)[0]
+    assert re.search(r"if !agent\.canType \{\s*\n\s*captions\s*\n\s*\} else \{", parts)
+    captions = source.split("private var captions", 1)[1].split("// MARK:", 1)[0]
+    assert "AskRules.cannotType" in captions
+    assert "LookOptionButton" not in captions and "DecryptButton" not in captions
 
 
 def test_the_answer_carries_all_three_fields_the_daemon_parses():
     source = _read(ANSWER)
-    post = source.split("PhoneActions.answerQuestion", 1)[1].split("]", 1)[0]
+    post = source.split("private static func pickFields", 1)[1].split("\n    }\n", 1)[0]
     for field in ("session_id", "question_id", "option_index"):
         assert f'"{field}"' in post, f"{field} is not sent with the answer"
     # The question's own id, not an empty string: that match is what catches a
     # stale snapshot pointing the index at a different answer.
-    assert "agent.question.id" in post
+    held = _read(PHONE / "AskPress.swift")
+    assert "question: question.id" in held
     # Zero-based, matching `0 <= option_index < len(options)` on the Mac.
     assert "String(index)" in post
 
@@ -149,7 +150,7 @@ def test_answer_box_is_the_only_file_that_posts_the_verb():
     assert posting == ["AnswerBox.swift"], posting
     # And the detail screen no longer keeps a second copy of the reply shapes.
     detail = _read(DETAIL)
-    assert "AnswerBox(agent:" in detail
+    assert "AnswerBox(agent:" in _read(PHONE / "AgentSheetViews.swift")
     assert "private var replyBox" not in detail
 
 
@@ -185,12 +186,12 @@ def test_the_phone_choices_are_a_set_per_question():
 
 
 def test_a_chosen_toggle_tells_voiceover_it_is_selected():
-    """The multi-question picks are drawn as ◉/○ glyphs — colour and shape
-    only. VoiceOver needs the trait, or every option reads identically and
+    """A multi-question pick is drawn as a tick and a tint. VoiceOver needs the trait, or every option reads identically and
     the chosen one is unfindable."""
     source = _read(ANSWER)
-    assert ".accessibilityAddTraits(" in source
-    assert "choices[qi]?.contains(index) == true ? .isSelected : []" in source
+    assert "let ticked = picked.contains(at)" in source
+    assert "checked: ticked" in source
+    assert ".accessibilityAddTraits(checked ? .isSelected : [])" in _read(PHONE / "LookCards.swift")
 
 
 # ── the blocked row says what it is blocked on ───────────────────────────────
@@ -221,7 +222,7 @@ def test_the_verdict_is_held_on_the_row_and_aimed_by_request_id():
     press = _read(PHONE / "AskPress.swift")
     assert "arm.confirm(.permission" not in needs + press
     assert "@ObservedObject private var verdicts = VerdictHold.shared" in needs
-    block = press.split("func verdict(", 1)[1].split("\n    }\n", 1)[0]
+    block = press.split("func verdict(requestId: String", 1)[1].split("\n    }\n", 1)[0]
     assert '"request_id": requestId' in block
     assert "scope: scope)" in block
     assert block.index("verdicts.hold(requestId: requestId") < block.index(
@@ -312,8 +313,9 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
     offered = verbs.split("static func offered(for agent: Agent, wrapUpWritable: Bool = false)", 1)[1].split("\n    }", 1)[0]
     gates = ["agent.canClose", "agent.canHide", "agent.canLowPriority", "agent.canStop"]
     assert [offered.index(g) for g in gates] == sorted(offered.index(g) for g in gates)
-    for gate in gates:
-        assert gate in detail, gate
+    # The sheet's menu reads that one list, so it repeats no gate of its own.
+    assert "InboxAgentVerb.offered(" in detail
+    assert "InboxAgentVerb.menuOrder" in detail
     for action in ("closeTerminal", "hideSession", "lowPriority", "stopSession"):
         assert f"return PhoneActions.{action}" in verbs, action
     # The finished row's Dismiss: its own wire name, last in the offer, and
@@ -324,10 +326,10 @@ def test_an_agent_row_offers_its_own_verbs_beside_dismiss():
     # Only a person's close finishes the card: the same assertion the agent
     # screen sends.
     assert '["session_id": session, "by_person": "1"]' in verbs
-    assert '"by_person": "1"' in detail
+    assert "AgentPresses.shared.press(verb" in detail
     # One word list for both apps (`Verbs.swift`, 25 Sep 2026).
     assert "Verbs.closeTerminal.label" in verbs
-    assert "Verbs.closeTerminal.label" in detail
+    assert "title: verb.label" in detail
     # A verb that cannot be taken back asks once; the swipe only asks.
     assert 'onClose: { choose(.close, on: item) }' in source
     assert "Verbs.closeTerminal.noUndo" in source
