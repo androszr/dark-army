@@ -216,7 +216,7 @@ def test_the_chief_composer_names_him_not_lead_agents():
     dock = view.split("private var dock: some View", 1)[1].split("private func upload", 1)[0]
     assert "Lead Agents" not in dock
     assert "CommChat.title" not in dock
-    assert "if !chief { leadBar }" in view
+    assert "else if !chief { leadBar }" in view
 
 
 def test_no_persona_literal_in_the_new_files():

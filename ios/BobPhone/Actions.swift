@@ -151,6 +151,10 @@ enum PhoneActions {
     /// Route: `BobDaemon.open_mission_tab(delivery=True)` — the Agents row
     /// opens the Delivery Agent, or finds it alive. No field is read.
     static let deliveryOpen = "delivery_open"
+    /// Route: `BobDaemon.open_mission_tab(scout=True)` — the Agents row opens
+    /// the Scout Agent, or finds him alive. No field is read, and his daily
+    /// reading stays as the Mac has it.
+    static let scoutOpen = "scout_open"
     /// Route: `BobDaemon.chief_queue_answer` — answer one queued question
     /// (`id` plus `option` or `text`) or a whole group (`group`). A person's
     /// decision, answer-only: Dismiss stays on the Mac. No session id.

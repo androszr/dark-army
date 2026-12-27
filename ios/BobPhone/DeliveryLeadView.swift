@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The **Delivery Agent** on the phone (`docs/delivery-lead.md`): one row at
-/// the top of Agents, and its conversation, which the person only reads.
-/// Anything for it goes through the Chief Agent.
+/// The **Delivery Agent**'s words on the phone (`docs/delivery-lead.md`), the
+/// steps of the work (`DeliveryStrip`), and the page a Mac that is not updated
+/// yet gets, where the person only reads. Otherwise its page is `CommView`'s
+/// (`StandingAgent`).
 enum DeliveryLead {
     static let title = "Delivery Agent"
     /// What its row in Agents is known by, open or not: never a tab id.
@@ -26,7 +27,7 @@ enum DeliveryLead {
     }
 }
 
-/// Its page: the steps of the work, then the conversation, then the way to
+/// The older Mac's page: the steps of the work, then the conversation, then the way to
 /// the Chief Agent where a message field would stand.
 struct DeliveryLeadView: View {
     @ObservedObject var client: PhoneClient
@@ -164,20 +165,5 @@ struct DeliveryStrip: View {
             .lookFont(.detail)
             .foregroundStyle(Look.muted)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Its page pushed over Agents.
-struct DeliveryPush: ViewModifier {
-    @Binding var open: Bool
-    @ObservedObject var client: PhoneClient
-    let front: Bool
-    let askChief: () -> Void
-
-    func body(content: Content) -> some View {
-        content.navigationDestination(isPresented: $open) {
-            DeliveryLeadView(client: client, selected: front && open, askChief: askChief)
-                .toolbar(.hidden, for: .navigationBar)
-        }
     }
 }

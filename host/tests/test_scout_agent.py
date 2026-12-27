@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import (card_source, channel_server, chief, daemon_board,
+from dark_army_daemon import (card_source, channel_server, chief, daemon_board, devices,
                               paths, scout_agent, scout_sources, scouting)
 from dark_army_daemon.api_server import ApiServer
 from tests.test_mission_control import (  # noqa: F401 - fixtures
@@ -653,11 +653,41 @@ async def test_sources_are_added_and_dropped_by_word(scout, monkeypatch):
 
 
 def test_his_settings_are_the_desks_alone():
-    for action in ("scout_open", "scout_set"):
-        assert action not in ApiServer.LAN_ACTIONS
-        assert action not in ApiServer.REMOTE_ACTIONS
+    assert "scout_set" not in ApiServer.LAN_ACTIONS
+    assert "scout_set" not in ApiServer.REMOTE_ACTIONS
     assert paths.SCOUT_AGENT_PATH.name in paths._PRIVATE_FILES
     assert daemon_board.scout_mod is scout_agent
+
+
+@pytest.mark.asyncio
+async def test_a_phone_opens_him_and_starts_no_daily_reading(
+        scout, monkeypatch):
+    api, d, *_ = scout
+    for door in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS,
+                 ApiServer.BOT_NEVER_ACTIONS, ApiServer.MISSION_ACTIONS):
+        assert "scout_open" in door
+    d._scout_state()["on"] = None
+    asked: list = []
+
+    async def opened(**kw):
+        asked.append(kw)
+        return True, "t1"
+    monkeypatch.setattr(d, "open_mission_tab", opened)
+    status, _, body = await api._lan_run(
+        "scout_open", {"on": True, "root": "/x"}, device_id="")
+    assert status == 200 and json.loads(body) == {"ok": True, "detail": "t1"}
+    assert asked == [{"scout": True}] and d._scout_state()["on"] is None
+    monkeypatch.setattr(devices, "is_bot", lambda _id: True)
+    status, _, _ = await api._lan_run("scout_open", {}, device_id="bot")
+    assert status == 403 and len(asked) == 1
+
+
+def test_his_line_on_a_phone_never_says_opening_him_there_starts_the_day():
+    state = scout_agent.read_state(None)
+    assert scout_agent.phone_line(None, "2026-12-27") == ""
+    assert "on the Mac" in scout_agent.phone_line(state, "2026-12-27")
+    state["on"] = False
+    assert scout_agent.phone_line(state, "2026-12-27") == "Daily reading is off."
 
 
 # --- a hostile feed, and what a stranger's words may do ---------------------------------------

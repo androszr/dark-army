@@ -522,7 +522,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Chief Agent's tab (`chief.py`), the phone's Chief Agent tab; false
     /// from an older Mac.
     var chief = false
-    /// The Delivery Agent's tab, a read-only page of its own; false from an
+    /// The Delivery Agent's tab, a page of its own; false from an
     /// older Mac.
     var delivery = false
     /// The Scout Agent's tab (`scout_agent.py`); false from an older Mac.
@@ -902,9 +902,16 @@ struct MissionSection: Decodable, Equatable {
     /// What a Snooze may be, as the Mac sent it; `[]` from an older Mac, and
     /// then no Snooze control is drawn.
     var chiefQueueSnoozeChoices: [ChiefQueueSnoozeChoice] = []
+    /// The Mac takes the person's words for the Scout Agent and the Delivery
+    /// Agent, and opens both from here; false from an older Mac.
+    var agentsWritable = false
+    /// The Scout Agent's line for today, `""` before he has read.
+    var scoutLine = ""
 
     enum CodingKeys: String, CodingKey {
         case available, alive, exited, root, name, tabs
+        case agentsWritable = "agents_writable"
+        case scoutLine = "scout_line"
         case chiefAsks = "chief_asks"
         case chiefQueueSnoozeChoices = "chief_queue_snooze_choices"
         case localOffer = "local_offer"
@@ -940,6 +947,8 @@ struct MissionSection: Decodable, Equatable {
         chiefAsks = asks.compactMap(\.item)
         let choices: [ChiefQueueSnoozeChoiceLossy] = c.value(.chiefQueueSnoozeChoices, [])
         chiefQueueSnoozeChoices = choices.compactMap(\.choice)
+        agentsWritable = c.value(.agentsWritable, false)
+        scoutLine = c.value(.scoutLine, "")
         localOffer = (try? c.decodeIfPresent(MissionLocalOffer.self,
                                              forKey: .localOffer)) ?? MissionLocalOffer()
     }

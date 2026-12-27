@@ -1372,7 +1372,9 @@ is the Mac panel's own loopback verb (desk token and Origin through
 
 `delivery_open` opens the Delivery Agent's one conversation or finds it alive.
 It reads no field, is on `LAN_ACTIONS` and `REMOTE_ACTIONS`, and is refused to
-the paired bot. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
+the paired bot. `scout_open` does the same for the Scout Agent, on both tuples
+and in `BOT_NEVER_ACTIONS`; a phone's never moves his settings, and `scout_set` is
+on neither tuple. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
 both sealed `state` reads: words, counts and fix ids, **no path, commit or
 session id**.
 

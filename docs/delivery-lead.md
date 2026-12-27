@@ -59,7 +59,7 @@ stopping anybody.
   Their word
   gives it no right it did not have: the switch, the limits, the protected files
   and every card press stay as they are, and `allow`, `refuse` and `resume`
-  still come through the Chief Agent. The iPhone draws no message box yet.
+  still come through the Chief Agent.
 - **Whose words they are is decided by the door, never by the text**, here and
   in the Scout Agent's tab:
 
@@ -151,13 +151,12 @@ The record is `~/.dark-army/factory-fixes.json` (0600, private). A damaged one
 reads as empty: the two weeks start again and nothing more lands from it.
 
 **An older version** reads its tab as one more Lead Agents tab, and an iPhone
-app that was not updated draws it as an extra Lead page whose messages are
-refused. Close the tab before going back to an older version.
+app that was not updated only reads it. Close the tab before going back to an older version.
 
 ## Where it shows
 
-Its row stands under the Chief Agent on the Mac and at the top of Agents on
-the phone; both open `delivery_open`, which reads no field and is refused to
+Its row stands under the Chief Agent on the Mac and last among the
+Leads in Agents on the phone; both open `delivery_open`, which reads no field and is refused to
 the paired bot. Above its conversation: every step with the worst one marked,
 and its last fixes with before and after. After 17:00, once on a day with any
 work in it, it is asked for a six-line report.

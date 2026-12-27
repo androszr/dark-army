@@ -111,9 +111,11 @@ first comes to him on the Mac, open already or not, which turns the daily readin
 The Mac's sidebar has **Scout Agent** under Agents, after the Chief Agent. The place
 holds his conversation and, beside it, the Scouting list with his day, his
 switches and his sources above it. The old Scouting row under More is gone; its
-page is this one. `scout_open` and `scout_set` are desk only. On the phone his
-open tab stands with the other conversations, named Scout Agent, and his ideas are in
-**Ideas to borrow**.
+page is this one. `scout_set` is desk only. On the phone he has a row and a page of his own
+with a message field, his ideas behind the button at the top
+(`docs/phone-contract.md`, *The Scout Agent and the Delivery Agent*).
+`scout_open` from a phone opens his tab or finds it alive
+(`open_mission_tab(scout=True)`) and never turns the daily reading on.
 
 ## Counted
 

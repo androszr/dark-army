@@ -385,6 +385,16 @@ def view(state: dict, open_: bool, today: str) -> dict:
             "line": line, "sources": rows}
 
 
+def phone_line(state, today: str) -> str:
+    """His row's second line on a phone: the page's own line, except that
+    opening him there does not start the daily reading."""
+    if not isinstance(state, dict):
+        return ""
+    if state["on"] is None:
+        return "Open him once on the Mac to start the daily reading."
+    return view(state, False, today)["line"]
+
+
 _WORD_RE = re.compile(r"\s+")
 
 

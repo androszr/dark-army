@@ -206,7 +206,7 @@ def test_the_pager_pages_by_tab_id():
     assert code.count("TabView(selection: $terminalTab)") == 1
     # Comm pages main and its extras; the Chief Agent tab his one page.
     assert "ForEach(pageIds, id: \\.self)" in code
-    assert "guard chief else { return MissionPages.ids(extra: extraIds) }" in code
+    assert "guard pinned else { return MissionPages.ids(extra: extraIds) }" in code
     assert "missionPage(id).tag(id)" in code
     assert code.count("selected: selected && id == terminalTab") == 1
     assert "CommChatView(client: client, session: pageSession(id)" in code

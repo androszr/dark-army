@@ -364,6 +364,9 @@ def test_the_bot_never_list_is_exactly_these_four():
         # Opening the Delivery Agent starts a standing session
         # (`docs/delivery-lead.md`).
         "delivery_open",
+        # The Scout Agent, who reads on the person's usage
+        # (`docs/scout-agent.md`).
+        "scout_open",
         # An answer to a queued question is a person's decision
         # (`test_chief_queue.py`).
         "chief_queue_answer", "chief_queue_snooze"}

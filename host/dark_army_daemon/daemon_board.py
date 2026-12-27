@@ -10857,6 +10857,12 @@ class BoardVerbsMixin:
             "opened_at": float(record.get("opened_at") or 0.0),
             # Extra tabs opened with the Comm tab's +, oldest first.
             "tabs": tabs,
+            # The person may write to the Scout Agent and the Delivery Agent,
+            # and a paired phone may open both: a phone draws their pages on it.
+            "agents_writable": True,
+            # The Scout Agent's day in one line, `""` before his record is read.
+            "scout_line": scout_mod.phone_line(
+                self.__dict__.get("_scout_record"), time.strftime("%Y-%m-%d")),
             # What the + offers: Claude or the local model, composed here
             # once (`local_models.mission_offer`); the main tab is always Claude.
             "local_offer": self._mission_local_offer(),
