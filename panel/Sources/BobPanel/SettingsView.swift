@@ -74,9 +74,12 @@ struct SettingsWindowRoot: View {
                 actions.measureScratchSpace(fresh: false)
             }
         }
-        // What an open question names may have moved or gone.
+        // What an open question or project page names may have moved or gone.
         .onReceive(client.objectWillChange) { _ in
-            DispatchQueue.main.async { actions.reconcileAsk() }
+            DispatchQueue.main.async {
+                actions.reconcileAsk()
+                actions.reconcilePage()
+            }
         }
         .background(shortcuts(hits: hits))
     }

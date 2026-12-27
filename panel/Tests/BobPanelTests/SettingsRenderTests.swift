@@ -97,9 +97,11 @@ final class SettingsRenderTests: XCTestCase {
             (SettingsWindowMetrics.minWidth, SettingsWindowMetrics.minHeight),
             (SettingsWindowMetrics.defaultWidth, SettingsWindowMetrics.defaultHeight),
         ] {
-            for section in SettingsSectionID.allCases {
+            for (section, page) in SettingsSectionID.allCases.map({ ($0, nil as String?) })
+                + [(.projects, SettingsProjectsPage.page(root: "/Users/me/proj"))] {
                 let shot = open(width: width, height: height, client: client) { state, _ in
                     state.section = section
+                    state.page = page
                 }
                 defer { shot.window.close() }
                 for view in views(shot.window.host) where !(view is NSClipView) {
@@ -113,6 +115,145 @@ final class SettingsRenderTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// A client with every model role and several projects, so each page is as
+    /// long as a real one.
+    private func fullClient() throws -> DaemonClient {
+        let client = try client()
+        let slots = ["main", "chief", "lead", "refine", "review", "worker", "planner",
+                     "implementer", "verifier", "bug-auditor", "integration-reviewer",
+                     "security-reviewer", "card-preparer"]
+        let offered = ["claude": ["opus", "sonnet"], "codex": ["gpt-6-sol", "gpt-6-luna"],
+                       "grok": ["grok-4.6", "grok-4.5"]]
+        var raw = SettingsMenuModelTests.modelsRaw
+        raw["agent_model_slots"] = slots
+        raw["agent_model_options"] = offered.mapValues { names in
+            Dictionary(uniqueKeysWithValues: slots.map { ($0, names) })
+        }
+        raw["agent_models"] = offered.mapValues { names in
+            Dictionary(uniqueKeysWithValues: slots.map { ($0, names[0]) })
+        }
+        raw["agent_pack"] = ["available": true,
+                             "projects": [["root": "/Users/me/proj", "profile": "mac",
+                                           "last_result": "ok"]]]
+        client.context.settings = DaemonClient.Settings(raw, base: client.context.settings)
+        for index in 1...4 {
+            client.snapshot.enrollment.enrolled.append(
+                EnrolledProject(root: "/Users/me/other-\(index)", label: "other-\(index)"))
+        }
+        return client
+    }
+
+    /// The longest stretch, in points, where one edge of the page's content is
+    /// drawn on and the other is bare canvas.
+    private func longestEmptySide(_ window: DemoWindow) throws -> CGFloat {
+        let host = window.host
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / window.size.width
+        let pad = SettingsWindowMetrics.pagePadding
+        let left = SettingsWindowMetrics.sidebarWidth + pad + 8
+        let right = window.size.width - pad - 8
+        func colour(_ x: CGFloat, _ y: Int) -> NSColor? { rep.colorAt(x: Int(x * scale), y: y) }
+        func drawn(_ x: CGFloat, _ y: Int, bare: NSColor) -> Bool {
+            guard let c = colour(x, y) else { return false }
+            return abs(c.redComponent - bare.redComponent)
+                + abs(c.greenComponent - bare.greenComponent)
+                + abs(c.blueComponent - bare.blueComponent) > 0.02
+        }
+        var longest = 0, run = 0
+        // Below the page's heading and search field.
+        for y in Int(90 * scale)..<rep.pixelsHigh {
+            guard let bare = colour(left - 20, y) else { continue }
+            run = drawn(left, y, bare: bare) == drawn(right, y, bare: bare) ? 0 : run + 1
+            longest = max(longest, run)
+        }
+        return CGFloat(longest) / scale
+    }
+
+    func testNoPageLeavesOneSideEmptyWhileItScrolls() throws {
+        let client = try fullClient()
+        let project = SettingsProjectsPage.page(root: "/Users/me/proj")
+        let pages: [(String, (SettingsWindowState) -> Void)] =
+            SettingsSectionID.allCases.map { section in
+                (section.rawValue, { $0.section = section })
+            } + [
+                ("developer tools", {
+                    $0.section = .advanced
+                    $0.openBlocks = [SettingsHomes.developerFold]
+                }),
+                ("one project", {
+                    $0.section = .projects
+                    $0.page = project
+                }),
+            ]
+        for width: CGFloat in [820, 960, 1600] {
+            for (name, prepare) in pages {
+                try autoreleasepool {
+                    let shot = open(width: width, height: 2600, client: client, solid: true) {
+                        state, _ in prepare(state)
+                    }
+                    defer { shot.window.close() }
+                    XCTAssertLessThanOrEqual(try longestEmptySide(shot.window), 120,
+                                             "\(name) at \(width)")
+                }
+            }
+        }
+    }
+
+    /// From the last pop-up to the card's edge is at most a quarter of it.
+    func testTheModelsTableReachesAcrossThePage() throws {
+        let actions = SettingsActions(client: try fullClient(), state: SettingsWindowState())
+        let rows = SettingsMenuModel.flattened(actions.rows())
+        for id in [SettingsMenuModel.agentModelsRowId,
+                   SettingsMenuModel.projectAgentModelsPrefix + "/Users/me/proj"] {
+            guard case .submenu(_, let nested)? = rows.first(where: { $0.id == id })?.kind
+            else { return XCTFail("no table \(id)") }
+            let table = SettingsModelsTable.build(rows: nested)
+            XCTAssertEqual(table.rows.count, 13)
+            for window: CGFloat in [820, 960, 1600] {
+                let width = SettingsWindowMetrics.pageContentWidth(windowWidth: window)
+                let shot = DemoWindow(size: NSSize(width: width, height: 600)) {
+                    SettingsModelsGrid(table: table, actions: actions, state: actions.state)
+                }
+                defer { shot.close() }
+                shot.settle(0.3)
+                let rep = try XCTUnwrap(shot.host.bitmapImageRepForCachingDisplay(
+                    in: shot.host.bounds))
+                shot.host.cacheDisplay(in: shot.host.bounds, to: rep)
+                let scale = CGFloat(rep.pixelsWide) / width
+                var reach: CGFloat = 0
+                for y in stride(from: Int(50 * scale), to: Int(300 * scale), by: 2) {
+                    guard let card = rep.colorAt(x: Int((width - 6) * scale), y: y)
+                    else { continue }
+                    for x in stride(from: Int((width - 12) * scale), to: Int(reach * scale),
+                                    by: -1) {
+                        guard let c = rep.colorAt(x: x, y: y),
+                              abs(c.greenComponent - card.greenComponent) > 0.03
+                        else { continue }
+                        reach = CGFloat(x) / scale
+                        break
+                    }
+                }
+                XCTAssertLessThanOrEqual((width - reach) / width, 0.25, "\(id) at \(window)")
+            }
+        }
+    }
+
+    func testAJumpIntoAProjectScrollsItsPage() throws {
+        let shot = open(client: try fullClient()) { state, _ in state.section = .projects }
+        defer { shot.window.close() }
+        let root = "/Users/me/proj"
+        let entry = SettingsEntry(row: SettingsRow(
+            id: "custom:unenrol:\(root)", title: "Un-enrol",
+            kind: .custom(.unenrol(root: root))))
+        shot.state.jump(to: SettingsSearch.Hit(section: .projects, crumb: "Projects",
+                                               entry: entry, projectRoot: root))
+        shot.window.settle(0.6)
+        let moved = views(shot.window.host).compactMap { $0 as? NSScrollView }
+            .map(\.contentView.bounds.minY).max() ?? 0
+        XCTAssertGreaterThan(moved, 100)
     }
 
     func testTheWindowsOwnKeysReachTheirAction() throws {
@@ -265,6 +406,14 @@ final class SettingsRenderTests: XCTestCase {
                           appearance: appearance,
                           prepare: { state, _ in state.section = section })
             }
+        }
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            try write("one-project-\(suffix)", appearance: appearance,
+                      prepare: { state, _ in
+                          state.section = .projects
+                          state.page = SettingsProjectsPage.page(root: "/Users/me/proj")
+                      })
         }
         let solids = ["general-solid-dark": "pages-settings-general--solid",
                       "general-solid-light": "pages-settings-general--light-solid"]
