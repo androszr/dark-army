@@ -31,8 +31,12 @@ final class MagpieEntryTests: XCTestCase {
         XCTAssertTrue(MagpieEntry.tooLong(String(repeating: "a", count: 2001)))
         XCTAssertEqual(MagpieEntry.counter("short"), "")
         XCTAssertEqual(MagpieEntry.counter(String(repeating: "a", count: 1900)), "1900 / 2000")
-        let long = "https://example.com/" + String(repeating: "a", count: 2000)
+        let long = "why " + String(repeating: "a", count: 2000)
         XCTAssertEqual(MagpieEntry.line(for: long), "Too long to send: 2,000 characters at most.")
+        // The cap is the question's: a long web link still goes.
+        let link = "https://example.com/" + String(repeating: "a", count: 2000)
+        XCTAssertFalse(MagpieEntry.tooLong(link))
+        XCTAssertEqual(MagpieEntry.line(for: link), "Magpie reads this link")
     }
 
     func testTheBusyWordsLeaveWhenTheAnswerIsIn() {
