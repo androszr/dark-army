@@ -140,6 +140,12 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   linked into the test bundle alone, tells the window server to keep each test
   window under the desktop picture, with no opening or closing fade.
   `DARK_ARMY_SHOW_TEST_WINDOWS=1` shows them, to watch a test.
+- **The test process compares views at once.** The same module sets
+  `AG_ASYNC_LAYOUTS=0`. SwiftUI otherwise builds a view type's comparison plan
+  in the background and redraws the view on every update until it is ready,
+  so on a busy Mac a redraw count failed for no fault of the view. The app is
+  not affected. `AG_ASYNC_LAYOUTS=1` turns it back for a look;
+  `testTheFirstFrameIsAlreadyCompared` then fails.
 - **The lock file and its holder line.** The holder writes one JSON line
   (`pid`, `label`, `since` in epoch seconds, `cwd`). The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not

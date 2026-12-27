@@ -740,7 +740,8 @@ plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and
 each caller applies `.equatable()`, so a frame about another agent redraws no
 bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
 as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`
-pins the counts.
+pins the counts. A view's first frames may redraw until SwiftUI has built its
+comparison plan; tests build it at once (`docs/machine-load.md`).
 
 ## One state mark
 
