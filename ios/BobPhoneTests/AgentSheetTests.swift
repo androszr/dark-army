@@ -258,6 +258,31 @@ final class AgentSheetTests: XCTestCase {
         XCTAssertTrue(client.receipts.receipts.isEmpty)
     }
 
+    func testOwnWordsOutliveThePageAndLeaveWithTheirQuestion() {
+        let drafts = AnswerDrafts()
+        let key = AnswerDrafts.key(sessionId: "a", questionId: "q1")
+        drafts.setWriting(key, true)
+        drafts.setWords(key, "half an answer")
+        drafts.setWriting(key, false)
+        XCTAssertEqual(drafts.entry(key).words, "half an answer",
+                       "Show the options keeps what was typed")
+        drafts.reset(sessionId: "a", keepingQuestionId: "q2")
+        XCTAssertEqual(drafts.entry(key), AnswerDrafts.Entry())
+    }
+
+    /// The sheet's pages are rebuilt on the way back, so the box starts over.
+    func testTheSheetDrawsTheOwnWordsTypedBeforeItWasRebuilt() throws {
+        try show([question("q1", Self.twoLines, ["Read both", "Keep the old one"])])
+        let key = AnswerDrafts.key(sessionId: "a", questionId: "q1")
+        client.answerDrafts.setWriting(key, true)
+        client.answerDrafts.setWords(key, "half an answer")
+        for _ in 0..<2 {
+            let laid = try lay()
+            let root = try XCTUnwrap(laid.window.rootViewController?.view)
+            XCTAssertTrue(FieldFinder.fields(in: root).contains { $0.text == "half an answer" })
+        }
+    }
+
     // MARK: - the old reply box
 
     func testAnOldDraftIsOnDiskInTheNewStoreBeforeTheOldOneIsEmptied() {

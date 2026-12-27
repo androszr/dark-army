@@ -224,8 +224,6 @@ final class ChatDrafts: ObservableObject {
         save()
     }
 
-    /// Words and pictures coming back from a message that did not go: what is
-    /// already in the field stays, and the returned words follow on a new line.
     /// Whether `flushNow` writes anything: a pairing is open.
     var canWrite: Bool { !pairing.isEmpty }
 
@@ -238,6 +236,8 @@ final class ChatDrafts: ObservableObject {
         flushNow()
     }
 
+    /// Words and pictures coming back from a message that did not go: what is
+    /// already in the field stays, and the returned words follow on a new line.
     func restore(text: String, paths: [String], reason: String, to key: String) {
         change(key) { draft in
             if !text.isEmpty {

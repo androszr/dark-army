@@ -2057,10 +2057,10 @@ struct Agent: Decodable, Identifiable {
     /// A finished agent a person may clear off Fleet (`dismiss_finished`);
     /// the daemon decides, the client only offers it.
     var canDismiss = false
-    /// When a finished row finished (`finished_at`); 0 when the daemon did
-    /// not send it, and the age then counts from `startedAt` as before.
     /// A finished row whose session still runs says so; absent reads as not.
     var alive = false
+    /// When a finished row finished (`finished_at`); 0 when the daemon did
+    /// not send it, and the age then counts from `startedAt` as before.
     var finishedAt: Double = 0
     /// The pilot of a running goal: it sleeps by design until Dark Army
     /// wakes it, so the daemon keeps it live and Fleet lists it under its

@@ -141,7 +141,7 @@ def test_the_reply_keeps_its_microphone_at_the_top_and_commits_with_send():
     for a long answer, its microphone in the label row above the field."""
     text = _read(ANSWER_BOX)
     box = text.split("private var ownWordsBox", 1)[1].split("private func sendOwnWords", 1)[0]
-    assert 'LookField("Your answer", text: $ownWords, many: true,' in box
+    assert 'LookField("Your answer", text: ownWordsText, many: true,' in box
     assert 'mic: "answer:\\(agent.sessionId)"' in box
     look = _read(PHONE / "LookForm.swift")
     field = look.split("struct LookField: View", 1)[1].split("struct LookChoiceRow", 1)[0]

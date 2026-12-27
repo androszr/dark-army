@@ -21,6 +21,8 @@ final class AnswerDrafts: ObservableObject {
         var step = 0
         /// "Something else…" is open, kept while the sheet's pages change.
         var writing = false
+        /// What is typed there, so leaving for Chat or Details loses nothing.
+        var words = ""
     }
 
     @Published private var entries: [String: Entry] = [:]
@@ -56,6 +58,13 @@ final class AnswerDrafts: ObservableObject {
         guard entry(key).writing != value else { return }
         var entry = entries[key] ?? Entry()
         entry.writing = value
+        entries[key] = entry
+    }
+
+    func setWords(_ key: String, _ value: String) {
+        guard entry(key).words != value else { return }
+        var entry = entries[key] ?? Entry()
+        entry.words = value
         entries[key] = entry
     }
 

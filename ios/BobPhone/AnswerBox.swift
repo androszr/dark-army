@@ -53,7 +53,6 @@ struct AnswerBox: View {
     /// This box's own sentence: an immediate refusal, the Mac's later one, or
     /// that the question was already answered.
     @State private var note = ""
-    @State private var ownWords = ""
     /// Which of the reply buttons made the press that is in play.
     @State private var sendingKey: String?
     /// The options' own height, which the Undo bar keeps while they are held.
@@ -144,8 +143,6 @@ struct AnswerBox: View {
         } else {
             note = ""
         }
-        drafts.setWriting(draftKey, false)
-        ownWords = ""
         drafts.reset(sessionId: agent.sessionId, keepingQuestionId: agent.question.id)
     }
 
@@ -259,13 +256,23 @@ struct AnswerBox: View {
         }
     }
 
+    /// The typed words live beside the picks, not in this view: the sheet is
+    /// rebuilt when a page behind it closes.
+    private var ownWords: String { drafts.entry(draftKey).words }
+    private var ownWordsText: Binding<String> {
+        let key = draftKey
+        let drafts = drafts
+        return Binding(get: { drafts.entry(key).words },
+                       set: { drafts.setWords(key, $0) })
+    }
+
     private var trimmedWords: String {
         ownWords.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var ownWordsBox: some View {
         VStack(alignment: .leading, spacing: Look.Size.gap) {
-            LookField("Your answer", text: $ownWords, many: true,
+            LookField("Your answer", text: ownWordsText, many: true,
                       mic: "answer:\(agent.sessionId)")
             AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize, spacing: Look.Size.gap) {
                 DecryptButton("Show the options") {
@@ -289,13 +296,14 @@ struct AnswerBox: View {
         let question = agent.question
         let session = agent.sessionId
         let client = client
+        let key = draftKey
         Task { @MainActor in
             let refused = await Self.answerInOwnWords(text: text, question: question,
                                                       session: session, client: client)
             note = refused
             if refused.isEmpty {
-                ownWords = ""
-                drafts.setWriting(draftKey, false)
+                drafts.setWords(key, "")
+                drafts.setWriting(key, false)
             }
         }
     }

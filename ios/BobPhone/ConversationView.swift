@@ -238,7 +238,9 @@ struct ConversationScreen: View {
         guard let queued = client.queueNote(for: agent.sessionId),
               queued.isAnswer else { return }
         client.keepRefusedWords(queued, agent: agent)
-        refused = queued.text
+        // The field says the reason beside words that came back; said here
+        // only where the field is not drawn or nothing came back.
+        refused = ask == .none && drafts.draft(key).reason == queued.text ? "" : queued.text
         client.readQueueNote(for: agent.sessionId)
     }
 

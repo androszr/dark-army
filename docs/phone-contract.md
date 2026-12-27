@@ -641,7 +641,8 @@ permission verdict and a single option alike. Several questions, or one that
 takes several answers, are walked one at a time ("1 of 3", Back, Next) with
 one **Send answers**, held the same way and sent as one request. A question
 that changes under a held answer drops it. *Something else…* is the one place
-on the sheet words are typed; a message to the agent is typed in its chat.
+on the sheet words are typed, kept beside the picks (`AnswerDrafts`) while Chat
+or Details is open; a message to the agent is typed in its chat.
 
 **The menu** (the "…"): *Copy its last answer* (stays on the phone), *Open its
 card*, *Show the terminal* on a hosted row; then the verbs in
