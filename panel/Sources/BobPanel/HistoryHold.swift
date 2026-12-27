@@ -3,8 +3,8 @@ import Foundation
 /// The rules for a held History report, pure so a test can drive them
 /// (`plans/2026-12-05-history-speed.md`, E). A held report shows at once while
 /// its range is read again; these say when it may still be shown, when the
-/// page must ask again for the report already on screen, and what the
-/// subtitle says about a refresh that did not land.
+/// page must ask again for the report already on screen, and how a refresh
+/// that did not land leaves it.
 enum HistoryHold {
     /// A held report older than this is not shown as an answer any more.
     static let maxAge: TimeInterval = 600
@@ -46,11 +46,22 @@ enum HistoryHold {
         case .cancelled: return (true, false)
         }
     }
+}
 
-    /// The tail of the filter bar's subtitle.
-    static func subtitleSuffix(refreshing: Bool, failed: Bool) -> String {
-        if refreshing { return " · refreshing…" }
-        if failed { return " · could not refresh" }
-        return ""
+/// Which assistants History adds up, as the toolbar's menu offers them. The
+/// last one left cannot be turned off.
+enum HistoryAssistants {
+    static func picked(_ id: String, claude: Bool, grok: Bool) -> (claude: Bool, grok: Bool) {
+        let next = id == "grok" ? (claude, !grok) : (!claude, grok)
+        return next.0 || next.1 ? next : (claude, grok)
+    }
+
+    static func menu(claude: Bool, grok: Bool,
+                     set: @escaping ((claude: Bool, grok: Bool)) -> Void) -> PlaceMenu {
+        PlaceMenu(title: claude && grok ? "Claude and Grok" : (grok ? "Grok" : "Claude"),
+                  symbol: "sparkle",
+                  rows: [("claude", "Claude", claude), ("grok", "Grok", grok)],
+                  note: "Codex is always included",
+                  pick: { set(picked($0, claude: claude, grok: grok)) })
     }
 }

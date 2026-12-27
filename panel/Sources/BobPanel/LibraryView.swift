@@ -98,9 +98,9 @@ struct LibraryActions {
     }
 }
 
-/// Draws again when the Library's state moves: the toolbar's line.
-struct LibraryWatch<Content: View>: View {
-    @ObservedObject var state: LibraryState
+/// Draws again when a page's state moves: the toolbar's line.
+struct PageWatch<State: ObservableObject, Content: View>: View {
+    @ObservedObject var state: State
     @ViewBuilder var content: () -> Content
 
     var body: some View { content() }

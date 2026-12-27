@@ -57,10 +57,6 @@ final class ReviewFixTests: XCTestCase {
         XCTAssertFalse(HistoryHold.flags(after: .cancelled).failed)
         XCTAssertFalse(HistoryHold.flags(after: .landed).stale)
         XCTAssertFalse(HistoryHold.flags(after: .landed).failed)
-        XCTAssertEqual(HistoryHold.subtitleSuffix(refreshing: true, failed: false), " · refreshing…")
-        XCTAssertEqual(HistoryHold.subtitleSuffix(refreshing: false, failed: true),
-                       " · could not refresh")
-        XCTAssertEqual(HistoryHold.subtitleSuffix(refreshing: false, failed: false), "")
     }
 
     // MARK: Work record

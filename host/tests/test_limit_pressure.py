@@ -63,7 +63,7 @@ def test_both_clients_call_the_shared_fold():
 
 def test_the_mac_drawing_carries_no_amber_or_alarm():
     view = (REPO / "panel" / "Sources" / "BobPanel" / "LimitPressureView.swift").read_text()
-    for banned in ("Theme.amber", "Theme.alarm", "Theme.attention", "Theme.danger",
+    for banned in ("Theme.", "Look.warning", "Look.needsYou", "Look.danger",
                    "GeometryReader"):
         assert banned not in view, banned
 

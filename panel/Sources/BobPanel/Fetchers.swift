@@ -197,6 +197,7 @@ extension DaemonClient {
         }
         let held = historyHeld.last { $0.key == key }?.report
         historyRefreshFailed = false
+        historyRefreshReason = ""
         if let held {
             historyStamp &+= 1
             historyLoad = .loaded(held)
@@ -226,9 +227,10 @@ extension DaemonClient {
         func publish(_ state: HistoryLoad) {
             guard historyRange == range, historyRoot == root else { return }
             // A failed refresh of a held report keeps the report on screen.
-            if case .failed = state, held != nil {
-                let flags = HistoryHold.flags(after: Task.isCancelled ? .cancelled : .failed)
+            if case .failed(let why) = state, held != nil {
+                let flags = HistoryHold.flags(after: .failed)
                 historyStale = flags.stale
+                historyRefreshReason = why
                 historyRefreshFailed = flags.failed
                 return
             }
@@ -236,8 +238,17 @@ extension DaemonClient {
             historyLoad = state
         }
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
+            // Leaving History cancels the ask: that is not a failure to show
+            // or to count, and the next visit asks again.
+            if Task.isCancelled {
+                if historyRange == range, historyRoot == root {
+                    if held == nil { historyLoad = .idle }
+                    historyStale = HistoryHold.flags(after: .cancelled).stale
+                }
+                return
+            }
             PanelUsage.shared.readFailed(.history, code: 0)
-            publish(.failed("The daemon did not answer."))
+            publish(.failed(""))
             return
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -251,7 +262,7 @@ extension DaemonClient {
             return
         }
         guard report.available else {
-            publish(.failed("No history database yet — it fills as sessions run."))
+            publish(.empty)
             return
         }
         historyHeld.removeAll { $0.key == key }
@@ -297,11 +308,16 @@ extension DaemonClient {
         historyRoot = root
         insightsHeld.removeAll { !HistoryHold.usable(range: range, heldAt: $0.at) }
         let held = insightsHeld.last { $0.key == key }?.report
+        insightsRefreshFailed = false
+        insightsRefreshReason = ""
         if let held {
             insightsLoad = .loaded(held)
+            insightsLoadedAt = insightsHeld.last { $0.key == key }?.at
+            insightsRefreshing = true
         } else {
             insightsLoad = .loading
         }
+        defer { if historyRange == range, historyRoot == root { insightsRefreshing = false } }
         let escaped = root.addingPercentEncoding(
             withAllowedCharacters: .alphanumerics) ?? ""
         var req = request("/api/history-insights?range=\(range)"
@@ -309,16 +325,23 @@ extension DaemonClient {
         req.timeoutInterval = 90
         func publish(_ state: InsightsLoad) {
             guard historyRange == range, historyRoot == root else { return }
-            // A failed refresh of a held answer keeps it on screen.
-            if case .failed = state, held != nil { return }
+            // A failed refresh of a held answer keeps it on screen and says why.
+            if case .failed(let why) = state, held != nil {
+                insightsRefreshReason = why
+                insightsRefreshFailed = true
+                return
+            }
             insightsLoad = state
         }
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
             // Leaving History cancels the ask: that is not a failure to show
             // or to count.
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                if historyRange == range, historyRoot == root, held == nil { insightsLoad = .idle }
+                return
+            }
             PanelUsage.shared.readFailed(.history, code: 0)
-            publish(.failed("The daemon did not answer."))
+            publish(.failed(""))
             return
         }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -342,7 +365,18 @@ extension DaemonClient {
         if insightsHeld.count > Self.historyHeldLimit {
             insightsHeld.removeFirst(insightsHeld.count - Self.historyHeldLimit)
         }
+        if historyRange == range, historyRoot == root { insightsLoadedAt = Date() }
         publish(.loaded(report))
+    }
+
+    /// Refresh and Try again: both halves are read again, also over an answer
+    /// History still holds.
+    func refreshHistory() async {
+        let range = historyRange
+        let root = historyRoot
+        async let insights: Void = loadInsights(range: range, root: root)
+        await loadHistory(range: range, root: root)
+        await insights
     }
 }
 

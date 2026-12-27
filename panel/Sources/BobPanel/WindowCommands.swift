@@ -286,8 +286,11 @@ struct WindowCommandState: Equatable {
     var canForward = false
     var projects: [String] = []
     var canNewTerminal = false
-    /// The place on show has a Refresh, a main button and a path (the Library).
+    /// The place on show has a Refresh and a main button (the Library,
+    /// History and Scouting).
     var pageKeys = false
+    /// What it has chosen has no path to copy.
+    var pathless = false
     /// Something is drawn over the page, so its main button waits.
     var pageCovered = false
     /// The Terminals view shows a tab a close or a stop can be asked of.
@@ -301,7 +304,8 @@ struct WindowCommandState: Equatable {
         case .nextWaiting, .needsList: return needs > 0
         case .project(let n): return n <= projects.count
         case .newTerminal: return canNewTerminal
-        case .refresh, .copyPath: return pageKeys
+        case .refresh: return pageKeys
+        case .copyPath: return pageKeys && !pathless
         case .mainPress: return pageKeys && !pageCovered
         case .closeTerminal: return closableTab
         default: return true

@@ -253,15 +253,16 @@ enum ProjectRailRules {
     }
 
     /// One project chosen turns every view that has it to it; ALL turns the
-    /// views that have an "all" back to it; several leave everything be —
-    /// none of those views shows a set. A view never turns to a project it
+    /// views that have an "all" back to it; several leave Terminals be and turn
+    /// History to all — neither shows a set. A view never turns to a project it
     /// cannot show: Terminals needs a hosted session there.
     static func follow(selected: Set<String>, projects: [BoardProject],
                        terminalProjects: [String]) -> Follow {
         if selected.isEmpty {
             return Follow(reportsProject: "", historyRoot: "")
         }
-        guard selected.count == 1, let name = selected.first else { return Follow() }
+        // History answers for one project or for all of them.
+        guard selected.count == 1, let name = selected.first else { return Follow(historyRoot: "") }
         let root = projects.first { $0.name == name }?.root ?? ""
         return Follow(
             terminalsProject: terminalProjects.contains(name) ? name : nil,

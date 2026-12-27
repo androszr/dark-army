@@ -10,6 +10,11 @@ final class HistoryPageState: ObservableObject {
     @Published var findingOpen = ""
     /// `history_viewed` is sent once per visit, when the insights first land.
     var viewedSent = false
+
+    /// A click on a finding: its cards open, or fold again.
+    func toggle(_ finding: Insights.Finding) {
+        findingOpen = findingOpen == finding.id ? "" : finding.id
+    }
 }
 
 /// What the History page reads off the client, and nothing else: the two
@@ -40,6 +45,7 @@ final class HistoryFeed: ObservableObject {
             client.$historyGrok.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             client.$historyRefreshing.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             client.$historyRefreshFailed.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            client.$insightsRefreshFailed.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
         ]
         Publishers.MergeMany(signals)
             .sink { [weak self] in self?.objectWillChange.send() }
@@ -47,31 +53,93 @@ final class HistoryFeed: ObservableObject {
     }
 }
 
-/// The History page: the whole width, no rail. It opens on one sentence that
-/// says where cards lose time, three figures, a trend, a short list of things
-/// to do and where a card's time goes (the daemon composes all of it,
-/// `Insights.Report`), then the By project and By model panels and the rest of
-/// what was already here. This view owns the fetches — `LedgerPane` asks the
-/// daemon for nothing — and a range or project change asks again; nothing
-/// else does.
+/// The report with its stamp: the report cannot be compared, its stamp can.
+struct HistoryCopy: Equatable {
+    let report: HistoryReport
+    let stamp: Int
+
+    static func == (a: HistoryCopy, b: HistoryCopy) -> Bool { a.stamp == b.stamp }
+}
+
+/// The page's two reads as the shared loading rule draws them. Each fails
+/// alone, over nothing and over a held answer.
+extension DaemonClient {
+    var historyFetched: Fetched<HistoryCopy> {
+        switch historyLoad {
+        case .idle, .loading: return Fetched()
+        case .empty: return Fetched(state: .empty)
+        case .failed(let why): return Fetched(state: .failed(reason: FetchedRule.reason(why)))
+        case .loaded(let report):
+            return Fetched(state: .shown(HistoryCopy(report: report, stamp: historyStamp),
+                                         old: historyRefreshFailed
+                                            ? historyLoadedAt ?? .distantPast : nil),
+                           reason: historyRefreshReason)
+        }
+    }
+
+    var insightsFetched: Fetched<Insights.Report> {
+        switch insightsLoad {
+        case .idle, .loading: return Fetched()
+        case .failed(let why): return Fetched(state: .failed(reason: FetchedRule.reason(why)))
+        case .loaded(let report):
+            return Fetched(state: .shown(report, old: insightsRefreshFailed
+                                            ? insightsLoadedAt ?? .distantPast : nil),
+                           reason: insightsRefreshReason)
+        }
+    }
+
+    /// The toolbar's line: the older of the two copies on screen.
+    var historyFreshness: (readAt: Date?, loading: Bool, failed: Bool) {
+        func waits<V: Equatable>(_ fetched: Fetched<V>) -> Bool { fetched.state == .loading }
+        func broke<V: Equatable>(_ fetched: Fetched<V>) -> Bool {
+            switch fetched.state {
+            case .failed: return true
+            case .shown(_, let old): return old != nil
+            default: return false
+            }
+        }
+        let report = historyFetched
+        let insights = insightsFetched
+        let read = [report.value == nil ? nil : historyLoadedAt,
+                    insights.value == nil ? nil : insightsLoadedAt].compactMap { $0 }.min()
+        return (read, historyRefreshing || insightsRefreshing || waits(report) || waits(insights),
+                broke(report) || broke(insights))
+    }
+}
+
+/// The History page: what to do next under one headline, then the figures,
+/// the charts and the panels. The daemon composes the words (`Insights.Report`).
+/// This view owns the reads — `LedgerPane` asks the daemon for nothing — on
+/// opening, on Refresh and when the days or the project change.
 struct HistoryView: View {
     let client: DaemonClient
     @ObservedObject var feed: HistoryFeed
     @ObservedObject var page: HistoryPageState
+    let link: WindowLink
+    /// False draws what the client holds and reads nothing (a picture).
+    var reads = true
     var onFinding: (Insights.Finding) -> Void = { _ in }
     var onOpenCard: (String) -> Void = { _ in }
+    var onShowCard: (String) -> Void = { _ in }
+    /// A project's bar: chosen in the sidebar, or all of them again.
+    var onProject: (String) -> Void = { _ in }
+    var onProjectBoard: (String) -> Void = { _ in }
 
     var body: some View {
-        LedgerPane(client: client, feed: feed, page: page,
-                   onFinding: onFinding, onOpenCard: onOpenCard)
+        LedgerPane(client: client, feed: feed, page: page, link: link,
+                   onRetry: { Task { @MainActor in await client.refreshHistory() } },
+                   onFinding: onFinding, onOpenCard: onOpenCard, onShowCard: onShowCard,
+                   onProject: onProject, onProjectBoard: onProjectBoard)
+            .onChange(of: link) { old, new in
+                if reads, old.isSilent, !new.isSilent {
+                    Task { @MainActor in await client.refreshHistory() }
+                }
+            }
             .task(id: "\(client.historyRange)\u{1}\(client.historyRoot)") {
-                // Fetch on first appearance and on every range or project
-                // change, but never re-fetch a report already in hand — it
-                // costs seconds. The project is part of the identity because
-                // acceptance comes back scoped to it and cannot be sliced
-                // here. A held answer shows at once while this refreshes it.
-                // A range the page no longer offers (`today`, `all`) reads as
+                // Never re-read a report already in hand: it costs seconds. A
+                // range the page no longer offers (`today`, `all`) reads as
                 // 30 days; changing it re-fires this task.
+                guard reads else { return }
                 let range = Insights.normalizedRange(client.historyRange)
                 if range != client.historyRange {
                     client.historyRange = range
@@ -123,58 +191,50 @@ final class HistoryFoldCache {
     }
 }
 
-private struct DeskViewport: PreferenceKey {
-    static var defaultValue: CGSize = .zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
-}
-
-/// The wide picture. The filter bar is pinned on top of it; under it the
-/// insights, then the lower panels, then the acceptance and footnote lines.
+/// What History draws, in order: what to do next first, the charts after it.
 struct LedgerPane: View {
     /// Not observed: the page redraws for `feed` and `page`, never for an
     /// SSE frame that changed nothing it draws.
     let client: DaemonClient
     @ObservedObject var feed: HistoryFeed
     @ObservedObject var page: HistoryPageState
+    let link: WindowLink
+    var onRetry: () -> Void = {}
     var onFinding: (Insights.Finding) -> Void = { _ in }
     var onOpenCard: (String) -> Void = { _ in }
+    var onShowCard: (String) -> Void = { _ in }
+    var onProject: (String) -> Void = { _ in }
+    var onProjectBoard: (String) -> Void = { _ in }
 
-    @State private var viewport: CGSize = .zero
+    @State private var columns = 1
     @State private var cache = HistoryFoldCache()
 
-    private static let ranges = Insights.ranges
-
-    var body: some View {
-        let wide = viewport.width >= HistoryDeskLayout.wideThreshold
-        return VStack(spacing: 0) {
-            filterBar(subtitle: subtitle)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    insightsBlock(wide: wide)
-                    lowerPanels(wide: wide)
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .background(GeometryReader { geo in
-                Color.clear.preference(key: DeskViewport.self, value: geo.size)
-            })
-            .onPreferenceChange(DeskViewport.self) { size in
-                if viewport != size { viewport = size }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.bg)
+    static func reading(_ range: String) -> String {
+        "Reading \(Insights.rangeLabel(range)) of work. A long range takes a few seconds."
     }
 
-    /// The filter bar's second line: the span, the place and the assistants of
-    /// the report in hand.
-    private var subtitle: String {
-        guard case .loaded(let report) = client.historyLoad else { return "" }
-        let spent = folded(report).spent
-        return scope(spent.masthead)
-            + HistoryHold.subtitleSuffix(refreshing: client.historyRefreshing,
-                                         failed: client.historyRefreshFailed)
+    private static let empty = LookEmptyPage(symbol: "clock.arrow.circlepath",
+                                             title: "No history yet",
+                                             detail: "It fills as agents work.")
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                // With no history there is nothing to find either.
+                if client.historyFetched.state != .empty { insights }
+                lowerPanels
+            }
+            .padding(.horizontal, Look.Size.edge)
+            .padding(.bottom, Look.Size.edge)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Look.canvas)
+        .onGeometryChange(for: Int.self) { proxy in
+            HistoryDeskLayout.columns(proxy.size.width)
+        } action: { next in
+            if next != columns { columns = next }
+        }
     }
 
     private func folded(_ report: HistoryReport) -> HistoryFoldCache.Folded {
@@ -196,27 +256,13 @@ struct LedgerPane: View {
 
     // MARK: - The insights
 
-    @ViewBuilder
-    private func insightsBlock(wide: Bool) -> some View {
-        switch client.insightsLoad {
-        case .idle, .loading:
-            VStack(spacing: 8) {
-                AgentChatterView(.line, wait: .readingHistory, seed: client.historyRange,
-                                 spoken: "Reading history")
-                    .id(client.historyRange)
-                Text("A wide range takes a few seconds.")
-                    .font(.system(size: 10)).foregroundStyle(Theme.faint)
-            }
-            .frame(maxWidth: .infinity, minHeight: 220)
-        case .failed(let why):
-            Text(why)
-                .font(.callout)
-                .foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity, minHeight: 160)
-                .padding(24)
-        case .loaded(let report):
-            InsightsBlock(report: report, wide: wide, findingOpen: page.findingOpen,
-                          onFinding: onFinding, onOpenCard: onOpenCard)
+    private var insights: some View {
+        FetchedPage(thing: "The findings", reading: Self.reading(client.historyRange),
+                    state: client.insightsFetched, link: link, empty: Self.empty,
+                    retry: onRetry) { report in
+            InsightsBlock(report: report, wide: columns > 1, findingOpen: page.findingOpen,
+                          onFinding: onFinding, onOpenCard: onOpenCard, onShowCard: onShowCard,
+                          onToggle: { page.toggle($0) })
                 .onAppear { sendViewed(report) }
                 .onChange(of: report.generatedAt) { _, _ in sendViewed(report) }
         }
@@ -235,203 +281,55 @@ struct LedgerPane: View {
 
     // MARK: - The lower panels
 
+    /// While both halves are being read the page says so once.
     @ViewBuilder
-    private func lowerPanels(wide: Bool) -> some View {
-        switch client.historyLoad {
-        case .idle, .loading:
-            EmptyView()
-        case .failed(let why):
-            Text(why)
-                .font(.callout)
-                .foregroundStyle(Theme.dim)
-        case .loaded(let report):
-            let folded = folded(report)
-            VStack(alignment: .leading, spacing: 12) {
-                breakdowns(folded.desk, wide: wide)
-                VStack(alignment: .leading, spacing: 3) {
-                    acceptance(folded.spent.acceptance)
-                    Text(folded.desk.footnote)
-                    Text(folded.spent.aside)
-                }
-                .font(Theme.mono(10))
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
+    private var lowerPanels: some View {
+        let fetched = client.historyFetched
+        if fetched.state != .loading || client.insightsFetched.state != .loading {
+            FetchedPage(thing: "The history", reading: "Reading the projects and models",
+                        state: fetched, link: link, empty: Self.empty,
+                        retry: onRetry) { copy in
+                panels(folded(copy.report))
             }
         }
     }
 
-    /// The masthead's first three parts: the span, the place and the
-    /// assistants. The acceptance sentence sits under the page.
-    private func scope(_ masthead: String) -> String {
-        masthead.components(separatedBy: " · ").prefix(3).joined(separator: " · ")
-    }
-
-    // MARK: - The filter bar
-
-    private func filterBar(subtitle: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text("History")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
-                Text(subtitle)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .lineLimit(1)
+    private func panels(_ folded: HistoryFoldCache.Folded) -> some View {
+        VStack(alignment: .leading, spacing: Look.Size.gap) {
+            breakdowns(folded.desk)
+            VStack(alignment: .leading, spacing: 3) {
+                acceptance(folded.spent.acceptance)
+                Text(folded.desk.footnote)
+                Text(folded.spent.aside)
             }
-            HStack(spacing: 4) {
-                ForEach(Self.ranges, id: \.self) { range in
-                    rangeChip(range)
-                }
-            }
-            projectPicker
-            HStack(spacing: 6) {
-                providerToggle(provider: "claude",
-                               on: Binding(get: { client.historyClaude },
-                                           set: { client.historyClaude = $0 }),
-                               otherOn: client.historyGrok)
-                providerToggle(provider: "grok",
-                               on: Binding(get: { client.historyGrok },
-                                           set: { client.historyGrok = $0 }),
-                               otherOn: client.historyClaude)
-                codexMark
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Theme.bg)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("History filters")
-    }
-
-    private func rangeChip(_ range: String) -> some View {
-        let active = client.historyRange == range
-        return Button {
-            guard client.historyRange != range else { return }
-            client.historyRange = range
-            PanelAnalytics.track("history_range_changed", ["range": range])
-        } label: {
-            Text(Insights.rangeLabel(range))
-                .font(Theme.mono(11, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? Theme.phosphor : Theme.dim)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(active ? Theme.phosphor.opacity(0.12) : Color.clear))
-                .overlay(Capsule().strokeBorder(active ? Theme.phosphor : Theme.line,
-                                                lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel("Range \(Insights.rangeLabel(range))")
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-    /// Which project the picture is about. Picking refetches: acceptance is
-    /// per project and cannot be sliced out of a machine-wide answer.
-    /// Amounts are this payload only — a project the refetch no longer
-    /// includes shows its name and no figure.
-    private var projectPicker: some View {
-        let rows = boardProjects
-        let chosen = rows.first { $0.root == client.historyRoot }
-        return Menu {
-            Button("All projects") { chooseProject("") }
-            ForEach(rows, id: \.root) { row in
-                Button(row.name.isEmpty ? row.root : row.name) { chooseProject(row.root) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(client.historyRoot.isEmpty ? "all projects"
-                     : (chosen.map { $0.name.isEmpty ? $0.root : $0.name } ?? "this project"))
-                    .font(Theme.mono(11))
-                    .foregroundStyle(client.historyRoot.isEmpty ? Theme.dim : Theme.phosphor)
-                    .lineLimit(1)
-                Text("▾").font(Theme.mono(9)).foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(
-                client.historyRoot.isEmpty ? Theme.line : Theme.phosphor, lineWidth: 1))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .clickable()
-        .accessibilityLabel("Project")
-    }
-
-    private func chooseProject(_ root: String) {
-        client.historyRoot = root
-    }
-
-    private var boardProjects: [LedgerProjectRow] {
-        feed.projects.filter { !$0.root.isEmpty }.map { project in
-            var row = LedgerProjectRow()
-            row.name = project.name
-            row.root = project.root
-            return row
+            .lookFont(.fine)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func providerToggle(provider: String, on: Binding<Bool>,
-                                otherOn: Bool) -> some View {
-        Button {
-            if on.wrappedValue && !otherOn { return }
-            on.wrappedValue.toggle()
-        } label: {
-            HStack(spacing: 4) {
-                ProviderMark(provider: provider, size: 10)
-                Text(provider == "grok" ? "Grok" : "Claude")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-            }
-            .opacity(on.wrappedValue ? 1 : 0.28)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(on.wrappedValue ? Theme.phosphor : Theme.line,
-                                            lineWidth: 1))
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel(provider == "grok" ? "Grok" : "Claude")
-        .accessibilityAddTraits(on.wrappedValue ? .isSelected : [])
-    }
-
-    /// Codex has no switch: its token cost is always in the total.
-    private var codexMark: some View {
-        Text("Codex")
-            .font(Theme.mono(11))
-            .foregroundStyle(Theme.faint)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .overlay(Capsule().strokeBorder(Theme.hair, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-            .accessibilityLabel("Codex, always included")
-    }
-
-    /// The acceptance sentence in two weights: the three counts bold, the
-    /// rest faint. A reason sentence is drawn faint in one run.
+    /// The acceptance sentence in two weights: the three counts bold.
     private func acceptance(_ sentence: String) -> Text {
         let split = LedgerWeekLayout.acceptanceSplit(sentence)
-        return Text(split.lead).fontWeight(.semibold).foregroundStyle(Theme.dim)
-            + Text(split.rest).foregroundStyle(Theme.faint)
+        return Text(split.lead).fontWeight(.semibold).foregroundStyle(Look.text)
+            + Text(split.rest)
     }
 
-    private func breakdowns(_ desk: DeskPicture, wide: Bool) -> some View {
+    private func breakdowns(_ desk: DeskPicture) -> some View {
         DeskBreakdowns(projects: desk.projects, models: desk.models,
                        helpers: desk.helpers, skills: desk.skills,
                        helperScope: desk.helperScope,
                        hours: desk.hours, peakHour: desk.peakHour,
                        limits: desk.limits, range: client.historyRange,
-                       root: client.historyRoot, wide: wide) { row in
-            chooseProject(client.historyRoot == row.root ? "" : row.root)
-        }
+                       root: client.historyRoot, columns: columns,
+                       pressProject: { onProject($0.root) },
+                       showProject: { onProjectBoard($0.root) })
         .equatable()
     }
 }
 
-/// By project, by model, helpers, rhythm and limits: none of them reads the
-/// day, the lens or the search, so they redraw only when the report or the
-/// filters move (`plans/2026-12-05-history-speed.md`, B).
+/// By project, by model, helpers, skills, rhythm and limits: they redraw only
+/// when the report or the filters move.
 private struct DeskBreakdowns: View, Equatable {
     let projects: [DeskBar]
     let models: [DeskBar]
@@ -443,42 +341,39 @@ private struct DeskBreakdowns: View, Equatable {
     let limits: DeskLimits
     let range: String
     let root: String
-    let wide: Bool
+    let columns: Int
     let pressProject: (DeskBar) -> Void
+    let showProject: (DeskBar) -> Void
 
     static func == (a: DeskBreakdowns, b: DeskBreakdowns) -> Bool {
         a.projects == b.projects && a.models == b.models && a.helpers == b.helpers
             && a.skills == b.skills
             && a.helperScope == b.helperScope && a.hours == b.hours
             && a.peakHour == b.peakHour && a.limits == b.limits && a.range == b.range
-            && a.root == b.root && a.wide == b.wide
+            && a.root == b.root && a.columns == b.columns
     }
 
     var body: some View {
-        let layout = wide ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                          : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-        VStack(alignment: .leading, spacing: 12) {
-            layout {
-                DeskPanel(title: "By project", aside: "\(range) · press to filter") {
-                    DeskBars(rows: projects, selected: root, pressed: pressProject)
-                }
-                DeskPanel(title: "By model", aside: "\(range) · whole Mac") {
-                    DeskModelMix(rows: models)
-                }
-                DeskPanel(title: "Helpers", aside: "\(range) · \(helperScope)") {
-                    DeskBars(rows: helpers)
-                }
-                DeskPanel(title: "Skills", aside: "\(range) · estimated from tokens · whole Mac") {
-                    DeskBars(rows: skills)
-                }
+        let days = Insights.rangeLabel(range)
+        DeskColumns(columns: columns) {
+            DeskPanel(title: "By project", aside: "\(days), click one to see only it") {
+                DeskBars(rows: projects, selected: root, pressed: pressProject,
+                         onBoard: showProject)
             }
-            layout {
-                DeskPanel(title: "Rhythm", aside: "turns by hour of day · \(range)") {
-                    DeskHeat(hours: hours, peak: peakHour)
-                }
-                DeskPanel(title: "Limits", aside: "Claude plan · \(range)") {
-                    DeskLimitsBody(limits: limits)
-                }
+            DeskPanel(title: "By model", aside: "\(days), whole Mac") {
+                DeskModelMix(rows: models)
+            }
+            DeskPanel(title: "Helpers", aside: "\(days), \(helperScope)") {
+                DeskBars(rows: helpers)
+            }
+            DeskPanel(title: "Skills", aside: "\(days), estimated from tokens, whole Mac") {
+                DeskBars(rows: skills)
+            }
+            DeskPanel(title: "Rhythm", aside: "\(days), turns by hour of day") {
+                DeskHeat(hours: hours, peak: peakHour)
+            }
+            DeskPanel(title: "Limits", aside: "\(days), Claude plan") {
+                DeskLimitsBody(limits: limits)
             }
         }
     }

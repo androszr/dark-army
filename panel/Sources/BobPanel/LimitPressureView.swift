@@ -14,8 +14,8 @@ struct LimitPressureView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(picture.headline)
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .bottom, spacing: 1) {
                 ForEach(Array(picture.columns.enumerated()), id: \.offset) { _, column in
@@ -24,11 +24,11 @@ struct LimitPressureView: View {
             }
             .frame(height: Self.trackHeight)
             HStack(spacing: 12) {
-                Text("5h budget").foregroundStyle(Theme.phosphor)
-                Text("7d budget").foregroundStyle(Theme.phosphorBright)
-                Text("| reset").foregroundStyle(Theme.dim)
+                Text("5h budget").foregroundStyle(Look.accent)
+                Text("7d budget").foregroundStyle(Look.text)
+                Text("| reset").foregroundStyle(Look.muted)
             }
-            .font(Theme.mono(10))
+            .lookFont(.fine)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(picture.spoken)
@@ -38,16 +38,16 @@ struct LimitPressureView: View {
         ZStack(alignment: .bottom) {
             Color.clear
             if let h = LimitPressure.height(column.fiveHour) {
-                Rectangle().fill(Theme.phosphor)
+                Rectangle().fill(Look.accent)
                     .frame(height: max(1, CGFloat(h) * Self.trackHeight))
             }
             if let h = LimitPressure.height(column.sevenDay) {
-                Rectangle().fill(Theme.phosphorBright)
+                Rectangle().fill(Look.text)
                     .frame(height: 2)
                     .padding(.bottom, max(0, CGFloat(h) * Self.trackHeight - 2))
             }
             if column.reset {
-                Rectangle().fill(Theme.hair)
+                Rectangle().fill(Look.line)
                     .frame(width: 1)
                     .frame(maxHeight: .infinity)
             }

@@ -511,7 +511,7 @@ struct LookLoading: View {
 }
 
 /// Blinks only while its window is visible; still under Reduce Motion.
-private struct LookCaret: View {
+struct LookCaret: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.lookOnScreen) private var onScreen
     /// Blinks from when it appeared, so it starts lit.

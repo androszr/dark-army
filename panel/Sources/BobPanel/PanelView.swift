@@ -164,7 +164,6 @@ struct PanelView: View {
     @State private var autopilotReload = 0
     /// The Scouting page's list, ticks and add field, and its Refresh.
     @State private var scouting = ScoutingPageState()
-    @State private var scoutingReload = 0
     @State private var scoutOpening = false
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
@@ -797,8 +796,8 @@ struct PanelView: View {
         let hint = columnWaiting && !columnShown
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
             : FleetRailLayout.tooltip(hidden: !columnShown)
-        // The Library's line, menu and freshness move with its own state.
-        return LibraryWatch(state: library) { WindowToolbar(
+        // The line, menu and freshness of these two move with their own state.
+        return PageWatch(state: library) { PageWatch(state: scouting) { WindowToolbar(
             client: client, bar: placeBar(for: place), board: board,
             needs: needs.count, folded: sidebarFolded,
             canBack: nav.canBack, canForward: nav.canForward,
@@ -828,7 +827,7 @@ struct PanelView: View {
                     close: { needsShown = false },
                     dismiss: dismissals.controls(available: client.snapshot.inbox.available),
                     snapshot: client.snapshot))
-            }) }
+            }) } }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
@@ -852,6 +851,10 @@ struct PanelView: View {
                     },
                     pick: { library.show(LibrarySource.named($0)) })
             }
+        case .history: fillHistoryBar(&bar)
+        case .scout:
+            bar.search = .page(scouting.search)
+            bar.freshness = scouting.freshness
         default: bar.search = .find
         }
         if WindowPlace.agents.contains(place) {
@@ -864,7 +867,7 @@ struct PanelView: View {
                                          label: "Show all projects — \(WindowCommands.glyph(.allProjects))",
                                          action: { perform(.allProjects) })]
         }
-        if place == .library {
+        if Self.keyedPages.contains(place) {
             bar.buttons.insert(
                 LookBarButton(id: "refresh", symbol: "arrow.clockwise",
                               label: "Refresh — \(WindowCommands.glyph(.refresh))",
@@ -873,14 +876,59 @@ struct PanelView: View {
         return bar
     }
 
+    /// The places with a Refresh and a main button of their own.
+    private static let keyedPages: Set<WindowPlace> = [.library, .history, .scout]
+
+    /// History's bar: the days, the assistants, and the project its answer is
+    /// about, which the sidebar chooses.
+    private func fillHistoryBar(_ bar: inout PlaceBar) {
+        let client = client
+        bar.freshness = client.historyFreshness
+        if !client.link.isSilent {
+            bar.detail = client.snapshot.board.projects
+                .first { !client.historyRoot.isEmpty && $0.root == client.historyRoot }?.name
+                ?? "All projects"
+        }
+        let narrow = nav.toolbarCompact
+        bar.segments = Insights.ranges.map {
+            ($0, narrow ? String($0.dropLast()) + " d" : Insights.rangeLabel($0))
+        }
+        bar.segment = Binding(get: { client.historyRange }, set: { range in
+            guard client.historyRange != range else { return }
+            client.historyRange = range
+            PanelAnalytics.track("history_range_changed", ["range": range])
+        })
+        bar.menu = HistoryAssistants.menu(claude: client.historyClaude, grok: client.historyGrok) {
+            (client.historyClaude, client.historyGrok) = $0
+        }
+    }
+
     /// Refresh always reads again.
     private func refreshPage(_ place: WindowPlace) {
-        if place == .library { library.refresh() }
+        switch place {
+        case .library: library.refresh()
+        case .history:
+            Task { @MainActor [client] in await client.refreshHistory() }
+        case .scout: scouting.refresh()
+        default: break
+        }
     }
 
     /// The page's one marked button, what ⌘↩ presses.
     private func mainPress(for place: WindowPlace) -> LookVerb? {
-        place == .library && !pageCovered ? LibraryActions(state: library, client: client).mainPress : nil
+        guard !pageCovered else { return nil }
+        switch place {
+        case .library: return LibraryActions(state: library, client: client).mainPress
+        case .scout: return ScoutingActions(page: scouting, client: client).createVerb
+        case .history:
+            guard let finding = client.insightsFetched.value.flatMap({
+                InsightsFindingRules.filled($0.findings, open: history.findingOpen)
+            }) else { return nil }
+            return LookVerb(id: finding.id, title: finding.verbLabel, role: .main) {
+                historyFinding(finding)
+            }
+        default: return nil
+        }
     }
 
     /// The Needs you list, Find anything or the floating Chief column is drawn
@@ -1255,6 +1303,7 @@ struct PanelView: View {
         case .clearFilter:
             // The search of the page on show, and no other's.
             if page == .reports { library.search.text = "" }
+            if nav.spot.place == .scout { scouting.search.text = "" }
             if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
                 board.query = ""
             }
@@ -1601,7 +1650,7 @@ struct PanelView: View {
             let id = result.detail
             await client.awaitMissionTab(id)
             // His daily reading may just have been switched on.
-            scoutingReload += 1
+            scouting.refresh()
             if nav.spot.place == .scout { openMissionTab(id) }
         }
     }
@@ -1635,10 +1684,10 @@ struct PanelView: View {
 
     private var scoutingList: some View {
         ScoutingPane(client: client, page: scouting,
-                     loadKey: scoutingLoadKey,
-                     onRefresh: { scoutingReload += 1 },
-                     onBoard: { goBack() },
-                     boardTitle: backTitle,
+                     loadKey: scoutingLoadKey, link: client.link,
+                     caretElsewhere: { keys.terminalFocused || keys.editing },
+                     onInputFocus: { setStripEditing($0) },
+                     onSearchChange: { syncKeyFlags() },
                      onOpenCard: { id in
                          if let card = client.snapshot.board.cards
                              .first(where: { $0.id == id }) {
@@ -1652,7 +1701,8 @@ struct PanelView: View {
                                  }
                              }
                          }
-                     })
+                     },
+                     onOpenBoard: { goPlace(.board) })
     }
 
     /// The place a picked agent opens on, decided before the move so the
@@ -1703,7 +1753,8 @@ struct PanelView: View {
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
-            pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
+            pageKeys: Self.keyedPages.contains(nav.spot.place),
+            pathless: nav.spot.place != .library, pageCovered: pageCovered,
             closableTab: closableTab)
     }
 
@@ -1718,6 +1769,7 @@ struct PanelView: View {
                 history.findingOpen = ""
                 history.viewedSent = false
             }
+            if now.place == .history { turnHistory(to: boardMirror.projectFilter) }
         }
         needsShown = false
         closeFind(restore: false)
@@ -1764,6 +1816,7 @@ struct PanelView: View {
     /// what is actually on screen.
     private func syncKeyFlags() {
         keys.filterActive = !filter.isEmpty || (page == .reports && !library.query.isEmpty)
+            || (nav.spot.place == .scout && !scouting.search.text.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
@@ -1796,6 +1849,8 @@ struct PanelView: View {
 
     /// Escape's last rung: Back, after the page on show tidies itself.
     private func leavePlace() {
+        // The ticks go before the page does.
+        if nav.spot.place == .scout, scouting.escape() { return }
         switch page {
         case .history: leaveHistory()
         default: nav.escapeBack()
@@ -1812,7 +1867,7 @@ struct PanelView: View {
         // His round ending is when a new day's ideas are on the list.
         let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission)?.sessionId ?? ""
         let his = client.snapshot.agents.row(session: tab)?.1 ?? ""
-        return "\(scoutingReload)\u{1}\(his)\u{1}" + cards.sorted().joined(separator: "\u{1}")
+        return "\(his)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
     /// The Library's page.
@@ -1867,16 +1922,7 @@ struct PanelView: View {
                 .besideSlot(.board)
             if case .history = workspacePane {
                 // The whole width: no rail, no column.
-                HistoryView(client: client, feed: client.historyFeed, page: history,
-                            onFinding: historyFinding,
-                            onOpenCard: { id in
-                                if let card = client.snapshot.board.cards
-                                    .first(where: { $0.id == id }) {
-                                    board.openEditor(card, client: client)
-                                }
-                            })
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.bg)
+                historyPage
             }
             if case .agents = workspacePane { agentsPage }
             if case .reports = workspacePane {
@@ -2361,6 +2407,38 @@ struct PanelView: View {
             client.historyRoot = root
             history.findingOpen = ""
         }
+    }
+
+    /// History answers for one project or for all of them.
+    private func turnHistory(to chosen: Set<String>) {
+        let root = ProjectRailRules.follow(selected: chosen, projects: snapshot.board.projects,
+                                           terminalProjects: []).historyRoot
+        if let root, root != client.historyRoot { client.historyRoot = root }
+    }
+
+    private var historyPage: some View {
+        HistoryView(client: client, feed: client.historyFeed, page: history,
+                    link: client.link,
+                    onFinding: historyFinding,
+                    onOpenCard: { id in historyCard(id) { board.openEditor($0, client: client) } },
+                    onShowCard: { id in historyCard(id) { showCard(card: $0) } },
+                    onProject: { root in historyProject(root) { name in
+                        if boardMirror.projectFilter == [name] { board.clearProjectFilter() }
+                        else { board.soloProjectFilter(name) }
+                    } },
+                    onProjectBoard: { root in historyProject(root) { name in
+                        board.soloProjectFilter(name)
+                        goPlace(.board)
+                    } })
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func historyCard(_ id: String, then: (BoardCard) -> Void) {
+        client.snapshot.board.cards.first { $0.id == id }.map(then)
+    }
+
+    private func historyProject(_ root: String, then: (String) -> Void) {
+        client.snapshot.board.projects.first { $0.root == root }.map { then($0.name) }
     }
 
     /// Show a picked row's terminal in the open Terminals view. Picking it

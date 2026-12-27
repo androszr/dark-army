@@ -138,7 +138,7 @@ final class InsightsTests: XCTestCase {
 
     private func host(width: CGFloat) -> NSHostingView<InsightsBlock> {
         let host = NSHostingView(rootView: InsightsBlock(
-            report: fixture(), wide: width >= 880, findingOpen: "",
+            report: fixture(), wide: width >= HistoryDeskLayout.twoFrom, findingOpen: "",
             onFinding: { _ in }, onOpenCard: { _ in }))
         host.frame = NSRect(x: 0, y: 0, width: width, height: 10)
         host.layoutSubtreeIfNeeded()

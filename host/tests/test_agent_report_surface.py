@@ -190,9 +190,9 @@ def test_the_desk_can_ask_about_one_project():
     """Acceptance is per project, so the desk needs a way to name one — the
     half of the report that turns spend into value-per-spend is otherwise
     reachable from the phone alone."""
-    view = PANEL_VIEW.read_text()
-    assert "projectPicker" in view
-    assert "client.historyRoot" in view
+    assert "client.historyRoot" in PANEL_VIEW.read_text()
+    panel = (REPO / "panel/Sources/BobPanel/PanelView.swift").read_text()
+    assert "ProjectRailRules.follow(selected: chosen" in panel  # the sidebar names it
     fetchers = PANEL_FETCH.read_text()
     assert "func loadHistory(range: String, root: String" in fetchers
     assert "&root=" in fetchers
@@ -250,19 +250,18 @@ def test_the_per_day_card_list_and_its_cost_drill_in_are_gone():
     assert "private func dock(" not in view and "opensUnderRow" not in view
 
 
-def test_the_filter_bar_is_the_one_home_of_range_project_and_assistants():
-    """Range, project and assistants are drawn once, in a bar on top of the
-    page; the person switch is gone. The ranges are 7, 30 and 90 days."""
+def test_the_window_bar_is_the_one_home_of_range_and_assistants():
+    """Range and assistants are the window's bar's, the project is the
+    sidebar's; the page draws no picker of its own."""
     view = PANEL_VIEW.read_text()
     rail, pane = view.split("struct LedgerPane: View {", 1)
-    for gone in ("rangeBar", "providerRow", "providerToggle", "projectPicker",
-                 "client.historyClaude", "client.historyGrok"):
-        assert gone not in rail, f"the wrapper still draws {gone}"
-    for home in ("private func filterBar(", "private func rangeChip(",
-                 "private var projectPicker", "private func providerToggle(",
-                 "client.historyRoot = root"):
-        assert home in pane, home
-    assert pane.count("private static let ranges = Insights.ranges") == 1
+    for gone in ("filterBar", "rangeChip", "providerToggle", "projectPicker", "Menu {",
+                 "client.historyRoot = ", "client.historyClaude = "):
+        assert gone not in view, gone
+    panel = (REPO / "panel/Sources/BobPanel/PanelView.swift").read_text()
+    bar = panel.split("private func fillHistoryBar(", 1)[1].split("\n    }\n", 1)[0]
+    assert "Insights.ranges.map" in bar and "HistoryAssistants.menu(" in bar
+    assert '"history_range_changed"' in bar
     assert "personList" not in view and "Back to the board" not in view
     assert "personPicker" not in view and 'accessibilityLabel("Person")' not in view
     assert "acceptance(folded.spent.acceptance)" in pane
@@ -292,20 +291,21 @@ def test_the_trend_chart_is_one_equatable_canvas_with_two_lines_and_release_line
     assert "Insights.Layout.points(" in chart  # a day without three cards breaks the line
     assert "chart.markers" in chart and "dash: [2, 4]" in chart  # releases, dotted
     assert "chart.spans" in chart  # where a rule fired
-    assert "Theme.amber" in chart and "Theme.phosphor" in chart  # waiting, working
+    assert "InsightsInk.waiting" in chart and "InsightsInk.working" in chart
     assert ".accessibilityLabel(spoken)" in chart
     assert "InsightsChart(chart: report.chart).equatable()" in views
 
 
-def test_amber_is_the_waiting_line_and_money_is_never_amber():
+def test_coral_is_the_waiting_line_and_money_is_never_a_warning():
     desk = (REPO / "panel/Sources/BobPanel/HistoryDesk.swift").read_text()
     assert "amber" not in desk
     views = (REPO / "panel/Sources/BobPanel/HistoryDeskViews.swift").read_text()
     for money in ("DeskBars", "DeskModelMix"):
         body = views.split(f"struct {money}", 1)[1].split("\n}\n", 1)[0]
-        assert "Theme.amber" not in body, money
+        assert "Look.warning" not in body and "Look.needsYou" not in body, money
     insights = (REPO / "panel/Sources/BobPanel/HistoryInsightsViews.swift").read_text()
-    assert 'default: return Theme.amber' in insights  # the daemon's "amber" tone
+    assert "static let waiting = Look.needsYou" in insights
+    assert insights.count("Look.needsYou") == 1  # and nothing else is coral
 
 
 def test_the_helper_list_is_the_projects_own_under_a_project():
@@ -339,7 +339,7 @@ def test_history_redraws_only_for_what_it_draws():
     fetchers = (REPO / "panel/Sources/BobPanel/Fetchers.swift").read_text()
     assert "historyHeld.last { $0.key == key }" in fetchers
     assert "historyRefreshing = true" in fetchers
-    assert "if case .failed = state, held != nil {" in fetchers
+    assert fetchers.count("if case .failed(let why) = state, held != nil {") == 2
     assert "HistoryHold.flags(after:" in fetchers
     history = (REPO / "panel/Sources/BobPanel/HistoryView.swift").read_text()
     assert "HistoryHold.needsFetch(" in history and "stale: client.historyStale" in history

@@ -837,23 +837,25 @@ from the row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 
-(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved
-mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar**
-on top of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the
-project and the two assistants (Codex is always on); none of those controls is
-drawn twice. Under the bar, in the mock-up's order: the headline sentence and
-its sub line, three large figures each with a line for the change against the
-previous range, the trend chart (waiting for you in amber, agent working in
-green, release lines dotted, shaded spans where a rule fired) with cards
-finished per day under it and its source line, **What to do next**, then
-*Where an average card's time goes* beside *Tokens per finished card* (stacked
-when narrow, `HistoryDeskLayout.wideThreshold`); then *By project* (pressing
-sets the project filter), *By model*, *Helpers* (the project's own list under a
-project, never the machine's), *Skills*, *Rhythm* and *Limits*, and the
-acceptance and footnote lines. Every word and number above the lower panels is
-the daemon's (`Insights.Report`), drawn verbatim. The per-day card list, its
-cost drill-in, the costliest-cards list, the person switch and the four chart
-modes are gone. The phone's History puts the same insights above the week
+(In the new look since 27 Dec 2026.) The page draws no bar of its own: `PlaceBar` holds 7, 30 or 90 days
+(`segments`), Claude and Grok (`menu`; the last one cannot be turned off, Codex is always included) and how old the
+answer is. **The project is the sidebar's** (`ProjectRailRules.follow`): one chosen reads that one; several or none
+read all, and the line says "All projects".
+
+In order: the headline and its line; **What to do next**; the daemon's figures as cards; *Cards finished per day*
+(pointing at a day lights its bar and names it); the trend chart, 180 points high, with its release lines and
+shaded spans; *Where an average card's time goes* beside *Tokens per finished card*; *By project* (a click chooses
+it in the sidebar, a second shows all), *By model*, *Helpers* (the project's own list under a project, never the
+machine's), *Skills*, *Rhythm* and *Limits*; the acceptance and footnote lines. Two columns from 700 points, three
+for the panels from 1,000 (`HistoryDeskLayout`). Every word and number above the panels is the daemon's.
+
+**The findings.** Only the first button drawn is filled, whatever its verb, and ⌘⏎ presses it
+(`InsightsFindingRules`). The first finding shows up to three of its cards; a click opens any other, never the
+pointer, so a row does not grow under it. With no finding there is no box. *Review & merge all* opens the Board on
+Done with its bulk question up. Coral is "waiting for you" and nothing else; money is never a warning.
+
+**Reading.** The two reads are two `Fetched`: one that fails says so in its own place and the other half stays; no
+database yet is an empty page; leaving during a read is no failure; Refresh reads again inside the ten minutes. The phone's History puts the same insights above the week
 (`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a
 large title, a two-by-two tile grid, the chart with an axis and an average
 line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(`
@@ -1123,7 +1125,7 @@ flushed by both hide paths and by Quit.
 
 The sidebar's **Library** draws `LibraryView` in the wide pane: three `PageSplit` columns (sources, list,
 reader) over `LibraryState`, which `PanelView` holds unobserved; the page and the toolbar's line
-(`LibraryWatch`) observe it, so a keystroke or an arrow never redraws the panel.
+(`PageWatch`) observe it, so a keystroke or an arrow never redraws the panel.
 
 - **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**. A count shows only
   where it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list

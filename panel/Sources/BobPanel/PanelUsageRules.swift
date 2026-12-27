@@ -163,6 +163,7 @@ enum UndoAction: String {
     case clear = "clear"
     case followUp = "follow_up"
     case plan = "plan"
+    case planIdeas = "plan_ideas"
     case move = "move"
     case other = "other"
 }

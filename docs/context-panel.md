@@ -188,26 +188,15 @@ Empty states are one `Blankslate`; the bar's prompt is the bare path
 `LibraryView`) is plans and scout reports in one page, the waiting plans on
 top (`docs/panel-window-contract.md`, *The Library*;
 `docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
-full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
-(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
-headline naming where cards lose time, three figures with their change on the
-previous range, a trend of waiting-for-you against agent-working
-with release lines and shaded rule spans, cards finished per day, **What to do
-next** (each line's one button: Review & merge all arms the Done heading's bulk
-button for the person's confirm, Lead Agents opens the chat, the model router
-opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
-per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
-colours only). Then the lower panels (By project, By model,
-Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
-and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
-(a held `today` or `all` reads as 30 days), project and the two assistants;
-no person switch, per-day card list or per-card cost drill-in; Escape leaves
-History at once. Folds are cached on report and filters
-(`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
-(the unfolded line, the once-per-visit count), never the client, and a held
+full-width page in the board's place (`RailLayout.LeftPane.history`), and it opens on **what to do next**: the
+daemon composes the insights (`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`, drawn
+verbatim by `HistoryInsightsViews.swift`) and the page puts the headline and the findings above the figures and
+every chart (`docs/panel-window-contract.md`, *The History tab's layout*). The days and the two assistants are the
+window bar's, the project is the sidebar's; no person switch, per-day card list or per-card cost drill-in.
+Its two reads, `loadHistory` and `loadInsights`, are two `Fetched` and fail alone. Folds are cached on report and
+filters (`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`, never the client, and a held
 answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
-30 s); fetched on open and on a range or project change, never on SSE
-(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned to the phone's from `enum Insights {`
+30 s); fetched on open, on Refresh and on a change of days or project, never on SSE. `Insights` is byte-pinned to the phone's from `enum Insights {`
 down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
