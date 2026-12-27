@@ -24,14 +24,16 @@ final class OldPartsPicturesTests: XCTestCase {
         defer { UIView.setAnimationsEnabled(true) }
 
         for (scheme, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light)] {
-            for (name, view) in try shots() {
+            for (name, view) in try shots(app: scheme == "light" ? .light : .dark) {
                 try render(view, variant: variant, style: style,
                            to: out.appendingPathComponent("\(name)--\(scheme)--\(variant).png"))
             }
         }
     }
 
-    private func shots() throws -> [(String, AnyView)] {
+    /// `app` is the look of the page that opened a cover. Handed in: a cover's
+    /// own page stands at the root here and would answer dark.
+    private func shots(app: ColorScheme) throws -> [(String, AnyView)] {
         [("old-names", page(AnyView(OldNames()))),
          ("old-buttons", page(AnyView(OldButtons()))),
          ("old-fields", page(AnyView(OldFields()))),
@@ -40,8 +42,8 @@ final class OldPartsPicturesTests: XCTestCase {
          ("journey", page(AnyView(try Journey()))),
          ("map", try map()),
          ("typing", page(AnyView(Typing()))),
-         ("terminal", try terminal()),
-         ("picture", picture())]
+         ("terminal", try terminal(app: app)),
+         ("picture", picture(app: app))]
     }
 
     private func page(_ view: AnyView) -> AnyView {
@@ -50,14 +52,26 @@ final class OldPartsPicturesTests: XCTestCase {
             .background(Theme.canvas))
     }
 
-    private func terminal() throws -> AnyView {
+    private func terminal(app: ColorScheme) throws -> AnyView {
         let client = PhoneClient()
         client.snapshot.board.terminalStreamSupported = true
         let agent = try JSONDecoder().decode(Agent.self, from: Data(
             #"{"session_id":"sample","nickname":"Mira"}"#.utf8))
-        return AnyView(AppLook { app in
+        return AnyView(VStack(spacing: 0) {
+            TerminalPagesHeader(entries: [], current: "sample", fallbackTitle: "Mira",
+                                slug: "mira", face: .working, words: "Working",
+                                close: {},
+                                menu: [LookVerb(id: "chat", title: "Chat", symbol: "message",
+                                                role: .plain) {}],
+                                pick: { _ in })
+                .terminalBar(app: app)
+                .lookBarsOverDark(app: app)
+                .padding(.horizontal, app == .light ? 8 : 14)
+                .padding(.vertical, 8)
             PhoneTerminalPane(agent: agent, client: client, app: app, keyboardOnOpen: false)
-        })
+        }
+        .background(Look.canvas)
+        .lookDarkPage())
     }
 
     /// Today's Map: the drawn one was called off, so this is what light shows.
@@ -89,7 +103,7 @@ final class OldPartsPicturesTests: XCTestCase {
             .environmentObject(PhoneSheetRouter()))
     }
 
-    private func picture() -> AnyView {
+    private func picture(app: ColorScheme) -> AnyView {
         let client = PhoneClient()
         let size = CGSize(width: 360, height: 640)
         let format = UIGraphicsImageRendererFormat()
@@ -111,11 +125,9 @@ final class OldPartsPicturesTests: XCTestCase {
         preview.bytes = drawn.count
         preview.data = drawn.base64EncodedString()
         client.imageMemo.put(preview, session: "sample", path: "shots/sample.png")
-        return AnyView(AppLook { app in
-            PicturePopup(client: client,
-                         pick: PicturePick(sessionId: "sample", path: "shots/sample.png"),
-                         app: app)
-        })
+        return AnyView(PicturePopup(
+            client: client, pick: PicturePick(sessionId: "sample", path: "shots/sample.png"),
+            app: app))
     }
 
     private func render(_ view: AnyView, variant: String, style: UIUserInterfaceStyle,
@@ -278,13 +290,6 @@ private struct HelperScreens: View {
                                order: 3, base: 13, mono: true)
         }
     }
-}
-
-/// Passes on the look a page is drawn in, as the page that opens a cover does.
-private struct AppLook<Content: View>: View {
-    @Environment(\.colorScheme) private var scheme
-    @ViewBuilder let content: (ColorScheme) -> Content
-    var body: some View { content(scheme) }
 }
 
 /// The small faces, a face with no portrait too, in each state.
