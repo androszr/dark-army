@@ -202,7 +202,8 @@ final class MessageMicModel: ObservableObject {
         talk.failed = { [weak self] message in self?.failed(message) }
         let base = saved
         if let refusal = talk.begin(onWords: { [weak self] words in
-            guard let self, self.listening else { return }
+            // The first words may come before `begin` answers.
+            guard let self, self.talk.listening else { return }
             self.field.write(Self.joined(base, words))
         }) {
             field.say(refusal, false)

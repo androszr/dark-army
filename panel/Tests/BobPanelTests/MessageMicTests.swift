@@ -144,7 +144,7 @@ final class MessageMicTests: XCTestCase {
         XCTAssertEqual(said, [ChiefTalkDecision.notReadyLine("Vex")])
     }
 
-    func testTheKeyboardStartsAndSends() async {
+    func testTheKeyboardStartsAndSends() {
         listener.transcript = "from the keyboard"
         mic.press(field())
         XCTAssertTrue(mic.listening)
