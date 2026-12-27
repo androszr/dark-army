@@ -27,6 +27,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_setup import commit_all, copy_repo
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "ship_brief_eval.py"
 _spec = importlib.util.spec_from_file_location("ship_brief_eval", TOOL)
@@ -146,11 +148,11 @@ def make_fixtures(dest: Path) -> Path:
     return dest
 
 
-@pytest.fixture
-def mini(tmp_path):
+@pytest.fixture(scope="module")
+def _mini_template(tmp_path_factory):
     """A throwaway repository holding the six briefs, the plan template, gate.sh,
-    setup.py and every path a copy must hide; returns ``(repo, fixtures)``."""
-    repo = tmp_path / "mini"
+    setup.py and every path a copy must hide; built once."""
+    repo = tmp_path_factory.mktemp("mini-template")
     for role, src in ROLE_FILES.items():
         (repo / ".claude" / "agents").mkdir(parents=True, exist_ok=True)
         shutil.copy(src, repo / ".claude" / "agents" / f"{role}.md")
@@ -164,10 +166,13 @@ def mini(tmp_path):
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text("secret\n" if "plans" in rel or "labels" in rel else "x = 1\n")
     (repo / ".gitignore").write_text("/plans/\n.venv\n")
-    _git(repo, "init", "-q")
-    _git(repo, "add", "-A", "-f")
-    _git(repo, "commit", "-q", "-m", "base")
-    return repo, make_fixtures(tmp_path / "fx")
+    return commit_all(repo)
+
+
+@pytest.fixture
+def mini(tmp_path, _mini_template):
+    """This test's own copy of the repository; returns ``(repo, fixtures)``."""
+    return copy_repo(_mini_template, tmp_path / "mini"), make_fixtures(tmp_path / "fx")
 
 
 # --- check-fixtures ---------------------------------------------------------------------
