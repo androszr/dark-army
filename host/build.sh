@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the Dark Army menu bar .app bundle, with the native panel bundled.
 # Usage: cd host && ./build.sh [--install] [--dev] [--check-only]
-#                              [--allow-untagged] [--hold-install]
+#                              [--allow-untagged] [--hold-install] [--notarize]
 #        cd host && ./build.sh --install-built <commit>
 #
 # Strict by default: the build REFUSES to produce an app unless the panel and
@@ -27,6 +27,11 @@
 #                 build nothing: copy dist/ to /Applications, only when its
 #                 seal verifies and its release manifest names <commit>.
 #                 The two halves of the Chief Agent's Rebuild & restart.
+#   --notarize    a release only (a clean tag, no other flag but
+#                 --check-only): sign with the Developer ID certificate under
+#                 the hardened runtime, have Apple notarise, staple, and write
+#                 dist/dark-army-macos-arm64.zip (notarize.sh,
+#                 the releasing skill). No other build takes this path.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -45,8 +50,9 @@ CHECK_ONLY=0
 ALLOW_UNTAGGED=0
 HOLD_INSTALL=0
 INSTALL_BUILT=""
+NOTARIZE=0
 usage() {
-    echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged] [--hold-install]" >&2
+    echo "usage: ./build.sh [--install] [--dev] [--check-only] [--allow-untagged] [--hold-install] [--notarize]" >&2
     echo "       ./build.sh --install-built <commit>" >&2
     exit 2
 }
@@ -57,6 +63,7 @@ while [ $# -gt 0 ]; do
         --check-only) CHECK_ONLY=1 ;;
         --allow-untagged) ALLOW_UNTAGGED=1 ;;
         --hold-install) HOLD_INSTALL=1 ;;
+        --notarize) NOTARIZE=1 ;;
         --install-built)
             [ $# -ge 2 ] && [ -n "$2" ] || usage
             INSTALL_BUILT="$2"
@@ -83,6 +90,11 @@ die() {
     fi
     exit 1
 }
+
+if [ "$NOTARIZE" = 1 ] \
+        && [ "$INSTALL$DEV$ALLOW_UNTAGGED$HOLD_INSTALL${INSTALL_BUILT:+1}" != 0000 ]; then
+    DIE_HINT="none" die "--notarize is for a release only: a clean tag, and no other flag but --check-only"
+fi
 
 # Copy the built app to /Applications.
 install_app() {
@@ -254,6 +266,12 @@ if [ "$DEV" = 0 ] && [ "$ALLOW_UNTAGGED" = 0 ] && [ "$INSTALL" = 0 ]; then
             && [ "${REPO_ABS#"$HOME_ABS"/}" != "$REPO_ABS" ]; then
         DIE_HINT="--allow-untagged" die "release artifact: this checkout ($REPO_ABS) is inside your home folder, and the bundle would name it. Build the release from a checkout outside it, e.g. /Users/Shared/dark-army-release with its own host/.venv (the releasing skill, step 6)"
     fi
+fi
+
+# Certificate and Apple sign-in are checked before the long build.
+NOTARY_IDENTITY=""
+if [ "$NOTARIZE" = 1 ]; then
+    NOTARY_IDENTITY="$("$SCRIPT_DIR/notarize.sh" preflight)" || exit 1
 fi
 
 # An app started at login inherits launchd's PATH, which is /usr/bin:/bin:
@@ -642,48 +660,55 @@ fi
 # and then draws the generic tile. The panel's key is already `AppIcon`.
 plutil -replace CFBundleIconFile -string AppIcon "$APP/Contents/Info.plist"
 
-#
-# Unset, the build looks for the local identity `tools/make_signing_identity.sh`
-# makes ("Dark Army Local Signing", self-signed, in its own keychain under
-# ~/.dark-army, unlocked here with its password file) and signs with it, so
-# App Management and the other privacy switches stay ticked across rebuilds;
-# only a Mac without it falls back to ad hoc, and says so.
-LOCAL_SIGN_NAME="Dark Army Local Signing"
-LOCAL_KEYCHAIN="$HOME/.dark-army/signing.keychain-db"
-LOCAL_KEYCHAIN_PASS="$HOME/.dark-army/signing.keychain-pass"
-SIGN_ARGS=()
-if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
-    SIGN_ID="$DARK_ARMY_SIGN_ID"
-elif [ -f "$LOCAL_KEYCHAIN" ] && [ -f "$LOCAL_KEYCHAIN_PASS" ] \
-        && security unlock-keychain -p "$(cat "$LOCAL_KEYCHAIN_PASS")" "$LOCAL_KEYCHAIN"; then
-    SIGN_ID="$LOCAL_SIGN_NAME"
-    SIGN_ARGS=(--keychain "$LOCAL_KEYCHAIN")
+# A release signs differently, and only a release: `notarize.sh` uses the
+# Developer ID certificate, the hardened runtime and `entitlements.plist`.
+if [ "$NOTARIZE" = 1 ]; then
+    echo "==> Signing for notarisation..."
+    "$SCRIPT_DIR/notarize.sh" sign "$APP" "$NOTARY_IDENTITY"
 else
-    SIGN_ID="-"
-    echo "    note: signing ad hoc; macOS will forget App Management and other"
-    echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
-    echo "    once to keep them."
+    #
+    # Unset, the build looks for the local identity `tools/make_signing_identity.sh`
+    # makes ("Dark Army Local Signing", self-signed, in its own keychain under
+    # ~/.dark-army, unlocked here with its password file) and signs with it, so
+    # App Management and the other privacy switches stay ticked across rebuilds;
+    # only a Mac without it falls back to ad hoc, and says so.
+    LOCAL_SIGN_NAME="Dark Army Local Signing"
+    LOCAL_KEYCHAIN="$HOME/.dark-army/signing.keychain-db"
+    LOCAL_KEYCHAIN_PASS="$HOME/.dark-army/signing.keychain-pass"
+    SIGN_ARGS=()
+    if [ -n "${DARK_ARMY_SIGN_ID:-}" ]; then
+        SIGN_ID="$DARK_ARMY_SIGN_ID"
+    elif [ -f "$LOCAL_KEYCHAIN" ] && [ -f "$LOCAL_KEYCHAIN_PASS" ] \
+            && security unlock-keychain -p "$(cat "$LOCAL_KEYCHAIN_PASS")" "$LOCAL_KEYCHAIN"; then
+        SIGN_ID="$LOCAL_SIGN_NAME"
+        SIGN_ARGS=(--keychain "$LOCAL_KEYCHAIN")
+    else
+        SIGN_ID="-"
+        echo "    note: signing ad hoc; macOS will forget App Management and other"
+        echo "    privacy answers after this build. Run tools/make_signing_identity.sh"
+        echo "    once to keep them."
+    fi
+    echo "==> Signing..."
+    echo "    identity: ${SIGN_ID}"
+    if [ -d "$PANEL_APP" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP"
+    fi
+    if [ -x "$APP/Contents/Resources/BobPanel" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
+    fi
+    # The bundled `python` runs the pty broker and each hosted terminal's carrier,
+    # the parent of its agent — so it is the program macOS asks App Management about
+    # when a terminal's `--install` replaces this bundle. Signing the app does not re-sign
+    # it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
+    # identifier a hash) and every check from it misses the stored answer and turns
+    # the switch off. A fixed identifier plus the stable certificate keeps it.
+    if [ -x "$APP/Contents/MacOS/python" ]; then
+        codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" \
+            --identifier com.bob-companion.menubar.python "$APP/Contents/MacOS/python"
+    fi
+    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"
 fi
-echo "==> Signing..."
-echo "    identity: ${SIGN_ID}"
-if [ -d "$PANEL_APP" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP/Contents/MacOS/Dark Army"
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$PANEL_APP"
-fi
-if [ -x "$APP/Contents/Resources/BobPanel" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP/Contents/Resources/BobPanel"
-fi
-# The bundled `python` runs the pty broker and each hosted terminal's carrier,
-# the parent of its agent — so it is the program macOS asks App Management about
-# when a terminal's `--install` replaces this bundle. Signing the app does not re-sign
-# it: left as py2app made it, it stays ad hoc (its requirement a cdhash, its
-# identifier a hash) and every check from it misses the stored answer and turns
-# the switch off. A fixed identifier plus the stable certificate keeps it.
-if [ -x "$APP/Contents/MacOS/python" ]; then
-    codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" \
-        --identifier com.bob-companion.menubar.python "$APP/Contents/MacOS/python"
-fi
-codesign --force ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} --sign "$SIGN_ID" "$APP"
 # Verification is fatal on purpose: shipping a broken seal is how the banners
 # went quiet for a day without anyone suspecting the build.
 codesign --verify --strict "$APP"
@@ -722,6 +747,11 @@ if ! SMOKE_OUT="$(env -i HOME="$SMOKE_HOME" PATH=/usr/bin:/bin \
     DIE_HINT="none" die "the built app cannot load its own code, so it would not start (${SMOKE_OUT##*$'\n'}). It was built with Python $VENV_PY_VERSION; build with 3.12 instead: $MAKE_VENV"
 fi
 rm -rf "$SMOKE_HOME"
+
+# After the check above, which ran the bundle's Python as it was signed.
+if [ "$NOTARIZE" = 1 ]; then
+    "$SCRIPT_DIR/notarize.sh" submit "$APP" "dist/dark-army-macos-arm64.zip"
+fi
 
 echo "==> Built: $APP"
 

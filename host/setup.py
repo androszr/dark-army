@@ -87,6 +87,11 @@ OPTIONS = {
         "NSSpeechRecognitionUsageDescription": (
             "Dark Army turns what you say into text on this Mac; nothing is "
             "sent elsewhere."),
+        # Terminal windows are driven with `osascript`, and macOS asks on the
+        # app's behalf with these words.
+        "NSAppleEventsUsageDescription": (
+            "Dark Army opens, raises and closes the Terminal windows of your "
+            "sessions."),
         # The testing machines (`docs/testing-machines.md`).
         "NSLocalNetworkUsageDescription": (
             "Dark Army reaches the Macs you add to run tests on them."),
