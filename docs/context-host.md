@@ -595,6 +595,14 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
     and `_refine_card_locked` refuse an unenrolled root at the instant of the
     press, and `_known_project_roots()` is intersected with the ledger.
 
+    **A started Claude that says nothing** (`quiet_launch.py`): its theme,
+    sign-in and trust screens fire no hook. A Claude started on a terminal
+    Dark Army owns is remembered until the terminal is named for a session or
+    ends; after 20 s it rides `enrollment.quiet` (`id`, `project`, `card_id`,
+    `title`), and `launch:…` resolves in `_pty_handle_for`, so the ordinary
+    terminal reads and writes open it. Nothing is written into Claude's own
+    files.
+
     **A quiet machine says why.** `enrollment_snapshot()` feeds both
     `ApiServer.state()["enrollment"]` and the panel; **no key and no digest
     ever appears in it**. `available` is *stated*, never inferred from an

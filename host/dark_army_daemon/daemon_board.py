@@ -93,6 +93,7 @@ from . import new_project
 from . import origin
 from . import paths
 from . import plain_prompts
+from . import quiet_launch
 from . import plan_index
 from . import procedure_check
 from . import tool_trail
@@ -7346,6 +7347,9 @@ class BoardVerbsMixin:
         # spawn's third element is the child's own pid, and it goes in the
         # *other* map: an identity, not a descent proof.
         if use_own:
+            quiet_launch.note(self, shell_pid, card.get("tool") or "claude",
+                              card.get("project"), card["id"],
+                              card.get("title"))
             self._spawn_shell_pids.pop(card["id"], None)
             if shell_pid:
                 self._spawn_pty_pids[card["id"]] = shell_pid
@@ -8476,6 +8480,9 @@ class BoardVerbsMixin:
         # `_dispatch_card_locked` makes. Absence pops both, so a receipt from
         # an earlier press on the other path cannot outlive it.
         if use_own:
+            quiet_launch.note(self, shell_pid, card.get("tool") or "claude",
+                              card.get("project"), card["id"],
+                              card.get("title"))
             self._spawn_shell_pids.pop(card["id"], None)
             if shell_pid:
                 self._spawn_pty_pids[card["id"]] = shell_pid
@@ -9921,6 +9928,8 @@ class BoardVerbsMixin:
             # no handle; its receipt pid (the agent's own) is recorded instead
             # and the sweep releases the entry once a session reports it.
             handle = "" if in_terminal_app else (self._pty.owns(pid) or "")
+            if handle and not resume:
+                quiet_launch.note(self, pid, tool, label)
             entry = {
                 "project": label,
                 "root": canonical,

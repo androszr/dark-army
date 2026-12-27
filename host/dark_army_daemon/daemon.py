@@ -56,6 +56,7 @@ from . import analytics as analytics_mod
 from . import cpu_watch
 from . import account_handoff
 from . import limit_resume
+from . import quiet_launch
 from . import board
 from . import merge_trip
 from . import needs_you
@@ -3418,6 +3419,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             (e for e in self._unenrolled.values()
              if not enrollment.root_enrolled(e.get("root") or "")),
             key=lambda e: e.get("last_seen") or 0.0, reverse=True)
+        # Started Claude sessions that have said nothing yet (`quiet_launch`).
+        out["quiet"] = quiet_launch.rows(self)
         out["pending"] = [{"root": e["root"], "label": e["label"],
                            "last_seen": e.get("last_seen", 0.0)}
                           for e in pending]
@@ -14097,6 +14100,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """
         if not session_id:
             return None
+        if session_id.startswith(quiet_launch.PREFIX):
+            return quiet_launch.handle_for(self, session_id)
         handle = self._pty.for_session(session_id)
         if handle is not None:
             self._mark_hosted(session_id)

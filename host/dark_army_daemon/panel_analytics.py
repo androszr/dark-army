@@ -248,7 +248,13 @@ PANEL_EVENTS: dict = {
     "comm_stop_pressed": {"surface": _set(COMM_SURFACES)},
     # The New terminal window opened from the top bar's "+"
     # (`plans/2026-12-22-new-terminal-plus-in-top-bar.md`).
-    "new_terminal_opened": {"place": _set(("top_bar",))},
+    "new_terminal_opened": {"place": _set(("top_bar", "setup"))},
+    # The first hour (`docs/first-run-checklist.md`): the quiet terminal's
+    # **Open terminal**, **Show setup again** and an agent's first **Open**.
+    "quiet_terminal_opened": {},
+    "setup_reopened": {},
+    "agent_first_visit_opened": {
+        "agent": _set(("chief", "delivery", "support", "scout"))},
     # The button over a chat scrolled up (`plans/2026-12-22-chat-holds-still.md`).
     "comm_newest_pressed": {"surface": _set(("mac",)),
                             "kind": _set(("plain", "new", "needs_ok"))},
