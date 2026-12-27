@@ -716,9 +716,9 @@ counts a routed tab, so no unnamed hand-off takes it meanwhile.
 One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`,
 for a routed turn, a coordinator and the Chief Agent alike. A permission prompt
 refuses all of them. Each refusal answers with the one sentence of its reason
-(`lead_route.REFUSAL_WORDS`), writes one log line (act, card, target, row,
-reason, never the words) and, for a message refused at the press, counts
-`lead_message_refused`.
+(`lead_route.REFUSAL_WORDS`) and, where words were matched, quotes them; it
+writes one log line (act, card, target, row, reason and rule, never the words)
+and, for a message refused at the press, counts `lead_message_refused`.
 
 | Act | Allowed only when |
 |---|---|
@@ -748,16 +748,51 @@ when a new turn started since the press.
 
 **Work for a stopped agent** is refused on: a prompt, pop-up or parked
 question; a closing message that cannot be read, was cut or is not the
-standing stop's (`session_stats.standing_closing`); a `bob-tldr` or
-`bob-actions` marker; a question anywhere in it; a last 900 characters that
-speak of a decision, choice, permission or being held, or trip the word
-screen, unless it is a finished report; a usage limit or service error; and an
-earlier question still open (`state["open_ask"]`: set by a stop whose closing
-words pass `closing_asks`, which asking and topic words such as *security*
-both do, or, for a parked stop, `asks_person`, which reads only a marker or a
-real question; also by a pop-up the turn ended over. Cleared only by the
-person's own turn, Dark Army's launch or their answer handed on; unknown
-counts as open). A card's review keeps it like a card's own session.
+standing stop's (`session_stats.standing_closing`, which walks past what a
+compaction or a local command writes); a closing that leaves something open
+(`lead_route.closing_match`); a usage limit or service error; and an earlier
+question still open (`state["open_ask"]`).
+
+**What leaves something open** is a sentence that asks the person or says it
+is held for them, never a topic word: a report that says work was *merged into
+main* asks nothing. In order: a `bob-tldr` or `bob-actions` marker or a
+closing question block (`mark`); a question mark, or words that ask, an offer
+("if you want") and a "please" included (`asks`); and, in the last 900
+characters, words that say something is held for the person (`held`: theirs,
+up to or for the person, needs them or an approval, "unless told otherwise",
+"if so" or "if approved" beside an offer to act, a recommendation between
+choices, a choice named and left standing ("the decision between A and B is
+open", "approve or reject"), a "nothing is waiting" taken back by *except* or *apart from*, or by
+a *but* whose remainder is about money, deleting, publishing or security), or
+that a step about one of those four is left (`risky`, the word screen
+`screen_text` over the sentences there: something *is needed*, or an "I'll
+push" or "I'll remove", or a step named as next, remaining or not done yet). A finished report is read for all of that; one that
+is not finished is also risky where the agent stopped before such a step, or
+says something is still blocked, pending, missing or waited for (a wait on a
+test run or a review does not count). The report's `**Asked:**` line, "nothing
+is waiting on you" and a condition such as "if a step fails" are not read; a
+condition that names the person or an approval is. A parked turn is judged by
+the marker and the question alone (`person_match`). `asks_anything` and
+`screen_text`, which decide whether a Lead may *answer*, are unchanged.
+
+`open_ask` is set by a stop that leaves something open, with the sentence in
+`open_ask_words` and its kind in `open_ask_rule`; also by a pop-up the turn
+ended over (its question), and by a stop whose words could not be read (no
+sentence; read again after 2, 10 and 30 seconds, for the same turn, and only
+while the mark is still as the stop left it). It is cleared only by the person's own turn, Dark
+Army's launch or their answer handed on; unknown counts as open. A card's
+review keeps it like a card's own session. **A mark without its sentence is
+rechecked once at start-up** (`_lead_recheck_open_asks`, after the board is
+read, and not at all without one): the whole transcript is read, and the mark is cleared only when no ended turn ever asked anything.
+It stays, now naming the last one that did; a file that is missing, cut, over
+32 MiB, holds a pop-up call, a call that parked a card's question or an unreadable record, or whose last turn's words
+cannot be read is left alone.
+
+**A refusal quotes its match** as *It matched: “…”*, one line of at most 120
+characters with angle brackets made `‹ ›`, in two places only: the reply to a refused press and the line
+pushed to the Lead or Chief Agent whose words were dropped. It is never written
+to the card's thread, a log, the diary, analytics, the steering journal or a
+lane's returned text.
 
 **The words Dark Army types** are its own first: *A note from <Lead>, not an
 answer…* before a fact, *Work from <Lead>, not an answer…* before work, *The
