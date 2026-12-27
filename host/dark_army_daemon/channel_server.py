@@ -3510,7 +3510,7 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question", "card_limit", "target")
+                "question", "target", "card_limit")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
         ids = args.get("card_ids")
