@@ -10,11 +10,12 @@ the code the test set. No test runs a real suite.
 from __future__ import annotations
 
 import os
+import re
 import time
 
 import pytest
 
-from dark_army_daemon import (daemon_merge_lanes, enrollment,
+from dark_army_daemon import (daemon_merge_lanes, dispatch, enrollment,
                               merge_overlap, merges, project_scripts)
 from tests.test_merge_card import (  # noqa: F401  (fixtures and helpers)
     _done_card, _git, _rev, _settle, _stub_spawn, _template_repo, _trust,
@@ -771,6 +772,29 @@ async def test_any_other_project_is_one_at_a_time(
     assert s.line(b) == merges.REVIEW_MERGE_PLACE_LINE.format("1st")
 
 
+@pytest.mark.asyncio
+async def test_a_red_check_in_another_project_goes_round_by_itself(
+        daemon, repo, monkeypatch, tmp_path):
+    d, store = daemon
+    _project(repo, monkeypatch)
+    monkeypatch.setattr(enrollment, "self_root", lambda: "/elsewhere")
+    _trust(monkeypatch, tmp_path, repo)
+    s = Side(d, store, repo, monkeypatch)
+    a = await s.card("alpha")
+    s.set("exit", 1)
+    for round_ in range(merges.REVIEW_MERGE_MAX_ROUNDS):
+        if round_ == 0:
+            await s.press(a)
+        assert s.d._consults[a["id"]]["round"] == round_
+        s.d._consults[a["id"]]["session_id"] = "rm-%d" % round_
+        await s.ship(a)
+        await s.flush()
+        await _settle(s.d)
+    assert not s.reviewing(a)
+    assert s.row(a)["merge_state"] == "checks_failed"
+    assert "own checks failed on the merge commit" in s.prompt()
+
+
 # -- no landing check, no landing --
 
 def _break_script(side, how):
@@ -976,3 +1000,156 @@ def test_a_waiting_card_that_was_only_not_compared_is_passed_for_a_time(
 
     assert ahead(60) == (["other"] if holds else [])
     assert ahead(daemon_merge_lanes.PASSED_SECONDS + 60) == ["other"]
+
+
+# -- the same reviewer repairs what the merge found --
+
+REVIEWER = "0f0e0d0c-1111-4222-8333-444455556666"
+
+
+async def _red_after(side, *, account="main", place=None, spent=False,
+                     live=False):
+    """A card whose reviewer said SHIP and whose landing then failed."""
+    a = await side.card("alpha")
+    folder = place or a["worktree_path"]
+    where = os.path.join(side.repo, "..", "projects", re.sub(
+        r"[^A-Za-z0-9]", "-", os.path.realpath(folder)))
+    os.makedirs(where, exist_ok=True)
+    talk = os.path.join(where, REVIEWER + ".jsonl")
+    with open(talk, "w") as handle:
+        handle.write("{}\n")
+    side.monkeypatch.setattr(
+        side.d, "_claude_transcript",
+        lambda sid: talk if sid == REVIEWER else "")
+    side.monkeypatch.setattr(side.d, "_session_account", lambda sid: account)
+    await side.press(a, sid=REVIEWER)
+    await side.ship(a)
+    if spent:
+        side.d._review_limit_stops = {REVIEWER: {
+            "review": True, "account": "other-one",
+            "until": time.time() + 900}}
+    # What a closed terminal leaves behind for half an hour.
+    side.d._agents_snapshot_cache = {"finished": [
+        {"session_id": REVIEWER, "alive": live}]}
+    side.set("exit", 1)
+    await side.flush()
+    assert side.reviewing(a)
+    return a
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_that_said_ship_repairs_the_red_check(side):
+    a = await _red_after(side)
+    argv = side.opened[-1]["argv"]
+    assert argv[argv.index("--resume") + 1] == REVIEWER
+    assert merges.REVIEW_CONTINUED_ORDERS in argv[-1]
+    assert "host tests" in argv[-1]
+    entry = side.d._consults[a["id"]]
+    assert entry["session_id"] == REVIEWER and entry["round"] == 1
+    side.set("exit", 0)
+    await side.ship(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("why", [
+    {"account": "other"}, {"place": "/somewhere/else"}, {"spent": True},
+    {"live": True}], ids=["an-account-dark-army-does-not-know",
+                          "another-folder", "a-usage-limit", "still-open"])
+async def test_a_reviewer_that_cannot_be_reopened_is_replaced(side, why):
+    await _red_after(side, **why)
+    argv = side.opened[-1]["argv"]
+    assert "--resume" not in argv
+    assert merges.REVIEW_CONTINUED_ORDERS not in argv[-1]
+    assert "host tests" in argv[-1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("closes", [True, False])
+async def test_a_reopened_reviewer_that_never_comes_is_replaced_once(
+        side, closes):
+    a = await _red_after(side)
+    shut = []
+
+    async def close(pid):
+        shut.append(pid)
+        return closes, ""
+    side.monkeypatch.setattr(side.d, "_close_terminal_by_pid", close)
+    side.d._consults[a["id"]]["shell_pid"] = os.getpid()
+    opened = len(side.opened)
+    side.d._review_attempts.clear()
+    side.d._consults[a["id"]]["restored_at"] = time.time() - 500
+    side.d._bind_consults({"running": [], "waiting": [], "sleeping": []},
+                          time.time())
+    await side.d._settle_ended_reviews()
+    assert shut == [os.getpid()]
+    if not closes:
+        # Two reviewers in one folder is worse than a stop in words.
+        assert len(side.opened) == opened
+        assert side.row(a)["merge_note"] == merges.REVIEW_UNJUDGED_NOTE
+        return
+    assert len(side.opened) == opened + 1
+    assert "--resume" not in side.opened[-1]["argv"]
+    assert not side.d._consults[a["id"]].get("continued")
+    assert side.d._consults[a["id"]]["round"] == 1
+
+
+@pytest.mark.asyncio
+async def test_an_answer_during_the_close_is_not_overridden(side):
+    a = await _red_after(side)
+    entry = side.d._consults[a["id"]]
+
+    async def close(pid):
+        entry["answering"] = True
+        return True, ""
+    side.monkeypatch.setattr(side.d, "_close_terminal_by_pid", close)
+    entry.update(shell_pid=os.getpid(), ended="never_appeared")
+    opened = len(side.opened)
+    assert await side.d._settle_ended_review(a["id"], entry) is False
+    assert side.d._consults[a["id"]] is entry
+    assert len(side.opened) == opened
+
+
+@pytest.mark.asyncio
+async def test_an_unfinished_answer_goes_back_to_its_reviewer(side):
+    a = await side.card("alpha")
+    await side.press(a)
+    sid = side.d._consults[a["id"]]["session_id"]
+    for text, said in (("All good.", "first line"),
+                       ("VERDICT: SHIP\nDone.", "Intent")):
+        msg, detail = await side.d.answer_card_by_session(sid, text)
+        assert msg is None and said in detail
+        assert side.reviewing(a)
+    await side.ship(a)
+    await side.flush()
+    assert side.row(a)["merge_state"] == "merged"
+
+
+@pytest.mark.parametrize("choice, spent, on, used", [
+    ("auto", False, True, True), ("work", False, True, True),
+    ("main", False, True, False), ("auto", True, True, False),
+    ("auto", False, False, False)])
+def test_a_reviewer_returns_only_to_an_account_it_may_use(
+        side, choice, spent, on, used):
+    d, now = side.d, time.time()
+    account = {"id": "work", "label": "Work", "config_dir": "/w",
+               "status": "current"}
+    d.launch_accounts, d.launch_accounts_enabled = [account], on
+    d.launch_account_choice = choice
+    side.monkeypatch.setattr(d, "launch_account_readings", lambda now=None: {
+        "work": {"seen_at": now}})
+    side.monkeypatch.setattr(d, "_review_spent", lambda n: {
+        "work": (now + 900, True)} if spent else {})
+    found = d._reviewer_account("work")
+    assert (found or {}).get("id") == ("work" if used else None)
+
+
+@pytest.mark.parametrize("landing", [True, False])
+def test_a_reviewer_is_told_to_repair_and_not_to_stop(landing):
+    said = dispatch.review_merge_prompt(
+        {"title": "x"}, branch="card/x", trunk="main", worktree="/w",
+        landing_runs_all=landing)
+    assert dispatch.REVIEW_REPAIR_ORDERS in said
+    assert ("could not run is a STOP" in said) is not landing
+    assert ("kept you from running is no STOP" in said) is landing

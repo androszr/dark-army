@@ -117,6 +117,9 @@ struct BoardView: View {
     /// happens once per reveal and never re-runs on every frame the scroll
     /// itself changes.
     @State private var pendingScrollCard: String?
+    /// The question whose card had no tile drawn to ask at (a line scrolled
+    /// far away): asked at the board's top edge instead.
+    @State private var undrawnAsk: Int?
     /// The tripped projects whose Resume press is in flight (`resume`).
     @State private var resumingTrips: Set<String> = []
     /// Where each epic and row heading sits in the viewport, and the one a
@@ -250,6 +253,16 @@ struct BoardView: View {
             guard let question, !askAtEdge else { return }
             // A question needs a drawn tile: bring it into view.
             pendingScrollCard = question.cardId
+            // A drawn tile reports its frame at the next layout
+            // (`revealLanded`). A line scrolled out of a lazy stack never
+            // does, and a question nobody sees would keep every key.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard state.cardAsk?.seq == question.seq,
+                      pendingScrollCard == question.cardId else { return }
+                pendingScrollCard = nil
+                undrawnAsk = question.seq
+            }
         }
         // Changing what the board shows, or filtering the card away, takes
         // its question with it.
@@ -268,7 +281,7 @@ struct BoardView: View {
         guard let question = state.cardAsk,
               let card = board.cards.first(where: { $0.id == question.cardId })
         else { return false }
-        if state.editing != nil { return true }
+        if state.editing != nil || undrawnAsk == question.seq { return true }
         let row = holding(card)
         if state.rowFolded(row) { return true }
         let shown = BoardVisible.shown(
@@ -1565,7 +1578,8 @@ struct BoardView: View {
                           facts: BoardTileFacts(
                               card: card, state: state, chrome: feed.chrome,
                               board: board, row: { feed.rows[$0] },
-                              now: feed.frameTime, press: presses.current,
+                              now: feed.frameTime, rowsAt: feed.rowsTime,
+                              press: presses.current,
                               askAtEdge: atEdge),
                           chrome: feed.chrome,
                           face: BoardRowDensity.face(compact: compact))
@@ -2087,8 +2101,7 @@ extension BoardView: Equatable {
 ///
 /// **It holds the items it draws**, though only `content` reads them: a
 /// view whose one moving input is a closure is a view SwiftUI may judge
-/// unchanged, and then an opened line never draws its tile
-/// (`BoardRowDensityTests`, 13 Nov 2026).
+/// unchanged, and then a changed line never redraws (13 Nov 2026).
 private struct RowCardStack<Content: View>: View {
     static var eagerTileLimit: Int { 60 }
 
@@ -2098,12 +2111,8 @@ private struct RowCardStack<Content: View>: View {
 
     var body: some View {
         if compact {
-            if items.contains(where: { $0.face != .line }) {
-                LazyVStack(alignment: .leading, spacing: 0) { content() }
-            } else {
-                NearbyLines(height: CGFloat(items.count) * BoardCardView.lineHeight,
-                            items: items, content: content)
-            }
+            NearbyLines(height: BoardRowDensity.trayHeight(items),
+                        items: items, content: content)
         } else if items.count <= Self.eagerTileLimit {
             TileFlow(minimum: PanelMetrics.boardTileMin,
                      maximum: PanelMetrics.boardColumn,
@@ -2124,9 +2133,11 @@ private struct RowCardStack<Content: View>: View {
 /// it is: with 160 epic trays, two thirds of the board's time (26 Dec 2026).
 /// Every closed line is `BoardCardView.lineHeight` tall, so a tray more than
 /// a screen away can be an empty space of exactly its own height: nothing is
-/// guessed and nothing under the reader moves.
+/// guessed and nothing under the reader moves. A line saying why its press
+/// was refused is taller by as many rows as the words need, so its tray is
+/// drawn and measured instead: `height` is nil then.
 private struct NearbyLines<Content: View>: View {
-    let height: CGFloat
+    let height: CGFloat?
     /// Held for the same reason as `RowCardStack.items`.
     let items: [BoardTileItem]
     @ViewBuilder let content: () -> Content
@@ -2134,7 +2145,7 @@ private struct NearbyLines<Content: View>: View {
 
     var body: some View {
         Group {
-            if near {
+            if near || height == nil {
                 LazyVStack(alignment: .leading, spacing: 0) { content() }
             } else {
                 Color.clear

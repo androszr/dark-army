@@ -33,6 +33,9 @@ enum RailLayout {
         /// and then by session, drawn across the board's pane while the
         /// top bar's **terminals** chip is on. The rail keeps its tab.
         case terminals
+        /// The Agents page: every session of the projects shown. An agent
+        /// opened from it covers it (`detail`), and Back returns to it.
+        case agents
     }
 
     /// History and Reports take the board's place whatever is selected. The detail
@@ -66,7 +69,8 @@ enum RailLayout {
     /// The pane the window's one spot draws (`WindowNav.spot`): what
     /// `PanelView`, `ChiefPlacement` and `PanelUsageRules` all read.
     static func pane(for spot: WindowSpot) -> LeftPane {
-        leftPane(tab: page(for: spot.place) ?? .agents, selected: spot.agent,
+        if spot.place == .sessions, spot.agent == nil { return .agents }
+        return leftPane(tab: page(for: spot.place) ?? .agents, selected: spot.agent,
                  terminals: spot.place.isTerminalPlace)
     }
 

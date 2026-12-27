@@ -4,19 +4,23 @@ import Foundation
 // (`docs/panel-window-contract.md`, *The window's frame*). Foundation only:
 // no view, no client, no clock of its own.
 
-/// The sidebar's places, in the sidebar's order: the seven views, then the
-/// four agent places.
+/// The window's places: the eight views, then the four agent places.
 enum WindowPlace: String, CaseIterable, Equatable, Hashable {
     case dashboard, board, terminals, library, autopilot, scouting, history
+    /// The Agents page (`AgentsPage`): every session of the projects shown.
+    case sessions
     case chief, delivery, leads, support
 
-    /// The places the View menu and ⌘1 to ⌘7 name.
+    /// The places the View menu and ⌘1 to ⌘8 name, in the keys' order. The
+    /// Agents page came last, so the first seven kept the keys they had.
     static let views: [WindowPlace] = [.dashboard, .board, .terminals, .library,
-                                       .autopilot, .scouting, .history]
-    /// The ones that stand above the projects in the sidebar.
+                                       .autopilot, .scouting, .history, .sessions]
+    /// The views above the projects in the sidebar, in its order.
+    static let sidebarTop: [WindowPlace] = [.dashboard, .board, .sessions, .terminals, .library]
+    /// The four conversations under the projects.
     static let agents: [WindowPlace] = [.chief, .delivery, .leads, .support]
 
-    /// ⌘1 to ⌘7, nil for the agent places.
+    /// ⌘1 to ⌘8, nil for the agent places.
     var number: Int? {
         Self.views.firstIndex(of: self).map { $0 + 1 }
     }
@@ -30,6 +34,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "Autopilot"
         case .scouting: return "Scouting"
         case .history: return "History"
+        case .sessions: return "Agents"
         case .chief: return "Chief Agent"
         case .delivery: return "Delivery Lead"
         case .leads: return "Lead Agents"
@@ -46,6 +51,7 @@ enum WindowPlace: String, CaseIterable, Equatable, Hashable {
         case .autopilot: return "airplane"
         case .scouting: return "binoculars"
         case .history: return "clock.arrow.circlepath"
+        case .sessions: return "person.2"
         case .chief: return "briefcase"
         case .delivery: return "gauge.with.needle"
         case .leads: return "antenna.radiowaves.left.and.right"

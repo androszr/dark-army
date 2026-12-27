@@ -42,4 +42,11 @@ enum BoardRowDensity {
     static func face(compact: Bool) -> Face {
         compact ? .line : .tile
     }
+
+    /// The room a tray of lines takes, known without drawing it; nil where a
+    /// line carries a refusal, whose height only a layout can say.
+    static func trayHeight(_ items: [BoardTileItem]) -> CGFloat? {
+        items.contains { !$0.facts.refusal.isEmpty }
+            ? nil : CGFloat(items.count) * BoardCardView.lineHeight
+    }
 }

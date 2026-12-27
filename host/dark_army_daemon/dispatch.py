@@ -1113,6 +1113,20 @@ def handoff_argv(argv, session_id: str) -> list:
     return [out[0], "--session-id", str(session_id), *out[1:]]
 
 
+def continue_argv(argv, session_id: str) -> Optional[list]:
+    """A Claude launch's `argv` continuing an ended session under its own id,
+    the prompt still last; None unless the id is a canonical UUID, the shape
+    that stops it being read as a flag."""
+    out = [str(a) for a in argv]
+    try:
+        sid = str(uuid.UUID(str(session_id or "")))
+    except ValueError:
+        return None
+    if sid != session_id or len(out) < 2:
+        return None
+    return [out[0], "--resume", sid, *out[1:]]
+
+
 def account_argv(argv, config_dir: str) -> list:
     """`argv` led by `/usr/bin/env CLAUDE_CONFIG_DIR=<config_dir>`, so the
     session runs on another Claude account's folder; the same list for `""`
@@ -2449,7 +2463,18 @@ LANDING_TEST_ORDERS = (
     "(`SCRATCH=<that folder> bash .claude/skills/buildidea/gate.sh run "
     "swift-targeted 1 -- <Class>…`, or `phone-targeted`). Commit after that "
     "and only the tests covering the new commit run again. "
-    "A test you could not run is a STOP. ")
+    "A test the queue or a used-up allowance kept you from running is no "
+    "STOP: name it in your answer; the merge's own check runs every test "
+    "the change can affect. ")
+
+#: A red test is the reviewer's to repair, whoever broke it: a STOP sends the
+#: card back to a person and to the end of the work already done.
+REVIEW_REPAIR_ORDERS = (
+    "Finish what you started: a red test, a build that fails or a conflict is "
+    "yours to repair on the card branch, also one that is red on the main "
+    "line already (repair its cause, never the test's meaning, and never by "
+    "skipping it). STOP is only for a choice that is a person's to make, or "
+    "for a fault that three different repairs did not cure; say which. ")
 
 
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
@@ -2491,14 +2516,16 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     answer = (
         "Commit the fixes on the card branch with real messages and leave "
         "the folder clean. "
-        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS) +
+        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS)
+        + REVIEW_REPAIR_ORDERS +
         "When the project's packages are missing from this folder, restore them "
         "first, exactly as its lockfile pins them — `pnpm install "
         "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
         "own equivalent, through `npx --yes <manager>@<version>` when the "
         "package manager itself is not on PATH. Restoring the locked set is "
-        "expected; adding, removing or upgrading a package is not. A test "
-        "you could not run is a STOP, never a SHIP. "
+        "expected; adding, removing or upgrading a package is not. "
+        + ("" if landing_runs_all else
+           "A test you could not run is a STOP, never a SHIP. ") +
         f"Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
         "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "
@@ -2545,6 +2572,76 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "delete a branch (install there means installing the product, not "
         "restoring the locked packages the tests need). File no cards. Use "
         "no bob-tldr or bob-actions blocks.")
+    return "\n".join(parts)
+
+
+def review_batch_prompt(items: list, *, branch: str, trunk: str,
+                        worktree: str, round_: int = 0, retry_note: str = "",
+                        red_note: str = "", kept=(),
+                        resumed_note: str = "") -> str:
+    """The prompt of the one reviewer of several joined cards
+    (`docs/card-worktrees.md`, *Several cards as one review*). `items` is one
+    dict a card: `id8`, `title`, `plan`, `tip`, `rubric` (its own
+    `rubric_orders`). Opens as `review_merge_prompt` does; the answer carries
+    one form a card. Only where the landing check is in place, so the whole
+    suites are the landing's."""
+    parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
+    parts.append(
+        f"This branch holds {len(items)} cards joined for one review and one "
+        "merge: each card's branch is already merged into it, one merge "
+        "commit a card. Judge each card against its own plan, and the cards "
+        "together.")
+    parts.append("Group branch: " + str(branch))
+    parts.append("Folder (checked out on that branch): " + str(worktree))
+    parts.append("Main line: " + str(trunk))
+    parts.append("")
+    for item in items:
+        parts.append(f"CARD {item['id8']}: {item['title']}")
+        parts.append("  Plan: " + (item.get("plan") or "none"))
+        parts.append("  Card branch tip in this group: " + str(item["tip"]))
+        parts.append("  Orders for its form: " + str(item["rubric"]))
+    parts.append("")
+    bring_in = (
+        f"First bring the main line in: `git merge {trunk}` in this folder "
+        "(the main line into the branch, never the other way round). Where "
+        "it conflicts, keep what both sides meant and commit the merge here. ")
+    if red_note:
+        bring_in += (f"An earlier SHIP of this work failed: {red_note.strip()} "
+                     "Read that log, find why and fix it here. ")
+    if retry_note:
+        bring_in += f"Why this is another round: {retry_note.strip()} "
+    if kept:
+        bring_in += ("An earlier round's fixes are kept on the branch(es) "
+                     + ", ".join(str(k) for k in kept)
+                     + ": take over the commits that concern these cards. ")
+    parts.append(
+        "Orders: " + bring_in + "Then run the project's review routine "
+        f"(`/review {branch}`, in .claude/skills/review/SKILL.md) in this "
+        f"folder, comparing the branch against {trunk}. Fix every BLOCK and "
+        f"FIX finding on the branch ({branch}) in this folder, and end each "
+        "fix commit's message with a line `Repairs: <id8>` naming the card "
+        "it repairs. Commit every fix and leave the folder clean. "
+        + LANDING_TEST_ORDERS
+        + "When the project's packages are missing from this folder, restore "
+        "them first, exactly as its lockfile pins them; adding, removing or "
+        "upgrading a package is not allowed. "
+        f"Answer once, through {CONSULT_ANSWER_TOOL}, in under 3,800 "
+        "characters. When everything is fixed and ready to merge, the first "
+        "line is `VERDICT: SHIP`, then for each card a line `CARD <id8>`, a "
+        "blank line, and that card's form (where its orders say 'under the "
+        "VERDICT line', write them under its CARD line). Otherwise the first "
+        "line is `VERDICT: STOP — <why>`, then one line `AT FAULT: <id8> — "
+        "<why>` for each card to blame; name none when you cannot blame one.")
+    if resumed_note:
+        parts.append("")
+        parts.append(resumed_note.strip())
+    parts.append("")
+    parts.append(
+        f"Standing orders, again: commit on {branch} only. Never switch to "
+        f"{trunk}, never `git reset --hard`, never touch the main checkout or "
+        f"a card's own branch, never merge into {trunk}, never push, tag, "
+        "install, release or delete a branch. File no cards. Use no bob-tldr "
+        "or bob-actions blocks.")
     return "\n".join(parts)
 
 

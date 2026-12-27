@@ -46,14 +46,6 @@ extension AppDelegate {
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
                 return event
             }
-            // **A pop-up of the main window keeps its keys** — a tab's close
-            // question takes Return and Escape, and the triage rungs below
-            // must not jump to an agent in its place.
-            if KeyRouter.popupKeepsKeys(event.window, main: self.panel) {
-                return event
-            }
-            // A terminal tab's rename field keeps every key, Escape included.
-            if self.keys.tabRenaming { return event }
             // **And a card's question**, which the sheet test does not see:
             // Return would jump to an agent and a letter would triage one.
             if AppDelegate.handsToCardQuestion(
@@ -64,6 +56,14 @@ extension AppDelegate {
                     && event.window?.parent === self.panel) {
                 return event
             }
+            // **A pop-up of the main window keeps its keys** — a tab's close
+            // question takes Return and Escape, and the triage rungs below
+            // must not jump to an agent in its place.
+            if KeyRouter.popupKeepsKeys(event.window, main: self.panel) {
+                return event
+            }
+            // A terminal tab's rename field keeps every key, Escape included.
+            if self.keys.tabRenaming { return event }
             // **And the card window owns every key it is sent**, for exactly
             // the reason above: it is that same form of text fields, moved out
             // of the sheet into its own window (`CardWindow.swift`), so both

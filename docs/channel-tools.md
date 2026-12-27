@@ -408,6 +408,10 @@ they did not have:
   row the person asked to have changed (`docs/chief-agent.md`, *A setting the
   person asked for*). `goal_limit` takes a goal's `card_id`, `card_limit`
   (integer, 40 to 100) and `persons_word`: how many cards that goal may file.
+  `message` takes `target` (`building`, the default, or `review`, the card's
+  review or Review & merge session), and the Chief Agent may call `message`
+  alone, with `persons_word` and never `question`. Each refusal says which reason it was
+  (`lead_route.REFUSAL_WORDS`).
 - `dark_army_propose_setting` — **the Chief Agent or Lead Agents proposes
   one Settings switch** (`plans/2026-12-17-settings-by-asking-mission-control.md`).
   A change the person asked for is not proposed: it is pressed on a hand-off

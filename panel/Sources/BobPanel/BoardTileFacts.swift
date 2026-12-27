@@ -17,6 +17,9 @@ struct BoardTileFacts: Equatable {
     var reading = CardStateRule.read(BoardCard(), facts: CardStateFacts(), now: 0)
     /// The cast slug of the session on the card; "" draws the kind's symbol.
     var faceSlug = ""
+    /// When the session on the card started waiting, 0 when it is not or the
+    /// moment is unknown: the tile counts the minutes from here itself.
+    var waitingSince = 0.0
     var lookState = LookFace.State.quiet
     var epicName = ""
     /// The card's one button; nil while its next step cannot be pressed.
@@ -50,8 +53,9 @@ struct BoardTileFacts: Equatable {
 
     /// What `CardStateRule` needs to know about one card, composed as the
     /// phone does (`BoardTiles.swift`, `cardStateFacts`).
+    /// `rowsAt` is when the rows were composed (`BoardFeed.rowsTime`).
     static func stateFacts(card: BoardCard, board: Board,
-                           row: (String) -> FleetRow?, now: Double) -> CardStateFacts {
+                           row: (String) -> FleetRow?, rowsAt: Double) -> CardStateFacts {
         var facts = CardStateFacts()
         let session = !card.sessionId.isEmpty ? card.sessionId
             : (card.isRefining ? card.refineSessionId : "")
@@ -60,8 +64,8 @@ struct BoardTileFacts: Equatable {
             facts.bucket = found.bucket == "waiting" || found.bucket == "running"
                 ? found.bucket : ""
             facts.agent = agent.nickname
-            if now > 0 && agent.idleSeconds > 0 && !agent.idleIsAge {
-                facts.waitingSince = now - agent.idleSeconds
+            if rowsAt > 0 && !agent.idleIsAge {
+                facts.waitingSince = rowsAt - agent.idleSeconds
             }
             let labels = Set(agent.subagentRows.map(\.label))
             facts.checking = labels.contains("bc-verifier")
@@ -75,11 +79,12 @@ struct BoardTileFacts: Equatable {
     @MainActor
     init(card: BoardCard, state: BoardState, chrome: BoardChrome,
          board: Board = Board(), row: (String) -> FleetRow? = { _ in nil },
-         now: Double = 0, press: LookPresses.Press? = nil, askAtEdge: Bool = false) {
+         now: Double = 0, rowsAt: Double = 0, press: LookPresses.Press? = nil,
+         askAtEdge: Bool = false) {
         let id = card.id
-        reading = CardStateRule.read(
-            card, facts: Self.stateFacts(card: card, board: board, row: row, now: now),
-            now: now)
+        let stateFacts = Self.stateFacts(card: card, board: board, row: row, rowsAt: rowsAt)
+        reading = CardStateRule.read(card, facts: stateFacts, now: now)
+        if reading.kind == .needsAnswer { waitingSince = stateFacts.waitingSince }
         let session = !card.sessionId.isEmpty ? card.sessionId
             : (card.isRefining ? card.refineSessionId : "")
         if !session.isEmpty, let found = row(session) {
@@ -107,8 +112,12 @@ struct BoardTileFacts: Equatable {
         if case .card(let target) = state.drag.dropTarget { dropTargeted = target == id }
         refusal = state.refusals[id] ?? ""
         offersRetry = state.retryOffers[id] != nil
-        let jumpers = [card.reviewSessionId, card.mergeFixSessionId,
-                       card.isRefining ? card.refineSessionId : card.sessionId]
+        // `BoardCardActions.jumpRow`'s own candidates: a mark that jumps nowhere
+        // is worse than none.
+        let helpers = card.column == BoardColumn.done.rawValue
+            ? [card.reviewSessionId, card.mergeFixSessionId] : []
+        let jumpers = helpers
+            + [card.isRefining ? card.refineSessionId : card.sessionId]
         canJump = jumpers.contains { !$0.isEmpty && row($0)?.agent.isJumpable == true }
         if let selecting = state.selectingRow, selecting.rawValue == card.column {
             selectingRow = selecting
@@ -120,6 +129,16 @@ struct BoardTileFacts: Equatable {
     }
 
     init() {}
+
+    /// The state's detail at `now`: a wait is counted from `waitingSince`, in
+    /// the rule's own words, because no frame arrives to say a minute passed.
+    func detail(_ card: BoardCard, at now: Date) -> String {
+        guard reading.kind == .needsAnswer, waitingSince > 0 else { return reading.detail }
+        var facts = CardStateFacts()
+        facts.bucket = "waiting"
+        facts.waitingSince = waitingSince
+        return CardStateRule.read(card, facts: facts, now: now.timeIntervalSince1970).detail
+    }
 }
 
 /// One tile as the row's `ForEach` sees it: the card, its facts and the
