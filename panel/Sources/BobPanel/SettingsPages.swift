@@ -78,19 +78,11 @@ struct SettingsPageView: View {
         .padding(.horizontal, SettingsWindowMetrics.pagePadding)
     }
 
-    /// Pilot lessons, or the design system: a page inside its section.
+    /// The design system: a page inside its section.
     private func subpage(_ rowId: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             back
-            if rowId == SettingsHomes.designSystemRowId {
-                SignalWorkshopMac()
-            } else {
-                ScrollView {
-                    PilotLessonsPage(actions: actions, state: state)
-                        .padding(SettingsWindowMetrics.pagePadding)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            if rowId == SettingsHomes.designSystemRowId { SignalWorkshopMac() }
         }
     }
 
@@ -201,28 +193,11 @@ struct SettingsPageView: View {
 
     private var advancedBody: some View {
         ForEach(page.groups) { group in
-            if group.title == SettingsHomes.pilotLessons {
-                pilotRow(group)
-            } else if group.title == SettingsHomes.developerTools {
+            if group.title == SettingsHomes.developerTools {
                 developerFold(group)
             } else {
                 groupBlock(group)
             }
-        }
-    }
-
-    /// The page is opened from here; its row's words are the group's own.
-    private func pilotRow(_ group: SettingsGroup) -> some View {
-        let words = group.entries.first { $0.id == "info:pilot-lessons" }?.row.title ?? ""
-        return SettingsCard {
-            SettingsRowShell(title: SettingsHomes.pilotLessons, description: words,
-                             highlighted: group.entries.contains { $0.id == state.highlightedRowId },
-                             onFlashEnd: { state.highlightedRowId = nil }) {
-                SettingsBorderedButton(title: "Open") {
-                    state.page = SettingsHomes.pilotLessonsRowId
-                }
-            }
-            .settingsAnchors(group.entries.map(\.id))
         }
     }
 

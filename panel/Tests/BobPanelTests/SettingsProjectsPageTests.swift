@@ -36,7 +36,7 @@ final class SettingsProjectsPageTests: XCTestCase {
             XCTAssertEqual(SettingsProjectsPage.root(page: page), root)
             XCTAssertEqual(SettingsProjectsPage.open(page: page, in: layout)?.root, root)
         }
-        for page in [nil, SettingsHomes.pilotLessonsRowId,
+        for page in [nil, SettingsHomes.designSystemRowId,
                      SettingsProjectsPage.page(root: "/gone")] {
             XCTAssertNil(SettingsProjectsPage.open(page: page, in: layout), page ?? "no page")
         }

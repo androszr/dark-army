@@ -28,14 +28,14 @@ sections, each with its headings and the row ids under them: **General**,
 **Board**, **Accounts**, **Models**, **Projects**, **Devices**, **Security**,
 **This Mac** (rebuild, the Chief Agent's rebuild switch, Restart, Quit, night
 maintenance, *Stop everything…*) and **Advanced** (repairs, temporary folders,
-Pilot lessons, Developer tools). It names places, never rows, has no fallback,
+Developer tools). It names places, never rows, has no fallback,
 and `SettingsHomesTests` fails on an id of the old window (kept in
 `SettingsRowsFixture`) with no home. A heading that is no longer drawn stays a
 search word for the rows under it. **What the daemon is told is not what is
 drawn**: `SettingsSections.wireMembers` sends the old section words
-(`sessions`, `pilotLessons`, `footer` included), because
+(`sessions`, `footer` included), because
 `GUARDED_SETTING_SECTIONS` guards rows by them; an old word still lands
-(`SettingsHomes.landing`).
+(`SettingsHomes.landing`; the pilots' lessons open on the Autopilot page).
 
 **Every row shows its explanation.** One row shape (`SettingsRows.swift`):
 the label, the tooltip drawn under it (the hover stays), the control on the
@@ -95,7 +95,7 @@ row counts its section's proposals, and Security also its open alerts.
 through controls on this window only (never the main menu, which would make
 them app-wide); ↑ / ↓ move the sidebar's selection once it holds the
 keyboard; Escape closes the question, then a page inside a section (a project,
-Pilot lessons, the design system), then the search, then the window. The pop-up
+the design system), then the search, then the window. The pop-up
 counts as this window for the key monitor. The window is a
 `LookWindowStyle` named `settings`: opens at **960 × 680**, floors at
 **820 × 560**, a 236pt glass sidebar with the version at its foot; its frame

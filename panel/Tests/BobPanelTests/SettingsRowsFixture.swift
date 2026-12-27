@@ -2,7 +2,8 @@
 // from the inventories in `SettingsInventories` on the last build before
 // the change. Never regenerated: a row that goes missing must be seen.
 // Taken out on purpose since: the switch that read answers aloud
-// (25 Dec 2026), removed with the feature.
+// (25 Dec 2026), removed with the feature; the pilots' lessons
+// (27 Dec 2026), which stand on the Autopilot page.
 //
 // One line a row, in the order the inventory flattens: `id`, the section
 // word the panel sent (`footer` for the sidebar's foot) and the kind.
@@ -150,8 +151,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"info:launch"#, "advanced", "info"),
@@ -306,8 +305,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"info:launch"#, "advanced", "info"),
@@ -463,8 +460,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"info:launch"#, "advanced", "info"),
@@ -658,8 +653,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"info:launch"#, "advanced", "info"),
@@ -957,8 +950,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"info:launch"#, "advanced", "info"),
@@ -1337,8 +1328,6 @@ enum SettingsRowsFixture {
         (#"submenu:security"#, "security", "group"),
         (#"info:security"#, "security", "info"),
         (#"custom:accessLog"#, "security", "custom"),
-        (#"submenu:pilot-lessons"#, "pilotLessons", "group"),
-        (#"info:pilot-lessons"#, "pilotLessons", "info"),
         (#"submenu:advanced"#, "advanced", "group"),
         (#"send:install_hooks"#, "advanced", "send"),
         (#"send:resync_agent_packs"#, "advanced", "send"),

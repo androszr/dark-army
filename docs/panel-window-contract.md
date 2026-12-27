@@ -1170,6 +1170,34 @@ reader) over `LibraryState`, which `PanelView` holds unobserved; the page and th
   anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩, ⌥⌘C and ⌥⌘O stay with a text field and a hosted
   terminal (`WindowCommands.pageKeys`).
 
+## The Autopilot page
+
+`AutopilotPane` is a `PageSplit` without sources: the goals, and the chosen goal or *Lessons for every pilot*.
+`AutopilotPageState` holds the list and the goal as two `Fetched`, so either may fail alone, and is observed by
+the page and the toolbar's line only.
+
+- **The list.** *Needs you*, *Running*, *Paused* (also a loop whose week ended and a goal not started) and
+  *Finished* (`AutopilotRules.groups`). A goal is under *Needs you* when `NeedsYou` holds an entry for its card,
+  one of its steps or a session on them; nothing else decides it and nothing here adds to the coral count. The
+  chosen goal stays chosen when the groups change. The sidebar's projects and the search narrow the list.
+- **What needs you.** The goal's entries of Needs you, drawn by `AskCard(from: .goal)`: a question and a
+  permission are answered in place through `AskPresses`, every other entry opens. Then the daemon's own needs
+  whose card has no such entry, so nothing is listed twice. One button is filled, the first need's, and ⌘↩ presses
+  it unless the first need is a question. **Fix with an agent** asks once and posts `autopilot_fix`; it stands
+  under *Trouble* when no need offers it. **Keep going for a week** posts `board_loop_renew`.
+- **Pause and Go on** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need) are the board's move back
+  to Backlog and Start. Both are held with Undo, under the board's press ids, and look the goal's card up again when
+  the wait ends: a goal that finished or moved sends nothing and says so. A refusal stands under its button.
+- **Steps** are `GoalMap`'s; a step's review, risk and recap unfold behind its chevron and the row opens the card,
+  an old Done card read whole.
+- **Reads** happen when the page opens, on Refresh, when the choice changes, after its own presses and every 15 s;
+  a goal's card reads every 20 s. Both stop while the window is hidden.
+- **Lessons for every pilot** (`PilotLessonsEditor`, `docs/pilot-lessons.md`) also opens from the Library's *Pilot
+  lessons* and from the old Settings words (`SettingsHomes.isPilotLessons`). An unsaved text outlives the page.
+- **A goal's card** (`GoalMissionBand`, in the card window and on the agent's page) draws the same read with a state
+  of its own: the numbered steps, the first need, *Now*, *Done*, *Ahead* and *Done when*. It answers its steps'
+  questions; the goal's own agent asks on the page it stands on.
+
 ## A fetched page loads and fails one way
 
 A page that reads from the daemon holds one `Fetched<Value>` per subject and draws it through `FetchedPage`

@@ -153,18 +153,13 @@ enum SettingsHomes {
             "info:scratch-freeable", "info:scratch-measured", "info:scratch-freed",
             "custom:measureScratch", "custom:freeScratch",
         ]),
-        SettingsHome(section: .advanced, heading: pilotLessons, patterns: [
-            pilotLessonsRowId, "info:pilot-lessons",
-        ]),
         SettingsHome(section: .advanced, heading: developerTools, patterns: [
             "submenu:design-system", SettingsMenuModel.deskTokenRowId, "custom:design-system",
         ], ordered: true),
     ]
 
     static let temporaryFolders = "Temporary folders"
-    static let pilotLessons = "Pilot lessons"
     static let developerTools = "Developer tools"
-    static let pilotLessonsRowId = "submenu:pilot-lessons"
     static let designSystemRowId = "custom:design-system"
     /// The Developer tools fold's key in `SettingsWindowState.openBlocks`.
     static let developerFold = "fold:developer"
@@ -224,14 +219,14 @@ enum SettingsHomes {
     static func landing(_ word: String) -> SettingsSectionID? {
         switch word {
         case "sessions": return .board
-        case "pilotLessons": return .advanced
         default: return SettingsSectionID(rawValue: word)
         }
     }
 
-    /// The page inside its section a word opens, or nil.
-    static func landingPage(_ word: String) -> String? {
-        word == "pilotLessons" ? pilotLessonsRowId : nil
+    /// The pilots' lessons left Settings for the Autopilot page: an old
+    /// section word or row id of theirs opens that page.
+    static func isPilotLessons(_ word: String) -> Bool {
+        ["pilotLessons", "submenu:pilot-lessons", "info:pilot-lessons"].contains(word)
     }
 
     private struct Placed {

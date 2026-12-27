@@ -41,7 +41,7 @@ final class AskPresses: ObservableObject {
         case refused(String)
     }
 
-    enum Place: String { case band, list, map, queue, agent, chat, menu }
+    enum Place: String { case band, list, map, queue, agent, chat, menu, goal }
 
     typealias Send = @MainActor (AskWire) async -> ActionResult
 

@@ -198,6 +198,7 @@ struct LibraryView: View {
     var onOpenBoard: () -> Void = {}
     var onScout: () -> Void = {}
     var onTerminals: () -> Void = {}
+    var onLessons: () -> Void = {}
     /// A note's field took the caret, or gave it up.
     var onEditing: (Bool) -> Void = { _ in }
     /// Escape reads whether a search is on.
@@ -212,6 +213,7 @@ struct LibraryView: View {
          onOpenBoard: @escaping () -> Void = {},
          onScout: @escaping () -> Void = {},
          onTerminals: @escaping () -> Void = {},
+         onLessons: @escaping () -> Void = {},
          onEditing: @escaping (Bool) -> Void = { _ in },
          onSearchChange: @escaping () -> Void = {}) {
         self.state = state
@@ -226,6 +228,7 @@ struct LibraryView: View {
         self.onOpenBoard = onOpenBoard
         self.onScout = onScout
         self.onTerminals = onTerminals
+        self.onLessons = onLessons
         self.onEditing = onEditing
         self.onSearchChange = onSearchChange
     }
@@ -350,10 +353,37 @@ struct LibraryView: View {
                 sourceRow(.knowledge)
                 sourceRow(.rules)
                 sourceRow(.magpie)
+                lessonsRow
             }
             .padding(Look.Size.gap)
         }
     }
+
+    /// The pilots' one page of lessons, edited on the Autopilot page.
+    private var lessonsRow: some View {
+        Button(action: onLessons) {
+            HStack(spacing: 8) {
+                Image(systemName: "book.closed")
+                    .foregroundStyle(Look.accent)
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                Text(Self.lessons)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.forward")
+                    .foregroundStyle(Look.muted)
+                    .accessibilityHidden(true)
+            }
+            .lookFont(.body)
+            .padding(.horizontal, 8)
+            .frame(minHeight: Look.Size.control)
+        }
+        .buttonStyle(LookBareStyle(shape: LibraryRowShape.shape))
+        .accessibilityHint("Opens the Autopilot page")
+    }
+
+    static let lessons = "Pilot lessons"
 
     private func sourceRow(_ source: LibrarySource) -> some View {
         let count = count(source)

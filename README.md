@@ -299,9 +299,10 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   start it. While a goal runs, Dark Army presses Review & merge on its
   finished cards itself; a STOP, a conflict or a failed check waits for you,
   and autopilot never pushes or answers a permission prompt. The
-  **Autopilot** page (the Mac's top bar, the phone's Menu) shows a goal's
+  **Autopilot** page (the Mac's sidebar, the phone's Menu) shows a goal's
   progress, what needs you, each card's review and where it had trouble,
-  with *Fix with an agent* beside the trouble.
+  with *Fix with an agent* beside the trouble. On the Mac you answer an
+  agent's question there, pause a goal, and edit the lessons every pilot reads.
 - **Usage analytics.** Dark Army counts which of its features are used and
   what fails, anonymously, through PostHog: never a title, a path or a word
   you typed. Nothing is sent until you put a project key in

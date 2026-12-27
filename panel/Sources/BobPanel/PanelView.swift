@@ -29,8 +29,9 @@ struct PanelView: View {
     @MainActor
     init(client: DaemonClient, keys: KeyRouter? = nil,
          focus: FocusRouter? = nil, board: BoardState, nav: WindowNav? = nil,
-         library: LibraryState? = nil) {
+         library: LibraryState? = nil, autopilot: AutopilotPageState? = nil) {
         if let library { _library = State(initialValue: library) }
+        if let autopilot { _autopilot = State(initialValue: autopilot) }
         self.nav = nav ?? WindowNav()
         self.client = client
         self.keys = keys ?? KeyRouter()
@@ -67,9 +68,9 @@ struct PanelView: View {
         /// The Library: plans and scout reports in the wide pane, the plans
         /// that wait on top (`LibraryView`).
         case reports = "Reports"
-        /// Every goal Autopilot ran or runs, and the chosen one's progress,
-        /// its cards, what needs the person and what went wrong
-        /// (`AutopilotPane`; the goal list is a strip across its top, `AutopilotRail`).
+        /// Every goal Autopilot ran or runs, and the chosen one's steps,
+        /// what needs the person, what went wrong and the pilots' lessons
+        /// (`AutopilotPane`).
         case autopilot = "Autopilot"
         /// Add an article link, then each scouted page's ranked ideas: tick
         /// them to turn into planned cards, or to delete (`ScoutingPane`).
@@ -159,9 +160,8 @@ struct PanelView: View {
     /// the page and the toolbar's line, not the panel
     /// (`plans/2026-12-05-panel-redraw-speed.md`, item 1).
     @State private var library = LibraryState()
-    /// The Autopilot page's list, chosen goal and detail, and its Refresh.
+    /// The Autopilot page's list, chosen goal and the pilots' lessons.
     @State private var autopilot = AutopilotPageState()
-    @State private var autopilotReload = 0
     /// The Scouting page's list, ticks and add field, and its Refresh.
     @State private var scouting = ScoutingPageState()
     @State private var scoutOpening = false
@@ -796,8 +796,8 @@ struct PanelView: View {
         let hint = columnWaiting && !columnShown
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
             : FleetRailLayout.tooltip(hidden: !columnShown)
-        // The line, menu and freshness of these two move with their own state.
-        return PageWatch(state: library) { PageWatch(state: scouting) { WindowToolbar(
+        // The line, menu and freshness of these three move with their own state.
+        return PageWatch(state: library) { PageWatch(state: scouting) { PageWatch(state: autopilot) { WindowToolbar(
             client: client, bar: placeBar(for: place), board: board,
             needs: needs.count, folded: sidebarFolded,
             canBack: nav.canBack, canForward: nav.canForward,
@@ -827,7 +827,7 @@ struct PanelView: View {
                     close: { needsShown = false },
                     dismiss: dismissals.controls(available: client.snapshot.inbox.available),
                     snapshot: client.snapshot))
-            }) } }
+            }) } } }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
@@ -848,13 +848,23 @@ struct PanelView: View {
                     title: library.source.title, symbol: library.source.symbol,
                     rows: LibrarySource.allCases.map {
                         (id: $0.rawValue, title: $0.title, on: $0 == library.source)
-                    },
-                    pick: { library.show(LibrarySource.named($0)) })
+                    } + [(id: LibraryView.lessons, title: LibraryView.lessons, on: false)],
+                    pick: {
+                        if $0 == LibraryView.lessons { openLessons() }
+                        else { library.show(LibrarySource.named($0)) }
+                    })
             }
         case .history: fillHistoryBar(&bar)
         case .scout:
             bar.search = .page(scouting.search)
             bar.freshness = scouting.freshness
+        case .autopilot:
+            bar.search = .page(autopilot.search)
+            if autopilot.lessonsShown {
+                bar.detail = "Lessons for every pilot"
+            } else {
+                bar.freshness = autopilot.freshness
+            }
         default: bar.search = .find
         }
         if WindowPlace.agents.contains(place) {
@@ -877,7 +887,7 @@ struct PanelView: View {
     }
 
     /// The places with a Refresh and a main button of their own.
-    private static let keyedPages: Set<WindowPlace> = [.library, .history, .scout]
+    private static let keyedPages: Set<WindowPlace> = [.library, .history, .scout, .autopilot]
 
     /// History's bar: the days, the assistants, and the project its answer is
     /// about, which the sidebar chooses.
@@ -910,6 +920,8 @@ struct PanelView: View {
         case .history:
             Task { @MainActor [client] in await client.refreshHistory() }
         case .scout: scouting.refresh()
+        case .autopilot:
+            if autopilot.lessonsShown { autopilot.lessons.reload += 1 } else { autopilot.refresh() }
         default: break
         }
     }
@@ -920,6 +932,7 @@ struct PanelView: View {
         switch place {
         case .library: return LibraryActions(state: library, client: client).mainPress
         case .scout: return ScoutingActions(page: scouting, client: client).createVerb
+        case .autopilot: return autopilotActions.mainPress
         case .history:
             guard let finding = client.insightsFetched.value.flatMap({
                 InsightsFindingRules.filled($0.findings, open: history.findingOpen)
@@ -1306,6 +1319,7 @@ struct PanelView: View {
             // The search of the page on show, and no other's.
             if page == .reports { library.clearSearch() }
             if nav.spot.place == .scout { scouting.search.text = "" }
+            if page == .autopilot { autopilot.search.text = "" }
             if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
                 board.query = ""
             }
@@ -1322,9 +1336,9 @@ struct PanelView: View {
             setStripEditing(false)
             if page == .reports { library.leaveEdit() }
         case .up:
-            if !walkLibrary(step: -1) { move2D(dx: 0, dy: -1) }
+            if !walkPage(step: -1) { move2D(dx: 0, dy: -1) }
         case .down:
-            if !walkLibrary(step: 1) { move2D(dx: 0, dy: 1) }
+            if !walkPage(step: 1) { move2D(dx: 0, dy: 1) }
         case .left:
             move2D(dx: -1, dy: 0)
         case .right:
@@ -1390,9 +1404,13 @@ struct PanelView: View {
 
     private var selectedAgent: Agent? { selectedItem?.agent }
 
-    /// ↑/↓ in the Library choose in its list and never reach the fleet. True
-    /// when it took the key.
-    private func walkLibrary(step: Int) -> Bool {
+    /// ↑/↓ in the Library and on Autopilot choose in the page's list and never
+    /// reach the fleet. True when it took the key.
+    private func walkPage(step: Int) -> Bool {
+        if page == .autopilot {
+            autopilotActions.walk(step: step)
+            return true
+        }
         guard page == .reports else { return false }
         LibraryActions(state: library, client: client)
             .walk(step: step, scope: boardMirror.projectFilter)
@@ -1822,6 +1840,7 @@ struct PanelView: View {
     private func syncKeyFlags() {
         keys.filterActive = !filter.isEmpty || (page == .reports && library.narrowed)
             || (nav.spot.place == .scout && !scouting.search.text.isEmpty)
+            || (page == .autopilot && !autopilot.search.text.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
@@ -1884,8 +1903,45 @@ struct PanelView: View {
             onOpenBoard: { goPlace(.board) },
             onScout: { scoutAQuestion() },
             onTerminals: { goPlace(.terminals) },
+            onLessons: { openLessons() },
             onEditing: { setStripEditing($0) },
             onSearchChange: { syncKeyFlags() })
+    }
+
+    /// The Autopilot page.
+    private func autopilotPage(scope: Set<String>) -> some View {
+        AutopilotPane(
+            client: client, page: autopilot, needs: needs.items, scope: scope,
+            onOpenCard: { openCard(id: $0) },
+            onOpenItem: { open(item: $0) },
+            onLeads: { goPlace(.leads) },
+            onEditing: { setStripEditing($0) },
+            onHold: { holds in
+                keys.controlFocused = holds || askBand.holding
+                    || boardMirror.switcherFocused != nil
+            },
+            onSearchChange: { syncKeyFlags() })
+    }
+
+    private var autopilotActions: AutopilotActions {
+        AutopilotActions(page: autopilot, client: client, needs: needs.items,
+                         openCard: { openCard(id: $0) })
+    }
+
+    private func openLessons() {
+        autopilot.lessonsShown = true
+        goPlace(.autopilot)
+    }
+
+    /// A card's window; one the live board no longer carries is read whole.
+    private func openCard(id: String) {
+        if let card = client.snapshot.board.cards.first(where: { $0.id == id }) {
+            board.openEditor(card, client: client)
+            return
+        }
+        Task { @MainActor in
+            if let card = await client.boardCard(id) { board.openEditor(card, client: client) }
+        }
     }
 
     /// The composer with *Scout* chosen.
@@ -1936,34 +1992,7 @@ struct PanelView: View {
                 library(scope: boardMirror.projectFilter)
             }
             if case .autopilot = workspacePane {
-                pageWithStrip {
-                    AutopilotRail(page: autopilot,
-                                  onRefresh: { autopilotReload += 1 },
-                                  onBoard: { goBack() },
-                                  boardTitle: backTitle)
-                } pane: {
-                    AutopilotPane(client: client, page: autopilot,
-                                  loadKey: "\(autopilotReload)",
-                                  onOpenCard: { id in
-                                      if let card = client.snapshot.board.cards
-                                          .first(where: { $0.id == id }) {
-                                          board.openEditor(card, client: client)
-                                      } else {
-                                          // An old Done card the live board no
-                                          // longer carries: read it whole.
-                                          Task { @MainActor in
-                                              if let card = await client.boardCard(id) {
-                                                  board.openEditor(card, client: client)
-                                              }
-                                          }
-                                      }
-                                  })
-                    // The project rail's choice scopes the goals, as it
-                    // scopes the board and the terminals.
-                    .onChange(of: boardMirror.projectFilter, initial: true) { _, chosen in
-                        autopilot.setScope(chosen)
-                    }
-                }
+                autopilotPage(scope: boardMirror.projectFilter)
             }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
@@ -2564,26 +2593,6 @@ struct PanelView: View {
             Rectangle()
                 .fill(Theme.rule)
                 .frame(width: 1)
-            pane()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-    }
-
-    /// A page drawn as one column: its choices in a strip across the top
-    /// (`strip`), a rule, then the chosen thing below (`pane`). The Autopilot
-    /// page; the side column took too much of the window (13 Dec 2026).
-    private func pageWithStrip<Strip: View, Pane: View>(
-        @ViewBuilder _ strip: () -> Strip,
-        @ViewBuilder pane: () -> Pane) -> some View {
-        VStack(spacing: 0) {
-            strip()
-                .frame(maxWidth: .infinity, alignment: .top)
-                .background(Theme.bg)
-            Rectangle()
-                .fill(Theme.rule)
-                .frame(height: 1)
             pane()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

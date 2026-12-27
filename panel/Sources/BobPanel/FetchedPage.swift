@@ -137,3 +137,17 @@ struct FetchedPage<Value: Equatable, Content: View>: View {
         }
     }
 }
+
+/// How fresh a page's data is, in words. Pure, so it is tabled in tests.
+enum PageFreshness {
+    static func words(readAt: Date?, loading: Bool, now: Date) -> String {
+        if loading { return "reading…" }
+        guard let readAt else { return "" }
+        let seconds = max(0, Int(now.timeIntervalSince(readAt)))
+        if seconds < 5 { return "read just now" }
+        if seconds < 60 { return "read \(seconds)s ago" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "read \(minutes) min ago" }
+        return "read \(minutes / 60) h ago"
+    }
+}

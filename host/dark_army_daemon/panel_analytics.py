@@ -30,7 +30,7 @@ PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "library_knowledge", "library_rules", "library_magpie",
-    "autopilot", "scouting", "agents", "other",
+    "autopilot", "autopilot_lessons", "scouting", "agents", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -129,7 +129,7 @@ COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
 UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
-                "plan", "plan_ideas", "move", "other")
+                "plan", "plan_ideas", "move", "pause", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
@@ -176,7 +176,8 @@ PANEL_EVENTS: dict = {
     # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
     # *Answering in place*).
     "ask_answered_in_place": {
-        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu",
+                       "goal")),
         "kind": _set(("question", "permission", "choices", "queue")),
         "via": _set(("key", "click")),
         "outcome": _set(("sent", "refused", "gone"))},

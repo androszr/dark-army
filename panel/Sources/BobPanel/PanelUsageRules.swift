@@ -25,6 +25,7 @@ enum PanelScreen: String {
     case libraryRules = "library_rules"
     case libraryMagpie = "library_magpie"
     case autopilot = "autopilot"
+    case autopilotLessons = "autopilot_lessons"
     case scouting = "scouting"
     case agents = "agents"
     case other = "other"
@@ -168,6 +169,7 @@ enum UndoAction: String {
     case plan = "plan"
     case planIdeas = "plan_ideas"
     case move = "move"
+    case pause = "pause"
     case other = "other"
 }
 
@@ -210,7 +212,7 @@ enum PanelUsageRules {
     static func screen(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                        detailTab: DetailTab, terminalsMission: Bool,
                        terminalsGit: Bool, library: PanelScreen = .reports,
-                       scout: Bool = false) -> PanelScreen {
+                       scout: Bool = false, lessons: Bool = false) -> PanelScreen {
         if dashboardOpen { return .dashboard }
         switch pane {
         case .board: return .board
@@ -222,7 +224,7 @@ enum PanelUsageRules {
             }
         case .history: return .history
         case .reports: return library
-        case .autopilot: return .autopilot
+        case .autopilot: return lessons ? .autopilotLessons : .autopilot
         case .agents: return .agents
         case .terminals:
             if terminalsMission { return scout ? .scouting : .comm }

@@ -41,6 +41,8 @@ extension Foundation.Notification.Name {
     /// with where the press came from in `userInfo["via"]`
     /// (`requestHardRules`); `panelOpenFlags`' copy and for its reason.
     static let panelOpenHardRules = Foundation.Notification.Name("bob.panelOpenHardRules")
+    /// Open the Autopilot page at one goal (its card's id as the object).
+    static let panelOpenAutopilot = Foundation.Notification.Name("bob.panelOpenAutopilot")
 }
 
 /// Ask the main panel to open the Library's hard rules at `root`. `via` is one

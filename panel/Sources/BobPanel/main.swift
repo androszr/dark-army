@@ -161,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The Library's state, the main window's own: Settings, a card and a
     /// goal open it at one project (`openLibrary`).
     let library = LibraryState()
+    let autopilot = AutopilotPageState()
     /// The one reused Library window: one plan, report, note, project's hard
     /// rules or link.
     var libraryWindow: LibraryWindowController!
@@ -258,7 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installOrphanWatchdog()
 
         let content = PanelView(client: client, keys: keys, focus: focus,
-                                board: boardState, nav: windowNav, library: library)
+                                board: boardState, nav: windowNav, library: library,
+                                autopilot: autopilot)
             .signalLook(client)
         // A plain hosting view: first-mouse was for the non-activating panel.
         // A normal window spends the first click on activation, which is the
@@ -398,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installAccessLogObserver()
         installFlagsObserver()
         installHardRulesObserver()
+        installAutopilotObserver()
         installJumpObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
@@ -482,9 +485,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let word = note.object as? String ?? ""
             MainActor.assumeIsolated {
                 guard let self else { return }
+                if SettingsHomes.isPilotLessons(word) { return self.openLessons() }
                 if let section = SettingsHomes.landing(word) {
                     self.settingsWindow?.state.section = section
-                    self.settingsWindow?.state.page = SettingsHomes.landingPage(word)
+                    self.settingsWindow?.state.page = nil
                 }
                 self.settingsWindow?.present()
                 Trace.log("settings shown")
@@ -506,6 +510,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let ask = note.userInfo?["ask"] as? Bool ?? false
             MainActor.assumeIsolated {
                 guard let self, let window = self.settingsWindow else { return }
+                if SettingsHomes.isPilotLessons(rowId) { return self.openLessons() }
                 if let hit = SettingsLocator.hit(rowId: rowId,
                                                  rows: window.actions.rows()) {
                     window.state.jump(to: hit)
@@ -557,6 +562,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowNav.noteAsked()
         windowNav.go(.library)
         Trace.log("library shown at \(source.rawValue)")
+    }
+
+    /// The Autopilot page with *Lessons for every pilot* open: an old way to
+    /// the lessons in Settings.
+    private func openLessons() {
+        autopilot.lessonsShown = true
+        openAutopilot()
+    }
+
+    private func openAutopilot() {
+        show(x: nil, y: nil)
+        windowNav.noteAsked()
+        windowNav.go(.autopilot)
+        Trace.log("autopilot shown")
+    }
+
+    /// A goal card's *more on the Autopilot page*: that goal, also when the
+    /// sidebar shows other projects.
+    private func installAutopilotObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelOpenAutopilot, object: nil, queue: .main
+        ) { [weak self] note in
+            let goal = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                guard let self, !goal.isEmpty else { return }
+                if let card = self.client.snapshot.board.cards.first(where: { $0.id == goal }) {
+                    self.boardState.includeProjectInFilter(card.project)
+                }
+                self.autopilot.choose(goal: goal)
+                self.openAutopilot()
+            }
+        }
     }
 
     /// A tile, card window, tick or Maintenance press: open the Library's hard

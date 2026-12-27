@@ -325,6 +325,6 @@ switch sections.
 | **Devices** | *Pair a device…* and per phone its away window, *Answer from the lock screen* and Un-pair (for the bot its Read and Write access: Off / 1 hour / 6 hours / 24 hours / No timer), then what works on this Wi-Fi and away from home. |
 | **Security** | Refused tries on the phone doors and the *Access log…*. |
 | **This Mac** | The build line and *Rebuild*, *Restart*, *Quit*, **Night maintenance**, and *Stop everything…*, which asks first ([docs/kill-switch.md](kill-switch.md)). |
-| **Advanced** | *Reinstall hooks*, *Open log*, restoring settings, **Temporary folders**, the **Pilot lessons** page ([docs/pilot-lessons.md](pilot-lessons.md)) and Developer tools (the desk key and the design system). |
+| **Advanced** | *Reinstall hooks*, *Open log*, restoring settings, **Temporary folders** and Developer tools (the desk key and the design system). |
 
 A press that cannot be taken back asks one question first. A changed switch or choice offers **Undo** for five seconds.

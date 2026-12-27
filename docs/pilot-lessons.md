@@ -91,10 +91,12 @@ the daemon still acts on a session in exactly the same places.
 
 ## The page, and what it does not cover
 
-Settings ▸ Advanced ▸ **Pilot lessons** (a page inside the section):
-`PilotLessonsPage.swift` draws the report verbatim and computes only the
-character counter (Unicode scalars, as Python's `len`) and whether Save and
-Restore are pressable; Restore is greyed while an edit is unsaved. The page is
+Autopilot ▸ **Lessons for every pilot**, at the foot of the goals (the
+Library's *Pilot lessons* opens the same page): `PilotLessonsEditor.swift`
+draws the report verbatim and computes only the character counter (Unicode
+scalars, as Python's `len`) and whether Save and Restore are pressable. ⌘S
+saves at once and a refused save keeps the text; Restore is held with Undo
+and is off while an edit is unsaved. The page is
 **not** in the daily backup (`docs/backups.md`); the 30 versions are the
 rollback. The phone has no page. Analytics: `pilot_lessons_read`,
 `pilot_lessons_written`, `pilot_lessons_write_failed` (`analytics/events.md`).
