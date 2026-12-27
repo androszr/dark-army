@@ -1,11 +1,11 @@
 // Read the text in pictures with the Mac's own text recognition (Vision).
 //
-//     xcrun swift tools/ocr_text.swift docs/images/showcase/*.png
+//     xcrun swift tools/ocr_text.swift docs/images/*.png
 //
 // Prints one line per picture: `<path>\t<recognised strings joined by " | ">`.
 // An unreadable file prints `<path>\t<unreadable>` and the run exits 2 at the
-// end. Used by host/tests/test_showcase_images.py to prove the README's
-// showcase slides carry no personal name.
+// end. Used by host/tests/test_demo_shots.py to prove the README's
+// pictures carry no personal name.
 import AppKit
 import Vision
 

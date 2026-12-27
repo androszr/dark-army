@@ -1,51 +1,93 @@
 {
+ "hero.png": {
+  "alt": "Dark Army's Dashboard: five agents at work, every card's stage from idea to main, limits, spend and testing machines in one window, and an iPhone beside it with the same four builds.",
+  "shows": "The menu bar with the strip, the Dashboard, the iPhone's Board beside it.",
+  "width_px": 2640,
+  "height_px": 1804,
+  "display_width": 880,
+  "bytes": 1094302,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
  "menubar-strip.png": {
-  "alt": "The menu-bar strip: five agents working, one waiting on you in red, and the usage ring.",
-  "shows": "The strip alone: the working face with 5 (three agents and two helpers), Cipher's face with a red 1, the Claude / Grok / Codex ring.",
-  "width_px": 310,
-  "height_px": 128,
-  "scale": 2,
-  "display_width": 155,
-  "bytes": 5287,
-  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
+  "alt": "The menu-bar strip: seven agents working and the usage ring.",
+  "shows": "The strip alone: the working face with 7 (five agents and two helpers), the Claude / Grok / Codex ring.",
+  "width_px": 234,
+  "height_px": 84,
+  "display_width": 78,
+  "bytes": 8408,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b",
   "rung": 0
  },
  "agent-question.png": {
-  "alt": "An agent waiting on a question, with its three suggested answers as buttons.",
-  "shows": "The Agents tab with Cipher selected: his question and three answers.",
-  "width_px": 2488,
-  "height_px": 1624,
-  "scale": 2,
+  "alt": "An agent waiting on a question, with three suggested answers, the time left on its card and how far the work has come.",
+  "shows": "The Agents page with Cipher open: his question, his card's journey.",
+  "width_px": 2640,
+  "height_px": 1142,
   "display_width": 880,
-  "bytes": 309670,
-  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
-  "window_pt": [
-   1180,
-   748
-  ]
+  "bytes": 573325,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
  },
  "board.png": {
-  "alt": "The board with a card open on its Plan tab, showing the plan's stages, files and text.",
-  "shows": "The board pane with the widget card's window open over it on the Plan tab, the plan's stages, files and text drawn.",
-  "width_px": 2368,
-  "height_px": 2128,
-  "scale": 2,
+  "alt": "The board: ideas in Prep, planned cards in Backlog, four cards being built with the time left on each, and finished ones in review or merged.",
+  "shows": "The Board with its four rows open.",
+  "width_px": 2640,
+  "height_px": 1642,
   "display_width": 880,
-  "bytes": 551805,
-  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c",
-  "window_pt": [
-   1640,
-   1000
-  ]
+  "bytes": 979032,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
+ "card.png": {
+  "alt": "A card open on its plan: what it does, the steps to build it and the files it will change, in plain words.",
+  "shows": "The widget card's window on its Plan tab.",
+  "width_px": 1790,
+  "height_px": 1960,
+  "display_width": 596,
+  "bytes": 935987,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
+ "chief-agent.png": {
+  "alt": "A chat with the Chief Agent: he lists what reached main since yesterday and says what comes next.",
+  "shows": "The Chief Agent page.",
+  "width_px": 2640,
+  "height_px": 1740,
+  "display_width": 880,
+  "bytes": 795211,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
+ "limits.png": {
+  "alt": "The lower half of the Dashboard: agents working, spend today, how full each limit is, the testing machines and this Mac's last hour.",
+  "shows": "The Dashboard scrolled down to the limits and this Mac.",
+  "width_px": 2564,
+  "height_px": 1524,
+  "display_width": 854,
+  "bytes": 922984,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
+ "testing-machines.png": {
+  "alt": "The Testing Machines page: two other Macs running tests, with their load, temperature and progress.",
+  "shows": "The Testing Machines page with two made-up Macs.",
+  "width_px": 2640,
+  "height_px": 1570,
+  "display_width": 880,
+  "bytes": 842114,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
+ },
+ "phone.png": {
+  "alt": "Three iPhone screens: the Dashboard, the board with four cards being built and the time left on each, and the chat with the Chief Agent.",
+  "shows": "The phone's Dashboard, Board and Chief Agent tabs.",
+  "width_px": 2640,
+  "height_px": 1780,
+  "display_width": 880,
+  "bytes": 1258264,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
  },
  "first-run.png": {
-  "alt": "The two-step checklist a new user sees first.",
-  "shows": "The rail's first-run checklist with step one ticked.",
-  "width_px": 1168,
-  "height_px": 722,
-  "scale": 2,
-  "display_width": 584,
-  "bytes": 72500,
-  "fixture_sha256": "0376db921aff9823840fd59547435d9d3f6a50a26c1653a83c5a1f9a1728bb8c"
+  "alt": "The five-step checklist a new user sees first.",
+  "shows": "The Dashboard on a first launch, two steps done.",
+  "width_px": 2302,
+  "height_px": 1492,
+  "display_width": 767,
+  "bytes": 736260,
+  "fixture_sha256": "6706e5004ddb136492f19ecdf20c02cc707f331fe9c42b476971ee981f59608b"
  }
 }

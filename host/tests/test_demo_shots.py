@@ -1,7 +1,7 @@
 """The front page's pictures: made-up work only, no hidden metadata, one
 command to retake them, and nothing that can reach the running app.
 
-`tools/demo_shots.py` draws them from `panel/Tests/Fixtures/demo-shots.json`;
+`tools/demo_shots.py` draws them from `panel/Tests/Fixtures/readme-day.json`;
 the contract is `docs/images/SHOTS.md`. These are the guards that need no
 screen: the demo day's privacy and capability check (shared with the tool's
 own `check`), the picture files, the manifest, the tool's hygiene and one
@@ -26,11 +26,14 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / "tools" / "demo_shots.py"
-FIXTURE = REPO / "panel" / "Tests" / "Fixtures" / "demo-shots.json"
+FIXTURE = REPO / "panel" / "Tests" / "Fixtures" / "readme-day.json"
 IMAGES = REPO / "docs" / "images"
 OCR = REPO / "tools" / "ocr_text.swift"
 
-EXPECTED_SHOTS = {"menubar-strip.png", "agent-question.png", "board.png", "first-run.png"}
+EXPECTED_SHOTS = {"hero.png", "menubar-strip.png", "agent-question.png", "board.png",
+                  "card.png", "chief-agent.png", "limits.png", "testing-machines.png",
+                  "phone.png", "first-run.png"}
+README = REPO / "README.md"
 ALLOWED_CHUNKS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND", b"sRGB"}
 
 
@@ -55,7 +58,12 @@ def day():
 
 @pytest.mark.slow
 def test_the_demo_day_passes_the_guard(tool, day):
-    assert tool.fixture_findings(day, tool.run_time_denylist()) == []
+    """Both days are public: the README's, and the one the clients' tests share."""
+    denylist = tool.run_time_denylist()
+    assert tool.fixture_findings(day, denylist) == []
+    shared = json.loads(tool.SHARED_DAY.read_text())
+    assert tool.fixture_findings(shared, denylist) == []
+    assert shared["frames"]["main"]["agents"]["waiting"], "the shared day has somebody waiting"
 
 
 def test_a_real_home_folder_is_a_finding(tool, day):
@@ -126,14 +134,22 @@ def test_a_row_that_could_open_a_terminal_is_a_finding(tool, day):
 def test_a_nickname_off_the_roster_is_a_finding(tool, day):
     day["frames"]["main"]["agents"]["running"][0]["nickname"] = "Elliot"
     assert any("identity.NAMES" in f for f in tool.fixture_findings(day, []))
+    # A staff face is the staff's alone: on a card's agent it is a finding.
+    day["frames"]["main"]["agents"]["running"][0]["nickname"] = tool.staff_names()[0]
+    assert any("identity.NAMES" in f for f in tool.fixture_findings(day, []))
 
 
-def test_every_nickname_is_on_the_roster(tool, day):
-    names = set(tool.roster_names())
-    for frame in day["frames"].values():
-        for bucket in frame["agents"].values():
-            for row in bucket:
-                assert row["nickname"] in names
+def test_the_staff_and_the_machines_are_the_days_own(tool, day):
+    """The mission section, the chats and the other Macs name nothing the day
+    does not hold: each planted stranger is a finding."""
+    day["frames"]["main"]["mission"]["tabs"][0]["session_id"] = "real-session"
+    day["frames"]["main"]["mission"]["root"] = "/" + "Users/you/Code/payroll"
+    day["conversations"]["another-session"] = {}
+    day["test_machines_page"]["machines"][0]["address"] = "tests@192.168.1.20"
+    findings = "\n".join(tool.fixture_findings(day, []))
+    for words in ("real-session is no row", "mission: root outside",
+                  "another-session: no row", "not a made-up address"):
+        assert words in findings, words
 
 
 def test_the_strip_counts_are_the_frames_own_buckets(tool, day):
@@ -177,49 +193,56 @@ def test_every_picture_carries_only_the_chunks_a_picture_needs():
         assert not extra, (path.name, extra)
 
 
-def test_every_picture_is_small_and_evenly_sized():
+def test_every_picture_is_sharp_and_not_too_heavy(tool):
+    """At least two pixels a shown point (the hero three), full colour, and a
+    size a page can load."""
     for path in _pictures():
-        assert path.stat().st_size <= 800 * 1024, path.name
-        width, height = struct.unpack(">II", path.read_bytes()[16:24])
+        hero = path.name == "hero.png"
+        data = path.read_bytes()
+        assert len(data) <= (2560 if hero else 1536) * 1024, path.name
+        width, height, depth, colour = struct.unpack(">IIBB", data[16:26])
+        shown = min(tool.DISPLAY_CAP, width // tool.SCALE)
+        assert width >= (3 if hero else 2) * shown, (path.name, width)
+        assert not hero or width >= 2640
+        assert (depth, colour) in ((8, 2), (8, 6)), f"{path.name} is not full colour"
         assert width % 2 == 0 and height % 2 == 0, (path.name, width, height)
 
 
-def test_the_manifest_names_exactly_the_four_pictures(tool):
-    manifest_path = IMAGES / "shots.json"
-    if not manifest_path.is_file():
-        pytest.skip("docs/images/shots.json not written yet")
-    manifest = json.loads(manifest_path.read_text())
+def test_the_manifest_and_the_readme_carry_exactly_these_pictures(tool):
+    manifest = json.loads((IMAGES / "shots.json").read_text())
     assert set(manifest) == EXPECTED_SHOTS
-    assert {p.name for p in IMAGES.glob("*.png")} == EXPECTED_SHOTS
-    for name, entry in manifest.items():
-        alt = entry["alt"]
+    assert {p.name for p in IMAGES.rglob("*.png")} == EXPECTED_SHOTS
+    text = README.read_text(encoding="utf-8")
+    assert "user-data" not in text, "the README points at a private folder"
+    embeds = re.findall(r'<img src="docs/images/([^"]+)" alt="([^"]*)" width="(\d+)">', text)
+    assert sorted(name for name, _, _ in embeds) == sorted(EXPECTED_SHOTS)
+    for name, alt, width in embeds:
+        entry = manifest[name]
         assert 20 <= len(alt) <= 200 and alt.endswith("."), name
-        assert entry["scale"] == 2, name
-        assert entry["display_width"] <= 880, name
-        assert entry["width_px"] % 2 == 0 and entry["height_px"] % 2 == 0, name
+        assert alt == entry["alt"] == tool.SHOTS[name][0], name
+        assert int(width) == entry["display_width"] <= 880, name
+        assert not entry.get("stand_in"), f"{name} still shows the stand-in iPhone"
     assert manifest["menubar-strip.png"]["rung"] == 0
-    assert manifest["agent-question.png"]["window_pt"] == list(tool.WINDOW_PT)
-    assert "rung" not in manifest["agent-question.png"]
 
 
-def test_compose_writes_exactly_the_four_pictures(tool, tmp_path):
-    """The assembly step on stand-in layers: four files, no hero, no phone."""
+def test_compose_writes_every_picture_and_never_enlarges(tool, tmp_path):
+    """The assembly step on flat layers: the whole set, a stand-in iPhone that
+    says so, and a refusal of a layer too small for its place."""
     Image = pytest.importorskip("PIL.Image")
     layers = tmp_path / "layers"
     layers.mkdir()
-    for name, size in (("strip.png", (400, 44)), ("window-agents-cipher.png", (300, 200)),
-                       ("window-board.png", (1200, 300)), ("card-window.png", (120, 160)),
-                       ("rail-first-run.png", (200, 800))):
-        Image.new("RGBA", size, (40, 40, 40, 255)).save(layers / name)
-    (layers / "strip.json").write_text(json.dumps({"rung": 0, "width_pt": 200, "budget_pt": 300}))
+    for name in tool.PANEL_LAYERS:
+        Image.new("RGBA", (1860, 900) if name == "mac-card.png" else (3840, 1200),
+                  (40, 40, 40, 255)).save(layers / name)
+    Image.new("RGBA", (300, 66), (40, 40, 40, 255)).save(layers / "strip.png")
+    (layers / "strip.json").write_text(json.dumps({"rung": 0, "width_pt": 100, "budget_pt": 300}))
     out = tmp_path / "out"
-    tool.cmd_compose(argparse.Namespace(work=str(tmp_path), out=str(out)))
+    tool.cmd_compose(argparse.Namespace(work=str(tmp_path), out=str(out), phone=None))
     assert {p.name for p in out.glob("*.png")} == EXPECTED_SHOTS
     manifest = json.loads((out / "shots.json").read_text())
-    assert set(manifest) == EXPECTED_SHOTS
-    assert manifest["menubar-strip.png"]["rung"] == 0
-    assert "rung" not in manifest["agent-question.png"]
-    assert manifest["board.png"]["window_pt"] == list(tool.BOARD_WINDOW_PT)
+    assert {n for n, e in manifest.items() if e.get("stand_in")} == {"hero.png", "phone.png"}
+    with pytest.raises(tool.ShotError, match="enlarged"):
+        tool._window(layers / "mac-card.png", 1861, 620)
 
 
 def _reads(recognised: str, phrase: str) -> bool:
@@ -246,9 +269,10 @@ def test_the_reader_catches_a_phrase_vision_split():
 
 
 @pytest.mark.slow
-def test_the_card_window_picture_holds_nothing_back():
-    """The board picture's card window is a saved, titled card: the Mac's own
-    text recognition reads its title and never "Name it first" beside Save."""
+def test_no_name_in_the_pictures_and_the_card_holds_nothing_back(tool):
+    """The Mac's own text recognition reads every picture: no word of this
+    machine or of the author, and never "Name it first" beside the card's
+    Save. Each picture's own page name is the control that it was read."""
     if shutil.which("xcrun") is None:
         pytest.skip("no Xcode toolchain on this machine")
     try:
@@ -257,20 +281,24 @@ def test_the_card_window_picture_holds_nothing_back():
         pytest.skip("no Xcode toolchain on this machine")
     if probe.returncode != 0:
         pytest.skip("no Xcode toolchain on this machine")
-    board = IMAGES / "board.png"
-    if not board.is_file():
-        pytest.skip("docs/images holds no board picture yet (tools/demo_shots.py all)")
-
-    result = subprocess.run(["xcrun", "swift", str(OCR), str(board)],
+    control = {"hero.png": "Dashboard", "agent-question.png": "Which units",
+               "board.png": "Backlog", "card.png": "Widget for tomorrow",
+               "limits.png": "Spend today", "chief-agent.png": "Chief Agent",
+               "testing-machines.png": "Studio mini", "first-run.png": "Set up Dark Army",
+               "phone.png": "9:41"}
+    result = subprocess.run(["xcrun", "swift", str(OCR), *(str(IMAGES / n) for n in control)],
                             capture_output=True, text=True, timeout=180)
     assert result.returncode == 0, result.stdout + result.stderr
     lines = [line for line in result.stdout.splitlines() if "\t" in line]
-    assert len(lines) == 1, result.stdout
-    _, recognised = lines[0].split("\t", 1)
-    # The positive control: the card window's own title was read — without it
-    # a blind reader would pass on nothing.
-    assert _reads(recognised, "Widget for tomorrow"), recognised
-    assert not _reads(recognised, "Name it first"), recognised
+    assert len(lines) == len(control), result.stdout
+    private = [*tool.run_time_denylist(), "Androsz", "Rob", "Robert"]
+    for line in lines:
+        path, recognised = line.split("\t", 1)
+        assert _reads(recognised, control[Path(path).name]), (path, recognised)
+        assert not _reads(recognised, "Name it first"), path
+        for word in private:
+            assert not re.search(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])",
+                                 recognised, re.IGNORECASE), f"{path} shows a private word"
 
 
 # --- the tool --------------------------------------------------------------------
@@ -301,4 +329,6 @@ def test_the_strip_draws_a_real_picture_at_the_top_rung(tmp_path):
     assert reading["rung"] == 0
     assert reading["width_pt"] <= reading["budget_pt"]
     width, height = struct.unpack(">II", strip.read_bytes()[16:24])
-    assert height == 44 and width >= 2 * 60
+    # One face with its count, the gap and the ring: nobody waits on the calm day.
+    assert reading["width_pt"] >= 50
+    assert height == 66 and abs(width - 3 * reading["width_pt"]) <= 1
