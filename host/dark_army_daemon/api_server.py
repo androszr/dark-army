@@ -850,6 +850,10 @@ class ApiServer:
         # on, per device id, so a removal can hang up on them
         # (`hang_up_device`).
         self._lan_uploads: dict[str, set] = {}
+        # Streams a device's newer stream replaced and that have not ended:
+        # `close()` waits for the write buffer, so a stalled one goes on
+        # receiving and a removal must still reach it (`hang_up_device`).
+        self._lan_replaced: dict[str, set] = {}
         # The one timer at the earliest running bot grant's end
         # (`_arm_bot_expiry`), and the moment it is set for.
         self._bot_expiry_handle = None
@@ -6794,7 +6798,8 @@ class ApiServer:
         stream's own `finally` does the unsubscribing. Ends connections
         only, never a session or a terminal. One bad writer never spares
         the next."""
-        streams = list(self._lan_streams.get(device_id, []))
+        streams = [*self._lan_streams.get(device_id, []),
+                   *self._lan_replaced.get(device_id, ())]
         uploads = list(self._lan_uploads.get(device_id, ()))
         for writer in streams + uploads:
             try:
@@ -9337,6 +9342,7 @@ class ApiServer:
                         if w is not writer]
         while len(open_streams) >= self.MAX_LAN_STREAMS_PER_DEVICE:
             oldest = open_streams.pop(0)
+            self._lan_replaced.setdefault(device_id, set()).add(oldest)
             try:
                 oldest.close()
             except OSError:
@@ -9384,6 +9390,11 @@ class ApiServer:
                 self._lan_streams[device_id] = rest
             else:
                 self._lan_streams.pop(device_id, None)
+            replaced = self._lan_replaced.get(device_id)
+            if replaced is not None:
+                replaced.discard(writer)
+                if not replaced:
+                    del self._lan_replaced[device_id]
 
     def _lan_stream_input(self, device_id: str, handle: str):
         """The home stream's `I` frame handler for one device: every

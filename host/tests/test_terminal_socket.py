@@ -1251,6 +1251,39 @@ async def test_a_removed_phone_that_stopped_reading_is_cut_at_once(
 
 
 @pytest.mark.asyncio
+async def test_a_removed_phone_stalled_replaced_stream_is_cut_too(
+        server, tmp_path):
+    """A newer stream closes the older one politely, which a phone that
+    stopped reading outlasts: the removal reaches that one as well."""
+    srv, daemon, lan_port, paired = await _lan_ready(server)
+    device = paired["device_id"]
+    handle = await _cat_session(daemon, tmp_path)
+    term = daemon._pty.get(handle)
+    writers, held = [], None
+    try:
+        _r1, w1, _p1, _f1 = await _opened_stream(lan_port, paired["key"], 1)
+        writers.append(w1)
+        held = srv._lan_streams[device][0]
+        w1.transport.pause_reading()
+        held.write(b"\0" * (6 * 1024 * 1024))
+        assert held.transport.get_write_buffer_size() > 0
+        _r2, w2, _p2, _f2 = await _opened_stream(lan_port, paired["key"], 2)
+        writers.append(w2)
+        assert held not in srv._lan_streams[device]
+        assert held.transport.get_write_buffer_size() > 0
+
+        await _remove_at_the_desk(server, device)
+        assert held.transport.get_write_buffer_size() == 0
+        assert await _wait_for(lambda: term.subscribers == [], timeout=10.0)
+        assert await _wait_for(lambda: srv._lan_replaced == {})
+        assert device not in srv._lan_streams
+    finally:
+        for writer in writers + ([held] if held is not None else []):
+            writer.transport.abort()
+        await daemon._pty.close(handle)
+
+
+@pytest.mark.asyncio
 async def test_a_removed_phone_frame_is_refused_even_if_its_stream_survives(
         server, tmp_path, monkeypatch):
     """The second lock: a frame that races the removal."""
