@@ -141,6 +141,71 @@ final class SettingsRenderTests: XCTestCase {
         XCTAssertEqual(shot.state.query, "")
     }
 
+    /// The rows with a ring, read off the 3pt strip left of each row.
+    private func ringed(_ window: DemoWindow) throws -> [SettingsSectionID] {
+        let host = window.host
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let image = try XCTUnwrap(rep.converting(to: .sRGB, renderingIntent: .default))
+        let scale = CGFloat(image.pixelsWide) / window.size.width
+        let left: CGFloat = 8 + 8, top: CGFloat = 8 + 36   // the sidebar's own paddings
+        return SettingsSectionID.allCases.enumerated().compactMap { index, section in
+            let y = top + CGFloat(index) * (Look.Size.group + 2) + Look.Size.group / 2
+            guard let c = image.colorAt(x: Int((left - 1.5) * scale), y: Int(y * scale))
+            else { return nil }
+            return c.greenComponent > c.redComponent + 0.12 ? section : nil
+        }
+    }
+
+    func testTheSidebarRingsOnlyTheChosenRow() throws {
+        let state = SettingsWindowState()
+        let shot = DemoWindow(size: NSSize(width: 236, height: 460)) {
+            SettingsSidebar(state: state, version: "1.0.0", security: SecuritySection(),
+                            proposals: [])
+                .environment(\.lookOptions, LookOptions(solidBars: true))
+        }
+        defer {
+            shot.close()
+            DemoWindow.stopAccessibility()
+        }
+        shot.window.makeKey()
+        shot.settle(0.3)
+        func key(_ characters: String, code: UInt16) {
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: shot.window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters,
+                isARepeat: false, keyCode: code)!
+            shot.window.sendEvent(event)
+            shot.settle(0.2)
+        }
+        func check(_ section: SettingsSectionID, ring: Bool, _ step: String) throws {
+            XCTAssertEqual(state.section, section, step)
+            XCTAssertEqual(try ringed(shot), ring ? [section] : [], step)
+        }
+        shot.click(atTopLeft: NSPoint(x: 100, y: 138))
+        shot.settle(0.2)
+        try check(.accounts, ring: false, "a click")
+        key("\u{F701}", code: 125)
+        try check(.models, ring: true, "down")
+        shot.click(atTopLeft: NSPoint(x: 100, y: 62))
+        shot.settle(0.2)
+        try check(.general, ring: false, "a click after a key")
+        key("\u{F700}", code: 126)
+        try check(.advanced, ring: true, "up wraps")
+        shot.window.makeFirstResponder(nil)
+        shot.settle(0.2)
+        try check(.advanced, ring: false, "the keyboard elsewhere")
+        shot.window.selectNextKeyView(nil)
+        shot.settle(0.2)
+        try check(.advanced, ring: true, "Tab back in")
+        state.query = "sound"
+        shot.settle(0.2)
+        try check(.advanced, ring: true, "with a search")
+        XCTAssertTrue(shot.labels().contains("Sections"))
+    }
+
     private static func isWhole(_ file: URL) throws -> Bool {
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: file)))
         let right = image.pixelsWide - 60, foot = image.pixelsHigh - 60
