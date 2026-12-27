@@ -1,20 +1,23 @@
 import SwiftUI
 
-/// The board's **Deploy** group, under Done (docs/deploy.md): per project,
-/// the cards merged to main but not yet on the remote, the other changes
-/// beside them, and **DEPLOY** — armed, then confirmed, because it ends in
-/// a push. **DEPLOY ALL** presses every offered project. Every fact and
-/// every word is the daemon's or `DeployRules`'; this view derives nothing.
+/// What the Ship panel lists as waiting to go out (docs/deploy.md), one card
+/// for each project: the cards merged to main but not yet on the remote, the
+/// other changes beside them, and **Ship**, which asks once before it goes
+/// because it ends in a push. **Ship all** names every project it reaches.
+/// Every fact and every word is the daemon's, `DeployRules`' or `ShipWords`';
+/// this view derives nothing.
 struct DeployGroupView: View {
     let client: DaemonClient
-    /// Observed here, not handed a value: the board's lazy stack keeps a
-    /// row it already built, and this group must follow every frame.
+    /// Observed here, not handed a value: the panel's scroll keeps a card it
+    /// already built, and this group must follow every frame.
     @ObservedObject var feed: BoardFeed
     /// The project rail's choice: the group shows the chosen projects only,
-    /// as every column does, and DEPLOY ALL reaches only what is shown.
+    /// as every column does, and Ship all reaches only what is shown.
     @ObservedObject var state: BoardState
     private var group: DeployGroup {
         var shown = feed.board.deploy
+        // An older Mac, or none heard yet, offers nothing.
+        guard shown.available else { return DeployGroup() }
         shown.projects = shown.projects.filter { state.showsProject($0.project) }
         shown.releases = shown.releases.filter { state.showsProject($0.project) }
         return shown
@@ -22,274 +25,278 @@ struct DeployGroupView: View {
     /// A card row's press: reveal that card on the board, when it is there.
     var onCard: (String) -> Void = { _ in }
 
-    @State private var folded = false
     @State private var showAllReleases = false
-    @State private var armedRoot: String?
-    /// The branch REVIEW & MERGE is armed on, `root\nbranch`.
+    /// The one question open, by the id of the button it stands under.
+    @State private var asked: LookAsk?
+    /// The branch Review & merge is armed on, `root\nbranch`.
     @State private var armedBranch: String?
-    @State private var allArmed = false
-    /// The root whose "End that run" is armed.
-    @State private var armedEnd: String?
     @State private var sending = false
     @State private var openOther: Set<String> = []
 
     var body: some View {
-        if group.available && !(group.projects.isEmpty && group.releases.isEmpty) {
-            VStack(alignment: .leading, spacing: 0) {
-                heading
-                if !folded {
-                    ForEach(group.projects) { project in
-                        projectBlock(project)
-                    }
-                    releasesBlock
-                }
-                Rectangle().fill(Theme.hair).frame(height: 1)
-            }
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .onChange(of: DeployRules.signature(group)) { _, _ in
-                armedRoot = nil
-                armedBranch = nil
-                allArmed = false
-                armedEnd = nil
-            }
-        }
-    }
-
-    private var heading: some View {
-        let count = DeployRules.count(group)
+        let group = group
         let offered = DeployRules.offeredRoots(group)
-        return VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .rotationEffect(.degrees(folded ? -90 : 0))
-                    .foregroundStyle(Theme.subtle)
-                    .accessibilityHidden(true)
-                Text("\(DeployRules.title)  \(count)")
-                    .font(Theme.prose(11, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                Spacer()
+        VStack(alignment: .leading, spacing: Look.Size.gap) {
+            if group.available && group.projects.isEmpty {
+                LookEmptyPage(symbol: "shippingbox", title: BoardShip.nothing,
+                              detail: BoardShip.nothingDetail(days: feed.board.live.days))
+                    .padding(.vertical, Look.Size.edge)
             }
-            .contentShape(Rectangle())
-            .onTapGesture { folded.toggle() }
-            .clickable()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(DeployRules.title), \(count) items, "
-                                + (folded ? "folded" : "open"))
-            .accessibilityAddTraits([.isHeader, .isButton])
-            .accessibilityAction { folded.toggle() }
-            Text(DeployRules.caption)
-                .font(Theme.prose(10))
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            if !folded && !offered.isEmpty {
-                ArmedPress(title: DeployRules.allLabel(count: offered.count, armed: allArmed),
-                           armed: allArmed, disabled: sending,
-                           onPress: {
-                               if allArmed { deployAll() } else { allArmed = true; armedRoot = nil; armedBranch = nil; armedEnd = nil }
-                           },
-                           onCancel: { allArmed = false })
-                .padding(.top, 10)
+            ForEach(group.projects) { project in
+                block(project, in: group, offered: offered)
+            }
+            if offered.count > 1 {
+                press("ship-all", ShipWords.all(offered.count), role: .plain) {
+                    let named = group.projects.filter { offered.contains($0.root) }
+                    let words = ShipWords.allQuestion(named)
+                    return LookAsk(id: "ship-all", title: words.title,
+                                   detail: words.detail + "\n" + BoardShip.road,
+                                   act: "Ship all", keep: "Not yet",
+                                   perform: unchanged { shipAll(offered) })
+                }
             }
             ShipNote(key: ShipNote.report, notes: $state.shipNotes)
+            releases(group)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Theme.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // What the question was asked about has changed, or where it goes.
+        .onChange(of: DeployRules.signature(group)) { _, _ in putAway() }
+        .onChange(of: group.projects.map(DeployRules.remoteLine)) { _, _ in putAway() }
     }
 
-    /// Every finished deploy, newest first: its version, project, age and
-    /// the notes the run wrote. Five shown, the rest behind "show all".
-    @ViewBuilder
-    private var releasesBlock: some View {
-        if !group.releases.isEmpty {
-            let shown = showAllReleases ? group.releases
-                : Array(group.releases.prefix(DeployRules.releasesShown))
-            VStack(alignment: .leading, spacing: 6) {
-                Text(DeployRules.releasesTitle.uppercased())
-                    .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(Theme.dim)
-                    .tracking(0.6)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(shown) { release in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DeployRules.releaseLine(release,
-                                                     now: Date().timeIntervalSince1970))
-                            .font(Theme.mono(10, weight: .semibold))
-                            .foregroundStyle(Theme.phosphorBright)
-                        ForEach(Array(release.notes.enumerated()), id: \.offset) { _, note in
-                            Text("• " + note)
-                                .font(Theme.prose(10))
-                                .foregroundStyle(Theme.muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
+    private func putAway() {
+        asked = nil
+        armedBranch = nil
+    }
+
+    /// The press answers the question that was read: a question still fading
+    /// after its project moved sends nothing.
+    private func unchanged(_ act: @escaping () -> Void) -> () -> Void {
+        let read = facts
+        return { if facts == read { act() } }
+    }
+
+    private var facts: [String] {
+        DeployRules.signature(group) + group.projects.map(DeployRules.remoteLine)
+    }
+
+    /// A button with its question under it. Opening one puts every other away.
+    private func press(_ id: String, _ title: String, role: LookButtonStyle.Role,
+                       symbol: String? = nil,
+                       _ question: @escaping () -> LookAsk) -> some View {
+        LookVerbButton(verb: LookVerb(id: id, title: title, symbol: symbol, role: role) {
+            armedBranch = nil
+            asked = question()
+        }, wide: true)
+            .disabled(sending)
+            .lookAsk($asked.only(id))
+    }
+
+    // MARK: - One project
+
+    private func block(_ project: DeployProject, in group: DeployGroup,
+                       offered: [String]) -> some View {
+        let last = group.releases.first { $0.root == project.root }?.version ?? ""
+        return LookCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    ShipProjectTile(project: ShipWords.name(project))
+                    Text(ShipWords.name(project))
+                        .lookFont(.strong)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 4)
+                    let version = DeployRules.versionLine(project)
+                    if !version.isEmpty { LookTag(words: version) }
                 }
-                if group.releases.count > DeployRules.releasesShown {
-                    Button(showAllReleases ? "show fewer"
-                           : "show all \(group.releases.count)") {
-                        showAllReleases.toggle()
-                    }
-                    .buttonStyle(.plain)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.phosphor)
-                    .clickable()
+                VStack(alignment: .leading, spacing: 2) {
+                    fine(ShipWords.changes(project, since: last), Look.muted)
+                    fine(DeployRules.remoteLine(project),
+                         project.visibility == "public" ? Look.warning : Look.muted)
                 }
+                if !project.cards.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        // By card: cards that landed together share one commit.
+                        ForEach(project.cards) { card in merged(card) }
+                    }
+                }
+                other(project)
+                run(project)
+                verbs(project, offered: offered)
+                if !project.branches.isEmpty {
+                    DeployBranches(client: client, project: project, stacked: true,
+                                   armed: $armedBranch, sending: $sending,
+                                   notes: $state.shipNotes, onArm: { asked = nil })
+                }
+                ShipNote(key: project.root, notes: $state.shipNotes)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    @ViewBuilder
-    private func projectBlock(_ project: DeployProject) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func fine(_ words: String, _ ink: LookColor) -> some View {
+        Text(words)
+            .lookFont(.detail)
+            .foregroundStyle(ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func merged(_ card: DeployCard) -> some View {
+        Button { onCard(card.id) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(project.project.isEmpty ? project.root : project.project)
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                Text(DeployRules.remoteLine(project))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(project.visibility == "public"
-                                     ? Theme.amber : Theme.faint)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                let version = DeployRules.versionLine(project)
-                if !version.isEmpty {
-                    Text(version)
-                        .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(Theme.phosphor)
-                        .padding(.horizontal, 4)
-                        .overlay(Rectangle().strokeBorder(Theme.hair, lineWidth: 1))
-                        .lineLimit(1)
-                }
-                Spacer()
-                if !DeployRules.deployBesideEnd(project) {
-                    deployButton(project)
-                }
+                Image(systemName: "checkmark")
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.accent)
+                    .accessibilityHidden(true)
+                Text(card.title)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(String(card.sha.prefix(7)))
+                    .lookFont(.fine).monospaced()
+                    .foregroundStyle(Look.muted)
             }
-            // By card: cards that landed together share one commit.
-            ForEach(project.cards) { card in
-                Button { onCard(card.id) } label: {
-                    HStack(spacing: 8) {
-                        Text(String(card.sha.prefix(7)))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                        Text(card.title)
-                            .font(Theme.prose(12, weight: .semibold))
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("MERGED")
-                            .font(Theme.mono(9, weight: .semibold))
-                            .foregroundStyle(Theme.phosphor)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityLabel("\(card.title), merged, not yet pushed")
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("\(card.title), merged, not yet out")
+    }
+
+    @ViewBuilder
+    private func other(_ project: DeployProject) -> some View {
+        if let words = DeployRules.otherLine(project) {
+            let open = openOther.contains(project.root)
+            ShipFold(words: words, open: open) {
+                if open { openOther.remove(project.root) } else { openOther.insert(project.root) }
             }
-            if let other = DeployRules.otherLine(project) {
-                let open = openOther.contains(project.root)
-                Button {
-                    if open { openOther.remove(project.root) } else { openOther.insert(project.root) }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
-                            .rotationEffect(.degrees(open ? 90 : 0))
-                            .foregroundStyle(Theme.subtle)
-                        Text(other)
-                            .font(Theme.prose(12))
-                            .foregroundStyle(Theme.muted)
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                if open {
+            if open {
+                VStack(alignment: .leading, spacing: 3) {
                     ForEach(DeployRules.otherDetail(project), id: \.self) { line in
                         Text(line)
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
-                            .lineLimit(1)
-                            .padding(.leading, 14)
+                            .lookFont(.fine).monospaced()
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.leading, 16)
+            }
+        }
+    }
+
+    /// The newest run in words, the check it links to, and why Ship waits.
+    @ViewBuilder
+    private func run(_ project: DeployProject) -> some View {
+        if let words = DeployRules.runLine(project.run) {
+            let tone = DeployRules.runTone(project.run)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let symbol = Self.symbol(tone) {
+                    Image(systemName: symbol).accessibilityHidden(true)
+                }
+                Text(words).fixedSize(horizontal: false, vertical: true)
+                if tone == .working { LookCaret() }
+            }
+            .lookFont(.detail, .medium)
+            .foregroundStyle(DeployBranches.color(tone))
+        }
+        if let url = DeployRules.checkURL(project.run) {
+            Link(DeployRules.checkLinkLabel(project.run), destination: url)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.accent)
+                .clickable()
+        }
+        if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
+            // The held run's own line (an older Mac sends none, and the
+            // reason below says it): why, then End under it.
+            fine(project.heldNote, Look.warning)
+        } else if !project.offered && !project.reason.isEmpty
+            && !DeployRules.running(project.run) {
+            fine(project.reason, Look.muted)
+        }
+    }
+
+    static func symbol(_ tone: DeployRules.Tone) -> String? {
+        switch tone {
+        case .good: return "checkmark"
+        case .bad: return "exclamationmark.triangle.fill"
+        case .working, .quiet: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func verbs(_ project: DeployProject, offered: [String]) -> some View {
+        if DeployRules.deployBesideEnd(project) { ship(project, offered: offered) }
+        if !project.heldRun.isEmpty {
+            let id = "end-" + project.root
+            press(id, DeployRules.endHeldLabel(armed: false), role: .plain) {
+                LookAsk(id: id, title: DeployRules.endHeldLabel(armed: true),
+                        detail: project.heldNote, act: "End it", keep: "Keep it",
+                        perform: unchanged { endHeld(project) })
+            }
+        }
+        if !DeployRules.deployBesideEnd(project) { ship(project, offered: offered) }
+    }
+
+    @ViewBuilder
+    private func ship(_ project: DeployProject, offered: [String]) -> some View {
+        if project.offered {
+            let id = "ship-" + project.root
+            press(id, ShipWords.button(project),
+                  role: ShipWords.filled(project.root, offered: offered) ? .main : .outlined,
+                  symbol: "paperplane.fill") {
+                let words = ShipWords.question(project)
+                return LookAsk(id: id, title: words.title,
+                               detail: words.detail + "\n" + BoardShip.road,
+                               act: "Ship it", keep: "Not yet",
+                               perform: unchanged { start(project.root) })
+            }
+        }
+    }
+
+    // MARK: - What went out
+
+    /// Every finished release, newest first: its version, project, age and
+    /// the notes the run wrote. Five shown, the rest behind "Show all".
+    @ViewBuilder
+    private func releases(_ group: DeployGroup) -> some View {
+        if !group.releases.isEmpty {
+            ShipHeading(words: DeployRules.releasesTitle)
+            LookCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(showAllReleases ? group.releases
+                            : Array(group.releases.prefix(DeployRules.releasesShown))) { release in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(DeployRules.releaseLine(release,
+                                                         now: Date().timeIntervalSince1970))
+                                .lookFont(.detail, .semibold)
+                                .foregroundStyle(Look.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ForEach(Array(release.notes.enumerated()), id: \.offset) { _, note in
+                                fine("\u{2022} " + note, Look.muted)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if group.releases.count > DeployRules.releasesShown {
+                        LookVerbButton(verb: LookVerb(
+                            id: "releases",
+                            title: showAllReleases ? "Show fewer"
+                                : ShipWords.allReleases(group.releases.count),
+                            role: .quiet) { showAllReleases.toggle() }, size: .small)
                     }
                 }
             }
-            if let line = DeployRules.runLine(project.run) {
-                Text(line)
-                    .font(Theme.mono(10, weight: .medium))
-                    .foregroundStyle(DeployBranches.color(DeployRules.runTone(project.run)))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let url = DeployRules.checkURL(project.run) {
-                Link(DeployRules.checkLinkLabel(project.run), destination: url)
-                    .font(Theme.mono(10, weight: .medium))
-                    .foregroundStyle(Theme.phosphor)
-                    .clickable()
-            }
-            if !project.heldRun.isEmpty && !project.heldNote.isEmpty {
-                // The held run's own line (an older Mac sends none, and the
-                // reason below says it): why, then End beside it.
-                Text(project.heldNote)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.amber)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else if !project.offered && !project.reason.isEmpty
-                && !DeployRules.running(project.run) {
-                Text(project.reason)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if DeployRules.deployBesideEnd(project) {
-                HStack(spacing: 12) {
-                    deployButton(project)
-                    endHeldButton(project)
-                }
-            } else if !project.heldRun.isEmpty {
-                endHeldButton(project)
-            }
-            if !project.branches.isEmpty {
-                DeployBranches(client: client, project: project, stacked: true,
-                               armed: $armedBranch, sending: $sending, notes: $state.shipNotes,
-                               onArm: { armedRoot = nil; allArmed = false; armedEnd = nil })
-            }
-            ShipNote(key: project.root, notes: $state.shipNotes)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.hair.opacity(0.5)).frame(height: 1)
         }
     }
+
+    // MARK: - The presses
 
     /// Ends the finished run whose open terminal holds the project's
     /// presses off; the next reading offers them again.
-    private func endHeldButton(_ project: DeployProject) -> some View {
-        let armed = armedEnd == project.root
-        return ArmedPress(title: DeployRules.endHeldLabel(armed: armed),
-                          armed: armed, disabled: sending,
-                          onPress: {
-                              if armed { endHeld(project) }
-                              else { armedEnd = project.root; armedRoot = nil; armedBranch = nil; allArmed = false }
-                          },
-                          onCancel: { armedEnd = nil })
-    }
-
     private func endHeld(_ project: DeployProject) {
-        armedEnd = nil
         sending = true
         state.shipNotes[project.root] = ""
         let runId = project.heldRun
@@ -301,21 +308,7 @@ struct DeployGroupView: View {
         }
     }
 
-    @ViewBuilder
-    private func deployButton(_ project: DeployProject) -> some View {
-        if project.offered {
-            let armed = armedRoot == project.root
-            ArmedPress(title: DeployRules.label(armed: armed), armed: armed,
-                       disabled: sending,
-                       onPress: {
-                           if armed { deploy(project.root) } else { armedRoot = project.root; allArmed = false; armedBranch = nil; armedEnd = nil }
-                       },
-                       onCancel: { armedRoot = nil })
-        }
-    }
-
-    private func deploy(_ root: String) {
-        armedRoot = nil
+    private func start(_ root: String) {
         sending = true
         state.shipNotes[root] = ""
         Task { @MainActor in
@@ -326,17 +319,84 @@ struct DeployGroupView: View {
         }
     }
 
-    private func deployAll() {
-        allArmed = false
+    /// Always names the projects its question listed, so nothing the person
+    /// was not told of can go.
+    private func shipAll(_ offered: [String]) {
         sending = true
         state.shipNotes[ShipNote.report] = ""
         Task { @MainActor in
-            let result = await client.deployAll(
-                roots: state.projectFilter.isEmpty ? nil : DeployRules.offeredRoots(group))
+            let result = await client.deployAll(roots: offered)
             sending = false
             state.shipNotes[ShipNote.report] = result.detail
             await client.refresh()
         }
+    }
+}
+
+extension Binding where Value == LookAsk? {
+    /// The question while it is this button's own, so it stands under it.
+    @MainActor
+    func only(_ id: String) -> Binding<LookAsk?> {
+        Binding(get: { wrappedValue?.id == id ? wrappedValue : nil },
+                set: { next in
+                    if next != nil || wrappedValue?.id == id { wrappedValue = next }
+                })
+    }
+}
+
+/// The two letters that name a project in the panel's cards.
+struct ShipProjectTile: View {
+    let project: String
+
+    var body: some View {
+        Text(ProjectRailRules.monogram(project))
+            .lookFont(.fine, .bold)
+            .foregroundStyle(Look.text)
+            .frame(width: 24, height: 20)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Look.raised))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A heading between the panel's cards.
+struct ShipHeading: View {
+    let words: String
+
+    var body: some View {
+        Text(words)
+            .lookFont(.strong)
+            .foregroundStyle(Look.text)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Words that open and close what stands under them.
+struct ShipFold: View {
+    let words: String
+    let open: Bool
+    var strong = false
+    let press: () -> Void
+
+    var body: some View {
+        Button(action: press) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                    .foregroundStyle(Look.muted)
+                    .accessibilityHidden(true)
+                Text(words)
+                    .lookFont(strong ? .strong : .detail)
+                    .foregroundStyle(strong ? Look.text : Look.muted)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityValue(open ? "open" : "folded")
     }
 }
 

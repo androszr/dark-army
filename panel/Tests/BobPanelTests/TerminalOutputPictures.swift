@@ -5,7 +5,7 @@ import XCTest
 
 /// The terminals' output drawn to pictures beside the signed-off drawings,
 /// only when `DARK_ARMY_LOOK_OUT` names a folder (`DARK_ARMY_LOOK_DRAWINGS`
-/// names the drawings'): 13 states, dark and light, glass and solid. Invented
+/// names the drawings'): 16 states, dark and light, glass and solid. Invented
 /// names, a client that is never started, fixed words fed to the real
 /// terminal view with no connection.
 @MainActor
@@ -15,7 +15,10 @@ final class TerminalOutputPictures: XCTestCase {
         ("ask-bar", "agents-terminals-view", NSSize(width: 1100, height: 688)),
         ("view-floor", "agents-terminals-view--narrow", NSSize(width: 960, height: 600)),
         ("ask-bar-floor", "agents-terminals-view--narrow", NSSize(width: 960, height: 600)),
-        ("view-git", "agents-terminals-view--git", NSSize(width: 1100, height: 420)),
+        ("view-git", "board-git-pane", NSSize(width: 1100, height: 560)),
+        ("view-git-narrow", "board-git-pane--narrow", NSSize(width: 600, height: 560)),
+        ("view-git-clean", "board-git-pane--states", NSSize(width: 960, height: 420)),
+        ("view-git-failed", "board-git-pane--states", NSSize(width: 960, height: 420)),
         ("ask-folded", "agents-terminal-tab", NSSize(width: 1100, height: 688)),
         ("own-window", "agents-terminal-tab", NSSize(width: 840, height: 540)),
         ("typing", "agents-terminal-tab--states", NSSize(width: 480, height: 320)),
@@ -118,9 +121,17 @@ final class TerminalOutputPictures: XCTestCase {
         case "view", "view-floor": return AnyView(pane(client, entries: entries))
         case "ask-bar", "ask-bar-floor":
             return AnyView(pane(client, entries: entries, asks: true))
-        case "view-git":
+        case "view-git", "view-git-narrow":
             return AnyView(ProjectGitPane(client: client, root: "/d", project: "dark-army",
-                                          still: Self.git))
+                                          still: Self.git, stillDiff: Self.gitDiff))
+        case "view-git-clean", "view-git-failed":
+            var page = ProjectGitPage()
+            page.available = name == "view-git-clean"
+            page.branch = "main"
+            page.commits = Self.git?.commits ?? []
+            page.reason = "Dark Army did not answer."
+            return AnyView(ProjectGitPane(client: client, root: "/d", project: "dark-army",
+                                          still: page))
         case "ask-folded":
             return AnyView(Folding(uses: uses) { self.frame(client, asks: true, uses: $0) })
         case "own-window": return AnyView(frame(client, asks: true))
@@ -152,7 +163,17 @@ final class TerminalOutputPictures: XCTestCase {
          {"index": 1, "x": "M", "path": "host/dark_army_daemon/terminals.py",
           "word": "changed", "added": 6, "removed": 2},
          {"index": 2, "x": "A", "path": "panel/Tests/TerminalTabsTests.swift",
-          "word": "added", "added": 88, "removed": 0}]}
+          "word": "added", "added": 88, "removed": 0}],
+         "upstream": "origin/main", "ahead": 1, "commits": [
+         {"sha": "1a2b3c4", "subject": "Terminals: one line over the output", "at": 1,
+          "pushed": false},
+         {"sha": "5d6e7f8", "subject": "The tabs keep one width", "at": 1, "pushed": true}]}
+        """.utf8))
+    private static let gitDiff = try? JSONDecoder().decode(
+        ProjectGitDiff.self, from: Data("""
+        {"available": true, "index": 0, "truncated": true,
+         "path": "panel/Sources/BobPanel/TerminalsPane.swift",
+         "text": "@@ -12,4 +12,5 @@ struct TerminalsPane\\n     var body: some View {\\n-        tabs\\n+        tabs.frame(height: 36)\\n+        line\\n         output\\n     }"}
         """.utf8))
 
     func testDrawTheOutput() throws {

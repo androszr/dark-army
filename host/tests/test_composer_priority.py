@@ -199,7 +199,8 @@ def test_the_panel_composer_draws_the_priority_box():
     nothing; it goes only because `saveComposer` now passes the field."""
     text = (PANEL / "BoardCardSheet.swift").read_text()
     assert "prioritySupported && !isComposer" not in text
-    assert "priorityField" in _body(text, "private var composerPhaseTwo: some View {")
+    assert "priorityRow" in _body(text, "private var choices: some View {")
+    assert "text: $editor.draft.priority" in _body(text, "private var priorityRow: some View {")
     assert "text: $editor.draft.priority" in (PANEL / "CardEditMode.swift").read_text()
     assert "priority: draft.priority" in _body(text, "func saveComposer(")
 

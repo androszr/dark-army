@@ -32,13 +32,19 @@ def _fields(text: str) -> str:
     return text[start:rest]
 
 
+def _prepare_row(text: str) -> str:
+    """Prepare, why it waits and what it refused, one block."""
+    start = text.index("private var prepareRow: some View {")
+    return text[start:text.index("\n    private ", start + 1)]
+
+
 def test_prepare_is_drawn_once_and_between_the_idea_and_title_fields():
     """Type the thought, press Prepare, the fields below fill in."""
     text = _read(PANEL)
     fields = _fields(text)
     assert fields.count("prepareRow") == 1
-    assert text.count('Button("Prepare")') == 1
-    idea = fields.index('field("Your idea"')
+    assert text.count('title: "Prepare the card"') == 1
+    idea = fields.index('LookField("Your idea"')
     call = fields.index("prepareRow")
     # Phase two — the title and everything under it — is behind the gate.
     title = fields.index("if phaseTwoVisible {")
@@ -48,20 +54,18 @@ def test_prepare_is_drawn_once_and_between_the_idea_and_title_fields():
 def test_the_prepare_notes_travel_with_the_button():
     """The orange refusal and the greyed-gate sentence sit under the press,
     not down by Instructions."""
-    fields = _fields(_read(PANEL))
-    idea = fields.index('field("Your idea"')
-    title = fields.index("if phaseTwoVisible {")
-    block = fields[idea:title]
-    assert "prepareNote" in block
-    assert "PrepareGate.missing(" in block
-    assert "prepareNote" not in fields[title:]
-    assert "PrepareGate.missing(" not in fields[title:]
+    text = _read(PANEL)
+    row = _prepare_row(text)
+    assert "prepareNote" in row and "PrepareGate.missing(" in row
+    fields = _fields(text)
+    assert "prepareNote" not in fields[:fields.index(".onChange(")]
+    assert text.count("PrepareGate.missing(") == 1
 
 
 def test_prepare_is_composer_only():
     """An existing card's window has no idea box and no Prepare."""
     fields = _fields(_read(PANEL))
-    idea = fields.index('field("Your idea"')
+    idea = fields.index('LookField("Your idea"')
     title = fields.index("if phaseTwoVisible {")
     block = fields[idea:title]
     assert "cardPrepare" not in block
@@ -79,14 +83,14 @@ def test_the_three_objective_boxes_sit_under_instructions_composer_only():
     text = _read(PANEL)
     start = text.index("private var composerPhaseTwo: some View {")
     fields = text[start:text.index("\n    private ", start + 1)]
-    for label in ('field("Who benefits"', 'field("Intended benefit"',
-                  'field("Success criterion"'):
+    for label in ('LookField("Who benefits"', 'LookField("Intended benefit"',
+                  'LookField("Success criterion"'):
         assert fields.count(label) == 1, label
         assert text.count(label) == 1, label
     instructions = fields.index("instructionsField")
-    who = fields.index('field("Who benefits"')
-    benefit = fields.index('field("Intended benefit"')
-    criterion = fields.index('field("Success criterion"')
+    who = fields.index('LookField("Who benefits"')
+    benefit = fields.index('LookField("Intended benefit"')
+    criterion = fields.index('LookField("Success criterion"')
     specialists = fields.index("composerSpecialists")
     assert instructions < who < benefit < criterion < specialists
     saved = _read(PANEL.parent / "CardEditMode.swift")

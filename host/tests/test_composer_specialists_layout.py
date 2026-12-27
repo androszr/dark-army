@@ -25,7 +25,7 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 DRAFTS = ROOT / "panel" / "Sources" / "BobPanel" / "Drafts.swift"
 
 PHONE_GRID = "AreaGrid(selected: $area)"
-PANEL_GRID = "areaPicker"
+PANEL_GRID = "composerSpecialists"
 EDIT_PAGE = ROOT / "panel" / "Sources" / "BobPanel" / "CardEditMode.swift"
 PANEL_EDITOR = 'LookField("Expected specialists", text: $editor.draft.workflow'
 
@@ -79,7 +79,7 @@ def test_panel_grid_between_prompt_and_observation():
     i_grid = phase_two.index(PANEL_GRID)
     i_prompt = phase_two.index("instructionsField")
     i_obs = phase_two.index("specialistObservation", i_grid)
-    assert i_grid < i_prompt < i_obs
+    assert i_prompt < i_grid < i_obs
 
 
 def test_workflow_still_rides_the_card():

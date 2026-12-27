@@ -491,8 +491,8 @@ does not publish `clear_done_writable`. One project: `docs/card-worktrees.md`.
 `session_title.py`'s pattern with two departures: its **cwd is an empty folder
 under the state directory**, never the project, and it has **two modes on one field**. The
 composers open in two phases (`ComposerPhase`, banked as `expanded` on the
-draft): idea, Prepare, assistant and attachments first; the rest after
-Prepare answers or the person presses fill in myself. Without `idea` — the legacy press, byte-identical argv — it writes
+draft): the idea first, the rest after Prepare answers or the person fills
+it in. An idea alone saves (`IdeaCard`). Without `idea` — the legacy press, byte-identical argv — it writes
 `prompt` and `workflow` only and never rewrites the person's title and
 description. With `idea` — the composers' one box — it drafts seven answers: `title`,
 `summary`, `prompt` and `workflow` (`MODE_HEAD_IDEA`, `parse_idea`,

@@ -507,7 +507,8 @@ question below, and, with a `workReport`, *Open the report*.
 **The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
 project* opens Settings ▸ Projects), and git with no project chosen, each in its own words. **Git** is one toolbar button that says whether it is on: `ProjectGitPane` under
 the same tabs, for the shown tab's project, else the sidebar's one: the checkout's branch, upstream counts, operation in progress, changed files and one file's diff against
-`HEAD` (`GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). A press on a tab goes back to its terminal. **New terminal**'s own tab is shown when
+`HEAD` with its line numbers (`ProjectGitDiffRows`; `GET /api/project-git`, sealed kind `project_git`; the phone's Files screen). *Open in editor* hands the file to VS Code, else the Mac's text
+editor, and never runs it. The page is called *Changes*. A press on a tab goes back to its terminal. **New terminal**'s own tab is shown when
 its row comes, unless another was chosen meanwhile (`AdhocArrival`).
 
 **One voice.** The daemon keeps one session as "being read" (`panel_terminal`), so `TerminalBeat.shared` alone sends it: panes and the standing chats
@@ -789,7 +790,8 @@ Every line is absent where it has nothing to say, and none repeats another.
   `MergeRunRule`) stays until the person closes it.
 - **Done ends in** *Branches with no card* (`BoardBranches`; a closed Done says how many), then Merged today and the older ones, folded (`BoardDoneTail`), a line
   each; a search opens them. A close nobody read, or a card with a button left, stays on top. *Clear finished cards* asks once, naming the count.
-- **Ship** (`ShipPanel`) is the toolbar's box: Deploy and Live, beside the columns or over them; Escape or leaving the Board closes it.
+- **Ship** (`ShipPanel`) is the toolbar's box: a card for each project with something to send, the releases, then Live, beside the columns or over them; Escape or leaving
+  the Board closes it. Ship, Ship all, End that run and Clear each ask once; the answer counts only while what was read still stands (`docs/deploy.md`).
   What a press there came to (`ShipNote`) stays until its × or the next such press.
 - **An empty column** says one sentence and where its next card comes from, never under a search, before the first answer or while Dark Army is silent.
 

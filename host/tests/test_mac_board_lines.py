@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 NEW = ("MergeRunRule", "BoardDoneTail", "BoardMergeRun", "BoardLines",
-       "ShipPanel", "DraftsMenu")
+       "ShipPanel", "DraftsMenu", "DeployGroupView", "LiveGroupView", "DependencyEditor",
+       "ProjectGitPane")
 
 
 def _from(path: Path, head: str) -> str:
@@ -18,9 +19,12 @@ def _from(path: Path, head: str) -> str:
     return text[text.index(head):]
 
 
-def test_the_merge_run_rule_is_the_phones():
-    head = "enum MergeRunRule {"
-    assert _from(PANEL / "MergeRunRule.swift", head) == _from(PHONE / "MergeRunRule.swift", head)
+def test_the_shared_words_are_the_phones():
+    for mac, phone, head in (("MergeRunRule", "MergeRunRule", "enum MergeRunRule {"),
+                             ("ShipWords", "ShipWords", "enum ShipWords {"),
+                             ("IdeaCard", "IdeaRules", "enum IdeaCard {")):
+        ours = _from(PANEL / f"{mac}.swift", head).rstrip()
+        assert _from(PHONE / f"{phone}.swift", head).startswith(ours), mac
 
 
 def test_the_new_parts_wear_the_new_look():

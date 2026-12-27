@@ -182,6 +182,14 @@ def test_both_deploy_groups_follow_the_project_choice():
     mac = (ROOT / "panel" / "Sources" / "BobPanel" / "DeployGroupView.swift").read_text()
     assert "state.showsProject($0.project)" in mac
     assert "DeployRules.offeredRoots(group)" in mac
+    # Every publishing press opens a question, and its answer goes only while
+    # what was asked about, and where it goes, still stand.
+    asking = mac[:mac.index("struct ShipNote")]
+    for act in ("start(project.root)", "shipAll(offered)", "endHeld(project)"):
+        assert asking.count(act) == 1, act
+        assert "perform: unchanged { " + act in asking, act
+    assert "DeployRules.signature(group) + group.projects.map(DeployRules.remoteLine)" in asking
+    assert "client.deployAll(roots: offered)" in asking
     phone = (ROOT / "ios" / "BobPhone" / "ShipView.swift").read_text()
     assert "BoardProjects.matches(project: $0.project, active: project)" in phone
     assert "Self.group(board, project: activeProject)" in phone

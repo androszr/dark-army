@@ -22,10 +22,10 @@ PHONE = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 CLIENT = ROOT / "panel" / "Sources" / "BobPanel" / "BoardClient.swift"
 
-PANEL_BUTTON = 'Button("Add & Refine")'
-PANEL_GATE = "if board.dispatchEnabled {"
-PANEL_SAVE = 'Button("Add to Prep")'
-PANEL_CLOSE = 'Button("Close") { state.closeEditor() }'
+PANEL_BUTTON = 'title: "Add and plan it"'
+PANEL_GATE = "if phaseTwoVisible, board.dispatchEnabled, editor.draft.kind != \"scout\" {"
+PANEL_SAVE = 'title: phaseTwoVisible ? "Add to Prep"'
+PANEL_CLOSE = 'title: "Close"'
 
 # The phone's planning press is Plan it now (8a), offered by `IdeaRules`.
 PHONE_RULES = PHONE.with_name("IdeaRules.swift")
@@ -55,7 +55,10 @@ def test_panel_composer_draws_add_and_refine_between_close_and_add_to_prep():
     # Held by exactly the conditions that hold Add to Prep: both buttons
     # read `saveHeld`, gate and hand alike.
     assert footer.count(".disabled(saveHeld)") == 2
-    assert footer.count(".clickable(!saveHeld)") == 2
+    # Its question-free press holds the words on disk before they leave.
+    save = panel[panel.index("private func saveComposer("):]
+    assert save.index("state.autosaveDraftIfNeeded()") \
+        < save.index("state.composerSaving = true") < save.index("client.boardCreate(")
     # The panel does not arm: the session it opens is an interview.
     assert "arm." not in footer and "arm(" not in footer
 

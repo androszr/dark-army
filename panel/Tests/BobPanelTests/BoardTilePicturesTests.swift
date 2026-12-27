@@ -248,6 +248,96 @@ final class BoardTilePicturesTests: XCTestCase {
         })
     }
 
+    /// The Ship panel: one project ready, one stopped by its check, one held,
+    /// and what is live; or only what is live.
+    private func ship(liveOnly: Bool = false) -> AnyView {
+        func project(_ name: String, _ change: (inout DeployProject) -> Void) -> DeployProject {
+            var one = DeployProject()
+            one.project = name
+            one.root = "/sample/" + name
+            one.remote = "origin"
+            one.branch = "main"
+            one.visibility = "private"
+            change(&one)
+            return one
+        }
+        let ready = project("garden-planner") { one in
+            one.visibility = "public"
+            one.offered = true
+            one.nextVersion = "1.4"
+            one.changed = 2
+            one.cards = ["Label the seed packets", "Water by the forecast"].map {
+                var card = DeployCard()
+                card.id = $0
+                card.title = $0
+                card.sha = "1a2b3c4d5e"
+                return card
+            }
+        }
+        let failed = project("toy-railway") { one in
+            one.offered = true
+            one.run.id = "r"
+            one.run.state = "done"
+            one.run.steps = ["push": "done", "ci": "failed"].map { id, status in
+                var step = DeployStep()
+                step.id = id
+                step.status = status
+                step.words = id == "ci" ? "one check of three" : ""
+                step.url = id == "ci" ? "https://github.com/sample/toy-railway/actions/runs/1" : ""
+                return step
+            }
+        }
+        let held = project("sample-shop") { one in
+            one.heldRun = "h"
+            one.heldNote = "The last run's terminal is still open. Ending it frees Ship."
+        }
+        let client = DaemonClient()
+        client.snapshot.board.deploy.available = true
+        client.snapshot.board.deploy.projects = liveOnly ? [] : [ready, failed, held]
+        client.snapshot.board.deploy.releases = [DeployRelease(
+            project: "garden-planner", root: "/sample/garden-planner", version: "1.3",
+            at: Date().timeIntervalSince1970 - 90_000, notes: ["The shelf remembers its order"])]
+        client.snapshot.board.live.available = true
+        client.snapshot.board.live.cards = [LiveCard(
+            id: "l", title: "Sort the pretend shelf", project: "garden-planner",
+            deployedAt: Date().timeIntervalSince1970 - 90_000)]
+        client.boardFeed.take(client.snapshot)
+        let state = BoardState()
+        state.projectFilter = []
+        return AnyView(ShipPanel(
+            words: BoardShip.words(client.snapshot.board.deploy, shows: { _ in true }),
+            close: {}) {
+                VStack(alignment: .leading, spacing: Look.Size.gap) {
+                    DeployGroupView(client: client, feed: client.boardFeed, state: state)
+                    LiveGroupView(client: client, feed: client.boardFeed, state: state)
+                }
+            })
+    }
+
+    /// The new-card window: the idea alone, or every field. No folder and no
+    /// timer behind it, so nothing is written.
+    private func newCard(open: Bool) -> AnyView {
+        let client = DaemonClient()
+        client.snapshot.board.available = true
+        client.snapshot.board.dispatchEnabled = true
+        client.snapshot.board.tools = ["claude", "codex"]
+        client.snapshot.board.projects = [BoardProject(name: "garden-planner", root: "/sample")]
+        client.boardFeed.take(client.snapshot)
+        let state = BoardState()
+        state.editor.draft.idea = "Label the seed packets with the month to plant them."
+        state.editor.draft.project = "garden-planner"
+        state.editor.draft.root = "/sample"
+        state.editor.draft.tool = "claude"
+        if open {
+            state.editor.draft.title = "Label the seed packets"
+            state.editor.draft.summary = "Every packet says when it goes into the ground."
+            state.editor.draft.prompt = "Read the months from the list and print one label each."
+            state.editor.draft.priority = "55"
+        }
+        state.editing = BoardState.newCard
+        return AnyView(CardWindowRoot(client: client, state: state))
+    }
+
     private func extras() -> [Shot] {
         let all = states()
         let lines = column(all)
@@ -260,6 +350,16 @@ final class BoardTilePicturesTests: XCTestCase {
                  drawing: "board-line", view: AnyView(lines)),
             Shot(name: "lines-floor", size: NSSize(width: 960, height: 600),
                  drawing: "board-line--narrow", view: AnyView(lines)),
+            Shot(name: "ship", size: NSSize(width: BoardShip.width, height: 1100),
+                 drawing: "board-deploy", view: ship()),
+            Shot(name: "ship-live-only", size: NSSize(width: BoardShip.width, height: 520),
+                 drawing: "board-deploy--states", view: ship(liveOnly: true)),
+            Shot(name: "new-card", size: NSSize(width: 1080, height: 760),
+                 drawing: "board-composer", view: newCard(open: false)),
+            Shot(name: "new-card-open", size: NSSize(width: 1080, height: 1100),
+                 drawing: "board-composer--prepared", view: newCard(open: true)),
+            Shot(name: "new-card-narrow", size: NSSize(width: 700, height: 760),
+                 drawing: "board-composer", view: newCard(open: false)),
             Shot(name: "branches", size: NSSize(width: 1000, height: 780),
                  drawing: "board-line", view: branches()),
             Shot(name: "branches-narrow", size: NSSize(width: 420, height: 780),

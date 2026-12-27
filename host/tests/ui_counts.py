@@ -95,6 +95,9 @@ HELP_SITES = {
     # folder (27 Dec 2026).
     "DeployGroupView.swift": 1,
     "ProcessTable.swift": 3,
+    # A changed file's path, which its row cuts, and what is staged of it
+    # (27 Dec 2026).
+    "ProjectGitPane.swift": 1,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 4,
     "SettingsRows.swift": 4,

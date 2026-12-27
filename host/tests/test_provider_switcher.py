@@ -130,12 +130,12 @@ def test_the_byte_pin_would_notice_a_doctored_copy():
 
 def test_the_card_window_assistant_field_holds_no_picker():
     text = _read(CARD_SHEET)
-    field = _block(text, 'field("Assistant", "Who takes it when it starts.") {')
-    assert "Picker(" not in field
+    field = _block(text, "private var assistantField: some View {")
+    assert "Picker(" not in field and "LookChoiceRow(" not in field
     assert "ProviderChoice.wordChipOnly(" in field
     assert "showsNobody: true" in field
     # The model chooser beside it is untouched.
-    assert 'Picker("", selection: $editor.draft.model)' in text
+    assert 'LookChoiceRow("Model", value: modelChoice' in text
 
 
 def test_the_adhoc_sheet_keeps_only_the_project_picker():

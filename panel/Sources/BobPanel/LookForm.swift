@@ -15,11 +15,16 @@ struct LookField: View {
     private let problem: String
     /// Draws the hold-to-dictate button beside the label.
     private let dictates: Bool
+    /// A box of this height that scrolls and takes Return as a new line, for
+    /// words of several paragraphs.
+    private let tall: CGFloat?
+    /// The keyboard starts here.
+    private let starts: Bool
     @FocusState private var focused: Bool
 
     init(_ label: String, text: Binding<String>, hint: String = "", many: Bool = false,
          secure: Bool = false, mono: Bool = false, problem: String = "",
-         dictates: Bool = false) {
+         dictates: Bool = false, tall: CGFloat? = nil, starts: Bool = false) {
         self.label = label
         _text = text
         self.hint = hint
@@ -28,6 +33,8 @@ struct LookField: View {
         self.mono = mono
         self.problem = problem
         self.dictates = dictates
+        self.tall = tall
+        self.starts = starts
     }
 
     var body: some View {
@@ -71,12 +78,22 @@ struct LookField: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear {
+            // After the window has taken the keys.
+            if starts { DispatchQueue.main.async { focused = true } }
+        }
     }
 
     @ViewBuilder
     private var field: some View {
         if secure {
             SecureField("", text: $text)
+        } else if let tall {
+            // The editor insets its own words by five points.
+            TextEditor(text: $text)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, -5)
+                .frame(height: tall)
         } else if many {
             TextField("", text: $text, axis: .vertical).lineLimit(2...40)
         } else {

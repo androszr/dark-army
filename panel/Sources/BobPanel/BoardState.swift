@@ -1752,9 +1752,12 @@ final class BoardState: ObservableObject {
     func saveHoldReason(preparing: Bool) -> String? {
         if composerSaving { return "Adding the card…" }
         if editing == BoardState.newCard, !composerExpanded {
-            return ComposerPhase.holdReason
-        }
-        if let reason = editor.draft.holdReason { return reason }
+            // An idea alone is a card: its first sentence is the title and all
+            // of it the instructions (`IdeaCard`).
+            if editor.draft.idea.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return ComposerPhase.holdReason
+            }
+        } else if let reason = editor.draft.holdReason { return reason }
         if preparing { return "Dark Army is still writing the instructions" }
         if editor.stagingInFlight > 0 { return "Still copying files" }
         return nil
