@@ -59,7 +59,8 @@
 # gets one confirming run (never pytest-full). Green pytest-targeted/-touched runs
 # and runs red only on PRE-EXISTING ids (two a gate) are not counted. `pytest-full`,
 # `pytest-fast`, `swift`, `swift-targeted`, `phone` and `phone-targeted` queue on the machine-wide suite lock
-# (tools/suite_lock.py); exit 75 is that wait running out, exit 76 the lock ending
+# (tools/suite_lock.py); exit 75 is that wait running out (start it again, it keeps
+# its place; `STILL WAITING` after three hours), exit 76 the lock ending
 # a stuck run: neither is an attempt, and two 76s for a gate end the dispatch (3).
 # Exit 77 is tools/suite_lock.py turning a command away, never an attempt, told
 # apart by what it prints: `suite lock: not queued: …` (it cannot start) is
@@ -2142,7 +2143,11 @@ cmd_run() {
         exit "$code"
     fi
     if [ "$count" -eq 0 ] && [ "$code" = "75" ] && { [[ "$gate" == pytest* ]] || [[ "$gate" == swift* ]] || [[ "$gate" == phone* ]]; }; then
-        echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; run it once more, never in a loop"
+        if grep -q '^suite lock: STILL WAITING' "$log"; then
+            echo "STILL WAITING: the test line never gave this run its turn; nothing is wrong with the change — not an attempt, never a failure; a build stops and reports STATUS: partial, a review answers VERDICT: WAIT"
+        else
+            echo "LOCK TIMEOUT: another suite held the machine's suite lock; nothing ran — not an attempt; start it again, it keeps its place"
+        fi
         exit 75
     fi
     local previous

@@ -96,6 +96,18 @@ def test_verdict_counts_a_passed_retry(tmp_path):
     assert "retries that passed: 1" in done.stdout and "stuck 1" in done.stdout
 
 
+def test_the_report_counts_waits_that_ran_out_and_runs_back_in_place(tmp_path):
+    def rows(root):
+        return (_waits(10, 1)(root)
+                + [_row(root, 0, BASE + 100, 60, 0, ended="gave_up", code=75,
+                        key="k", joined=1),
+                   _row(root, 1, BASE + 200, 60, 0, ended="gave_up", code=75),
+                   _row(root, 0, BASE + 300, 1, kept=True)])
+    done = _report(tmp_path, _builds(10, 60), rows)
+    assert "waits that ran out: 2, back in their place: 1" in done.stdout
+    assert done.stdout.strip().splitlines()[-1].startswith("test line: ")
+
+
 def test_verdict_too_few(tmp_path):
     done = _report(tmp_path, _builds(3, 60), _waits(3, 1))
     assert done.returncode == 2 and done.stdout.strip().endswith("test line: TOO FEW")

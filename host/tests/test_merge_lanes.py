@@ -1151,5 +1151,5 @@ def test_a_reviewer_is_told_to_repair_and_not_to_stop(landing):
         {"title": "x"}, branch="card/x", trunk="main", worktree="/w",
         landing_runs_all=landing)
     assert dispatch.REVIEW_REPAIR_ORDERS in said
-    assert ("could not run is a STOP" in said) is not landing
+    assert ("could not run for any other reason is a STOP" in said) is not landing
     assert ("kept you from running is no STOP" in said) is landing

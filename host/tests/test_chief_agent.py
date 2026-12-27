@@ -437,6 +437,8 @@ def test_the_briefing_follows_a_review_and_merge_step_by_step():
     (merges.REVIEW_LIMIT_STOPPED_NOTE, "Merge stopped on a usage limit"),
     (merges.REVIEW_UNJUDGED_NOTE,
      "Merge stopped on a review with no verdict"),
+    (merges.REVIEW_SLOW_LINE_NOTE,
+     "Merge stopped on a slow test line, nothing wrong with the change"),
 ])
 def test_an_unjudged_stop_names_its_reason_once(note, words):
     card = dict(_card("a", "done", title="Waveform"),
