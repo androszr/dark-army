@@ -2920,6 +2920,8 @@ struct Board: Decodable {
     /// **false**: an older Mac 404s the kind, so the section is drawn
     /// **absent** rather than present and answering nothing.
     var lifecycleSupported = false
+    /// This Mac answers the timing report for every project at once.
+    var lifecycleAllSupported = false
     /// Whether this Mac serves the sealed `history_week` read. Absent means
     /// **false**: an older Mac 404s the kind, so the Menu's History tile is
     /// drawn dim with a sentence rather than lit and answering nothing.
@@ -3193,6 +3195,7 @@ struct Board: Decodable {
         case cardSourceSupported = "card_source_supported"
         case agentReportSupported = "agent_report_supported"
         case lifecycleSupported = "lifecycle_supported"
+        case lifecycleAllSupported = "lifecycle_all_supported"
         case historyWeekSupported = "history_week_supported"
         case historyInsightsSupported = "history_insights_supported"
         case runFiguresSupported = "run_figures_supported"
@@ -3299,6 +3302,7 @@ struct Board: Decodable {
         cardSourceSupported = c.value(.cardSourceSupported, false)
         agentReportSupported = c.value(.agentReportSupported, false)
         lifecycleSupported = c.value(.lifecycleSupported, false)
+        lifecycleAllSupported = c.value(.lifecycleAllSupported, false)
         historyWeekSupported = c.value(.historyWeekSupported, false)
         historyInsightsSupported = c.value(.historyInsightsSupported, false)
         runFiguresSupported = c.value(.runFiguresSupported, false)

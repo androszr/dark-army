@@ -7600,8 +7600,8 @@ class ApiServer:
             params = parse_qs(query, keep_blank_values=True)
             if any(len(v) != 1 for v in params.values()):
                 raise ValueError("report parameters must not repeat")
-            known = {"card", "root", "from", "to", "limit", "offset", "sort",
-                     "generation", "as_of"}
+            known = {"card", "root", "all", "from", "to", "limit", "offset",
+                     "sort", "generation", "as_of"}
             extra = set(params) - known
             if extra:
                 raise ValueError("unknown report parameter")
@@ -7615,7 +7615,11 @@ class ApiServer:
                 raise ValueError("a report names a card or a project, not both")
             if card_id and len(card_id) > 200:
                 raise ValueError("invalid card id")
-            if not card_id and (not root or len(root) > 1024):
+            every = "all" in params
+            if every and (params["all"][0] != "1" or "root" in params
+                          or "card" in params):
+                raise ValueError("all=1 names every project, with no card or root")
+            if not card_id and not every and (not root or len(root) > 1024):
                 raise ValueError("a project report needs its canonical root")
             end = float(params.get("to", [str(time.time())])[0])
             start = float(params.get("from", [str(end - 30 * 86400)])[0])
@@ -7634,6 +7638,8 @@ class ApiServer:
                           offset=offset, sort=sort, generation=generation)
             if card_id:
                 kwargs["card_id"] = card_id
+            elif every:
+                kwargs["every_root"] = True
             else:
                 kwargs["root"] = root
             handler = getattr(self._daemon, "lifecycle_report", None)

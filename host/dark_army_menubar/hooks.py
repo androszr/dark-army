@@ -125,7 +125,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
     daemon message, and forwards it through Dark Army's private hook socket.
     No external dependencies.
     """
-    # NOTIFY_SCRIPT_VERSION: 2026-12-24-any-argument
+    # NOTIFY_SCRIPT_VERSION: 2026-12-27-staff-asks
 
     import json
     import os
@@ -1394,6 +1394,44 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                     or _wants(_plain_words(text)))
 
 
+    # session_stats.asks_outright's rule for staff rows, pinned the same way.
+    # A block headed for the Chief Agent (`chief.ASK_MARKER`,
+    # `chief.SETTLE_MARKER`): it and what follows are not the person's.
+    _TO_CHIEF_RE = re.compile(
+        r"^[ \\t>*_#]{0,12}(?:question for the chief agent"
+        r"|for the chief agent to settle)\\b", re.I | re.M)
+    _MARK_RE = re.compile(r"[?\\uff1f]")
+    # A sentence that opens by asking for an answer. An offer ("Tell me if you
+    # want it") and an order in a report ("Open the app") are not one.
+    _REQUEST_RE = re.compile(
+        r"(?:^[ \\t>*_#+-]{0,12}(?:\\d{1,3}[.)] {1,3})?[*_]{0,2}"
+        r"|[.!:;)*\\u2014\\u2013-] {1,3}[*_]{0,2})"
+        r"(?:(?:so|now|then|just|please),? ){0,2}"
+        r"(?:tell me (?:which|what|whether|how|when|where|who|your)\\b"
+        r"|let me know\\b(?! (?:if|when|once)\\b)"
+        r"|(?:reply|answer) (?:with|yes|no|`)"
+        r"|(?:pick|choose) (?:one|between|from|which)\\b"
+        r"|(?:say|type) (?:(?:yes|no|go|which)\\b|`|the word\\b)"
+        r"|give me (?:the|your|an?)\\b|send me (?:the|your)\\b"
+        r"|your (?:call|choice|decision)(?=[*_]{0,2}(?:[.!:]|$))"
+        r"|please (?:confirm|approve|decide)\\b"
+        r"|i (?:still |now |only )?need (?:you to|your"
+        r"|an? (?:password|key|code|answer|decision|yes))\\b"
+        r"|(?:i(?:['\\u2019]m| am) )?(?:still |now )?"
+        r"(?:waiting (?:(?:for|on) your|for you to)"
+        r"|awaiting (?:your|input))\\b"
+        r"|i(?:['\\u2019]m| am) (?:still |now )?waiting (?:for|on) you\\b)", re.I | re.M)
+
+
+    def _asks_outright(text) -> bool:
+        if not isinstance(text, str):
+            return False
+        text = _TO_CHIEF_RE.split(text, 1)[0]
+        said = _plain_words(text)
+        return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
+                    or _MARK_RE.search(said) or _REQUEST_RE.search(said))
+
+
     def _on_stop(hook, seen):
         reason = _get(hook, "reason", default=None)
         if seen["event"] == "Stop" and reason in _STOP_TEARDOWN:
@@ -1407,6 +1445,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         if isinstance(last, str) and last:
             extra["quiet_report"] = _quiet_report(last)
             extra["asks_person"] = _asks_person(last)
+            extra["asks_outright"] = _asks_outright(last)
         return _card(seen, "Stop", "Waiting for input", extra or None)
 
 

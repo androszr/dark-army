@@ -44,7 +44,8 @@ PHONE_SCREENS = (
     "sheet_work_file", "sheet_notification", "sheet_agent_side", "agent_chat", "agent_details",
     "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
-    "quick_decisions", "manual_check", "other",
+    "quick_decisions", "manual_check", "report_agents", "report_timing",
+    "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).
@@ -97,6 +98,7 @@ PHONE_EVENTS: dict = {
                              "other"}),
         "via": frozenset({"tap", "swipe", "restore", "notification"})},
     "phone_goal_thread_viewed": {"posts": (0, 200), "more": bool},
+    "phone_caught_up": {"items": (0, 100000), "loaded_rest": bool},
     "phone_sheet_closed": {
         "kind": frozenset({"agent", "card", "catch_up", "decision",
                            "work_file", "notification"}),
@@ -145,7 +147,7 @@ PHONE_EVENTS: dict = {
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "access_alert", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
-                       "hide_project", "merge_all", "merge_batch",
+                       "hide_project", "merge_all", "merge_batch", "caught_up",
                        "start_batch", "plan_batch", "start_epic", "hide",
                        "low_priority", "new_terminal", "other"})},
     # A filter on the Agents list changed. Never a project's name.

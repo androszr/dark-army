@@ -107,12 +107,12 @@ def test_no_question_stands_on_a_timed_arm():
     assert ".lookAsk($ask)" in _code(FLEET)
 
 
-def test_one_catch_up_row_and_one_recently_row():
+def test_one_catch_up_row_and_no_recently_row():
     views = _code(VIEWS)
     assert views.count('title: "Catch up"') == 1
-    assert views.count('title: "Recently"') == 1
+    assert 'title: "Recently"' not in views
     assert _code(FLEET).count("AgentsFoot(") == 1
-    assert "RecentlySection(client: client)" in views
+    assert "RecentlySection" not in views
 
 
 def test_the_old_pages_are_gone():

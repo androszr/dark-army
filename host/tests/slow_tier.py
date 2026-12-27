@@ -42,6 +42,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_phone_light.py",
     "test_phone_agent_sheet.py",
     "test_agent_pack_commit.py",
+    "test_phone_catch_up_page.py",
     "test_terminal_carrier.py",
     "test_agent_pack_keeps_edits.py",
     "test_balance.py",

@@ -2,8 +2,8 @@ import Foundation
 
 /// Presentation decisions independent of SwiftUI, executable by host tests.
 /// The table reads the sheet's kind and, for a card, the card's column: the
-/// agent and a card in In progress are the two sheets answered from half
-/// height, everything else opens large.
+/// agent, a past question and a card in In progress open at half height,
+/// everything else opens large.
 enum PhoneSheetKind: String, CaseIterable {
     case agent, card, catchUp, decision, workFile, notification
 
@@ -12,7 +12,7 @@ enum PhoneSheetKind: String, CaseIterable {
     static let answeringColumn = "in_progress"
 
     static func answers(_ kind: PhoneSheetKind, column: String?) -> Bool {
-        kind == .agent || (kind == .card && column == answeringColumn)
+        kind == .agent || kind == .decision || (kind == .card && column == answeringColumn)
     }
 
     static func initialDetent(_ kind: PhoneSheetKind, column: String?, accessibility: Bool) -> SheetDetent {

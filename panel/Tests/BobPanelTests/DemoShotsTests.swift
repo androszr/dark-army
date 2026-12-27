@@ -4,7 +4,7 @@ import XCTest
 @testable import BobPanel
 
 /// The front page's pictures, drawn by the panel's own views from one
-/// made-up working day (`Fixtures/demo-shots.json`).
+/// made-up working day (`Fixtures/readme-day.json`).
 ///
 /// `testDemoDayDecodes` always runs: the fixture must decode through the
 /// real `Snapshot` and tell the story the pictures promise. So does
@@ -27,11 +27,17 @@ final class DemoShotsTests: XCTestCase {
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("Fixtures/demo-shots.json")
 
+    /// The README's own calm day. No other test reads it, so a new picture
+    /// never changes what a behaviour test stands on; `fixtureURL` is theirs.
+    static let readmeDayURL = fixtureURL.deletingLastPathComponent()
+        .appendingPathComponent("readme-day.json")
+
     /// Every clock in the day is written against `metadata.base_epoch`;
     /// moving them all by the same amount makes "waiting 2m" read as two
     /// minutes on whatever day the pictures are taken.
     static let timeKeys: Set<String> = ["generated_at", "last_event", "since",
-                                        "started_at", "quiet_since"]
+                                        "started_at", "quiet_since",
+                                        "at", "ts"]
 
     static func isTimeKey(_ key: String) -> Bool {
         timeKeys.contains(key) || key.hasSuffix("_at") || key.hasSuffix("_since")
@@ -50,7 +56,13 @@ final class DemoShotsTests: XCTestCase {
             }
             return out
         }
-        if let list = value as? [Any] { return list.map { shifted($0, by: delta) } }
+        if let list = value as? [Any] {
+            // `hour`'s rows carry their clock first, with no key of its own.
+            if let first = list.first as? NSNumber, first.doubleValue > 1_000_000_000 {
+                return [first.doubleValue + delta] + list.dropFirst()
+            }
+            return list.map { shifted($0, by: delta) }
+        }
         return value
     }
 
@@ -75,6 +87,20 @@ final class DemoShotsTests: XCTestCase {
         var main: Any { frame("main") }
         var firstRun: Any { frame("first_run") }
 
+        /// The same morning with one question open: `main`, with the frame
+        /// `asking`'s waiting row in place of that agent's working one.
+        var asking: Any {
+            guard var out = main as? [String: Any], var agents = out["agents"] as? [String: Any],
+                  let over = (frame("asking") as? [String: Any])?["agents"] as? [String: Any],
+                  let waiting = over["waiting"] as? [[String: Any]] else { return main }
+            let ids = Set(waiting.compactMap { $0["session_id"] as? String })
+            let running = (agents["running"] as? [[String: Any]]) ?? []
+            agents["running"] = running.filter { !ids.contains($0["session_id"] as? String ?? "") }
+            agents["waiting"] = waiting
+            out["agents"] = agents
+            return out
+        }
+
         func frame(_ name: String) -> Any {
             ((root["frames"] as? [String: Any]) ?? [:])[name] ?? [:]
         }
@@ -84,9 +110,10 @@ final class DemoShotsTests: XCTestCase {
         var documents: [String: String] { (root["documents"] as? [String: String]) ?? [:] }
     }
 
-    static func loadDay(now: Double = Date().timeIntervalSince1970) throws -> Day {
+    static func loadDay(_ file: URL = fixtureURL,
+                        now: Double = Date().timeIntervalSince1970) throws -> Day {
         let raw = try XCTUnwrap(JSONSerialization.jsonObject(
-            with: Data(contentsOf: fixtureURL)) as? [String: Any])
+            with: Data(contentsOf: file)) as? [String: Any])
         let meta = try XCTUnwrap(raw["metadata"] as? [String: Any])
         XCTAssertEqual(meta["synthetic"] as? Bool, true)
         let base = try XCTUnwrap((meta["base_epoch"] as? NSNumber)?.doubleValue)
@@ -101,9 +128,63 @@ final class DemoShotsTests: XCTestCase {
     // MARK: - Always: the story decodes
 
     func testDemoDayDecodes() throws {
-        let day = try Self.loadDay()
+        let day = try Self.loadDay(Self.readmeDayURL)
         let main = try Self.decode(day.main, as: Snapshot.self)
         let first = try Self.decode(day.firstRun, as: Snapshot.self)
+        let asking = try Self.decode(day.asking, as: Snapshot.self)
+
+        // The fleet: four building and one reviewing, nobody waiting on you,
+        // Ledger resting beside the Chief Agent, a Lead, the Delivery Lead and
+        // Scout, one done.
+        XCTAssertEqual(main.agents.running.count, 5)
+        XCTAssertEqual(main.agents.waiting.count, 0)
+        XCTAssertEqual(asking.agents.running.count, 4)
+        XCTAssertEqual(main.agents.sleeping.count, 5)
+        XCTAssertEqual(ProjectRailRules.chiefTab(in: main.mission)?.sessionId, "demo-chief")
+        XCTAssertEqual(main.testMachines.machines.count, 3)
+        XCTAssertEqual(main.workRoad.projects.count, 3)
+        XCTAssertEqual(main.agents.finished.count, 1)
+        XCTAssertEqual(asking.agents.waiting.first?.nickname, "Cipher")
+        XCTAssertEqual(asking.agents.waiting.first?.questionList.first?.options.count, 3)
+
+        // The board: fourteen cards, two to three to four to five.
+        let cards = main.board.cards
+        XCTAssertEqual(cards.count, 14)
+        let perColumn = ["prep", "backlog", "in_progress", "done"].map { column in
+            cards.filter { $0.column == column }.count
+        }
+        XCTAssertEqual(perColumn, [2, 3, 4, 5])
+        let widget = try XCTUnwrap(cards.first { $0.title == "Widget for tomorrow's forecast" })
+        XCTAssertFalse(widget.planPath.isEmpty)
+        XCTAssertNotNil(cards.first { $0.column == "in_progress" && $0.runFigures != nil })
+        // One Prep card came from a Dark Army workflow (its FOLLOW-UP badge).
+        XCTAssertEqual(cards.filter { $0.source == "workflow" }.map(\.title),
+                       ["Rate-limit headers on public endpoints"])
+
+        // Nothing on any row could open a terminal socket or name a process.
+        let rows = main.agents.running + asking.agents.waiting + main.agents.sleeping
+            + main.agents.finished
+        XCTAssertTrue(rows.allSatisfy { $0.pid == nil && !$0.ownTerminal && !$0.channel
+            && !$0.canStop && !$0.canClose && !$0.canJump && !$0.canTerminalInput })
+        XCTAssertEqual(rows.filter(\.canType).map(\.nickname), ["Cipher"])
+
+        // The inbox holds Cipher's one question and nothing the calm day left.
+        let asks = asking.agents.waiting.map { SectionRow(agent: $0, category: .waiting) }
+        XCTAssertEqual(Inbox.items(rows: asks, prompts: asking.permissions,
+                                   cards: asking.board.cards, now: day.now).count, 1)
+
+        // The first-run frame shows the checklist with one step done.
+        XCTAssertEqual(FirstRunChecklist.decide(enrollment: first.enrollment, completed: false),
+                       .show)
+        XCTAssertEqual(FirstRunChecklist.decide(enrollment: main.enrollment, completed: false),
+                       .unsupported)
+        try checkSharedDay()
+    }
+
+    /// The day the other test classes read: somebody waits, three things ask.
+    private func checkSharedDay() throws {
+        let day = try Self.loadDay()
+        let main = try Self.decode(day.main, as: Snapshot.self)
 
         // The fleet: three working, one waiting on you, two resting, one done.
         XCTAssertEqual(main.agents.running.count, 3)
@@ -129,25 +210,12 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertEqual(cards.filter { $0.source == "workflow" }.map(\.title),
                        ["Rate-limit headers on public endpoints"])
 
-        // Nothing on any row could open a terminal socket or name a process.
-        let rows = main.agents.running + main.agents.waiting + main.agents.sleeping
-            + main.agents.finished
-        XCTAssertTrue(rows.allSatisfy { $0.pid == nil && !$0.ownTerminal && !$0.channel
-            && !$0.canStop && !$0.canClose && !$0.canJump && !$0.canTerminalInput })
-        XCTAssertEqual(rows.filter(\.canType).map(\.nickname), ["Cipher"])
-
         // The inbox: Cipher's answer, the Done card's look and Forge's
         // parked card decision (an ANSWER entry, `decision`) — three things.
         let waitingRows = main.agents.waiting.map { SectionRow(agent: $0, category: .waiting) }
         let inbox = Inbox.items(rows: waitingRows, prompts: main.permissions,
                                 cards: cards, now: day.now)
         XCTAssertEqual(inbox.count, 3)
-
-        // The first-run frame shows the checklist with one step done.
-        XCTAssertEqual(FirstRunChecklist.decide(enrollment: first.enrollment, completed: false),
-                       .show)
-        XCTAssertEqual(FirstRunChecklist.decide(enrollment: main.enrollment, completed: false),
-                       .unsupported)
     }
 
     /// The card window in the board picture is a saved, titled card. Opened
@@ -155,7 +223,7 @@ final class DemoShotsTests: XCTestCase {
     /// title and nothing holds Save — no "Name it first" beside a dim button.
     @MainActor
     func testTheOpenCardWindowHoldsNothingBack() throws {
-        let day = try Self.loadDay()
+        let day = try Self.loadDay(Self.readmeDayURL)
         let main = try Self.decode(day.main, as: Snapshot.self)
         let card = try XCTUnwrap(main.board.cards.first {
             $0.title == "Widget for tomorrow's forecast" })
@@ -254,11 +322,20 @@ final class DemoShotsTests: XCTestCase {
         // machine's own language. The argument domain is volatile — nothing
         // is written to anyone's preferences.
         UserDefaults.standard.setVolatileDomain(
-            ["AppleLocale": "en_US", "AppleLanguages": ["en-US"]],
+            ["AppleLocale": "en_GB", "AppleLanguages": ["en-GB"]],
             forName: UserDefaults.argumentDomain)
-        NSTimeZone.default = TimeZone(identifier: "America/Los_Angeles") ?? .current
+        // A quarter to ten in the morning, whenever the pictures are taken.
+        let utc = Int(Date().timeIntervalSince1970) % 86_400
+        var offset = 9 * 3600 + 41 * 60 - utc
+        if offset < -43_200 { offset += 86_400 }
+        let minutes = abs(offset) / 60
+        // The system's own zone too: some of the app's clocks read that one.
+        setenv("TZ", String(format: "GMT%@%02d%02d", offset < 0 ? "-" : "+",
+                            minutes / 60, minutes % 60), 1)
+        NSTimeZone.resetSystemTimeZone()
+        NSTimeZone.default = TimeZone(secondsFromGMT: offset / 60 * 60) ?? .current
 
-        let day = try Self.loadDay()
+        let day = try Self.loadDay(Self.readmeDayURL)
 
         // Real project folders, so the card window can read its plan.
         let demoRoot = FileManager.default.temporaryDirectory
@@ -278,10 +355,11 @@ final class DemoShotsTests: XCTestCase {
         // `BoardDocuments` resolves symlinks; hand it the resolved form.
         let realRoot = demoRoot.resolvingSymlinksInPath().path
         let codeFolder = "/" + "Users/you/Code"
-        let mainFrame = Self.rerooted(day.main, from: codeFolder, to: realRoot)
+        let mainFrame = Self.rerooted(day.asking, from: codeFolder, to: realRoot)
+        let calmFrame = Self.rerooted(day.main, from: codeFolder, to: realRoot)
         let firstFrame = Self.rerooted(day.firstRun, from: codeFolder, to: realRoot)
 
-        DemoShotsProtocol.serve(state: mainFrame, root: day.root)
+        DemoShotsProtocol.serve(state: calmFrame, root: day.root)
         XCTAssertTrue(URLProtocol.registerClass(DemoShotsProtocol.self))
         defer { URLProtocol.unregisterClass(DemoShotsProtocol.self) }
 
@@ -304,7 +382,18 @@ final class DemoShotsTests: XCTestCase {
         context.settings.launch = DaemonClient.LaunchReport(
             hooks: .init(status: "changed"),
             loginItem: .init(status: "changed"))
+        // As the app starts: every terminal reads as a chat.
+        context.settings.commChat = true
         client.context = context
+
+        // The README's day: the same client on the frame where nobody waits.
+        let calm = DaemonClient()
+        calm.connected = true
+        var calmSnapshot = try Self.decode(calmFrame, as: Snapshot.self)
+        calmSnapshot.agentsStamp = calmSnapshot.generatedAt
+        calm.snapshot = calmSnapshot
+        calm.usage = client.usage
+        calm.context = context
 
         let board = BoardState()
         board.columnFlips = ["done"]
@@ -313,19 +402,18 @@ final class DemoShotsTests: XCTestCase {
 
         // The window, on Inbox (the default tab).
         let panelSize = NSSize(width: 1180, height: 748)
+        let nav = WindowNav()
         let panel = DemoWindow(size: panelSize) {
             DemoWindowChrome(title: "Dark Army") {
-                PanelView(client: client, keys: keys, focus: focus, board: board)
+                PanelView(client: client, keys: keys, focus: focus, board: board, nav: nav)
             }
         }
         defer { panel.close() }
         panel.settle(0.8)
         try panel.write(to: out.appendingPathComponent("window-inbox.png"))
 
-        // The Agents list, before a row is opened. The rail's tab centres
-        // were measured on this window (13 Dec 2026): Inbox 755, Agents 919,
-        // Map 1085, all at y 184 from the window's top.
-        panel.click(atTopLeft: NSPoint(x: 919, y: 184))
+        // The Agents list, before a row is opened.
+        nav.go(.sessions)
         panel.settle(0.5)
         try panel.write(to: out.appendingPathComponent("window-agents.png"))
 
@@ -337,11 +425,12 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertTrue(keys.detailOpen, "Cipher's detail must be open for the question shot")
         try panel.write(to: out.appendingPathComponent("window-agents-cipher.png"))
 
-        // Comm, then History, same measured tab row.
-        panel.click(atTopLeft: NSPoint(x: 975, y: 216))
+        // Lead Agents, then History.
+        nav.closeAgent()
+        nav.go(.leads)
         panel.settle(0.6)
         try panel.write(to: out.appendingPathComponent("window-comm.png"))
-        panel.click(atTopLeft: NSPoint(x: 1128, y: 216))
+        nav.go(.history)
         panel.settle(0.6)
         try panel.write(to: out.appendingPathComponent("window-history.png"))
 
@@ -349,21 +438,23 @@ final class DemoShotsTests: XCTestCase {
         let boardSize = NSSize(width: 1640, height: 1000)
         // No title: the shot crops the rail away, and a centred title would
         // sit off-centre over what is left.
+        let boardNav = WindowNav()
+        boardNav.go(.board)
         let boardWindow = DemoWindow(size: boardSize) {
             DemoWindowChrome(title: "") {
                 PanelView(client: client, keys: KeyRouter(), focus: FocusRouter(),
-                          board: { let s = BoardState(); s.columnFlips = ["done"]; return s }())
+                          board: { let s = BoardState(); s.columnFlips = ["done"]; return s }(),
+                          nav: boardNav)
             }
         }
         defer { boardWindow.close() }
         boardWindow.settle(0.8)
         try boardWindow.write(to: out.appendingPathComponent("window-board.png"))
-        // Same tabs on the wide window, so Comm has room for the board
-        // beside Lead Agents. The rail stays 520pt, pinned to the right.
-        boardWindow.click(atTopLeft: NSPoint(x: 1464, y: 216))
+        // The same two places on the wide window.
+        boardNav.go(.leads)
         boardWindow.settle(0.6)
         try boardWindow.write(to: out.appendingPathComponent("window-comm-wide.png"))
-        boardWindow.click(atTopLeft: NSPoint(x: 1588, y: 216))
+        boardNav.go(.history)
         boardWindow.settle(0.6)
         try boardWindow.write(to: out.appendingPathComponent("window-history-wide.png"))
 
@@ -423,6 +514,12 @@ final class DemoShotsTests: XCTestCase {
                               rect: NSRect(x: panelSize.width - railWidth, y: 0,
                                            width: railWidth, height: panelSize.height))
 
+        // The README's own pictures, at three pixels a point.
+        try DemoPictures.render(.init(client: calm, askingClient: client, firstRunClient: firstClient, out: out))
+        try DemoPictures.card(client: calm, state: cardState, title: widget.title,
+                              to: out.appendingPathComponent("mac-card.png"))
+        DemoWindow.stopAccessibility()
+
         // Nothing reached the running app: no event stream, no write.
         let log = DemoShotsProtocol.seen
         try (log.joined(separator: "\n") + "\n")
@@ -436,7 +533,7 @@ final class DemoShotsTests: XCTestCase {
 /// The macOS title bar is outside a window's content view, so a capture of
 /// the content has none. This draws one — the three lights and the title —
 /// so the pictures read as a Mac window, not a floating panel.
-private struct DemoWindowChrome<Content: View>: View {
+struct DemoWindowChrome<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
 
@@ -474,6 +571,9 @@ private final class DemoShotsProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var requests: [String] = []
     private static var bodies: [String: Data] = [:]
+    /// The day's chats by session: the whole journal to a first read, and
+    /// nothing new to every read after it.
+    private static var chats: [String: [String: Any]] = [:]
 
     static var seen: [String] { lock.lock(); defer { lock.unlock() }; return requests }
 
@@ -488,7 +588,22 @@ private final class DemoShotsProtocol: URLProtocol {
             ($0["column_name"] as? String) == "done" }
         map["/api/board?column=done"] = try? JSONSerialization.data(
             withJSONObject: ["available": true, "cards": done])
+        map["/api/vitals-history"] = try? JSONSerialization.data(
+            withJSONObject: root["vitals_history"] ?? [:])
+        map["/api/test-machines"] = try? JSONSerialization.data(
+            withJSONObject: root["test_machines_page"] ?? [:])
+        map["/api/board-source"] = Data(#"{"source": "local"}"#.utf8)
+        chats = (root["conversations"] as? [String: [String: Any]]) ?? [:]
         bodies = map
+    }
+
+    private static func chat(_ url: URL?) -> Data? {
+        guard let url, url.path == "/api/conversation",
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+              let session = items.first(where: { $0.name == "session" })?.value,
+              var page = chats[session] else { return nil }
+        if (items.first { $0.name == "since" }?.value ?? "0") != "0" { page["turns"] = [Any]() }
+        return try? JSONSerialization.data(withJSONObject: page)
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -500,7 +615,7 @@ private final class DemoShotsProtocol: URLProtocol {
         if let query = url?.query, !query.isEmpty { key += "?" + query }
         Self.lock.lock()
         Self.requests.append((request.httpMethod ?? "GET") + " " + key)
-        let body = Self.bodies[key]
+        let body = Self.bodies[key] ?? Self.chat(url)
         Self.lock.unlock()
         let status = body == nil ? 404 : 200
         let response = HTTPURLResponse(url: url ?? URL(string: "about:blank")!,

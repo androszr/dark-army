@@ -153,6 +153,41 @@ def _seeded_timeline(store, clock, c):
     return t0
 
 
+def test_a_report_fed_in_parts_is_the_same_report(store, clock):
+    """A project's report is built one episode at a time; the numbers are
+    ``build_report``'s own over every row at once."""
+    t0 = _seeded_timeline(store, clock, card(store))
+    clock.utc = t0
+    _seeded_timeline(store, clock, card(store, root="/elsewhere", title="Other"))
+    gap = card(store, title="Interrupted")
+    observe(store, gap["id"], clock, executing=True)
+    clock.advance(500)
+    observe(store, gap["id"], clock, executing=True)
+    clock.advance(10)
+    observe(store, gap["id"], clock)
+    for start, end in ((t0, clock.utc + 1), (t0 + 45, t0 + 95)):
+        for kw, snapshot in (
+                ({"root": "/project"}, store._snapshot_locked("/project", "")),
+                ({"every_root": True}, store._every_root_snapshot_locked())):
+            fed = store.lifecycle_report(start=start, end=end, now=end, **kw)
+            whole = m.build_report(
+                root=fed["root"], start=start, end=end, as_of=end, now=end,
+                cards=snapshot["cards"], episodes=snapshot["episodes"],
+                spans=snapshot["spans"], boundaries=snapshot["boundaries"],
+                attempts=snapshot["attempts"], generation=fed["generation"],
+                deleted_ids=snapshot["deleted_ids"],
+                retention=snapshot["retention"],
+                tracking_since=snapshot["tracking_since"])
+            assert fed["cards"] == whole["cards"]
+            for category, summary in whole["summaries"].items():
+                assert fed["summaries"][category].keys() == summary.keys()
+                for key, value in summary.items():
+                    got = fed["summaries"][category][key]
+                    if isinstance(value, (int, float)):
+                        value = pytest.approx(value)
+                    assert got == value, (kw, category, key)
+
+
 def test_seeded_120s_timeline(store, clock):
     c = card(store)
     t0 = _seeded_timeline(store, clock, c)

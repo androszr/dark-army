@@ -111,7 +111,6 @@ TERMINAL_EXCEPTION = "TerminalPane.swift"
 #: The files the sweep emptied. Named rather than derived, so deleting a cap's
 #: whole call site does not quietly shrink the contract.
 SWEPT = (
-    "RecentlyView.swift",
     "ProfileView.swift",
     "UsageView.swift",
     "Specialists.swift",
@@ -130,7 +129,7 @@ SHEET_HEADERS = (
     ("CardStateViews.swift", 'Text(title.isEmpty ? "untitled" : title)'),
     ("WorkRecordView.swift", "Text(current.path)"),
     ("AgentSheetViews.swift", "Text(name)"),
-    ("CatchUpView.swift", "Text(item.title)"),
+    ("CatchUpView.swift", "Text(question)"),
 )
 
 FIXED = ".fixedSize(horizontal: false, vertical: true)"

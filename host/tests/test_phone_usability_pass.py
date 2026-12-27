@@ -68,7 +68,7 @@ def test_haptics_come_from_the_central_places():
 
 
 def test_every_read_screen_pulls_and_every_failure_sentence_retries():
-    for name in ("CommView", "AgentsListViews",
+    for name in ("CommView", "CatchUpView",
                  "ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView",
                  "YourMacView", "CardDetailView", "AgentSheetViews", "AgentFactsView",
                  "ProjectScreen",

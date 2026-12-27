@@ -307,7 +307,7 @@ def test_the_view_opens_held_first_and_draws_the_offline_sentence_only_without_a
     # The seen list's banner follows the fleet's rule for its tail.
     assert "HeldPictureBanner(asOf: asOf, reaching: client.status != .unreachable)" in text
     # Catch up lists the buzzes this phone saw when the Mac is out of reach.
-    assert "NOTIFICATIONS SEEN ON THIS PHONE" in text
+    assert "Notifications this phone saw" in text
     assert "client.notificationLog.entries" in text
     assert "HeldDestination.resolve(entry: entry, snapshot: client.snapshot)" in text
 

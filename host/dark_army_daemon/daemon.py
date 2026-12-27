@@ -4818,7 +4818,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # A turn that clearly asked: read by `_asked_person`,
             # `_staff_asks` and `_still_released`.
             entry = self._session_states[session_id]
-            if msg.get("asks_person") is True:
+            asked = msg.get("asks_person")
+            # A staff row is read by the stricter rule. No such key is an
+            # older handler, or a Stop composed after a restart. A Grok
+            # message's origin stamp is the leader's (below).
+            if self._is_staff(session_id, msg):
+                asked = msg.get("asks_outright", asked)
+            if asked is True:
                 entry["turn_asked"] = True
             else:
                 entry.pop("turn_asked", None)
@@ -5255,19 +5261,29 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             entry["verdict_given"] = True
 
     def _asked_person(self, session_id: str) -> bool:
-        """The last turn clearly asked in words (`session_stats.asks_person`)."""
+        """The last turn clearly asked in words (`session_stats.asks_person`;
+        a staff row's by `asks_outright`, `_card_verdict`)."""
         return (self._session_states.get(session_id) or {}).get(
             "turn_asked") is True
 
+    def _is_staff(self, session_id: str, msg: Optional[dict] = None) -> bool:
+        """A Lead, the Chief Agent, the Delivery Lead, Scout or Support. The
+        message's own origin stamp covers the first Stop, before the state
+        carries it; a Grok message's is never read."""
+        stamp = ("" if not msg or msg.get("provider") == "grok"
+                 else str(msg.get("origin") or ""))
+        return (self._mission_reply(session_id, stamp)
+                or session_id in self._staff_ids())
+
     def _staff_asks(self, session_id: str, state: dict) -> bool:
-        """A Lead, the Chief Agent or Support that ended its turn on a
-        question in words. No card and no sound (`_mission_reply`), but it
+        """A staff row (`_is_staff`: a Lead, the Chief Agent, the Delivery
+        Lead, Scout or Support) that ended its turn on a question in words.
+        No card and no sound (`_mission_reply`), but it
         waits for the person, so its row files under `waiting`."""
         return (state.get("turn_asked") is True
                 and state.get("state") == "idle"
                 and not state.get("with_who")
-                and (origin.parse(str(state.get("origin") or "")).get("by")
-                     == "mission" or session_id in self._staff_ids()))
+                and self._is_staff(session_id))
 
     def _verdict_given(self, session_id: str) -> bool:
         return (self._session_states.get(session_id) or {}).get(

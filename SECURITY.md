@@ -76,6 +76,11 @@ publicly.
   command, path, project or branch is sent. There is no switch to leave these
   lines out, so pair a phone and turn on away access only if that is
   acceptable for your work.
+- **Testing machines**, only Macs you add yourself: Dark Army keeps an ssh
+  connection to each one that is switched on, reads its load and temperature,
+  copies Dark Army's own code there and runs its tests, with no further press.
+  Your other projects are never sent
+  ([docs/testing-machines.md](docs/testing-machines.md)).
 - **Two outbound requests for usage figures**, over verified TLS, with nothing
   about your sessions in either:
   - `GET cli-chat-proxy.grok.com/v1/billing` with the token from
@@ -91,15 +96,25 @@ publicly.
 - **Helper calls on your account.** Session titles, card priorities and
   **Prepare** run a short `claude -p` on Haiku with no hooks, no MCP servers
   and no saved transcript; a card set to Codex or Grok prepares on that
-  assistant's own small model. They count against your own usage like any
-  other call.
+  assistant's own small model. Grouping cards into epics is the same kind of
+  call. They count against your own usage like any other call.
+- **Scout's sources**, once you have opened Scout: once a day Dark Army fetches
+  the public pages and feeds on his list, over https only, and sends nothing
+  about your work with them. *Read every day* on his page turns it off.
+- **Usage analytics**, only once you write a PostHog key into
+  `~/.dark-army/analytics.json`: anonymous counts, never a title, a path or a
+  word you typed ([docs/analytics.md](docs/analytics.md)).
+- **The board's remote copy**, only if you choose *Remote*: cards and plan files
+  go to your own Postgres database ([docs/backups.md](docs/backups.md)).
 
 ## What it can start
 
-- **Dark Army can start agent sessions.** Only a deliberate press or drag on
-  the board reaches it; a queued card waits for a place that press already
+- **Dark Army can start agent sessions.** Building a card needs a deliberate
+  press or drag on the board, or the Chief Agent or Lead Agents you opened; a queued card waits for a place that press already
   asked for, a card you ticked to start when planned starts when its plan is
-  attached, and Lead Agents opens from the Comm tab or the phone. The executable comes from a fixed list, the card contributes
+  attached, and Lead Agents opens from the Comm tab or the phone. Scout's daily reading and
+  night maintenance open sessions by the clock
+  ([docs/reference.md](docs/reference.md#what-runs-by-itself)). The executable comes from a fixed list, the card contributes
   exactly one argument (the prompt, last, never through a shell), the working
   directory must be a project you have open and have enrolled, and at most two
   starts are in flight at once, with a per-project limit on top (one agent by
@@ -123,9 +138,8 @@ port that can put text into that agent's context, and the agent is told to
 treat it as if you had typed it. The port is guarded by a password minted per
 session and held only in memory, so reaching the socket is not enough — but a
 process running as you that can read the daemon's memory has already won, and
-nothing here changes that. The board tools it offers act only for the calling
-session — its own card, its own project — and none takes a card id or a
-project ([docs/channel-tools.md](docs/channel-tools.md)).
+nothing here changes that. What each board tool it offers may touch is in
+[docs/channel-tools.md](docs/channel-tools.md).
 Leave the channel off unless you want replies and permission relay.
 
 ## What is stored

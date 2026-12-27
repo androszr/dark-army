@@ -198,56 +198,17 @@ struct AgentsFilterButton: View {
     }
 }
 
-/// Catch up and Recently, at the foot.
+/// Catch up, at the foot.
 struct AgentsFoot: View {
+    static let unread = "What happened across your projects"
+
+    var line = AgentsFoot.unread
     let catchUp: () -> Void
-    let recently: () -> Void
 
     var body: some View {
         LookCard {
-            VStack(spacing: 0) {
-                LookRow(symbol: "clock.arrow.circlepath", title: "Catch up",
-                        detail: "What happened across your projects", opens: catchUp)
-                MacDivider()
-                LookRow(symbol: "list.bullet", title: "Recently",
-                        detail: "What your agents did", opens: recently)
-            }
-        }
-    }
-}
-
-/// The Mac's diary on a page of its own, until Catch up takes it in.
-struct RecentlyPage: View {
-    @ObservedObject var client: PhoneClient
-
-    var body: some View {
-        List {
-            if client.refreshing {
-                AgentChatterView(.line, wait: .refreshing, seed: "refresh",
-                                 spoken: "Checking with the Mac")
-                    .id("refresh")
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            if client.log.isEmpty {
-                CommentLine(text: "nothing yet")
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.bg)
-            }
-            RecentlySection(client: client)
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bg)
-        .tint(Theme.phosphor)
-        .navigationTitle("recently")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
-        .task { await client.fetchLog(force: true) }
-        .refreshable {
-            PhoneAnalytics.shared.pulled()
-            await client.refreshNow()
-            await client.fetchLog(force: true)
+            LookRow(symbol: "clock.arrow.circlepath", title: "Catch up",
+                    detail: line, opens: catchUp)
         }
     }
 }

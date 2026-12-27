@@ -335,6 +335,24 @@ AGENTS_DRAWINGS = {
     "list-older-mac": ("agents-fleet",),
 }
 
+#: The same for `CatchUpPicturesTests`, step 4d's Catch up and reports.
+CATCH_UP_DRAWINGS = {
+    "catch-up": ("agents-catch-up",),
+    "decision": ("agents-decision-record",),
+    "report-agents": ("menu-agents-report",),
+    "report-timing": ("menu-timing-report",),
+    "catch-up-filter": ("agents-catch-up",),
+    "catch-up-done": ("agents-catch-up",),
+    "catch-up-empty": ("shared-empty",),
+    "catch-up-failed": ("chat-loading-failed",),
+    "catch-up-away": ("agents-catch-up",),
+    "catch-up-loading": ("chat-loading-failed",),
+    "decision-gone": ("shared-empty",),
+    "report-failed": ("chat-loading-failed",),
+    "report-timing-project": ("menu-timing-report",),
+    "report-timing-empty": ("shared-empty",),
+}
+
 #: The same for `AgentSheetPicturesTests`, step 4b's agent sheet.
 AGENT_SHEET_DRAWINGS = {
     "question": ("agents-agent-question",),
@@ -430,6 +448,7 @@ HISTORY_MAGPIE_DRAWINGS = {
 
 #: entry -> its shots and the index's heading.
 TESTS = {
+    "CatchUpPicturesTests": (CATCH_UP_DRAWINGS, "Catch up in one list, both reports, step 4d"),
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
                                 "step 4b. The menu is the system's and is not drawn; "
                                 "its rows are checked by test"),
@@ -483,6 +502,9 @@ def xcodebuild(action: str, udid: str, derived: Path, *extra: str,
     run("xcodebuild", action, "-project", str(PROJECT), "-scheme", "BobPhone",
         "-destination", f"platform=iOS Simulator,id={udid}",
         "-derivedDataPath", str(derived), "-skipPackagePluginValidation",
+        # One phone, never a clone of it: cloning switches ours off, and
+        # `simctl ui` answers no switched-off phone.
+        "-parallel-testing-enabled", "NO",
         "-quiet", *extra, env={**os.environ, **(env or {})})
 
 
