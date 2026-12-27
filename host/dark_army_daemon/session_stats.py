@@ -1679,10 +1679,13 @@ _REQUEST_RE = re.compile(
     r"|(?:say|type) (?:(?:yes|no|go|which)\b|`|the word\b)"
     r"|give me (?:the|your|an?)\b|send me (?:the|your)\b"
     r"|your (?:call|choice|decision)(?=[*_]{0,2}(?:[.!:]|$))"
-    r"|i need (?:you to|your|an? (?:password|key|code|answer|decision|yes))\b"
+    r"|please (?:confirm|approve|decide)\b"
+    r"|i (?:still |now |only )?need (?:you to|your"
+    r"|an? (?:password|key|code|answer|decision|yes))\b"
     r"|(?:i(?:['\u2019]m| am) )?(?:still |now )?"
     r"(?:waiting (?:(?:for|on) your|for you to)"
-    r"|awaiting (?:your|input))\b)", re.I | re.M)
+    r"|awaiting (?:your|input))\b"
+    r"|i(?:['\u2019]m| am) (?:still |now )?waiting (?:for|on) you\b)", re.I | re.M)
 
 
 def asks_outright(text) -> bool:

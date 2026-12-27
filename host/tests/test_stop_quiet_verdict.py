@@ -72,6 +72,8 @@ ASKS = {
         "I need a password to continue.",
         "Say `go` and I'll start.", "Type `yes` to continue.",
         "Say the word and I'll push it.", "I'm waiting for you to say go.",
+        "I still need your approval.", "I'm waiting for you.",
+        "Done. Please confirm that I may push.",
         "Which colour do you want?\n\nFor the Chief Agent to settle: may I"
         " press it?",
     ],
