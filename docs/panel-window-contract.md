@@ -1003,20 +1003,19 @@ helpers (Lead Agents' under All only).
 The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
 account, the reset line short ("resets 22 Dec", the time only today,
 `UsageDialRules.shortReset`) so nothing is cut off. The top bar carries one
-small ring per window (`UsageTopBarRings`, each account's five hours then
-seven days; a 14pt ring with its figure beside it, the elapsed time a dot on
-the ring; the row fits in 136pt for two two-digit accounts and is no taller than
-the status tally capsule) just left of Rebuild & Deploy on every view, at the default
-layout priority. `ViewThatFits` tries all, the busiest four, the busiest two,
-the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
-account order). `UsageDialRules` is the only source of colour and thresholds,
-and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
+small ring per window (`LookRings` in the window's toolbar: account letter,
+ring with the elapsed time a dot on it, figure, window) on every view.
+`ViewThatFits` tries all, the busiest four, the busiest two, the busiest one,
+then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
+account order); the compact toolbar shows the busiest one. A press on a ring
+opens the same row of dials in a popover (`UsageDialRow(place: .topBar)`).
+`UsageDialRules` is the only source of tiers and thresholds, and a dial opens
+`UsageDialDetails` through `UsageDialButton` in both places
 (`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
 
-**"+ Terminal" is a "+" beside the rings.** Right after `UsageTopBarRings`
-(and before Rebuild), on every view, `AdhocTerminalButton` is a 28pt square
-icon (`SettingsButton.hit`) with the hover text `+ Terminal`, spoken as New
-terminal; `.fixedSize()`, so the rings give way first. It is drawn only where
+**"+ Terminal" is a "+" beside the rings.** The last thing in
+the rings' capsule (`LookRings.newTerminal`), on every view, with the hover
+text `+ Terminal`, spoken as New terminal. It is drawn only where
 `AdhocSpawn.shouldOffer` allows (absent, never inert). Its New terminal sheet
 hangs from `PanelView.scaffold`, not the Chief column, so it opens with that
 column hidden, and each open sends `new_terminal_opened` (`place`:
