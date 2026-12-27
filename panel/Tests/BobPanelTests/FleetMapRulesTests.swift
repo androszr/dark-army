@@ -417,6 +417,15 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertEqual(FleetMap.emptyTierWords(.lead, mission: closed), "lead agents · none open")
     }
 
+    func testScoutsTabIsNoLead() throws {
+        let m = try open(#"{"available":true,"tabs":["#
+            + #"{"id":"tx","session_id":"x","alive":true,"scout":true}]}"#)
+        XCTAssertEqual(FleetMap.openTabs(.lead, mission: m), [])
+        XCTAssertEqual(FleetMap.emptyTierWords(.lead, mission: m), "lead agents · none open")
+        XCTAssertEqual(drawn([OpenRow(id: "x", category: .finished)], m), [])
+        XCTAssertEqual(drawn([OpenRow(id: "x", category: .running)], m), ["x"])
+    }
+
     func testAClosedTabIsNotDrawnAndReadsNotOpen() throws {
         let gone = try open(#"{"available":true,"tabs":[]}"#)
         let dead = try open(#"{"available":true,"tabs":["#

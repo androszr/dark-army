@@ -211,7 +211,8 @@ enum FleetMap {
     /// The session ids of a tier's open tabs, `""` for one that has not named
     /// its session yet. "Open" is the tab's `alive`, as everywhere else; an
     /// exited main tab keeps its session id, so it is judged by the section's
-    /// `alive` and `exited`, never by the id.
+    /// `alive` and `exited`, never by the id. Scout is an `.agent` (`role`),
+    /// so his tab is no tier's.
     static func openTabs(_ role: FleetRole, mission: MissionSection) -> [String] {
         switch role {
         case .chief:
@@ -223,7 +224,7 @@ enum FleetMap {
         case .lead:
             let main = mission.alive && !mission.exited ? [mission.sessionId] : []
             return main + mission.tabs
-                .filter { !$0.chief && !$0.support && !$0.delivery && $0.alive }
+                .filter { !$0.chief && !$0.support && !$0.delivery && !$0.scout && $0.alive }
                 .map(\.sessionId)
         case .agent:
             return []
