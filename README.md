@@ -264,7 +264,7 @@ time. Comm on the phone can send Lead Agents a photo or a screenshot.
 At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
 (*Away access*; the mailbox in `relay/`, plus the optional live line in
-`relay-ws/` behind *Socket link*). Every frame is sealed with a key only your
+`relay-ws/` behind *Live link (trial)*). Every frame is sealed with a key only your
 two devices hold; the buzzes are not, and SECURITY.md says what they carry.
 
 The phone app is **not on the App Store**. Build `ios/` in Xcode with your own

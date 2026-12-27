@@ -1111,7 +1111,7 @@ extension DaemonClient {
         req.httpBody = try? JSONSerialization.data(
             withJSONObject: PairingSession.beginPayload(allowTyped: allowTyped))
         guard let (data, response) = try? await URLSession.shared.data(for: req) else {
-            return PairingResult(ok: false, detail: "The daemon did not answer.")
+            return PairingResult(ok: false, detail: "Dark Army did not answer.")
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -1159,14 +1159,14 @@ extension DaemonClient {
     /// daemon's own sentence, shown verbatim in the relay sheet.
     func setRelay(_ url: String, pushSecret: String = "") async -> ActionResult {
         await post(["action": "set_relay", "url": url,
-                    "push_secret": pushSecret])
+                    "push_secret": pushSecret]).plainly
     }
 
     /// The socket relay's address (`wss://…`), the mailbox address's twin:
     /// loopback only, behind the same gate; the refusal is the daemon's own
     /// sentence. A phone copies it at pairing time.
     func setRelayWS(_ url: String) async -> ActionResult {
-        await post(["action": "set_relay_ws", "url": url])
+        await post(["action": "set_relay_ws", "url": url]).plainly
     }
 
     /// Grant one phone an away window of `days`, or end it at `0`. Loopback

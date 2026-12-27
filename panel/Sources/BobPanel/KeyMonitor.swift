@@ -116,12 +116,6 @@ extension AppDelegate {
                 || (ProjectPickerKeys.isOpen && event.window !== self.panel) {
                 return event
             }
-            // **And the access-log window**, same two-test shape and the
-            // same place in the ladder.
-            if self.accessLogWindow?.owns(event.window) == true
-                || self.accessLogWindow?.isKey == true {
-                return event
-            }
             // **And the pairing QR owns every key it is sent**, same two-test
             // shape, **below** the sheet and card-window guards: S/R/D/W must
             // not fire while the QR is key, and Escape must close the pairing

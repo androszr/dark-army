@@ -70,6 +70,12 @@ struct ActionResult {
     /// `PanelAnalytics`' hold and `PanelUsage`'s failure notes only.
     var status = 0
 
+    /// The same answer, with silence said in the product's own name.
+    var plainly: ActionResult {
+        ok || status != 0 ? self
+            : ActionResult(ok: false, detail: "Dark Army did not answer.")
+    }
+
     /// What a refusal reads as when the daemon sent no words with it.
     ///
     /// Every refusal path funnels through here so the wording cannot drift

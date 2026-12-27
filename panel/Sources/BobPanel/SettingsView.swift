@@ -53,14 +53,17 @@ struct SettingsWindowRoot: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .bottom) { SettingsUndoToast(undo: state.undo) }
+            .overlay(alignment: .bottom) { SettingsUndoToast(undo: state.undo,
+                                                                   held: actions.accessLog.presses) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Under a sheet the page takes no press and no key.
         .disabled(state.sheet != nil)
         .accessibilityHidden(state.sheet != nil)
         .overlay {
-            if let sheet = state.sheet {
+            if case .relay(let openLive)? = state.sheet {
+                RelaySheetView(form: actions.relayForm(openLive: openLive))
+            } else if let sheet = state.sheet {
                 SettingsSheetView(sheet: sheet, actions: actions).id(sheet.id)
             }
         }

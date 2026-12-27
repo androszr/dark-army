@@ -28,10 +28,7 @@ extension Foundation.Notification.Name {
     static let panelShowSession = Foundation.Notification.Name("bob.panelShowSession")
     /// A card detail asking the main panel to reveal an exact current card.
     static let panelShowCard = Foundation.Notification.Name("bob.panelShowCard")
-    /// The Inbox's Open log press asking for the access-log window
-    /// (`AccessLogWindow.swift`), `panelOpenSettings`'s copy and for its
-    /// reason: the window is this process's and a view has no handle on
-    /// `AppDelegate`.
+    /// Asks for the refused tries: Settings, Security.
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
     /// The top bar's Flags press asking for the Flags window
     /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:

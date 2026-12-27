@@ -11,6 +11,8 @@ enum SettingsSheet: Identifiable, Equatable {
     case deployRemote(root: String, current: String)
     case routerModels(current: String)
     case routerKey
+    /// `RelaySheet.swift`'s, with its own form.
+    case relay(openLive: Bool)
 
     var id: String {
         switch self {
@@ -18,6 +20,7 @@ enum SettingsSheet: Identifiable, Equatable {
         case .deployRemote(let root, _): return "deploy:" + root
         case .routerModels: return "models"
         case .routerKey: return "key"
+        case .relay: return "relay"
         }
     }
 }
@@ -58,7 +61,7 @@ final class SettingsSheetForm: ObservableObject {
             // A kept address that cannot work says so as the sheet opens.
             problem = DeployRemoteSetting.problem(current) ?? ""
         case .routerModels(let current): text = current
-        case .account, .routerKey: break
+        case .account, .routerKey, .relay: break
         }
     }
 
@@ -69,6 +72,7 @@ final class SettingsSheetForm: ObservableObject {
         case .account: return !busy && !typed.isEmpty
         case .routerKey: return !typed.isEmpty
         case .deployRemote, .routerModels: return true
+        case .relay: return false
         }
     }
 
@@ -90,6 +94,8 @@ final class SettingsSheetForm: ObservableObject {
             // It rides the stdout pipe only; nothing logs or tracks it.
             Panel.send(action: "set_model_router_key", value: typed)
             close()
+        case .relay:
+            break
         }
     }
 
@@ -157,6 +163,7 @@ struct SettingsSheetLayer<Content: View>: View {
     let act: String
     let canAct: Bool
     let busy: Bool
+    var busyWords = "Setting it up"
     let onAct: () -> Void
     let onCancel: () -> Void
     @ViewBuilder let content: () -> Content
@@ -180,7 +187,7 @@ struct SettingsSheetLayer<Content: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 content()
                 HStack(spacing: Look.Size.gap) {
-                    if busy { LookLoading("Setting it up").fixedSize() }
+                    if busy { LookLoading(busyWords).fixedSize() }
                     Spacer(minLength: 0)
                     LookVerbButton(verb: LookVerb(id: "cancel", title: "Cancel", role: .quiet,
                                                   key: "esc", action: onCancel))
@@ -314,6 +321,8 @@ struct SettingsSheetView: View {
                     "Only if the router asks for one. It is kept in a file only you can read "
                         + "and handed to agents through that file; it is never shown again.",
                     "Save")
+        case .relay:
+            return ("", "", "")
         }
     }
 
@@ -349,6 +358,8 @@ struct SettingsSheetView: View {
                       hint: actions.client.context.settings.modelRouterKeySet
                           ? "A key is stored. Saving replaces it." : "No key stored.",
                       secure: true)
+        case .relay:
+            EmptyView()
         }
     }
 }

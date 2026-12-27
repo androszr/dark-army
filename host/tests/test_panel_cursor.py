@@ -66,6 +66,9 @@ ALLOWED = {
      'Button("Manual Checks") { actions.handleCustom(.manualChecks(root: item.root)) }'),
     ("SettingsPages.swift", 'Button("Show in Finder") {'),
     ("SettingsPages.swift", 'Button("Un-enrol…", role: .destructive) {'),
+    ("PairingView.swift", 'Button("", action: onClose)'),
+    ("SettingsSecurityPage.swift", 'Button("Copy Row") { copy(picked) }'),
+    ("SettingsSecurityPage.swift", 'Button("Show Only This Device") { log.only = one.source }'),
     ("SettingsSheets.swift", 'Button("Make a new folder for it") { form.folder = nil }'),
     ("SettingsSheets.swift", 'Button("Use a folder I already have…") {'),
     # Find anything's dimmed backdrop: a click outside closes, not a control.

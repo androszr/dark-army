@@ -106,7 +106,7 @@ enum SettingsHomes {
             "submenu:projects", "submenu:project:", "info:enrollment", "custom:enrolFolder",
         ]),
 
-        SettingsHome(section: .devices, heading: "Paired", patterns: [
+        SettingsHome(section: .devices, heading: paired, patterns: [
             "submenu:devices", "custom:pairDevice", "submenu:device:", "info:device-id:",
             "info:device-home:", "info:device-lease:", "info:device-away:",
             "info:device-socket:", "info:device-grant:", "info:device-lock-screen:",
@@ -118,7 +118,7 @@ enum SettingsHomes {
             "toggle:set_lan_access", "info:lan-exposure", "toggle:set_magpie_enabled",
             "info:magpie", "submenu:battery-buzz", "pick:set_battery_buzz_percent:",
         ]),
-        SettingsHome(section: .devices, heading: "Away from home", patterns: [
+        SettingsHome(section: .devices, heading: awayFromHome, patterns: [
             "toggle:set_remote_access", "info:away-needs-lan", "custom:relayAddress",
             "toggle:set_relay_ws", "custom:relaySocketAddress", "submenu:remote-activity",
             "info:remote-activity:",
@@ -158,6 +158,8 @@ enum SettingsHomes {
         ], ordered: true),
     ]
 
+    static let paired = "Paired"
+    static let awayFromHome = "Away from home"
     static let temporaryFolders = "Temporary folders"
     static let developerTools = "Developer tools"
     static let designSystemRowId = "custom:design-system"

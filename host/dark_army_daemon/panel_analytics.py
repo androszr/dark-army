@@ -232,6 +232,9 @@ PANEL_EVENTS: dict = {
     "settings_section_viewed": {"section": _set(SETTINGS_SECTIONS),
                                 "via": _set(SETTINGS_VIA),
                                 "duration_seconds": (0, 3600)},
+    "pairing_window_closed": {
+        "outcome": _set(("paired", "ran_out", "stopped", "closed")),
+        "typed": bool, "codes": (0, 20)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
     "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),

@@ -156,6 +156,8 @@ final class DaemonClient: ObservableObject {
     private let port = 19874
     /// Set by `start()`, which the app calls once at launch, hidden or not.
     private var started = false
+    /// Whether this client talks to a daemon at all; a picture's never does.
+    var isStarted: Bool { started }
     /// The port asked. A client nobody started (a test's frame drawn off
     /// screen) asks port 0, so it never reads the running Dark Army.
     private var reach: Int { started ? port : 0 }

@@ -96,7 +96,7 @@ def test_the_fire_recomputes_the_union_rather_than_trusting_the_edge():
     assert settle.index("client.visible = seen") < settle.index("GraceCover.shared.clear()")
     union = _block(code, "private func seenNow() -> Bool {")
     for window in ("panel?.occlusionState", "cardWindow?", "settingsWindow?",
-                   "libraryWindow?", "accessLogWindow?"):
+                   "libraryWindow?"):
         assert window in union, window
 
 

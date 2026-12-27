@@ -61,6 +61,8 @@ final class SettingsWindowState: ObservableObject {
         returnRow = nil
         requestFocus()
     }
+    /// Why the last press on a Devices row was refused, by row.
+    @Published var refusals: [String: String] = [:]
     /// Said over the project list: the open project was un-enrolled.
     @Published var pageNote = ""
     /// A page shown inside a section, by row id (one project, the
@@ -110,6 +112,7 @@ final class SettingsWindowState: ObservableObject {
                 ask = nil
                 page = nil
                 pageNote = ""
+                refusals = [:]
             }
             reportSection()
         }
@@ -164,6 +167,7 @@ final class SettingsWindowState: ObservableObject {
         page = hit.projectRoot.map(SettingsProjectsPage.page(root:))
         query = ""
         let mark = hit.entry.id
+        openBlocks.formUnion(SettingsDeviceRules.folds(rowId: mark))
         if mark == SettingsMenuModel.deskTokenRowId || mark == SettingsHomes.designSystemRowId {
             openBlocks.insert(SettingsHomes.developerFold)
         }
@@ -239,7 +243,7 @@ final class SettingsWindowState: ObservableObject {
 
 /// The custom-action half lifted out of the old `NSMenu` coordinator: the
 /// folder chooser, the shortcut recorder and its one-shot monitor, the pairing
-/// and relay window controllers, and the verbs that ask first. Everything
+/// window, and the verbs that ask first. Everything
 /// crossing to the menu-bar app is `Panel.send` on stdout; everything crossing
 /// to the daemon is `client`'s own loopback verbs. Nothing here writes a
 /// preference itself.
@@ -248,13 +252,23 @@ final class SettingsActions {
     let client: DaemonClient
     let state: SettingsWindowState
     private var pairingWindow: PairingWindowController?
-    private var relayWindow: RelaySheetController?
+    /// The refused tries, and the answers to their alerts.
+    let accessLog: SettingsAccessLog
     private var shortcutHolder: ShortcutMonitor?
     private var talkHolder: ShortcutMonitor?
 
     init(client: DaemonClient, state: SettingsWindowState) {
         self.client = client
         self.state = state
+        accessLog = SettingsAccessLog()
+        // A client that was never started asks nobody.
+        accessLog.fetch = { [client] in
+            client.isStarted
+                ? await client.accessLogReport(limit: SettingsAccessLog.limit) : nil
+        }
+        accessLog.ack = { [client] id in await client.accessAlertAck(id: id).plainly }
+        accessLog.refresh = { [client] in await client.refresh() }
+        accessLog.live = { [client] in client.snapshot.security }
         state.onKeepAsk = { [weak self] in self?.keepAsk() }
     }
 
@@ -277,10 +291,6 @@ final class SettingsActions {
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
     var onManualChecks: ((String) -> Void)?
-
-    /// Presents the access-log window. Owned by the app delegate for the
-    /// same reason `onKnowledge` is.
-    var onAccessLog: (() -> Void)?
 
     /// Presents the New look window. Owned by the app delegate for the same
     /// reason `onKnowledge` is.
@@ -655,29 +665,33 @@ final class SettingsActions {
             Task { _ = await client.unenrollProject(root) }
         case .pairDevice:
             presentPairing()
-        case .relayAddress:
-            presentRelaySheet()
+        case .relayAddress(let openLive):
+            open(.relay(openLive: openLive), from: action)
         case .unpair(let deviceId):
-            Task { _ = await client.unpairDevice(deviceId) }
+            say("custom:unpair:\(deviceId)") { [client] in await client.unpairDevice(deviceId) }
         case .awayDays(let deviceId, let days):
-            Task { _ = await client.setAwayDays(deviceId, days: days) }
+            say("custom:away-days:\(deviceId):\(days)") { [client] in
+                await client.setAwayDays(deviceId, days: days)
+            }
         case .lockScreenActions(let deviceId, let enabled):
-            Task { _ = await client.setLockScreenActions(deviceId, enabled: enabled) }
+            let row = "custom:lock-screen:\(deviceId)"
+            state.pendingToggles[row] = enabled
+            say(row) { [client, state] in
+                let result = await client.setLockScreenActions(deviceId, enabled: enabled)
+                if result.ok { await client.refresh() }
+                state.pendingToggles[row] = nil
+                return result
+            }
         case .botAccess(let deviceId, let side, let mode):
             // First press, Off included: the person asked for Off to bite at
             // once, and on again is one press away.
-            Task {
-                let result = await client.setBotAccess(deviceId, side: side, mode: mode)
-                if let words = SettingsMenuModel.botAccessRefusal(result) {
-                    let alert = NSAlert()
-                    alert.messageText = "Could not change the bot's access"
-                    alert.informativeText = words
-                    alert.alertStyle = .warning
-                    alert.runModal()
-                }
+            say("custom:bot-access:\(deviceId):\(side):\(mode)") { [client] in
+                await client.setBotAccess(deviceId, side: side, mode: mode)
             }
         case .awayOff(let deviceId):
-            Task { _ = await client.setAwayDays(deviceId, days: 0) }
+            say("custom:away-off:\(deviceId)") { [client] in
+                await client.setAwayDays(deviceId, days: 0)
+            }
         case .installPack(let root, let profile):
             Panel.send(action: "install_agent_pack",
                        value: ["root": root, "profile": profile])
@@ -696,7 +710,7 @@ final class SettingsActions {
         case .routerKey:
             open(.routerKey, from: action)
         case .accessLog:
-            onAccessLog?()
+            NotificationCenter.default.post(name: .panelOpenAccessLog, object: nil)
         case .newLook:
             PanelUsage.shared.settingChanged("open_new_look", control: .action)
             onNewLook?()
@@ -760,35 +774,39 @@ final class SettingsActions {
 
     // MARK: - Other windows
 
-    /// `allowTyped` arms the daemon's plain (typed-address) pair branch for
-    /// this one pairing; the window's tick restarts through here, and the
-    /// existing window-reuse path swaps in the fresh code either way.
-    func presentPairing(allowTyped: Bool = false) {
-        Task {
-            let result = await client.beginPairing(allowTyped: allowTyped)
-            if !result.ok {
-                let alert = NSAlert()
-                alert.messageText = "Could not start pairing"
-                alert.informativeText = result.detail.isEmpty
-                    ? "Phone access is not listening." : result.detail
-                alert.alertStyle = .warning
-                alert.runModal()
-                return
-            }
-            if pairingWindow == nil {
-                pairingWindow = PairingWindowController(client: client)
-            }
-            pairingWindow?.present(result, onRestart: { [weak self] on in
-                self?.presentPairing(allowTyped: on)
-            })
+    /// A press on a Devices row: what refused the last one goes, and a refusal
+    /// of this one stands at its row.
+    private func say(_ rowId: String, _ call: @escaping @MainActor () async -> ActionResult) {
+        state.refusals = [:]
+        Task { @MainActor [state] in
+            let result = await call().plainly
+            guard !result.ok else { return }
+            state.refusals[rowId] = SettingsMenuModel.deviceRefusal(result)
         }
     }
 
-    func presentRelaySheet() {
-        if relayWindow == nil {
-            relayWindow = RelaySheetController(client: client)
+    /// A first code; the window asks for the later ones. A refusal stands at
+    /// the button.
+    func presentPairing() {
+        state.refusals = [:]
+        Task { @MainActor in
+            let result = await client.beginPairing()
+            guard result.ok else {
+                state.refusals[SettingsDevicesPage.pairRowId] = result.detail.isEmpty
+                    ? "Phone access is not listening." : result.detail
+                return
+            }
+            let window = pairingWindow ?? PairingWindowController(client: client)
+            pairingWindow = window
+            window.present(result)
         }
-        relayWindow?.present()
+    }
+
+    func relayForm(openLive: Bool) -> RelayForm {
+        RelayForm(openLive: openLive, devices: client.snapshot.devices, state: state,
+                  calls: RelayForm.Calls(
+                    relay: { [client] in await client.setRelay($0, pushSecret: $1) },
+                    live: { [client] in await client.setRelayWS($0) }))
     }
 
     /// The directory chooser, modal so the key monitor's sheet guard sees it.

@@ -21,6 +21,10 @@ struct SettingsPageView: View {
             }
         } else if let shown = state.page, SettingsProjectsPage.root(page: shown) == nil {
             subpage(shown)
+        } else if page.id == .security {
+            // Its table scrolls by itself.
+            SettingsSecurityPage(page: page, actions: actions, state: state,
+                                 client: actions.client)
         } else {
             scrolling { pageBody }
         }
@@ -156,7 +160,7 @@ struct SettingsPageView: View {
             .padding(.horizontal, 6)
     }
 
-    // MARK: - General, Security
+    // MARK: - General
 
     private var plainBody: some View {
         ForEach(page.groups) { group in
@@ -236,34 +240,7 @@ struct SettingsPageView: View {
     // MARK: - Devices
 
     private var devicesBody: some View {
-        ForEach(page.groups) { group in
-            let entries = group.entries.filter { !SettingsHomes.undrawn.contains($0.id) }
-            let split = Self.splitBlocks(entries)
-            let devices = split.blocks.filter { $0.head.id.hasPrefix("submenu:device:") }
-            let others = split.blocks.filter { !$0.head.id.hasPrefix("submenu:device:") }
-            let lines = SettingsControls.lines(split.loose)
-            let master = "toggle:set_lan_access"
-            let governed = Self.dependentLines(lines, master: master)
-            let on = masterOn(master, in: everyEntry)
-            VStack(alignment: .leading, spacing: 8) {
-                SettingsGroupHeading(title: group.title)
-                if !lines.isEmpty {
-                    SettingsLinesCard(lines: lines, actions: actions, state: state,
-                                      indentIds: governed, dimIds: on ? [] : governed)
-                }
-                ForEach(devices, id: \.head.id) { block in
-                    SettingsLinesCard(lines: [.heading(block.head)]
-                                          + SettingsControls.lines(block.entries),
-                                      actions: actions, state: state)
-                }
-                ForEach(others, id: \.head.id) { block in
-                    SettingsGroupHeading(title: block.head.row.title)
-                        .settingsMarked([block.head.id], state: state)
-                    SettingsLinesCard(lines: SettingsControls.lines(block.entries),
-                                      actions: actions, state: state)
-                }
-            }
-        }
+        SettingsDevicesPage(page: page, actions: actions, state: state, client: actions.client)
     }
 
     struct Block: Equatable {

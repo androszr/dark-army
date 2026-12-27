@@ -239,7 +239,7 @@ final class SettingsSectionsTests: XCTestCase {
         }
         XCTAssertEqual(away.count, 1)
         XCTAssertEqual(away.first?.map(\.row.title),
-                       SettingsMenuModel.awayDayChoices.map { "Grant \(SettingsMenuModel.grantWords($0))" })
+                       SettingsMenuModel.awayDayChoices.map(SettingsMenuModel.grantWords))
         XCTAssertEqual(away.first?.filter(\.row.checked).map(\.id), ["custom:away-days:abc:7"])
     }
 

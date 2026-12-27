@@ -31,10 +31,9 @@ extension SettingsMenuModel {
         // a shared network, and the person should know the door is seen.
         if devices.lanEnabled {
             rows.append(info(
-                "While Phone access is on, every device on this Wi-Fi can "
-                    + "see the door — a hotel or café network too. Only a "
-                    + "paired phone's sealed requests get an answer; anything "
-                    + "arriving over a VPN is turned away.",
+                "Every device on this Wi-Fi can see that Phone access is on, "
+                    + "in a hotel or café too. Only a paired phone gets an "
+                    + "answer. Anything over a VPN is turned away.",
                 id: "info:lan-exposure"))
         }
         // The phone's Magpie tile (`docs/phone-contract.md`, Magpie): the
@@ -66,30 +65,31 @@ extension SettingsMenuModel {
                 action: "set_remote_access", isOn: remoteAccess,
                 tooltip: "Let the paired phone keep watching and acting for "
                     + "as long as you grant it after it last checked in on "
-                    + "this Wi-Fi, through the sealed relay you deploy "
-                    + "yourself. Off, the Mac never contacts the relay at "
-                    + "all."))
+                    + "this Wi-Fi, through a small relay you run yourself. "
+                    + "Off, this Mac never contacts the relay at all."))
             rows.append(SettingsRow(
                 id: "custom:relayAddress",
                 title: "Relay address…",
-                kind: .custom(.relayAddress)))
+                kind: .custom(.relayAddress(openLive: false)),
+                tooltip: "The address and the password of the relay your phone "
+                    + "uses away from home."))
             // The socket lane's rows exist only when the daemon *said*
             // anything about it (`relayWSStated`) — an older daemon
             // publishes no `relay_ws_enabled`, and absent draws nothing.
             if devices.relayWSStated {
                 rows.append(toggle(
-                    "Socket link",
+                    "Live link (trial)",
                     action: "set_relay_ws", isOn: relayWS,
-                    tooltip: "A trial: hold one live, sealed line per paired "
-                        + "phone to the socket relay you deploy yourself, so "
-                        + "the picture reaches the phone the moment it changes "
-                        + "and a press lands in under a second. Off by "
-                        + "default; needs Away access on and a socket address; "
-                        + "the mailbox stays the fallback either way."))
+                    tooltip: "Hold one live, sealed line to each paired phone "
+                        + "through a second relay you run, so a change reaches "
+                        + "the phone at once and a press lands in under a "
+                        + "second. Needs Away access on and a live link "
+                        + "address; without it the relay does the work."))
                 rows.append(SettingsRow(
                     id: "custom:relaySocketAddress",
-                    title: "Socket address…",
-                    kind: .custom(.relayAddress)))
+                    title: "Live link address…",
+                    kind: .custom(.relayAddress(openLive: true)),
+                    tooltip: "Where the live link is reached."))
             }
             // The away window is renewed in exactly one place — a phone
             // check-in arriving on the Wi-Fi door — so with Phone access off
@@ -100,8 +100,8 @@ extension SettingsMenuModel {
             // stated instead.
             if !devices.lanEnabled {
                 rows.append(info(
-                    "Away access needs Phone access on — the away window "
-                        + "only renews on this Wi-Fi",
+                    "Away access needs Phone access on: it is renewed only "
+                        + "when the phone is seen on this Wi-Fi.",
                     id: "info:away-needs-lan"))
             }
         }
@@ -170,8 +170,8 @@ extension SettingsMenuModel {
                     } else if device.relay && device.leaseDays >= 0 {
                         deviceEntries.append(info(
                             device.leaseDays == 0
-                                ? "away access is off for this phone"
-                                : "one check-in at home buys "
+                                ? "Away access is off for this phone"
+                                : "One check-in at home lasts "
                                     + grantWords(device.leaseDays),
                             id: "info:device-grant:\(device.id)"))
                         // Deliberately plain rows and not `.pick`: the tick
@@ -182,7 +182,7 @@ extension SettingsMenuModel {
                         for days in awayDayChoices {
                             deviceEntries.append(SettingsRow(
                                 id: "custom:away-days:\(device.id):\(days)",
-                                title: "Grant \(grantWords(days))",
+                                title: grantWords(days),
                                 kind: .custom(.awayDays(deviceId: device.id,
                                                         days: days)),
                                 checked: days == device.leaseDays))
@@ -201,8 +201,8 @@ extension SettingsMenuModel {
                 // relay); an older daemon draws no row.
                 if device.relay, let on = device.lockScreenActions {
                     deviceEntries.append(info(
-                        on ? "answers from the lock screen: on — a buzz offers Allow, Deny or Acknowledge"
-                           : "answers from the lock screen: off — a buzz opens the app",
+                        on ? "On: a buzz offers Allow, Deny or Acknowledge."
+                           : "Off: a buzz opens the app.",
                         id: "info:device-lock-screen:\(device.id)"))
                     deviceEntries.append(SettingsRow(
                         id: "custom:lock-screen:\(device.id)",
@@ -249,7 +249,7 @@ extension SettingsMenuModel {
     /// and absent must not read as "re-pair everything".
     static func homeLine(_ device: PairedDevice, homeSealed: Bool) -> String? {
         guard homeSealed, !device.home else { return nil }
-        return "paired before sealed home access — pair it again"
+        return "This phone was paired by an older Dark Army. Pair it again."
     }
 
     /// One device's away standing, in words: how long was granted, and the
@@ -269,16 +269,14 @@ extension SettingsMenuModel {
                           now: Date = Date()) -> String {
         guard device.relay, device.leaseExpiresAt > 0 else {
             return remoteEnabled
-                ? "no away access — re-pair at home to add it"
-                : "no away access"
+                ? "No away access: pair it again at home to add it"
+                : "No away access"
         }
         guard device.leaseExpiresAt > now.timeIntervalSince1970 else {
-            return "away access lapsed — reads continue"
+            return "Away access has run out; it can still read"
         }
         let expiry = Date(timeIntervalSince1970: device.leaseExpiresAt)
-        let when = expiryWords(expiry, now: now)
-        guard device.leaseDays >= 1 else { return "away access until \(when)" }
-        return "\(grantWords(device.leaseDays)) granted — away access until \(when)"
+        return "Away access until \(expiryWords(expiry, now: now))"
     }
 
     /// The lengths a grant may be, mirroring the daemon's `LEASE_DAY_CHOICES`.
@@ -302,7 +300,7 @@ extension SettingsMenuModel {
         for side in ["read", "write"] {
             let grant = access.grant(side)
             rows.append(info(
-                "\(side) access: \(botGrantWords(grant, now: now))",
+                "\(botSideTitle(side)) access: \(botGrantWords(grant, now: now))",
                 id: "info:device-bot-\(side):\(id)"))
             // The segment says the length alone; the side rides the
             // tooltip, which settings search matches and VoiceOver speaks
@@ -340,14 +338,10 @@ extension SettingsMenuModel {
         side == "write" ? "Write" : "Read"
     }
 
-    /// What the settings window says when the daemon refused a change to
-    /// the bot's access — its own sentence, or a plain fallback — and nil
-    /// when the change landed. Drawn as an alert, the pairing refusal's
-    /// shape, so a refused Off is never silent.
-    static func botAccessRefusal(_ result: ActionResult) -> String? {
-        guard !result.ok else { return nil }
-        return result.detail.isEmpty
-            ? "Dark Army did not change the bot's access." : result.detail
+    /// What a refused press on a Devices row says at that row: the daemon's
+    /// own sentence, or a plain one, so a refused Off is never silent.
+    static func deviceRefusal(_ result: ActionResult) -> String {
+        result.detail.isEmpty ? "Dark Army did not change this." : result.detail
     }
 
     /// One position as a button says it.
@@ -366,7 +360,7 @@ extension SettingsMenuModel {
     /// timed grant whose moment has passed reads off before the daemon's
     /// next frame says so.
     static func botGrantWords(_ grant: BotGrant, now: Date = Date()) -> String {
-        if grant.mode == "forever" { return "on — no timer" }
+        if grant.mode == "forever" { return "on, no timer" }
         guard botTimedModes.contains(grant.mode),
               grant.until > now.timeIntervalSince1970 else { return "off" }
         let until = Date(timeIntervalSince1970: grant.until)
@@ -398,33 +392,32 @@ extension SettingsMenuModel {
         // The standings that are not failures come first: none of them is an
         // OK, and the failing/OK branches below must never see them.
         if health.state == "no-pass" {
-            return "away link off: no push password stored — add it under "
-                + "Relay address…"
+            return "Away link: no relay password stored. Add it under Relay address…"
         }
         if health.state == "unconfigured" {
-            return "away link off: the relay has no push password "
-                + "(PUSH_SECRET) set"
+            return "Away link: the relay has no password set"
         }
         if health.state == "bad-address" {
-            return "away link off: the saved relay address cannot work — fix "
-                + "it under Relay address…"
+            return "Away link: the saved relay address cannot work. Fix it under "
+                + "Relay address…"
         }
         if health.isFailing {
             if health.status == 401 {
-                return "away link refused: this Mac's push password does "
-                    + "not match the relay's"
+                return "Away link: the relay said no to this Mac's password (status 401)"
             }
-            let what = health.status > 0
-                ? "status \(health.status)" : "no answer"
-            return "away link failing (\(what)) for "
-                + relativeSpan(health.failingFor)
+            return "Away link: not working for \(relativeSpan(health.failingFor)) "
+                + "(\(statusWords(health)))"
         }
         guard device.lastFrameAt > 0 else {
-            return "away link OK — nothing carried yet"
+            return "Away link: working, nothing carried yet"
         }
         let age = now.timeIntervalSince1970 - device.lastFrameAt
-        return "away link OK — last carried a message "
-            + relativeSpan(age) + " ago"
+        return "Away link: working, last carried a message \(relativeSpan(age)) ago"
+    }
+
+    /// The number a repair asks for; only a phone's connection details say it.
+    private static func statusWords(_ health: RelayHealth) -> String {
+        health.status > 0 ? "status \(health.status)" : "no answer"
     }
 
     /// One device's socket-lane line, or nil where the daemon said nothing
@@ -438,33 +431,29 @@ extension SettingsMenuModel {
         // The switch is on but there is no line to try: the daemon's own
         // words for it, so the menu says why nothing is connecting.
         if health.state == "no-address" {
-            return "socket link: no socket address set"
+            return "Live link: no address set"
         }
         if health.state == "bad-address" {
-            return "socket link: the socket address must start with wss://"
+            return "Live link: its address must start with wss://"
         }
         if health.state == "no-pass" {
-            return "socket link: no push password stored"
+            return "Live link: no relay password stored"
         }
         if health.isFailing, health.status == 401 {
-            return "socket link refused (status 401): set the same "
-                + "PUSH_SECRET on the socket relay"
+            return "Live link: its relay said no to this Mac's password (status 401)"
         }
         if health.isFailing, health.status == 503 {
-            return "socket link failing (status 503): the socket relay may "
-                + "have no PUSH_SECRET set"
+            return "Live link: its relay may have no password set (status 503)"
         }
         if health.isFailing {
-            let what = health.status > 0
-                ? "status \(health.status)" : "no answer"
-            return "socket link failing (\(what)) for "
-                + relativeSpan(health.failingFor)
+            return "Live link: not working for \(relativeSpan(health.failingFor)) "
+                + "(\(statusWords(health)))"
         }
         switch device.socket {
-        case "armed": return "socket armed"
-        case "open": return "socket open — waiting for the phone"
-        case "connecting": return "socket connecting"
-        case "off": return health.stated ? "socket off" : nil
+        case "armed": return "Live link: on"
+        case "open": return "Live link: open, waiting for the phone"
+        case "connecting": return "Live link: connecting"
+        case "off": return health.stated ? "Live link: off" : nil
         default: return nil
         }
     }

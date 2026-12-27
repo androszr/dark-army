@@ -63,7 +63,8 @@ struct SettingsRow: Equatable, Identifiable {
         case githubRemote(root: String)
         case pairDevice
         case unpair(deviceId: String)
-        case relayAddress
+        /// The relay sheet; `openLive` opens its live link part.
+        case relayAddress(openLive: Bool)
         /// Grant this phone a length, in days, from `awayDayChoices`.
         case awayDays(deviceId: String, days: Int)
         /// End this phone's away access now — the same verb at zero days.
@@ -96,7 +97,7 @@ struct SettingsRow: Equatable, Identifiable {
         /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
         /// git remote name or URL, sent as `set_deploy_remote_root`.
         case deployRemote(root: String, current: String)
-        /// Open the phone doors' access log window.
+        /// Show the refused tries: Settings, Security.
         case accessLog
         /// Open the bundled, offline Signal component workshop.
         case designSystem
@@ -1204,7 +1205,7 @@ enum SettingsMenuModel {
     static func securityRows(_ security: SecuritySection) -> [SettingsRow] {
         let line: String
         if !security.available {
-            line = "Access log unavailable"
+            line = "Refused tries have not been reported yet"
         } else {
             let open = security.alerts.count
             switch open {
@@ -1215,9 +1216,9 @@ enum SettingsMenuModel {
         }
         return [
             info(line, id: "info:security"),
-            SettingsRow(id: "custom:accessLog", title: "Access log…",
+            SettingsRow(id: "custom:accessLog", title: "Every refused try",
                         kind: .custom(.accessLog),
-                        tooltip: "Every refused attempt to reach Dark Army over "
+                        tooltip: "The access log: every refused attempt to reach Dark Army over "
                             + "the phone doors, with when, where from and why."),
         ]
     }

@@ -66,7 +66,7 @@ the window keeps the new one. No offer for Devices and Security rows, a
 proposal's Apply, a hand-off's press or a choice with nothing chosen before.
 
 **Typed words go in a sheet** (`SettingsSheets.swift`): an account's name, a
-deploy address, the router's model names and its client key. One card over the
+deploy address, the relay, the router's model names and its client key. One card over the
 dimmed page, inside the window's own view, never a system sheet, so nothing
 holds up a quit (`SettingsWindowState.sheet`, one slot). The page under it
 takes no press and no key; ⏎ acts, Escape and **Cancel** close, a click
@@ -105,6 +105,27 @@ un-enrolled while open goes back by itself (`reconcilePage`) and the list says s
 a short column beside a long one (`SettingsRenderTests`).
 `SettingsModelsGridMetrics.minimumWidth` fits the
 page at 820 and at 960, and cells anchor and flash, never a `GridRow`.
+
+**Devices** (`SettingsDevicesPage.swift`) opens on **Pair a device…**, there only
+while the phone door listens, then a card per phone: name, when it was seen and
+how long it may reach this Mac; a press opens its choices, its *Connection
+details* and Un-pair. *On this Wi-Fi* says under *Phone access* who can see the
+door while it is open. *Away from home* folds, and opens itself when the link is
+broken or a jump asks for a row in it (`SettingsDeviceRules.folds`). A refused
+press stands at its row (`SettingsWindowState.refusals`). *Relay address…* and
+*Live link address…* open one sheet (`RelaySheet.swift`): `set_relay`, then
+`set_relay_ws`; the stored password is never given back, only whether there is one.
+**The pairing window** (`PairingView.swift`, rules in `PairingRule`) stays open
+to say how the code ended: paired, ran out or stopped. The code is dropped the
+moment it ends, a new one comes only by a press, and *This phone can't scan*
+asks for one that may be typed.
+
+**Security** (`SettingsSecurityPage.swift`) is the open alerts, then every
+refused try in a table (the newest 500), read on opening, on **Refresh** and
+when the alerts change. **That was me** is held five seconds with Undo, then
+sent; hiding the window sends it at once. The toast stands in the window that
+has the keyboard (`LookPresses.toastHost`). The address a try came from is in
+*Copy Row* alone. The Inbox's way in opens this page.
 
 **Search spans every section.** `SettingsSearch.hits` runs the unchanged
 `filter` page by page, and each hit carries a **crumb**: section, heading and

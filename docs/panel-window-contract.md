@@ -622,6 +622,7 @@ are `PanelScale.steps`; the settings window's **Window size** row is one pick pe
 is never renamed and `set_panel_scale` still rides the stdin/stdout channel
 and no daemon action table.
 The pairing window and the settings window are deliberately unscaled.
+The pairing window never closes by itself: `PairingRule` says how a code ended.
 The Library's own window (`LibraryWindowController`) is scaled like the card
 window: one reused `NSWindow`, named after what it shows, closable /
 resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose`

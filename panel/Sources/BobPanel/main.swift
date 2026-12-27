@@ -171,9 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused Checks window, following Settings → Projects → Checks
     /// and a card window's Open in Checks.
     var manualChecksWindow: ManualChecksWindowController!
-    /// The one reused access-log window, following Settings → Security and
-    /// the Inbox's Open log.
-    var accessLogWindow: AccessLogWindowController!
     /// The one reused New look window (`NewLookWindow.swift`), opened from
     /// Settings, General. It shows made-up data, so it joins no SSE gate.
     var newLookWindow: NewLookWindowController!
@@ -373,12 +370,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         boardState.onOpenManualCheck = { [weak self] path in
             self?.manualChecksWindow.present(path: path)
         }
-        accessLogWindow = AccessLogWindowController(client: client)
-        accessLogWindow.screenHint = { [weak self] in self?.panel?.screen }
-        accessLogWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
-        settingsWindow.actions.onAccessLog = { [weak self] in
-            self?.accessLogWindow.present()
-        }
         settingsWindow.actions.onHardRules = { [weak self] root, via in
             self?.openLibrary(.rules, root: root, via: via)
         }
@@ -529,15 +520,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    /// The Inbox's Open log press, `installSettingsObserver`'s copy.
+    /// The refused tries: Settings, Security.
     private func installAccessLogObserver() {
         NotificationCenter.default.addObserver(
             forName: .panelOpenAccessLog, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.accessLogWindow?.present()
-                Trace.log("access log shown")
+                self.settingsWindow?.state.select(section: .security)
+                self.settingsWindow?.present()
+                Trace.log("refused tries shown")
             }
         }
     }
@@ -761,7 +753,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         libraryWindow?.applyScale(percent)
         flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
-        accessLogWindow?.applyScale(percent)
         newLookWindow?.applyScale(percent)
     }
 
@@ -805,7 +796,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         libraryWindow?.forceClose()
         flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
-        accessLogWindow?.forceClose()
         newLookWindow?.forceClose()
         // Never the app-wide hide here: on a `.regular` app it takes every
         // window down, including the card window this path already closed.
@@ -896,7 +886,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         libraryWindow?.forceClose()
         flagsWindow?.forceClose()
         manualChecksWindow?.forceClose()
-        accessLogWindow?.forceClose()
         newLookWindow?.forceClose()
         client.visible = false
         client.boardOpen = false
@@ -990,7 +979,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             || (libraryWindow?.isVisiblyOnScreen ?? false)
             || (flagsWindow?.isVisiblyOnScreen ?? false)
             || (manualChecksWindow?.isVisiblyOnScreen ?? false)
-            || (accessLogWindow?.isVisiblyOnScreen ?? false)
     }
 
     /// The grace ran out: write what is on screen **now**, never the value

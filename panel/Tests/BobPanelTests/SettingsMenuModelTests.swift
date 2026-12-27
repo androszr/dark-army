@@ -1030,7 +1030,7 @@ final class SettingsMenuModelTests: XCTestCase {
 
     func testSecurityGroupStatesTheOpenAlertCountAndOffersTheLog() {
         let none = SettingsMenuModel.securityRows(SecuritySection(available: true))
-        XCTAssertEqual(none.map(\.title), ["No open alerts", "Access log…"])
+        XCTAssertEqual(none.map(\.title), ["No open alerts", "Every refused try"])
         XCTAssertEqual(none[1].kind, .custom(.accessLog))
         let one = SettingsMenuModel.securityRows(
             SecuritySection(available: true, alerts: [AccessAlert(id: "a")]))
@@ -1043,9 +1043,9 @@ final class SettingsMenuModelTests: XCTestCase {
         // nothing it happens to carry is counted.
         let stale = SettingsMenuModel.securityRows(
             SecuritySection(available: false, alerts: [AccessAlert(id: "a")]))
-        XCTAssertEqual(stale[0].title, "Access log unavailable")
+        XCTAssertEqual(stale[0].title, "Refused tries have not been reported yet")
         XCTAssertEqual(SettingsMenuModel.securityRows(SecuritySection())[0].title,
-                       "Access log unavailable")
+                       "Refused tries have not been reported yet")
     }
 
     // MARK: - Accounts (docs/launch-accounts.md)

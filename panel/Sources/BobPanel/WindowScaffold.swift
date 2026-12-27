@@ -171,7 +171,7 @@ struct WindowToast: View {
                                                        since: away.since),
                               seconds: asks.seconds, bindsKey: false) { asks.undo(away.key) }
                     .padding(.bottom, 16)
-            } else if let press = presses.current {
+            } else if presses.toastHost.isEmpty, let press = presses.current {
                 LookUndoToast(press: press, seconds: presses.seconds, bindsKey: false) {
                     presses.undo()
                 }

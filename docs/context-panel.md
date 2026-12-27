@@ -212,7 +212,7 @@ question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
 `InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
-burst of refused knocks the access-log window's. No tag, every edge red,
+burst of refused knocks Settings ▸ Security's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
 **The Autopilot page** (`AutopilotPane`, `RailLayout.LeftPane.autopilot`) is a list of goals beside one goal: what needs you first and answered in place, its steps, trouble and charter, and *Lessons for every pilot* at the list's foot. Every word about a goal is the daemon's (`GET /api/autopilot`, `autopilot_view.py`; `AutopilotModels.swift`, byte-equal on the phone); who needs you is `NeedsYou` alone. In full: `docs/panel-window-contract.md`, *The Autopilot page*.

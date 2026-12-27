@@ -66,7 +66,29 @@ def test_no_system_alert_asks_for_text_and_the_key_is_never_given_back():
     assert "accessoryView = field" not in actions
     assert "NSSecureTextField" not in actions
     sheets = _read("SettingsSheets.swift")
-    assert "case .account, .routerKey: break" in sheets
+    assert "case .account, .routerKey, .relay: break" in sheets
     for path in SOURCES.glob("*.swift"):
         text = path.read_text()
         assert not re.search(r"(print|Trace\.log)\([^\n]*set_model_router_key", text), path.name
+
+
+def test_pairing_and_the_way_in_open_no_system_alert_and_hold_no_secret():
+    """A refusal stands where the press was; the relay password is never
+    given to its field, and the refused tries have one home, Security."""
+    assert not (SOURCES / "AccessLogWindow.swift").exists()
+    for name in ("PairingRule.swift", "PairingView.swift", "RelaySheet.swift",
+                 "SettingsDevicesPage.swift", "SettingsSecurityPage.swift"):
+        text = _read(name)
+        assert "NSAlert(" not in text, name
+        assert not re.search(r"\b(print|Trace\.log|NSLog)\(", text), name
+    assert not re.search(r'"Could not (start pairing|change the bot)',
+                         _read("SettingsActions.swift"))
+    relay = _read("RelaySheet.swift")
+    given = re.findall(r"\bpassword = (\S+)", relay)
+    assert given and set(given) == {'""'}
+    # What is sent about a pairing is how it ended, never a code or a name.
+    window = _read("PairingView.swift")
+    sent = window.split('track("pairing_window_closed", [', 1)[1].split("])", 1)[0]
+    assert re.findall(r'"(\w+)":', sent) == ["outcome", "typed", "codes"]
+    # A code ends on screen; no end closes the window by itself.
+    assert not re.search(r"if session\.(expired|paired|notePairingOpen).*onClose", window)

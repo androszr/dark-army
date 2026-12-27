@@ -41,9 +41,55 @@ final class SettingsRenderTests: XCTestCase {
         var devices = SettingsInventories.pairedEverything()
         devices.devices[0].name = "A phone with a long name somebody gave it"
         snapshot.devices = devices
-        snapshot.security = SecuritySection(available: true, alerts: [AccessAlert(id: "a")])
+        snapshot.security = SecuritySection(available: true, alerts: [
+            AccessAlert(id: "a", ts: 1_800_000_000, door: "lan",
+                        text: "5 refused tries in 10 minutes on Wi-Fi, from one device"),
+        ])
         client.snapshot = snapshot
         return client
+    }
+
+    /// Made-up refused tries: no picture and no test reads the real list.
+    private static let tries: AccessLogReport = {
+        let rows = [
+            #"{"id": "1", "ts": 1800000000, "kind": "refusal", "door": "lan", "device_id": "gone", "text": "Its key is no longer known here"}"#,
+            #"{"id": "2", "ts": 1799999000, "kind": "refusal", "door": "pairing", "text": "Wrong pairing code"}"#,
+            #"{"id": "3", "ts": 1799998000, "kind": "burst", "door": "lan", "text": "5 refused tries in 10 minutes on Wi-Fi"}"#,
+            #"{"id": "4", "ts": 1799997000, "kind": "refusal", "door": "relay", "device_id": "abc", "text": "Its clock is too far from this Mac's"}"#,
+        ]
+        let json = #"{"available": true, "generated_at": 1800000100, "entries": ["#
+            + rows.joined(separator: ",") + "]}"
+        return (try? JSONDecoder().decode(AccessLogReport.self, from: Data(json.utf8)))
+            ?? AccessLogReport()
+    }()
+
+    /// The pairing window in one of its five states, made of made-up values.
+    private func pairing(_ state: String, client: DaemonClient,
+                         appearance: NSAppearance.Name) -> DemoWindow {
+        let model = PairingModel { _ in PairingResult(ok: false, detail: "") }
+        let start = Date().timeIntervalSince1970
+        var devices = client.snapshot.devices
+        devices.pairingOpen = true
+        model.open(PairingResult(ok: true, detail: "", code: "SAMPLE22", host: "192.0.2.5",
+                                 hosts: ["192.0.2.5"], port: 19875, expiresAt: start + 102,
+                                 homeKey: "sample code", allowTyped: state == "typed"),
+                   devices: devices)
+        switch state {
+        case "paired":
+            devices.devices.append(PairedDevice(id: "new", name: "iPhone 17 Pro"))
+            model.look(devices)
+        case "ran-out": model.look(devices, now: start + 102)
+        case "stopped":
+            devices.pairingOpen = false
+            model.look(devices, now: start + 10)
+            model.look(devices, now: start + 13)
+        default: break
+        }
+        let window = DemoWindow(size: PairingView.size, appearance: appearance) {
+            PairingView(client: client, model: model, onClose: {})
+        }
+        window.settle(0.5)
+        return window
     }
 
     private struct Shot {
@@ -61,6 +107,7 @@ final class SettingsRenderTests: XCTestCase {
     ) -> Shot {
         let state = SettingsWindowState()
         let actions = SettingsActions(client: client, state: state)
+        actions.accessLog.fetch = { Self.tries }
         prepare(state, actions)
         // A pop-up is its own window and no off-screen picture holds it, so
         // the question's card is drawn over the page.
@@ -540,7 +587,49 @@ final class SettingsRenderTests: XCTestCase {
         }
         client.snapshot = plain
 
-        XCTAssertGreaterThanOrEqual(made.count, 46)
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let light = suffix == "light" ? "--light" : ""
+            for state in ["scan", "typed", "paired", "ran-out", "stopped"] {
+                let window = pairing(state, client: client, appearance: appearance)
+                defer { window.close() }
+                let name = "pairing-\(state)-\(suffix).png"
+                try window.write(to: folder.appendingPathComponent(name))
+                made.append((name, "pages-pairing-window" + light))
+            }
+            try write("device-open-\(suffix)", drawing: "pages-settings-devices" + light,
+                      appearance: appearance, prepare: { state, _ in
+                          state.section = .devices
+                          state.openBlocks = [SettingsDeviceRules.fold("abc"),
+                                              SettingsDeviceRules.detailsFold("abc"),
+                                              SettingsDeviceRules.awayFold]
+                      })
+            try write("devices-solid-\(suffix)", appearance: appearance, solid: true,
+                      prepare: { state, _ in state.section = .devices })
+            client.snapshot.devices.relayURL = "https://relay.example"
+            client.snapshot.devices.relayHealth.stated = true
+            client.snapshot.devices.relayHealth.state = "failing"
+            client.snapshot.devices.relayHealth.status = 401
+            try write("sheet-relay-\(suffix)", drawing: "pages-relay-sheet" + light,
+                      appearance: appearance, prepare: { state, _ in
+                          state.section = .devices
+                          state.sheet = .relay(openLive: false)
+                      })
+            client.snapshot = plain
+            client.snapshot.security = SecuritySection(available: true)
+            try write("security-empty-\(suffix)", appearance: appearance,
+                      prepare: { state, actions in
+                          state.section = .security
+                          actions.accessLog.fetch = {
+                              var none = AccessLogReport()
+                              none.available = true
+                              return none
+                          }
+                      })
+            client.snapshot = plain
+        }
+
+        XCTAssertGreaterThanOrEqual(made.count, 64)
         let drawn = environment["DARK_ARMY_LOOK_DRAWINGS"] ?? ""
         var html = "<!doctype html><meta charset=utf-8><title>Settings</title>"
             + "<style>body{font:14px -apple-system;background:#222;color:#eee}"
