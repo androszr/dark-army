@@ -46,7 +46,7 @@ logger = logging.getLogger("dark-army.review")
 # Held across `_review_publish`'s build and rebind (see there).
 _PUBLISH_LOCK = threading.Lock()
 
-DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
 REVIEW_BUSY_REFUSAL = "a review of this project is already running"
 REVIEW_STEPS_REFUSAL = "that step is not one this project offers"
 REVIEW_NOT_PICKS_REFUSAL = "this review is not waiting on your picks"

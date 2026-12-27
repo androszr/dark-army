@@ -153,7 +153,7 @@ def test_a_newer_version_is_named_in_the_settings_line(project, monkeypatch):
     row = _row(folder)
     assert TASTE in row["last_result"]
     assert "and its .agents copy" in row["last_result"]
-    assert "kept 1 changed file(s), the kit has another version" \
+    assert "kept 1 changed file(s), the agent pack has another version" \
         in row["last_result"]
     assert row["pack_behind"] == [TASTE_TWIN, TASTE]
     assert pack_ledger.published()[0]["last_result"] == row["last_result"]

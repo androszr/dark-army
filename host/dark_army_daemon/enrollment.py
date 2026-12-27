@@ -688,7 +688,7 @@ def commit_new_files(root: str, candidates, also=(),
         return ""
     branch = _run_git(here, ["symbolic-ref", "-q", "HEAD"])
     if branch is None or branch[0] != 0:
-        return "pack files not committed (the project is not on a branch)"
+        return "agent pack files not committed (the project is not on a branch)"
     for name in _BUSY_GIT_PATHS:
         where = _run_git(here, ["rev-parse", "--git-path", name])
         if where is None or where[0] != 0:
@@ -697,16 +697,16 @@ def commit_new_files(root: str, candidates, also=(),
         if not os.path.isabs(spot):
             spot = os.path.join(str(here), spot)
         if os.path.lexists(spot):
-            return ("pack files not committed (a merge or rebase is under "
+            return ("agent pack files not committed (a merge or rebase is under "
                     "way in the project)")
     for field in ("user.name", "user.email"):
         got = _run_git(here, ["config", field])
         if got is None or got[0] != 0 or not got[1].strip():
-            return ("pack files not committed (git has no name and email "
+            return ("agent pack files not committed (git has no name and email "
                     "set)")
     added = _run_git_writing(here, ["--literal-pathspecs", "add", "--"] + paths)
     if added is None or added[0] != 0:
-        return "pack files not committed: " + _why(added, "git add failed")
+        return "agent pack files not committed: " + _why(added, "git add failed")
     made = _run_git_writing(here, [
         "--literal-pathspecs", "-c", "commit.gpgsign=false", "commit", "-q",
         "--no-verify", "--only", "-m", message, "--"] + paths)
@@ -715,7 +715,7 @@ def commit_new_files(root: str, candidates, also=(),
         # unchanged): unstage them, so the person's next commit is theirs.
         _run_git_writing(here, ["--literal-pathspecs", "reset", "-q", "--"]
                          + paths)
-        return "pack files not committed: " + _why(made, "git commit failed")
+        return "agent pack files not committed: " + _why(made, "git commit failed")
     return f"committed {len(paths)} pack file(s)"
 
 

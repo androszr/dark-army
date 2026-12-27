@@ -6144,7 +6144,7 @@ class BoardVerbsMixin:
         # The preference first, above everything: the refusal has to be in one
         # place, or a surface that forgot to check it would route around it.
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -6229,7 +6229,7 @@ class BoardVerbsMixin:
         if not self._is_mission_session(session_id):
             return None, "only Lead Agents can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
-            return None, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return None, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         card_id = str(card_id or "").strip()
         if not card_id or len(card_id) > 64:
             return None, "name the card by its id"
@@ -6609,7 +6609,7 @@ class BoardVerbsMixin:
         # the same sentence `dispatch_card` refuses with: a second wording
         # here would be a second place to forget.
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         wanted = dispatch.normalise_root(root)
@@ -8261,7 +8261,7 @@ class BoardVerbsMixin:
         `dark_army_attach_plan`, which Grok and Codex can call.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8533,7 +8533,7 @@ class BoardVerbsMixin:
         read. Nothing about a single Refine changes.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8708,7 +8708,7 @@ class BoardVerbsMixin:
         a waiting card writes no diary line.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8950,7 +8950,7 @@ class BoardVerbsMixin:
             # The launcher switch removes this too: a card moving into In
             # progress under a session is work Dark Army put in front of it.
             return (False,
-                    "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)",
+                    "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)",
                     None)
         async with self._dispatch_lock:
             return await self._advance_batch_locked(session_id)
@@ -9175,7 +9175,7 @@ class BoardVerbsMixin:
                 "card_ask", sid, {"card_id": card_id, "text": text})
 
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         async with self._dispatch_lock:
             return await self._ask_card_consult_locked(card, text)
 
@@ -9820,7 +9820,7 @@ class BoardVerbsMixin:
             # `dispatch_card`'s own first line, and the same switch: this is
             # Dark Army-as-launcher, and "off" has to mean off for every route to
             # it, not just for the button on a card.
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             # One spelling of the folder from here down. The guard judges, the
@@ -10151,7 +10151,7 @@ class BoardVerbsMixin:
         `board_parallel`. Blocking work goes through the executor.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             if not self._pty.connected:
@@ -10517,7 +10517,7 @@ class BoardVerbsMixin:
             delivery = single == "delivery"
         local_model = "" if (support or single) else str(local_model or "")
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
@@ -14992,7 +14992,7 @@ class BoardVerbsMixin:
         through the batch path. `(ok, detail)`. A single Start on a member is
         untouched."""
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+            return False, "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         epic = await self._board_call("get_epic", str(epic_id or ""))

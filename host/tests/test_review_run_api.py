@@ -255,7 +255,7 @@ async def test_start_is_refused_with_the_launcher_off(daemon, project):
     daemon.board_dispatch_enabled = False
     ok, detail = await daemon.start_review(str(project), "claude", [])
     assert not ok
-    assert detail == "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
+    assert detail == "Dark Army is not allowed to start sessions (turn it on under Settings ▸ Board)"
     assert daemon.opened == []
 
 
