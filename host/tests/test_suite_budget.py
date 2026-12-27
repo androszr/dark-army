@@ -469,6 +469,13 @@ def test_an_old_branch_that_adds_is_red_at_its_merge(real):
     _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
     _git(real, "checkout", "-q", "--detach")
     assert _red(real)
+    # The change that brings the limits owes nothing for what came before them,
+    # and is held to its own numbers.
+    _git(real, "checkout", "-q", "-B", "first", "card")
+    _git(real, "branch", "-f", "main", "card~1")
+    for ceiling, over in ((100, False), (1, True)):
+        _commit(real, {"host/tests/budget/budget.json": _budget(ceiling)})
+        assert _red(real) is over
 
 
 def test_only_a_whole_run_is_judged():

@@ -65,6 +65,9 @@ cannot set its own prices.
 main: `python3 tools/suite_budget.py opening` collects the host tests and sets
 every limit to exactly this tree's numbers. It refuses as soon as main has a
 `budget.json`.
+That one change is measured against no earlier main, which had no limits: what
+came before them is no debt, and its suites are held to the numbers it opens
+with. Every later merge meets a main with limits, an old branch's too.
 
 ## Raising a limit
 

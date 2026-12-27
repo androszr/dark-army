@@ -1188,11 +1188,16 @@ def _judge(root, base, suites, ids, measured, timed, protected):
     counted = collections.Counter(
         i.split("[", 1)[0] for i in ids) if ids is not None else None
     guarded = protected_set(root, base)
+    # The change that brings the limits: what came before them is no debt, and
+    # each suite is held to the number it opens with.
+    first = base is not None and not _at(root, base, BUDGET)
+    if first:
+        lines.append("test budget: the limits begin with this change")
     if base is None:
         lines.append("test budget: no comparison point here, no change judged")
     for suite in suites:
         cases = seconds = 0
-        if base is not None:
+        if base is not None and not first:
             host = suite == "host"
             tables = None
             if host and changed:
@@ -1241,12 +1246,13 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                 lines.append("test budget: %s time is over, printed only here"
                              % suite)
         ceiling = (budget.get(suite) or {}).get("ceiling")
-        if mode == "main" and ceiling is not None:
+        if (first or mode == "main") and ceiling is not None:
             count = len(ids) if ids is not None and suite == "host" \
                 else totals(root, (suite,), times)[suite]["count"]
             lines.append("test budget: %s: %d tests, ceiling %d"
                          % (suite, count, ceiling))
-            if count > ceiling:  # said, never red: it is no one change's debt
+            red = red or first and count > ceiling
+            if count > ceiling:  # on main never red: it is no one change's debt
                 lines.append("test budget: warning: %s is %d over its ceiling"
                              % (suite, count - ceiling))
         if cases > 0 or seconds > 1e-6:
