@@ -55,10 +55,11 @@ def _fields():
 def test_the_phone_still_has_its_fields():
     fields = _fields()
     # Chief Agent ×2, Comm, the new idea, the look's one `LookField`, the write
-    # bar, Magpie ×2, checks search, pairing, the profile's key. The agent
-    # sheet's own words and New terminal's first message are written through
-    # `LookField`, and a check's note through the write bar (8b).
-    assert len(fields) >= 11, f"parsed too few fields: {len(fields)}"
+    # bar, checks search, pairing, the profile's key. The agent sheet's own
+    # words and New terminal's first message are written through `LookField`;
+    # a check's note (8b) and Magpie's link or question (10c) through the
+    # write bar.
+    assert len(fields) >= 9, f"parsed too few fields: {len(fields)}"
 
 
 def test_every_field_has_a_way_to_put_the_keyboard_away():

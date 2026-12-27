@@ -381,6 +381,30 @@ SETTINGS_DRAWINGS = {
     "access-log-older-mac": ("menu-access-log",),
 }
 
+#: The same for `HistoryMagpiePicturesTests`, step 10c's History and Magpie.
+HISTORY_MAGPIE_DRAWINGS = {
+    "history-week": ("menu-history-week",),
+    "history-week-only": ("menu-history-week",),
+    "history-empty": ("menu-history-week",),
+    "history-month": ("menu-history-insights",),
+    "history-quarter": ("menu-history-insights",),
+    "history-day": ("menu-history-day",),
+    "history-counted": (),
+    "history-failed": ("menu-history-failed",),
+    "history-held-failed": ("menu-history-failed",),
+    "history-older-mac": ("menu-not-yet",),
+    "magpie": ("menu-magpie-send",),
+    "magpie-link": ("menu-magpie-send",),
+    "magpie-nearly-link": ("menu-magpie-send",),
+    "magpie-away": ("menu-magpie-send",),
+    "magpie-empty": ("menu-magpie-send",),
+    "magpie-question": ("menu-magpie-ask",),
+    "magpie-answer": ("menu-magpie-ask",),
+    "magpie-refused": ("menu-magpie-ask",),
+    "magpie-off": ("menu-magpie-unavailable",),
+    "usage-rows": ("menu-usage",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
@@ -392,6 +416,8 @@ TESTS = {
                             "system's and is not drawn"),
     "OldPartsPicturesTests": (OLD_PARTS_DRAWINGS, "Light colours behind the old names, step 12a"),
     "SettingsPicturesTests": (SETTINGS_DRAWINGS, "Settings and alerts, step 10b"),
+    "HistoryMagpiePicturesTests": (HISTORY_MAGPIE_DRAWINGS,
+                                   "History in one page and one field for Magpie, 10c"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),
