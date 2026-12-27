@@ -135,18 +135,6 @@ def _stop(at, typed=False, tab="t0"):
     return {**_grant(tab=tab, state=lp.TAKEN_BACK, at=at), "typed": typed}
 
 
-def test_the_file_keeps_an_old_untyped_take_back_over_newer_held_cards():
-    grants = {"stop": _stop(1.0), **_spread(lp.MAX_GRANTS, first=2.0)}
-    kept = lp.clean_grants(grants)
-    assert len(kept) == lp.MAX_GRANTS and "stop" in kept
-    assert "h000" not in kept
-
-
-def test_the_file_lets_a_typed_take_back_go_before_a_held_card():
-    grants = {**_spread(lp.MAX_GRANTS), "typed": _stop(1000.0, typed=True)}
-    assert set(grants) - set(lp.clean_grants(grants)) == {"typed"}
-
-
 def test_the_file_stays_bounded_when_every_record_is_an_untyped_take_back():
     grants = {f"c{i:03d}": _stop(float(i)) for i in range(lp.MAX_GRANTS + 3)}
     assert list(lp.clean_grants(grants)) == list(grants)[3:]
@@ -157,7 +145,9 @@ def test_the_file_and_the_limit_let_the_same_records_go():
     grants.update(old=_stop(1.0), typed=_stop(1000.0, typed=True))
     dropped = set(grants) - set(lp.clean_grants(grants))
     assert dropped == set(lp.over_cap(grants, "t0"))
-    assert "old" not in dropped and "typed" in dropped
+    # The typed stop goes though it is the newest, the untyped one stays
+    # though it is the oldest, and held cards go oldest first.
+    assert dropped == {"typed", "h000", "h001", "h002"}
 
 
 def test_an_old_take_back_outlives_a_save_and_a_load(tmp_path):
