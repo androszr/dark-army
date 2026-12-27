@@ -331,7 +331,7 @@ edit. The 6f verdict stands; an `AT THE FULL RUN` row "runs at the merge".
 1. `SCRATCH="$SCRATCH" bash .claude/skills/buildidea/gate.sh reuse pytest-full`.
 2. On `RERUN`, this session runs `SCRATCH="$SCRATCH" bash
    .claude/skills/buildidea/gate.sh run pytest-full <last dispatch> --closing
-   -- .venv/bin/pytest -q -n 8 -p no:cacheprovider` and waits. `--closing`
+   -- .venv/bin/pytest -q -n 8 -p no:cacheprovider`. `--closing`
    has its own budget, which only a red run spends.
 3. Continue the same `bc-verifier` where the harness can, else spawn one, with
    the 6f packet and `pass: closing`; window open (`exempt.py on`). It runs
@@ -374,8 +374,8 @@ which `gate.sh run` applies to `pytest-full`, `swift` and `phone` (and the two `
 (exit 75), or a run the line ended (exit 76), is not an attempt.
 
 Every run goes through `gate.sh run`; the implementer's order, budgets and
-`gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). A
-Swift build is waited on.
+`gate.sh classify` rule are its brief's (`bc-implementer.md`, `## Gates`). Start
+one that queues in the background and end the turn: its exit wakes you.
 
 Before any explicitly authorized commit, run GitNexus
 `detect_changes({scope: "all"})`, or the CLI fallback
