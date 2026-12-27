@@ -2624,21 +2624,20 @@ def _clip_counted(line: str, limit: int) -> str:
     return _clip(base, max(1, limit - len(suffix))) + suffix
 
 
-def _shares(lines: list, room: int, cap: int = MAX_LINES,
-            first: bool = True) -> tuple:
+def _shares(lines: list, room: int) -> tuple:
     """`(shown, left, room left)` for the needs-you lines: each gets an equal
     share of the room, a shorter one giving the rest back, clipped to its
     share and never below `MIN_CLIPPED_LINE`. A line with no share is left
-    for the next briefing; with `first` the first always gets one. At most
-    `cap` lines. Costs count the line break."""
+    for the next briefing; the first always gets one. At most `MAX_LINES`
+    lines. Costs count the line break."""
     count = 0
     least = 0
-    for line in lines[:max(0, cap)]:
+    for line in lines[:MAX_LINES]:
         least += min(len(line), MIN_CLIPPED_LINE) + 1
         if least > room:
             break
         count += 1
-    if first and lines and count == 0:
+    if lines and count == 0:
         count = 1
     taking = lines[:count]
     share: dict = {}
@@ -2651,6 +2650,42 @@ def _shares(lines: list, room: int, cap: int = MAX_LINES,
              else _clip_counted(line, max(1, share[i] - 1))
              for i, line in enumerate(taking)]
     return shown, lines[count:], spare
+
+
+def _whole_answers(lines: list, room: int, cap: int, alone: bool,
+                   waited: str) -> tuple:
+    """`(shown, left, room left)` for the Leads' answers, oldest first: each
+    is shown whole or left, unchanged, for the next briefing. A shorter later
+    one rides along where it fits, except behind an older one of the same
+    Lead. Only the oldest is ever clipped: with nothing urgent beside it
+    (`alone`, so every briefing sends a line), or once it has waited
+    (`waited`, its words without the count). At most `cap`. Pure."""
+    shown: list = []
+    left: list = []
+    held: set = set()                        # Leads with an answer left
+    for i, line in enumerate(lines):
+        lead = line.partition(" answered: ")[0]
+        fits = len(line) + 1 <= room
+        if not (fits and len(shown) < cap and lead not in held):
+            due = i == 0 and not fits and len(shown) < cap and (
+                alone or (split_times(line)[0] == waited
+                          and room > MIN_CLIPPED_LINE))
+            if not due:
+                left.append(line)
+                held.add(lead)
+                continue
+            line = _clip_counted(line, max(1, room - 1))
+        shown.append(line)
+        room -= len(line) + 1
+    return shown, left, room
+
+
+def _chars_of(answer: str, shown: list) -> int:
+    """How much of `answer` is among `shown`, whole or clipped; 0 when left.
+    No later answer of its Lead is shown without it (`_whole_answers`)."""
+    head = answer.partition(" answered: ")[0] + " answered: "
+    return next((len(line) for line in shown
+                 if line == answer or line.startswith(head)), 0)
 
 
 #: The kinds the number of decisions names, in order, from an item's `ready`;
@@ -2693,17 +2728,20 @@ def waiting_line(items, permissions: int = 0, questions: int = 0) -> str:
 
 
 def compose(lines: list, limit: int = BRIEFING_CHARS,
-            rules: bool = True, waiting: str = "") -> tuple:
+            rules: bool = True, waiting: str = "",
+            waited: str = "") -> tuple:
     """`(text, left)`: one briefing, as Bob receives it, and the lines that
     had no room and stay gathered. Dark Army's own words, never the person's:
     Bob turns it into a well-formatted update.
 
     Never longer than `limit` (a briefing refused for its length is never
     delivered): old progress is folded, the `now` lines take their room first,
-    Lead answers share what they leave (`_shares`), then what landed and last
-    the progress. A `now`, answer or landed line with no room is in `left`;
-    progress with none is counted as "… and N more". `rules` False says the
-    head's short form. `waiting` is `waiting_line`'s sentence, put in the
+    Lead answers go whole, oldest first (`_whole_answers`; `waited` is the
+    oldest answer a briefing already left), then what landed and last
+    the progress. Where the short head shows more of the oldest answer than
+    the full rules would, the short head is said. A `now`, answer or landed
+    line with no room is in `left`; progress with none is counted as "… and N
+    more". `rules` False says the head's short form. `waiting` is `waiting_line`'s sentence, put in the
     head (both apps' folds count the lines below it)."""
     ordered = sorted(fold_equal(fold_progress([str(x) for x in lines])),
                      key=_rank)
@@ -2725,11 +2763,10 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
     tail = sum(split_times(x)[1] for x in rest)
     room = limit - len(head) - len(f"\n\u2026 and {tail} more")
     shown, left, room = _shares(by_class["now"], room)
-    answers, waiting, room = _shares(by_class["soon"], room,
-                                     cap=MAX_LINES - len(shown),
-                                     first=not shown)
+    answers, kept, room = _whole_answers(
+        by_class["soon"], room, MAX_LINES - len(shown), not shown, waited)
     shown = sorted(shown + answers, key=_rank)
-    left += waiting
+    left += kept
     counted = 0
     for line in rest:
         landed = wake_class(line) == "digest"
@@ -2747,6 +2784,13 @@ def compose(lines: list, limit: int = BRIEFING_CHARS,
         room -= len(line) + 1
     if counted:
         shown.append(f"\u2026 and {counted} more")
+    oldest = by_class["soon"][:1]
+    if rules and oldest and oldest[0] not in shown:
+        # One level only: the second pass has `rules` False.
+        short = compose(lines, limit, False, waiting, waited)
+        if (_chars_of(oldest[0], short[0].split("\n")[1:])
+                > _chars_of(oldest[0], shown)):
+            return short
     return head + "\n" + "\n".join(shown), left
 
 

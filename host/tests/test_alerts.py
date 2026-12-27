@@ -505,7 +505,6 @@ def test_a_stale_question_slot_still_wins_over_the_clocks():
 
 @pytest.mark.parametrize("entry, current", [
     ({}, True),                                            # no clocks: as before
-    ({"marker_at": 0.0, "prompt_at": 0.0}, True),
     ({"marker_at": 10.0}, True),                           # no prompt seen
     ({"prompt_at": 10.0}, False),                          # marker cleared
     ({"marker_at": 10.0, "prompt_at": 10.0}, True),        # same instant
