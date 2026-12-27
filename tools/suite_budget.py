@@ -1036,14 +1036,16 @@ def change(root, base, suite, times, protected, ids=None, measured=None,
 _READING = re.compile(r"\s*([\d.]+)s (?:setup|call|teardown)\s+(tests/[^\[\s]+)")
 
 
-def time_again(root, keys):
+def time_again(root, keys, python=None):
     """`{key: seconds}` of these host tests run alone, or {} when they could not
     be: too many for the time, or one is red."""
+    if not keys:
+        return {}
     env = {k: v for k, v in os.environ.items()
            if k != "DARK_ARMY_BUDGET_TIMES" and not k.startswith("PYTEST_")}
     try:
         done = subprocess.run(
-            [_python(root), "-m", "pytest", "-vv", "--durations=0", "-p",
+            [python or _python(root), "-m", "pytest", "-vv", "--durations=0", "-p",
              "no:cacheprovider", *keys], cwd=str(Path(root) / "host"), env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=AGAIN_SECONDS)
@@ -1057,16 +1059,26 @@ def time_again(root, keys):
     return dict(took) if done.returncode == 0 else {}
 
 
-def read_again(root, found, measured, before):
+def read_again(root, found, measured, before, base, known):
     """`(measured, lines)` with the lower of two readings of each charged test.
     One that was there before and cannot be timed again is only said: a busy Mac
-    is no reason to hold a change that adds nothing."""
+    is no reason to hold a change that adds nothing. One that was there and has
+    no reference time yet is timed as it was at `base` too: only what it takes
+    longer than that is this change's."""
     dearest = sorted(found.read, key=found.read.get, reverse=True)
     again = time_again(root, dearest[:AGAIN_MOST])
+    unpriced = [k for k in again if k in before and not known(k)]
+    was = {}
+    if unpriced:
+        with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
+            if base_tree(root, base, dest):
+                was = time_again(dest, unpriced, _python(root))
     measured, lines = dict(measured), []
     for key in dearest:
-        if key in again:
-            measured[key] = min(measured[key], again[key] * found.factor)
+        if key in again and (key in was or key not in unpriced):
+            took = again[key] * found.factor
+            measured[key] = max(0.0, min(measured[key], took)
+                                - was.get(key, 0.0) * found.factor)
         elif key in before:
             measured[key] = 0.0
             lines.append("test budget: warning: slow in this run and not timed "
@@ -1278,7 +1290,8 @@ def _judge(root, base, suites, ids, measured, timed, protected):
             if timed and found.read and found.seconds >= TINY:
                 there = {k for rel in changed if is_test_file(suite, rel)
                          for k in items_of(suite, rel, _at(root, base, rel))}
-                again, said = read_again(root, found, measured, there)
+                again, said = read_again(root, found, measured, there, base,
+                                         Table(suite, times).known)
                 found, lines = look(again, found.factor), lines + said
             lines.append("test budget: %s: %d tests added, %d taken out; "
                          "net %+d and %+.2f s" % (suite, found.added,

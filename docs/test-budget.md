@@ -110,7 +110,9 @@ a second) is charged when the change edited it or its file's helpers; a Swift
 one by its class. Any other is printed as a warning and priced at the ratchet.
 Before a host run's readings make a change red, its dearest charged tests (8, in
 60 s) are timed again, alone, and the lower reading counts. One the change did
-not add that cannot be timed again is said and not charged. An excess under
+not add that cannot be timed again is said and not charged. One that was there and
+has no reference time yet (it came after the last ratchet) is timed as it was
+before the change too, and only the difference counts. An excess under
 0.005 s is nothing.
 
 ## Where it goes red

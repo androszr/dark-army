@@ -356,7 +356,10 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
     """Edited, or its file's helper edited: charged. Only slower: said."""
     monkeypatch.setitem(BASE, A, BASE[A] + "def helper():\n    pass\n")
     again = {"tests/test_a.py::test_one": 2.0}  # as slow when it runs alone
-    monkeypatch.setattr(sb, "time_again", lambda root, keys: again)
+    was = {}  # before the change, in a tree of its own: no price is held for it
+    monkeypatch.setattr(sb, "base_tree", lambda *_: True)
+    monkeypatch.setattr(sb, "time_again", lambda root, keys, python=None:
+                        again if root == repo else dict.fromkeys(keys, 0.1) | was)
     ids = ["tests/test_a.py::test_one", KNOWN]
     for text, red in ((BASE[A] + "# a word\n", False),
                       (BASE[A].replace("one():\n    pass", "one():\n    go()"),
@@ -367,6 +370,9 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
         for took in (0.4, 2.0):
             measured = {ids[0]: took, KNOWN: 1.0}
             assert _red(repo, ids=ids, measured=measured) is (red and took > 1)
+    was[ids[0]] = 1.9  # it took that long before the change
+    assert not _red(repo, ids=ids, measured=measured)
+    was.clear()
     again[ids[0]] = 0.1  # it was the Mac that was busy
     assert not _red(repo, ids=ids, measured=measured)
     again.clear()  # not timed again: said, and no red for a test it did not add
