@@ -247,6 +247,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **A stuck or runaway run is ended** (22 Dec 2026). Every 10 s the holder looks
   at its own programs: everything below the command by parent, plus any seen
   there before and since left to `launchd`, known by pid and start time.
+  Between looks it notes them twice a second from the kernel, not `ps`: on a
+  loaded Mac one `ps` takes seconds, and a program whose parent came and went
+  meanwhile was left running after a stuck run was ended (27 Dec 2026).
 
   **The app on the iPhone counts too** (24 Dec 2026). Phone tests run in an app
   the simulator starts, nobody's child here, so a healthy run read as stuck:

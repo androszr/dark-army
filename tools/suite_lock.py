@@ -75,6 +75,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -161,6 +162,8 @@ WHY_AGAIN = 10.0
 Turn = collections.namedtuple("Turn", "waited fd place room_s")
 
 CHECK_EVERY = 10.0
+#: How often the run's own programs are noted between two looks.
+NOTE_EVERY = 0.5
 IDLE_LIMIT = 300.0
 IDLE_CPU = 1.0
 RUN_LIMIT = 1200.0
@@ -846,6 +849,32 @@ def footprint(pid: int) -> "Optional[int]":
         return None
 
 
+def birth(pid: int) -> "Optional[Tuple[int, str]]":
+    """(parent, start time in `ps`'s own words) of a living program, asked of
+    the kernel, so it is quick while `ps` is slow (PROC_PIDTBSDINFO)."""
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        buf = ctypes.create_string_buffer(136)
+        if lib.proc_pidinfo(ctypes.c_int(pid), ctypes.c_int(3), ctypes.c_uint64(0), buf,
+                            ctypes.c_int(136)) != 136:
+            return None
+        parent = struct.unpack_from("=I", buf.raw, 16)[0]  # pbi_ppid
+        began = struct.unpack_from("=Q", buf.raw, 120)[0]  # pbi_start_tvsec
+        return parent, " ".join(time.asctime(time.localtime(began)).split())
+    except (OSError, AttributeError, ValueError, struct.error, ctypes.ArgumentError):
+        return None
+
+
+def children_of(pid: int) -> "List[int]":
+    try:
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+        pids = (ctypes.c_int * 4096)()
+        count = lib.proc_listchildpids(ctypes.c_int(pid), pids, ctypes.c_int(ctypes.sizeof(pids)))
+        return [child for child in pids[:max(0, count)] if child > 1]
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
+        return []
+
+
 class Watch:
     """What one run's own programs are doing: everything below the child by
     parent, plus any program seen there before, known by pid and start time."""
@@ -859,6 +888,8 @@ class Watch:
         #: When the turn began (the time limit) and when this try did.
         self.started = started
         self.known: Dict[int, str] = {}
+        #: The living programs noted between looks (`note`), replaced whole.
+        self.noted: Dict[int, str] = {}
         self.quiet_s = 0.0
         self.peak_gb = 0.0
         self.held_gb = 0.0
@@ -919,11 +950,34 @@ class Watch:
             self._app_seconds[key] = row[2]
         return gained
 
+    def note(self) -> None:
+        """Note every living program below the ones already noted. One whose
+        parent came and went between two looks is left to launchd, where no
+        later look could tell it is the run's own."""
+        found: Dict[int, str] = {}
+        todo = [pid for pid, start in list(self.noted.items())
+                if (birth(pid) or (0, ""))[1] == start]
+        while todo:
+            pid = todo.pop()
+            if pid in found or pid <= 1 or pid == os.getpid():
+                continue
+            born = birth(pid)
+            if born is None:
+                continue
+            found[pid] = born[1]
+            todo.extend(child for child in children_of(pid)
+                        if (birth(child) or (0, ""))[0] == pid)
+        self.noted = found
+
+    def keep_noting(self, done: "threading.Event") -> None:
+        while not done.wait(NOTE_EVERY):
+            self.note()
+
     def members(self, table: Table, root_alive: bool = True) -> "Dict[int, str]":
         children: Dict[int, List[int]] = {}
         for pid, row in table.items():
             children.setdefault(row[0], []).append(pid)
-        todo = [pid for pid, start in self.known.items()
+        todo = [pid for pid, start in list(self.known.items()) + list(self.noted.items())
                 if pid in table and table[pid][1] == start]
         if root_alive and self.root_pid in table:
             todo.append(self.root_pid)
@@ -1026,20 +1080,30 @@ def watch_run(proc: "subprocess.Popen", watch: Watch,
     short limit). Returns (its return code, why it was ended or None)."""
     limits = [v for v in (watch.idle_limit, watch.run_limit) if v]
     every = min([CHECK_EVERY] + [max(0.2, v / 4.0) for v in limits])
-    while True:
-        try:
-            return proc.wait(timeout=every), None
-        except subprocess.TimeoutExpired:
-            pass
-        reason = watch.look(read_ps(), time.monotonic())
-        # A child that ended by itself keeps its own code.
-        if reason is None or proc.poll() is not None:
-            continue
-        print("suite lock: ended a stuck run (%s, pid %d) after %s: %s — not a test failure"
-              % (label, proc.pid, _span(time.monotonic() - watch.started), watch.why(reason)),
-              file=sys.stderr, flush=True)
-        end_run(proc, watch)
-        return proc.returncode, reason
+    # The child is not reaped yet, so its pid is surely its own.
+    root = birth(proc.pid)
+    watch.noted = {proc.pid: root[1]} if root is not None else {}
+    done = threading.Event()
+    noting = threading.Thread(target=watch.keep_noting, args=(done,), daemon=True)
+    noting.start()
+    try:
+        while True:
+            try:
+                return proc.wait(timeout=every), None
+            except subprocess.TimeoutExpired:
+                pass
+            reason = watch.look(read_ps(), time.monotonic())
+            # A child that ended by itself keeps its own code.
+            if reason is None or proc.poll() is not None:
+                continue
+            print("suite lock: ended a stuck run (%s, pid %d) after %s: %s — not a test failure"
+                  % (label, proc.pid, _span(time.monotonic() - watch.started), watch.why(reason)),
+                  file=sys.stderr, flush=True)
+            end_run(proc, watch)
+            return proc.returncode, reason
+    finally:
+        done.set()
+        noting.join(timeout=5)
 
 
 # --- the repeat on another iPhone ------------------------------------------------

@@ -499,9 +499,20 @@ def test_a_busy_silent_loop_is_not_stuck_but_ends_over_time(lock):
 
 
 def test_a_stuck_run_takes_the_grandchild_left_to_launchd(lock, tmp_path):
-    """Real programs and the tool's own looks, each step waiting for the one
-    before: with looks on a clock, a loaded Mac could take none of them while
-    the middle program lived, and the grandchild was never seen."""
+    pid_file = tmp_path / "grandchild"
+    middle = ("import subprocess, time; p = subprocess.Popen(['sleep', '60']); "
+              "open(%r, 'w').write(str(p.pid)); time.sleep(2.5)" % str(pid_file))
+    top = ("import subprocess, sys, time; subprocess.run([sys.executable, '-c', %r]); "
+           "time.sleep(60)" % middle)
+    done = _run("--idle-limit", "5", "--", sys.executable, "-c", top, timeout=60)
+    assert done.returncode == 76, done.stderr
+    _until(lambda: _gone(int(pid_file.read_text())), 5)
+
+
+def test_a_grandchild_whose_parent_no_look_ever_saw_is_still_the_runs(lock, tmp_path,
+                                                                      monkeypatch):
+    """On a loaded Mac one `ps` takes seconds: the parent came and went
+    between two looks, and its child was left running after the end."""
     tool = _load()
     pid_file, go = tmp_path / "grandchild", tmp_path / "go"
     middle = ("import os, subprocess, time; p = subprocess.Popen(['sleep', '120']); "
@@ -510,28 +521,45 @@ def test_a_stuck_run_takes_the_grandchild_left_to_launchd(lock, tmp_path):
               % (str(pid_file), str(go)))
     top = ("import subprocess, sys, time; subprocess.run([sys.executable, '-c', %r]); "
            "time.sleep(120)" % middle)
-    began = time.monotonic()
+    listing, grandchild = tool.read_ps, []
+
+    def slow_ps():
+        """The first listing is asked for once launchd has the grandchild."""
+        if not grandchild:
+            _until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 60)
+            pid = int(pid_file.read_text())
+            _until(lambda: pid in watch.noted, 60)
+            go.touch()
+            _until(lambda: (listing() or {}).get(pid, (0,))[0] == 1, 60)
+            grandchild.append(pid)
+        return listing()
+
+    monkeypatch.setattr(tool, "read_ps", slow_ps)
     proc = subprocess.Popen([sys.executable, "-c", top])
-    grandchild = None
+    watch = tool.Watch(proc.pid, idle_limit=2, run_limit=0, memory_limit=0,
+                       started=time.monotonic())
     try:
-        _until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 60)
-        grandchild = int(pid_file.read_text())
-        watch = tool.Watch(proc.pid, idle_limit=300, run_limit=0, memory_limit=0, started=began)
-        assert watch.look(tool.read_ps(), began + 1) is None
-        assert grandchild in watch.known
-        go.touch()  # the middle program ends, and launchd has the grandchild
-        _until(lambda: (tool.read_ps() or {}).get(grandchild, (0,))[0] == 1, 60)
-        assert watch.look(tool.read_ps(), began + 2) is None
-        assert watch.look(tool.read_ps(), began + 1000) == "stuck"
-        tool.end_run(proc, watch)
-        assert proc.poll() is not None
-        _until(lambda: _gone(grandchild), 5)
+        assert tool.watch_run(proc, watch, "unit")[1] == "stuck"
+        _until(lambda: _gone(grandchild[0]), 5)
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        if grandchild is not None and not _gone(grandchild):
-            os.kill(grandchild, signal.SIGKILL)
+        if grandchild and not _gone(grandchild[0]):
+            os.kill(grandchild[0], signal.SIGKILL)
+
+
+def test_a_programs_birth_reads_as_ps_prints_it():
+    tool = _load()
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        parent, start = tool.birth(child.pid)
+        assert (parent, start) == tool.read_ps()[child.pid][:2]
+        assert child.pid in tool.children_of(os.getpid())
+    finally:
+        child.kill()
+        child.wait()
+    assert tool.birth(child.pid) is None and tool.children_of(child.pid) == []
 
 
 def test_a_stuck_run_leaves_another_program_of_the_same_name_alone(lock, tmp_path):
