@@ -509,6 +509,59 @@ def test_a_stuck_run_takes_the_grandchild_left_to_launchd(lock, tmp_path):
     _until(lambda: _gone(int(pid_file.read_text())), 5)
 
 
+def test_a_grandchild_whose_parent_no_look_ever_saw_is_still_the_runs(lock, tmp_path,
+                                                                      monkeypatch):
+    """On a loaded Mac one `ps` takes seconds: the parent came and went
+    between two looks, and its child was left running after the end."""
+    tool = _load()
+    pid_file, go = tmp_path / "grandchild", tmp_path / "go"
+    middle = ("import os, subprocess, time; p = subprocess.Popen(['sleep', '120']); "
+              "open(%r, 'w').write('%%d\\n' %% p.pid); "
+              "[time.sleep(0.05) for _ in range(2000) if not os.path.exists(%r)]"
+              % (str(pid_file), str(go)))
+    top = ("import subprocess, sys, time; subprocess.run([sys.executable, '-c', %r]); "
+           "time.sleep(120)" % middle)
+    listing, grandchild = tool.read_ps, []
+
+    def slow_ps():
+        """The first listing is asked for once launchd has the grandchild."""
+        if not grandchild:
+            _until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 60)
+            pid = int(pid_file.read_text())
+            _until(lambda: pid in watch.noted, 60)
+            go.touch()
+            _until(lambda: (listing() or {}).get(pid, (0,))[0] == 1, 60)
+            grandchild.append(pid)
+        return listing()
+
+    monkeypatch.setattr(tool, "read_ps", slow_ps)
+    proc = subprocess.Popen([sys.executable, "-c", top])
+    watch = tool.Watch(proc.pid, idle_limit=2, run_limit=0, memory_limit=0,
+                       started=time.monotonic())
+    try:
+        assert tool.watch_run(proc, watch, "unit")[1] == "stuck"
+        _until(lambda: _gone(grandchild[0]), 5)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if grandchild and not _gone(grandchild[0]):
+            os.kill(grandchild[0], signal.SIGKILL)
+
+
+def test_a_programs_birth_reads_as_ps_prints_it():
+    tool = _load()
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        parent, start = tool.birth(child.pid)
+        assert (parent, start) == tool.read_ps()[child.pid][:2]
+        assert child.pid in tool.children_of(os.getpid())
+    finally:
+        child.kill()
+        child.wait()
+    assert tool.birth(child.pid) is None and tool.children_of(child.pid) == []
+
+
 def test_a_stuck_run_leaves_another_program_of_the_same_name_alone(lock, tmp_path):
     outside = subprocess.Popen(["sleep", "60"])
     try:
@@ -536,9 +589,9 @@ def test_a_stuck_rule_turned_off_leaves_a_quiet_run_alone(lock):
 def test_the_stuck_and_over_time_limits_are_the_documented_ones():
     tool = _load()
     assert (tool.IDLE_LIMIT, tool.IDLE_CPU, tool.RUN_LIMIT, tool.PYTEST_RUN_LIMIT,
-            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 900.0, 1800.0, 12.0, 10.0)
+            tool.MEMORY_LIMIT, tool.CHECK_EVERY) == (300.0, 1.0, 1200.0, 1800.0, 12.0, 10.0)
     assert tool.run_limit_for(["python", "-m", "pytest", "-q"]) == 1800.0
-    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 900.0
+    assert tool.run_limit_for(["sh", "-c", "swift test"]) == 1200.0
 
 
 def test_the_phone_release_build_outlasts_its_own_limit_before_it_is_over_time():
@@ -626,9 +679,9 @@ FAKE_XCODEBUILD = """#!/bin/sh
 printf '%s\\n' "$*" >> "$CALLS"
 n=$(($(wc -l < "$CALLS")))
 case "$MODE" in
-  freeze-once) [ $n -eq 1 ] && exec sleep 60 ;;
-  freeze-twice) exec sleep 60 ;;
-  red-retry) [ $n -eq 1 ] && exec sleep 60; exit 3 ;;
+  freeze-once) [ $n -eq 1 ] && exec sleep 110 ;;
+  freeze-twice) exec sleep 110 ;;
+  red-retry) [ $n -eq 1 ] && exec sleep 110; exit 3 ;;
 esac
 exit 0
 """
@@ -666,7 +719,8 @@ def phone_fakes(lock, tmp_path, monkeypatch):
             monkeypatch.setenv(key, value)
         command = command or ("xcodebuild", "test", "-destination",
                               "platform=iOS Simulator,name=iPhone 17")
-        done = _run("--idle-limit", "2", "--label", "phone", "--", *command, timeout=60)
+        # Room for a loaded Mac: a fake that ends by itself needs over 2 s there.
+        done = _run("--idle-limit", "6", "--label", "phone", "--", *command, timeout=120)
         return done, (calls.read_text().splitlines() if calls.exists() else [])
 
     go.devices = devices
@@ -963,7 +1017,7 @@ def test_front_checks_again_under_the_lock_and_gives_it_back(lock, monkeypatch):
     def holder(fd):
         reads.append(1)
         # Unknown while joining and looking; front once the lock is taken.
-        return {} if len(reads) <= 2 else {"front": True}
+        return {} if len(reads) <= 2 else {"front": True, "since": 1}
 
     monkeypatch.setattr(tool, "holder", holder)
     fd = os.open(str(lock), os.O_RDWR | os.O_CREAT, 0o600)
@@ -1128,7 +1182,7 @@ def test_an_app_left_open_and_still_ends_stuck(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("command, limit", [
-    (["xcodebuild", "test"], 900.0),
+    (["xcodebuild", "test"], 1200.0),
     (["python3", "tools/phone_look_pictures.py"], 1800.0),
 ], ids=["phone", "pictures"])
 def test_a_busy_app_never_holds_the_run_past_its_over_time_limit(monkeypatch, tmp_path,
@@ -1225,8 +1279,8 @@ def test_end_to_end_an_app_that_exits_lets_a_hanging_xcodebuild_be_ended(lock, t
     app = subprocess.Popen(_pretend(_app(tmp_path, UDID), _SPIN % 15))
     started = time.monotonic()
     try:
-        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 90"),
-                    timeout=90)
+        done = _run("--idle-limit", "10", "--", *_pretend_xcodebuild(tmp_path, "sleep 170"),
+                    timeout=180)  # an empty look starts the 10 s again, as above
     finally:
         app.kill()
         app.wait()

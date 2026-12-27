@@ -1076,6 +1076,13 @@ class BoardVerbsMixin:
                 row["done_preview"] = True
                 seen_ids.add(row["id"])
                 cards.append(row)
+            road_ids = getattr(self, "_work_road_card_ids", None)
+            for cid in (road_ids() if road_ids is not None else ()):
+                row = None if cid in seen_ids else self._board.get(cid)
+                if row and row.get("column_name") == "done":
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             by_id = {c["id"]: c for c in cards if c.get("id")}
             # One reading of "which sessions can Dark Army still hear" for the whole
             # frame: per card it would be a set rebuilt thirty times, and two

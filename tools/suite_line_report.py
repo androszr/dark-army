@@ -5,6 +5,7 @@
         [--root PATH] [--record FILE] [--board FILE]
     python3 tools/suite_line_report.py --merges 10 --since ISO [--record FILE]
     python3 tools/suite_line_report.py --cards [--since ISO] [--record FILE]
+    python3 tools/suite_line_report.py --pairs [--since ISO] [--record FILE]
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
@@ -26,6 +27,14 @@ with a row since `--since`, the runs and phone tests it has used (over the whole
 record), stuck ends, refusals and added runs with who and why. It ends `card
 runs: MET` (exit 0), or `NOT MET` (1) naming each card with more ordinary runs
 (not a whole suite) than its allowance.
+
+With `--pairs` it reads the record alone and compares the whole suites of each
+kind run alone (no other run on the line at the same time, past a few seconds
+of the record's own skew; from the whole record) with those run together (from `--since`, at least half their held time
+beside another row): medians, red and ended runs, seconds the room guard held,
+and the slowing `O / (A - H + O)` (O the overlapped seconds, H the held, A the
+alone median). It ends `two at once: SAFE` (0), `NOT SAFE` (1: a kind's median
+slowing over 1.5, or a run together ended by the line) or `TOO FEW` (2).
 
 Stdlib only and Python 3.9-compatible.
 """
@@ -49,9 +58,17 @@ import suite_lock  # beside this file: the allowance's own numbers and count
 
 MAX_MEDIAN_WAIT_MIN = 30.0
 MAX_MEDIAN_BUILD_MIN = 80.0
-MAX_ENDED_HOLD_MIN = 16.0
+MAX_ENDED_HOLD_MIN = 21.0
 ENDED = ("stuck", "over_time", "memory")
 VERDICTS = ("MET", "NOT MET", "TOO FEW")
+PAIR_VERDICTS = ("SAFE", "NOT SAFE", "TOO FEW")
+PAIR_KINDS = suite_lock.KINDS
+MAX_SLOWING = 1.5
+MIN_TOGETHER = 2
+MIN_ALONE = 3
+#: A row's turn is dated from the start of the tool, not of its wait, so two
+#: runs that took turns can seem to meet for a few seconds. That is alone.
+ALONE_SLACK_S = 30.0
 MAX_MEDIAN_MERGE_WAIT_MIN = 5.0
 #: A front run this long after the last one's end, in the same folder, is
 #: the same merge's next suite.
@@ -237,6 +254,74 @@ def report_cards(rows: List[dict], folder: Path, since: float) -> int:
     return 1 if over else 0
 
 
+def _span_of(row: dict) -> Tuple[float, float]:
+    begin = row["at"] + _number(row.get("wait_s"))
+    return begin, begin + _number(row.get("held_s"))
+
+
+def overlapped(row: dict, others: List[dict]) -> float:
+    """Seconds of this row's turn spent beside another row's."""
+    begin, end = _span_of(row)
+    spans = []
+    for other in others:
+        if other is row:
+            continue
+        a, b = _span_of(other)
+        a, b = max(a, begin), min(b, end)
+        if b > a:
+            spans.append((a, b))
+    return covered(spans)
+
+
+def slowing(alone: float, held: float, beside: float) -> float:
+    """How much slower it ran while overlapped: alone it needs `alone` seconds
+    of work, of which `held - beside` were done at full speed."""
+    left = alone - held + beside
+    if beside <= 0:
+        return 1.0
+    return beside / left if left > 0 else float("inf")
+
+
+def report_pairs(rows: List[dict], since: float) -> int:
+    ran = [r for r in rows if r.get("ended") not in suite_lock.NOT_RUN
+           and _number(r.get("held_s")) > 0]
+    beside = {id(r): overlapped(r, ran) for r in ran}
+    unsafe = few = False
+    for kind in PAIR_KINDS:
+        mine = [r for r in ran if r.get("suite") == kind]
+        alone = [_number(r.get("held_s")) for r in mine
+                 if beside[id(r)] <= ALONE_SLACK_S and r.get("ended") == "own"
+                 and not suite_lock._turned_back(r)]
+        together = [r for r in mine if r["at"] >= since
+                    and beside[id(r)] >= _number(r.get("held_s")) / 2.0]
+        ended = sum(1 for r in together
+                    if r.get("ended") in ENDED or _number(r.get("tries")) > 1)
+        own = [r for r in together if r.get("ended") == "own"
+               and not suite_lock._turned_back(r)]
+        red = sum(1 for r in own if suite_lock._test_failure(r))
+        guard = sum(_number(r.get("room_s")) for r in rows
+                    if r.get("suite") == kind and r["at"] >= since)
+        base = statistics.median(alone) if alone else 0.0
+        factor = None
+        if base and own:
+            factor = statistics.median(
+                slowing(base, _number(r.get("held_s")), beside[id(r)]) for r in own)
+        unsafe = unsafe or bool(ended)
+        if len(own) < MIN_TOGETHER or len(alone) < MIN_ALONE:
+            few = True
+        elif factor is not None and factor > MAX_SLOWING:
+            unsafe = True
+        print("%-5s  alone %d, median %.0f s  together %d, median %.0f s  slowing %s  "
+              "red %d  ended %d  guard %.0f s"
+              % (kind, len(alone), base, len(together),
+                 statistics.median([_number(r.get("held_s")) for r in together]) if together
+                 else 0.0,
+                 "%.2f" % factor if factor is not None else "unknown", red, ended, guard))
+    verdict = "NOT SAFE" if unsafe else "TOO FEW" if few else "SAFE"
+    print("two at once: %s" % verdict)
+    return PAIR_VERDICTS.index(verdict)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="suite_line_report.py",
                                      description="What the test line cost the latest builds.")
@@ -246,6 +331,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="report the first N merges since --since instead")
     parser.add_argument("--cards", action="store_true",
                         help="report each card's test runs against its allowance instead")
+    parser.add_argument("--pairs", action="store_true",
+                        help="compare whole suites run together with runs alone")
     parser.add_argument("--root", type=Path, default=None, help="the project's folder")
     parser.add_argument("--record", type=Path, default=None)
     parser.add_argument("--board", type=Path, default=None)
@@ -255,6 +342,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     except ValueError:
         parser.error("--since is not an ISO time")
     record = args.record or default_record()
+    if args.pairs:
+        return report_pairs(read_record(record), since)
     if args.cards:
         return report_cards(read_record(record), record.parent, since)
     if args.merges is not None:

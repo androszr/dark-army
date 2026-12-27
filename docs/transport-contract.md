@@ -1298,6 +1298,10 @@ which account*).
 `_LOOPBACK_ONLY_SECTIONS`. Words, ids, counts and call `seq` only; at most eight
 calls a session; no timestamp, path, command or key.
 
+**The `work_road` section rides both sealed doors** (the phone's Dashboard,
+`docs/fleet-map-contract.md`, *The road*): in `_OMITTABLE_SECTIONS`. Card ids,
+titles, counts, times and Dark Army's own sentences; no path, command or key.
+
 **The local model rides the sealed doors in two places** (`docs/local-model.md`).
 `spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string
 is a 400, as `root` and `tool` are): the daemon re-checks its shape

@@ -380,7 +380,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie", "model_router", "local_split", "factory",
+    "magpie", "model_router", "local_split", "factory", "work_road",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -1185,6 +1185,11 @@ class ApiServer:
             # phone's two picture sites go through `phone_picture`.
             "fleet_activity": self._daemon.fleet_activity_snapshot()
             if hasattr(self._daemon, "fleet_activity_snapshot") else {},
+            # Where each project's work waits, stage by stage: counts, card
+            # ids and titles, when each began to wait and the words both
+            # apps draw (`work_road.py`). No path or command rides here.
+            "work_road": self._daemon.work_road_snapshot()
+            if hasattr(self._daemon, "work_road_snapshot") else {},
             # Today's spend at API prices for the panel's dashboard
             # (`spend_today.py`), composed on the executor and memoised.
             # `available` is stated; loopback-only, like `fleet_activity`.

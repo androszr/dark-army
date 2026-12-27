@@ -68,8 +68,10 @@ def test_one_sheet_and_one_full_screen_terminal():
     # both half sheets that are not routes.
     # Two more since 25 Dec 2026, both half sheets that are not routes: one
     # flag's facts under Advanced, and a rebuild's steps.
+    # And one stage of the Dashboard's road, a half sheet too (26 Dec 2026).
     assert sorted(sheets) == ["BobPhoneApp.swift", "BobPhoneApp.swift",
                               "CommView.swift", "CommView.swift",
+                              "DashboardView.swift",
                               "FlagsView.swift", "LookPress.swift",
                               "PhoneTopBar.swift", "PhoneTopBar.swift",
                               "RebuildView.swift"]

@@ -171,6 +171,7 @@ from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_review_batch import ReviewBatchMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_work_road import WorkRoadMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
@@ -2157,7 +2158,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 FactoryMixin, FactoryFixMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
-                ReviewBatchMixin):
+                ReviewBatchMixin, WorkRoadMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -12749,6 +12750,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The model router's reading, only while switched on
         # (`model_router_snapshot`).
         self._router_refresh()
+        # Where each project's work waits, memoised (`work_road_snapshot`).
+        self._work_road_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:

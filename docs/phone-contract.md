@@ -989,6 +989,9 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   Allow and Deny still ask when their hold ends (step 4). Leaving the app,
   `RemoteAuth.passedAtLeaving` keeps the pass for a held press that goes
   through `enqueue`; `enqueueHeld` needs none.
+- **The Dashboard's road** stands under the asks: where work waits, top to
+  bottom; a stage opens `RoadStageSheet`, which opens cards and the Board and
+  sends nothing (`docs/fleet-map-contract.md`, *The road*).
 - **The Dashboard** shows the pressed asks, the lead ask's card, then up to
   five rows and "All in Needs you"; with nothing waiting it offers the
   finished cards to decide on. While the Mac is silent the last picture is

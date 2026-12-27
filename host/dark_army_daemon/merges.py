@@ -40,8 +40,8 @@ MERGE_CHECK_SCRIPT = ".dark-army/merge-check.sh"
 #: The checks' whole budget (a project's test suite).
 MERGE_CHECK_TIMEOUT_SECONDS = 1800.0
 #: The limit on Dark Army's own landing check: a backstop above the two budgets
-#: `tools/landing_check.py` keeps itself (3600 s waiting in the test queue,
-#: 1800 s testing), with 600 s for git, picking a phone and ending runs.
+#: `tools/landing_check.py` keeps itself (3000 s waiting in the test queue,
+#: 2400 s testing), with 600 s for git, picking a phone and ending runs.
 LANDING_CHECK_TIMEOUT_SECONDS = 6000.0
 #: How much of the check script's output the log keeps.
 MAX_MERGE_LOG_BYTES = 256_000
