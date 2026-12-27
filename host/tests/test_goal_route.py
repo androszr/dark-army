@@ -728,3 +728,41 @@ async def test_a_route_with_one_big_step_files_nothing_and_names_it(
     assert [c for c in store.cards() if c["goal_id"] == goal["id"]] == []
     assert ("autopilot_route_filed", {"status": "refused_size", "count": 0,
                                       "removed": 0}) in d.events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raised, filed", [(True, True), (False, False)])
+async def test_card_limit_of_the_goal_bounds_the_route(board_daemon, raised,
+                                                       filed):
+    d, store, root = board_daemon
+    goal = _goal_card(store, root)
+    for n in range(38):
+        store.create({"title": f"old {n}", "goal_id": goal["id"],
+                      "root": str(root)})
+    if raised:
+        store.set_goal_card_limit(goal["id"], 60)
+    before = len(store.cards())
+    reply = await _route(d, _steps(_plans(root, 3)))
+    assert reply["ok"] is filed, reply
+    assert len(store.cards()) == before + (3 if filed else 0)
+    if not filed:
+        assert "may file 40" in reply["detail"]
+        assert [(k, f["status"]) for k, f in d.events] == [
+            ("autopilot_route_filed", "refused_cap")]
+
+
+def test_card_limit_the_store_refuses_past_max_children(tmp_path):
+    store = BoardStore(tmp_path / "board.db")
+    store.connect()
+    try:
+        goal, _ = store.create({"title": "G", "kind": "goal",
+                                "column_name": "in_progress", "root": "/r"})
+        steps = [{"key": f"k{i}", "title": f"t{i}", "summary": "",
+                  "plan": f"/r/{i}.md", "depends_on": []} for i in range(3)]
+        result, words = store.file_route(goal["id"], "/r", steps, [], "s1",
+                                         NOW, max_children=2)
+        assert result is None
+        assert words == goals.limit_refusal(0, 3, "the route", 2)
+        assert len(store.cards()) == 1
+    finally:
+        store.close()

@@ -73,15 +73,16 @@ def test_the_daemon_publishes_it_on_finished_rows_only():
 
 
 def test_both_clients_decode_and_draw_it_the_same_way():
-    for models, table in (
-        (ROOT / "ios" / "BobPhone" / "Models.swift",
-         ROOT / "ios" / "BobPhone" / "ProcessTable.swift"),
-        (ROOT / "panel" / "Sources" / "BobPanel" / "Models.swift",
-         ROOT / "panel" / "Sources" / "BobPanel" / "ProcessTable.swift"),
-    ):
+    panel = ROOT / "panel" / "Sources" / "BobPanel"
+    phone = ROOT / "ios" / "BobPhone"
+    for models in (phone / "Models.swift", panel / "Models.swift"):
         m = models.read_text()
         assert 'case finishWord = "finish_word"' in m, models
         assert 'finishWord = c.value(.finishWord, "")' in m, models
-        t = table.read_text()
-        assert ('case .finished: return agent.finishWord.isEmpty '
-                '? "done" : agent.finishWord') in t, table
+    assert ('case .finished: return agent.finishWord.isEmpty '
+            '? "done" : agent.finishWord') in (panel / "ProcessTable.swift").read_text()
+    # Agents says the word in plain English (`AgentsRules.finished`).
+    assert "finishWord: agent.finishWord" in (phone / "FleetView.swift").read_text()
+    rules = (phone / "AgentsRules.swift").read_text()
+    for word in ('"cut"', '"lost"', '"end"', '"Done"'):
+        assert word in rules, word

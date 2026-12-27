@@ -524,12 +524,14 @@ final class DaemonClient: ObservableObject {
         case .fleetActivity: target.fleetActivity = source.fleetActivity
         case .spend: target.spend = source.spend
         case .localModel: target.localModel = source.localModel
+        case .workRoad: target.workRoad = source.workRoad
         case .flags: target.flags = source.flags
         case .accounts: target.accounts = source.accounts
         case .maintenance: target.maintenance = source.maintenance
         case .settingAsks: target.settingAsks = source.settingAsks
         case .modelRouter: target.modelRouter = source.modelRouter
         case .localSplit: target.localSplit = source.localSplit
+        case .factory: target.factory = source.factory
         }
     }
 

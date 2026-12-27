@@ -40,8 +40,8 @@ MERGE_CHECK_SCRIPT = ".dark-army/merge-check.sh"
 #: The checks' whole budget (a project's test suite).
 MERGE_CHECK_TIMEOUT_SECONDS = 1800.0
 #: The limit on Dark Army's own landing check: a backstop above the two budgets
-#: `tools/landing_check.py` keeps itself (3600 s waiting in the test queue,
-#: 1800 s testing), with 600 s for git, picking a phone and ending runs.
+#: `tools/landing_check.py` keeps itself (3000 s waiting in the test queue,
+#: 2400 s testing), with 600 s for git, picking a phone and ending runs.
 LANDING_CHECK_TIMEOUT_SECONDS = 6000.0
 #: How much of the check script's output the log keeps.
 MAX_MERGE_LOG_BYTES = 256_000
@@ -352,6 +352,35 @@ REVIEW_RESUMED_ORDERS = (
     "An earlier review of this card stopped on a usage limit before a "
     "verdict. Look at any uncommitted edits in this folder first, and keep "
     "and commit what is right.")
+
+
+#: What a Review & merge helper hears, in its own terminal, when its answer
+#: cannot be used as it stands; it answers again there.
+REVIEW_FORM_REFUSAL = (
+    "nothing was stored yet: your SHIP left out {0}. Answer again with the "
+    "whole form directly under the VERDICT line")
+REVIEW_NO_VERDICT_REFUSAL = (
+    "nothing was stored yet: the first line of your answer must be `VERDICT: "
+    "SHIP` or `VERDICT: STOP` and the reason. Answer again")
+#: How often one review is sent back for that; the next answer stands.
+REVIEW_FORM_TRIES = 2
+
+
+def answer_unusable(text) -> str:
+    """Why a Review & merge answer has to be given again, or `""`. Pure."""
+    verdict = parse_verdict(text)
+    if not verdict:
+        return REVIEW_NO_VERDICT_REFUSAL
+    missing = parse_rubric(text)[1] if verdict == "ship" else ()
+    return REVIEW_FORM_REFUSAL.format(", ".join(missing)) if missing else ""
+
+
+#: Added when the reviewer of the round before is opened again.
+REVIEW_CONTINUED_ORDERS = (
+    "This is your own review of this branch, continued: you gave it that SHIP "
+    "earlier in this conversation. Start from what you already know, and do "
+    "not repeat the parts of the review that still stand.")
+CHECKS_RED_NOTE = "the project's own checks failed on the merge commit. {0}"
 
 
 def unjudged_cause(note) -> str:

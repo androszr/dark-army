@@ -77,6 +77,9 @@ extension DaemonClient {
         /// Whether a Lead may plan, make and commit a small change on main
         /// in one run. Off unless the daemon says otherwise.
         var fastTrack = false
+        /// Whether the Delivery Lead may put its own checked repairs on main.
+        /// Off unless the daemon says otherwise.
+        var factoryFixes = false
         /// The repo-economy switches: learned command facts, the stuck-turn
         /// watch and unused-tool-server suggestions are on; the nudge, which
         /// sends a session a message, is off until the person turns it on.
@@ -116,6 +119,10 @@ extension DaemonClient {
         /// (`deploys.rerun_rule`), 0 to 3; 0 is off. An older menu bar
         /// omits the key and the row draws the default, 2.
         var deployCiReruns = 2
+        /// How many big test runs may go side by side on this Mac, 1 or 2
+        /// (`tools/suite_lock.py`). An older menu bar omits the key and the
+        /// row draws the default, 2.
+        var suiteParallel = 2
         /// The battery level the paired phone is buzzed at, once per
         /// discharge. 0 is off; an older menu bar omits the key and the row
         /// draws Off.
@@ -308,6 +315,7 @@ extension DaemonClient {
             if let v = raw["limit_resume"] as? Bool { limitResume = v }
             if let v = raw["chief_rebuilds"] as? Bool { chiefRebuilds = v }
             if let v = raw["fast_track"] as? Bool { fastTrack = v }
+            if let v = raw["factory_fixes"] as? Bool { factoryFixes = v }
             if let v = raw["repo_facts_enabled"] as? Bool { repoFactsEnabled = v }
             if let v = raw["stuck_turn_enabled"] as? Bool { stuckTurnEnabled = v }
             if let v = raw["tool_suggestions_enabled"] as? Bool { toolSuggestionsEnabled = v }
@@ -323,6 +331,7 @@ extension DaemonClient {
             if let v = raw["board_parallel"] as? Int { boardParallel = v }
             if let v = raw["board_load_ceiling"] as? Int { boardLoadCeiling = v }
             if let v = raw["deploy_ci_reruns"] as? Int { deployCiReruns = v }
+            if let v = raw["suite_parallel"] as? Int { suiteParallel = v }
             if let v = raw["battery_buzz_percent"] as? Int { batteryBuzzPercent = v }
             if let v = raw["default_tool"] as? String, !v.isEmpty { defaultTool = v }
             if let v = raw["helpers_local_model"] as? String { helpersLocalModel = v }

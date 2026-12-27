@@ -51,6 +51,8 @@ EFFORTS = ("S", "M", "L")
 #: seriously (a new way for Dark Army to work), `feature` one capability,
 #: `polish` a small touch a person notices (a word, a default, a shortcut).
 KINDS = ("direction", "feature", "polish")
+#: What a daily brief calls an idea: worth a plan now, or worth keeping.
+BARS = ("must", "nice")
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}\Z")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}\Z")
 
@@ -284,6 +286,12 @@ def parse(obj):
                 idea.get("intended_benefit") or "").strip(),
             "success_criterion": str(
                 idea.get("success_criterion") or "").strip(),
+            # A daily brief's idea (`docs/scout-agent.md`) names its own
+            # source and whether it is a must-steal; "" everywhere else.
+            "bar": idea.get("bar") if idea.get("bar") in BARS else "",
+            "url": idea.get("url") if _url_ok(idea.get("url")) else "",
+            "source_title": _text(idea.get("source_title"), 1,
+                                  MAX_SOURCE_TITLE) or "",
         })
         if len(ideas) >= MAX_IDEAS:
             break

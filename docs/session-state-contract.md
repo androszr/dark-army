@@ -284,6 +284,13 @@ nothing from the menu bar, spawns nothing, reads no file); the daemon half is
   `action_interrupted` and recovery never repeats a step; the person may see
   two rows and closes one (`test_crash_points.py`).
 
+## Scout's lines
+
+The eighth place: at most one line a day naming what Dark Army collected, and
+one for each reading he asked for that has finished, typed into his own tab
+while it is idle with an empty input line (`_scout_flush`,
+`docs/scout-agent.md`). Behind the same kill switch as a start.
+
 ## The Lead lines of the Chief Agent's place
 
 The seventh place (the Chief Agent's briefing) covers, beside the briefing
@@ -303,6 +310,12 @@ minutes with nothing left, `close_mission_tab` for an extra tab or the
 `/clear` for the main one. All of it stops while the Chief Agent is not
 running except a hand-off already given, and never touches a tab the person
 typed into (`docs/chief-agent.md`, *A new job starts afresh*).
+
+And it covers Dark Army's lines into the Delivery Lead's own tab
+(`daemon_factory.py`): a step that stays stuck, a fix's outcome, a measured
+result and the day's report, each once, only while that tab is free, by the
+hand-off path. Dark Army never opens the tab for one
+(`docs/delivery-lead.md`).
 
 ## Alerts
 
