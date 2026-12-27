@@ -178,6 +178,33 @@ final class BoardDeltaApplyTests: XCTestCase {
         XCTAssertEqual(held.missing(in: "prep", project: ""), .none)
     }
 
+    func testALeftOutCardStandsWhereTheMacHasIt() throws {
+        let held = try board(#"""
+        {"available": true, "cards": [{"id": "a", "column_name": "prep"},
+                                      {"id": "b", "column_name": "prep"}]}
+        """#).cards
+        let rows = try board(#"""
+        {"available": true, "cards": [{"id": "x", "column_name": "prep"},
+                                      {"id": "y", "column_name": "prep"},
+                                      {"id": "z", "column_name": "prep"}]}
+        """#).cards
+        let all = CardsLeftOut.placed(rows, among: held, places: ["x": 0, "y": 1])
+        XCTAssertEqual(all.map(\.id), ["x", "a", "y", "b", "z"])
+    }
+
+    func testDoneReadToItsEndNoLongerCountsAsArriving() throws {
+        var held = try board(#"""
+        {"available": true, "counts": {"done": 1200},
+         "cards": [{"id": "d", "column_name": "done"}]}
+        """#)
+        XCTAssertTrue(held.isStillArriving)
+        held.doneReadEnded = true
+        XCTAssertFalse(held.isStillArriving)
+        XCTAssertTrue(held.isMissingCards, "a missing card is still not a gone one")
+        XCTAssertEqual(BoardStageRule.empty(.done, elsewhere: true, done: .onMac).title,
+                       "Older finished cards are on your Mac.")
+    }
+
     func testAnOlderMacsMissingCardsAreSaidWithoutAProjectsNumber() throws {
         let old = try board(#"""
         {"available": true, "cards_withheld": 9, "counts": {"prep": 9}, "cards": []}

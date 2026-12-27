@@ -95,6 +95,10 @@ def test_the_decide_rule_has_all_three_answers():
     assert "static func decideDone(" in text
     assert "static func spliceDone(" in text
     assert "doneArchiveCoalesce" in text
+    # A long column is many pages: read again less often, and kept on screen
+    # until then unless a card left it.
+    assert "doneArchiveState == .failed || doneArchivePages > 1" in text
+    assert "case .dropAndRefresh where doneArchivePages > 1" in text
 
 
 def test_the_done_page_says_loading_and_failed():

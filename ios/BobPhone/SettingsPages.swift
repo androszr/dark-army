@@ -213,12 +213,15 @@ struct ConnectionDetailsPage: View {
                     }
                 }
             }
-            if unsent > 0, outbox != nil {
+            // Older refused messages and presses still landing are on the list
+            // too, though they do not count as unsent.
+            if let outbox, !receipts.queueRows.isEmpty || !outbox.entries.isEmpty {
                 LookCard {
                     LookRow(symbol: "tray.and.arrow.up",
-                            title: SettingsRules.unsentLine(unsent),
+                            title: SettingsRules.pressesLine(unsent: unsent),
                             detail: "See them, send again or throw away",
-                            opens: { showingUnsent = true }, tone: .warning)
+                            opens: { showingUnsent = true },
+                            tone: unsent > 0 ? .warning : .plain)
                 }
             }
             linkTiming

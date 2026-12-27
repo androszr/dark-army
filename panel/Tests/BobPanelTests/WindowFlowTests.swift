@@ -145,6 +145,8 @@ final class WindowFlowTests: XCTestCase {
 
     private func mountEveryKind() throws {
         try mount(width: 1_440, height: 2_600)
+        client.snapshot.fleetActivity = FleetActivitySection(
+            available: true, stations: [FleetStation(id: "files", label: "files")])
         client.snapshot.mission.available = true
         client.snapshot.mission.alive = true
         client.snapshot.mission.sessionId = "s-main"
@@ -178,15 +180,53 @@ final class WindowFlowTests: XCTestCase {
     /// `open ↗` on a processes row, clicked as a person would: the row reads
     /// as one element, so the small button is looked for along its first line.
     private func clickOpen(_ name: String) -> Bool {
-        guard let row = window.elements().first(where: {
-            (($0.accessibilityLabel?() ?? nil) ?? "").hasPrefix("\(name), ")
-        }), let frame = place(row) else { return false }
-        for x in stride(from: 90.0, through: 330, by: 16) {
+        var found: CGRect?
+        PumpWait.until(timeout: 5, step: 0.05) {
+            found = window.elements().first {
+                (($0.accessibilityLabel?() ?? nil) ?? "").hasPrefix("\(name), ")
+            }.flatMap(place)
+            return found != nil
+        }
+        guard let frame = found else { return missed("no row") }
+        for x in stride(from: 120.0, through: 300, by: 16) {
             window.click(atTopLeft: CGPoint(x: frame.minX + x, y: frame.minY + 13))
-            window.settle(0.05)
             if nav.spot != WindowSpot(.dashboard) { return true }
         }
+        return missed("the row at \(frame) opened nothing")
+    }
+
+    /// Why the last press found nothing, said in the failure.
+    private var why = ""
+
+    /// Notes what the processes box drew, and where.
+    private func missed(_ reason: String) -> Bool {
+        let rows = window.elements().compactMap { element -> String? in
+            guard let label = element.accessibilityLabel?() ?? nil, label.contains("of one core")
+            else { return nil }
+            let actions = (element.accessibilityCustomActions?() ?? nil) ?? []
+            return "\(label) \(place(element) ?? .zero) \(actions.map(\.name))"
+        }
+        why = "\(reason); drawn: \(rows)"
         return false
+    }
+
+    /// Press the first element that matches, as soon as it is drawn.
+    private func pressSoon(_ matches: (String) -> Bool) -> Bool {
+        PumpWait.until(timeout: 5, step: 0.05) { window.press(matches) }
+    }
+
+    /// Wait for the window to be at the session named, then say where it is.
+    private func expect(_ one: Named, _ what: String) {
+        PumpWait.until(timeout: 3) {
+            one.tab.map { nav.spot == WindowSpot(one.place) && MissionTabChoice.shared.selected == $0 }
+                ?? (nav.spot.agent == one.session)
+        }
+        if let tab = one.tab {
+            XCTAssertEqual(nav.spot, WindowSpot(one.place), what)
+            XCTAssertEqual(MissionTabChoice.shared.selected, tab, what)
+        } else {
+            XCTAssertEqual(nav.spot.agent, one.session, what)
+        }
     }
 
     /// The middle of a box's title, whose words are its accessibility value.
@@ -213,32 +253,30 @@ final class WindowFlowTests: XCTestCase {
                   _ info: [String: Any]? = nil) {
             NotificationCenter.default.post(name: name, object: object, userInfo: info)
         }
-        let ways: [(way: String, from: WindowPlace, press: (Named) throws -> Bool)] = [
-            ("using this Mac", .dashboard, { one in
+        // A Lead in an extra tab, a standing agent and a card agent: the kinds
+        // a press tells apart. `a link` alone walks every place.
+        let some = Self.named.filter { ["Charlie", "Chiefly", "Cardy"].contains($0.name) }
+        let ways: [(way: String, from: WindowPlace, who: [Named], press: (Named) throws -> Bool)] = [
+            ("using this Mac", .dashboard, some, { one in
                 self.client.snapshot.vitals = try DemoShotsTests.decode([
                     "available": true,
                     "top": [["session_id": one.session, "cpu_pct": 9, "cpu_core_pct": 90,
                              "ram_mb": 400, "processes": 3]],
                 ], as: VitalsSection.self)
-                self.window.settle(0.2)
-                let pressed = self.window.press { $0.hasPrefix("\(one.name), ") && $0.contains("of one core") }
-                self.client.snapshot.vitals = VitalsSection()
-                return pressed
+                defer { self.client.snapshot.vitals = VitalsSection() }
+                return self.pressSoon { $0.hasPrefix("\(one.name), ") && $0.contains("of one core") }
             }),
-            ("what is using this Mac", .dashboard, { one in
-                CensusProtocol.sessions = [one.session]
-                self.client.visible = false
-                self.window.settle(0.1)
-                self.client.visible = true
-                guard PumpWait.until({ self.window.words().contains("what is using this Mac") })
-                else { return false }
-                self.window.click(atTopLeft: try XCTUnwrap(self.heading("what is using this Mac")))
-                self.window.settle(0.3)
-                defer { CensusProtocol.sessions = [] }
+            ("what is using this Mac", .dashboard, some, { one in
+                var title: CGPoint?
+                PumpWait.until(timeout: 5, step: 0.05) {
+                    title = self.heading("what is using this Mac")
+                    return title != nil
+                }
+                self.window.click(atTopLeft: try XCTUnwrap(title))
                 return self.clickOpen(one.name)
             }),
             // Its row alone is on the fleet, stopped at a prompt.
-            ("the waiting list", .library, { one in
+            ("the waiting list", .library, [Self.named[0]] + some, { one in
                 let kept = self.client.snapshot
                 var asking = kept
                 asking.board.cards = []
@@ -252,68 +290,67 @@ final class WindowFlowTests: XCTestCase {
                     "tool_name": "Bash",
                 ], as: PermissionPrompt.self)]
                 self.client.snapshot = asking
-                self.window.settle(0.2)
-                self.press(.window(.nextWaiting))
+                PumpWait.turn(0.1)
+                self.keys.send(.window(.nextWaiting))
                 self.client.snapshot = kept
                 return true
             }),
-            ("the Map", .dashboard, { one in
-                self.window.press { $0.contains("\(one.name), ") && !$0.contains("of one core") }
+            ("the Map", .dashboard, some, { one in
+                self.pressSoon { $0.contains("\(one.name), ") && !$0.contains("of one core") }
             }),
-            ("a banner", .library, { one in self.focus.send(one.session); return true }),
-            ("a link", .library, { one in requestShowSession(one.session); return true }),
-            ("a jump to its terminal", .history, { one in
+            ("a banner", .library, some, { one in self.focus.send(one.session); return true }),
+            ("a link", .library, Self.named, { one in requestShowSession(one.session); return true }),
+            ("a jump to its terminal", .history, some, { one in
                 post(.panelShowSession, one.session, ["terminal": true]); return true
             }),
-            ("the collaboration map", .board, { one in
+            ("the collaboration map", .board, some, { one in
                 post(.panelShowSession, one.session, ["provider": "claude", "helper": ""]); return true
             }),
-            ("Find anything", .library, { one in
-                self.press(.window(.find))
-                guard let field = self.window.window.firstResponder as? NSTextView else { return false }
+            ("Find anything", .library, some, { one in
+                self.keys.send(.window(.find))
+                guard PumpWait.until(timeout: 5, {
+                    self.window.window.firstResponder is NSTextView
+                }), let field = self.window.window.firstResponder as? NSTextView else { return false }
                 field.insertText(one.name, replacementRange: NSRange(location: 0, length: 0))
-                self.window.settle(0.3)
-                CommandPaletteKeys.perform(.choose)
                 self.window.settle(0.1)
+                CommandPaletteKeys.perform(.choose)
+                self.window.settle(0)
                 // Nothing found leaves the list open: shut it, or the next
                 // Find would.
                 if CommandPaletteKeys.isOpen { CommandPaletteKeys.perform(.close) }
                 return true
             }),
         ]
-        for (way, from, act) in ways {
-            for one in Self.named {
+        for (way, from, who, act) in ways {
+            // The large box stands in for the small one once it is answered.
+            CensusProtocol.sessions = way == "what is using this Mac" ? who.map(\.session) : []
+            for one in who {
+                // Off the page first, so each press meets it freshly opened.
+                nav.go(from == .library ? .history : .library)
+                PumpWait.turn(0.05)
                 nav.go(from)
-                window.settle(0.2)
+                PumpWait.turn(0.05)
                 MissionTabChoice.shared.selected = "delivery"
                 let what = "\(way): \(one.name)"
-                XCTAssertTrue(try act(one), "\(what) could not be pressed")
-                window.settle(0.3)
-                if let tab = one.tab {
-                    XCTAssertEqual(nav.spot, WindowSpot(one.place), what)
-                    XCTAssertEqual(MissionTabChoice.shared.selected, tab, what)
-                } else {
-                    XCTAssertEqual(nav.spot.agent, one.session, what)
-                }
+                why = ""
+                let pressed = try act(one)
+                XCTAssertTrue(pressed, "\(what) could not be pressed. \(why)")
+                expect(one, what)
             }
         }
+        CensusProtocol.sessions = []
 
         // The tiles beside the Chief Agent: everybody but himself.
         if !nav.column.isOpen(.chief) { nav.column.toggle(.chief, overlay: false) }
         ChiefTeamChoice.shared.openBands = Set(FleetTileBand.allCases)
         defer { ChiefTeamChoice.shared.openBands = [] }
-        for one in Self.named where one.tab != "chief" {
+        // A tile tells a Lead, a Support Agent and any other session apart.
+        for one in Self.named where ["Charlie", "Helpdesk", "Scoutly", "Cardy"].contains(one.name) {
             nav.go(.chief)
             MissionTabChoice.shared.selected = "chief"
-            window.settle(0.4)
-            XCTAssertTrue(window.press { $0.hasPrefix("\(one.name), ") }, "tile: \(one.name)")
-            window.settle(0.3)
-            if let tab = one.tab {
-                XCTAssertEqual(nav.spot, WindowSpot(one.place), "tile: \(one.name)")
-                XCTAssertEqual(MissionTabChoice.shared.selected, tab, "tile: \(one.name)")
-            } else {
-                XCTAssertEqual(nav.spot.agent, one.session, "tile: \(one.name)")
-            }
+            PumpWait.turn(0.05)
+            XCTAssertTrue(pressSoon { $0.hasPrefix("\(one.name), ") }, "tile: \(one.name)")
+            expect(one, "tile: \(one.name)")
         }
 
         // The talk bubble: the words went to the main Lead, or to the Chief.
@@ -321,7 +358,7 @@ final class WindowFlowTests: XCTestCase {
             nav.go(.library)
             MissionTabChoice.shared.selected = "delivery"
             post(.panelOpenComm, whom)
-            window.settle(0.3)
+            PumpWait.until(timeout: 3) { nav.spot == WindowSpot(place) }
             XCTAssertEqual(MissionTabChoice.shared.selected, tab)
             XCTAssertEqual(nav.spot, WindowSpot(place))
         }
@@ -349,11 +386,13 @@ final class WindowFlowTests: XCTestCase {
         requestShowSession("s-charlie")
         window.settle(0.3)
         XCTAssertFalse(window.words().contains(closed))
+        XCTAssertTrue(nav.commandState.closableTab)
         nav.go(.history)
         close("charlie")
         press(.window(.back))
         XCTAssertEqual(nav.spot, WindowSpot(.leads))
         XCTAssertTrue(window.words().contains(closed))
+        XCTAssertFalse(nav.commandState.closableTab, "⌘W aims at no other Lead")
         // …and so does one that closes while it is on show.
         requestShowSession("s-support")
         window.settle(0.3)

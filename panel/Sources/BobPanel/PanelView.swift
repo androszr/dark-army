@@ -1656,7 +1656,13 @@ struct PanelView: View {
         }
     }
 
-    /// Drawn in place of the conversation, so no composer is on screen.
+    private var closedOnShow: Bool {
+        Self.conversationClosed(at: nav.spot.place, chosen: leadSelected,
+                                mission: client.snapshot.mission)
+    }
+
+    /// Drawn in place of the conversation, so no composer is on screen and
+    /// ⌘W aims at no tab.
     private var closedConversation: some View {
         let place = nav.spot.place
         let lead = place == .leads
@@ -2006,9 +2012,7 @@ struct PanelView: View {
                               mission: {
                                   if nav.spot.place == .scout {
                                       scoutPlace
-                                  } else if Self.conversationClosed(
-                                      at: nav.spot.place, chosen: leadSelected,
-                                      mission: snapshot.mission) {
+                                  } else if closedOnShow {
                                       closedConversation
                                   } else {
                                       missionColumn
@@ -2217,6 +2221,7 @@ struct PanelView: View {
         guard terminalsOpen, !terminalsShowGit else { return false }
         if terminalsMission {
             let mission = client.snapshot.mission
+            guard !closedOnShow else { return false }
             let id = MissionTabRules.selection(leadSelected, tabs: mission.tabs)
             return !id.isEmpty && !mission.tabs.contains { $0.id == id && ($0.chief || $0.delivery) }
         }
@@ -2237,6 +2242,7 @@ struct PanelView: View {
               // A question over a rename field would not show.
               sessionDesk.renaming == nil, leadDesk.renaming == nil else { return }
         if terminalsMission {
+            guard !closedOnShow else { return }
             leadDesk.requestCloseByKey()
         } else if let sid = shownTerminal {
             askClose(sid, byKey: true)

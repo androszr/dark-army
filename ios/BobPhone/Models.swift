@@ -2548,6 +2548,14 @@ extension Board {
         ["prep", "backlog", "done"].contains { missing(in: $0, project: "") != .none }
     }
 
+    /// The same, without the finished cards past the Mac's own limit once
+    /// the read of Done has ended: those never come.
+    var isStillArriving: Bool {
+        ["prep", "backlog", "done"].contains {
+            !($0 == "done" && doneReadEnded) && missing(in: $0, project: "") != .none
+        }
+    }
+
     /// The project of every open card not here yet, once per card, for the
     /// project row's numbers.
     var missingOpenProjects: [String] {
@@ -2566,8 +2574,11 @@ struct CardsLeftOut: Decodable, Equatable {
     var token = ""
     /// Project, then the daemon's column id.
     var counts: [String: [String: Int]] = [:]
+    /// For each of them, in `open_cards` order, how many of the cards that
+    /// did arrive stand before it in the Mac's order.
+    var places: [Int] = []
 
-    enum CodingKeys: String, CodingKey { case token, counts }
+    enum CodingKeys: String, CodingKey { case token, counts, places }
 
     init() {}
 
@@ -2575,6 +2586,25 @@ struct CardsLeftOut: Decodable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         token = c.value(.token, "")
         counts = c.value(.counts, [:])
+        places = c.value(.places, [])
+    }
+
+    /// `rows` put among the cards that arrived, each where the Mac has it. A
+    /// row with no known place goes last.
+    static func placed(_ rows: [BoardCard], among cards: [BoardCard],
+                       places: [String: Int]) -> [BoardCard] {
+        var before: [Int: [BoardCard]] = [:]
+        for row in rows {
+            let place = min(max(0, places[row.id] ?? cards.count), cards.count)
+            before[place, default: []].append(row)
+        }
+        var out: [BoardCard] = []
+        out.reserveCapacity(cards.count + rows.count)
+        for (index, card) in cards.enumerated() {
+            out += before[index] ?? []
+            out.append(card)
+        }
+        return out + (before[cards.count] ?? [])
     }
 
     static func tally(_ cards: [BoardCard]) -> [String: [String: Int]] {
@@ -3060,6 +3090,9 @@ struct Board: Decodable {
     /// How many of those this phone has fetched and folded into `cards`.
     /// Never on the wire.
     var leftOutHere: [String: [String: Int]] = [:]
+    /// The phone's read of Done has ended, so a finished card still missing
+    /// is past the Mac's limit. Never on the wire.
+    var doneReadEnded = false
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
