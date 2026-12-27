@@ -458,14 +458,17 @@ class HandoffVerbsMixin:
             record = self._lead_act_record(session_id, action, card, args)
             why = self._lead_may_deliver(record, card)
             if why:
+                match = self._lead_refusal_match(record, why, card)
                 if action == "message":
-                    self._lead_message_refused(record, why, by_chief)
+                    self._lead_message_refused(record, why, by_chief,
+                                               match.rule)
                 else:
-                    self._lead_log_refusal(record, why)
+                    self._lead_log_refusal(record, why, match.rule)
                 no_dialog = (action == "pick" and why == "changed"
                              and not record["dialog"])
                 return plain(False, NO_DIALOG_REFUSAL if no_dialog
-                             else lead_route.refusal_words(why), title, via)
+                             else lead_route.refusal_words(why, match.words),
+                             title, via)
         if action in ("start", "start_new_tab"):
             ok, detail = await self.dispatch_card(
                 card_id, **({"own_terminal": True}
@@ -567,13 +570,14 @@ class HandoffVerbsMixin:
         return True, f"this goal may now file {limit} cards; it has {count}"
 
     def _lead_message_refused(self, record: dict, why: str,
-                              by_chief: bool) -> None:
+                              by_chief: bool, rule: str = "") -> None:
         """A message refused at the press: logged and counted, never its
         words."""
-        self._lead_log_refusal(record, why)
+        self._lead_log_refusal(record, why, rule)
         self.track_event("lead_message_refused", {
             "target": record.get("target") or lead_route.TARGETS[0],
-            "by": "chief" if by_chief else "lead", "why": why})
+            "by": "chief" if by_chief else "lead", "why": why,
+            "rule": rule or "none"})
 
     async def _handoff_pick(self, picks, record: dict) -> tuple:
         """Pick the options of the question dialog the card's session is

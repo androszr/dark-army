@@ -1381,7 +1381,9 @@ def closing_words(transcript_path: str) -> str:
 def standing_closing(transcript_path: str) -> Optional[str]:
     """The closing message of the stop standing **now**, or `None` when it
     cannot be told: unreadable, cut, or followed by anything the turn did
-    since (a tool call, a prompt). `closing_words` walks past all of those."""
+    since (a tool call, a prompt). `closing_words` walks past all of those.
+    The records a compaction or a local command writes are walked past here
+    too: they ask the agent nothing."""
     if not transcript_path:
         return None
     tail = _read_tail_bytes(transcript_path, CLOSING_TAIL_BYTES)
@@ -1401,6 +1403,8 @@ def standing_closing(transcript_path: str) -> Optional[str]:
         if obj.get("isMeta") or obj.get("isSidechain"):
             continue
         if kind == "user":
+            if _is_local_record(obj):
+                continue
             return None
         if kind != "assistant":
             continue
@@ -1416,6 +1420,85 @@ def standing_closing(transcript_path: str) -> Optional[str]:
         if text:
             return text
     return None
+
+
+def _is_local_record(obj: dict) -> bool:
+    """A `user` record that sends the agent nothing: a compaction's summary,
+    a built-in command's echo or its output."""
+    if obj.get("isCompactSummary"):
+        return True
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    text = content if isinstance(content, str) else ""
+    if isinstance(content, list):
+        text = next((str(i.get("text") or "") for i in content
+                     if isinstance(i, dict) and i.get("type") == "text"), "")
+    lead = text.lstrip()
+    if lead.startswith("<local-command-"):
+        return True
+    if lead.startswith(_COMMAND_ECHO_PREFIXES):
+        name = _COMMAND_NAME_RE.search(lead)
+        return bool(name) and name.group(1).lower() in _LOCAL_COMMANDS
+    return False
+
+
+#: The longest transcript `turn_closings` reads whole.
+TURN_CLOSINGS_BYTES = 32 * 1024 * 1024
+
+
+def turn_closings(transcript_path: str,
+                  limit: int = TURN_CLOSINGS_BYTES) -> Optional[list]:
+    """The closing message of every ended turn of the whole transcript, by
+    `standing_closing`'s record rules, or `None` when that cannot prove what
+    was asked: the file is missing, longer than `limit`, holds a line that
+    does not parse or an assistant record whose content is not a list, or
+    holds an `AskUserQuestion` call."""
+    if not transcript_path:
+        return None
+    data = _read_tail_bytes(transcript_path, limit + 1)
+    if not data or len(data) > limit:
+        return None
+    closings: list = []
+    current = ""
+
+    def end_turn() -> None:
+        if current.strip():
+            closings.append(current)
+
+    for line in data.decode("utf-8", errors="replace").split("\n"):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(obj, dict):
+            return None
+        msg = obj.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        blocks = ([i for i in content if isinstance(i, dict)]
+                  if isinstance(content, list) else [])
+        if obj.get("type") == "assistant" and not isinstance(content, list):
+            return None
+        tools = [i for i in blocks if i.get("type") == "tool_use"]
+        if any(i.get("name") in _QUESTION_TOOLS for i in tools):
+            return None
+        if obj.get("isSidechain"):
+            continue
+        if obj.get("type") == "user":
+            # Any of them ends a turn here, a channel message included:
+            # reading one closing too many only keeps a mark.
+            end_turn()
+            current = ""
+        elif obj.get("type") == "assistant" and not obj.get("isMeta"):
+            text = "\n".join(str(i.get("text") or "") for i in blocks
+                             if i.get("type") == "text")
+            if tools:
+                current = ""
+            elif text:
+                current = text
+    end_turn()
+    return closings
 
 
 #: The four-letter words a finished row may wear, and nothing else: the

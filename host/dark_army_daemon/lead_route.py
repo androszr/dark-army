@@ -1,14 +1,16 @@
 """The rule behind "a card agent's question goes to its Lead first"
 (`docs/chief-agent.md`, *A card's question goes to its Lead first*).
 
-Pure: the record, the stages, what moves a question up, who started a turn
-and the round limit. No clock, no I/O; `daemon_lead_route.py` does the work.
+Pure: the record, the stages, what moves a question up, who started a turn,
+the round limit and what in an agent's closing words leaves a question open.
+No clock, no I/O; `daemon_lead_route.py` does the work.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from . import chief, goals, session_stats
 from .chief import _PERSONS_RE, CHIEF_ANSWER_SECONDS, LEAD_ANSWER_SECONDS
@@ -240,35 +242,50 @@ def dialog_routine(raw, reading) -> bool:
 
 # --- work for a stopped agent ------------------------------------------------
 
-#: What a closing message's last lines may not speak of.
-_HELD_RE = _any_of(
-    r"\bdecid", r"\bdecision", r"\bchoos", r"\bchoice", r"\boption",
-    r"\bpermission", r"\bpermit", r"\bheld\b", r"\bhold(?:s|ing)?\b",
-    r"\bblock(?:s|ed|er|ers|ing)?\b",
-)
-#: How much of a closing message's end those words are read in.
-CLOSING_TAIL_CHARS = 900
+# A finished agent's closing words are read for a sentence that asks the
+# person something or says it is held for them, never for a topic word: a
+# report mentions merges, keys and clears all the time. Every pattern below
+# was measured against real closing messages; change one only with a fixture
+# row (`tests/fixtures/closing_messages.json`) that needs it.
 
+_NOUN = (r"(?:questions?|decisions?|choices?|approvals?|permissions?|"
+         r"confirmations?|answers?|repl(?:y|ies))")
+_FOR = r"(?: (?:for|on|from) (?:you|the person|anyone|anybody))?"
+#: "Nothing is waiting on you" asks nothing: blanked before anything is read.
+_NOTHING_OPEN_RE = _any_of(
+    r"\b(?:nothing|nobody|none)(?: (?:else|here|now|more))? (?:is |are )?"
+    r"(?:now |still |currently )?(?:wait(?:s|ing)?|open|needed|pending|"
+    r"blocked)\b" + _FOR + r"\b",
+    r"\bnothing (?:here )?needs? (?:a |an |your |any )?" + _NOUN + r"\b",
+    r"\bno (?:\w+ )?" + _NOUN + r" (?:is |are )?(?:now |still )?(?:wait(?:s|ing)?|"
+    r"open|needed|pending|outstanding|required|left|remains?)\b" + _FOR + r"\b",
+    r"\bopen questions?\W{1,8}none\b",
+    r"\bnothing (?:here |else )?needs? (?:you|your \w+)\b(?! to\b)",
+    r"\bno (?:open|outstanding|pending) " + _NOUN + r"\b" + _FOR)
+#: What takes a "nothing is open" back: it is then neither blanked nor passed.
+_EXCEPT_RE = re.compile(
+    r"\s{0,3}[,;:(\u2014\u2013-]{0,3}\s{0,3}(?:except|but|apart from|aside from|"
+    r"besides|other than|beyond|save for|but)\b", re.I)
+_WAKES_RE = re.compile(r"\bDark Army (?:will |can |to |does )?wakes? me\b"
+                       r"[^.!?\n]*", re.I)
+#: A condition the agent states ("if a step fails, ..."). Never "if you ...",
+#: which is an offer, nor one that waits on the person or an approval. The
+#: look ahead is bounded, or a run of brackets would be quadratic.
+_CONDITION_RE = re.compile(
+    r"(?m:(?:^|[.!?:;(])[ \t>*-]*)if (?!you\b|so\b)"
+    r"(?![^.!?\n,;]{0,300}?\b(?:person|agrees?|agreed|approv\w*|ok(?:ay)?|fine|"
+    r"right|good|yes)\b)[^.!?\n,;]*", re.I)
+#: A report's own line repeating what the person asked for.
+_ASKED_LINE_RE = re.compile(r"(?m)^[ \t>*-]*\*\*Asked:\*\*.*$")
+_CODE_TOKEN_RE = re.compile(r"`([^`\s]+)`")
+#: A mark that ends something: not one inside an address or `a?b`.
+_QUESTION_MARK_RE = re.compile(
+    "\\?(?=[\\s\"'\u201d\u2019)\\]*_`<>|.,:;!?\u2026\u2014\u2013-]|$)")
 
-def closing_asks(words) -> bool:
-    """Whether a stop's closing words leave anything open for the person.
-    Markers are read before comments are stripped; unreadable counts."""
-    if not isinstance(words, str) or not words.strip():
-        return True
-    if session_stats._TLDR_RE.search(words) or session_stats._ACTIONS_RE.search(words):
-        return True
-    if asks_anything(words):
-        return True
-    if session_stats.quiet_report(words):
-        return False
-    tail = words[-CLOSING_TAIL_CHARS:]
-    return bool(_HELD_RE.search(tail)) or bool(screen_text(tail))
-
-
-#: What asks the person something, for a turn that ended only to wait for its
-#: own background work: no topic words, and nothing a progress line says.
+#: What asks the person something, beyond the mark itself: no topic words, and
+#: nothing a progress line says.
 _PERSON_ASKED_RE = _any_of(
-    r"\?", r"\b(?:shall|should|may|can|could) (?:i|we)\b",
+    r"\b(?:shall|should|may|can|could) (?:i|we)\b",
     r"\b(?:do|would) you\b",
     r"\bwant me\b", r"\blet me know\b", r"\btell me\b",
     r"\bsay (?:yes|so|if|the word)\b",
@@ -291,6 +308,260 @@ _PERSON_ASKED_RE = _any_of(
     r"(?m:(?:^[ \t>*-]*|[.!:] +)(?:choose|reply)[ \t]+"
     r"(?=\d|(?:with|between|one|yes)\b|(?-i:[A-Z])\b))",
 )
+#: Read on an ended turn only, where an offer or a "please" counts as asking.
+_MORE_ASKED_RE = _any_of(
+    r"\bplease\b",
+    r"\bif you(?:['\u2019]d| would|['\u2019]re| are)? "
+    r"(?:want|like|prefer|rather|happy|ok(?:ay)?|say)\b",
+    r"\b(?:until|before|unless|once) you(?:['\u2019]ve| have)? (?:decided?|"
+    r"cho(?:o)?sen?|confirm(?:ed)?|approved?|answer(?:ed)?|repl(?:y|ied)|"
+    r"sa(?:y|id)|pick(?:ed)?|t(?:ell|old)|object|agreed?|send|give)\b",
+    r"\b(?:when|if) you(?:['\u2019]ve| have)? (?:decided?|cho(?:o)?sen|"
+    r"confirm(?:ed)?|approved?|answer(?:ed)?|repl(?:y|ied)|object|agreed?)\b",
+    r"\bwaits? (?:for|on) (?:you|your|the person)\b",
+    r"\bthe person['\u2019]s (?:call|decision|choice|word|ok|answer|approval|"
+    r"press|go[- ]ahead|step|job)\b",
+    r"\bfor the person to\b",
+    r"(?m:(?:^[ \t>*-]*|[.!:] +)(?:confirm|decide|pick|say)[ \t]+"
+    r"(?:whether|which|if|one|that|the|what|yes)\b)")
+#: The agent offering to act.
+_OFFER = r"\b(?:I|we)(?:['\u2019]ll| will| can)\b"
+#: Says something is held for the person, read at the message's end.
+_HELD_RE = _any_of(
+    r"(?<!of )\byours\b",
+    r"\bleft (?:it|this|that|them|the \w+) (?:for|to|with) "
+    r"(?:you|the person)\b",
+    r"\((?:my recommendation|recommended|i recommend)\b",
+    r"\bneeds? (?:a|an|the|his|their|one|some) (?:\w+ )?" + _NOUN + r"\b",
+    r"\b" + _NOUN + r" (?:is |are )?(?:still |now )?(?:open|needed|pending|"
+    r"outstanding|required|remains?|waits?|waiting)\b",
+    r"\b(?:open|outstanding|pending) " + _NOUN + r"\b",
+    r"\b(?:two|three|four|five|both|several|\d+) (?:\w+ )?(?:options|choices|"
+    r"ways|versions) (?:forward|remain|are (?:open|left|possible)|wait)\b",
+    r"\bup to the person\b", r"\bonly you can\b",
+    r"\bneeds? (?:you|your)\b",
+    r"\bleft (?:for|to|with) (?:you|the person)\b",
+    r"\byou(?:['\u2019]ll| will| still| would|['\u2019]d)? (?:need|have) to\b",
+    r"\byou must\b",
+    r"(?:[.,;:!\u2014\u2013]|(?m:^))[ \t>*-]*you (?:pick|choose|decide)\b",
+    r"\bI(?:['\u2019]d| would)? recommend\b",
+    r"\bunless (?:i(?:['\u2019]m| am) )?(?:told|asked)\b",
+    r"\bunless (?:you|someone|somebody|anyone) (?:says?|tells?|objects?)\b",
+    r"\bwait(?:s|ing)? (?:for|on) (?:a |an )?(?:yes|ok(?:ay)?|go[- ]ahead|nod|"
+    r"word|green light)\b",
+    r"\bwhenever you\b", r"\bwhen you (?:like|want|wish|are ready|say)\b",
+    # "if so" holds something only beside an offer to act on it, or at the
+    # end of a line that names what is left.
+    r"\bif (?:so|approved|agreed|yes)\b[^.!?\n]{0,80}?" + _OFFER,
+    _OFFER + r"[^.!?\n]{0,80}?\bif (?:so|approved|agreed|yes)\b",
+    r"(?m:\bif (?:approved|agreed)(?=[ \t]*(?:[.!]|$)))",
+    r"\bif (?:that|this|it)(?:['\u2019]s| is| sounds| looks| seems| works)?"
+    r"(?: all)? (?:ok(?:ay)?|fine|right|good|acceptable)\b",
+    r"\bif the person\b[^.!?\n]{0,30}?\b(?:agrees?|approves?|says|wants|oks?|"
+    r"is (?:ok(?:ay)?|fine|happy))\b[^.!?\n]{0,80}?" + _OFFER,
+    _OFFER + r"[^.!?\n]{0,80}?\bif the person\b[^.!?\n]{0,30}?"
+    r"\b(?:agrees?|approves?|says|wants|oks?|is (?:ok(?:ay)?|fine|happy))\b",
+    r"\b(?:is|are) for the person\b",
+    r"\bneeds? (?:confirmation|approval|sign-?off|permission)\b",
+    r"\bnot (?:yet )?(?:decided|agreed|settled|approved|answered|chosen)\b",
+    r"\b(?:undecided|unsettled|unanswered|unresolved)\b",
+    r"\bno " + _NOUN + r" (?:yet|so far)\b",
+    r"\b(?:hold(?:s|ing)?|held|block(?:s|ed)?|stuck|paused?|stopp?(?:ed|ing)?|"
+    r"wait(?:s|ing)?|parked|await(?:s|ing)?)\b[^.!?\n]{0,60}\b(?:decisions?|"
+    r"decide[sd]?|choices?|chosen|approv(?:al|ed)|permission|"
+    r"confirm(?:ation|ed)|agreed|settled|sign-?off|go[- ]ahead)\b")
+#: The agent stopped; risky only when the words around it say money, deleting,
+#: publishing or security.
+_STOPPED_RE = _any_of(
+    r"\b(?:stopp(?:ed|ing)|paus(?:ed|ing)|held|holding)(?: (?:off|back|it|this|"
+    r"that|work|here|there))?(?=\s*(?:$|[.,;:!)\n]|\b(?:before|short|there|"
+    r"here|at|rather|instead|because|since|until|as|and|with|on)\b))",
+    r"\bwait(?:ed|ing)? (?:before|until|with|here)\b")
+#: The agent names a step left to do, or what it waits on; risky when that
+#: sentence is.
+_STEP_RE = _any_of(
+    r"\b(?:is|are|remains?|still)(?: still| now)? (?:blocked|held|stuck|"
+    r"pending)\b",
+    r"\b(?:is|are)(?: still)? missing\b",
+    r"(?<!no longer )(?<!now )\b(?:requires?|needs) (?:a|an|the|your)\b",
+    r"\bholding\b",
+    r"\bwait(?:s|ing)\b(?![^.!?\n]{0,60}?\b(?:verifier|review|scan|tests?|"
+    r"queue|builder|run)\b)",
+    r"\b(?:has|have) to\b(?! wait\b)",
+    r"\b(?:denied|forbidden|not allowed)\b",
+    r"\b(?:do not|don['\u2019]t) have\b",
+    r"\bblocked (?:on|by)\b",
+    r"\b(?:i|we)(?:['\u2019]m|['\u2019]re| am| are) (?:still |now )?(?:blocked|stuck)\b",
+    r"\b(?:requires?|needs) (?:\w+ )?(?:access|credentials)\b",
+    r"\bmust be (?:published|released|deployed|pushed|deleted|removed)\b",
+    r"\bno permission\b",
+    r"\bcan (?:now be (?:deleted|removed)|be (?:deleted|removed) now)\b",
+    r"\bon hold\b", r"\bnext step (?:is|are|would|will|needs?)\b",
+    r"\b(?:i|we) (?:still |will |would |do )?need\b",
+    r"\b(?:can(?:no|['\u2019])t|can not|could(?:n['\u2019]t| not)) "
+    r"(?:continue|go (?:on|further)|proceed|carry on|finish)\b",
+    r"\bwould (?:now |then |next |also )?"
+    r"(?=publish|releas|deploy|push|delet|remov|spend|cost|buy|send)",
+    r"\b(?:ready|left|still) to (?:be )?(?=publish|releas|deploy|push|delet|"
+    r"remov|send|sent|submit|upload|merged? into)")
+#: A step still to take or a thing still wanted: risky when its sentence is,
+#: a finished report's included.
+_LEFT_STEP_RE = _any_of(
+    r"\b(?:is|are)(?: still)? needed\b",
+    r"\bI(?:['\u2019]ll| will| can| could| would|['\u2019]d)(?: now| then| next| also)? "
+    r"(?=publish|releas|deploy|push|delet|remov|spend|cost|buy|pay|wipe|drop|"
+    r"upload|send(?! (?:you )?(?:the |a |my )?(?:verdict|report|result|"
+    r"summary)\b))")
+_SENTENCE_RE = re.compile(
+    r"[^.!?\n]+(?:[.!?](?=[^\s.!?])[^.!?\n]*)*[.!?]*")
+
+#: How much of a closing message's end the held and risky words are read in.
+CLOSING_TAIL_CHARS = 900
+#: The longest quote of a match.
+MATCH_CHARS = 120
+
+
+class Match(NamedTuple):
+    """What made closing words ask: `rule` is `mark`, `asks`, `held` or
+    `risky`, `words` the sentence, clipped. Both empty for nothing."""
+
+    rule: str = ""
+    words: str = ""
+
+
+def _plain(text) -> str:
+    """One line: unprintable characters to spaces, spaces collapsed, curly
+    double quotes made straight so a quote cannot be closed from inside."""
+    line = "".join(c if c.isprintable() else " " for c in str(text or ""))
+    return squash(line.replace("\u201c", '"').replace("\u201d", '"'))
+
+
+_NO_TAGS = str.maketrans("<>", "\u2039\u203a")
+
+
+def clip_match(sentence, matched="") -> str:
+    """The matched sentence as one quotable line of at most `MATCH_CHARS`,
+    kept around the matched words. It goes into a channel line, so no angle
+    bracket survives to open or close a tag."""
+    marks = " *_`#>|-"
+    line = _plain(sentence).strip(marks)
+    if len(line) <= MATCH_CHARS:
+        return line.translate(_NO_TAGS)
+    found = _plain(matched).strip(marks)
+    at = max(line.find(found), 0) if found else 0
+    room = MATCH_CHARS - 2
+    begin = max(0, min(at - max(0, room - len(found)) // 2, len(line) - room))
+    head = "\u2026" if begin else ""
+    tail = "\u2026" if begin + room < len(line) else ""
+    return (head + line[begin:begin + room].strip() + tail).translate(_NO_TAGS)
+
+
+def _sentences(text: str) -> list:
+    return [m for m in _SENTENCE_RE.finditer(text) if m.group().strip()]
+
+
+def _found(rule: str, text: str, hit) -> Match:
+    """The `Match` for `hit` in `text`: the sentence its last character is
+    in (a pattern may open on the stop before it)."""
+    at = max(hit.start(), hit.end() - 1)
+    for sentence in _sentences(text):
+        if sentence.start() <= at < sentence.end():
+            return Match(rule, clip_match(sentence.group(), hit.group()))
+    return Match(rule, clip_match(hit.group()))
+
+
+def _takes_back(text: str, end: int) -> bool:
+    """Whether what follows a "nothing is open" at `end` takes it back. A
+    bare "but" does only when the rest of its sentence is about money,
+    deleting, publishing or security."""
+    hit = _EXCEPT_RE.match(text, end)
+    if not hit:
+        return False
+    if not hit.group().lower().endswith("but"):
+        return True
+    rest = re.match(r"[^.!?\n]{0,200}", text[hit.end():]).group()
+    return bool(rest.strip()) and bool(screen_text(rest))
+
+
+def _cleaned(words: str) -> str:
+    text = _ASKED_LINE_RE.sub("", words)
+    text = _NOTHING_OPEN_RE.sub(
+        lambda m: m.group() if _takes_back(m.string, m.end()) else " ",
+        text)
+    return _CODE_TOKEN_RE.sub(lambda m: m.group(1).replace("?", ""), text)
+
+
+def _marked(words: str) -> Match:
+    """A marker or a closing question block, read before anything is
+    cleaned."""
+    for pattern in (session_stats._TLDR_RE, session_stats._ACTIONS_RE):
+        hit = pattern.search(words)
+        if hit:
+            return Match("mark", clip_match(hit.group(1) or hit.group()))
+    block = chief.ask_block(words)
+    if block is not None:
+        return Match("mark", clip_match(words[block.after:block.end]))
+    return Match()
+
+
+def _asked(words: str, patterns: tuple) -> Match:
+    for pattern in patterns:
+        hit = pattern.search(words)
+        if hit:
+            return _found("asks", words, hit)
+    return Match()
+
+
+def person_match(words) -> Match:
+    """What in a parked turn's closing words asks the person something."""
+    if not isinstance(words, str) or not words.strip():
+        return Match()
+    marked = _marked(words)
+    if marked.rule:
+        return marked
+    return _asked(_cleaned(words), (_QUESTION_MARK_RE, _PERSON_ASKED_RE))
+
+
+def closing_match(words) -> Match:
+    """What in an ended turn's closing words leaves something open."""
+    if not isinstance(words, str) or not words.strip():
+        return Match()
+    marked = _marked(words)
+    if marked.rule:
+        return marked
+    text = _cleaned(words)
+    asked = _asked(text, (_QUESTION_MARK_RE, _PERSON_ASKED_RE,
+                          _MORE_ASKED_RE))
+    if asked.rule:
+        return asked
+    tail = _CONDITION_RE.sub(". ", _WAKES_RE.sub("", text))
+    tail = tail[-CLOSING_TAIL_CHARS:]
+    held = next((m for m in _NOTHING_OPEN_RE.finditer(tail)
+                 if _takes_back(tail, m.end())), None)
+    held = held or _HELD_RE.search(tail)
+    if held:
+        return _found("held", tail, held)
+    # A finished report is read for what it says is left, not for how the
+    # work went.
+    looks = ((_LEFT_STEP_RE, 0),)
+    if not session_stats.quiet_report(words):
+        looks = ((_STOPPED_RE, 1), (_STEP_RE, 0)) + looks
+    sentences = [m.group() for m in _sentences(tail)]
+    for n, sentence in enumerate(sentences):
+        for pattern, around in looks:
+            hit = pattern.search(sentence)
+            if hit and screen_text(" ".join(
+                    sentences[max(0, n - around):n + around + 1])):
+                return Match("risky", clip_match(sentence, hit.group()))
+    return Match()
+
+
+def closing_asks(words) -> bool:
+    """Whether a stop's closing words leave anything open for the person.
+    Unreadable counts."""
+    if not isinstance(words, str) or not words.strip():
+        return True
+    return bool(closing_match(words).rule)
 
 
 def asks_person(words) -> bool:
@@ -298,9 +569,7 @@ def asks_person(words) -> bool:
     Unreadable counts, and so does either marker."""
     if not isinstance(words, str) or not words.strip():
         return True
-    if session_stats._TLDR_RE.search(words) or session_stats._ACTIONS_RE.search(words):
-        return True
-    return chief.asks(words) or bool(_PERSON_ASKED_RE.search(words))
+    return bool(person_match(words).rule)
 
 
 def question_open(closing, facts: dict, parked: bool = False) -> str:
@@ -338,7 +607,8 @@ REFUSAL_WORDS = {
                       "still unanswered. Only the person's own answer settles "
                       "it."),
     "asked_earlier": ("An earlier message of that agent may still wait for "
-                      "the person's answer, so nothing was sent."),
+                      "the person's answer, so nothing was sent. It opens "
+                      "again when the person writes to that agent."),
     "permission": ("That agent is stopped on a permission prompt. Only the "
                    "person can answer it."),
     "unmarked": ("That agent's question is not marked routine, so it is the "
@@ -364,9 +634,15 @@ REFUSAL_WORDS = {
 }
 
 
-def refusal_words(why: str) -> str:
-    """The sentence for `why`; an unknown one reads as unreadable."""
-    return REFUSAL_WORDS.get(why, REFUSAL_WORDS["unreadable"])
+def refusal_words(why: str, matched: str = "") -> str:
+    """The sentence for `why`; an unknown one reads as unreadable. `matched`
+    is quoted after it, for the one reading the refusal: never stored."""
+    sentence = REFUSAL_WORDS.get(why, REFUSAL_WORDS["unreadable"])
+    if matched:
+        sentence += f" It matched: \u201c{matched}\u201d."
+    return sentence
+
+
 #: The shortest quote of a question that ties a handed-on answer to it.
 MIN_QUESTION_CHARS = 12
 
