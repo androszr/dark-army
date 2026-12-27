@@ -481,13 +481,16 @@ def _run_git(root: Path, args: list, timeout: float = 8.0, *,
     """One bounded git call: `(returncode, stdout, stderr)`; None when git
     cannot be run at all; `_TIMEOUT` when it ran past `timeout`. Argv list,
     never a shell, the prompt-proof env. A read runs under the hardened
-    head; `write=True` (init, add, commit) keeps the project's own config."""
+    head; `write=True` (init, add, commit) keeps the project's own config.
+    Git speaks UTF-8; the installed app's own locale is ASCII, so the encoding
+    is named here and an odd byte is replaced, never raised."""
     from . import work_record
     head = work_record._git if write else work_record._git_read
     try:
         done = subprocess.run(
             head(str(root)) + list(args),
-            capture_output=True, text=True, timeout=timeout,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout,
             env=work_record.git_env(), check=False)
     except subprocess.TimeoutExpired:
         return _TIMEOUT

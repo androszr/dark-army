@@ -2,8 +2,13 @@
 what never rides (`docs/fleet-map-contract.md`, *The road*)."""
 
 import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from dark_army_daemon import api_server as api_mod
 from dark_army_daemon import daemon_work_road, merge_trip, work_road
@@ -238,3 +243,26 @@ def test_a_quiet_line_is_never_named_slow():
     runs = [{"at": NOW - HOUR, "cwd": "/w/p", "wait_s": 1800, "ended": "gave_up"}]
     assert work_road.tests(runs, 0, None, "/w/p", NOW)["slow"] is False
     assert work_road.tests(runs, 1, None, "/w/p", NOW)["slow"] is True
+
+
+@pytest.mark.slow
+def test_the_projects_log_is_read_under_the_installed_apps_ascii_locale(tmp_path):
+    """The bundled app has no UTF-8 locale: a "…" in a commit's title emptied
+    the whole road there, while a terminal's tests stayed green."""
+    env = {**os.environ, "HOME": str(tmp_path), "LC_ALL": "C",
+           "PYTHONCOERCECLOCALE": "0", "PYTHONUTF8": "0",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty",
+                    "-m", "Merge card/0123abcd: a cut title…"], check=True, env=env)
+    code = ("import sys, time\n"
+            "from dark_army_daemon.daemon_work_road import WorkRoadMixin\n"
+            "lines = WorkRoadMixin()._main_log(sys.argv[1], time.time(),"
+            " time.monotonic() + 60)\n"
+            "sys.exit(0 if len(lines) == 1 and lines[0].endswith('title\\u2026') else 1)")
+    ran = subprocess.run([sys.executable, "-c", code, str(repo)], env=env,
+                         cwd=Path(__file__).resolve().parents[1],
+                         capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr

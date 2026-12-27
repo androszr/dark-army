@@ -82,7 +82,7 @@ def test_verdict_not_met_by_build_time(tmp_path):
 
 def test_verdict_not_met_by_a_long_ended_hold(tmp_path):
     def rows(root):
-        return _waits(10, 1)(root) + [_row(root, 1, BASE + 100, 0, 17, ended="stuck", code=76)]
+        return _waits(10, 1)(root) + [_row(root, 1, BASE + 100, 0, 22, ended="stuck", code=76)]
     done = _report(tmp_path, _builds(10, 60), rows)
     assert done.returncode == 1, done.stdout
     assert "stuck 1" in done.stdout
@@ -300,3 +300,74 @@ def test_cards_since_leaves_out_an_older_card(tmp_path):
         return _runs(1, 2)(root) + [_row(root, 2, BASE - 10 * 86400)]
     done = _cards(tmp_path, rows, (), "--since", SINCE)
     assert _card(1)[:8] in done.stdout and _card(2)[:8] not in done.stdout
+
+
+# -- runs together against runs alone --
+
+def _suite_row(root, n, at, suite, held_min, **more):
+    return _row(root, n, at, 0, held_min, suite=suite, **more)
+
+
+def _alone(root):
+    """Three alone runs of each kind, long before --since, 6 minutes each."""
+    return [_suite_row(root, 10 + i, BASE - 86400 + k * 3600 + i * 600, kind, 6)
+            for k, kind in enumerate(("host", "panel", "phone")) for i in range(3)]
+
+
+def _together(root, held_min, *, ended="own", code=0, room_s=0):
+    """Two runs of each kind, each beside one of another kind, after --since."""
+    out = []
+    for n, (a, b) in enumerate((("host", "panel"), ("panel", "phone"), ("phone", "host"))):
+        at = BASE + 1000 + n * 4000
+        extra = {"room_s": room_s} if room_s else {}
+        out.append(_suite_row(root, 20 + n, at, a, held_min, ended=ended, code=code, **extra))
+        out.append(_suite_row(root, 30 + n, at, b, held_min))
+    return out
+
+
+def _pairs(tmp_path, rows, *args):
+    record = tmp_path / "runs.jsonl"
+    record.write_text("".join(json.dumps(r) + "\n" for r in rows(tmp_path / "proj")))
+    return subprocess.run([sys.executable, str(TOOL), "--pairs", "--since", SINCE,
+                           "--record", str(record), *args],
+                          text=True, capture_output=True, timeout=60)
+
+
+def _last(done):
+    return done.stdout.strip().splitlines()[-1]
+
+
+def test_pairs_safe(tmp_path):
+    done = _pairs(tmp_path, lambda r: _alone(r) + _together(r, 7, room_s=30))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _last(done) == "two at once: SAFE"
+    assert "host" in done.stdout and "slowing 1.17" in done.stdout
+    assert "guard 30 s" in done.stdout
+    assert "SECRET" not in done.stdout
+
+
+def test_pairs_not_safe_by_slowing(tmp_path):
+    done = _pairs(tmp_path, lambda r: _alone(r) + _together(r, 10))
+    assert done.returncode == 1 and _last(done) == "two at once: NOT SAFE", done.stdout
+
+
+def test_pairs_not_safe_by_an_ended_run(tmp_path):
+    done = _pairs(tmp_path,
+                  lambda r: _alone(r) + _together(r, 7, ended="stuck", code=76))
+    assert done.returncode == 1 and _last(done) == "two at once: NOT SAFE", done.stdout
+
+
+def test_pairs_too_few(tmp_path):
+    done = _pairs(tmp_path, lambda r: _alone(r) + _together(r, 7)[:2])
+    assert done.returncode == 2 and _last(done) == "two at once: TOO FEW", done.stdout
+
+
+def test_pairs_reads_rows_without_the_new_keys_and_counts_red(tmp_path):
+    def rows(root):
+        out = _alone(root) + _together(root, 7, code=1)
+        for row in out:
+            row.pop("kind", None), row.pop("place", None), row.pop("room_s", None)
+        return out
+    done = _pairs(tmp_path, rows)
+    assert done.returncode == 0, done.stdout
+    assert "red 1" in done.stdout and "guard 0 s" in done.stdout
