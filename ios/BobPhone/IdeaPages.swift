@@ -72,6 +72,7 @@ extension ComposerView {
                 .lookContrastEdge(Capsule())
                 .contentShape(Capsule())
             }
+            .lookMenuPress()
             .disabled(landing.locksThePage)
             .accessibilityLabel("Project")
             .accessibilityValue(projectName)
@@ -230,7 +231,7 @@ extension ComposerView {
                 .multilineTextAlignment(.leading)
             }
         }
-        .buttonStyle(.plain)
+        .lookPress()
         .accessibilityHint("Opens the details")
     }
 

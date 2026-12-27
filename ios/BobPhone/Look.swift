@@ -325,6 +325,57 @@ extension View {
     func lookQuiet(_ on: Bool, dark: Double) -> some View {
         modifier(LookQuiet(on: on, dark: dark))
     }
+
+    /// A pressable card or row whose words stay readable while it is off
+    /// (an idea's page during its Undo). The system's plain button fades
+    /// them; light greys them instead, dark keeps the system's.
+    func lookPress() -> some View { modifier(LookPress()) }
+
+    /// The same for a menu's own label.
+    func lookMenuPress() -> some View { modifier(LookMenuPress()) }
+}
+
+private struct LookPress: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if scheme == .light {
+            content.buttonStyle(LookSteadyStyle())
+        } else {
+            content.buttonStyle(.plain)
+        }
+    }
+}
+
+private struct LookMenuPress: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if scheme == .light {
+            content.menuStyle(.button).buttonStyle(LookSteadyStyle())
+        } else {
+            content
+        }
+    }
+}
+
+private struct LookSteadyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration)
+    }
+
+    private struct Face: View {
+        @Environment(\.isEnabled) private var isEnabled
+        let configuration: Configuration
+
+        var body: some View {
+            configuration.label
+                .saturation(isEnabled ? 1 : 0)
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
 }
 
 private struct LookQuiet: ViewModifier {
