@@ -434,7 +434,8 @@ pressed again through the terminal's lane (`line_finish`). Own words never
 proved swallowed after `STUCK_SECONDS` (60): a line Dark Army composed is
 cleared (the first Ctrl-U must change the box within a second), its late
 prompt hook is waited for 5 s, and the sender is told, the Chief Agent with
-one line and the delegation dropped. A person's chat message is never cleared:
+one line and the delegation dropped (a lost briefing of his is told the same
+way, by its first words). A person's chat message is never cleared:
 it is listed as not delivered and stays. A clear stopped partway (a dialog, a
 busy or slow terminal) is resumed: from the first Ctrl-U written, what is left
 counts as Dark Army's. A Ctrl-U that changes nothing within a second is not

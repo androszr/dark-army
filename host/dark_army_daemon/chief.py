@@ -755,6 +755,14 @@ def lost_line(target: str, label: str, gist: str, kind: str = "handoff",
             f"was typed there and never sent, and {end}; {again}.")
 
 
+def lost_briefing(gist: str) -> str:
+    """A briefing typed for the Chief Agent, never taken and cleared."""
+    said = f" It began \u201c{gist}\u201d." if gist else ""
+    return ("\u26a0 An earlier briefing was typed here and never sent, so you "
+            f"did not get it.{said} Look at the board and the open chats for "
+            "what it told you.")
+
+
 #: `{why: (in the briefing's sentence, shorter)}`, in the order `held_why`
 #: tries them. `{n}` is the whole minutes the reason has held.
 HELD_WHY_WORDS = {

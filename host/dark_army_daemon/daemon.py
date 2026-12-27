@@ -14951,6 +14951,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                        (line.session_id or line.handle)[:12])
         if line.told:
             return                  # already told it did not go
+        if line.kind == "chief_briefing":
+            # Its lines were let go as told; he alone can look again.
+            self._chief_note(chief.lost_briefing(
+                chief.held_excerpt(line.words or "")))
+            return
         if line.sender != "chief":
             self._line_not_sent(line, "it was typed and never sent; Dark "
                                 "Army cleared it")

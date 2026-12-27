@@ -338,6 +338,19 @@ async def test_a_lost_line_names_the_agent_it_was_for(
 
 
 @pytest.mark.asyncio
+async def test_a_lost_briefing_is_told_in_the_next_one(daemon, monkeypatch):
+    d, pty = _fake(daemon, monkeypatch)
+    monkeypatch.setattr(typed_line, "MAX_ENTERS", 1)
+    ok, _ = await d._chief_line("chief_briefing", "l1", "Bravo asks: which?",
+                                "briefing")
+    assert ok
+    await _until(lambda: d.notes)
+    assert "you did not get it" in d.notes[0]
+    assert "Bravo asks: which?" in d.notes[0]
+    assert pty.boxes["l1"] == "" and len(d.notes) == 1
+
+
+@pytest.mark.asyncio
 async def test_never_twice_a_reload_retypes_an_entered_line_once(
         daemon, monkeypatch):
     d, pty = _fake(daemon, monkeypatch)
