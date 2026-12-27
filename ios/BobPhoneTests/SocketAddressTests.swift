@@ -45,6 +45,19 @@ final class SocketAddressTests: XCTestCase {
         client.stop()
     }
 
+    func testAHomeReplyUnpackedSlowlyStillGivesTheAddress() async {
+        mac.home = .reachable
+        mac.offersSocket = true
+        mac.slowUnpack = 0.05
+        let client = PhoneClient(world: mac.world)
+        var saved: [String] = []
+        client.onSocketAddress = { _, address in saved.append(address) }
+        await home(client)
+        XCTAssertEqual(saved.first, PretendMac.socketAddress)
+        XCTAssertEqual(client.lineAddress, PretendMac.socketAddress)
+        client.stop()
+    }
+
     func testAnAbsentKeyKeepsTheHeldOne() async {
         mac.home = .reachable
         let client = PhoneClient(world: mac.world)

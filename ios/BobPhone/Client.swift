@@ -3605,7 +3605,7 @@ final class PhoneClient: ObservableObject {
             // Read off the main actor, straight after the transport's own
             // await (`StateFrame`): a whole picture parsed here stalled the
             // screen mid-scroll.
-            let frame = await StateFrame.offMain(answer.body)
+            let frame = await world.unpack(answer.body)
             // The pairing is read again after both awaits, as the relay
             // path does: an unpair or re-pair while this answer was on the
             // wire or being read must not be drawn over.
@@ -3712,7 +3712,7 @@ final class PhoneClient: ObservableObject {
                                            timeout: stateLeg)
         // Off the main actor, and before the pairing check below, so the
         // check still reads the moment the answer is applied (`StateFrame`).
-        let frame = await StateFrame.offMain(answer.body)
+        let frame = await world.unpack(answer.body)
         guard record.token == self.record?.token else { return false }
         // Home answered while this was out: nothing of it may draw AWAY.
         guard homeLandings == beganHome else { return false }

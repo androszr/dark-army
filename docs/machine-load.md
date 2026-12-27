@@ -203,7 +203,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   a run that comes back stands where it stood (*A slow line is never a
   failure*); a ticket only decides who may ask for one, so a bug in the tickets can cost
   order and never lets more than two runs in. A waiter holds a `flock`ed file
-  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind, touches it each
+  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind and folder, touches it each
   second and looks once a second. A dead waiter's ticket is
   removed; one silent for 60 s (a suspended process) is passed over. A newcomer
   finding a free lock and live tickets queues behind them. No folder or no
@@ -223,8 +223,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   the start, as under `nohup`, stays ignored), the wrapper says
   `nothing ran - not a test failure` and exits **75**. `gate.sh run` reads exit
   75 with no failing ids as `LOCK TIMEOUT` (as `STILL WAITING` once the tool
-  says so) and appends no ledger row: a wait is not an attempt. A wait also counts against the agent's shell-call timeout, so
-  whole-suite calls get the tool's longest one. *A caller with a time limit of
+  says so) and appends no ledger row: a wait is not an attempt. Claude Code
+  moves a shell call to the background after 180 s whatever its timeout, so a
+  run that may queue starts there and the agent ends its turn
+  (`docs/session-state-contract.md`, *A helper never waits in a shell call*). *A caller with a time limit of
   its own passes `--timeout` below it, and treats 75 and 76 alike: nothing was
   tested.*
 - **A slow line is never a failure** (26 Dec 2026). The one rule, for builders,
@@ -374,7 +376,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   a line saying so; the lock is never the reason a run cannot happen.
 - **The landing's whole run.** In Dark Army's own checkout the merge check
   (`tools/landing_check.py`, `docs/card-worktrees.md`, *The checks*) runs the
-  whole host suite on every merge commit, at the front of the queue, with its
+  whole host suite on every merge commit (the test tools' own tests only when
+  something they read changed), at the front of the queue, with its
   waiting and its testing timed apart (`docs/card-worktrees.md`, *The checks*,
   has both budgets and what each ending records). A side-by-side review
   therefore runs only what its change touches.
@@ -392,7 +395,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   review once the app is rebuilt and restarted; one already running keeps the
   orders it opened with.
 - **Small runs do not queue.** A card's `pytest-touched` run (the touched files
-  and the guard set, `docs/ship-efficiency.md`, *One full run per card*) takes
+  and the guard checks they can affect, `docs/ship-efficiency.md`, *One full run per card*) takes
   four workers and no suite lock: targeted runs were never queued, waiting cost
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
@@ -880,14 +883,25 @@ again instead of stopping the merge, only when all of this holds: the busiest
 minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
 more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
 card changed neither the test's file nor a source file the test names. Each is
-then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
-them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+then run `RERUN_TIMES` (3) times alone, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A few
+host tests take no turn in the test queue for it, an app's one turn for all
+three rounds (27 Dec 2026: a test of 0.8 s had stood in line for each). A Mac that was not overloaded gives no second
 chance. *Why three:* on the same day an iPhone test that looked like bad luck
 was a real bug, red on 8 of 12 cold starts.
 It is never silent: the card gets a note naming the tests, `merge_check_ran`
 counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+names the tests whose verdict is a stopwatch's, each with what was seen. A red
+one is a line in the check's log and a name in the same note on the card, and
+the merge goes on, on a calm Mac too. It runs with its suite as before, since a
+run of its own would cost another turn. The list holds single tests, at most
+`TIMING_MOST` (8), and never one of access, secrets, lost data or a destructive
+press (`test_guard_tier.py`); the way off it is a test that waits for what it
+needs.
 
 **A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
 helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
@@ -904,15 +918,14 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
 
-**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
-`parallelizable` in the scheme, so Xcode makes about five copies of the named
-iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
-It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
-`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
-second: the copies make the Mac busy, so the merge check asks for three
-(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
-(`-parallel-testing-enabled NO`), so both ways stay proved; so does
-`phone-targeted`, whose few classes finish before copies would have started.
+**On one phone, in order** (27 Dec 2026). Neither test bundle is `parallelizable`
+in the scheme, the one place every run shares, so no command says how many
+phones it wants. For a day Xcode made copies of the iPhone and gave each test
+class to one: 1,530 tests in 351 s on five copies instead of 785, and 413 to
+594 s on three. Every copy is a whole started iPhone of about 180 programs:
+three of them and the named one were 725 programs at load 420 on 18 cores, and
+the tests that failed by chance failed then. `gate.sh reuse phone` still counts
+the lines a run on copies prints.
 
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only

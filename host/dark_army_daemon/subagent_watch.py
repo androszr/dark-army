@@ -521,7 +521,7 @@ class BackgroundSpawns:
         `CATCH_UP_WINDOWS`), so a card decision never judges a half-read
         parent; the enrich pass reads one window per look. `in_line` says
         whether this session's own run is in the test line; it is asked only
-        about a child whose launches are past the hour."""
+        about a child whose launches are past the ceiling."""
         if not transcript_path or "\x00" in transcript_path:
             return []
         now = time.time() if now is None else now
@@ -561,7 +561,7 @@ class BackgroundSpawns:
                 # at that name is read whole.
                 continue
             st, last, key = got
-            # Two reads of one file, never one for the other: the hour's
+            # Two reads of one file, never one for the other: the ceiling's
             # launches and the test line's longer ones.
             launches, wide = (prior[2:] if prior is not None
                               and prior[0] == key else (None, None))

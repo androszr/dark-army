@@ -178,6 +178,11 @@ async def _two(side, *, related=False):
     return side.row(a), side.row(b)
 
 
+def _alone(side, card):
+    """This SHIP lands without company (`daemon_merge_train`)."""
+    side.d._review_merge_pending[card["id"]]["alone"] = True
+
+
 async def _both_shipped(side, *, related=False):
     """Two cards reviewed side by side (when related, the second was pressed
     after the first had shipped)."""
@@ -298,7 +303,7 @@ async def test_during_a_landing_the_helpers_start_and_merge_does_not(side):
 # -- who lands next --
 
 @pytest.mark.asyncio
-async def test_cards_land_in_ship_order_one_at_a_time(side):
+async def test_cards_land_in_ship_order(side):
     a, b = await _two(side)
     await side.press(a)
     await side.press(b)
@@ -307,9 +312,7 @@ async def test_cards_land_in_ship_order_one_at_a_time(side):
     assert side.line(a) == merges.LANDING_WAITING_LINE.format("2nd")
     assert side.line(b) == merges.LANDING_WAITING_LINE.format("1st")
     await side.flush()
-    await side.flush()
     assert side.landed() == [b["id"], a["id"]]
-    assert len(side.checks()) == 2
 
 
 @pytest.mark.asyncio
@@ -384,6 +387,7 @@ async def test_a_related_card_landed_first_gets_a_second_look(side):
 @pytest.mark.asyncio
 async def test_an_unrelated_card_lands_on_the_commit_that_has_both(side):
     a, b = await _both_shipped(side)
+    _alone(side, a)
     await side.flush()
     await side.flush()
     assert side.row(b)["merge_state"] == "merged"
@@ -506,6 +510,7 @@ async def test_another_projects_check_keeps_its_timeout_and_is_red(
 @pytest.mark.asyncio
 async def test_a_red_card_gets_its_next_round_and_the_next_card_lands(side):
     a, b = await _both_shipped(side)
+    _alone(side, a)
     side.set("exit", 1)
     side.set("only", "alpha.txt")     # red for alpha's merge commit alone
     await side.flush()
@@ -692,7 +697,7 @@ async def test_the_waited_for_order_is_the_landing_order(side):
     await side.ship(a)
     await side.ship(b)
     await side.flush()
-    assert side.landed() == [b["id"]]
+    assert side.landed() == [b["id"], a["id"]]
 
 
 @pytest.mark.asyncio
@@ -961,10 +966,12 @@ async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
     side.monkeypatch.setattr(side.d, "_board_call", spy)
     log = os.path.join(side.repo, "check.log")
     with open(log, "w") as handle:
-        handle.write("merge check: passed on rerun: tests/test_a.py::test_b\n"
+        handle.write("merge check: timing test failed, not counted: tests/test_a.py::test_c\n"
+                     "merge check: passed on rerun: tests/test_a.py::test_b\n"
                      "merge check: needs its own card: tests/test_a.py::test_b\n")
     passed, needs = side.d._lane_reruns_sync(log)
-    assert passed == needs == ["tests/test_a.py::test_b"]
+    assert needs == ["tests/test_a.py::test_b"]
+    assert passed == [*needs, "tests/test_a.py::test_c (a timing test)"]
     for _ in range(2):
         await side.d._lane_note_reruns(a, passed, needs)
     assert "tests/test_a.py::test_b" in said[0][2]

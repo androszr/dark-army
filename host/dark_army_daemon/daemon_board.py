@@ -95,6 +95,7 @@ from . import paths
 from . import plan_index
 from . import procedure_check
 from . import tool_trail
+from . import waiting_places
 from . import readiness
 from . import run_estimate
 from . import run_figures as run_figures_mod
@@ -849,6 +850,8 @@ class _LandJob:
     put_back: object
     recheck: object
     land: object
+    #: The cards merged on top of this one (`daemon_merge_train`).
+    riders: list = dataclasses.field(default_factory=list)
 
 
 class BoardVerbsMixin:
@@ -1924,7 +1927,7 @@ class BoardVerbsMixin:
         # reason: the panel would otherwise need the override map, the root
         # canonicaliser and the floor, and three copies of a rule is three
         # chances to draw a denominator the gate does not obey.
-        out["parallel_limit"] = self._parallel_limit_for(out.get("root"))
+        out["parallel_limit"] = self._set_limit_for(out.get("root"))
         # Card isolation (`docs/card-worktrees.md`): whether a Start in this
         # card's project works in its own worktree — `"on"` / `"off"` for a
         # git project, `""` where there is no checkout to isolate — resolved
@@ -7405,6 +7408,10 @@ class BoardVerbsMixin:
                     card["id"][:8], card["tool"], cwd or card["root"])
         if speed_running_before >= 0 and getattr(self, "_speed_up", None):
             self._speed_up_note_start(card, speed_running_before)
+        elif (speed_running_before >= self._base_parallel_limit_for(
+                card.get("root")) and not board_queue.is_scout(card)):
+            self.track_event("card_started_on_lent_place", {
+                "running": speed_running_before})
         if (speed_running_before >= board_queue.PARALLEL_FREE_PLACES
                 and not board_queue.is_scout(card)):
             base = self._base_parallel_limit_for(card.get("root"))
@@ -12052,14 +12059,17 @@ class BoardVerbsMixin:
             # press; nothing here needs computing for it, because the sentence
             # it wears is composed from the running count at decoration time
             # rather than remembered from this pass.
+            self._waiting_places = set()
             return candidates
         try:
             queued = [c for c in cards
                       if str(c.get("queue_state") or "") == "queued"]
             if not queued:
+                self._waiting_places = set()
                 return candidates
             if active is None:
                 active = self._claiming_session_ids()
+            self._waiting_places_refresh(cards, active)
             running_ids = self._dependency_running_ids(
                 snapshot if snapshot is not None
                 else self._agents_snapshot_cache)
@@ -20553,13 +20563,23 @@ class BoardVerbsMixin:
                 unchecked=unchecked, branch_tip=branch_tip,
                 merge_tip=merge_tip)
 
-        await self._merge_commit_and_move(_LandJob(
+        job = _LandJob(
             cid=cid, card=card, root=root, path=path, branch=branch,
             tip=branch_tip, trunk=trunk, base_tip=base_tip,
             subject=merges.merge_subject(card),
             body=merges.merge_body(card, branch_tip), lanes=lanes,
             check_landing=check_landing, abandon=abandon, put_back=put_back,
-            recheck=recheck, land=land))
+            recheck=recheck, land=land)
+        try:
+            await self._merge_commit_and_move(job)
+        except asyncio.CancelledError:
+            # A quit: every SHIP aboard stays on record for the restart.
+            for rider in job.riders:
+                self._pop_merging(rider.cid, rider.token)
+            job.riders = []
+            raise
+        finally:
+            await self._train_done(job)
 
     async def _merge_commit_and_move(self, job: "_LandJob") -> None:
         """The second half of a merge: the merge commit on the trunk's tip,
@@ -20620,6 +20640,11 @@ class BoardVerbsMixin:
                 self._lane_landing_set(cid, ("related", title))
                 await job.put_back()
                 return
+        # Other SHIPs waiting to land are merged on top and share the check.
+        head_commit = merge_tip
+        await self._train_couple(job)
+        if job.riders:
+            merge_tip = job.riders[-1].commit
         # The project's own checks, in the folder, at the merge commit.
         unchecked = False
         # A card whose reviewer left the whole suite to the landing moves
@@ -20655,10 +20680,14 @@ class BoardVerbsMixin:
             if check_landing:
                 limit = merges.LANDING_CHECK_TIMEOUT_SECONDS
                 extra = {"DARK_ARMY_CHECK_SECONDS": str(int(limit))}
+            if job.riders:
+                # Several merge commits: what they are judged against.
+                extra["DARK_ARMY_LANDS_ON"] = base_tip
             try:
                 refusal, failure, log = await loop.run_in_executor(
                     None, functools.partial(
-                        self._exec_setup_script, root, path, cid, branch,
+                        self._exec_setup_script, root, path, cid,
+                        "" if job.riders else branch,
                         rel=merges.MERGE_CHECK_SCRIPT, log_path=log_path,
                         timeout=limit, extra_env=extra))
             finally:
@@ -20687,7 +20716,8 @@ class BoardVerbsMixin:
                 duration_seconds=seconds, rerun_tests=len(reruns),
                 carried_suites=await loop.run_in_executor(
                     None, self._lane_carried_sync, log)
-                if check_landing and log else 0)
+                if check_landing and log else 0,
+                train=len(job.riders) + 1)
             await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
@@ -20706,6 +20736,10 @@ class BoardVerbsMixin:
                 # A folder git would not put back stands as that stop.
                 if lanes and await self._folder_on_branch(path, branch):
                     self._lane_landing_set(cid, ("timed_out",))
+                return
+            if failure and job.riders and not await self._train_red(
+                    job, head_commit, failure, log):
+                await job.put_back()
                 return
             if failure:
                 await job.abandon(
@@ -20744,6 +20778,10 @@ class BoardVerbsMixin:
         if refusal:
             await job.abandon("blocked", refusal)
             return
+        if job.riders and not await self._train_recheck(job):
+            self._lane_landing_set(cid, ("again", {}))
+            await job.put_back()
+            return
         carried: list = []
         refusal = await self._merge_checkout_gate(root, trunk, base_tip,
                                                   merge_tip, carried)
@@ -20756,7 +20794,8 @@ class BoardVerbsMixin:
         if refusal:
             await job.abandon("blocked", refusal)
             return
-        await job.land(merge_tip, "".join(carried), unchecked)
+        await job.land(head_commit, "".join(carried), unchecked)
+        await self._train_land(job)
 
     def _merge_recheck_sync(self, card, branch_tip: str) -> str:
         """The refusal words, or `""`: the gate's card-side rungs read afresh
@@ -20992,7 +21031,10 @@ class BoardVerbsMixin:
             self._lane_suite_skipped_set(cid, False)
             self._lane_drop_kept(cid)
             self._log_card_event(done, "card_merged", trunk=trunk,
-                                 batch=int(batch), **merged_extra, **figures)
+                                 batch=int(batch), train=int(
+                                     ((self._merging or {}).get(cid) or {})
+                                     .get("train") or 1),
+                                 **merged_extra, **figures)
             self._standing_merge_landed()
             await self._note_merge_outcome(done, "merged")
         logger.info("card %s: merged %s into %s", cid[:8], branch, trunk)
@@ -22799,6 +22841,8 @@ class BoardVerbsMixin:
                 continue
             if now_tip != tip:
                 refusal = merges.TIP_CHANGED_REFUSAL
+            if lanes and refusal == merges.MERGE_RUNNING_REFUSAL:
+                continue  # aboard a train: its end says what becomes of it
             if refusal in self._REVIEW_MERGE_QUIET_REFUSALS:
                 # Settled, or the person's own merge is under way: nothing
                 # to write.
@@ -23132,9 +23176,14 @@ class BoardVerbsMixin:
             others = merges.REVIEW_BATCH_LINE_SUFFIX.format(
                 self._batch_others(group, cid))
             return (line + others).strip() if line else ""
-        if cid in (getattr(self, "_merging", None) or {}):
-            return ((getattr(self, "_merge_check_notes", None) or {}).get(cid)
-                    or merges.MERGING_NOTE)
+        merging = (getattr(self, "_merging", None) or {}).get(cid)
+        if merging is not None:
+            # A card on a train draws its first card's running check.
+            line = ((getattr(self, "_merge_check_notes", None) or {}).get(
+                merging.get("head") or cid) or merges.MERGING_NOTE)
+            others = int(merging.get("train") or 1) - 1
+            return line + (merges.TRAIN_SUFFIX.format(
+                others, "" if others == 1 else "s") if others > 0 else "")
         batch = getattr(self, "_merge_batch", None) or {}
         queue = list(batch.get("queue") or [])
         if cid in queue:
@@ -24666,7 +24715,51 @@ class BoardVerbsMixin:
         The one resolution seam. Every gate, drain, log line and published
         figure asks this rather than reading `board_parallel_limit`, so a
         future site cannot reintroduce the machine-wide rule by accident.
-        """
+        One more than `_set_limit_for` while a card of the project only waits
+        for a test run (`_waiting_places_refresh`)."""
+        limit = self._set_limit_for(root)
+        lent = self.__dict__.get("_waiting_places")
+        if lent and dispatch.normalise_root(str(root or "")) in lent:
+            limit += 1
+        return limit
+
+    def _waiting_places_refresh(self, cards: list, active: set) -> None:
+        """Which projects start one card past their limit, because one of
+        theirs has a run in the test line and has said nothing for a while
+        (`waiting_places.py`). One place a project at most, none during a
+        speed-up, while the line is long or the Mac's cards are many. A card
+        that comes back is never stopped: the place just closes, and nothing
+        starts until the count is under the limit again. Replaced, never
+        mutated. Executor only."""
+        lent: set = set()
+        try:
+            holding = [c for c in cards if board_queue.holds(c, active)]
+            waiting, folders = waiting_places.test_line(paths.STATE_DIR)
+            if (folders and waiting <= waiting_places.LINE_MOST
+                    and len(holding) < waiting_places.LIVE_MOST
+                    and not getattr(self, "_speed_up", None)):
+                now = time.time()
+                for card in holding:
+                    if not waiting_places.runs_in(
+                            card.get("worktree_path"), folders):
+                        continue
+                    quiet = waiting_places.quiet_for(self._claude_transcript(
+                        str(card.get("session_id") or "")), now)
+                    if (quiet is not None
+                            and quiet >= waiting_places.QUIET_SECONDS):
+                        lent.add(dispatch.normalise_root(
+                            str(card.get("root") or "")))
+        except Exception:
+            logger.debug("waiting places reading failed", exc_info=True)
+            lent = set()
+        if lent != (self.__dict__.get("_waiting_places") or set()):
+            logger.info("cards waiting for a test lend a place in: %s",
+                        ", ".join(sorted(lent)) or "no project")
+        self._waiting_places = lent
+
+    def _set_limit_for(self, root) -> int:
+        """The project's limit as it is set, a live speed-up included: what a
+        card publishes as `parallel_limit`, since the pickers show it."""
         base = self._base_parallel_limit_for(root)
         records = getattr(self, "_speed_up", None)
         if not records:
@@ -24688,10 +24781,12 @@ class BoardVerbsMixin:
         """Why the place after `running` taken ones may not start now, or `""`.
 
         At or over the project's own limit it is a speed-up's place and wears
-        the speed-up's hold. Under it, the first `PARALLEL_FREE_PLACES` never
-        ask; the fifth and later wear the lasting hold."""
+        the speed-up's hold, or one a waiting card lends. Under it, the first
+        `PARALLEL_FREE_PLACES` never ask; the fifth and later, a lent one
+        too, wear the lasting hold."""
         root = card.get("root")
-        if running >= self._base_parallel_limit_for(root):
+        if (running >= self._base_parallel_limit_for(root)
+                and getattr(self, "_speed_up", None)):
             return self._speed_up_hold_for(root)
         if running < board_queue.PARALLEL_FREE_PLACES:
             return ""

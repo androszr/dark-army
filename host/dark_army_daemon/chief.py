@@ -343,7 +343,7 @@ HELD_SLOT_SECONDS = HELD_SLOT_MINUTES * 60
 #: How long a run still `working` may say nothing before it counts as stalled;
 #: equal to `background_watch.PARK_MAX_SECONDS`, past which even an open tool
 #: call no longer exempts a session from eviction.
-HELD_STALL_MINUTES = 60
+HELD_STALL_MINUTES = 90
 HELD_STALL_SECONDS = HELD_STALL_MINUTES * 60
 #: The most held cards one line names.
 HELD_SLOT_CARDS = 3

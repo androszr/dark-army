@@ -75,7 +75,9 @@ from typing import Optional
 # A background task older than this no longer holds its session. Over a
 # TestFlight archive (up to 45 minutes of `gh run watch`), under the
 # overnight outlier in the measurement above.
-PARK_MAX_SECONDS = 60 * 60
+# And over a run that waited its hour in the test line and then ran its half
+# hour (`tools/suite_lock.py`): 31 of 1,506 runs passed the hour, none 75 min.
+PARK_MAX_SECONDS = 90 * 60
 # The ceiling while the session's run is proven to be in the test line: one
 # command stood in it twice and was 1 h 52 min old and at work (26 Dec 2026).
 LINE_PARK_MAX_SECONDS = 4 * 60 * 60

@@ -173,6 +173,7 @@ from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_review_batch import ReviewBatchMixin
+from .daemon_merge_train import MergeTrainMixin
 from .daemon_merge_trip import MergeTripMixin
 from .daemon_work_road import WorkRoadMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
@@ -2166,7 +2167,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 FactoryMixin, FactoryFixMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
-                ReviewBatchMixin, WorkRoadMixin):
+                ReviewBatchMixin, WorkRoadMixin,
+                MergeTrainMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -4892,8 +4894,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if hook not in PARKED_CARD_HOOKS:
             return "", False
         if hook == "Stop" and session_id in self._session_states:
-            # A turn that asked in plain words is not held past the hour for
-            # the test line (`_in_test_line`): a real wait outranks it.
+            # A turn that asked in plain words is not held past
+            # `PARK_MAX_SECONDS` for the test line (`_in_test_line`): a real
+            # wait outranks it.
             entry = self._session_states[session_id]
             if msg.get("asks_nothing") is False:
                 entry["turn_asked"] = True
@@ -5038,7 +5041,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         tail per pending task, once per Stop, and only when the first three
         rungs found nothing to park on.
 
-        Past the hour (`PARK_MAX_SECONDS`) a task still holds its session, up
+        Past `PARK_MAX_SECONDS` a task still holds its session, up
         to `LINE_PARK_MAX_SECONDS`, only while the session's own run is in
         the test line now (`_in_test_line`).
         """

@@ -352,7 +352,7 @@ def test_a_resumed_helper_that_returned_lets_the_card_through(world):
 
 
 def test_an_expired_command_still_writing_holds_nothing(world):
-    """A server's output moves at every look; past the hour it counts for
+    """A server's output moves at every look; past the ceiling it counts for
     nothing."""
     world.say(_launch("a1"))
     old = time.time() - background_watch.PARK_MAX_SECONDS - 60
