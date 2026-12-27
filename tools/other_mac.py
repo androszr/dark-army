@@ -24,6 +24,7 @@ Stdlib only and Python 3.9-compatible, like `suite_lock.py`.
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import fnmatch
 import hashlib
@@ -101,9 +102,13 @@ PHONE = "iPhone Air"
 #: their number of values. Any other option keeps the run here.
 PHONE_PLAIN = {"-skipPackagePluginValidation": 0, "-derivedDataPath": 1,
                "-parallel-testing-enabled": 1}
+#: What says here that a test ran: Xcode's line, and the panel tool's for a class.
+RAN = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' (?:passed|failed|skipped)")
+RAN_CLASS = re.compile(r"^panel class: (\w+) ")
+SKIPPED = re.compile(r"-\[(\S+) (\S+)\](?:' skipped| : Test skipped)")
 PHONE_ONLY = re.compile(r"-only-testing:([A-Za-z_]\w*(?:/[A-Za-z_]\w*){0,2})", re.ASCII)
 #: Where the test classes of each kind are.
-CLASSES = {"panel": "panel/Tests/**/*.swift", "phone": "ios/*Tests/**/*.swift"}
+CLASSES = {"panel": "panel/Tests/%s/**/*.swift", "phone": "ios/%s/**/*.swift"}
 #: A run told where to write its pictures writes them on this Mac.
 ASKS_PICTURES = re.compile(
     r"^(?:DARK_ARMY_(?:LOOK_|LOCK_LOOK|QUEUE_OUT|SHOW_TEST_|FAST_TESTS)|CHAT_PICTURE_"
@@ -121,7 +126,8 @@ WORDS = {
     "disk": "its disk is nearly full", "asleep": "it is asleep",
     "signed_out": "nobody is signed in on its screen", "busy": "it is busy",
     "secret_file": "a new file here looks like a key or a password",
-    "lost": "the connection was lost", "unclear": "its answer was not clear"}
+    "lost": "the connection was lost",
+    "not_built": "the code did not compile there", "unclear": "its answer was not clear"}
 
 
 class Nothing(Exception):
@@ -334,7 +340,7 @@ class Talk:
                 raise Nothing("lost")
             if "no" in got:
                 why = got["no"]
-                raise Nothing(why if why in link.WHY_HERE or why == "tools" else "unclear")
+                raise Nothing(why if why in link.WHY_HERE or why in ("tools", "not_built") else "unclear")
             return got
 
     def first(self, told=None, wait=None) -> dict:
@@ -385,7 +391,7 @@ def result_of(line: dict, copy: Copy, exists, kind: str = "cards") -> dict:
     named = len(names) == min(out["failed"], len(names)) and len(set(names)) == len(names)
     if not out["green"] and not (out["code"] == 1 and out["failed"] and named):
         raise Nothing("unclear")
-    if not all(exists(SWIFT_NAME.match(n).group(1) if swift else n.split("::", 1)[0])
+    if not all(exists(n.split("/", 1)[0] if swift else n.split("::", 1)[0])
                for n in names + unrun):
         raise Nothing("unclear")
     out["total"] = sum(out[k] for k in ("passed", "failed", "skipped", "other"))
@@ -488,12 +494,15 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
             if told:  # a stop also ends what this program was waiting for
                 raise Told() from None
             why = str(nothing)
-            if why != "not_ready" or not _asks_other_tools(copy, state):
-                link.rest(folder, machine["id"], why)
+            # Code that does not compile says nothing about the machine.
+            if why != "not_built" and (swift or why != "not_ready"
+                                       or not _asks_other_tools(copy, state)):
+                link.rest(folder, machine["id"], why, kind)
             if nothing.started:
                 link.add_row(folder, machine=machine["id"], kind=kind,
                              card=line.get("card", ""), commit=copy.commit,
-                             seconds=int(time.time() - slot["since"]), why_here=why)
+                             seconds=int(time.time() - slot["since"]),
+                             why_here="unclear" if why == "not_built" else why)
                 raise
             continue
         finally:
@@ -501,6 +510,7 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
 
         def passed(state: dict, got=got) -> None:
             state["rest_until"], state["rest_why"] = 0.0, ""
+            state["swift_rest"].pop(kind, None)
             if got["green"] and not (swift and swift["only"]):
                 link.add_time(state, kind, got["seconds"])
         link.change_state(folder, machine["id"], passed)
@@ -521,9 +531,9 @@ def _free(held: list) -> None:
         os.close(fd)
 
 
-def _sources(root: Path, kind: str) -> str:
+def _sources(root: Path, kind: str, module: str = "*Tests") -> str:
     return "\n".join(p.read_text(encoding="utf-8", errors="replace")
-                     for p in sorted(root.glob(CLASSES[kind])))
+                     for p in sorted(root.glob(CLASSES[kind] % module)))
 
 
 def _written(root: Path, kind: str) -> int:
@@ -647,10 +657,11 @@ def _runtime_here() -> str:
         return ""
 
 
-def would_wait(tool, path: Path) -> bool:
-    """Whether a host run would stand in the line here now."""
+def would_wait(tool, path: Path, kind: str = "cards") -> bool:
+    """Whether a run of this kind would stand in the line here now."""
+    mine = kind if kind in link.SWIFT_KINDS else "host"
     going = tool.going_places(path)
-    if len(going) > 1 or any(tool.holder_kind(i) in ("host", "") for i in going.values()):
+    if len(going) > 1 or any(tool.holder_kind(i) in (mine, "") for i in going.values()):
         return True
     try:
         return bool(os.listdir(str(path) + ".queue"))
@@ -731,7 +742,7 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
     try:
         machine, got = send(folder, path, kind, copy_of, {
             "card": card, "label": label, "compare": False, "trial": False},
-            would_wait=would_wait(tool, path), told=told, note=note,
+            would_wait=would_wait(tool, path, kind), told=told, note=note,
             exists=_known(root, kind), swift=swift)
         copy, only = copies[0], 0
         more.update(machine=machine["id"], commit=copy.commit, tree=copy.tree)
@@ -742,10 +753,13 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             if not got["green"] or got["unrun"]:
                 went.instead = _few(command, run, got)
                 if not went.instead:
-                    link.rest(folder, machine["id"], "unclear")
+                    link.rest(folder, machine["id"], "unclear", kind)
                     raise _unclear()
+                if told:
+                    raise Told()
                 went.tried = True
-                went.settle = lambda code: _settle(tool, folder, root, copy, got, row, code)
+                went.settle = lambda code: _settle(
+                    tool, folder, root, copy, got, row, run["log"], code)
                 _say("%d failed on the other Mac and %d could not run there; "
                      "running those classes here" % (got["failed"], len(got["unrun"])))
                 return went
@@ -788,12 +802,12 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
         if told:
             left()
             return went
-        went.why = str(nothing)
+        words = WORDS.get(str(nothing), str(nothing))
+        went.why = "unclear" if str(nothing) == "not_built" else str(nothing)
         went.tried = nothing.started
         if "machine" in more:  # it answered, and its answer settled nothing
             link.add_row(folder, machine=more["machine"], kind=kind, card=card,
                          commit=more["commit"], why_here=went.why)
-        words = WORDS.get(went.why, went.why)
         if went.tried:
             _say("the other Mac proved nothing (%s); running here" % words)
         elif went.why not in QUIET:
@@ -813,15 +827,17 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
 
 
 def _known(root: Path, kind: str):
-    """Whether this folder has the test file, or the test class, of a name."""
+    """Whether this folder has the test file of a name, or the class of a
+    `Module.Class` among that module's own files."""
     if kind not in link.SWIFT_KINDS:
         return lambda name: (root / "host" / name).is_file()
-    found: set = set()
+    found: dict = {}
 
     def known(name: str) -> bool:
-        if not found:
-            found.update(re.findall(r"\bclass (\w+)", _sources(root, kind)))
-        return name in found
+        module, _, wanted = name.partition(".")
+        if module not in found:
+            found[module] = set(re.findall(r"\bclass (\w+)", _sources(root, kind, module)))
+        return wanted in found[module]
     return known
 
 
@@ -844,11 +860,33 @@ def _few(command: list, run: dict, got: dict) -> "list | None":
                 shlex.quote(str(ROOT / "ios")), PHONE,
                 " -derivedDataPath " + shlex.quote(run["build"]) if run["build"] else "",
                 "".join(" -only-testing:" + c for c in classes))
+    # Both are read at the end (`_ran_here`): Xcode is content with a class it
+    # does not find, and a test may leave itself out here too.
+    folder = tempfile.mkdtemp(prefix="other-mac-")
+    atexit.register(shutil.rmtree, folder, ignore_errors=True)
+    run["log"] = os.path.join(folder, "here.log")
+    text = "set -o pipefail; { %s; } 2>&1 | tee %s" % (text, shlex.quote(run["log"]))
     return [*command[:-1], text]
 
 
+def _ran_here(log: str, kind: str, names: list) -> "int | None":
+    """How many of these left themselves out here too; None when one of them
+    did not run here at all."""
+    ran, skipped = set(), set()
+    with open(log, encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            found = (RAN_CLASS if kind == "panel" else RAN).match(line)
+            if found:
+                ran.add("/".join(found.groups()))
+            found = SKIPPED.search(line)
+            if found:
+                skipped.add("/".join(found.groups()))
+    wanted = {n.split("/")[0].split(".")[1] for n in names} if kind == "panel" else set(names)
+    return len(skipped.intersection(names)) if wanted <= ran else None
+
+
 def _settle(tool, folder: Path, root: Path, copy: Copy, got: dict, row: dict,
-            code: int) -> int:
+            log: str, code: int) -> int:
     """The few have run here, in their turn: only this Mac's red counts, and
     only for the code that was tested there."""
     if code not in (0, 1, 65):
@@ -871,10 +909,17 @@ def _settle(tool, folder: Path, root: Path, copy: Copy, got: dict, row: dict,
         link.add_row(folder, **row, result="failed", passed=got["passed"],
                      skipped=got["skipped"])
         return code
+    again = got["names"] + got["unrun"]
+    out = _ran_here(log, row["kind"], again)
+    if out is None:
+        link.add_row(folder, **row, why_here="unclear")
+        _say("not every test that failed on the other Mac ran here: nothing was "
+             "proved; start this run again")
+        return tool.EXIT_STUCK
     if got["failed"]:
         _say("%d failed only on the other Mac and pass here" % got["failed"])
-    _passed(folder, copy, dict(got, passed=got["passed"] + got["failed"] + len(got["unrun"]),
-                               skipped=max(0, got["skipped"] - len(got["unrun"]))), row)
+    _passed(folder, copy, dict(got, passed=got["passed"] + len(again) - out,
+                               skipped=max(0, got["skipped"] - len(got["unrun"])) + out), row)
     return 0
 
 
@@ -1288,6 +1333,7 @@ def trial(folder: Path, lock: Path, machine_id: str, told: list, suite: str = "h
                     [kind] if swift else link.HOST_KINDS)})
                 link.add_time(state, kind, got["seconds"])
                 state.update(rest_until=0.0, rest_why="")
+                state["swift_rest"].pop(kind, None)
             link.change_state(folder, machine_id, proved)
         link.add_row(folder, **row)
         spent = "%d min %d s" % divmod(got["seconds"], 60)

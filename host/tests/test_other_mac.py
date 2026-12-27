@@ -52,7 +52,8 @@ swift_command = lambda kind, build, only, udid, real=swift_command: \\
 #: beside it, and the words are the real tools' own.
 SWIFT = r"""echo "$*" >> "$HOME/swift-said"
 if [ -e "$HOME/pull" ]; then touch "$HOME/cable-out"; sleep 0.4; fi
-[ "$1" = panel ] && exit 0
+if [ "$1" = panel ]; then
+  [ ! -e "$HOME/broken" ] && [ ! -e "$4/spoilt" ]; exit; fi
 say() { echo "Test Case '-[BobPhoneTests.ArmTests $1]' started."
         [ "$2" != skipped ] || echo "x.swift:1: -[BobPhoneTests.ArmTests $1] : Test skipped - $3"
         echo "Test Case '-[BobPhoneTests.ArmTests $1]' $2 (0.1 seconds)."; }
@@ -63,7 +64,9 @@ echo "Test Suite 'All tests' passed at x."; echo " Executed 3 tests, with 1 test
 [ ! -e "$HOME/red" ] || exit 65
 """
 PANEL = r'''import os, sys
+print("panel tests: 4 tests in 1 processes - logs in x")
 print("panel tests: 2 of 4 after 10s")
+print("panel class: BoardTests 0.1 4")
 print("panel skip: -[BobPanelTests.BoardTests testPicture] : Test skipped - DARK_ARMY_LOOK_OUT is unset")
 red, blind = (os.path.exists(os.path.expanduser("~/" + n)) for n in ("red", "blind"))
 if blind:
@@ -117,7 +120,7 @@ def ground(tmp_path_factory):
     for name, text in (("host/requirements.txt", "a\n"), ("host/requirements-dev.txt", "b\n"),
                        ("host/tests/test_a.py", "x = 1\n"), (".gitignore", ".venv\nsecret\n"),
                        ("tools/panel_tests.py", PANEL), ("swift", SWIFT),
-                       ("panel/Tests/BoardTests.swift", "final class BoardTests {\n" + "".join(
+                       ("panel/Tests/BobPanelTests/BoardTests.swift", "final class BoardTests {\n" + "".join(
                            "    func test%s() {}\n" % n for n in ("A", "B", "Read", "Picture"))),
                        ("ios/BobPhoneTests/ArmTests.swift", "class ArmTests {\n" + "".join(
                            "    func test%s() {}\n" % n for n in "ABC")),
@@ -252,7 +255,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
         kinds={"cards": True, "panel": True, "phone": True})]}))
     here = root / "bin"
     monkeypatch.setenv("PATH", "%s:%s" % (here, os.environ["PATH"]))
-    marks = [home / n for n in ("red", "blind", "pull", "flat", "cable-out")]
+    marks = [home / n for n in ("red", "blind", "broken", "pull", "flat", "cable-out")]
 
     def run(kind="panel", swift_here="exit 1", there=()):
         for mark in marks:
@@ -276,6 +279,11 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     (kept / "left.txt").write_text("of an earlier run")
     (kept / "swift").write_text("another's")
     shutil.copytree(root / "tools", kept / "tools")
+    # What an earlier run's tests could plant: a filter that changes each file.
+    repo = home / ".dark-army-tests/repo.git"
+    (repo / "info").mkdir(exist_ok=True)
+    (repo / "info/attributes").write_text("* filter=x\n")
+    _git(repo, "config", "filter.x.smudge", "sed s/a/b/")
     same = (kept / "tools/panel_tests.py").stat().st_mtime_ns
     # The cable is pulled out meanwhile: the run goes on, and so does the machine.
     code, out, err = run("phone", there=["pull"])
@@ -294,12 +302,35 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert code == 0 and "1 failed on the other Mac and 1 could" in err
     assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
     assert out[-1].startswith("Executed 4 tests, with 1 tests skipped and 0 failures in ")
+    # A build folder an earlier run broke is made anew. Code that does not
+    # compile runs here, and the machine rests for nothing.
+    (kept.parent / "panel/spoilt").write_text("")
+    assert run()[0] == 0 and not (kept.parent / "panel/spoilt").exists()
+    code, out, err = run(there=["broken"])
+    state = om.link.read_state(folder)[ID]
+    assert code and "did not compile there" in err
+    assert (state["rest_until"], state["swift_rest"]) == (0, {})
     said({"ready": True, "have": ""}, _done(
         code=1, failed=1, passed=3, unrun=[], names=["BobPanelTests.BoardTests/testA"]))
     assert run()[0] == 1
     assert [(r["kind"], r["result"], r["why_here"]) for r in
             _rows(folder, "test-machine-runs.jsonl")] == [
-        ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "failed", "")]
+        ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
+        ("panel", "nothing", "unclear"), ("panel", "failed", "unclear"), ("panel", "failed", "")]
+    # The few count for the card as the whole run they stand for.
+    assert [r.get("suite") for r in _rows(folder, tool.RECORD_NAME)[-2:]] == ["panel"] * 2
+    om.link.rest(folder, ID, "unclear", "panel")
+    state = om.link.read_state(folder)[ID]
+    ready = om.link.read_list(folder)[0]
+    assert [om.link.not_now(ready, state, k, time.time(), True)
+            for k in ("panel", "cards")] == ["resting", ""]
+    # A class that never ran here proves nothing; one that skips here too is said.
+    log = folder / "here.log"
+    log.write_text("Test Case '-[M.A testB]' started.\n"
+                   "x: -[M.A testB] : Test skipped - why\nTest Case '-[M.A testB]' skipped (0 s)\n")
+    assert om._ran_here(str(log), "phone", ["M.A/testB"]) == 1
+    assert om._ran_here(str(log), "phone", ["M.A/testB", "M.C/testB"]) is None
+    assert not om._known(root, "phone")("BobPhoneWidgetTests.ArmTests")
     # It has the machine to itself, and one card says so.
     held = om.link.take_all(folder / "l", ID, {"kind": "panel"})
     assert om.link.take_slot(folder / "l", _machine(runs_at_once=2), {}) is None
@@ -311,9 +342,18 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert "<= machine_link.BATTERY_STOP" in program and om.link.BATTERY_STOP == 10
     going = object.__new__(machine_runner.Run)
     going.__dict__.update(kind="phone", percent=0, last="", names=[], red=0, unrun=[],
-                          top=False, strange=False, open=0, gone=False)
+                          top=False, strange=False, open=0, ran=set())
     going.swift("Test Case '-[BobPhoneTests.ArmTests testD]' started.")
     assert going.open == 1
+    tree = root / "none"
+    for name in ("BobPhoneTests", "BobPhoneWidgetTests"):
+        (tree / "ios" / name).mkdir(parents=True)
+    whole, one = {"only": []}, {"only": ["BobPhoneTests/ArmTests"]}
+    assert machine_runner.all_asked(going, tree, one)
+    assert not machine_runner.all_asked(going, tree, whole)  # a bundle never loaded
+    for end, strange in (("5 before its last test", False), ("6", True)):
+        going.swift("panel tests: process 2 ended with code " + end)
+        assert going.strange is strange
 
 
 # --- one that does not ------------------------------------------------------------

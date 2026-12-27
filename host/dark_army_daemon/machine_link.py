@@ -255,6 +255,9 @@ def state_of(rows: dict, machine_id: str) -> dict:
     until = raw.get("rest_until")
     out["rest_until"] = float(until) if type(until) in (int, float) else 0.0
     out["rest_why"] = raw["rest_why"] if raw.get("rest_why") in WHY_HERE else ""
+    resting = raw.get("swift_rest")
+    resting = resting if isinstance(resting, dict) else {}
+    out["swift_rest"] = {k: float(v) for k, v in resting.items() if type(v) in (int, float)}
     digest = raw.get("venv_digest")
     out["venv_digest"] = digest if isinstance(digest, str) else ""
     seen = raw.get("seen")
@@ -308,8 +311,13 @@ def change_state(folder: Path, machine_id: str, change) -> None:
         write_private(folder / STATE_NAME, json.dumps({"v": 1, "machines": rows}))
 
 
-def rest(folder: Path, machine_id: str, why: str) -> None:
+def rest(folder: Path, machine_id: str, why: str, kind: str = "cards") -> None:
+    """Leave it alone for a while: for this kind only, when a Swift run's answer
+    says nothing about the machine itself."""
     def leave_alone(state: dict) -> None:
+        if kind in SWIFT_KINDS and why in ("not_ready", "unclear"):
+            state["swift_rest"][kind] = time.time() + REST[why]
+            return
         state["rest_until"] = time.time() + REST.get(why, 600.0)
         state["rest_why"] = why
     change_state(folder, machine_id, leave_alone)
@@ -475,7 +483,8 @@ def not_now(machine: dict, state: dict, kind: str, now: float, would_wait: bool,
             return "not_now"
         if machine["when"] == "night" and 7 <= time.localtime(now).tm_hour < 22:
             return "not_now"
-        if now < state["rest_until"] <= now + max(REST.values()):
+        until = max(state["rest_until"], state["swift_rest"].get(kind, 0.0))
+        if now < until <= now + max(REST.values()):
             return "resting"
     seen = state["seen"]
     at = seen.get("at")

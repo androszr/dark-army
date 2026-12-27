@@ -65,6 +65,7 @@ _PERCENT = re.compile(r"\[ *(\d{1,3})%\]")
 _CLASS = re.compile(r"^[A-Za-z_]\w*(?:/[A-Za-z_]\w*){0,2}$", re.ASCII)
 _PHONE = re.compile(r"^iPhone[A-Za-z0-9 ().-]{0,40}$")
 _RUNTIME = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]{1,10}$")
+_UDID = re.compile(r"[0-9A-F-]{36}")
 _XCODE = re.compile(r"^[0-9A-Za-z]{1,12}$")
 _RED = (re.compile(r"^panel tests: (?:failed|no result): (\S+)$"),
         re.compile(r"^Test Case '-\[(\S+) (\S+)\]' failed \("))
@@ -74,8 +75,10 @@ _SKIPPED = re.compile(r"-\[(\S+) (\S+)\] : Test skipped(?: - |: )?(.*)$")
 _NOT_ASKED = re.compile(r"\b(?:DARK_ARMY|BOB|CHAT|SIGNAL)_[A-Z_]+")
 #: Red that no name of a test explains: then the names are not the whole story.
 _STRANGE = re.compile(r"^panel tests: (?:not in the list: |ran \d+ times: |the built bundle )")
-_DIED = re.compile(r"^panel tests: process \d+ ended with code (?!1$)")
-_BEGAN = re.compile(r"^Test Case '-\[\S+ \S+\]' (started|passed|failed|skipped)")
+#: One that died in the middle has its open tests named; any other has not.
+_DIED = re.compile(r"^panel tests: process \d+ ended with code (?!1$)(?!.* before its last test$)")
+_BEGAN = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' (started|passed|failed|skipped)")
+_GOES = re.compile(r"^panel tests: \d+ tests in \d+ processes")
 _OF = re.compile(r"^panel tests: (\d+) of (\d+) after ")
 _EXECUTED = re.compile(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?")
 _LAST = re.compile(r"^=* ?\d+ (?:passed|failed|skipped|error|deselected|xfailed|xpassed)")
@@ -126,7 +129,9 @@ class Ear:
         return line
 
     def into(self, path: Path, size: int) -> None:
-        with open(path, "wb") as out:
+        machine_watch.remove(path.parent.resolve(), path.name)
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as out:
             while size > 0:
                 if not self.held:
                     self.more()
@@ -143,17 +148,64 @@ class Ear:
             gone()
 
 
+def git_env() -> dict:
+    return tool_env(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+                    GIT_ATTR_NOSYSTEM="1", GIT_NO_REPLACE_OBJECTS="1", GIT_TERMINAL_PROMPT="0")
+
+
 def git(*args: str, **kwargs) -> str:
     done = subprocess.run(
-        [GIT, "-c", "core.hooksPath=/dev/null", "-C",
+        [GIT, "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null", "-C",
          str(home() / "repo.git"), *args],
-        env=tool_env(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
-                     GIT_TERMINAL_PROMPT="0"),
+        env=git_env(),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         timeout=kwargs.get("timeout", 120), umask=kwargs.get("umask", -1))
     if done.returncode:
         raise Stop("not_ready")
     return done.stdout.decode("utf-8", "replace").strip()
+
+
+#: All the settings the copy of the project has.
+CONFIG = """[core]
+\trepositoryformatversion = 0
+\tfilemode = true
+\tbare = true
+\tignorecase = true
+\tprecomposeunicode = true
+[gc]
+\tauto = 0
+"""
+
+
+def plain_repo() -> None:
+    """Our own settings again, and none of what else changes how git reads a
+    commit: an earlier run's tests could write there."""
+    base = home().resolve()
+    for parts in (("info",), ("hooks",), ("config.worktree",), ("refs", "replace"),
+                  ("objects", "info", "alternates")):
+        machine_watch.remove(base, "repo.git", *parts)
+    machine_watch.write_new(base / "repo.git", "config", CONFIG)
+
+
+def tree_of(folder: Path) -> str:
+    """Git's id for the files as they lie there. The commit's own id proves only
+    what git was asked for, not what a filter or a spoilt copy put on the disk."""
+    rows = []
+    for entry in os.scandir(str(folder)):
+        if entry.name == ".git":
+            continue
+        name = os.fsencode(entry.name)
+        if entry.is_dir(follow_symlinks=False):
+            rows.append((name + b"/", b"40000 " + name, tree_of(Path(entry.path))))
+            continue
+        link = entry.is_symlink()
+        data = os.fsencode(os.readlink(entry.path)) if link else Path(entry.path).read_bytes()
+        mode = b"120000 " if link else b"100755 " \
+            if entry.stat(follow_symlinks=False).st_mode & 0o100 else b"100644 "
+        rows.append((name, mode + name,
+                     hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()))
+    body = b"".join(line + b"\0" + bytes.fromhex(found) for _, line, found in sorted(rows))
+    return hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
 
 
 # --- what is here ------------------------------------------------------------------
@@ -192,8 +244,9 @@ def iphones() -> dict:
     try:
         found = json.loads(machine_watch.said(
             "/usr/bin/xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
-        return {runtime: {d["name"]: d["udid"] for d in rows if d["name"].startswith("iPhone")}
-                for runtime, rows in found.items() if _RUNTIME.match(runtime)}
+        return {runtime: {d["name"]: d["udid"] for d in rows if d["name"].startswith("iPhone")
+                          and _UDID.fullmatch(d["udid"])}
+                for runtime, rows in found.items() if _RUNTIME.fullmatch(runtime)}
     except (ValueError, KeyError, TypeError, AttributeError):
         return {}
 
@@ -273,7 +326,7 @@ def sweep() -> int:
     """Clear what an ended run left; answer how many runs go on now."""
     going = 0
     with os.scandir(str(home() / "runs")) as found:
-        entries = [e for e in found if _RUN.match(e.name)]
+        entries = [e for e in found if _RUN.fullmatch(e.name)]
     for entry in entries:
         info = entry.stat(follow_symlinks=False)
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
@@ -288,7 +341,7 @@ def sweep() -> int:
         clear(Path(entry.path))
         os.close(fd)
     if entries and not going:
-        end_strays(SHARED)
+        end_strays(shared_mark())
         git("worktree", "prune")
     return going
 
@@ -296,16 +349,15 @@ def sweep() -> int:
 # --- the Swift tests ---------------------------------------------------------------------
 
 
-#: What every path of a Swift build holds, and nothing else of this login's.
-SHARED = "/.dark-army-tests.noindex/swift/"
+def shared(name: str) -> Path:
+    """A folder that stays between Swift runs: `tree`, the code at one same path,
+    or nothing compiled before would count; and one build folder a kind."""
+    return machine_watch.real_folder(home().resolve(), "swift", name)
 
 
-def shared() -> Path:
-    """The folder that stays between Swift runs: the code at one same path, or
-    nothing compiled before would count, and one build folder a kind."""
-    base = home().resolve() / "swift"
-    base.mkdir(mode=0o700, exist_ok=True)
-    return base
+def shared_mark() -> str:
+    """What every path of a Swift build holds, and nothing else of this login's."""
+    return str(home().resolve() / "swift") + "/"
 
 
 def swift_ready(head: dict) -> None:
@@ -327,10 +379,27 @@ def _same(one: Path, two: Path) -> bool:
     return a.st_size == b.st_size and one.read_bytes() == two.read_bytes()
 
 
-def mirror(new: Path, kept: Path) -> None:
-    """Make `kept` hold exactly what `new` holds. A file that is the same stays
-    untouched, date and all: only what changed is compiled again."""
-    kept.mkdir(exist_ok=True)
+def holds(new: Path, kept: Path) -> bool:
+    """Whether every file of `new` is still the same in `kept`. What a build adds
+    beside them is its own business."""
+    for entry in os.scandir(str(new)):
+        other = kept / entry.name
+        if entry.name == ".git":
+            continue
+        if not os.path.lexists(str(other)):
+            return False
+        if entry.is_dir(follow_symlinks=False):
+            if other.is_symlink() or not other.is_dir() or not holds(Path(entry.path), other):
+                return False
+        elif not _same(Path(entry.path), other):
+            return False
+    return True
+
+
+def mirror(new: Path, base: Path, *parts: str) -> None:
+    """Make `base/parts…` hold exactly what `new` holds. A file that is the same
+    stays untouched, date and all: only what changed is compiled again."""
+    kept = machine_watch.real_folder(base, *parts)
     kept.chmod(0o755)
     wanted = {e.name for e in os.scandir(str(new))} - {".git"}
     for entry in list(os.scandir(str(kept))):
@@ -339,14 +408,13 @@ def mirror(new: Path, kept: Path) -> None:
         if entry.name in wanted and folder == (other.is_dir() and not other.is_symlink()) \
                 and (folder or _same(other, path)):
             continue
-        if folder:
-            shutil.rmtree(str(path))
-        else:
-            path.unlink()
+        machine_watch.remove(base, *parts, entry.name)
+        if os.path.lexists(entry.path):
+            raise Stop("not_ready")
     for name in wanted:
         source, target = new / name, kept / name
         if source.is_dir() and not source.is_symlink():
-            mirror(source, target)
+            mirror(source, base, *parts, name)
         elif not os.path.lexists(str(target)):
             shutil.copy(str(source), str(target), follow_symlinks=False)
 
@@ -371,9 +439,9 @@ def swift_command(kind: str, build: Path, only: list, udid: str) -> str:
 def ready(head: dict) -> None:
     """Raise the word for why not, in the order that is cheapest to put right."""
     base = home()
-    if not (base / "repo.git").is_dir() or not os.access(str(base / ".venv/bin/pytest"), os.X_OK):
+    if not (base / "repo.git").is_dir() or (base / "repo.git").is_symlink() or not os.access(str(base / ".venv/bin/pytest"), os.X_OK):
         raise Stop("not_ready")
-    (base / "runs").mkdir(mode=0o700, exist_ok=True)
+    machine_watch.real_folder(base.resolve(), "runs")
     going = sweep()
     if going >= head["most"]:
         raise Stop("busy")
@@ -415,6 +483,7 @@ def receive(ear: Ear, folder: Path, ref: str) -> None:
         raise Stop("unclear")
     path = folder / "in.bundle"
     ear.into(path, size)
+    plain_repo()
     git("fetch", "-q", "--no-tags", "--force", str(path), "refs/heads/run:" + ref,
         timeout=300)
     path.unlink()
@@ -432,22 +501,23 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
     """The command there is, where, and its small clean environment. A name that
     changes what a test sees does not belong here: `DARK_ARMY_ANALYTICS` is
     left out, for no test reads the file that holds a real key."""
-    env = tool_env(TMPDIR=str(home().resolve() / "tmp") + "/", DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
+    env = tool_env(TMPDIR=str(home().resolve() / "tmp") + "/",
+                   DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
+                   DARK_ARMY_SWIFT_TEST_CACHE=str(folder / "swift-cache"),
                    PYTHONPYCACHEPREFIX=str(folder / "pycache"))
     if head["asleep"]:
         env["DARK_ARMY_TOOLING_ASLEEP"] = " ".join(head["asleep"])
     env["DARK_ARMY_BUDGET_ELSEWHERE"] = "1"  # judged where main and the limits are
-    (folder / "line").mkdir()
+    (folder / "line").mkdir(exist_ok=True)
     start = ["/usr/bin/caffeinate", "-i", "/usr/bin/nice", "-n", "10",
              "/usr/bin/python3", str(tree / "tools/suite_lock.py")]
     if head["kind"] == "host":
         return (start + ["--", str(home() / ".venv/bin/pytest"), "-q", "-n",
                          str(head["workers"]), "-p", "no:cacheprovider"],
                 tree / "host", env)
-    build = shared() / head["kind"]
-    build.mkdir(mode=0o700, exist_ok=True)
+    build = shared(head["kind"])
     os.utime(str(build))  # used now: the oldest goes first when room is short
-    machine_watch.remove(shared(), head["kind"], "Logs")  # each run adds one
+    machine_watch.remove(build, "Logs")  # each run adds one
     return (start + ["--run-limit", str(SWIFT_LIMIT), "--", "sh", "-c", swift_command(
         head["kind"], build, head["only"], head.get("udid", ""))],
         tree / "panel" if head["kind"] == "panel" else tree, env)
@@ -461,7 +531,8 @@ class Run:
         self.kind = head["kind"]
         self.percent, self.last, self.names, self.why = 0, "", [], ""
         self.red, self.unrun, self.top = 0, [], False
-        self.strange, self.open, self.gone = False, 0, False
+        self.strange, self.open = False, 0
+        self.ran: set = set()  # what began: an iPhone test, or the panel's tool
         self.proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, start_new_session=True,
@@ -489,12 +560,14 @@ class Run:
         """A line of the Mac app's test tool, or of Xcode."""
         phone = self.kind == "phone"
         red, skipped = _RED[phone].search(line), _SKIPPED.search(line)
-        self.gone = self.gone or line.startswith("panel tests: no result: ")
-        if _STRANGE.match(line) or _DIED.match(line) and not self.gone:
+        if _STRANGE.match(line) or _DIED.match(line):
             self.strange = True
+        if _GOES.match(line) or line.startswith("panel tests: no such test class"):
+            self.ran.add("panel")
         began = _BEGAN.match(line) if phone else None
         if began:  # one that crashed starts and never ends
-            self.open += 1 if began.group(1) == "started" else -1
+            self.open += 1 if began.group(3) == "started" else -1
+            self.ran.add("/".join(began.groups()[:2]).replace(".", "/"))
         if red:
             name = "/".join(red.groups())[:500]
             if name not in self.names:
@@ -541,9 +614,34 @@ class Run:
                 "skipped": number("skipped"), "other": number("xfailed|xpassed")}
 
 
+def follow(going: Run) -> None:
+    """Wait for the tests, saying a beat, and end them on a battery that is
+    nearly flat."""
+    looked = time.monotonic()
+    while going.proc.poll() is None:
+        say(beat=True, percent=going.percent)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            going.proc.wait(timeout=BEAT)
+        if time.monotonic() - looked > POWER_EVERY:
+            looked = time.monotonic()
+            charging, percent = machine_watch.power()
+            if charging is False and (percent or 0) <= machine_link.BATTERY_STOP:
+                going.end("lost")
+    going.reader.join(timeout=5.0)
+    if going.why:
+        raise Stop(going.why)
+
+
+def all_asked(going: Run, tree: Path, head: dict) -> bool:
+    """Whether every test bundle, or every class asked for, had a test that began:
+    Xcode says nothing red of one it did not find or could not load."""
+    asked = head["only"] or [p.name for p in (tree / "ios").glob("*Tests") if p.is_dir()]
+    return all(any(name == a or name.startswith(a + "/") for name in going.ran) for a in asked)
+
+
 def run(head: dict, ear: Ear) -> None:
     ready(head)
-    (home() / "tmp").mkdir(mode=0o700, exist_ok=True)
+    machine_watch.real_folder(home().resolve(), "tmp")
     seen = set(git("rev-list", "--all").split())
     answer = {"ready": True, "have": next((c for c in head["known"] if c in seen), "")}
     if head["digest"]:
@@ -562,30 +660,37 @@ def run(head: dict, ear: Ear) -> None:
 
         def here() -> list:
             return git("--git-dir", str(tree / ".git"), "rev-parse", "HEAD", "HEAD^{tree}").split()
-        if here() != ids:
+        if here() != ids or tree_of(tree) != head["tree"]:
             raise Stop("unclear")
         keep(head["commit"])
         began = time.monotonic()
-        if head["kind"] != "host":
-            mirror(tree, shared() / "tree")
-        going = Run(tree if head["kind"] == "host" else shared() / "tree", folder, head)
-        threading.Thread(target=ear.listen, args=(lambda: going.end("lost"),),
-                         daemon=True).start()
-        looked = began
-        while going.proc.poll() is None:
-            say(beat=True, percent=going.percent)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                going.proc.wait(timeout=BEAT)
-            if time.monotonic() - looked > POWER_EVERY:
-                looked = time.monotonic()
-                charging, percent = machine_watch.power()
-                if charging is False and (percent or 0) <= machine_link.BATTERY_STOP:
-                    going.end("lost")
-        going.reader.join(timeout=5.0)
-        if going.why:
-            raise Stop(going.why)
-        code = going.proc.returncode
-        if going.strange or going.open:
+        swift, base, cut = head["kind"] != "host", home().resolve(), []
+        kept = swift and (base / "swift" / head["kind"]).exists()
+        if swift:
+            mirror(tree, base, "swift", "tree")
+
+        def lost() -> None:
+            cut.append(True)
+            if going is not None:
+                going.end("lost")
+        threading.Thread(target=ear.listen, args=(lost,), daemon=True).start()
+        for last in (not kept, True):
+            going = Run(shared("tree") if swift else tree, folder, head)
+            if cut:
+                going.end("lost")
+            follow(going)
+            code = going.proc.returncode
+            unbuilt = swift and code in (1, 65) and not going.ran
+            if last or not unbuilt:
+                break
+            # The build folder may be what is broken: once more from nothing.
+            end_strays(shared_mark())
+            machine_watch.remove(base, "swift", head["kind"])
+        if unbuilt:
+            raise Stop("not_built")
+        if going.strange or going.open \
+                or head["kind"] == "phone" and not all_asked(going, tree, head) \
+                or swift and not (tree_of(tree) == head["tree"] and holds(tree, shared("tree"))):
             raise Stop("unclear")
         if code == 65 and going.names:  # Xcode's word for red tests
             code = 1
@@ -595,7 +700,7 @@ def run(head: dict, ear: Ear) -> None:
         if going is not None:
             going.end()
             if head["kind"] != "host":
-                end_strays(SHARED)
+                end_strays(shared_mark())
         clear(folder)
         for args in (("worktree", "prune"), ("update-ref", "-d", "refs/runs/" + head["id"])):
             try:
@@ -620,7 +725,7 @@ def make_home() -> Path:
         raise Stop("not_ready")
     base.resolve().chmod(0o700)
     for name in ("runs", "venvs"):
-        (base / name).mkdir(mode=0o700, exist_ok=True)
+        machine_watch.real_folder(base.resolve(), name)
     return base
 
 
@@ -651,11 +756,12 @@ def prepare(head: dict, ear: Ear) -> None:
         raise Stop("not_ready")
     base = make_home()
     repo = base / "repo.git"
-    if not repo.is_dir():
+    if repo.is_symlink() or not repo.is_dir():
+        machine_watch.remove(base.resolve(), "repo.git")
         subprocess.run([GIT, "init", "-q", "--bare", str(repo)], check=True,
-                       env=tool_env(), stdout=subprocess.DEVNULL,
+                       env=git_env(), stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
-        git("config", "gc.auto", "0")
+        plain_repo()
     if sweep():
         raise Stop("busy")
     say(ready=True, have="")
@@ -672,7 +778,7 @@ def prepare(head: dict, ear: Ear) -> None:
     threading.Thread(target=beats, daemon=True).start()
     try:
         texts = [subprocess.run([GIT, "-C", str(repo), "show", "refs/heads/main:" + p],
-                                env=tool_env(), stdout=subprocess.PIPE, check=True).stdout
+                                env=git_env(), stdout=subprocess.PIPE, check=True).stdout
                  for p in REQUIREMENTS]
         stamp, link = stamp_of(texts), base / ".venv"
         fresh = base / "venvs" / ("%s-%d" % (stamp[:12], time.time()))
@@ -688,13 +794,12 @@ def prepare(head: dict, ear: Ear) -> None:
         if link.is_dir() and not link.is_symlink():
             link.rename(base / "venvs" / ("old-%d" % time.time()))
         spare = base / ".venv.new"
-        if os.path.lexists(str(spare)):
-            spare.unlink()
+        machine_watch.remove(base.resolve(), spare.name)
         spare.symlink_to(os.path.join("venvs", fresh.name))
         os.replace(str(spare), str(link))
-        for old in (base / "venvs").iterdir():
-            if old.name != fresh.name:
-                shutil.rmtree(str(old), ignore_errors=True)
+        for old in os.listdir(str(base / "venvs")):
+            if old != fresh.name:
+                machine_watch.remove(base.resolve(), "venvs", old)
         try:  # what earlier runs left; no run is there now
             git("gc", "-q", "--prune=now", timeout=600)
         except (Stop, subprocess.SubprocessError):
@@ -714,10 +819,10 @@ def valid(head) -> bool:
         return True
     known, asleep = head.get("known"), head.get("asleep")
     return bool(
-        _RUN.match(str(head.get("id"))) and _COMMIT.match(str(head.get("commit")))
-        and _COMMIT.match(str(head.get("tree"))) and isinstance(head.get("stamp"), str)
+        _RUN.fullmatch(str(head.get("id"))) and _COMMIT.fullmatch(str(head.get("commit")))
+        and _COMMIT.fullmatch(str(head.get("tree"))) and isinstance(head.get("stamp"), str)
         and isinstance(known, list) and isinstance(asleep, list)
-        and all(_ASLEEP.match(str(n)) for n in asleep)
+        and all(_ASLEEP.fullmatch(str(n)) for n in asleep)
         and type(head.get("workers")) is int and 2 <= head["workers"] <= 12
         and type(head.get("most")) is int and 1 <= head["most"] <= 4
         and isinstance(head.get("digest"), bool) and _valid_swift(head))
@@ -729,10 +834,10 @@ def _valid_swift(head: dict) -> bool:
     only, phone = head.get("only"), head.get("phone")
     return bool(
         head.get("kind") in KINDS and isinstance(only, list) and len(only) <= 200
-        and all(isinstance(n, str) and _CLASS.match(n) for n in only)
-        and (head["kind"] == "host" or _XCODE.match(str(head.get("xcode"))))
+        and all(isinstance(n, str) and _CLASS.fullmatch(n) for n in only)
+        and (head["kind"] == "host" or _XCODE.fullmatch(str(head.get("xcode"))))
         and (head["kind"] != "phone" or isinstance(phone, list) and len(phone) == 2
-             and _PHONE.match(str(phone[0])) and _RUNTIME.match(str(phone[1]))))
+             and _PHONE.fullmatch(str(phone[0])) and _RUNTIME.fullmatch(str(phone[1]))))
 
 
 def main() -> None:
