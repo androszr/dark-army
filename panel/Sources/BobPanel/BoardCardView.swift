@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// A line's title, then what stands before the state, then the state: the
+/// shorter of title and state is drawn whole and the other gets the rest.
+/// Neither may take `maxWidth: .infinity`: two such halves cut a title
+/// beside an empty half row (27 Dec 2026).
+struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
+    /// Short states share this column; it gives way in a narrow row.
+    var stateColumn: CGFloat = 112
+    @ViewBuilder var title: Title
+    @ViewBuilder var middle: Middle
+    @ViewBuilder var state: Words
+
+    var body: some View {
+        HStack(spacing: 0) {
+            title
+            Spacer(minLength: 8).layoutPriority(-1)
+            middle
+            ZStack(alignment: .leading) {
+                Color.clear.frame(maxWidth: stateColumn, maxHeight: 1)
+                state
+            }
+        }
+    }
+}
+
 /// One card on the board: what it waits for, its title, its state in words,
 /// and its one button (`docs/panel-window-contract.md`, *A card says one
 /// state*). Everything else a card can do is in `BoardCardMenu`, behind a
@@ -221,11 +245,7 @@ struct BoardCardView: View {
                 .lookFont(.detail, .semibold)
                 .foregroundStyle(Look.needsYou)
             }
-            Text(card.title.isEmpty ? "untitled" : card.title)
-                .lookFont(.body, .semibold)
-                .foregroundStyle(Look.text)
-                .lineLimit(2)
-                .truncationMode(.tail)
+            titleText(lines: 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let progress = reading.progress {
@@ -264,13 +284,10 @@ struct BoardCardView: View {
                 }
                 portrait(size: 18)
                     .frame(width: 24)
-                HStack(spacing: 8) {
+                BoardLineRoom {
                     HStack(spacing: 6) {
-                        Text(card.title.isEmpty ? "untitled" : card.title)
-                            .lookFont(.body, .semibold)
-                            .foregroundStyle(Look.text)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        titleText(lines: 1)
+                            .modifier(BoardFrameReport(key: "title:\(card.id)"))
                         if calling {
                             Label(reading.short, systemImage: "hand.raised.fill")
                                 .lookFont(.detail, .semibold)
@@ -278,7 +295,7 @@ struct BoardCardView: View {
                                 .lineLimit(1)
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                } middle: {
                     if facts.showsProjectChip && !card.project.isEmpty {
                         HStack(spacing: 5) {
                             badge
@@ -290,9 +307,11 @@ struct BoardCardView: View {
                         }
                         .frame(minWidth: 0, idealWidth: 130, maxWidth: 130,
                                alignment: .leading)
+                        .padding(.trailing, 8)
                     }
+                } state: {
                     stateLine
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .modifier(BoardFrameReport(key: "state:\(card.id)"))
                 }
                 .modifier(CardSpoken(card: card, label: spoken, actions: actions, open: open))
                 hoverControls
@@ -345,6 +364,17 @@ struct BoardCardView: View {
 
     // MARK: - Pieces
 
+    /// The title; where it is cut, resting the pointer on it shows it whole.
+    private func titleText(lines: Int) -> some View {
+        let title = card.title.isEmpty ? "untitled" : card.title
+        return Text(title)
+            .lookFont(.body, .semibold)
+            .foregroundStyle(Look.text)
+            .lineLimit(lines)
+            .truncationMode(.tail)
+            .help(title)
+    }
+
     private var badge: some View {
         Group {
             if facts.showsProjectChip && !card.project.isEmpty {
@@ -384,6 +414,8 @@ struct BoardCardView: View {
                     .lookFont(.detail)
                     .foregroundStyle(Look.text)
                     .lineLimit(1)
+                    // The seconds left to take it back are never cut.
+                    .fixedSize()
             }
         } else {
             HStack(spacing: 5) {

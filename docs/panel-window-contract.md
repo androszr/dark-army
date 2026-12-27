@@ -597,7 +597,11 @@ on the board tile, the card window and the phone alike.
 
 ## A card says one state
 
-In `docs/context-panel.md`, the board's drawing.
+In `docs/context-panel.md`, the board's drawing. A line's title and state share
+the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
+the shorter is drawn whole and the other gets the rest, so nothing is cut
+beside empty room. Short states share a column (112pt; 48 in the Queue, where
+the short one is "Ready"). Resting the pointer on a title shows it whole.
 
 ## The user sizes the window; content scrolls inside it
 

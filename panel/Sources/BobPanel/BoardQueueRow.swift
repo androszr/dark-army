@@ -202,25 +202,33 @@ struct BoardQueueRow: View {
                                 .monospacedDigit()
                                 .frame(width: 34, alignment: .trailing)
                         }
-                        Text(card.title)
-                            .lookFont(.body, ready ? .semibold : .regular)
-                            .foregroundStyle(ready ? Look.text : Look.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        if !mark.isEmpty {
-                            Label(mark, systemImage: "hand.raised.fill")
-                                .lookFont(.detail, .semibold)
-                                .foregroundStyle(Look.needsYou)
+                        // "Ready" is the one short state here, so its
+                        // column is narrower than a card's.
+                        BoardLineRoom(stateColumn: 48) {
+                            Text(card.title)
+                                .lookFont(.body, ready ? .semibold : .regular)
+                                .foregroundStyle(ready ? Look.text : Look.muted)
                                 .lineLimit(1)
-                                .fixedSize()
+                                .truncationMode(.tail)
+                                .help(card.title)
+                                .modifier(BoardFrameReport(key: "title:\(card.id)"))
+                        } middle: {
+                            if !mark.isEmpty {
+                                Label(mark, systemImage: "hand.raised.fill")
+                                    .lookFont(.detail, .semibold)
+                                    .foregroundStyle(Look.needsYou)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.trailing, 8)
+                            }
+                        } state: {
+                            Text(under)
+                                .lookFont(.detail)
+                                .foregroundStyle(Look.muted)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .modifier(BoardFrameReport(key: "state:\(card.id)"))
                         }
-                        Text(under)
-                            .lookFont(.detail)
-                            .foregroundStyle(Look.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .contentShape(Rectangle())
                 }
