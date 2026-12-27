@@ -19733,7 +19733,8 @@ class BoardVerbsMixin:
 
     def _merge_trunk_sync(self, root: str) -> str:
         """The local trunk's name: `origin/HEAD`'s branch when it exists
-        locally, else `main` when that does, else `""`. **Executor.**
+        locally, else `main`, else `master`, else the one local branch that
+        is not Dark Army's, else `""`. **Executor.**
 
         Remembered per project while its `.git` fingerprint holds
         (`git_fingerprint`: refs, `packed-refs`, `HEAD`): the name is read
@@ -19761,14 +19762,17 @@ class BoardVerbsMixin:
         """`_merge_trunk_sync`'s git reading, uncached. **Executor.**"""
         ok, out, _why = self._git_blocking(worktrees.argv_base_ref(root), root)
         named = merges.trunk_from(out) if ok else ""
-        for candidate in (named, merges.TRUNK_DEFAULT):
+        for candidate in (named, merges.TRUNK_DEFAULT,
+                          merges.TRUNK_OLD_DEFAULT):
             if not candidate:
                 continue
             found, _o, _w = self._git_blocking(
                 worktrees.argv_branch_exists(root, candidate), root)
             if found:
                 return candidate
-        return ""
+        ok, out, _why = self._git_blocking(
+            merges.argv_local_branches(root), root)
+        return merges.only_own_branch(out) if ok else ""
 
     def _branch_contained_sync(self, root: str, branch: str) -> bool:
         """Whether the branch's tip is already part of the trunk (nothing

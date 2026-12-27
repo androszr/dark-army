@@ -185,6 +185,7 @@ def test_the_row_carries_behind(setup):
     rows = _by_title(daemon._worktrees_sync())
     assert rows["ahead"]["behind"] == 1 and rows["ahead"]["ahead"] == 1
     _git(root, "branch", "-m", "main", "trunk")
+    _git(root, "branch", "second")
     row = _by_title(daemon._worktrees_sync())["ahead"]
     assert row["status"] == "unreadable" and row["behind"] == -1
 
@@ -300,7 +301,13 @@ async def test_merge_pairs_it_cannot_parse_are_a_400(setup, fields):
 def test_no_trunk_is_a_failed_row_never_nothing_to_merge(setup):
     api, daemon, store, root = setup
     _card(store, root, "ready")
+    # `master`, or the one branch that is no card's, is the main line.
+    for name in ("master", "trunk"):
+        _git(root, "branch", "-m", "main", name)
+        assert daemon._merge_trunk_read_sync(str(root)) == name
+        _git(root, "branch", "-m", name, "main")
     _git(root, "branch", "-m", "main", "trunk")
+    _git(root, "branch", "second")
     page = daemon._worktrees_sync()
     row = _by_title(page)["ready"]
     assert row["line"] == merges.NO_TRUNK_REFUSAL

@@ -944,7 +944,8 @@ main checkout: the recorded folder is reused or made again exactly as Start
 makes it (`_reusable_worktree` / `_prepare_worktree`, the setup script
 included), then it must be mid-nothing (`MERGE_HEAD`, `rebase-merge`,
 `rebase-apply`) and clean; the trunk is `origin/HEAD`'s branch when it exists
-locally, else `main`; the folder is detached at the trunk's tip and
+locally, else `main`, else `master`, else the one local branch that
+is neither a card's nor a joined review's; the folder is detached at the trunk's tip and
 `git merge --no-ff -m "Merge card/<id8>: <title>"` merges the branch tip into
 it under `merge_env` (so the history gets the same merge commit as
 `f1b5465`; the card branch is never rewritten). A branch already part of the
