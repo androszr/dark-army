@@ -938,9 +938,11 @@ def test_bodies_are_read_apart_from_the_subjects():
 
 def test_a_web_address_with_a_password_is_refused_and_an_old_one_still_works():
     for bad in ("https://me:made-up@example.com/a.git", "HTTP://token@example.com/a",
-                "https://me@example.com"):
+                "https://me@example.com", "ssh://me:made-up@example.com/a.git",
+                "SSH://git:p@ss@example.com:22/a"):
         assert deploys.holds_secret(bad), bad
         assert deploys.clean_entry({"remote": bad}) == {"remote": bad}
     for fine in ("https://example.com/@scope/a.git", "git@example.com:me/a.git",
-                 "ssh://git@example.com/a.git", "origin", "", None):
+                 "ssh://git@example.com/a.git", "ssh://git@example.com:22/a",
+                 "origin", "", None):
         assert not deploys.holds_secret(fine), fine

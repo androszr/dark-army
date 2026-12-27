@@ -10593,6 +10593,10 @@ class BoardVerbsMixin:
             if delivery:
                 entry["delivery"] = True
                 entry["name"] = delivery_mod.TAB_NAME
+                if quiet:
+                    # It opened itself: kept on the record, so a restart does
+                    # not read it as pressed (`_delivery_untouched`).
+                    entry["quiet"] = True
             if support:
                 entry["support"] = True
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support

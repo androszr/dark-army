@@ -1177,6 +1177,9 @@ class ChiefMixin:
         if route and kind == "milestone":
             self._lead_route_landed(route, sid)
         state["delegations"][sid] = record
+        if target == delivery.TARGET \
+                and not text.startswith(delivery.WAKE_HEAD):
+            self._delivery_written()
         if midturn:
             self._chief_state()["delegations"][sid]["midturn"] = True
         # Only when nothing else was still unanswered there: the next words

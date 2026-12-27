@@ -133,13 +133,17 @@ def clean_remote(value) -> str:
 
 
 def holds_secret(value) -> bool:
-    """A web address with a name, a password or a token before its host. The
+    """A web address with a name, a password or a token before its host, or
+    any other address with a password there (`ssh://git@host` has none). The
     address is drawn in Settings and sent with the settings list, so a new one
     is refused; `clean_remote` still takes one stored before this rule."""
     m = _SCHEME_RE.match(str(value or "").strip())
-    if not m or m.group(1).lower() not in ("http://", "https://"):
+    if not m:
         return False
-    return "@" in re.split(r"[/?#]", m.group(2), maxsplit=1)[0]
+    user, at, _host = re.split(
+        r"[/?#]", m.group(2), maxsplit=1)[0].rpartition("@")
+    return bool(at) and (
+        m.group(1).lower() in ("http://", "https://") or ":" in user)
 
 
 def clean_entry(raw) -> Optional[dict]:

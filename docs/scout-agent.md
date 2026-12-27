@@ -58,7 +58,10 @@ What is left. A `read` and a planning run are ordinary card sessions that read
 the page themselves, with more tools than the reader has; nothing is built from
 either before the person has seen it. And a page that steers him could have the
 reader fetch an address carrying words from this checkout: his brief forbids it
-and the reader takes one link at a time, but no wall stops it. A papercut card such a run
+and the reader takes one link at a time, but no wall stops it. The person's
+last word there is a right for the conversation, not for one idea: until another
+prompt comes, he may put any idea on the board on it, not only the one they
+meant. A papercut card such a run
 files is not stamped; it has no plan and waits in Prep.
 
 ## His day

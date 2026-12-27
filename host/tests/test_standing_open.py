@@ -3,14 +3,18 @@
 
 import copy
 import shutil
+import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 from tests.test_mission_control import (  # noqa: F401
     REPO, _close_all, _enrol, _real_spawn, checkout, daemon)
 
-from dark_army_daemon import chief, delivery, scout_agent
+from dark_army_daemon import (
+    chief, daemon_factory, delivery, factory_flow, mission, paths,
+    scout_agent)
 from dark_army_daemon.api_server import ApiServer
 
 pytestmark = pytest.mark.asyncio
@@ -217,3 +221,90 @@ async def test_a_lasting_refusal_is_tried_once_until_the_next_start(
 async def test_only_the_run_path_starts_the_watch(world):
     assert "_standing_open_task" not in world.d.__dict__
     assert not world.d.__dict__.get("_standing_owed")
+
+
+@pytest.fixture
+def factory(world, monkeypatch):
+    """The Delivery Agent's own two lines, with work done today and the hour
+    past the report's."""
+    d = world.d
+    notes: list = []
+    monkeypatch.setattr(daemon_factory, "DAILY_HOUR", 0)
+    monkeypatch.setattr(d, "_chief_note", notes.append)
+    monkeypatch.setattr(d, "_chief_nudge", lambda: None)
+    monkeypatch.setattr(d, "_board_call", AsyncMock(return_value=[]))
+    monkeypatch.setattr(d, "_factory_save", AsyncMock())
+    monkeypatch.setattr(factory_flow, "runs_between", lambda *a: [{}])
+    d._factory_last = ({}, {}, [])
+    readings = {k: factory_flow.missing() for k, _ in factory_flow.STATIONS}
+    stuck = {"available": True, "count": 3, "load": 130.0, "typical": 1440.0}
+
+    async def day():
+        await d._factory_daily(readings, "", time.time())
+
+    return SimpleNamespace(
+        notes=notes, day=day, lines=lambda: d.__dict__.get("_delivery_lines") or [],
+        tell=lambda: d._factory_tell("tests", stuck, 50.0))
+
+
+async def test_one_that_opened_itself_gets_no_work_until_somebody_writes(
+        world, factory, monkeypatch):
+    d = world.d
+    d._standing_owe("app")
+    await _looks(d)
+    handle = _entry(d, "delivery")["handle"]
+    assert _entry(d, "delivery")["quiet"] is True
+    # With nobody to tell it is said later; with the Chief Agent, to him.
+    assert factory.tell() is False
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    assert factory.tell() is True
+    assert "nothing to do yet" in factory.notes[0]
+    assert "dark_army_delegate" in factory.notes[0]
+    await factory.day()
+    assert factory.lines() == [] and not d._factory_state()["daily"]
+    # An app restart reads the record back and still knows it.
+    d._save_mission()
+    d._mission = mission.load_record(paths.MISSION_PATH)
+    assert d._delivery_untouched()
+    # A line that waited from an earlier tab is held; a repair's result goes.
+    d._delivery_say(delivery.bottleneck_text("Tests are stuck."))
+    d._delivery_say(delivery.measured_text("It helped."))
+    send = AsyncMock(return_value=(True, ""))
+    monkeypatch.setattr(d, "_delegate_send", send)
+    monkeypatch.setattr(d, "_delegate_free", lambda e, addressed: True)
+    await d._flush_factory()
+    await d._flush_factory()
+    assert [c.args[3] for c in send.await_args_list] == [
+        delivery.measured_text("It helped.")]
+    # Enter alone and unsent words are no message; words and Enter are.
+    d.note_person_typed(handle=handle, data=b"\r")
+    d.note_person_typed(handle=handle, data=b"what is slow")
+    assert d._delivery_untouched()
+    d.note_person_typed(handle=handle, data=b"\r")
+    assert not d._delivery_untouched()
+    await factory.day()
+    assert any(t.startswith(delivery.DAILY) for t in factory.lines())
+    assert d._factory_state()["daily"]
+    await d._flush_factory()
+    assert "Find out why" in send.await_args.args[3]
+
+
+async def test_a_press_and_a_hand_off_give_it_the_lines_as_before(
+        world, factory, monkeypatch):
+    d = world.d
+    assert (await d.open_mission_tab(delivery=True))[0]
+    assert "quiet" not in _entry(d, "delivery")
+    assert factory.tell() is True and factory.notes == []
+    await factory.day()
+    assert len(factory.lines()) == 2
+    # The Chief Agent's hand-off opens the lines; Dark Army's own do not.
+    entry = _entry(d, "delivery")
+    d._set_mission_extras([{**entry, "quiet": True}])
+    monkeypatch.setattr(d, "reply_to_session",
+                        AsyncMock(return_value=(True, "")))
+    for text, still in ((delivery.measured_text("x"), True),
+                        ("Look at the test line.", False)):
+        ok, _ = await d._delegate_send(
+            "bob", entry["session_id"], delivery.TARGET, text,
+            delivery.NAME, kind="handoff", cards=[])
+        assert ok and d._delivery_untouched() is still

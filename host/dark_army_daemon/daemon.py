@@ -19672,7 +19672,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._scout_task = asyncio.create_task(self._scout_watch())
         self._factory_task = asyncio.create_task(self._factory_watch())
         # A start of Dark Army: the two standing agents open by themselves.
-        self._standing_owe("app")
+        if not self._headless:
+            self._standing_owe("app")
         self._standing_open_task = asyncio.create_task(self._standing_watch())
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.

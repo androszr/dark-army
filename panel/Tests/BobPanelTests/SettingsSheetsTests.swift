@@ -102,6 +102,10 @@ final class SettingsSheetsTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
         XCTAssertNil(DeployRemoteSetting.problem("https://example.com/@scope/a.git"))
         XCTAssertNil(DeployRemoteSetting.problem("git@example.com:me/a.git"))
+        XCTAssertNil(DeployRemoteSetting.problem("ssh://git@example.com:22/me/a.git"))
+        XCTAssertNotNil(DeployRemoteSetting.problem("ssh://me:made-up@example.com/a.git"))
+        XCTAssertEqual(DeployRemoteSetting.shown("ssh://me:made-up@example.com/a.git"),
+                       "ssh://me@example.com/a.git")
         var row = DeployRemoteSetting()
         row.remote = kept
         XCTAssertEqual(row.remoteLine, "Remote: https://example.com/a.git")
