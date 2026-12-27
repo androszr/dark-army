@@ -252,7 +252,12 @@ final class ChatOutgoingTests: XCTestCase {
         let client = stand()
         defer { finish(client) }
         XCTAssertTrue(send("once", client).ok)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        // The first try has met the silence: at most ten seconds on a busy Mac.
+        let deadline = Date().addingTimeInterval(10)
+        while client.receipts.receipts.first?.state != .sent || !client.macIsSilent,
+              Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
         XCTAssertEqual(client.receipts.receipts.first?.state, .sent, "held, not refused")
         XCTAssertEqual(Door.delivered, [])
         XCTAssertTrue(client.macIsSilent)
