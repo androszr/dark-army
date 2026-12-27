@@ -49,7 +49,9 @@ PACKAGES = ("dark_army_daemon", "dark_army_menubar")
 #: Test registries, and the literals in each whose entries may change alone.
 REGISTRIES = {
     "host/tests/slow_tier.py": ("SLOW_MODULES", "SLOW_FIXTURES"),
-    "host/tests/guard_tier.py": ("REPO_WIDE", "SAFETY", "NOT_SAFETY"),
+    "host/tests/guard_tier.py": ("REPO_WIDE", "SAFETY", "NOT_SAFETY",
+                                 "PROTECTED_EXTRA", "PROTECTED_CODE",
+                                 "PROTECTED_SWIFT"),
     "host/tests/ui_counts.py": (
         "HELP_SITES", "CHATTER_CALL_SITES", "PHONE_LINE_LIMIT_CEILING",
         "PHONE_FIXED_SIZE_FLOOR", "PHONE_NAVIGATION_TITLES", "EXACT_COUNTS"),

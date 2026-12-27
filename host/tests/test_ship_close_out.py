@@ -847,7 +847,10 @@ def real_scratch():
     root = Path("/private/tmp/claude-%d" % os.getuid())
     made_root = not root.exists()
     root.mkdir(mode=0o700, exist_ok=True)
-    scratch = root / ("close-out-test-" + uuid.uuid4().hex)
+    # Inside a sealed box (tools/fault_box.py) only names that start with the
+    # box's own tag may be made here.
+    tag = os.environ.get("DARK_ARMY_FAULT_BOX_TAG", "")
+    scratch = root / ("close-out-test-" + tag + uuid.uuid4().hex[len(tag):])
     scratch.mkdir()
     try:
         yield scratch
