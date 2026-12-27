@@ -163,17 +163,20 @@ class SteeringMixin:
                                composed=steering.COMPOSED.get())
         return lanes.submit(key, entry)
 
-    def _steer_raw(self, key: str, write) -> tuple:
+    def _steer_raw(self, key: str, write, session_id: str = "") -> tuple:
         """Raw keys: written at once on an idle lane, in order behind
         anything else. A device's keys that wait are refused at their turn
         once that device is removed."""
-        device = steering.CALLER.get().device
+        caller = steering.CALLER.get()
+        device = caller.device
         if not device:
             return self._steering_lanes().offer_raw(key, write)
 
         def checked() -> tuple:
             if not devices.is_paired(device):
                 return False, steering.STEER_REMOVED_REFUSAL
+            if caller.bot:
+                self._fast_bot_keys(key.removeprefix("pty:"), session_id)
             return write()
 
         return self._steering_lanes().offer_raw(key, checked)

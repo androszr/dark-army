@@ -9412,7 +9412,8 @@ class ApiServer:
                     handle=handle):
                 return False, BOT_CHIEF_REFUSAL
             with steering.calling(steering.Caller(
-                    source="phone", device=device_id)):
+                    source="phone", device=device_id,
+                    bot=devices.is_bot(device_id))):
                 return self._daemon.terminal_stream_input(handle, blob)
         return on_input
 

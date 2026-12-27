@@ -28,6 +28,13 @@ final class MessageFieldFocusTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
     }
 
+    /// `pause`, then as long as a busy Mac needs, at most ten seconds more.
+    private func pause(_ seconds: TimeInterval = 0.8, until done: () -> Bool) {
+        pause(seconds)
+        let deadline = Date().addingTimeInterval(10)
+        while !done(), Date() < deadline { pause(0.05) }
+    }
+
     private func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
         if let hit = view as? T { return hit }
         return view.subviews.lazy.compactMap { self.find(type, in: $0) }.first
@@ -91,20 +98,23 @@ final class MessageFieldFocusTests: XCTestCase {
         pause()
         // Edit first; every shape after it must keep what it brought.
         ChatChrome.shared.standIn = "edit:\(refused.id)"
-        pause()
         let words = "half a sentence\nthe refused words"
+        pause { client.chatDrafts.text(key) == words }
         XCTAssertEqual(client.chatDrafts.text(key), words)
         XCTAssertEqual(client.chatDrafts.draft(key).paths, ["s/a.jpg", "s/r.jpg"])
         XCTAssertFalse(client.receipts.receipts.contains { $0.id == refused.id })
 
         let text = try XCTUnwrap(find(CyberTextView.self, in: window))
+        let open = try chatTop(window)
         _ = text.becomeFirstResponder()
-        pause()
+        pause { ChatChrome.shared.fieldOwner == "lead"
+            && (try? chatTop(window)).map { $0 < open - 4 } == true }
         XCTAssertEqual(ChatChrome.shared.fieldOwner, "lead")
         let folded = try chatTop(window)
         // The strip's chevron.
         ChatChrome.shared.closeSignal += 1
-        pause()
+        pause { ChatChrome.shared.fieldOwner.isEmpty
+            && (try? chatTop(window)).map { $0 > folded + 4 } == true }
         XCTAssertFalse(text.isFirstResponder)
         XCTAssertEqual(ChatChrome.shared.fieldOwner, "")
         XCTAssertGreaterThan(try chatTop(window), folded + 4, "the strip is lower than the bar")
@@ -120,7 +130,7 @@ final class MessageFieldFocusTests: XCTestCase {
         }
 
         ChatChrome.shared.standIn = "send"
-        pause(1.2)
+        pause(1.2) { client.chatDrafts.text(key).isEmpty && ChatChrome.shared.fieldOwner.isEmpty }
         XCTAssertEqual(client.chatDrafts.text(key), "")
         XCTAssertFalse(text.isFirstResponder, "Send puts the keyboard away")
         XCTAssertEqual(ChatChrome.shared.fieldOwner, "")

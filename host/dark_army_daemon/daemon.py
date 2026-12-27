@@ -14326,7 +14326,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             blob = data if data is not None else (text or "").encode("utf-8", "replace")
             return self._steer_raw(
                 "pty:" + handle,
-                lambda: self._terminal_raw_input(handle, blob, session_id))
+                lambda: self._terminal_raw_input(handle, blob, session_id),
+                session_id)
         return await self._steer(
             "terminal_line", session_id,
             {"text": text, "from_phone": bool(from_phone)})
