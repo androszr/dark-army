@@ -2124,7 +2124,10 @@ moves and cleared when there is none or on un-pair. **The widget's face
 opens its agent**: `FleetSummary.Face` carries `sessionId`, the medium
 tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 `PhoneRouter.open` holds the id in memory behind the face check and
-`applyPendingTab` opens the agent sheet where the fleet still lists it.
+`applyPendingTab` opens the agent sheet where the fleet lists it. On a cold
+start the picture may not list it yet, so the id is kept and tried again at
+each picture (`openPendingAgent`) until the Mac has answered after the link,
+the person moves on, or a minute has passed.
 
 **The phone switches the bot's access** (26 Sep 2026). Where the Mac
 publishes `bot_access` on a devices row (`PhoneDevices.bot`), Settings shows

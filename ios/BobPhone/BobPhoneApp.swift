@@ -744,6 +744,7 @@ struct ContentView: View {
         .onChange(of: client.snapshot.board.addableProjects) { projectChoice.sync(board: client.snapshot.board) }
         .onChange(of: client.snapshot.generatedAt) { applyPlaceTrailIfReady() }
         .onChange(of: client.snapshot.generatedAt) { pruneAgentPages() }
+        .onChange(of: client.snapshot.generatedAt) { openPendingAgent(front: selectedTab) }
         .onChange(of: outbox.resumeSignal) { applyResumeTab() }
         .onChange(of: router.signal) { applyPendingTab() }
     }
@@ -1057,6 +1058,7 @@ struct ContentView: View {
     }
 
     private func applyPendingTab() {
+        let asked = router.pendingTab
         if router.pendingTab != nil || router.pendingReceipt != nil {
             // A tap or a link wins over the saved place — even one already
             // restored, as `sheets.close()` / `sheets.route` below make it.
@@ -1080,16 +1082,21 @@ struct ContentView: View {
                 sheets.route(route)
             }
         }
-        // The widget's face: open that agent where the fleet still lists
-        // it. A session the fleet has forgotten opens nothing — the tab
-        // is already in front, which is the honest fallback.
-        let session = router.takeSession()
-        if !session.isEmpty,
-           let (agent, category) = PhoneInbox.uniqueAgent(
-               session: session, agents: client.snapshot.agents) {
-            router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
-                sheets.show(.agent(agent, category))
-            }
+        openPendingAgent(front: asked ?? selectedTab)
+    }
+
+    /// The widget's face: open that agent where the fleet lists it, asked
+    /// again at each answer until one has come since the link. A session the
+    /// fleet has forgotten opens nothing — the tab is already in front, which
+    /// is the honest fallback.
+    private func openPendingAgent(front: PhoneTab) {
+        // A sheet the person opened meanwhile is not covered: the link ends.
+        guard let (agent, category) = router.takeSession(
+                  front: sheets.stack.isEmpty ? front : nil, heard: client.lastHeard, listed: {
+                      PhoneInbox.uniqueAgent(session: $0, agents: client.snapshot.agents)
+                  }) else { return }
+        router.whenSheetGone(keeping: PhoneRouter.sharedSheet) { [sheets] in
+            sheets.show(.agent(agent, category))
         }
     }
 

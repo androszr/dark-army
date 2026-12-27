@@ -90,6 +90,7 @@ final class PhoneRouter: ObservableObject {
         pendingSection = nil
         pendingWord = nil
         boardStage = nil
+        pendingSession = nil
         discardSavedDestination = !restored
         destination.pending = nil
         persist()
@@ -99,8 +100,8 @@ final class PhoneRouter: ObservableObject {
     /// A `bobphone://<tab>` deep link. An unknown host routes nowhere —
     /// never a guess. `?session=<id>` (the widget's face, `FleetLinks.agent`)
     /// asks for that agent's sheet once the tab is in front; it is held in
-    /// memory only and consumed with the tab, behind the face check like
-    /// everything else a link can aim.
+    /// memory only, behind the face check like everything else a link can aim,
+    /// and until the Mac has answered after the link (`takeSession`).
     func open(_ url: URL) {
         // `bobphone://compose` (`FleetLinks.newCardURL`, the "New card"
         // control): the Board tab comes forward and its composer opens.
@@ -121,7 +122,7 @@ final class PhoneRouter: ObservableObject {
             usageSignal += 1
         }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-        pendingSession = items?.first { $0.name == "session" }?.value ?? ""
+        let session = items?.first { $0.name == "session" }?.value ?? ""
         // `bobphone://chief?talk=1` (the Control Center button, the Lock
         // Screen control and the widget): his chat opens listening.
         if url.host == "chief", items?.first(where: { $0.name == "talk" })?.value == "1" {
@@ -145,6 +146,7 @@ final class PhoneRouter: ObservableObject {
         go(tab)
         // After `go`, which clears it.
         if terminals { pendingWord = url.host }
+        if !session.isEmpty { pendingSession = (session, tab, Date()) }
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
         // `plans` names the Library's first part, so one already open on
@@ -214,8 +216,11 @@ final class PhoneRouter: ObservableObject {
         return Date().timeIntervalSince(at) < 60
     }
 
-    /// The agent a deep link named, `""` for none. Memory only.
-    private var pendingSession = ""
+    /// The agent a deep link named, its tab and when. Memory only.
+    private var pendingSession: (id: String, tab: PhoneTab, at: Date)?
+    /// How long a link waits for its agent; past it, a sheet would open over
+    /// something else the person is doing.
+    static let sessionWait: TimeInterval = 60
 
     /// The Menu section a deep link named, `nil` for none. Memory only,
     /// consumed with the tab like the session.
@@ -362,9 +367,24 @@ final class PhoneRouter: ObservableObject {
         return pendingTab
     }
 
-    /// Consume the agent a link named, if any.
-    func takeSession() -> String {
-        defer { pendingSession = "" }
-        return pendingSession
+    /// The agent a link named, consumed once `listed` finds it. On a cold
+    /// start the picture on screen is an old one, or none: an agent it does
+    /// not list is asked for again at the next answer. The link ends when an
+    /// answer heard after it still does not list the agent, when the person
+    /// has gone to another tab or opened a sheet (`front` nil), and after
+    /// `sessionWait`.
+    func takeSession<Found>(front: PhoneTab?, heard: Date?, now: Date = Date(),
+                            listed: (String) -> Found?) -> Found? {
+        guard let asked = pendingSession else { return nil }
+        guard front == asked.tab, now.timeIntervalSince(asked.at) < Self.sessionWait else {
+            pendingSession = nil
+            return nil
+        }
+        if let found = listed(asked.id) {
+            pendingSession = nil
+            return found
+        }
+        if let heard, heard > asked.at { pendingSession = nil }
+        return nil
     }
 }
