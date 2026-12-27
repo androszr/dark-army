@@ -55,6 +55,8 @@ STEER_INTERRUPTED_REFUSAL = ("Dark Army restarted while typing this — check "
 STEER_FAILED_REFUSAL = ("Dark Army could not type that — check the terminal "
                         "before sending it again.")
 STEER_SHUTDOWN_REFUSAL = "Dark Army is shutting down — nothing was typed."
+STEER_REMOVED_REFUSAL = ("The phone that sent this was removed — nothing was "
+                         "typed.")
 STEER_RESTARTING_NOTE = (
     "Dark Army is restarting — this will be typed after it comes back if it "
     "is still fresh, or reported as not delivered.")
@@ -115,6 +117,7 @@ KINDS: dict = {
     "chief_briefing": Kind(False, False, ""),
     "lead_nudge": Kind(False, False, ""),
     "permission_key": Kind(False, False, ""),
+    "line_finish": Kind(False, False, ""),
     "raw": Kind(False, False, ""),
 }
 
@@ -137,6 +140,7 @@ WORDS: dict = {
     "chief_briefing": "the Chief Agent's briefing",
     "lead_nudge": "an end-your-turn line",
     "permission_key": "a permission key",
+    "line_finish": "finishing a typed line",
     "raw": "keys",
 }
 
@@ -164,6 +168,9 @@ TYPING_SITES = frozenset({
     "_goal_wake_now",
     "_goal_thread_wake_now",
     "_analytics_review_now",
+    "_finish_line_now",
+    "_clear_own_words",
+    "_clear_line_now",
 })
 
 #: Bodies the lane runs that reach a typing site without containing the call.
@@ -191,11 +198,13 @@ class Caller:
     door), and for a phone press the digest of its one-time mark.
     `from_door` says the words are a person's own, sent through the app; the
     first entry made from them spends it. `bot` says the verified sender is
-    the paired bot, whose words are never a person's own."""
+    the paired bot, whose words are never a person's own. `device` is the
+    paired device a sealed press came from, `""` at the desk."""
     source: str = "mac"
     dedupe: str = ""
     from_door: bool = False
     bot: bool = False
+    device: str = ""
 
 
 CALLER: contextvars.ContextVar = contextvars.ContextVar(
@@ -317,6 +326,14 @@ class Entry:
     handle: str = field(default_factory=lambda: secrets.token_hex(8))
     #: A person's own words, sent through the app.
     from_door: bool = False
+    #: The paired device that sent it, `""` from the desk and for Dark Army's
+    #: own lines. Nothing is typed once that device is removed.
+    device: str = ""
+    #: Memory only: told when the entry is refused because its device was
+    #: removed. That refusal runs neither `work` nor the body, so whoever
+    #: marked something as on its way undoes it here: the caller may have
+    #: stopped waiting with "queued".
+    on_removed: Optional[Callable[[], Awaitable]] = None
     #: Dark Army composed the words (`COMPOSED` when the entry was made).
     composed: bool = False
     #: A write towards the session has begun (`mark_touched`).
@@ -358,6 +375,11 @@ _RUNNING: contextvars.ContextVar = contextvars.ContextVar(
 #: The entry whose body the current lane worker is running.
 _ENTRY: contextvars.ContextVar = contextvars.ContextVar(
     "dark_army_steering_entry", default=None)
+
+
+def running_entry() -> Optional["Entry"]:
+    """The entry whose body is running here, or None outside a lane."""
+    return _ENTRY.get()
 
 
 def mark_touched() -> None:
@@ -701,7 +723,8 @@ class Lanes:
                 # The body runs as its own press: the worker task keeps the
                 # context of whichever press started it, so a phone entry
                 # queued behind a Mac one (or replayed) would read "mac".
-                with calling(Caller(entry.source or "mac", entry.dedupe)):
+                with calling(Caller(entry.source or "mac", entry.dedupe,
+                                    device=entry.device)):
                     answer = await self.run(entry)
         except asyncio.CancelledError:
             if future is not None and not future.done():
@@ -782,7 +805,7 @@ EXCERPT_KINDS = frozenset({"reply", "card_message", "card_ask"})
 #: Left out of the list altogether: they wait milliseconds, and `raw` is one
 #: frame per keystroke.
 DETAIL_HIDDEN_KINDS = frozenset({"raw", "permission_key", "chief_briefing",
-                                 "lead_nudge"})
+                                 "lead_nudge", "line_finish"})
 SOURCE_WORDS = {"phone": "the phone", "mac": "the Mac"}
 STATUS_WORDS = {
     "typing": "being typed now",

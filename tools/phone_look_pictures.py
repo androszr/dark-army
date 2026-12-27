@@ -285,6 +285,25 @@ MENU_DRAWINGS = {
     "not-yet": ("menu-not-yet",),
 }
 
+#: The same for `DecidePicturesTests`, step 8b's Quick decisions and checks.
+DECIDE_DRAWINGS = {
+    "decide-finished": ("agents-quick-decisions",),
+    "decide-planned": ("agents-quick-decisions",),
+    "decide-undo": ("agents-quick-decisions",),
+    "decide-refused": ("agents-quick-decisions",),
+    "decide-away": ("agents-quick-decisions",),
+    "decide-done": ("agents-quick-decisions-empty",),
+    "decide-empty": ("agents-quick-decisions-empty",),
+    "checks": ("agents-manual-checks",),
+    "checks-search": ("agents-manual-checks",),
+    "checks-failed-load": ("agents-manual-checks",),
+    "checks-empty": ("agents-manual-checks",),
+    "check": ("agents-manual-check-reader",),
+    "check-failed": ("agents-manual-check-reader",),
+    "check-queued": ("agents-manual-check-reader",),
+    "check-older-mac": ("agents-manual-check-reader",),
+}
+
 #: The same for `AgentsPicturesTests`, step 4a's Agents list.
 AGENTS_DRAWINGS = {
     "list": ("agents-fleet",),
@@ -329,6 +348,7 @@ TESTS = {
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
                                 "step 4b. The menu is the system's and is not drawn; "
                                 "its rows are checked by test"),
+    "DecidePicturesTests": (DECIDE_DRAWINGS, "Your checks and Quick decisions, step 8b"),
     "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
                             "The Map button comes with stage 4c; the row menu is the "
                             "system's and is not drawn"),

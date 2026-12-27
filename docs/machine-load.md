@@ -108,11 +108,12 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
   is looked at 2 s after a setting moved but 15 s after any other live update.
 - **The panel suite is split and its windows stay hidden**, below.
 
-## One suite at a time
+## Two test runs at most
 
 Whole test runs take turns on one Mac: `tools/suite_lock.py` holds an exclusive
-`flock` on `~/.dark-army/heavy-suite.lock` while a suite runs and lets the next
-in line in when it ends.
+`flock` on a place while a run goes. Since 26 Dec 2026 there are two places, so
+two big runs of different kinds may go side by side; before that, one run held
+the line at a time.
 
 ```bash
 cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider
@@ -140,20 +141,67 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   linked into the test bundle alone, tells the window server to keep each test
   window under the desktop picture, with no opening or closing fade.
   `DARK_ARMY_SHOW_TEST_WINDOWS=1` shows them, to watch a test.
-- **The lock file and its holder line.** The holder writes one JSON line
-  (`pid`, `label`, `since` in epoch seconds, `cwd`). The path is
+- **The test process compares views at once.** The same module sets
+  `AG_ASYNC_LAYOUTS=0`. SwiftUI otherwise builds a view type's comparison plan
+  in the background and redraws the view on every update until it is ready,
+  so on a busy Mac a redraw count failed for no fault of the view. The app is
+  not affected. `AG_ASYNC_LAYOUTS=1` turns it back for a look;
+  `testTheFirstFrameIsAlreadyCompared` then fails.
+- **Kinds.** A run is `host` (says `pytest`), `panel` (`swift build`,
+  `swift test` or `panel_tests.py`) or `phone` (`xcodebuild`, `simctl`, a simulator; an app build
+  too), read from the command. A command that says none of them or several, the
+  look pictures (`phone_look_pictures.py`) and the phone's release build
+  (`phone_archive_check.py`) are unknown and go alone. A ticket carries the kind
+  and so does the holder line.
+- **The places.** The first is `<lock>`, the second `<lock>.2`. Phone and
+  unknown runs use only the first, so two phone runs (one simulated iPhone)
+  exclude each other by the kernel lock alone; host and panel runs take the
+  second when it is free and Settings is at 2, else the first. A place is in use
+  when a shared `flock` on it fails. A run chooses and locks under a short
+  `flock` on `<lock>.turn`, reading the live tickets first and the places
+  second. A second place or turn lock that cannot be opened, a read-only first
+  place or no queue folder make a run unknown: first place only, and alone.
+- **The start rule.** Nothing going: it starts, whatever the Mac is doing.
+  Otherwise it waits for one of these, in this order: two runs are going;
+  Settings allows one at a time; either run is of an unknown kind; both are the
+  same kind; the Mac has no room. For each live waiter ahead, if it may start
+  this one waits; if it may not and can use only the first place, that place is
+  kept for it, so a later run of another kind passes into the second place but
+  never takes its turn. The merge check's `--front` tickets still go first, and
+  a passer does not reset the turns front and short runs take with a waiter
+  (`<lock>.last`, `docs/card-worktrees.md`, *The merge's place in the queue*).
+- **The guard.** A second run needs: the 1-minute load under 0.8 of the cores
+  (14.4 of 18), memory pressure normal (`kern.memorystatus_vm_pressure_level`
+  1), at least 45% of memory free (`kern.memorystatus_level`) and a minute since
+  the newest start. A figure that cannot be read is no room. Swap is not used:
+  most of it stays in use here while pressure is normal. 45% because an app
+  built from nothing took 27 points of free memory. The guard can only bring
+  back one at a time, never stop the line.
+- **The setting.** `suite_parallel` in `preferences.json` beside the lock,
+  Settings, Board, *Big test runs at once*, 1 or 2, shipped at 2, read at every
+  look: a change counts for the next run and needs no restart. No file or no key
+  is 2; anything but the number 1 or 2 is 1. Lowered while two go, both finish.
+- **Old copies** in card folders take only the first place and know no kind,
+  guard or setting, so an old copy can start beside any new run in the second
+  place; only two phone runs never go together. A holder line without `kind` is read by its label
+  (`pytest*` host, `swift` panel, the rest unknown), and a dead pid is unknown.
+  An old copy's phone run keeps its 900 s limit and counts as unknown, so no new
+  run joins it.
+- **The lock file and its holder line.** Each place holds one JSON line
+  (`pid`, `label`, `kind`, `since` in epoch seconds, `began` as a float,
+  `cwd`). The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
-  machine-wide lock into per-session ones). The descriptor is not inherited, so
+  machine-wide lock into per-session ones). No descriptor is inherited, so
   the suite's own processes never hold it.
 - **Turns: first come, first served, except the merge check.** Its suites pass
   `--front`, which nothing else may; their place and the turn building cards
   keep between two of them are `docs/card-worktrees.md`, *The merge's place in
-  the queue*. The kernel lock still decides who runs;
-  a ticket only decides who may ask for it, so a bug in the tickets can cost
-  order and never lets two runs in. A waiter holds a `flock`ed file
-  `<time_ns>-<pid>` in `<lock>.queue/`, touches it each second, and only the
-  first live one tries the lock, once a second. A dead waiter's ticket is
+  the queue*. The kernel locks still decide who runs;
+  a ticket only decides who may ask for one, so a bug in the tickets can cost
+  order and never lets more than two runs in. A waiter holds a `flock`ed file
+  `<time_ns>-<pid>` in `<lock>.queue/` that says its kind, touches it each
+  second and looks once a second. A dead waiter's ticket is
   removed; one silent for 60 s (a suspended process) is passed over. A newcomer
   finding a free lock and live tickets queues behind them. No folder or no
   permission: one line says so and turns are taken without order. A card folder
@@ -162,8 +210,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   of 23 and 24 Dec were not old folders but the merge check's own
   `--timeout 900`, since removed.
 - **The wait line.** A run that has to wait prints
-  `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago), N ahead of you`
-  on stderr, repeats it every 60 s as `still waiting for ...`, and says
+  `suite lock: waiting for another suite (pid N, label, since HH:MM:SS, Nm Ns ago), N ahead of you: <why>`
+  on stderr, naming the earliest run still going. It repeats it every 60 s as
+  `still waiting for ...`, and sooner (at most every 10 s) when the reason
+  changes, and says
   `acquired (label) after Nm Ns` when it gets in.
 - **The timeout.** 3600 s (`--timeout`, or `DARK_ARMY_SUITE_LOCK_TIMEOUT`).
   Past it, or on `SIGTERM`, `SIGINT` or `SIGHUP` while waiting (one ignored at
@@ -194,7 +244,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   queued:` here, `CARD RUNS USED` or `STUCK TWICE ON THIS CARD` there (*A card's
   run allowance*).
 - **App builds take a short lane** (24 Dec 2026). A build with no test action
-  goes next after the current run, still one at a time, and behind the merge
+  goes next after the current run, still one phone run at a time, and behind the merge
   check's front runs: `docs/card-worktrees.md`, *The merge's place in the
   queue*, has the order. Nobody asks for the lane; it is read from the command.
   A card folder whose last app build held more than 300 s waits in the
@@ -203,6 +253,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **A stuck or runaway run is ended** (22 Dec 2026). Every 10 s the holder looks
   at its own programs: everything below the command by parent, plus any seen
   there before and since left to `launchd`, known by pid and start time.
+  Between looks it notes them twice a second from the kernel, not `ps`: on a
+  loaded Mac one `ps` takes seconds, and a program whose parent came and went
+  meanwhile was left running after a stuck run was ended (27 Dec 2026).
 
   **The app on the iPhone counts too** (24 Dec 2026). Phone tests run in an app
   the simulator starts, nobody's child here, so a healthy run read as stuck:
@@ -222,7 +275,7 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   | Limit | Ends the run when | Flag (0 is off) |
   |---|---|---|
   | Stuck | under 1.0 s of processor time in 300 s, all its programs and, while it tests, that phone's app together | `--idle-limit` |
-  | Too long | 900 s since its turn began, 1800 when the command says `pytest` and for `phone_look_pictures.py`, 3000 for `phone_archive_check.py` (its own limit is 45 min) | `--run-limit` |
+  | Too long | 1200 s since its turn began, 1800 when the command says `pytest` and for `phone_look_pictures.py`, 3000 for `phone_archive_check.py` (its own limit is 45 min) | `--run-limit` |
   | Memory | one program holds over 12 GB of physical footprint on two looks | `--memory-limit` |
 
   Only those programs are signalled (`SIGTERM`, then `SIGKILL` after 15 s), each
@@ -244,7 +297,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
 - **The record.** `suite-runs.jsonl` beside the lock (0600): one line a run or a
   waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
   `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`,
-  `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command. A
+  `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command.
+  Also `kind` when known, `place` (2 only) and `room_s` (seconds only the guard
+  held it). It is appended and trimmed under `<lock>.turn`. A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
   and a phone test's `"phone": true`; a row without `phone` counts as a phone
   test when `device` is set. An
@@ -254,7 +309,14 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   `--merges` view (`docs/card-worktrees.md`, *The merge's place in the
   queue*). `python3 tools/suite_line_report.py --since <ISO> --builds 10` reads it
   with the board and answers `test line: MET | NOT MET | TOO FEW` (median wait
-  at most 30 min, median build at most 80, no ended or retried hold over 16).
+  at most 30 min, median build at most 80, no ended or retried hold over 21).
+  `--pairs [--since <ISO>]` compares whole suites run together (at least half
+  their time beside another row) with runs alone (from the whole record, 30 s
+  of the record's own skew allowed):
+  medians, red and ended runs, guard seconds and the slowing
+  `O / (A - H + O)` (O overlapped, H held, A the alone median), and ends
+  `two at once: SAFE`, `NOT SAFE` (a median slowing over 1.5, or a run together
+  ended by the line) or `TOO FEW` (under 2 together or 3 alone of any kind).
 - **A dead holder.** The kernel drops a `flock` when its process dies, so a
   killed run never strands the queue; the next waiting run starts at once.
   `SIGKILL` on the wrapper alone leaves its pytest running unlocked, which is
@@ -297,6 +359,34 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   more than the overlap, and `host/tests/worker_share.py` already caps the
   workers of all runs together. A pick answers `full` only when the picker
   itself failed; that is an ordinary `pytest-full` and queues.
+
+**What one run does to the Mac**, sampled every 10 s on 26 Dec 2026, other
+agents working:
+
+| Run alone | Load (1 min) | Memory pressure | Free memory |
+|---|---|---|---|
+| whole panel run | 4.1 to 5.2 | 1 | 60% or more |
+| phone test, app already built | 4.4 to 6.0 | 1 | 62 to 65% |
+| look pictures (a build from nothing) | up to 48 | 2 for about 220 s | 63 down to 36% |
+
+So a picture run goes alone. **Two at once, measured** the same day on this
+Mac (8 runs, every one green first try; `two at once: SAFE`):
+
+| Kind | Alone, median | Beside another kind, median | Slowing while overlapped |
+|---|---|---|---|
+| host | 379 s (86 runs) | 300 s (3) | 0.79 |
+| panel | 275 s (59) | 310 s (3) | 1.13 |
+| phone | 753 s (40) | 799 s (2) | 1.09 |
+
+While two went, load stayed at about 17 or under of 18 cores, memory pressure
+normal, at least 53% of memory free and swap unchanged. The limit is 1.5.
+These panel runs were still one process. The split suite (*The panel suite is
+eight processes*, above) is shorter and busier and has not been measured beside
+another kind; `--pairs` also takes its alone median from the whole record, old
+panel runs included, so its panel figure flatters until those rows are gone.
+The raw readings stay on this Mac, in the
+uncommitted `manual-check/2026-12-26-two-test-runs-at-once/`. Two whole host runs side by
+side saved only 3% on 24 Dec, so two of one kind never pair.
 
 ## Sharing the long files
 
@@ -595,7 +685,7 @@ take `after.json` after a minute, and `compare`.
    sessions (press Close on the row), keep `board_parallel` at 1, trim Chrome
    tabs. Settings ▸ Board ▸ *Load ceiling* (default 50%) holds further card
    starts while Dark Army's agents use more than that share of the Mac
-   (`docs/context-board.md`). Full test suites also queue one at a time (`tools/suite_lock.py`). *The check:* `swap:` used falls and `pageouts` stops rising between two
+   (`docs/context-board.md`). Full test suites also queue, two at most (`tools/suite_lock.py`). *The check:* `swap:` used falls and `pageouts` stops rising between two
    `watch` readings.
 4. **Spotlight (128% CPU on the first reading).**
    *Why:* `mds_stores` indexes `node_modules`, `.build`, `.venv` and every
@@ -649,6 +739,101 @@ take `after.json` after a minute, and `compare`.
 
 A repeated merge check of one branch runs only what changed since its last
 whole run (`docs/card-worktrees.md`, *What passed is not run whole again*).
+
+## The sealed fault check
+
+`tools/fault_check.py` answers one question before a test is removed: which
+tests notice a small planted mistake? It copies the tree (or a commit) into a
+sealed box, runs the untouched tests there, records which lines each test runs,
+plants faults one at a time and runs the tests that reach each one. Python
+only: shell, the hook script, programs a test starts and Swift are not measured.
+
+**The seal** is `tools/fault_box.py`. In a box a program writes only inside it,
+signals only its own run, talks only over loopback (never ports 19874 to
+19877) and to sockets inside the box, reaches no internet and no Apple events,
+reads nothing private and starts none of `launchctl`, `osascript`, `open`,
+`security`, `pkill`, `killall` or `shutdown`. It opens no terminal but its own,
+to read or to write, and cannot reach the clipboard, the keychain, the phone
+simulators' service or the services that start applications and post
+notifications. `python3 tools/fault_box.py
+prove` tries each of these against stand-ins of its own, one `refused` or
+`allowed` line each. Every portion proves it first; no option goes on without it,
+and a Mac whose listening ports cannot be listed runs nothing.
+
+**What the seal does not stop.** A program in a box can reach any service on
+this Mac's own addresses that listens on port 49152 or higher (those ports are
+left to the tests' own servers), and any listener below it that `lsof` cannot
+show to this user, such as another user's or a system one. It can read files
+the profile does not name as private, other sessions' temporary files among
+them.
+
+The installed Python environment and `relay-ws/node_modules` are linked into a
+box's tree from the checkout, to be read and never written.
+
+**Two openings, approved by the person on 26 Dec 2026**, so that four protected
+tests can run sealed. Nothing else is open:
+
+- That the real `~/.dark-army/preferences.json` exists may be seen (its
+  `stat`). It is never read, changed or linked, and nothing else there is seen.
+- A new folder named `close-out-test-<32 hex>` may be made, used and removed in
+  `/private/tmp/claude-<uid>`, where the first 16 hex are the box's own random
+  tag (`DARK_ARMY_FAULT_BOX_TAG`). `test_ship_close_out.py` used it and now
+  keeps its folders under pytest's own `tmp_path`, so it no longer needs it. A file
+  or link of that name may not; nothing else there changes. A folder another
+  program makes there, before or during a run, has no such tag and is refused,
+  and a test folder already there when the seal is built is refused by name.
+  The match ignores case. The tag keeps runs apart; it is no secret from a
+  program that sets out to read it from this box's processes. Closing a box
+  removes the real folders there that carry its tag, which a stopped test left.
+
+| Command | What it does |
+|---|---|
+| `trial --count 40 --seed 7` | records the tree as it stands, plants 40 faults and names a test for each one caught |
+| `clean --protected` | the protected files inside the seal, nothing planted; a failing one, or one that skips only in the box, fails it |
+| `clean`, `record` (`--commit <sha>`) | the whole suite inside the seal, plain or with the line record |
+| `baseline [--rebuild]` | both, for one commit on main, and a `baseline.json` naming it |
+| `plan --sample guide\|blind --card NN --count N --seed S --kinds code,data` | draws faults on the baseline commit |
+| `run`, `judge --card NN`, `confirm --card NN`, `report --check --card NN` | runs them; says what a removal loses; tries them on the finished suite; checks the result |
+
+**The faults.** A reversed comparison, `and` for `or`, a dropped `not`, a turned
+condition, a changed number or true/false, a dropped call, `return None`; for
+data, a pattern with an alternative or anchor dropped or a quantifier or class
+changed, and a table with one entry dropped. A constant set at import is run
+against the tests that run or make a line naming it. A fault whose tests cost
+over 60 s runs against the cheapest 60 s of them, and a test that did not run
+is never said to have noticed anything.
+
+**What does not count.** A test that fails inside the seal with nothing planted
+is printed as excused and is never a witness; every test that caught something
+is run once more unfaulted and struck if it fails, in `run` and in `confirm`;
+`judge` refuses a sample where one has not had that run. A protected test that
+skips is named; if it does not also skip outside the box for the same reason it
+is excused, and the command fails. A protected test is never
+excused: the run stops (`guard_tier.protected_entries()`, the tests that may
+never be removed; `PROTECTED_CODE`, the parts where no missed mistake is
+accepted). A judged removal loses a fault when a test that catches it is on the
+list and none that catches it is still there unchanged: the same body, no new
+table row, and its own row still in the table. Where the row cannot be told
+from the test's name, every row must be there, and a table built by code counts
+as changed. A BLIND sample is judged once: other lists need a new one, which
+`plan --sample blind` draws from unused points after setting the judged one
+aside (the result counts these as `blind_redraws`). `confirm` asks only for
+test names pytest lists now, names each fault whose tests are all gone, and a
+fault it could not run is an error.
+
+**How long it holds the queue.** Every run goes through `suite_lock.py --label
+fault-check`, one portion a turn; a portion starts nothing after 13 minutes and
+a stopped run carries on, while a failed one is run again from the start. A
+second command on the same tree is refused while one is working, and a run
+stops if the tree it measures is edited. On a free Mac: the protected files a few minutes, the
+whole suite 6 to 12, a record about 11, then six workers on the faults: a few
+seconds for most, minutes for one that hangs tests (after three hung tests the
+rest are not run). Each result line carries its `seconds`. Each portion counts
+against the card's run allowance; on a busy Mac the wait in the queue is far
+longer than the run.
+Data is in `~/.dark-army/test-quality/` (0700), written only from outside the
+box. Exit 1: a protected test failed or the run could not finish; exit 2: the
+seal did not hold.
 
 ## A test that failed on an overloaded Mac
 
@@ -715,7 +900,7 @@ answers `PHONE: later` (exit 1): permission to wait, never proof. The finished
 code is settled by the final run (`gate.sh phone --final`, which never answers
 `later`; `references/implement.md`, *Phase 6.10*). Outside `gate.sh`, run it as
 the command below, which starts the phone inside both locks; so does the merge
-check. A run that freezes is ended and repeated as *One suite at a time* says.
+check. A run that freezes is ended and repeated as *Two test runs at most* says.
 
 **What stays on.** The `swiftc`-based phone checks are not gated further:
 `host/tests/swift_build.py` keys every build on every input byte and caches
@@ -901,7 +1086,7 @@ that runs out exits 75 and nothing ran; under `gate.sh run` it prints
 that cannot be written, the run goes unlocked and says `unavailable`. A run
 that already holds a device does not wait on itself. One limit: the same
 device named once by `name=` and once by `id=` takes two locks. The
-machine-wide suite lock (*One suite at a time*) is unchanged.
+machine-wide suite lock (*Two test runs at most*) is unchanged.
 
 ## A run's own temporary folder
 

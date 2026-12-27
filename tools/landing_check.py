@@ -64,8 +64,8 @@ EXIT_TIMEOUT = 75
 EXIT_STUCK = 76
 #: The whole check's two budgets, all suites together: time in the queue, and
 #: time on a turn.
-WAIT_SECONDS = 3600
-TEST_SECONDS = 1800
+WAIT_SECONDS = 3000
+TEST_SECONDS = 2400
 #: Copies of the iPhone that share the phone's tests. Xcode's own choice, five,
 #: held the load near 800 while they started, and slow tests failed by chance.
 PHONE_COPIES = "3"

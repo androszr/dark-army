@@ -17,9 +17,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from dark_army_daemon import (daemon_board, dispatch, enrollment,
+from dark_army_daemon import (daemon_board, devices, dispatch, enrollment,
                               fast_track as ft, merges, mission, paths,
                               session_io, steering, trust_marks)
+from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from tests import slow_tier
@@ -125,8 +126,11 @@ class World:
                      if not t.done()]
             if not tasks:
                 return
+            # A guard against a hang, never a speed check: a landing runs
+            # about forty git processes in turn, and a Mac at load 273 took
+            # over 30 s for them.
             await asyncio.wait_for(
-                asyncio.gather(*tasks, return_exceptions=True), 30)
+                asyncio.gather(*tasks, return_exceptions=True), 180)
 
     async def start(self, cid, files=(VIEW,), plan="Change the label.",
                     sid=LEAD, word=""):
@@ -1441,6 +1445,59 @@ async def test_the_persons_reply_box_is_still_their_request(world):
     with steering.from_door():
         ok, detail = await world.d.reply_to_session(LEAD, "rename the label")
     assert ok, detail
+    world.prompt()
+    assert world.d._fast_typed(LEAD)
+
+
+def _raw_doors(world, monkeypatch, bot):
+    """The home stream's `I` frame and the sealed raw `terminal_input`, for
+    one paired device."""
+    srv = ApiServer(world.d, port=0)
+    monkeypatch.setattr(devices, "is_paired", lambda did: True)
+    monkeypatch.setattr(devices, "is_bot", lambda did: bot)
+    monkeypatch.setattr(srv, "_bot_refusal", lambda *a, **k: "")
+    monkeypatch.setattr(world.d, "_terminal_raw_input",
+                        lambda *a, **k: (True, ""))
+    monkeypatch.setattr(world.d, "_pty_handle_for", lambda sid, row=None: (
+        "pty-main" if sid == LEAD else None))
+    monkeypatch.setattr(world.d, "_pty_exited", lambda handle: False)
+    monkeypatch.setattr(world.d._pty, "get", lambda handle: (
+        SimpleNamespace(session_id=LEAD) if handle == "pty-main" else None))
+
+    async def stream(keys):
+        assert srv._lan_stream_input("dev", "pty-main")(keys) == (True, "")
+
+    async def sealed(keys):
+        with steering.calling(steering.Caller(
+                source="phone", bot=bot, device="dev")):
+            status, _type, _body = await srv._terminal_input(
+                LEAD, "", from_phone=True, raw=True, data=keys)
+        assert status == 200
+    return {"stream": stream, "sealed": sealed}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["stream", "sealed"])
+async def test_the_bots_raw_keys_are_not_the_persons_request(
+        world, monkeypatch, door):
+    doors = _raw_doors(world, monkeypatch, bot=True)
+    assert world.d._fast_typed(LEAD)
+    await doors[door](b"hello\rfast track it\r")
+    await refused(world, ft.WHO_REFUSAL)        # before the prompts' hooks
+    world.prompt()
+    world.prompt()
+    await refused(world, ft.WHO_REFUSAL)        # one burst, two prompts
+    world.typed()
+    assert world.d._fast_typed(LEAD)            # the person's own Enter
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["stream", "sealed"])
+async def test_a_phones_raw_keys_are_still_the_persons_request(
+        world, monkeypatch, door):
+    doors = _raw_doors(world, monkeypatch, bot=False)
+    world.d.__dict__.pop("_fast_person", None)
+    await doors[door](b"fast track it\r")
     world.prompt()
     assert world.d._fast_typed(LEAD)
 

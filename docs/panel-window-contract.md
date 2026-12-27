@@ -763,7 +763,8 @@ plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and
 each caller applies `.equatable()`, so a frame about another agent redraws no
 bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
 as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`
-pins the counts.
+pins the counts. A view's first frames may redraw until SwiftUI has built its
+comparison plan; tests build it at once (`docs/machine-load.md`).
 
 ## One state mark
 
@@ -868,7 +869,13 @@ page to keep open: it shows the rail's project choice and keeps time.
 **The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 
-**The layout.** The answer band (*Answering in place*); a 56pt strip of five
+**With a `work_road` section** the page is the answer band, the Map box across
+the page (the road, or **Team**, the org chart: `docs/fleet-map-contract.md`,
+*The road*), three gauges (agents working, this Mac, spend), the limits, and the
+machine boxes. The strip and the stack below are for a daemon without it: the
+road holds their counts.
+
+**The layout without it.** The answer band (*Answering in place*); a 56pt strip of five
 counts (needs you, working, to review, spend, machine;
 `DashboardDense.cells`); the Map
 (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt

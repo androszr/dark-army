@@ -288,6 +288,8 @@ def _full_pass_rig(d, monkeypatch):
 
     monkeypatch.setattr(d, "_publish_board", publish)
     monkeypatch.setattr(d, "_reconcile_board", lambda snapshot: False)
+    # The road reads main's log with git (`test_work_road.py`).
+    monkeypatch.setattr(d, "_work_road_refresh", lambda: None)
     d._observers.append(_Observer())
 
     async def full():

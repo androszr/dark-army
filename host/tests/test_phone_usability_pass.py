@@ -74,9 +74,8 @@ def test_every_read_screen_pulls_and_every_failure_sentence_retries():
                  "ProjectScreen",
                  "DashboardView"):
         assert ".refreshable {" in _read(name + ".swift"), name
-    assert "RetryButton" in _read("ManualChecksView.swift")
     # The redesigned pages draw their failure through the one `FetchedPage`.
-    for name in ("PlansView", "ScoutReportsView", "KnowledgeView"):
+    for name in ("ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView"):
         assert "FetchedPage(" in _read(name + ".swift"), name
     assert "Try again" in _read("FetchedPage.swift")
     # The project screen's pull reloads the whole screen, not the worktrees alone.

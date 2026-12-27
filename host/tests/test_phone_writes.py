@@ -22,9 +22,9 @@ ABSENT = (
 
 #: Every `Arm.Slot`. `manualClear` and `review` are the card screen's Mark
 #: checked / Mark reviewed — their own slots so Start cannot re-aim one.
-#: `merge` and `mergeFix` are the Done card's MERGE and Fix (3 Oct 2026).
+#: `merge` is the Done card's MERGE (3 Oct 2026). The `start` and `mergeFix`
+#: slots went with Quick decisions' two presses: it holds them with Undo.
 ARM_SLOTS = (
-    "start",
     "startHere",
     "deleteCard",
     "permission",
@@ -35,7 +35,6 @@ ARM_SLOTS = (
     "switchLocal",
     "manualClear",
     "merge",
-    "mergeFix",
     # Review & merge on a Done card (15 Nov 2026): its own slot, so a MERGE
     # armed elsewhere can never confirm a review-and-merge, nor the reverse.
     "reviewMerge",

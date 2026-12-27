@@ -133,7 +133,10 @@ HELP_SITES = {
 #: `FetchedPage`, which draws no typed line.
 #: Phone 25 to 22 (25 Dec 2026, step 10a): the Accounts, Rebuild and Flags
 #: pages became parts of Your Mac, which draws no typed line.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 19}
+#: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
+#: system's spinner, as the other redesigned pages do.
+#: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 18}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -167,9 +170,9 @@ PHONE_FIXED_SIZE_FLOOR = {
 #: (`test_phone_text_in_full.py`); a new screen adds its title here.
 PHONE_NAVIGATION_TITLES = {
     '"profile"', '"agents"', '"timing"',
-    '"access log"', '"usage"', '"ideas"', '"manual checks"',
+    '"access log"', '"usage"', '"ideas"', '"Checks for you"',
     '"Design system"', '"history"', '"changes"', '"recently"',
-    '"magpie"', '"quick decisions"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
+    '"magpie"', '"Decide"', '"library"', '"project"', '"goals"', '"comm"', '"map"'}
 
 #: Exactly-n counts over one Swift file: `(folder, file, block_start, needle,
 #: n, strip_comments)`. `block_start` scopes the count to the braces-balanced

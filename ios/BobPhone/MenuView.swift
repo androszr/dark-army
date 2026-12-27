@@ -408,7 +408,6 @@ struct MenuSectionScreen: View {
             // The list only against a Mac that serves it, Scouting's rule.
             if client.snapshot.board.manualChecksSupported {
                 ManualChecksView(client: client)
-                    .navigationTitle("manual checks")
             } else {
                 FetchedNotYet(title: "Manual checks", page: "Checks for you",
                               client: client)

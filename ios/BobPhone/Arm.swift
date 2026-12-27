@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// Arm-then-confirm. Separate slots so Start cannot re-aim Delete.
+/// Arm-then-confirm. Separate slots so one verb cannot re-aim another.
 ///
 /// Setting one slot does not write into another. `arm` clears the rest first
 /// so only one verb is waiting; `confirm` is true only when that slot is
@@ -16,7 +16,6 @@ final class Arm: ObservableObject {
     static let timeoutSeconds: TimeInterval = 30
 
     enum Slot: Equatable {
-        case start
         case startHere
         case deleteCard
         case permission
@@ -30,10 +29,9 @@ final class Arm: ObservableObject {
         /// checked arm can never confirm an outcome.
         case manualOutcome
         case review
-        /// MERGE and Fix on a Done card (`CardMerge`). Their own slots, so
-        /// an arm for one can never confirm the other or any verb above.
+        /// MERGE on a Done card (`CardMerge`). Its own slot, so an arm for it
+        /// can never confirm any verb above.
         case merge
-        case mergeFix
         /// Review & merge on a Done card: it ends in a merge onto main, so it
         /// is armed then confirmed, in its own slot.
         case reviewMerge
@@ -55,7 +53,6 @@ final class Arm: ObservableObject {
         case doneClose
     }
 
-    @Published private(set) var start: String?
     @Published private(set) var startHere: String?
     @Published private(set) var deleteCard: String?
     @Published private(set) var permission: String?
@@ -66,7 +63,6 @@ final class Arm: ObservableObject {
     @Published private(set) var manualOutcome: String?
     @Published private(set) var review: String?
     @Published private(set) var merge: String?
-    @Published private(set) var mergeFix: String?
     @Published private(set) var reviewMerge: String?
     @Published private(set) var missionEnd: String?
     @Published private(set) var rebuild: String?
@@ -84,7 +80,6 @@ final class Arm: ObservableObject {
     func arm(_ slot: Slot, id: String = "") {
         Haptics.light()
         timeoutTask?.cancel()
-        start = nil
         startHere = nil
         deleteCard = nil
         permission = nil
@@ -95,7 +90,6 @@ final class Arm: ObservableObject {
         manualOutcome = nil
         review = nil
         merge = nil
-        mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil
@@ -104,7 +98,6 @@ final class Arm: ObservableObject {
         decisionAnswer = nil
         doneClose = nil
         switch slot {
-        case .start: start = id
         case .startHere: startHere = id
         case .deleteCard: deleteCard = id
         case .permission: permission = id
@@ -115,7 +108,6 @@ final class Arm: ObservableObject {
         case .manualOutcome: manualOutcome = id
         case .review: review = id
         case .merge: merge = id
-        case .mergeFix: mergeFix = id
         case .reviewMerge: reviewMerge = id
         case .missionEnd: missionEnd = id
         case .rebuild: rebuild = id
@@ -145,7 +137,6 @@ final class Arm: ObservableObject {
     func confirm(_ slot: Slot, id: String = "") -> Bool {
         let armed: String?
         switch slot {
-        case .start: armed = start
         case .startHere: armed = startHere
         case .deleteCard: armed = deleteCard
         case .permission: armed = permission
@@ -156,7 +147,6 @@ final class Arm: ObservableObject {
         case .manualOutcome: armed = manualOutcome
         case .review: armed = review
         case .merge: armed = merge
-        case .mergeFix: armed = mergeFix
         case .reviewMerge: armed = reviewMerge
         case .missionEnd: armed = missionEnd
         case .rebuild: armed = rebuild
@@ -176,7 +166,6 @@ final class Arm: ObservableObject {
     func disarm() {
         timeoutTask?.cancel()
         timeoutTask = nil
-        start = nil
         startHere = nil
         deleteCard = nil
         permission = nil
@@ -187,7 +176,6 @@ final class Arm: ObservableObject {
         manualOutcome = nil
         review = nil
         merge = nil
-        mergeFix = nil
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil

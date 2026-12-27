@@ -88,24 +88,22 @@ enum QuickDecisions {
         return done + backlog
     }
 
-    // MARK: - The walk
+    // MARK: - The walk's words
 
-    /// `"3 of 7"`, 1-based; `""` for an empty list.
-    static func counter(index: Int, count: Int) -> String {
-        guard count > 0 else { return "" }
-        return "\(clamp(index, count: count) + 1) of \(count)"
+    static let title = "Decide"
+    static let emptyTitle = "Nothing to decide"
+    static let doneTitle = "All decided"
+    static let doneLabel = "Done"
+    static let checkTitle = "Left for you to check"
+
+    /// The end page's heading: "All decided" only when nothing was left.
+    static func endTitle(left: Int) -> String {
+        if left <= 0 { return doneTitle }
+        return left == 1 ? "1 card left" : "\(left) cards left"
     }
 
-    /// The page to show when the list shrinks under the person (a press that
-    /// landed, a card the Mac moved): the same place, never past the end.
-    static func clamp(_ index: Int, count: Int) -> Int {
-        guard count > 0 else { return 0 }
-        return min(max(index, 0), count - 1)
-    }
-
-    /// Whether Skip has a next page to go to.
-    static func canSkip(index: Int, count: Int) -> Bool {
-        index + 1 < count
+    static func waitingLine(_ count: Int) -> String {
+        count == 1 ? "1 still waits for your Mac." : "\(count) still wait for your Mac."
     }
 
     static let emptyLine =
@@ -114,11 +112,6 @@ enum QuickDecisions {
     static let skipSpoken = "Skip this card; nothing is sent"
     static let openCardLabel = "Open card"
     static let entryTitle = "Quick decisions"
-    static let groupWords: [Group: String] = [
-        .done: "FINISHED · WAITING FOR REVIEW",
-        .backlog: "PLANNED · WAITING FOR START",
-    ]
-
     /// The entry on the Needs you tab: the title and how many are waiting.
     static func entryLine(count: Int) -> String {
         "\(entryTitle) · \(count)"

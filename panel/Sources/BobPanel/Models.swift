@@ -140,6 +140,8 @@ struct Snapshot: Decodable {
     /// (`local_model`, `docs/local-model.md`). Absent from an older daemon:
     /// `state == ""`, and the dashboard draws no box.
     var localModel = LocalModelSection()
+    /// Where work waits, stage by stage (`WorkRoad.swift`).
+    var workRoad = WorkRoad.Section()
     /// Feature flags (`feature_flags.section`): every switch with its rules and
     /// the daemon's answer per enrolled project. Absent from an older daemon:
     /// `available == false`, and the Flags window says so.
@@ -169,6 +171,7 @@ struct Snapshot: Decodable {
         case fleetActivity
         case spend
         case localModel
+        case workRoad
         case flags
         case accounts
         case maintenance
@@ -186,6 +189,7 @@ struct Snapshot: Decodable {
         case fleetActivity = "fleet_activity"
         case spend, flags, accounts, maintenance, factory
         case localModel = "local_model"
+        case workRoad = "work_road"
         case settingAsks = "setting_asks"
         case modelRouter = "model_router"
         case localSplit = "local_split"
@@ -271,6 +275,9 @@ struct Snapshot: Decodable {
             localModel = try c.decode(LocalModelSection.self,
                                       forKey: .localModel)
         } else { carried.insert(.localModel) }
+        if c.contains(.workRoad) {
+            workRoad = try c.decode(WorkRoad.Section.self, forKey: .workRoad)
+        } else { carried.insert(.workRoad) }
         if c.contains(.flags) {
             flags = try c.decode(FlagsSection.self, forKey: .flags)
         } else { carried.insert(.flags) }

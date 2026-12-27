@@ -93,7 +93,7 @@ def test_the_verbs_have_receipts_and_notes():
     assert "before: card.mergeState," in client and "line: card.mergeLine)" in client
     assert "verdict: card.reviewVerdict)" in client
     arm = _read(PHONE / "Arm.swift")
-    assert "case merge\n" in arm and "case mergeFix\n" in arm
+    assert "case merge\n" in arm and "case mergeFix" not in arm
     assert "case reviewRun" not in arm  # one press, never armed
     ack = actions[actions.index("enum PhoneCardAck {"):]
     assert 'fields["expected_tip"] = tip' in ack

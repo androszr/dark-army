@@ -68,20 +68,38 @@ if [ -z "${BOB_CLOSE_OUT_SHIM:-}" ] && [ -n "${SCRATCH:-}" ]; then
   [ -f "$gate" ] && SCRATCH="$SCRATCH" bash "$gate" baseline --remove
   # And the run's build folder ($SCRATCH/build: DerivedData, --scratch-path,
   # project copies) is emptied, but only when the scratch folder resolves
-  # strictly inside this user's /private/tmp/claude-<uid> and build is a real
+  # strictly inside this user's claude-<uid> temp folder — under /private/tmp,
+  # or under CLAUDE_CODE_TMPDIR when the person moved it — and build is a real
   # folder, not a link. Silent, and it never changes the exit status: the
   # one line below is still the whole of the output.
   python3 - "$SCRATCH" >/dev/null 2>&1 <<'PY' || true
 import os, shutil, sys
-root = os.path.realpath("/private/tmp/claude-%d" % os.getuid())
+bases = ["/private/tmp"]
+moved = os.environ.get("CLAUDE_CODE_TMPDIR", "")
+if moved and os.path.isabs(moved):
+    bases.append(moved)
+roots = [os.path.realpath(os.path.join(b, "claude-%d" % os.getuid()))
+         for b in bases]
 scratch = os.path.realpath(sys.argv[1])
 def inside(path):
-    return path != root and path.startswith(root + os.sep)
+    return any(path != root and path.startswith(root + os.sep)
+               for root in roots)
 if inside(scratch):
     build = os.path.join(scratch, "build")
     if (os.path.isdir(build) and not os.path.islink(build)
             and inside(os.path.realpath(build))):
-        shutil.rmtree(build)
+        # A git worktree anywhere inside (a `.git` that is not a real folder)
+        # is somebody's work: the whole build folder stays. An unreadable
+        # folder raises, so nothing is removed.
+        def fail(error):
+            raise error
+        for here, dirs, files in os.walk(build, onerror=fail):
+            if ".git" in files or (
+                    ".git" in dirs
+                    and os.path.islink(os.path.join(here, ".git"))):
+                break
+        else:
+            shutil.rmtree(build)
 PY
 fi
 

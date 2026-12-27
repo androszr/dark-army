@@ -46,8 +46,10 @@ loopback token. No SSE on LAN (`GET /api/events` stays 404); the phone
 stays poll-only because iOS suspends background sockets. `wrap_up` joined
 the list on 3 Dec 2026 (below); `prepare_card` is, routed to the `_prepare` **helper**, whose
 "already writing" refusal is a **202** the receipt ledger does not record
-(every other refusal a 409), so a phone replaying a lost reply under the
-same `command_token` is handed the finished draft, never the busy sentence.
+(every other refusal a 409). A phone replaying a lost reply under the same
+`command_token` while the draft is being written waits for that run and is
+handed its draft (*A press carries a one-time mark*); the busy sentence is
+what a **different** press meets.
 `hide_session`, `board_unqueue`, `board_queue_move`,
 `board_start_project`, `set_board_autostart`,
 `set_board_parallel_root` and `inbox_ack` are each explicitly
@@ -487,6 +489,8 @@ while the panel can be seen and clears it on hide, so anding in
 `panel_visibility` — a verb nothing has sent `True` since the panel's
 visibility heartbeat was removed — made the rule permanently inert.
 
+**Removing a device cuts what it has open.** A stream's `SealedCodec` holds the key for the life of the socket, so forgetting the key in the ledger does not reach it. `BobDaemon.unpair_device` therefore, only after the ledger write succeeded and with nothing awaited in between, calls `ApiServer.hang_up_device`, which **aborts** the transport of that device's open streams (`_lan_streams`), of a stream its newer one replaced that has not ended yet (`_lan_replaced`; the replacement closes politely, and a stalled one would go on receiving output) and of its uploads whose header verified and whose body is still arriving (`_lan_uploads`). `writer.close()` is not enough: it first waits for the write buffer, so a phone that stopped reading (a frozen screen) stays subscribed for as long as it likes. The second lock is per frame: every `I` and `S` frame is checked against `devices.is_paired`, so one already buffered when the removal ran types and resizes nothing, and an unreadable ledger refuses. A line or raw key from that device still waiting in a steering lane is refused at its turn (`docs/steering-queue.md`). Other devices' streams, the Mac's pane, the session and its terminal are untouched, and the pty broker is never involved. The removed phone sees a plain close; its next request meets the 403. A removal that cannot be saved cuts nothing, leaves the device paired and can be pressed again. Pinned by `test_terminal_socket.py`, `test_lan_upload.py`, `test_steering_daemon.py`, `test_steering_recovery.py`, `test_relay_ws.py` and `test_lan_access.py`.
+
 **That set owns the width and nothing else.** `_alert_suppressed()` reads
 the same predicate and keeps the `_panel_on_screen()` conjunct at *its* call
 site, so alert behaviour is unchanged (and, in production, still inert).
@@ -580,7 +584,7 @@ check and the Origin allowlist, and on **neither** `LAN_ACTIONS` nor
 panel decodes an absent key as `-1` (say nothing) rather than `0` (ended).
 A `pair_bot` bot has such a row (`docs/relay-socket-contract.md`), but its reads and writes are the two grants below, not this window. Lapsed
 means writes refuse in `relay.LEASE_REFUSAL`'s words and reads continue; un-pair
-calls `relay.forget`; the connector re-reads keys, so revocation bites at once.
+calls `relay.forget`; the connector re-reads keys, so revocation bites at once. At home a connection already open keeps its key in memory, so **a removal also cuts it** (*Removing a device cuts what it has open*, above).
 **The key is minted at pairing and only while `remote_access` is on** —
 the switch is a consent gate, so it gates the minting; a phone paired
 while it was off has no away path and re-pairs at home to get one, which
@@ -1223,6 +1227,31 @@ every receipt, and what covers that window is the phone's own effect test,
 `OutboxStore.alreadyLanded`'s argument one rung on: never resend what you can
 check. Steering verbs: `docs/steering-queue.md`.
 
+**A press still running is not run twice.** The phone resends the same mark by
+itself while a verb is slow (another address, the relay, the mailbox,
+PREPARE's replays), so the ledger also holds the runs in progress, under the
+same `(device, token)` key; home and away hand `_sealed_run` the same device
+id and share it. The join sits where the receipt lookup does, **below** the
+allow-list and **below** the lease and bot-grant checks: every copy is
+admitted on its own, and a copy sent after away access ended is refused. A
+copy that finds its press running waits for that run and gets the same
+answer; it is logged, counted as `phone_press_joined`, and is neither a
+second `phone_action_sent` nor a second remote record (the run carries the
+flags of the copy that started it). A marked run is its own task, awaited
+through `shield` by every copy, the first included, so it does not end with
+the connection that carried it: a relay connector being stopped (Away access
+or the Socket link switched off) lets an admitted press finish and be filed.
+An answer the ledger does not keep (202, 5xx, an exception) is shared by the
+copies already waiting and then forgotten, so a later resend runs afresh;
+the entry is removed however the run ends. There is **no time limit** on the
+mark, because one that expired would let the double run back in: the phone
+stops listening on its own clock, and a person's RETRY mints a new mark that
+a hung verb does not block. At shutdown, after the steering lanes and before
+any store closes, `ApiServer.finish_presses` gives running presses
+`PRESS_SHUTDOWN_GRACE_SECONDS` (1s) and then cancels them. A press with no
+mark runs inside its caller, as before. A restart forgets running presses as
+it forgets receipts.
+
 **The helper bot carries one too.** `relay_bot._marked` mints a
 `secrets.token_hex(8)` mark per action, keeps a well-formed caller mark and
 replaces a malformed one. It is applied once, before `_Line.request`'s retry
@@ -1297,6 +1326,10 @@ which account*).
 `docs/fleet-map-contract.md`): in `_OMITTABLE_SECTIONS`, no longer in
 `_LOOPBACK_ONLY_SECTIONS`. Words, ids, counts and call `seq` only; at most eight
 calls a session; no timestamp, path, command or key.
+
+**The `work_road` section rides both sealed doors** (the phone's Dashboard,
+`docs/fleet-map-contract.md`, *The road*): in `_OMITTABLE_SECTIONS`. Card ids,
+titles, counts, times and Dark Army's own sentences; no path, command or key.
 
 **The local model rides the sealed doors in two places** (`docs/local-model.md`).
 `spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string

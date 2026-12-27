@@ -26,7 +26,7 @@ from typing import Awaitable, Callable, Optional
 
 import os
 
-from . import ptyhost, steering, terminal_app
+from . import input_draft, ptyhost, steering, terminal_app, typed_line
 
 #: Said when a verb reaches a session Dark Army does not host: it is shown,
 #: view-only, and nothing here may type into or close its terminal.
@@ -60,6 +60,11 @@ PTY_ENTER_GAP_SECONDS = 0.12
 #: (`daemon.TERMINAL_DRAIN_SECONDS` aliases it).
 PTY_DRAIN_SECONDS = 3.0
 
+#: A line goes in pieces this long, this far apart where the box cannot be
+#: read (`daemon.TERMINAL_WRITE_CHUNK` aliases them).
+PTY_WRITE_CHUNK = 256
+PTY_WRITE_GAP_SECONDS = 0.03
+
 #: The pty took only part of the line within `PTY_DRAIN_SECONDS`. Its
 #: own sentence and never an "exited" one: Darwin's pty input queue is ~1 KB,
 #: so a long line to a CLI mid-redraw is a wait, not a death.
@@ -75,41 +80,61 @@ PTY_TYPED_NOT_SENT_REFUSAL = ("A permission prompt came up, or a key was "
                               "terminal's input box but were not sent. Check "
                               "it, then press Enter there or clear the line.")
 
+#: The screen wants an answer first (`input_draft.ANSWER_HINT`): nothing was
+#: typed.
+PTY_ASKING_REFUSAL = ("That terminal is asking for an answer first — answer it "
+                      "there. Nothing was typed.")
+
 #: Somebody's words sit unsent on the input line, so nothing was typed
 #: (`docs/pty-broker-contract.md`, *A draft keeps apart*).
 PTY_DRAFT_REFUSAL = ("There are unsent words in that terminal's input box. "
                      "Send them or clear them there first; nothing was typed.")
 
-#: handle -> (words, monotonic time): the last line Dark Army typed there, so
-#: it knows its own words in the box from a person's. Memory only.
-_OWN_WORDS: dict = {}
+# The last line Dark Army typed into each terminal (`typed_line.RECORDS`), so
+# it knows its own words in the box from a person's.
 
 
 def remember_typed(handle, text: str) -> None:
-    words = "".join(c for c in str(text or "")
-                    if c == "\n" or (c >= " " and c != "\x7f"))
-    if words.strip():
-        _OWN_WORDS[handle] = (words, time.monotonic())
+    """Words of Dark Army's own are in the box there, unsent."""
+    line = typed_line.make(handle, text, True)
+    if line is not None:
+        typed_line.RECORDS[handle] = line
 
 
-def note_typed(handle, text: str) -> None:
-    """A line is about to be typed: remembered when Dark Army composed it,
-    and otherwise the memory is dropped, so a person's line left unsent is
-    never taken for Dark Army's own and cleared."""
-    if steering.COMPOSED.get():
-        remember_typed(handle, text)
-    else:
-        _OWN_WORDS.pop(handle, None)
+def note_typed(handle, text: str):
+    """A line is about to be typed: its record (`typed_line.Line`), which
+    says whether Dark Army composed it, so a person's line left unsent is
+    never taken for Dark Army's own and cleared. None for a line with no
+    words, which drops the last one."""
+    line = typed_line.make(handle, text, steering.COMPOSED.get())
+    if line is None:
+        typed_line.RECORDS.pop(handle, None)
+    return line
 
 
 def typed_words(handle) -> Optional[tuple]:
-    return _OWN_WORDS.get(handle)
+    line = typed_line.RECORDS.get(handle)
+    if line is None or not line.composed or line.words is None:
+        return None
+    return (line.words, line.at)
 
 
 def forget_typed(known: Callable) -> None:
-    """Drop the words of every terminal `known` no longer answers for."""
-    for handle in [h for h in _OWN_WORDS if not known(h)]:
-        del _OWN_WORDS[handle]
+    """Drop the record of every terminal `known` no longer answers for. An
+    unresolved line is the watch's to drop."""
+    for handle, line in list(typed_line.RECORDS.items()):
+        if line.state != typed_line.ENTERED and not known(handle):
+            del typed_line.RECORDS[handle]
+
+
+#: `daemon._line_watch`: handle -> what reads that terminal's box. None until
+#: the daemon hosts terminals, and then `send_text` types as it did.
+_WATCH: Optional[Callable] = None
+
+
+def set_watch(watch: Optional[Callable]) -> None:
+    global _WATCH
+    _WATCH = watch
 
 #: One lock per (event loop, pty handle): the pause above hands the loop away
 #: between a line's words and its Enter, and a second line typed into the same
@@ -195,24 +220,49 @@ async def _type_into_pty(handle, text: str, newline: bool,
     # `text + "\r"` reaches the TUI as a single burst, which Claude Code
     # reads as a paste: the Enter lands as a line break in the input box
     # and nothing is submitted (3 Oct 2026 — four phone messages to a
-    # card agent shown "delivered", none ever submitted). The question
-    # burst already spaces its keys by the same gap.
-    note_typed(handle, text)
-    typed = ptyhost.send(handle, text, False)
-    if not (typed and typed.get("sent")):
-        return typed
-    if settle is not None and not await settle():
+    # card agent shown "delivered", none ever submitted). `typed_line.put`
+    # types it in pieces and looks whether it was taken.
+    line = note_typed(handle, text)
+    last: dict = {"reply": None}
+
+    def write(piece: str) -> bool:
+        last["reply"] = ptyhost.send(handle, piece, False)
+        return bool(last["reply"] and last["reply"].get("sent"))
+
+    watch = _WATCH(handle) if _WATCH is not None else None
+    port = typed_line.Port(
+        write=write, drain=settle,
+        read=watch.read if watch else lambda: None,
+        may_press=watch.may_press if watch else lambda line: False,
+        prompts=watch.prompts if watch else lambda sid: 0,
+        done=watch.done if watch else lambda line, result: None,
+        hint=watch.hint if watch else lambda: False)
+    if line is not None and watch is not None:
+        watch.stamp(line)
+    result = await typed_line.put(
+        port, text, line, chunk=PTY_WRITE_CHUNK, gap=PTY_WRITE_GAP_SECONDS,
+        enter_gap=PTY_ENTER_GAP_SECONDS, still_clear=still_clear,
+        # A tab would scramble a line typed in pieces on this route.
+        whole="\t" in text, drain_enter=False)
+    if result == typed_line.ASKING:
+        return {"matched": True, "sent": False, "error": PTY_ASKING_REFUSAL}
+    if result == typed_line.BUSY:
         return {"matched": True, "sent": False, "settled": False}
-    await asyncio.sleep(PTY_ENTER_GAP_SECONDS)
-    if still_clear is not None and not still_clear():
+    if result == typed_line.REFUSED:
         # A dialog that opened since the caller's check would read this Enter
         # as "confirm the highlighted choice"; the words stay unsent.
         return {"matched": True, "sent": False, "typedNotSent": True,
                 "error": PTY_TYPED_NOT_SENT_REFUSAL}
-    # The Enter's own answer, never the words': a pty that went away in the
-    # gap left the line unsubmitted, and saying `sent` would be the very
-    # "delivered, never submitted" this split exists to end.
-    return ptyhost.send(handle, "\r", False)
+    # The last write's own answer: a pty that went away in the gap left the
+    # line unsubmitted, and saying `sent` would be the very "delivered, never
+    # submitted" this split exists to end.
+    reply = last["reply"]
+    if isinstance(reply, dict) and result in (
+            typed_line.TAKEN, typed_line.PENDING, typed_line.UNSEEN):
+        note = {typed_line.PENDING: typed_line.PENDING_NOTE,
+                typed_line.UNSEEN: typed_line.UNSEEN_NOTE}.get(result, "")
+        reply = {**reply, "taken": not note, "note": note}
+    return reply
 
 
 #: `close_terminal`'s "the caller has not looked up the Terminal tty yet".

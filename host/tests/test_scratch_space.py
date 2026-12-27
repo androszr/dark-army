@@ -106,6 +106,29 @@ def test_the_figure_offered_is_the_figure_freed(roots):
     assert live.exists() and held.exists() and young.exists()
 
 
+def test_the_report_keeps_what_the_press_keeps(roots):
+    """A numbered folder held for a live session with no record, and a folder
+    holding a git worktree, count as kept, and the press frees exactly the
+    figure offered."""
+    numbered = roots.claude / "s" / "5"
+    (numbered / "scratchpad").mkdir(parents=True)
+    (numbered / "scratchpad" / "out.o").write_bytes(b"x" * 100)
+    _age(numbered, 10 * MIN)
+    worktree = _folder(roots, 10 * MIN, size=200)
+    (worktree / "scratchpad" / ".git").write_text("gitdir: /elsewhere")
+    _age(worktree, 10 * MIN)
+    free = _folder(roots, 10 * MIN, size=300)
+    sid = _sid()
+    s = _sweeper(roots)
+    live_ids = lambda: frozenset({sid})
+    report = s.report(live_ids)
+    assert report.freeable_count == 1 and report.kept_count == 2
+    removed = s.run_pass(live_ids, idle_seconds=sw.SETTLE_SECONDS)
+    assert [p for p, _, _ in removed] == [str(free)]
+    assert sum(b for _, _, b in removed) == report.freeable_bytes
+    assert numbered.exists() and worktree.exists()
+
+
 def test_the_total_is_kept_plus_freeable(roots):
     _folder(roots, 10 * MIN, size=3000)
     _folder(roots, 10 * MIN, size=5000)

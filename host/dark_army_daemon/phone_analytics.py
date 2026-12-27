@@ -37,13 +37,13 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you",
+    "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "agent_chat", "agent_details",
     "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
-    "other",
+    "quick_decisions", "manual_check", "other",
 )
 
 #: How the app was opened (`FleetLinks.Entry` raw values).
@@ -127,7 +127,7 @@ PHONE_EVENTS: dict = {
                        "failed", "markChecked", "markRead", "promote", "answer",
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause"}),
-        "from": frozenset({"bar", "menu", "refused", "plan_page"}),
+        "from": frozenset({"bar", "menu", "refused", "plan_page", "decide"}),
         "state": frozenset({"idea", "planning", "planned", "nothingToDo", "waitsForCard",
                        "inLine", "starting", "building", "checking", "unattended",
                        "needsAnswer", "check", "stopped", "ready", "reviewing",
@@ -147,6 +147,10 @@ PHONE_EVENTS: dict = {
     # A filter on the Agents list changed. Never a project's name.
     "phone_agents_filter_changed": {
         "kind": frozenset({"project", "terminal", "cleared"}), "on": bool},
+    # A walk through Quick decisions closed: how many of each, never which.
+    "phone_decisions_closed": {
+        "merged": (0, 100), "fixed": (0, 100), "started": (0, 100),
+        "skipped": (0, 100), "left": (0, 100), "duration_seconds": (0, 3600)},
     "phone_save_merged": {
         "outcome": frozenset({"merged", "collided", "refused_again"})},
     "phone_board_filter_changed": {"facet": frozenset(FILTER_FACETS),

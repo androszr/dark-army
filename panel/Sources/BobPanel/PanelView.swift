@@ -3753,6 +3753,13 @@ struct PanelView: View {
             },
             mapAsked: $nav.mapAsked,
             band: askBand,
+            onReviewMergeAll: {
+                PanelUsage.shared.stamp(.dashboard)
+                nav.go(.board)
+                board.disarm()
+                board.reviewMergeAllArmed = true
+                if board.rowFolded(.done) { board.toggleRowFold(.done) }
+            },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true })
     }
