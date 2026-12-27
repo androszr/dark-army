@@ -262,6 +262,8 @@ final class CardTopRowTests: XCTestCase {
     }
 
     func testTheReturnThatOpenedAnAgentDoesNotTypeIntoIt() {
+        // Another test's Return, let go.
+        XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: false))
         XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
         HeldReturn.opened()
         XCTAssertTrue(HeldReturn.swallows(code: 36, repeats: true))

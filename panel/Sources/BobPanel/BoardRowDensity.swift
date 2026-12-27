@@ -13,7 +13,7 @@ import Foundation
 /// Queue is lines whatever the choice (`compact`).
 ///
 /// **One choice for the whole board, made in Settings** (Board ▸ Compact
-/// cards, the `board_compact` preference, on by default): every row draws
+/// cards, the `board_compact` preference, off by default): every row draws
 /// lines or every row draws tiles. A row-by-row switch on the headings was
 /// tried the same day and taken back — a board half lines and half tiles
 /// has two reading rhythms.

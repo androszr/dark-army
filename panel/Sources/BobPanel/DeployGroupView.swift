@@ -327,7 +327,7 @@ struct DeployGroupView: View {
         Task { @MainActor in
             let result = await client.deployAll(roots: offered)
             sending = false
-            state.shipNotes[ShipNote.report] = result.detail
+            state.shipNotes[ShipNote.report] = result.detail.isEmpty ? nil : result.detail
             await client.refresh()
         }
     }

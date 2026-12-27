@@ -25,6 +25,7 @@ def test_the_two_pages_confirm_one_way():
                      "ScoutingRules.deleteTitle"):
             assert gone not in text, (name, gone)
         assert not re.search(r"really\?|Press again", text), name
+    assert "Theme." not in _read("ScoutPlace.swift")
 
 
 def test_what_to_do_next_stands_above_every_chart():

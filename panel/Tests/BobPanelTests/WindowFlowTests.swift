@@ -120,6 +120,28 @@ final class WindowFlowTests: XCTestCase {
             press(.window(.back))
             XCTAssertEqual(nav.spot, WindowSpot(.leads))
         }
+        // A card's Terminal, then its Chat over the terminal it opened: the
+        // page shows the chat, not the terminal asked for before.
+        client.snapshot.agents.running[0].ownTerminal = true
+        window.settle(0.2)
+        func jump(_ door: CardSessionDoors.Door, opens place: WindowPlace) {
+            NotificationCenter.default.post(name: .panelShowSession, object: openAgentId,
+                                            userInfo: CardSessionDoors.userInfo(door))
+            window.settle(0.4)
+            XCTAssertEqual(nav.spot, WindowSpot(place, agent: openAgentId))
+        }
+        jump(.terminal, opens: .terminals)
+        jump(.chat, opens: .board)
+        XCTAssertEqual(tabShown(), "Chat")
+    }
+
+    /// The tab an agent's page has chosen.
+    private func tabShown() -> String? {
+        window.elements().first {
+            let label = ($0.accessibilityLabel?() ?? nil) ?? ""
+            return DetailTab.allCases.map(\.title).contains(label)
+                && ($0.isAccessibilitySelected?() ?? false)
+        }.flatMap { $0.accessibilityLabel?() ?? nil }
     }
 
     // MARK: - every press opens the session it names
@@ -376,6 +398,22 @@ final class WindowFlowTests: XCTestCase {
             expect(one, "tile: \(one.name)")
         }
 
+        // A message not sent opens the chat it was written in, and its chat
+        // rather than its terminal. Charlie's was kept under his tab's name.
+        let preference = client.context.settings.commChat
+        for one in Self.named {
+            nav.go(.library)
+            MissionTabChoice.shared.selected = "delivery"
+            MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: preference)
+            ChatNames.open(one.tab == "charlie" ? ChatUnsent.lead("charlie") : one.session,
+                           client: client)
+            expect(one, "a message not sent: \(one.name)")
+            if one.tab != nil {
+                XCTAssertTrue(CommChat.showsChat(preference: preference, phone: false,
+                                                 flipped: MissionTabChoice.shared.flipped), one.name)
+            }
+        }
+
         // The talk bubble: the words went to the main Lead, or to the Chief.
         for (whom, tab, place) in [(nil, "", WindowPlace.leads), ("chief", "chief", .chief)] {
             nav.go(.library)
@@ -552,6 +590,14 @@ final class WindowFixRuleTests: XCTestCase {
                            place.isTerminalPlace ? .terminals : page ? .board : place)
             XCTAssertEqual(PanelView.placeForAgent(from: place, hosted: false),
                            place.isTerminalPlace || page ? .board : place)
+            // A card's two jumps. Chat is the agent's page, which alone draws
+            // one; Terminal is that page's tab or the Terminals view.
+            let chat = WindowSpot(PanelView.placeForAgent(from: place, hosted: true, chat: true),
+                                  agent: "a")
+            XCTAssertEqual(RailLayout.pane(for: chat), .detail("a"), "\(place)")
+            let terminal = WindowSpot(PanelView.placeForAgent(from: place, hosted: true), agent: "a")
+            XCTAssertTrue(terminal.place == .terminals || RailLayout.pane(for: terminal) == .detail("a"),
+                          "\(place)")
         }
     }
 

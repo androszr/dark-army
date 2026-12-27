@@ -103,12 +103,22 @@ final class ComposerPhaseTests: XCTestCase {
         state.editor.draft.idea = "Label the seeds. Each packet gets its month."
         XCTAssertNil(state.saveHoldReason(preparing: false))
         XCTAssertNotNil(state.saveHoldReason(preparing: true))
-        let sent = IdeaCard.words(title: "", prompt: "", idea: state.editor.draft.idea,
-                                  writtenFrom: state.editor.draft.idea)
+        let sent = state.editor.draft.sent
         XCTAssertEqual(sent.title, "Label the seeds")
         XCTAssertEqual(sent.prompt, state.editor.draft.idea, "the whole thought goes with it")
         state.closeEditor()
         XCTAssertEqual(state.drafts.first?.idea, "Label the seeds. Each packet gets its month.")
+        // Filled in by hand, the idea joins the instructions; once Prepare
+        // read it, only what was typed there since does.
+        var draft = BoardDraft()
+        draft.title = "Seeds"
+        draft.prompt = "Print one label each."
+        draft.idea = "Use blue ink."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.\n\nUse blue ink.")
+        draft.writtenFrom = "Use blue ink."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.")
+        draft.idea = "Use blue ink. And a border."
+        XCTAssertEqual(draft.sent.prompt, "Print one label each.\n\nUse blue ink. And a border.")
     }
 
     @MainActor

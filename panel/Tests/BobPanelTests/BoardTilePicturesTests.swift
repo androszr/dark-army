@@ -305,7 +305,8 @@ final class BoardTilePicturesTests: XCTestCase {
         let state = BoardState()
         state.projectFilter = []
         return AnyView(ShipPanel(
-            words: BoardShip.words(client.snapshot.board.deploy, shows: { _ in true }),
+            words: BoardShip.words(client.snapshot.board.deploy,
+                                   live: client.snapshot.board.live, shows: { _ in true }),
             close: {}) {
                 VStack(alignment: .leading, spacing: Look.Size.gap) {
                     DeployGroupView(client: client, feed: client.boardFeed, state: state)

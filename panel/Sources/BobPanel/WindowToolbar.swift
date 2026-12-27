@@ -403,7 +403,7 @@ struct WindowToolbar: View {
                                 shows: board.showsProject) else { return nil }
         let count = BoardShip.count(shown.deploy, shows: board.showsProject)
         return LookBarButton(id: "ship", symbol: "shippingbox",
-                             label: "Ship — \(BoardShip.words(shown.deploy, shows: board.showsProject))",
+                             label: "Ship — \(BoardShip.words(shown.deploy, live: shown.live, shows: board.showsProject))",
                              isOn: board.shipOpen, count: count,
                              action: { board.shipOpen.toggle() })
     }

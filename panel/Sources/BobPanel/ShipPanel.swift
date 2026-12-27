@@ -10,6 +10,13 @@ enum BoardShip {
         return out || (live.available && live.cards.contains { shows($0.project) })
     }
 
+    /// What a press on the whole panel came to, still to be read: there is a
+    /// note, or its answer is on the way (""). It holds the open panel up
+    /// after the last row went.
+    static func reports(_ notes: [String: String]) -> Bool {
+        notes[ShipNote.report] != nil || notes[ShipNote.live] != nil
+    }
+
     static func count(_ deploy: DeployGroup, shows: (String) -> Bool) -> Int {
         guard deploy.available else { return 0 }
         var shown = deploy
@@ -24,11 +31,15 @@ enum BoardShip {
             .reduce(0) { $0 + $1.branches.count + $1.branchesMore }
     }
 
-    /// "2 merged changes, not yet out \u{00B7} 3 branches with no card".
-    static func words(_ deploy: DeployGroup, shows: (String) -> Bool) -> String {
-        let listed = deploy.available ? deploy.projects.filter { shows($0.project) }
-            .reduce(0) { $0 + $1.branches.count } : 0
-        let merged = words(count(deploy, shows: shows) - listed)
+    /// "2 merged, not yet out \u{00B7} 3 branches with no card", the first
+    /// half in the phone's words: only cards are called merged.
+    static func words(_ deploy: DeployGroup, live: LiveGroup,
+                      shows: (String) -> Bool) -> String {
+        let shown = deploy.available ? deploy.projects.filter { shows($0.project) } : []
+        let merged = ShipWords.rowDetail(
+            merged: shown.reduce(0) { $0 + $1.cards.count },
+            other: shown.contains { DeployRules.otherLine($0) != nil },
+            live: live.available && live.cards.contains { shows($0.project) })
         let loose = branches(deploy, shows: shows)
         guard loose > 0 else { return merged }
         return merged + " \u{00B7} \(branchWords(loose)) with no card"
@@ -36,14 +47,6 @@ enum BoardShip {
 
     static func branchWords(_ count: Int) -> String {
         "\(count) \(count == 1 ? "branch" : "branches")"
-    }
-
-    static func words(_ count: Int) -> String {
-        switch count {
-        case 0: return "Nothing waits to go out"
-        case 1: return "1 merged change, not yet out"
-        default: return "\(count) merged changes, not yet out"
-        }
     }
 
     static let nothing = "Nothing to ship"

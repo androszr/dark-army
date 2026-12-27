@@ -245,7 +245,8 @@ struct BoardView: View {
                 }
             }
             if shipShown {
-                ShipPanel(words: BoardShip.words(board.deploy, shows: state.showsProject),
+                ShipPanel(words: BoardShip.words(board.deploy, live: board.live,
+                                                 shows: state.showsProject),
                           close: { state.shipOpen = false }) { shipGroups }
             }
         }
@@ -253,6 +254,11 @@ struct BoardView: View {
         .background(Look.canvas)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scrolls.outer = $0 }
         .onReceive(client.$link.removeDuplicates()) { link = $0 }
+        // With nothing to list and nothing to say it is closed, not hidden:
+        // Escape would close what nobody sees, and it would open by itself.
+        .onChange(of: state.shipOpen && !shipShown) { _, empty in
+            if empty { state.shipOpen = false }
+        }
         .onChange(of: board) { old, new in
             state.noteMergeRun(new)
             if BoardGoalRule.ends(state.goalFilter, before: old.cards, now: new.cards) {
@@ -1909,8 +1915,9 @@ struct BoardView: View {
     }
 
     private var shipShown: Bool {
-        state.shipOpen && BoardShip.offered(deploy: board.deploy, live: board.live,
-                                            shows: state.showsProject)
+        state.shipOpen && (BoardShip.offered(deploy: board.deploy, live: board.live,
+                                             shows: state.showsProject)
+                           || BoardShip.reports(state.shipNotes))
     }
 
     /// The drop target for order inside a column; hovering it draws the accent
