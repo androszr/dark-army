@@ -4899,14 +4899,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # `PARK_MAX_SECONDS` for the test line (`_in_test_line`): a real
             # wait outranks it.
             entry = self._session_states[session_id]
-            if msg.get("asks_nothing") is False:
+            if msg.get("asks_person") is True:
                 entry["turn_asked"] = True
             else:
                 entry.pop("turn_asked", None)
-            if msg.get("asks_person") is True:
-                entry["asked_person"] = True
-            else:
-                entry.pop("asked_person", None)
         parked = (
             self._parked_reason(self._session_states.get(session_id))
             # The live set's blind spot: an async spawn is struck from
@@ -5125,8 +5121,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if state.get(key):
                 msg[key] = state[key]
         if state.get("turn_asked"):
-            msg["asks_nothing"] = False
-        if state.get("asked_person"):
             msg["asks_person"] = True
         return msg
 
@@ -5360,13 +5354,13 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _asked_person(self, session_id: str) -> bool:
         """The last turn clearly asked in words (`session_stats.asks_person`)."""
         return (self._session_states.get(session_id) or {}).get(
-            "asked_person") is True
+            "turn_asked") is True
 
     def _staff_asks(self, session_id: str, state: dict) -> bool:
         """A Lead, the Chief Agent or Support that ended its turn on a
         question in words. No card and no sound (`_mission_reply`), but it
         waits for the person, so its row files under `waiting`."""
-        return (state.get("asked_person") is True
+        return (state.get("turn_asked") is True
                 and state.get("state") == "idle"
                 and not state.get("with_who")
                 and (origin.parse(str(state.get("origin") or "")).get("by")
@@ -8793,7 +8787,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # over (`_turn_over`).
         entry.pop("turn_parked_at", None)
         entry.pop("turn_asked", None)
-        entry.pop("asked_person", None)
         getattr(self, "_parked_turns", {}).pop(session_id, None)
         self._settled_turn_ends(session_id)
         # A new turn, whoever started it, takes the card and the failure.

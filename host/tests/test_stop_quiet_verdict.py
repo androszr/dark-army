@@ -56,10 +56,13 @@ def test_the_script_and_the_daemon_agree(name, text, want, tmp_path):
 YOUR_TURN = {
     True: [
         "The film script is open in a new tab.",
-        "Done. When you refresh, the page returns.",
-        "Set.\n```\nwhy? please\n```\nThe `a?b` flag is on.",
+        "Fixed.\n```\nwhy? please\n```\nThe `a?b` flag is added.",
         "Saved at https://x.example/a?b=1 and [it](https://x.example/?q=2).",
-        'The slide now says "Which one?" and \u201cshall we\u201d.',
+        'The slide with "Which one?" and \u201cshall we\u201d is updated.',
+        "Fixed the two failing tests and committed them.",
+        "I added the button and checked it on both screens.",
+        "The file is updated.", "Done.", "Done. Nothing else changed.",
+        "Only the first half was planned.\n\nIt is built and merged.",
         "All done. The tests pass.", "Fixed the two failing tests.",
         "Done. 30 passed, 0 failed.",
     ],
@@ -86,6 +89,16 @@ YOUR_TURN = {
         "I need a password to continue.",
         "Your permission is required before I delete the bucket.",
         "Fixed. That leaves one check:\n1. Press **Open in terminal** there.",
+        # A finished word, and then the request: the last sentence and the
+        # last paragraph decide.
+        "Two options are on the table: rebuild now or tomorrow.",
+        "I fixed the first bug. The second needs a human eye.",
+        "Everything is built. Waiting on the code from your authenticator app.",
+        "The change is finished, but I am not allowed to push it.",
+        "I replaced the icon. Two sizes look blurry.",
+        "The fix is being built.", "All built.\n\nThe page is empty.",
+        "The page is empty. You don't need to do anything.",
+        "Done. When you refresh, the page returns.",
         # No word of finished work: nothing says it is an answer.
         "You've hit your weekly limit \u00b7 resets 2pm", "Czekam na decyzje.",
         "See https://x.example/a.", "I am looking at it.",
@@ -130,10 +143,11 @@ def test_protocol_sends_the_verdict_not_the_words(key):
     hook = {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x",
             key: REPORT}
     msg = protocol.hook_payload_to_daemon_message(hook)
-    assert msg["quiet_report"] is True and msg["asks_nothing"] is True
+    # A report has its own verdict; `asks_nothing` reads the closing words.
+    assert msg["quiet_report"] is True and msg["asks_nothing"] is False
     sent = _script_namespace()["_on_stop"](hook, _seen())
     assert sent["asks_person"] is msg["asks_person"] is False
-    assert sent["asks_nothing"] is True and "Work done" not in json.dumps(sent)
+    assert sent["asks_nothing"] is False and "Work done" not in json.dumps(sent)
     assert "Work done" not in json.dumps(msg)
 
 

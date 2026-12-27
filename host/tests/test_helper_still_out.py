@@ -664,12 +664,12 @@ def test_line_a_run_past_the_hour_holds_only_while_it_is_there(
         assert _raised(d)
 
 
-def _taken_back_world(world, monkeypatch, between=None, asks=True):
+def _taken_back_world(world, monkeypatch, between=None, asks=False):
     """A held turn released because its work was out of sight, then seen."""
     d = _daemon(world, tool_snag={"n": 2})
     d._analytics = _Tracker()
     _parked_helper(world)
-    _held_then_gone(world, monkeypatch, d, asks_nothing=asks)
+    _held_then_gone(world, monkeypatch, d, asks_person=asks)
     assert _raised(d)
     if between is not None:
         between(d)
@@ -682,7 +682,7 @@ def _taken_back_world(world, monkeypatch, between=None, asks=True):
 def test_withdrawn_never_when_the_turn_asked(world, monkeypatch):
     """A held turn always settles on its card, whatever its last words were;
     one that asked is not taken back."""
-    d = _taken_back_world(world, monkeypatch, asks=False)
+    d = _taken_back_world(world, monkeypatch, asks=True)
     assert _raised(d)
     monkeypatch.setattr("dark_army_daemon.suite_line.in_line",
                         lambda pid: True)
@@ -713,7 +713,7 @@ def test_withdrawn_reads_nothing_while_the_files_stand_still(world,
     import threading
     d = _daemon(world)
     _parked_helper(world)
-    _held_then_gone(world, monkeypatch, d, asks_nothing=True)
+    _held_then_gone(world, monkeypatch, d)
     looks = []
     real = d._async_subagent_reason
 
