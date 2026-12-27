@@ -191,7 +191,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   standing gesture for its chores, by the Light share, one run and one Prep card
   a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Agent repairs with no card,
-  on main only behind a switch; it and the Scout Agent open idle at a start or a fresh Chief Agent
+  on main only behind a switch; it and the Scout Agent open idle when the Chief Agent is started
   (`docs/delivery-lead.md`). Only a
   person starts the Scout Agent's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and

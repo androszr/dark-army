@@ -1763,7 +1763,7 @@ struct PanelView: View {
             }
         case .scout:
             if let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission) {
-                // He may have opened by himself at a start; the person's first
+                // He may have opened with the Chief Agent; the person's first
                 // visit is still what turns his daily reading on.
                 if AgentSide.visits(.scout, from: nav.spot.place) { visitScout() }
                 openMissionTab(tab.id)

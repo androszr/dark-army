@@ -8,8 +8,8 @@ somebody once a step has stayed the worst one. Reading costs no agent anything.
 It types into one terminal only: the Delivery Agent's own, through the hand-off
 path the Chief Agent's messages take (`_delegate_send`), so its report comes
 back to him. With no Delivery Agent open the line goes to the Chief Agent. It
-opens no session (`docs/delivery-lead.md`); at a start the tab is opened by
-`daemon_standing_open.py`.
+opens no session (`docs/delivery-lead.md`); beside a newly started
+Chief Agent the tab is opened by `daemon_standing_open.py`.
 """
 
 from __future__ import annotations
@@ -250,9 +250,9 @@ class FactoryMixin:
     # -- saying something to it -----------------------------------------------------
 
     def _delivery_untouched(self) -> bool:
-        """Whether its open tab opened itself at a start and neither the
+        """Whether its open tab opened with the Chief Agent and neither the
         person nor the Chief Agent has written in it: a greeting and no work
-        (`docs/delivery-lead.md`, *Open at a start*)."""
+        (`docs/delivery-lead.md`, *Opened with the Chief Agent*)."""
         pool = {p["tab"] for p in self._delegate_pool(delivery.TARGET)}
         return any(e.get("quiet") for e in self._mission_extras()
                    if str(e.get("id") or "") in pool)

@@ -1,5 +1,6 @@
-"""The Scout Agent and the Delivery Agent open by themselves at a start
-(`daemon_standing_open.py`): one of each, quietly, and never against a Close."""
+"""The Scout Agent and the Delivery Agent open when the Chief Agent is started
+(`daemon_standing_open.py`), never because Dark Army is: one of each, quietly,
+and never against a Close."""
 
 import copy
 import shutil
@@ -44,8 +45,20 @@ async def _looks(d, times=4):
         await d._standing_look()
 
 
+async def _chief(w):
+    """A new start of the Chief Agent; `opened` then counts the others."""
+    d = w.d
+    for e in [e for e in d._mission_extras() if e.get("chief")]:
+        assert (await d.close_mission_tab(e["id"]))[0]
+    d._mission_attempt = 0.0
+    assert (await d.open_mission_tab(chief=True))[0]
+    d._mission_attempt = 0.0
+    w.opened[:] = [o for o in w.opened if "chief" not in o["argv"][
+        o["argv"].index("--agent") + 1]]
+
+
 def _kinds(d):
-    return sorted(kind for kind in ("chief", "delivery", "scout")
+    return sorted(kind for kind in ("delivery", "scout")
                   for e in d._mission_extras() if e.get(kind)
                   and (t := d._pty.get(e["handle"])) is not None
                   and not t.exited)
@@ -60,12 +73,13 @@ def _told(w):
             if n == "standing_agent_opened"]
 
 
-async def test_a_start_opens_one_of_each_quietly_and_moves_no_setting(world):
+async def test_a_chief_start_opens_one_of_each_quietly_and_moves_no_setting(
+        world):
     d = world.d
+    await _chief(world)
     for on in (None, True, False):
         d._scout_state()["on"] = on
     before = copy.deepcopy(d._scout_state())
-    d._standing_owe("app")
     d._standing_owe("chief")
     await _looks(d)
     assert _kinds(d) == ["delivery", "scout"] and len(world.opened) == 2
@@ -74,14 +88,14 @@ async def test_a_start_opens_one_of_each_quietly_and_moves_no_setting(world):
     assert "figures" not in delivery.QUIET_PROMPT
     assert d._scout_state() == before
     assert d._mission_attempt == 0.0, "no press of the person's waits for it"
-    assert _told(world) == [("delivery", "app", "opened"),
-                            ("scout", "app", "opened")]
+    assert _told(world) == [("delivery", "chief", "opened"),
+                            ("scout", "chief", "opened")]
     assert d._chief_state()["lines"] == [] and not d._active_notifications
 
 
 async def test_the_opening_gives_no_new_power(world):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await _looks(d)
     quiet = {o["argv"][o["argv"].index("--agent") + 1]: o["argv"][:-1]
              for o in world.opened}
@@ -99,22 +113,33 @@ async def test_the_opening_gives_no_new_power(world):
     assert {"delivery_open", "chief_open"} <= ApiServer.BOT_NEVER_ACTIONS
 
 
-async def test_a_fresh_chief_agent_asks_for_both_and_a_found_one_does_not(world):
+async def test_a_new_chief_start_asks_for_both_and_a_found_one_does_not(world):
     d = world.d
     assert (await d.open_mission_tab(chief=True))[0]
     await _looks(d)
-    assert _kinds(d) == ["chief"], "the ten-second pause after his own opening"
+    assert _kinds(d) == [], "the ten-second pause after his own opening"
     d._mission_attempt = 0.0
     await _looks(d)
-    assert _kinds(d) == ["chief", "delivery", "scout"]
+    assert _kinds(d) == ["delivery", "scout"] and len(world.opened) == 3
+    for kind in ("delivery", "scout"):
+        assert (await d.close_mission_tab(_entry(d, kind)["id"]))[0]
+    # A press on his row, the record read back after a restart of Dark Army,
+    # and his tab renewed on new rules (a move takes the same door).
     assert (await d.open_mission_tab(chief=True))[0]
-    assert not d._standing_owed and len(world.opened) == 3
+    d._save_mission()
+    d._mission = mission.load_record(paths.MISSION_PATH)
+    assert (await d.open_mission_tab(chief=True))[0]
+    assert (await d._spawn_mission_terminal(
+        **d._rules_spawn_args(_entry(d, "chief"))))[0]
+    d._mission_attempt = 0.0
+    await _looks(d)
+    assert not d._standing_owed and _kinds(d) == []
     assert "lead_tab_refused" not in [n for n, _ in world.events]
 
 
 async def test_a_press_between_two_looks_still_leaves_one_of_each(world):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await d._standing_look()
     d._mission_attempt = 0.0
     assert (await d.open_mission_tab(scout=True))[0]
@@ -125,11 +150,11 @@ async def test_a_press_between_two_looks_still_leaves_one_of_each(world):
 
 async def test_one_open_or_coming_back_is_left_alone(world, monkeypatch):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await _looks(d)
     ids = {k: _entry(d, k)["id"] for k in ("delivery", "scout")}
-    # The next start: the terminals are not back yet, then the same tabs are.
-    d._standing_owe("app")
+    # His next start: the terminals are not back yet, then the same tabs are.
+    await _chief(world)
     host = d._pty
     monkeypatch.setattr(d, "_pty", SimpleNamespace(
         connected=False, get=lambda handle: None))
@@ -139,25 +164,30 @@ async def test_one_open_or_coming_back_is_left_alone(world, monkeypatch):
     await _looks(d)
     assert ids == {k: _entry(d, k)["id"] for k in ids}
     assert len(world.opened) == 2 and not d._standing_owed
-    assert _told(world)[-1] == ("scout", "app", "already_open")
+    assert _told(world)[-1] == ("scout", "chief", "already_open")
     # Gone, but being renewed or moved: whoever does that brings it back.
+    # So is the Chief Agent himself: what he asked for waits for him.
+    his = _entry(d, "chief")["id"]
     await _close_all(d)
-    d._rules_running = {ids["delivery"]: {"x"}}
+    d._rules_running = {ids["delivery"]: {"x"}, his: {"x"}}
     monkeypatch.setattr(d, "_handoff_policy", lambda: SimpleNamespace(
         handing_off=lambda: [SimpleNamespace(lineage=f"tab:{ids['scout']}")]))
-    d._standing_owe("app")
+    d._standing_owe("chief")
     await _looks(d)
-    assert len(world.opened) == 2
+    assert len(world.opened) == 2 and len(d._standing_owed) == 2
+    d._rules_running = {}
+    await _looks(d)
+    assert len(world.opened) == 2 and not d._standing_owed, "he is gone"
 
 
 async def test_it_waits_for_the_switch_and_for_room_and_then_opens(world):
     d = world.d
+    await _chief(world)
     d.board_dispatch_enabled = False
-    d._standing_owe("app")
     await _looks(d)
     d.board_dispatch_enabled, world.full.now = True, True
     await _looks(d)
-    assert not world.opened and not world.events
+    assert not world.opened and not _told(world)
     world.full.now = False
     await _looks(d)
     assert _kinds(d) == ["delivery", "scout"]
@@ -165,7 +195,7 @@ async def test_it_waits_for_the_switch_and_for_room_and_then_opens(world):
 
 async def test_a_closed_one_stays_closed_until_the_next_start(world):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await d._standing_look()
     # Closed while the other is still owed, then one that was never opened.
     assert (await d.close_mission_tab(_entry(d, "delivery")["id"]))[0]
@@ -174,7 +204,11 @@ async def test_a_closed_one_stays_closed_until_the_next_start(world):
     assert (await d.close_mission_tab(_entry(d, "scout")["id"]))[0]
     await _looks(d)
     assert _kinds(d) == [] and len(world.opened) == 2
-    d._standing_owe("app")
+    await _chief(world)
+    await _looks(d)
+    assert _kinds(d) == ["delivery", "scout"]
+    # Closing him closes neither.
+    assert (await d.close_mission_tab(_entry(d, "chief")["id"]))[0]
     await _looks(d)
     assert _kinds(d) == ["delivery", "scout"]
 
@@ -182,17 +216,26 @@ async def test_a_closed_one_stays_closed_until_the_next_start(world):
 async def test_a_close_while_it_is_still_owed_spends_the_mark(world):
     d = world.d
     assert (await d.open_mission_tab(scout=True))[0]
-    d._standing_owe("app")
+    await _chief(world)
     assert (await d.close_mission_tab(_entry(d, "scout")["id"]))[0]
     d._mission_attempt = 0.0
     await _looks(d)
     assert _kinds(d) == ["delivery"]
-    assert ("scout", "app", "dropped") in _told(world)
+    assert ("scout", "chief", "dropped") in _told(world)
+    # His own Close, before both are open, spends what is left; an opening
+    # already on its way to the lock finds nothing to do.
+    await _chief(world)
+    assert set(d._standing_owed) == {"delivery", "scout"}
+    assert (await d.close_mission_tab(_entry(d, "chief")["id"]))[0]
+    assert not d._standing_owed
+    assert not (await d.open_mission_tab(quiet=True, scout=True))[0]
+    await _looks(d)
+    assert _kinds(d) == ["delivery"]
 
 
 async def test_the_persons_first_visit_still_switches_the_day_on(world):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await _looks(d)
     assert d._scout_state()["on"] is None
     assert (await d.scout_open())[0]
@@ -210,15 +253,18 @@ async def test_a_lasting_refusal_is_tried_once_until_the_next_start(
     async def refused(**kw):
         tried.append(kw)
         return False, "Lead Agents needs Dark Army's own checkout"
+    await _chief(world)
     monkeypatch.setattr(d, "open_mission_tab", refused)
-    d._standing_owe("app")
     await _looks(d, 6)
     assert tried == [{"quiet": True, "delivery": True},
                      {"quiet": True, "scout": True}]
     assert not d._standing_owed
 
 
-async def test_only_the_run_path_starts_the_watch(world):
+async def test_a_start_of_dark_army_opens_nobody(world):
+    source = (REPO / "host/dark_army_daemon/daemon.py").read_text()
+    assert "create_task(self._standing_watch())" in source
+    assert "_standing_owe" not in source
     assert "_standing_open_task" not in world.d.__dict__
     assert not world.d.__dict__.get("_standing_owed")
 
@@ -250,8 +296,9 @@ def factory(world, monkeypatch):
 async def test_one_that_opened_itself_gets_no_work_until_somebody_writes(
         world, factory, monkeypatch):
     d = world.d
-    d._standing_owe("app")
+    await _chief(world)
     await _looks(d)
+    assert (await d.close_mission_tab(_entry(d, "chief")["id"]))[0]
     handle = _entry(d, "delivery")["handle"]
     assert _entry(d, "delivery")["quiet"] is True
     # With nobody to tell it is said later; with the Chief Agent, to him.

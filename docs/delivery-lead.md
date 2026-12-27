@@ -11,7 +11,7 @@ areas (`docs/area-leads.md`).
 | Reading them, the `factory` section, the wake, read-only | `daemon_factory.py` |
 | What it is: name, grant, brief, the lines it gets (pure) | `delivery.py` |
 | The repair rules, limits, record and result (pure) | `factory_fix.py` |
-| Opening it and the Scout Agent at a start | `daemon_standing_open.py` |
+| Opening it and the Scout Agent with the Chief Agent | `daemon_standing_open.py` |
 | Start, yes, land, measure, take back | `daemon_factory_fix.py` |
 | Its brief | `docs/delivery-lead-brief.md` |
 
@@ -74,13 +74,15 @@ stopping anybody.
   `_person_wrote_last` is that record: the latest prompt came through a person's
   door. After a restart nothing is known, which is no.
 - With no Delivery Agent open, a stuck step is told to the Chief Agent. It
-  opens on a press on its row, on his hand-off, and at a start (below).
+  opens on a press on its row, on his hand-off, and when he is started (below).
 
-## Open at a start
+## Opened with the Chief Agent
 
-The Delivery Agent and the Scout Agent **open by themselves at a start** of
-Dark Army and when a fresh Chief Agent opens (27 Dec 2026,
-`daemon_standing_open.py`): one of each, with a greeting (`QUIET_PROMPT`) and no
+The Delivery Agent and the Scout Agent **open when the Chief Agent is started**
+(the person's word, 28 Dec 2026, `daemon_standing_open.py`), each only if it is
+not open yet. A start, restart or rebuild of Dark Army opens neither, and
+neither does finding him again, or his tab being renewed on new rules, cleared
+or moved to another account. There is one of each, with a greeting (`QUIET_PROMPT`) and no
 work, no banner and no line to the Chief Agent. Until the person or the Chief
 Agent has written in it, a Delivery Agent that opened itself also gets neither
 the daily report nor a stuck step (`_delivery_untouched`; the mark `quiet` is on
@@ -88,8 +90,9 @@ the tab's record, so a restart of the app keeps it): a stuck step is told to the
 Chief Agent as when none is open, and the report comes once somebody has
 written. One that is open is left alone.
 They wait while Dark Army may not start sessions, while the terminals are not
-back and while no account has room, and then open. One that is closed, or stops,
-stays closed until the next start or a fresh Chief Agent. Every setting stays as it was.
+back and while no account has room, and then open; if he is closed first, they
+do not. One that is closed, or stops, stays closed until he is next started or
+somebody opens it. Closing him closes neither. Every setting stays as it was.
 
 `AskUserQuestion` and every channel verb but its own, `add_card`,
 `report_papercut` and `knowledge_read` are denied to it.

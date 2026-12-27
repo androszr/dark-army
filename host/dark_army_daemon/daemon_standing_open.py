@@ -1,12 +1,14 @@
-"""The Scout Agent and the Delivery Agent open by themselves at a start.
+"""The Scout Agent and the Delivery Agent open when the Chief Agent is started.
 
-`StandingOpenMixin` is inherited by `BobDaemon`. A start of Dark Army, and a
-freshly opened Chief Agent, each mark both agents as **owed** one opening
-(`_standing_owe`). The watch then opens the ones that are not there, one at a
-time, through the one door every standing tab has (`open_mission_tab`), with a
-greeting and no work (`QUIET_PROMPT`). A mark is spent by one opening, by the
-agent being found alive, or by its Close; nothing else ever makes one, so an
-agent the person closed, or one that stopped, stays closed until the next start.
+`StandingOpenMixin` is inherited by `BobDaemon`. A newly opened Chief Agent
+marks both agents as **owed** one opening (`_standing_owe`). A start of Dark
+Army marks nothing, and neither does a Chief Agent found again, renewed on new
+rules, cleared or moved to another account. The watch then opens the ones that
+are not there, one at a time, through the one door every standing tab has
+(`open_mission_tab`), with a greeting and no work (`QUIET_PROMPT`). A mark is spent by one opening, by the
+agent being found alive, by its Close or by the Chief Agent's end; nothing else
+ever makes one, so an agent the person closed, or one that stopped, stays closed
+until the Chief Agent is next started or somebody opens it.
 
 Memory only, and it changes no setting: the Scout Agent's daily reading is
 switched on by the person's own first visit (`docs/scout-agent.md`), never here.
@@ -26,8 +28,8 @@ logger = logging.getLogger("dark-army.standing")
 #: account, the pause between two openings) sends no event.
 LOOK_SECONDS = 15.0
 AGENTS = {"delivery": delivery, "scout": scout_agent}
-#: Refusals that pass by themselves; any other drops the agent until the next
-#: start.
+#: Refusals that pass by themselves; any other drops the agent until the
+#: Chief Agent is next started.
 PASSING = (dispatch.COOLDOWN_REFUSAL,
            daemon_board.MISSION_HOST_RECONNECTING_REFUSAL,
            daemon_board.MISSION_ALL_AT_LIMIT_REFUSAL)
@@ -38,8 +40,8 @@ class StandingOpenMixin:
     # -- what is owed --------------------------------------------------------
 
     def _standing_owe(self, cause: str) -> None:
-        """Both agents should be open: `cause` is `app` or `chief`. Marks
-        only, so it may be called under `_dispatch_lock`."""
+        """Both agents should be open: `cause` is `chief`, a new start of
+        his. Marks only, so it may be called under `_dispatch_lock`."""
         now = time.time()
         owed = self.__dict__.setdefault("_standing_owed", {})
         for kind in AGENTS:
@@ -84,6 +86,11 @@ class StandingOpenMixin:
         owed = self.__dict__.get("_standing_owed") or {}
         if not owed:
             return
+        if self._pty.connected and not self._standing_chief_there():
+            # He ended before both were open: nothing is owed any more.
+            for kind in list(owed):
+                self._standing_settle(kind, "dropped")
+            return
         why = self._standing_held()
         if why != self.__dict__.get("_standing_why", ""):
             # Said once for each reason, never on every look.
@@ -109,7 +116,8 @@ class StandingOpenMixin:
                 quiet=True, **{kind: True})
             if not ok and self.board_dispatch_enabled \
                     and detail not in PASSING:
-                logger.info("%s stays closed until the next start: %s",
+                logger.info("%s stays closed until the Chief Agent is "
+                            "next started: %s",
                             AGENTS[kind].NAME, detail)
                 self._standing_settle(kind, "dropped")
             return
@@ -125,6 +133,14 @@ class StandingOpenMixin:
                 or self._mission_tab_account()[0] is None:
             return "no account has room"
         return ""
+
+    def _standing_chief_there(self) -> bool:
+        """The Chief Agent's tab is open, or on its way back."""
+        entry = next((e for e in self._mission_extras() if e.get("chief")),
+                     None)
+        term = self._pty.get(str((entry or {}).get("handle") or ""))
+        return ((term is not None and not term.exited)
+                or self._standing_coming_back(entry))
 
     def _standing_coming_back(self, entry) -> bool:
         """Its tab is being renewed on new rules or moved to another

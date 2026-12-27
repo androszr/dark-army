@@ -98,7 +98,7 @@ publicly.
   and no saved transcript; a card set to Codex or Grok prepares on that
   assistant's own small model. Grouping cards into epics is the same kind of
   call. They count against your own usage like any other call.
-- **Scout's sources**, once you have opened Scout: once a day Dark Army fetches
+- **The Scout Agent's sources**, once you have visited his page on the Mac: once a day Dark Army fetches
   the public pages and feeds on his list, over https only, and sends nothing
   about your work with them. *Read every day* on his page turns it off.
 - **Usage analytics**, only once you write a PostHog key into
@@ -112,7 +112,8 @@ publicly.
 - **Dark Army can start agent sessions.** Building a card needs a deliberate
   press or drag on the board, or the Chief Agent or Lead Agents you opened; a queued card waits for a place that press already
   asked for, a card you ticked to start when planned starts when its plan is
-  attached, and Lead Agents opens from the Comm tab or the phone. Scout's daily reading and
+  attached, and Lead Agents opens from the Comm tab or the phone. The Scout Agent and the Delivery
+  Agent open when the Chief Agent is started, with one line of greeting and no work. The Scout Agent's daily reading and
   night maintenance open sessions by the clock
   ([docs/reference.md](docs/reference.md#what-runs-by-itself)). The executable comes from a fixed list, the card contributes
   exactly one argument (the prompt, last, never through a shell), the working

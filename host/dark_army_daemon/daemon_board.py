@@ -10490,10 +10490,9 @@ class BoardVerbsMixin:
         **Delivery Agent** row (`delivery.py`) and `scout` the **Scout Agent** row
         (`scout_agent.py`), under the same rule.
 
-        `quiet` is the opening Dark Army makes itself at a start
-        (`daemon_standing_open.py`), never a request's: a greeting, no work.
-        A freshly opened Chief Agent asks for the other two there; one found
-        alive does not."""
+        `quiet` is the opening Dark Army makes itself beside a newly started
+        Chief Agent (`daemon_standing_open.py`), never a request's: a
+        greeting, no work. A Chief Agent found alive asks for nobody."""
         single = ("chief" if chief else "delivery" if delivery
                   else "scout" if scout else "")
         if single:
@@ -10506,6 +10505,9 @@ class BoardVerbsMixin:
             loop = asyncio.get_running_loop()
             tag = ""
             router = ""
+            if quiet and single not in (
+                    self.__dict__.get("_standing_owed") or {}):
+                return False, "Nothing asks for this agent any more."
             if single:
                 for entry in self._mission_extras():
                     if not entry.get(single):
@@ -10658,9 +10660,10 @@ class BoardVerbsMixin:
                 [e for e in extras if e.get("id") != tab_id])
             await loop.run_in_executor(None, self._save_mission)
             logger.info("closed a Lead Agents tab (%s)", handle)
-            # An opening still owed never undoes a Close.
+            # An opening still owed never undoes a Close, nor outlives the
+            # Chief Agent it was for.
             for kind in ("delivery", "scout"):
-                if entry.get(kind):
+                if entry.get(kind) or entry.get("chief"):
                     self._standing_settle(kind, "dropped")
             return True, "closed"
 

@@ -30,10 +30,10 @@ behind a switch only they turn on, one agent may start a small repair of how
 work flows with no card and no press, one at a time, three hand-ins a day,
 never touching what guards the work (`docs/delivery-lead.md`).
 
-The Scout Agent and the Delivery Agent open by themselves at a start (the
-person's word, 27 Dec 2026): two conversations, a greeting each and no work, only
+The Scout Agent and the Delivery Agent open when the Chief Agent is started, and
+never because Dark Army is (the person's word, 28 Dec 2026): two conversations, a greeting each and no work, only
 while Dark Army may start sessions and an account has room. It starts no card and
-turns nothing on (`docs/delivery-lead.md`, *Open at a start*).
+turns nothing on (`docs/delivery-lead.md`, *Opened with the Chief Agent*).
 
 ## Why
 
