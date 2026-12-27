@@ -1,10 +1,10 @@
 # Development context — building, testing, the asset pipelines and reviewing
 
 Relocated verbatim from `CLAUDE.md` on 20 Sep 2026 (`docs/ship-efficiency.md`
-holds the paragraph map). This is the subject document for **how the
+holds the paragraph map). It covers **how the
 product is built and checked**: the strict build, the test suites, the cast
 and icon pipelines, and the review skill. `CLAUDE.md` keeps the commands and
-the universal rules; the reasoning and the detail live here. Loaded when the
+the universal rules; the detail lives here. Loaded when the
 work touches `tools/`, `host/build.sh`, `host/setup.py`, the workflows, the
 asset trees, the review skill or documentation alone — and always on the
 conservative fallback (`docs/agent-context.json`).
@@ -166,7 +166,7 @@ Python side, never by copying Python's answer in.
 
 **Cipher is chief of staff; the other nineteen lead eight areas.**
 `areas.AREAS` owns the roster, mirrored by both clients' `Areas.swift` and
-pinned by `test_crew.py`; `docs/delivery-leads.md` has it in full. Refine
+pinned by `test_crew.py`; `docs/area-leads.md` has it in full. Refine
 prefers Cipher; Start prefers the area's first free lead, Universal for no
 area. `_role_nickname` rejects busy copies and art-only Overwatch, the planner
 banner's face and Cipher's alter ego. `_rename_for_role` at binding remains

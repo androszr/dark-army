@@ -800,7 +800,7 @@ def test_the_handshake_now_advertises_tools():
     assert "claude/channel" in caps["experimental"]
 
 
-def test_tools_list_names_exactly_the_thirty_seven_verbs():
+def test_tools_list_names_exactly_the_thirty_eight_verbs():
     """Thirty-seven — the board verbs, the goal thread's post and read, the two
     knowledge ones, Lead Agents' ask to start a card, a batch session's
     move to its next card, Lead Agents' new project and its daily-review
@@ -835,6 +835,8 @@ def test_tools_list_names_exactly_the_thirty_seven_verbs():
         "dark_army_handoff_action",
         # A Lead Agents tab's fast track (`daemon_fast_track.py`).
         "dark_army_fast_track",
+        # The Delivery Lead's repairs (`daemon_factory_fix.py`).
+        "dark_army_factory_fix",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).

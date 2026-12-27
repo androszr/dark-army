@@ -545,8 +545,15 @@ final class PhoneAnalytics {
         track("phone_retry_pressed", props)
     }
 
+    /// A filter on Agents changed: `project`, `terminal` or `cleared`.
+    /// Never a name.
+    func agentsFilterChanged(kind: String, on: Bool) {
+        guard foreground else { return }
+        track("phone_agents_filter_changed", ["kind": .word(kind), "on": .flag(on)])
+    }
+
     /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, `merge`,
-    /// or a card's verb.
+    /// `hide`, `low_priority`, or a card's verb.
     func undoPressed(_ action: String) {
         guard foreground else { return }
         track("phone_undo_pressed", ["action": .word(action)])

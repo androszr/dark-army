@@ -18,6 +18,11 @@ A fast track is one more, bounded: behind a switch only the person turns on, a
 Lead Agents tab may make a small change the person asked for and Dark Army puts
 it on main and closes the card (`docs/fast-track.md`).
 
+The Delivery Lead's repairs are another (agreed by the person, 26 Dec 2026):
+behind a switch only they turn on, one agent may start a small repair of how
+work flows with no card and no press, one at a time, three hand-ins a day,
+never touching what guards the work (`docs/delivery-lead.md`).
+
 ## Why
 
 A card that starts itself spends money and machine time nobody chose to

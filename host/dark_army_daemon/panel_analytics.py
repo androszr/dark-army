@@ -29,7 +29,7 @@ MAX_AGE_MS = 3_600_000
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
-    "autopilot", "scouting", "other",
+    "autopilot", "scouting", "agents", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -67,8 +67,9 @@ SHORTCUTS = (
     # The window's key table (`WindowCommands`, the panel). The names above
     # an older panel still sends stay accepted.
     "go_dashboard", "go_board", "go_terminals", "go_library", "go_autopilot",
-    "go_scouting", "go_history", "map", "project", "all_projects",
-    "pick_project", "go_chief", "go_leads", "go_support", "forward",
+    "go_scouting", "go_history", "go_sessions", "map", "project", "all_projects",
+    "pick_project", "go_chief", "go_delivery", "go_leads", "go_support",
+    "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
@@ -253,6 +254,8 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
+    # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).
+    "delivery_opened": {"surface": _set(("rail", "palette"))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
     # dashboard's Map from its expanded one

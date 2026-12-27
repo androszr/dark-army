@@ -61,6 +61,7 @@ enum SettingsHomes {
         ], ordered: true),
         SettingsHome(section: .board, heading: "Finishing", patterns: [
             "toggle:set_board_close_terminal", "toggle:set_fast_track",
+            "toggle:set_factory_fixes",
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [

@@ -59,7 +59,12 @@ WRITES = {
 WRITE_HEAD_USERS = (
     {f"{m.__name__.rsplit('.', 1)[-1]}:{n}"
      for m, names in WRITES.items() for n in names}
-    | {"work_record:_git_read", "enrollment:_run_git"})
+    | {"work_record:_git_read", "enrollment:_run_git"}
+    # The Delivery Lead's lane: save its work, make and free the fresh copy,
+    # build the commit. All writes; the first two switch hooks off themselves.
+    | {f"daemon_factory_fix:{n}" for n in (
+        "_fix_save_work", "_fix_fresh_copy", "_fix_drop_fresh",
+        "_fix_commit")})
 
 
 def _call(fn):

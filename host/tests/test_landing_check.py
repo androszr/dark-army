@@ -32,7 +32,9 @@ def _commit(root, rel, text="x\n"):
 
 
 @pytest.fixture
-def tree(tmp_path):
+def tree(tmp_path, monkeypatch):
+    monkeypatch.setenv("DARK_ARMY_SUITE_LOCK", str(tmp_path / "queue" / "l"))
+    (tmp_path / "queue").mkdir()
     root = tmp_path / "card"
     root.mkdir()
     _git(root, "init", "-q", "-b", "main")
@@ -56,6 +58,9 @@ def _merge(root, branch_file, main_file="b.txt"):
     _git(root, "merge", "-q", "--no-ff", "-m", "merge", "card")
 
 
+ENV = {"PATH": "/usr/bin:/bin", "DARK_ARMY_BRANCH": "card"}
+
+
 class Runner:
     def __init__(self, codes=()):
         self.codes = dict(codes)
@@ -72,7 +77,7 @@ class Runner:
 def _run(root, monkeypatch, capsys, codes=(), env=None):
     monkeypatch.setattr(lc, "iphone", lambda *args: "iPhone 99")
     runner = Runner(codes)
-    code = lc.main(root, env or {"PATH": "/usr/bin:/bin"}, runner)
+    code = lc.main(root, env or ENV, runner)
     keys = [r[0] for r in runner.ran]
     return code, keys, capsys.readouterr().out, runner
 
@@ -590,3 +595,143 @@ def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
     assert argv[argv.index("-test-repetition-relaunch-enabled") + 1] == "YES"
     assert argv[argv.index("-parallel-testing-enabled") + 1] == "NO"
     assert "-only-testing:BobPhoneTests/ChatTests/testOne" in argv
+
+
+# -- a suite that already ran whole on this branch --
+
+PICK = ("TOUCHED: 1 files + guard", ["why: host/x.py - named"],
+        ".venv/bin/pytest -q -n 4 -p no:cacheprovider tests/test_x.py")
+
+
+def _again(root, *files, on="card"):
+    """More commits on `on`, and the merge built afresh on the main line."""
+    _git(root, "checkout", "-q", on)
+    for name in files:
+        _commit(root, name, "changed\n")
+    _git(root, "checkout", "-q", "-B", "land", "main")
+    _git(root, "merge", "-q", "--no-ff", "-m", "merge", "card")
+
+
+def _start(root, *files):
+    _git(root, "checkout", "-q", "-b", "card")
+    for name in files:
+        _commit(root, name)
+    _git(root, "checkout", "-q", "main")
+    _commit(root, "b.txt")
+    _again(root)
+
+
+def _picks(monkeypatch, answer=PICK):
+    import touched_tests
+    monkeypatch.setattr(touched_tests, "pick", lambda *a: answer)
+
+
+def _host_args(runner):
+    return next(argv for key, argv, *_ in runner.ran if key == "host_tests")
+
+
+def test_a_repair_runs_only_what_it_can_affect(tree, monkeypatch, capsys):
+    _picks(monkeypatch)
+    _start(tree, "ios/a.swift", "host/x.py")
+    code, keys, *_ = _run(tree, monkeypatch, capsys, {"phone_tests": (1, False)})
+    assert code == 1 and keys == ["host_tests", "panel_tests", "phone_tests"]
+    _again(tree, "ios/a.swift")
+    code, keys, out, runner = _run(tree, monkeypatch, capsys)
+    assert code == 0 and keys == ["host_tests", "panel_tests", "phone_tests"]
+    assert _host_args(runner)[-1] == "tests/test_x.py"
+    assert "merge check: carried host_tests" in out
+
+
+def test_main_moving_elsewhere_leaves_the_apps_out(tree, monkeypatch, capsys):
+    _picks(monkeypatch)
+    _start(tree, "ios/a.swift")
+    assert _run(tree, monkeypatch, capsys)[0] == 0
+    _again(tree, "host/y.py", on="main")
+    code, keys, out, _r = _run(tree, monkeypatch, capsys)
+    assert code == 0 and keys == ["host_tests"]
+    assert "merge check: skipped panel_tests" in out
+    assert "merge check: skipped phone_tests" in out
+    assert merges.CheckProgress().feed(out.encode())
+
+
+def test_the_red_host_tests_run_again_beside_the_pick(
+        tree, monkeypatch, tmp_path, capsys):
+    _picks(monkeypatch)
+    _start(tree, "host/x.py", "host/tests/test_slow.py")
+    assert lc.main(tree, ENV, Again(0, RED)) == 1
+    _again(tree, "host/x.py")
+    _code, _keys, _out, runner = _run(tree, monkeypatch, capsys)
+    assert _host_args(runner)[-2:] == [
+        "tests/test_x.py", "tests/test_slow.py::test_a[x y]"]
+
+
+def test_a_carried_run_is_never_built_on(tree, monkeypatch, capsys):
+    _picks(monkeypatch)
+    _start(tree, "host/x.py")
+    _run(tree, monkeypatch, capsys)
+    first = [r["commit"] for r in lc._carry_rows()]
+    _again(tree, "host/x.py")
+    _run(tree, monkeypatch, capsys)
+    assert [r["commit"] for r in lc._carry_rows()] == first
+
+
+@pytest.mark.parametrize("files, answer", [
+    (("host/x.py",), ("TOUCHED: full - no", [], "pytest -q")),
+    (("host/x.py",), (PICK[0], ["unsure: host/x.py - no test names it"], PICK[2])),
+    (("tools/x.py",), PICK),
+    (("host/tests/conftest.py",), PICK),
+    (tuple("host/%d.py" % n for n in range(26)), PICK),
+], ids=["picker-says-all", "picker-unsure", "the-checks-own-tools",
+        "shared-test-setup", "a-big-change"])
+def test_a_doubt_runs_the_whole_suite(tree, monkeypatch, capsys, files, answer):
+    _picks(monkeypatch, answer)
+    _start(tree, "host/a.py")
+    _run(tree, monkeypatch, capsys)
+    _again(tree, *files)
+    _c, _k, _o, runner = _run(tree, monkeypatch, capsys)
+    assert _host_args(runner)[-5:] == ["-q", "-n", "8", "-p", "no:cacheprovider"]
+
+
+@pytest.mark.parametrize("spoil", ["another branch", "old", "damaged"])
+def test_only_this_branchs_fresh_record_counts(tree, monkeypatch, capsys, spoil):
+    _picks(monkeypatch)
+    _start(tree, "host/x.py")
+    _run(tree, monkeypatch, capsys)
+    if spoil == "another branch":
+        _git(tree, "checkout", "-q", "-B", "card", "main")
+        _commit(tree, "host/z.py")
+    elif spoil == "old":
+        now = lc.time.time()
+        monkeypatch.setattr(lc.time, "time", lambda: now + lc.CARRY_SECONDS + 9)
+    else:
+        (lc.suite_lock.lock_path().parent / lc.CARRY_NAME).write_text("{")
+    _again(tree)
+    _c, _k, _o, runner = _run(tree, monkeypatch, capsys)
+    assert "-n" in _host_args(runner) and "8" in _host_args(runner)
+
+
+def test_another_card_never_builds_on_one_that_landed(tree, monkeypatch, capsys):
+    _picks(monkeypatch)
+    _start(tree, "panel/a.swift")
+    assert _run(tree, monkeypatch, capsys)[0] == 0
+    _git(tree, "checkout", "-q", "main")
+    _git(tree, "merge", "-q", "--ff-only", "land")
+    for name in ("second", "card"):  # a new card, then new work on the old name
+        _git(tree, "checkout", "-q", "-B", name, "main")
+        _commit(tree, "host/%s.py" % name)
+        _git(tree, "checkout", "-q", "-B", "land", "main")
+        _git(tree, "merge", "-q", "--no-ff", "-m", "merge", name)
+        assert lc.carried(tree, "host_tests", name) is None
+        assert lc.carried(tree, "panel_tests", name) is None
+
+
+@pytest.mark.parametrize("key", ["host_tests", "panel_tests"])
+def test_a_red_that_cannot_be_named_takes_the_green_record_away(
+        tree, monkeypatch, capsys, key):
+    _picks(monkeypatch)
+    _start(tree, "panel/a.swift")
+    _run(tree, monkeypatch, capsys)
+    assert key in [r["suite"] for r in lc._carry_rows()]
+    monkeypatch.setattr(lc, "carried", lambda *a: None)
+    _run(tree, monkeypatch, capsys, {key: (1, False)})
+    assert key not in [r["suite"] for r in lc._carry_rows()]

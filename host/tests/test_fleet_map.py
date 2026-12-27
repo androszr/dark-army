@@ -254,9 +254,9 @@ def test_phone_picture_carries_the_section_and_strips_spend():
 
 
 def test_fleet_activity_is_omittable_and_rides_the_phone_picture():
-    assert api_mod._OMITTABLE_SECTIONS[-6:] == (
+    assert api_mod._OMITTABLE_SECTIONS[-7:] == (
         "maintenance", "setting_asks", "local_model",
-        "magpie", "model_router", "local_split")
+        "magpie", "model_router", "local_split", "factory")
     assert "spend" in api_mod._OMITTABLE_SECTIONS
     assert api_mod._LOOPBACK_ONLY_SECTIONS == (
         "spend", "setting_asks", "model_router", "local_split")

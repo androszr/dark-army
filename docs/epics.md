@@ -1,7 +1,7 @@
 # Epics
 
 An epic is a named group of cards in one project that build one piece of
-functionality together. It sits **between** an area (`docs/delivery-leads.md`:
+functionality together. It sits **between** an area (`docs/area-leads.md`:
 eight fixed slugs, who leads) and a dependency (`docs/card-dependencies.md`:
 this card waits on that one): finer than the first, softer than the second.
 Prep and Backlog draw epics as folding headings on the Mac and the phone; one

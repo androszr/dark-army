@@ -27,7 +27,8 @@ MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView
                 "FleetMapView", "AgentDetailPane", "BoardCardSheet",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
-PHONE_SURFACES = ("ProcessTable", "AgentDetailView")
+# Agents draws faces too, under a heading that says the state in words.
+PHONE_SURFACES = ("AgentDetailView",)
 
 
 def _text(path: Path) -> str:
@@ -212,9 +213,8 @@ def test_the_mark_slot_is_reserved_in_the_header_and_every_row():
     table = _text(MAC / "ProcessTable.swift")
     assert "Color.clear.frame(width: ProcessRow.markSlot, height: 14)" in table
     assert ".frame(width: Self.markSlot)" in table
-    phone = _text(PHONE / "ProcessTable.swift")
-    assert "Color.clear.frame(width: PhoneProcessRow.markSlot, height: 12)" in phone
-    assert "Text(stateLabel)" in phone
+    phone = _text(PHONE / "FleetView.swift")
+    assert "AgentsHeading(title: group.title)" in phone
 
 
 def test_the_docs_name_the_rule():

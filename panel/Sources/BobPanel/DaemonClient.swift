@@ -530,6 +530,7 @@ final class DaemonClient: ObservableObject {
         case .settingAsks: target.settingAsks = source.settingAsks
         case .modelRouter: target.modelRouter = source.modelRouter
         case .localSplit: target.localSplit = source.localSplit
+        case .factory: target.factory = source.factory
         }
     }
 
