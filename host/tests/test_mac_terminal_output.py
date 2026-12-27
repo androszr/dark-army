@@ -71,10 +71,11 @@ def test_every_terminal_shows_the_question():
         assert "asks: true" in call[:400], name
 
 
-def test_an_ended_session_closes_with_one_press():
+def test_an_ended_session_closes_by_the_one_rule():
+    # Never straight: a close may finish or move the session's card.
     detail = _code(PANEL / "AgentDetailPane.swift")
-    assert "onClose: agent.canClose\n" in detail
-    assert "actions.closeTerminal(agent, client: client)" in detail
+    assert "onClose: agent.canClose ? { closer.press(byKey: false) } : nil" in detail
+    assert "actions.closeTerminal(" not in detail
 
 
 def test_the_rows_above_the_output_are_gone():

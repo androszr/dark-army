@@ -2203,7 +2203,7 @@ struct PanelView: View {
         else { return nil }
         return TerminalCloseFacts(
             agent: row.agent,
-            card: client.snapshot.board.card(forSession: sessionId),
+            card: TerminalCloseRule.card(for: sessionId, on: client.snapshot.board),
             permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
             name: tabWho(entry),
             busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent),

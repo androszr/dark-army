@@ -91,7 +91,7 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
     assert "ask: ask" in _block(pane, "private func summary(")
     assert "ask: ask" in _block(pane, "private func cardPage(")
     assert "answers: CommAnswers(" in _block(pane, "private var chat: some View")
-    terminal = _block(pane, "private var terminal: some View")
+    terminal = _block(pane, "private var terminalFrame: some View")
     assert "asks: true" in terminal[terminal.index("TerminalPane("):]
     assert "AskModel.ask(session: agent.sessionId, in: client.snapshot)" in pane
 
