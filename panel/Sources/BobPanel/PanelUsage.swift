@@ -83,13 +83,15 @@ final class PanelUsage {
     private var libraryPlans = false
     private var terminalsMission = false
     private var terminalsGit = false
+    private var scout = false
     private var railTab = "Agents"
     private var railHidden = false
 
     /// `PanelView`'s view of what is on show changed.
     func navigation(dashboardOpen: Bool, pane: RailLayout.LeftPane,
                     terminalsMission: Bool, terminalsGit: Bool,
-                    railTab: String, railHidden: Bool) {
+                    railTab: String, railHidden: Bool, scout: Bool = false) {
+        self.scout = scout
         self.dashboardOpen = dashboardOpen
         self.pane = pane
         self.terminalsMission = terminalsMission

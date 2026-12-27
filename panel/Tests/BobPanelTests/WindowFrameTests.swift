@@ -74,10 +74,11 @@ final class WindowFrameTests: XCTestCase {
                 MissionTab(id: "chief", alive: true, chief: true),
                 MissionTab(id: "support", alive: true, support: true),
                 MissionTab(id: "delivery", alive: true, delivery: true),
+                MissionTab(id: "scout", alive: true, scout: true),
             ]
             let choice = MissionTabChoice.shared
             let chosen = choice.selected
-            choice.selected = [.chief, .support, .delivery].contains(place)
+            choice.selected = [.chief, .support, .delivery, .scout].contains(place)
                 ? place.rawValue : ""
             defer { choice.selected = chosen }
             let nav = WindowNav()
@@ -96,7 +97,20 @@ final class WindowFrameTests: XCTestCase {
             let sidebar = WindowLayout.foldedSidebar(trafficLightsRight: nav.trafficLightsRight,
                                                      scale: 1) + WindowLayout.inset
             let bar = all.filter { $0.frame.minX >= sidebar && $0.frame.midY < Look.Size.toolbar }
-            let rows = all.filter { $0.frame.maxX <= sidebar + 1 }
+            // The places, projects and agents scroll above the pinned More
+            // rows: each counts for the part of it the scroll area shows, and
+            // that area must end before the pinned rows begin.
+            let more = ["Autopilot", "History"]
+            let list = try XCTUnwrap(scrollAreas(in: window).first { $0.maxX <= sidebar + 1 },
+                                     place.rawValue)
+            let rows = all.filter { $0.frame.maxX <= sidebar + 1 }.compactMap { row in
+                if more.contains(where: { row.label.hasPrefix($0) }) { return row }
+                let shown = row.frame.intersection(list)
+                return shown.isNull || shown.height < 1 ? nil : (label: row.label, frame: shown)
+            }
+            let pinned = rows.filter { row in more.contains { row.label.hasPrefix($0) } }
+            XCTAssertEqual(pinned.count, 2, place.rawValue)
+            XCTAssertTrue(pinned.allSatisfy { $0.frame.minY >= list.maxY - 1 }, place.rawValue)
             XCTAssertGreaterThan(bar.count, 3, place.rawValue)
             XCTAssertEqual(overlaps(bar), [], place.rawValue)
             XCTAssertEqual(overlaps(rows), [], place.rawValue)

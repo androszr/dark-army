@@ -192,11 +192,18 @@ class ScoutingVerbsMixin:
                 logger.warning("scouting record not written", exc_info=True)
                 return 409, {"ok": False, "detail":
                              "Dark Army could not save that just now"}
+        for key in keys:
+            bar = _found[key][1].get("bar")
+            if bar:
+                self.track_event("scout_find_dismissed", {"bar": bar})
         self.analytics().track("scouting_ideas_deleted", {
             "ideas": len(keys), "surface": surface})
         return 200, {"ok": True, "deleted": len(keys)}
 
-    async def scouting_plan(self, keys, *, surface: str = "desk") -> tuple:
+    async def scouting_plan(self, keys, *, surface: str = "desk",
+                            filed_by: str = "") -> tuple:
+        """`filed_by` is Scout's stamp on the cards he orders
+        (`daemon_scout.py`); no door can send it."""
         keys = scouting.parse_keys(keys) if isinstance(keys, str) else []
         if not keys:
             return 400, {"ok": False, "detail": SCOUTING_NO_KEYS_REFUSAL}
@@ -217,7 +224,10 @@ class ScoutingVerbsMixin:
             for key in keys:
                 item, idea = found[key]
                 fields = dict(scouting.idea_card_fields(
-                    item["source"], idea, item["report_path"]), root=root)
+                    scouting.idea_source(item["source"], idea), idea,
+                    item["report_path"]), root=root)
+                if filed_by:
+                    fields["filed_by"] = filed_by
                 card, detail = await self.create_card(fields)
                 if card is None:
                     break
@@ -250,6 +260,11 @@ class ScoutingVerbsMixin:
                     await self._board_call("update", card_id,
                                            {"dispatch_error": why})
                 await self._publish_board()
+        for key in keys[:len(card_ids)]:
+            bar = found[key][1].get("bar")
+            if bar:
+                self.track_event("scout_find_planned", {
+                    "bar": bar, "by": "scout" if filed_by else "person"})
         self.analytics().track("scouting_plans_created", {
             "ideas": len(card_ids), "refine_ok": bool(ok),
             "surface": surface})

@@ -55,8 +55,8 @@ left is skipped), the column's per-place choice (`chief_column_flips`; an
 older `fleet_rail_hidden` answers for the Dashboard only while the key is
 absent), `sidebar_width` and `sidebar_folded`, all in `panel-position.json`.
 `PanelView`'s old flags are computed from it. The sidebar lists Dashboard,
-Board, Terminals, Library, the projects, the three agents, then Autopilot,
-Scouting and History. The window opens on the Dashboard at launch and
+Board, Agents, Terminals, Library, the projects, the five agents, then Autopilot
+and History. The window opens on the Dashboard at launch and
 whenever something waits, else where it was (`WindowOpening`).
 
 **One coral count.** `NeedsYou` is the only caller of `Inbox.items`; the
@@ -65,7 +65,7 @@ and the Dashboard's cell all read it. Lead, Support and Chief rows show a
 hand, never a number.
 
 **One key table.** `WindowCommands` names every window key, its menu and its
-analytics word: ⌘1 to ⌘7 the seven views, ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
+analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
 and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
 ⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
 Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
@@ -266,7 +266,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   performs, each with the key that does the same: the selected agent's
   letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
   only while an agent is selected, so Stop and Delete still arm first);
-  the seven views (⌘1…⌘7), the waiting list and the three agent places;
+  the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
   All, More projects… ⇧⌘O); every agent row; every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
@@ -603,9 +603,7 @@ In `docs/context-panel.md`, the board's drawing.
 
 `PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`
 and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
-window from the window. `PanelView` still measures process-list content through
-`ListHeightKey` into its own `listMeasured`; `tableHeight` uses that measurement
-for the inner list, not for the outer window. The Chief column is 340 logical
+window from the window. The Chief column is 340 logical
 points by default and dragged between 300 and 560 (above), while adaptive
 board tiles use 420–600 points in the remaining pane.
 Very narrow board panes can clip as documented in `PanelMetrics.boardTileMin`;
@@ -681,6 +679,23 @@ words, one rule, off the daemon's `refine_state` alone, no optimistic press)
 with the refining caret, then `batchPlanningLine`; the unplanned note stays
 the footer's `dispatchError`, once. Pinned by
 `host/tests/test_card_window_refining_status.py`.
+
+## The Agents page
+
+The sidebar's **Agents** (`WindowPlace.sessions`, `RailLayout.LeftPane.agents`,
+`AgentsPage`) lists every session of the projects the sidebar shows: Autopilot,
+Active, Recently finished, Abandoned, an empty group left out
+(`AgentsPageRules.groups`). The rows come from `FleetFold`, so Lead Agents' and
+the Chief Agent's own sessions stay out by its one rule. Live rows stand in
+start order and never move; the records stand newest first. Only Abandoned
+starts rolled up. A row names its project where the list mixes several. The
+sidebar's number is the live sessions listed. A press opens the agent over the
+page and Back returns to it, with that row in view (`WindowNav.lastAgent`); with
+an agent open the arrows walk the page's rows. A row's `⌗` and `↗` never change
+the project filter, which would take the other projects' rows off the list.
+A row the daemon marks `can_reopen` has **Open in terminal** beside it, and a
+refusal is said under that row. With nothing to list it is a `LookEmptyPage`.
+The phone's list is its Agents tab (`docs/phone-contract.md`, *Five tabs*).
 
 ## The Terminals view
 
@@ -853,7 +868,13 @@ page to keep open: it shows the rail's project choice and keeps time.
 **The dashboard fills the wide pane only (21 Dec 2026):** `dashboardOpen`
 dims, blocks and hides `widePane` alone, so the Chief column is never covered.
 
-**The layout.** The answer band (*Answering in place*); a 56pt strip of five
+**With a `work_road` section** the page is the answer band, the Map box across
+the page (the road, or **Team**, the org chart: `docs/fleet-map-contract.md`,
+*The road*), three gauges (agents working, this Mac, spend), the limits, and the
+machine boxes. The strip and the stack below are for a daemon without it: the
+road holds their counts.
+
+**The layout without it.** The answer band (*Answering in place*); a 56pt strip of five
 counts (needs you, working, to review, spend, machine;
 `DashboardDense.cells`); the Map
 (`DashboardView.mapPanel`, `PanelView.dashboardMap`, compact) beside a 408pt

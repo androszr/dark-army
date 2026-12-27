@@ -51,7 +51,7 @@ def test_the_header_reserves_the_two_slots():
 
 def test_the_panel_gates_each_chip_on_the_daemons_word():
     view = _read("PanelView.swift")
-    body = re.search(r"private func processRow\(_ row: SectionRow\) -> some View \{(.*?)\n    \}",
+    body = re.search(r"private func processRow\(_ row: SectionRow, project: String\) -> some View \{(.*?)\n    \}",
                      view, re.S).group(1)
     assert "sessionCards[row.agent.sessionId]" in body
     assert "onShowCard: bound == nil ? nil" in body

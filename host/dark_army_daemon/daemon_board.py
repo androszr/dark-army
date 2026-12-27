@@ -54,6 +54,7 @@ from . import chief as chief_mod
 from . import chief_chain
 from . import delivery as delivery_mod
 from . import factory_fix
+from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
 from . import decision_delivery
@@ -1075,6 +1076,13 @@ class BoardVerbsMixin:
                 row["done_preview"] = True
                 seen_ids.add(row["id"])
                 cards.append(row)
+            road_ids = getattr(self, "_work_road_card_ids", None)
+            for cid in (road_ids() if road_ids is not None else ()):
+                row = None if cid in seen_ids else self._board.get(cid)
+                if row and row.get("column_name") == "done":
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             by_id = {c["id"]: c for c in cards if c.get("id")}
             # One reading of "which sessions can Dark Army still hear" for the whole
             # frame: per card it would be a set rebuilt thirty times, and two
@@ -6305,10 +6313,10 @@ class BoardVerbsMixin:
         snap = self.mission_snapshot() or {}
         if session_id == str(snap.get("session_id") or ""):
             return True
-        # The Delivery Lead takes no word of the person's, so none of the
-        # verbs that act on it are its.
+        # The Delivery Lead takes no word of the person's and Scout reads the
+        # web, so none of the verbs that act on that word are theirs.
         return any(session_id == str(tab.get("session_id") or "")
-                   and not tab.get("delivery")
+                   and not tab.get("delivery") and not tab.get("scout")
                    for tab in (snap.get("tabs") or []))
 
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
@@ -6761,6 +6769,13 @@ class BoardVerbsMixin:
             refusal = (BATCH_WAITING_REFUSAL if _batch_waiting(card)
                        else BATCH_MEMBER_REFUSAL)
             return await self._queue_hard_refusal(card, refusal, queued_replay)
+        # A plan Scout ordered starts on the person's own press alone, a
+        # batch's other members included (`docs/scout-agent.md`).
+        for one in [card, *(batch or ())]:
+            held = await self.scout_start_refusal(one)
+            if held:
+                return await self._queue_hard_refusal(
+                    card, held, queued_replay)
         # The plan gate, before the guard: a dispatch is an arrival in
         # In progress by construction, and the refusal names the way through
         # (the confirmed press carries `allow_unplanned`). A missing card
@@ -10193,7 +10208,8 @@ class BoardVerbsMixin:
                                       chief: bool = False,
                                       router: str = "",
                                       extra_tab: bool = False,
-                                      delivery: bool = False) -> tuple:
+                                      delivery: bool = False,
+                                      scout: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -10223,9 +10239,11 @@ class BoardVerbsMixin:
         the same `PTY_NAME`, so adoption and the close guard are Lead
         Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
         and wider grant (`chief.allowed_tools`). `delivery` spawns the
-        **Delivery Lead** the same way, from `delivery.py`."""
-        who = delivery_mod if delivery else chief_mod if chief else None
-        extra_tab = extra_tab or delivery
+        **Delivery Lead** the same way, from `delivery.py`, and `scout`
+        **Scout**, from `scout_agent.py`, with his page reader beside him."""
+        who = (delivery_mod if delivery else scout_mod if scout
+               else chief_mod if chief else None)
+        extra_tab = extra_tab or delivery or scout
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -10278,7 +10296,8 @@ class BoardVerbsMixin:
         if who:
             argv = dispatch.mission_argv(
                 executable,
-                card_prepare.agents_json(
+                scout_mod.agents_json(brief) if scout
+                else card_prepare.agents_json(
                     who.AGENT_NAME, who.AGENT_DESCRIPTION, brief),
                 who.allowed_tools(canonical, sorted(roots)),
                 who.AGENT_NAME,
@@ -10401,7 +10420,8 @@ class BoardVerbsMixin:
                                support: bool = False,
                                another: bool = False,
                                chief: bool = False,
-                               delivery: bool = False) -> tuple:
+                               delivery: bool = False,
+                               scout: bool = False) -> tuple:
         """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -10427,8 +10447,10 @@ class BoardVerbsMixin:
         `chief` is the rail's **Chief Agent** tile (`chief.py`): on
         Claude, at most one — a press while he lives returns his tab's id and
         spawns nothing — and on no other tab's budget. `delivery` is the
-        **Delivery Lead** row (`delivery.py`), under the same rule."""
-        single = "chief" if chief else "delivery" if delivery else ""
+        **Delivery Lead** row (`delivery.py`) and `scout` the **Scout** row
+        (`scout_agent.py`), under the same rule."""
+        single = ("chief" if chief else "delivery" if delivery
+                  else "scout" if scout else "")
         if single:
             support = another = False
             delivery = single == "delivery"
@@ -10485,7 +10507,8 @@ class BoardVerbsMixin:
                     and not t.exited]
             live_support = [e for e in live if e.get("support")]
             live_single = [e for e in live
-                           if e.get("chief") or e.get("delivery")]
+                           if e.get("chief") or e.get("delivery")
+                           or e.get("scout")]
             if single:
                 pass
             elif support:
@@ -10524,6 +10547,9 @@ class BoardVerbsMixin:
             if chief:
                 entry["chief"] = True
                 entry["name"] = chief_mod.TAB_NAME
+            if single == "scout":
+                entry["scout"] = True
+                entry["name"] = scout_mod.TAB_NAME
             if delivery:
                 entry["delivery"] = True
                 entry["name"] = delivery_mod.TAB_NAME
@@ -10650,8 +10676,10 @@ class BoardVerbsMixin:
                         # (`open_mission_tab(chief=True)`); false from an
                         # older record.
                         "chief": bool(entry.get("chief")),
-                        # The Delivery Lead's tab (`delivery.py`).
-                        "delivery": bool(entry.get("delivery"))})
+                        # The Delivery Lead's tab (`delivery.py`), and
+                        # Scout's (`scout_agent.py`).
+                        "delivery": bool(entry.get("delivery")),
+                        "scout": bool(entry.get("scout"))})
         return out
 
     async def end_mission(self) -> tuple:
@@ -13135,6 +13163,9 @@ class BoardVerbsMixin:
             if maintenance_refusal:
                 return {"ok": False, "detail": maintenance_refusal}
         card, detail = await self.create_card({
+            # A reading or a planning run Scout caused reads the same web
+            # pages: what it files is the person's to start, as his own is.
+            "filed_by": await self.scout_stamp_for(session_id),
             "title": str(msg.get("title") or ""),
             # The plain-language line, if the caller wrote one. It is the half of
             # the card a person actually reads, so an agent that can describe its

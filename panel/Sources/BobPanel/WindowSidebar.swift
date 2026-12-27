@@ -15,6 +15,8 @@ struct WindowSidebar: View {
     let needs: NeedsYou
     /// Hosted terminals in the projects shown.
     let terminalCount: Int
+    /// Live sessions in the projects shown, as the Agents page lists them.
+    let agentCount: Int
     /// The room left above the first row for the window's three buttons, in
     /// logical points.
     let topInset: CGFloat
@@ -39,7 +41,7 @@ struct WindowSidebar: View {
     @State private var hovered = ""
 
     init(client: DaemonClient, board: BoardState, place: WindowPlace, folded: Bool,
-         needs: NeedsYou, terminalCount: Int, topInset: CGFloat,
+         needs: NeedsYou, terminalCount: Int, agentCount: Int = 0, topInset: CGFloat,
          onPlace: @escaping (WindowPlace) -> Void,
          onAgent: @escaping (WindowPlace, String) -> Void,
          notes: Binding<[WindowPlace: String]> = .constant([:])) {
@@ -51,6 +53,7 @@ struct WindowSidebar: View {
         self.folded = folded
         self.needs = needs
         self.terminalCount = terminalCount
+        self.agentCount = agentCount
         self.topInset = topInset
         self.onPlace = onPlace
         self.onAgent = onAgent
@@ -90,13 +93,13 @@ struct WindowSidebar: View {
             Color.clear.frame(height: max(topInset, 0))
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: rowGap) {
-                    ForEach([WindowPlace.dashboard, .board, .terminals, .library], id: \.self) {
+                    ForEach(WindowPlace.sidebarTop, id: \.self) {
                         placeRow($0)
                     }
                     projectsHeading
                     ForEach(tiles) { projectRow($0) }
                     if folded { addRow }
-                    heading("Agents")
+                    heading("Team")
                     ForEach(WindowPlace.agents, id: \.self) { agentRow($0) }
                 }
                 .padding(.horizontal, 6)
@@ -104,7 +107,7 @@ struct WindowSidebar: View {
             }
             VStack(alignment: .leading, spacing: rowGap) {
                 heading("More")
-                ForEach([WindowPlace.autopilot, .scouting, .history], id: \.self) {
+                ForEach([WindowPlace.autopilot, .history], id: \.self) {
                     placeRow($0)
                 }
             }
@@ -232,6 +235,7 @@ struct WindowSidebar: View {
         case .board:
             return Self.openCards(client.snapshot.board.cards, selected: boardMirror.projectFilter)
         case .terminals: return terminalCount
+        case .sessions: return agentCount
         default: return 0
         }
     }
@@ -356,7 +360,11 @@ struct WindowSidebar: View {
             return (waiting.delivery > 0, working.delivery > 0, 0)
         case .leads:
             return (waiting.mission > 0, working.mission > 0,
-                    tabs.filter { !$0.support && !$0.chief && !$0.delivery && $0.alive }.count)
+                    tabs.filter {
+                        !$0.support && !$0.chief && !$0.delivery && !$0.scout && $0.alive
+                    }.count)
+        case .scout:
+            return (waiting.scout > 0, working.scout > 0, 0)
         default:
             return (waiting.support > 0, working.support > 0,
                     tabs.filter { $0.support && $0.alive }.count)
@@ -435,6 +443,7 @@ struct WindowSidebar: View {
             let chosen = MissionTabChoice.shared.selected
             let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
+                && !ProjectRailRules.isScout(chosen, mission: mission)
                 && !ProjectRailRules.isDelivery(chosen, mission: mission)
             onAgent(.leads, keeps ? chosen : "")
         case .chief:
@@ -445,6 +454,9 @@ struct WindowSidebar: View {
             }
             open(.chief, flag: $chiefOpening,
                  refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
+        case .scout:
+            // The place shows at once: his list needs no open conversation.
+            onPlace(.scout)
         case .delivery:
             notes[.delivery] = nil
             if let tab = ProjectRailRules.deliveryTab(in: mission) {

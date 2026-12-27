@@ -38,6 +38,7 @@ from . import session_stats as ss
 from . import chat_cards
 from . import chief
 from . import delivery
+from . import scout_agent
 from . import work_report
 from .ai_title import first_user_prompt, session_display_name
 from .socket_server import SocketServer, HOOK_IPC_PORT
@@ -164,11 +165,13 @@ from .daemon_deploy import DeployVerbsMixin
 from .daemon_analytics_review import AnalyticsReviewMixin
 from .daemon_loops import LoopsMixin
 from .daemon_repo_economy import RepoEconomyMixin
+from .daemon_scout import ScoutAgentMixin
 from .daemon_scouting import ScoutingVerbsMixin
 from .daemon_merge_lanes import MergeLanesMixin
 from .daemon_review_limits import ReviewLimitsMixin
 from .daemon_review_batch import ReviewBatchMixin
 from .daemon_merge_trip import MergeTripMixin
+from .daemon_work_road import WorkRoadMixin
 from .daemon_pilot_lessons import PilotLessonsMixin
 from .daemon_fast_track import FastTrackMixin
 from .daemon_factory import FactoryMixin
@@ -1717,6 +1720,8 @@ CHANNEL_MESSAGE_TYPES = (
     "handoff_action_request",
     # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
     "fast_track_request",
+    # Scout's one verb (`ScoutAgentMixin`, `docs/scout-agent.md`).
+    "scout_request",
     # The Delivery Lead's repair lane (`FactoryFixMixin`); the Chief Agent's
     # yes or no to it too.
     "factory_fix_request",
@@ -2142,7 +2147,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 ReviewVerbsMixin,
                 MaintenanceVerbsMixin, DeployVerbsMixin,
                 AnalyticsReviewMixin, RepoEconomyMixin, RecoveryMixin,
-                SteeringMixin, FlagsMixin, HandoffMixin, ScoutingVerbsMixin,
+                SteeringMixin, FlagsMixin, HandoffMixin, ScoutAgentMixin,
+                ScoutingVerbsMixin,
                 MergeTripMixin, MergeLanesMixin, GoalThreadMixin, LoopsMixin,
                 SettingAsksMixin, PilotLessonsMixin, LocalModelMixin, RouterModelMixin,
                 LocalSplitMixin, MagpieMixin, InsightsMixin, ChiefMixin,
@@ -2152,7 +2158,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 StandingRebuildMixin, RulesMixin, FastTrackMixin,
                 FactoryMixin, FactoryFixMixin,
                 ChiefWaitsMixin, BrokerStopMixin, ReviewLimitsMixin,
-                ReviewBatchMixin):
+                ReviewBatchMixin, WorkRoadMixin):
     def __init__(
         self,
         observer: Optional["DaemonObserver"] = None,
@@ -3882,6 +3888,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         "chief_waiting_request", "chief_waits_request",
                         "handoff_action_request", "speed_up_request",
                         "fast_track_request", "factory_fix_request",
+                        "scout_request",
                         "pilot_lessons_read_request",
                         "pilot_lessons_write_request"):
                 # These ride a `tools/call`. Refused *with a reply*: an
@@ -3993,6 +4000,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return await self._handle_handoff_action_request(msg)
         if msg.get("type") == "fast_track_request":
             return await self._handle_fast_track_request(msg)
+        if msg.get("type") == "scout_request":
+            return await self._handle_scout_request(msg)
         if msg.get("type") == "factory_fix_request":
             return await self._handle_factory_fix_request(msg)
         if msg.get("event") == "statusline":
@@ -11947,6 +11956,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if origin.parse(origin_raw).get("by") == "mission":
                 name = (self._chief_row_name(sid, stub, transcript)
                         if self._is_chief_session(sid)
+                        else self._scout_row_name(transcript)
+                        if self._is_scout_session(sid)
                         else self._delivery_row_name(sid, transcript)
                         if self._is_delivery_session(sid)
                         else self._mission_row_name(
@@ -12739,6 +12750,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The model router's reading, only while switched on
         # (`model_router_snapshot`).
         self._router_refresh()
+        # Where each project's work waits, memoised (`work_road_snapshot`).
+        self._work_road_refresh()
         return out
 
     def _decide_battery_buzz(self) -> None:
@@ -12916,6 +12929,17 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._short_title_sids.add(sid)
             self._consider_title(sid, transcript, stub, request=request)
         return chief.row_name(request, self._titles_shop.title_for(sid))
+
+    def _scout_row_name(self, transcript) -> str:
+        """Scout's row name (`scout_agent.row_name`), his opening skipped."""
+        request = ""
+        if transcript:
+            try:
+                request = first_user_prompt(
+                    transcript, skip_prefixes=(scout_agent.OPENING_INTRO,))
+            except Exception:                       # a transcript we cannot read
+                request = ""
+        return scout_agent.row_name(request)
 
     def _delivery_row_name(self, sid: str, transcript) -> str:
         """The Delivery Lead's row name (`delivery.row_name`): the first thing
@@ -14898,11 +14922,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     assigned[sid] = self._identities.name_for(sid, chief=True)
                     self._identities.touch(sid)
                     continue
-                if not self._is_delivery_session(sid):
+                if not (self._is_scout_session(sid)
+                        or self._is_delivery_session(sid)):
                     leads.append(sid)
                     continue
-                # The Delivery Lead wears an ordinary cast name, never one of
-                # the four Leads' faces.
+                # Scout and the Delivery Lead wear an ordinary cast name,
+                # never one of the four Leads' faces.
             if sid in held and held[sid] in (*identity.LEAD_FACES, identity.CHIEF_FACE):
                 pending.append(sid)
             elif sid in held:
@@ -14940,7 +14965,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for _tab, entry, _term, sid in self._open_lead_tabs():
             if (not sid or sid in drawn or sid in assigned
                     or entry.get("chief") or entry.get("support")
-                    or entry.get("delivery")
+                    or entry.get("scout") or entry.get("delivery")
                     or len(lead_faces) >= len(identity.LEAD_FACES)):
                 continue
             face = self._identities.name_for(sid, taken=lead_faces, mission=True)
@@ -17158,6 +17183,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             restored.append(sid)
             kind = ("main" if _tab == "main"
                     else "chief" if entry.get("chief")
+                    else "scout" if entry.get("scout")
                     else "delivery" if entry.get("delivery")
                     else "support" if entry.get("support") else "extra")
             logger.info("Session %s: its %s lead tab still runs; row restored",
@@ -18307,7 +18333,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     #: `run` never reached (history failed to open) is simply not there.
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
-                         "_maintenance_task", "_factory_task",
+                         "_maintenance_task", "_factory_task", "_scout_task",
                          "_backup_task",
                          "_offsite_task",
                          "_analytics_review_task")
@@ -18607,6 +18633,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # bare `BobDaemon()`. It acts only while the person's switch is on.
         self._maintenance_task = asyncio.create_task(
             self._maintenance_scheduler())
+        self._scout_task = asyncio.create_task(self._scout_watch())
         self._factory_task = asyncio.create_task(self._factory_watch())
         # Magpie's first look (installed or not), so the first state a phone
         # reads already says; never blocks start-up.

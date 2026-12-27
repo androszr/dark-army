@@ -22,7 +22,7 @@ import secrets
 import time
 
 from . import (account_handoff, chief, daemon_board, delivery, dispatch,
-               mission)
+               mission, scout_agent)
 
 logger = logging.getLogger("dark-army")
 
@@ -41,6 +41,8 @@ class RulesMixin:
     def _rules_kind(entry: dict) -> str:
         if entry.get("chief"):
             return "chief"
+        if entry.get("scout"):
+            return "scout"
         if entry.get("delivery"):
             return "delivery"
         return "support" if entry.get("support") else "lead"
@@ -49,8 +51,11 @@ class RulesMixin:
         """The rules a `kind` spawned in `root` with that brief holds. The
         grants are built for **no** projects, so enrolling one is not a rule
         change."""
-        if kind in ("chief", "delivery"):
-            who = chief if kind == "chief" else delivery
+        if kind in ("chief", "delivery", "scout"):
+            who = {"chief": chief, "delivery": delivery}.get(kind, scout_agent)
+            if kind == "scout":
+                # His closed tool list and his reader are rules too.
+                brief_digest += scout_agent.agents_json("")
             return mission.rules_digest(
                 brief_digest, who.AGENT_NAME, who.AGENT_DESCRIPTION,
                 who.allowed_tools(root, ()), who.DISALLOWED_TOOLS)
@@ -65,7 +70,8 @@ class RulesMixin:
         if not root:
             return ""
         root = dispatch.normalise_root(str(root))
-        read = {"chief": chief.read_brief, "delivery": delivery.read_brief}.get(
+        read = {"chief": chief.read_brief, "delivery": delivery.read_brief,
+                "scout": scout_agent.read_brief}.get(
             kind, mission.read_brief)
         brief, refusal = read(root)
         if refusal:
@@ -190,6 +196,9 @@ class RulesMixin:
         if kind == "chief":
             args.update(chief=True, extra_tab=False,
                         prompt=chief.REOPEN_PROMPT)
+            return args
+        if kind == "scout":
+            args.update(scout=True, prompt=scout_agent.REOPEN_PROMPT)
             return args
         if kind == "delivery":
             args.update(delivery=True, prompt=delivery.REOPEN_PROMPT)

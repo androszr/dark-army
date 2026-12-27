@@ -24,8 +24,8 @@ Map / Chief tab strip), open on the Dashboard and per place elsewhere
 (`ChiefColumnState`): his face and mood,
 his question queue (one scroll), then his chat; no Needs you list (the toolbar's
 coral label lists it, `docs/panel-window-contract.md`). His question shows once, in the
-dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). No
-agents table: agents open from the Map, the coral label's list or a banner tap;
+dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
+agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
 ⌃Tab walks the seven views (`Tab` stays, always `.agents`).
 
@@ -146,16 +146,11 @@ because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
 the opening paint is `Screen.paint()`, **never the raw ring**, and **the
 width has one owner at a time**, the Mac while its pane shows the session,
 else the phone; sealed on the phone door, never an action. In full: `docs/transport-contract.md`, *The panel's terminal
-pane is one socket*. The table is three
-`processBand`s — Active, Recently finished, Abandoned — each a `PanelSection`
-under the shared `SectionHeader` with its own count and fold, in a 7.5-row
-viewport, absent rather than empty. **The viewport is measured, not
-counted**: `processViewportHeight(count:measured:)` takes the band's own
-`ListHeightKey` height (the same seam as `tableHeight`), so the row height is
-the rows' business, and `processBandFits` switches scrolling off only when
-the measured content fits — `PanelMetrics.processRow` (24pt) is the first
-frame's estimate against a 26pt drawn row, and sizing from it cut the last
-row mid-line. Pinned by `ProcessBandHeightTests.swift`.
+pane is one socket*. The table is the
+**Agents page** (`AgentsPage`; `docs/panel-window-contract.md`, *The Agents
+page*): Autopilot, Active, Recently finished and Abandoned, each a
+`PanelSection` under the shared `SectionHeader` with its own count and fold,
+absent rather than empty, in one scroll.
 
 **Order is `byStart` and status is not a term in it** (the daemon's
 `started_at`; the panel oldest-first, the phone newest-first). A start time is
@@ -181,7 +176,7 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts it and lists it on the dashboard).
 The right side has no tabs now (the Chief column, above); Reports,
-Autopilot, History and Scouting are segments of the top bar's view switch
+Autopilot and History are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.
@@ -217,7 +212,7 @@ down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`);
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
 `LedgerWeek` and `LimitPressure`, byte-pinned (`test_ledger_week.py`,
-`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
+`test_limit_pressure.py`); `CardActionWeight` too, on the phone's card screen (`test_phone_parity_verbs.py`); `BoardCardDelta` likewise (`test_board_card_delta.py`), `WorkRoad` and `WorkRoadView` (`test_work_road.py`), `LookRules` too (`test_mac_look.py`), and `AnotherPass` (what a Reopen asks, `test_change_request.py`). `PrepareClock` (setup's running time), byte-pinned in `BoardModels.swift` / the phone's `Models.swift` (`test_prepare_clock.py`; `docs/card-worktrees.md`). The card window fetches one
 session's record through `SessionRecord.swift`. All rail sections (Active, Recently
 finished, Abandoned) fold through one `SectionHeader`
 (`RailWidgets.swift`; buckets and sections are `RailSections.swift`). The inbox is grouped under project

@@ -6,7 +6,7 @@ agent, on every run, and it stays under 30,000 UTF-8 bytes**
 architecture map and where each subject's full contract lives; the detail
 itself is in the subject documents under `docs/`, which `## What to read`
 below selects. Plans hold history; this file states the current contract:
-replace obsolete facts when adding, and put no detail here.
+replace obsolete facts, and put no detail here.
 
 ## Project Overview
 
@@ -74,14 +74,14 @@ cd host && ./build.sh --allow-untagged --install        # build + bundle + insta
 ```
 
 Run a whole suite exactly as written, never in one process,
-one after another: they share a queue. Exit 75: the
-wait ran out, so run it again. Exit 76: the queue ended a
-stuck run, neither pass nor failure; run it once more. A card folder without
+in turn: they share a queue. Exit 75: the
+wait ran out; run it again. Exit 76: a stuck run was ended,
+neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 Phone tests and look pictures, for an `ios/` change only, run through the same
-queue and need no approval: the person settled that on 23 Dec 2026. Commands:
-`docs/machine-load.md`; a direct `xcodebuild test` is turned away.
+queue and need no approval. Commands:
+`docs/machine-load.md`; direct `xcodebuild test` is refused.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
@@ -195,7 +195,8 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
   (`docs/maintenance-runs.md`). The Delivery Lead builds repairs with no card,
-  on main only behind a switch (`docs/delivery-lead.md`). The Chief Agent is the person's standing
+  on main only behind a switch (`docs/delivery-lead.md`). Only a
+  person starts Scout's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of theirs: he decides, a Lead presses, and a STOP, a
@@ -236,7 +237,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; pinning tests: `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; pinning tests: `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
@@ -244,11 +245,11 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   nothing — with one exception: a scout in Prep outlines Start,
   having no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly seven places** — `autocompact`
+- **The daemon acts on a session in exactly eight places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
-  goal's own card session) and the Chief Agent's briefing
+  goal's own card session), Scout's lines and the Chief Agent's briefing
   (`daemon_chief.py`, Dark Army's lines into his, Lead and Delivery Lead
   tabs, a Lead's fresh start and its close)
   — each decided on the executor and performed on the loop, and every

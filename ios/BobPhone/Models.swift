@@ -92,6 +92,11 @@ struct Snapshot: Decodable {
     /// and the screen says so in a line.
     var fleetActivity = FleetActivitySection()
 
+    /// Where work waits, stage by stage (`WorkRoad.swift`), drawn by the
+    /// Dashboard. Older Macs send none, which decodes `available == false`
+    /// and the Dashboard draws no road.
+    var workRoad = WorkRoad.Section()
+
     /// Live decision subjects, one per agent and one per card.
     var decisionItems: [PhoneInboxItem] { PhoneInbox.items(from: self) }
 
@@ -107,6 +112,7 @@ struct Snapshot: Decodable {
         case maintenance, magpie, factory
         case localModel = "local_model"
         case fleetActivity = "fleet_activity"
+        case workRoad = "work_road"
         case stateDigest = "state_digest"
     }
 
@@ -137,6 +143,7 @@ struct Snapshot: Decodable {
         factory = c.value(.factory, FactorySection())
         localModel = c.value(.localModel, LocalModelSection())
         fleetActivity = c.value(.fleetActivity, FleetActivitySection())
+        workRoad = c.value(.workRoad, WorkRoad.Section())
         stateDigest = c.value(.stateDigest, "")
     }
 
@@ -156,6 +163,7 @@ struct Snapshot: Decodable {
         case factory
         case local_model
         case fleet_activity
+        case work_road
     }
 
     /// Take one section, named on the wire, from the picture already held.
@@ -189,6 +197,7 @@ struct Snapshot: Decodable {
         case .factory: factory = held.factory
         case .local_model: localModel = held.localModel
         case .fleet_activity: fleetActivity = held.fleetActivity
+        case .work_road: workRoad = held.workRoad
         }
         return true
     }
@@ -506,9 +515,11 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Delivery Lead's tab, a read-only page of its own; false from an
     /// older Mac.
     var delivery = false
+    /// Scout's tab (`scout_agent.py`); false from an older Mac.
+    var scout = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief, delivery
+        case id, alive, name, support, chief, delivery, scout
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -534,6 +545,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        scout = (try? c.decodeIfPresent(Bool.self, forKey: .scout)) ?? false
         delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
     }
 }

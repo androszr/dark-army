@@ -6,7 +6,18 @@ import SwiftUI
 /// closed flag for a place; it asks here and moves through here.
 @MainActor
 final class WindowNav: ObservableObject {
-    @Published private(set) var spot = WindowSpot(.dashboard)
+    @Published private(set) var spot = WindowSpot(.dashboard) {
+        didSet {
+            if let agent = spot.agent {
+                lastAgent = agent
+            } else if spot.place != oldValue.place {
+                lastAgent = nil
+            }
+        }
+    }
+    /// The agent last open on this place, so the Agents page comes back to
+    /// its row; another place forgets it.
+    private(set) var lastAgent: String?
     @Published private(set) var trail = WindowTrail()
     /// Steps on every move a person made, so the opening's second question
     /// stands aside for a press made meanwhile.
