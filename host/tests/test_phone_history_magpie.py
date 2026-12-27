@@ -28,6 +28,11 @@ precondition(MagpieEntry.kind("  ") == .nothing)
 precondition(MagpieEntry.line(.question) == "Magpie answers from your notes. This uses Claude.")
 precondition(MagpieEntry.match(source: "A", recent: [(title: "A", url: "https://a.example"),
                                                      (title: "A", url: "https://b.example")]) == nil)
+precondition(MagpieEntry.line(for: "https://a.example/" + String(repeating: "a", count: 2000))
+             == MagpieEntry.tooLongLine)
+precondition(MagpieEntry.page("https://a.example") != nil && MagpieEntry.page("ftp://a.example") == nil)
+precondition(HistoryRules.timeParts(lead: "", parts: []).isEmpty)
+precondition(HistoryRules.timeParts(lead: "L", parts: [("Work", "1 h"), ("Review", "2 h")]).count == 4)
 precondition(HistoryRules.opening(insights: true) == "30d")
 precondition(HistoryRules.opening(insights: false) == "7d")
 precondition(!HistoryRules.keeps(asked: "90d", chosen: "30d"))
@@ -79,6 +84,8 @@ def test_a_link_is_queued_and_a_question_is_posted():
     assert "case .link: send()" in submit and "case .question: ask()" in submit
     assert "case .nearlyLink, .nothing: break" in submit
     assert screen.count("LookWriteBar(") == 1
+    # The field can be emptied in one press.
+    assert "cancel: text.isEmpty ? nil : clear" in screen
 
 
 def test_the_clipboard_is_read_only_at_the_paste_press():
@@ -131,6 +138,8 @@ def test_history_reads_the_finished_column_whole_and_only_for_itself():
 
 def test_the_report_rows_stand_without_the_figures():
     view = _code("HistoryWeekView.swift")
+    # Every part of the time stands in "How this is counted", for every time.
+    assert view.count("howCounted(") == 4 and "breakdown.segments.map" in view
     assert view.count("if shownFigures.value == nil { section(nil) }") == 2
 
 
@@ -139,6 +148,9 @@ def test_one_question_and_its_answer_scroll_as_one():
     exchange = screen.split("private func exchange(_ ask: MagpieAsk) -> some View {", 1)[1]
     assert exchange.lstrip().startswith("VStack(")
     assert "MagpieEntry.keptNote(note, running:" in screen
+    # Opening the page lands on the newest answer.
+    page = screen.split("private var page: some View {", 1)[1].split("\n    }\n", 1)[0]
+    assert "proxy.scrollTo(id" in page.split(".onAppear {", 1)[1].split("}", 1)[0]
 
 
 def test_a_name_is_read_again_only_when_it_can_have_changed():

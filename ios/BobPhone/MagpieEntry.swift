@@ -19,6 +19,7 @@ enum MagpieEntry {
     static let nearlyLine = "This looks like a link. Start it with https:// to send it."
     /// The Mac's own words for a second question (`magpie_bridge.BUSY_DETAIL`).
     static let busyLine = "Magpie is still answering the last question."
+    static let tooLongLine = "Too long to send: 2,000 characters at most."
     static let noLinkLine = "The clipboard has no web link."
 
     /// The line over the field once an answer may have arrived: the busy
@@ -60,6 +61,17 @@ enum MagpieEntry {
         if t.lowercased().hasPrefix("http") { return .nearlyLink }
         let dotted = t.range(of: #"[^.\s]\.[^.\s]"#, options: .regularExpression) != nil
         return dotted ? .nearlyLink : .question
+    }
+
+    /// The line over the field for what is typed: what Send will do, or why it
+    /// does nothing.
+    static func line(for text: String) -> String {
+        tooLong(text) ? tooLongLine : line(kind(text))
+    }
+
+    /// The page a sent link opens: a web link's, never another scheme's.
+    static func page(_ link: String) -> URL? {
+        isWebLink(link) ? URL(string: trimmed(link)) : nil
     }
 
     static func line(_ kind: Kind) -> String {

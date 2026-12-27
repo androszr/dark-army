@@ -31,6 +31,8 @@ final class MagpieEntryTests: XCTestCase {
         XCTAssertTrue(MagpieEntry.tooLong(String(repeating: "a", count: 2001)))
         XCTAssertEqual(MagpieEntry.counter("short"), "")
         XCTAssertEqual(MagpieEntry.counter(String(repeating: "a", count: 1900)), "1900 / 2000")
+        let long = "https://example.com/" + String(repeating: "a", count: 2000)
+        XCTAssertEqual(MagpieEntry.line(for: long), "Too long to send: 2,000 characters at most.")
     }
 
     func testTheBusyWordsLeaveWhenTheAnswerIsIn() {
@@ -46,6 +48,12 @@ final class MagpieEntryTests: XCTestCase {
         XCTAssertNil(MagpieEntry.pasted("mailto:a@example.com", into: ""))
         XCTAssertNil(MagpieEntry.pasted("some copied words", into: ""))
         XCTAssertNil(MagpieEntry.pasted(nil, into: ""))
+    }
+
+    func testEverySentWebLinkOpensAndNothingElseDoes() {
+        XCTAssertEqual(MagpieEntry.page("https://example.com/a")?.absoluteString,
+                       "https://example.com/a")
+        XCTAssertNil(MagpieEntry.page("javascript:alert(1)"))
     }
 
     func testASourceOpensOnlyOnOneExactTitle() {

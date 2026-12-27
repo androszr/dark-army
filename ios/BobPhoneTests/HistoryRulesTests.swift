@@ -91,6 +91,21 @@ final class HistoryRulesTests: XCTestCase {
         XCTAssertEqual(HistoryRules.longest([5, 18, 2]), 1)
         XCTAssertNil(HistoryRules.longest([]))
         XCTAssertNil(HistoryRules.longest([0, 0]))
+        XCTAssertEqual(HistoryRules.timeParts(lead: "Most of it waits.",
+                                              parts: [("Work", "16 min"), ("Review", "10 h")]),
+                       ["Where an average card's time goes", "Most of it waits.",
+                        "Work, 16 min", "Review, 10 h"])
+    }
+
+    func testACardsLineSaysWhoRanItHowOftenAndEachPhasesCost() {
+        var row = HistoryCardRow(id: "x", name: .init(title: "T", project: "inkwell"), cost: 3)
+        XCTAssertEqual(row.detail, "inkwell", "nothing is said where nothing is known")
+        row.provider = "grok"
+        row.runs = 2
+        row.phases = [.init(name: "implementation", cost: 2), .init(name: "review", cost: nil)]
+        XCTAssertEqual(row.detail,
+                       "inkwell · Grok · 2 runs · implementation \(LedgerWeek.usd(2)) · review not priced")
+        XCTAssertTrue(row.detailHasMoney)
     }
 
     func testOnePageFailsOnlyWhenBothHalvesDid() {

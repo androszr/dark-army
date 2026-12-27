@@ -47,6 +47,9 @@ struct HistoryCardRow: Equatable, Identifiable {
     var cost: Double?
     var reported: Double?
     var phases: [HistoryWeekCardLine.Phase] = []
+    /// Empty and 0 where the Mac did not say.
+    var provider = ""
+    var runs = 0
     /// The whole finished column was read, so a card with no name has left.
     var finishedKnown = false
 
@@ -55,15 +58,27 @@ struct HistoryCardRow: Equatable, Identifiable {
     }
     var costWords: String { cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced }
 
-    /// The project, or what a card that left the board still says of itself.
+    /// The one phase of a card on the board costs what the line already says,
+    /// so it is named without its price.
+    private var phasesPriced: Bool { name == nil || phases.count > 1 }
+
+    var detailHasMoney: Bool {
+        reported != nil || (phasesPriced && !phases.isEmpty)
+    }
+
+    /// The project, who ran it, how often, and each phase with its cost.
     var detail: String {
         var parts: [String] = []
-        if let name {
-            if !name.project.isEmpty { parts.append(name.project) }
-        } else {
-            parts.append(contentsOf: phases.map {
-                "\($0.name) \($0.cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced)"
-            })
+        if let name, !name.project.isEmpty { parts.append(name.project) }
+        if !provider.isEmpty { parts.append(HistoryWeekWords.name(provider)) }
+        if runs > 0 { parts.append(runs == 1 ? "1 run" : "\(runs) runs") }
+        for phase in phases {
+            let cost = phase.cost.map { LedgerWeek.usd($0) } ?? LedgerWeek.notPriced
+            if phasesPriced {
+                parts.append("\(phase.name) \(cost)")
+            } else if phase.name != "run" {
+                parts.append(phase.name)
+            }
         }
         if let reported { parts.append("\(LedgerWeek.reportedWords(reported)), not added in") }
         return parts.joined(separator: " · ")
@@ -338,6 +353,8 @@ struct HistoryWeekView: View {
                 }
                 // The two report pages need no figures.
                 if shownFigures.value == nil { section(nil) }
+                // Without the week, the parts of the time still have a home.
+                if fold.picture == nil { howCounted(nil) }
                 if let limits = week.value?.limits.pressure() {
                     pressure(limits)
                 }
@@ -352,6 +369,7 @@ struct HistoryWeekView: View {
                 VStack(alignment: .leading, spacing: Look.Size.gap) {
                     HistoryInsightsHeadline(report: report)
                     section(report)
+                    howCounted(nil)
                 }
             }
             if shownFigures.value == nil { section(nil) }
@@ -505,6 +523,7 @@ struct HistoryWeekView: View {
     private func row(_ line: HistoryWeekCardLine) -> HistoryCardRow {
         HistoryCardRow(id: line.id, name: names[line.id], cost: line.token,
                        reported: line.reported, phases: line.phases,
+                       provider: line.provider, runs: line.runs,
                        finishedKnown: finishedKnown)
     }
 
@@ -563,7 +582,21 @@ struct HistoryWeekView: View {
 
     // MARK: - How this is counted
 
-    private func howCounted(_ picture: LedgerWeek.Picture) -> some View {
+    /// The week's figures where there is a week, and every part of an average
+    /// card's time for the time chosen. Nothing to say, nothing drawn.
+    @ViewBuilder
+    private func howCounted(_ picture: LedgerWeek.Picture?) -> some View {
+        let lines = (picture.map(countedLines) ?? []) + timeParts
+        if !lines.isEmpty { countedCard(lines) }
+    }
+
+    private var timeParts: [String] {
+        guard let breakdown = shownFigures.value?.breakdown else { return [] }
+        return HistoryRules.timeParts(lead: breakdown.lead,
+                                      parts: breakdown.segments.map { (label: $0.label, text: $0.text) })
+    }
+
+    private func countedCard(_ lines: [String]) -> some View {
         LookCard {
             VStack(alignment: .leading, spacing: 8) {
                 DecryptButton { counted.toggle() } label: {
@@ -583,7 +616,7 @@ struct HistoryWeekView: View {
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(counted ? .isSelected : [])
                 if counted {
-                    ForEach(countedLines(picture), id: \.self) { line in
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                         Text(line)
                             .lookFont(.detail)
                             .foregroundStyle(Look.muted)
@@ -711,7 +744,7 @@ struct HistoryCardList: View {
                         .lookFont(.detail)
                         .foregroundStyle(Look.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                        .privacySensitive(row.name == nil || row.reported != nil)
+                        .privacySensitive(row.detailHasMoney)
                 }
             }
             .multilineTextAlignment(.leading)

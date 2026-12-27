@@ -193,6 +193,9 @@ struct MagpieScreen: View {
                 .padding(.bottom, Look.Size.edge)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .onAppear {
+                if let id = section.asks.first?.id { proxy.scrollTo(id, anchor: .bottom) }
+            }
             .onChange(of: section.asks.first?.id) { _, id in
                 if let id { withAnimation { proxy.scrollTo(id, anchor: .bottom) } }
             }
@@ -257,23 +260,19 @@ struct MagpieScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// One sent link. A filed one opens its page; a failed one offers Try
-    /// again; every one can be copied.
+    /// One sent link. Every web link opens its page; a failed one offers Try
+    /// again beside it; every one can be copied.
     @ViewBuilder
     private func recentRow(_ row: MagpieRecentRow, retry: Bool) -> some View {
-        let filed = row.state == "filed" && MagpieRules.isWebLink(row.url)
+        let page = MagpieEntry.page(row.url)
         Group {
-            if filed {
-                DecryptButton {
-                    if let url = URL(string: row.url) { openURL(url) }
-                } label: {
-                    rowContent(row, retry: false, arrow: true)
-                        .accessibilityElement(children: .combine)
+            if retry {
+                // Two presses in one row: the words open the page.
+                rowContent(row, retry: true, arrow: false, page: page)
+            } else if let page {
+                opening(page) {
+                    rowContent(row, retry: false, arrow: row.state == "filed")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens the page")
-            } else if retry {
-                rowContent(row, retry: true, arrow: false)
             } else {
                 rowContent(row, retry: false, arrow: false)
                     .accessibilityElement(children: .combine)
@@ -284,6 +283,16 @@ struct MagpieScreen: View {
                 Label("Copy link", systemImage: "doc.on.doc")
             }
         }
+    }
+
+    private func opening<Label: View>(_ page: URL,
+                                      @ViewBuilder label: () -> Label) -> some View {
+        let words = label()
+        return DecryptButton { openURL(page) } label: {
+            words.accessibilityElement(children: .combine)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens the page")
     }
 
     private func rowDetail(_ row: MagpieRecentRow, retry: Bool) -> String {
@@ -298,7 +307,37 @@ struct MagpieScreen: View {
         return parts.joined(separator: " · ")
     }
 
-    private func rowContent(_ row: MagpieRecentRow, retry: Bool, arrow: Bool) -> some View {
+    private func rowContent(_ row: MagpieRecentRow, retry: Bool, arrow: Bool,
+                            page: URL? = nil) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let tone = MagpieRules.stateTone(row.state)
+        return AdaptiveStack(stacked: large, spacing: Look.Size.gap) {
+            if let page {
+                opening(page) { rowWords(row, retry: retry) }
+            } else {
+                rowWords(row, retry: retry)
+            }
+            if retry {
+                LookVerbButton(verb: LookVerb(id: "retry-\(row.id)", title: "Try again",
+                                              role: .plain) { tryAgain(row) },
+                               size: .small)
+            } else if arrow {
+                if !large {
+                    Image(systemName: "chevron.right")
+                        .accessibilityHidden(true)
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.subtle)
+                }
+            } else {
+                LookTag(words: MagpieRules.stateWord(row.state), tone: tone)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: Look.Size.row, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func rowWords(_ row: MagpieRecentRow, retry: Bool) -> some View {
         let large = typeSize.isAccessibilitySize
         let tone = MagpieRules.stateTone(row.state)
         let detail = rowDetail(row, retry: retry)
@@ -325,23 +364,7 @@ struct MagpieScreen: View {
             }
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if retry {
-                LookVerbButton(verb: LookVerb(id: "retry-\(row.id)", title: "Try again",
-                                              role: .plain) { tryAgain(row) },
-                               size: .small)
-            } else if arrow {
-                if !large {
-                    Image(systemName: "chevron.right")
-                        .accessibilityHidden(true)
-                        .lookFont(.fine, .semibold)
-                        .foregroundStyle(Look.subtle)
-                }
-            } else {
-                LookTag(words: MagpieRules.stateWord(row.state), tone: tone)
-            }
         }
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: Look.Size.row, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -451,9 +474,10 @@ struct MagpieScreen: View {
                                               action: pasteLink), size: .small)
             }
             if kind != .nothing {
-                Text(MagpieEntry.line(kind))
+                Text(MagpieEntry.line(for: text))
                     .lookFont(.detail)
-                    .foregroundStyle(kind == .nearlyLink ? Look.warning : Look.muted)
+                    .foregroundStyle(kind == .nearlyLink || MagpieEntry.tooLong(text)
+                                     ? Look.warning : Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             let count = MagpieEntry.counter(text)
@@ -464,10 +488,15 @@ struct MagpieScreen: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             LookWriteBar(prompt: "Paste a link or ask a question", text: $text, mic: nil,
-                         cancel: nil, sendLabel: MagpieEntry.verb(kind), send: submit)
+                         cancel: text.isEmpty ? nil : clear, sendLabel: MagpieEntry.verb(kind), send: submit)
         }
         .padding(.horizontal, Look.Size.edge)
         .padding(.bottom, 8)
+    }
+
+    private func clear() {
+        text = ""
+        note = ""
     }
 
     /// The clipboard is read here, at the press, and nowhere else.
