@@ -243,8 +243,10 @@ struct ProjectScreen: View {
 
     /// The three numbers, counted as the Board's stages are.
     private var numbers: some View {
-        let count = { (stage: BoardStage) in
-            board.shownCards(in: stage.column).filter { $0.project == name }.count
+        let count = { (stage: BoardStage) -> String in
+            let missing = board.missing(in: stage.column, project: name)
+            let here = board.shownCards(in: stage.column).filter { $0.project == name }.count
+            return ShortRow.number(here + missing.count, missing)
         }
         let items: [(title: String, stage: BoardStage)] = [
             ("Active", .active), ("Planned", .backlog), ("Done", .done)]
@@ -255,7 +257,7 @@ struct ProjectScreen: View {
                 let number = count(item.stage)
                 DecryptButton { openBoard(item.stage) } label: {
                     VStack(spacing: 2) {
-                        Text("\(number)")
+                        Text(number)
                             .lookFont(.headline)
                             .foregroundStyle(Look.text)
                         Text(item.title)

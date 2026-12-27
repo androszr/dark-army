@@ -116,6 +116,7 @@ final class SettingsRulesTests: XCTestCase {
         XCTAssertEqual(stand(true, nil, "old words"), .held)
         XCTAssertEqual(stand(false, "SENDING…", nil), .underWay("Sending…"))
         XCTAssertEqual(stand(false, "SENT", nil), .underWay("Sent. Waiting for your Mac."))
+        XCTAssertEqual(stand(false, "NO ANSWER", nil), .underWay("Your Mac has not answered yet."))
         XCTAssertEqual(stand(false, nil, "no such alert"), .refused("no such alert"))
     }
 

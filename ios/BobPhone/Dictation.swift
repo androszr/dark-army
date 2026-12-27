@@ -445,15 +445,12 @@ final class DictationEngine: ObservableObject {
 
 /// The microphone beside a writing field.
 ///
-/// Idle: a quiet `mic` glyph in the picker chrome's square. Listening: a red
+/// Idle: a plain microphone, no box, beside the photo button's own glyph. Listening: a red
 /// stop mark *and* the word REC — a glyph change plus a word, never colour
 /// alone.
 struct MicButton: View {
     let id: String
     @Binding var text: String
-    /// The Comm dock's 44×44 square, beside the photo button; every other
-    /// field keeps the full one.
-    var compact: Bool = false
     /// Set only in the Chief Agent's chat: a press held `ChiefTalkRules.holdSeconds`
     /// listens until release and hands the words back; a tap still toggles.
     var onHoldEnd: ((String) -> Void)?
@@ -527,22 +524,19 @@ struct MicButton: View {
 
     private var label: some View {
         HStack(spacing: 4) {
-            Image(systemName: listening ? "stop.fill" : "mic")
-                .font(Theme.mono(12))
-                .foregroundStyle(listening ? Theme.alarm : Theme.faint)
+            Image(systemName: listening ? "stop.fill" : "mic.fill")
+                .lookFont(.strong)
+                .foregroundStyle(listening ? Look.danger : Look.text)
                 // The button below carries the name; the glyph is the
                 // same fact drawn twice.
                 .accessibilityHidden(true)
             if listening {
                 Text("REC")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.alarm)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.danger)
             }
         }
-        .frame(minWidth: compact ? nil : 44, minHeight: compact ? nil : 44)
-        .frame(width: compact ? 44 : nil, height: compact ? 44 : nil)
-        .padding(.horizontal, compact ? 0 : 6)
-        .overlay(Rectangle().stroke(listening ? Theme.alarm : Theme.hair, lineWidth: 1))
+        .frame(minWidth: Look.Size.target, minHeight: Look.Size.target)
         .contentShape(Rectangle())
     }
 }

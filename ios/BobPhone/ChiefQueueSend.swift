@@ -151,7 +151,7 @@ enum ChiefQueueSend {
         switch state {
         case .queued: return ReceiptLedger.queuedLine
         case .sending: return ReceiptLedger.sendingLine
-        case .sent: return ReceiptLedger.sentLine
+        case .sent: return ReceiptLedger.unansweredLine
         default: return waitingLine
         }
     }

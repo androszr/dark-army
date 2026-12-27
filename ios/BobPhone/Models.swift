@@ -2499,6 +2499,93 @@ struct BoardEpic: Decodable, Identifiable {
     }
 }
 
+/// How many cards of one stage the Mac holds and this phone does not.
+enum CardsMissing: Equatable {
+    case none
+    case cards(Int)
+    /// Some are missing and an older Mac cannot say how many are this
+    /// project's.
+    case unknown
+
+    var count: Int {
+        if case .cards(let count) = self { return count }
+        return 0
+    }
+}
+
+extension Board {
+    /// The cards of one stored column the Mac holds and this phone does not,
+    /// `project` "" for all of them. Queue and In progress always arrive.
+    func missing(in column: String, project: String) -> CardsMissing {
+        func short(_ count: Int) -> CardsMissing { count > 0 ? .cards(count) : .none }
+        let all = (counts[column] ?? 0) - cards(in: column).count
+        switch column {
+        case "done":
+            if project.isEmpty { return short(all) }
+            guard !doneScopes.isEmpty else { return all > 0 ? .unknown : .none }
+            let held = cards.filter { $0.column == column && $0.project == project }.count
+            let there = doneScopes.filter { $0.project == project }
+                .reduce(0) { $0 + $1.count }
+            return short(min(all, there - held))
+        case "prep", "backlog":
+            guard cardsWithheld > 0 else { return .none }
+            guard !leftOut.token.isEmpty else {
+                // An older Mac says only how many are missing in all.
+                return project.isEmpty ? short(all) : (all > 0 ? .unknown : .none)
+            }
+            return short(leftOut.counts.reduce(0) { sum, one in
+                guard project.isEmpty || one.key == project else { return sum }
+                let here = leftOutHere[one.key]?[column] ?? 0
+                return sum + max(0, (one.value[column] ?? 0) - here)
+            })
+        default:
+            return .none
+        }
+    }
+
+    /// Whether any card of the board has not reached this phone.
+    var isMissingCards: Bool {
+        ["prep", "backlog", "done"].contains { missing(in: $0, project: "") != .none }
+    }
+
+    /// The project of every open card not here yet, once per card, for the
+    /// project row's numbers.
+    var missingOpenProjects: [String] {
+        guard cardsWithheld > 0 else { return [] }
+        return leftOut.counts.keys.flatMap { name in
+            Array(repeating: name, count: missing(in: "prep", project: name).count
+                    + missing(in: "backlog", project: name).count)
+        }
+    }
+}
+
+/// The open cards the Mac kept back: how many, and what this phone's fetched
+/// copy of them can go stale against. Empty when everything arrived, and from
+/// an older Mac.
+struct CardsLeftOut: Decodable, Equatable {
+    var token = ""
+    /// Project, then the daemon's column id.
+    var counts: [String: [String: Int]] = [:]
+
+    enum CodingKeys: String, CodingKey { case token, counts }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        token = c.value(.token, "")
+        counts = c.value(.counts, [:])
+    }
+
+    static func tally(_ cards: [BoardCard]) -> [String: [String: Int]] {
+        var out: [String: [String: Int]] = [:]
+        for card in cards {
+            out[card.project, default: [:]][card.column, default: 0] += 1
+        }
+        return out
+    }
+}
+
 /// One project's finished cards (`board.done_scopes`): what a per-project
 /// Clear Done confirms against.
 struct DoneScope: Decodable, Equatable, Identifiable {
@@ -2966,6 +3053,13 @@ struct Board: Decodable {
     /// so no screen ever sees a partial list.
     var cardsDelta = false
     var cardOrder: [String] = []
+    /// How many cards the Mac kept back to fit this check-in, finished ones
+    /// included, and which open ones (`ShortRow.swift`).
+    var cardsWithheld = 0
+    var leftOut = CardsLeftOut()
+    /// How many of those this phone has fetched and folded into `cards`.
+    /// Never on the wire.
+    var leftOutHere: [String: [String: Int]] = [:]
 
     /// Store-wide, unlike the bounded Done preview in `cards`.
     var doneCount: Int { max(0, counts["done"] ?? 0) }
@@ -3102,6 +3196,8 @@ struct Board: Decodable {
         case doneViewToken = "done_view_token"
         case cardsDelta = "cards_delta"
         case cardOrder = "card_order"
+        case cardsWithheld = "cards_withheld"
+        case leftOut = "cards_left_out"
     }
 
     init(from decoder: Decoder) throws {
@@ -3206,6 +3302,8 @@ struct Board: Decodable {
         doneViewToken = c.value(.doneViewToken, "")
         cardsDelta = c.value(.cardsDelta, false)
         cardOrder = c.value(.cardOrder, [])
+        cardsWithheld = c.value(.cardsWithheld, 0)
+        leftOut = c.value(.leftOut, CardsLeftOut())
     }
 
     init() {}
@@ -5319,6 +5417,9 @@ struct LogPage: Decodable {
 struct CardFull: Decodable {
     var available = false
     var card: BoardCard?
+    /// The board's own row for this card, whole: what a short row on the list
+    /// is completed from. Nil from an older Mac.
+    var listed: BoardCard?
     var plan = CardPlan()
     /// A scout's written report (`report_path`), `plan`'s twin on the
     /// on-open read: the same shape, `digest` empty. Nil from an older Mac.
@@ -5343,7 +5444,7 @@ struct CardFull: Decodable {
     var thread: GoalThread?
 
     enum CodingKeys: String, CodingKey {
-        case available, cards, plan, report, timeline, decisions, evidence, thread
+        case available, cards, listed, plan, report, timeline, decisions, evidence, thread
         case manualCheck = "manual_check"
     }
 
@@ -5352,6 +5453,7 @@ struct CardFull: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         available = c.value(.available, false)
         card = c.value(.cards, [BoardCard]()).first
+        listed = c.maybe(.listed)
         plan = c.value(.plan, CardPlan())
         report = c.maybe(.report)
         timeline = c.maybe(.timeline)

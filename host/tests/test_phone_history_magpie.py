@@ -120,7 +120,9 @@ def test_history_reads_the_finished_column_whole_and_only_for_itself():
     it is spliced into the board, and only History asks."""
     client = _code("Client.swift")
     look = client.split("func finishedCards() async", 1)[1].split("\n    }\n", 1)[0]
-    assert "HistoryRules.finishedStep(" in look and "!backgroundRun" in look
+    assert "readFinished()" in look
+    read = client.split("private func readFinished(", 1)[1].split("\n    }\n", 1)[0]
+    assert "HistoryRules.finishedStep(" in read and "!backgroundRun" in read
     assert "spliceDone" not in look and "snapshot.board" not in look
     callers = [p.name for p in PHONE.glob("*.swift")
                if "client.finishedCards()" in _code(p.name)]
@@ -137,3 +139,20 @@ def test_one_question_and_its_answer_scroll_as_one():
     exchange = screen.split("private func exchange(_ ask: MagpieAsk) -> some View {", 1)[1]
     assert exchange.lstrip().startswith("VStack(")
     assert "MagpieEntry.keptNote(note, running:" in screen
+
+
+def test_a_name_is_read_again_only_when_it_can_have_changed():
+    week = _code("HistoryWeekView.swift")
+    look = week.split("private func lookUpNames(asked: Bool) async {", 1)[1]
+    look = look.split("\n    }\n", 1)[0]
+    # A short read stands like a whole one, a read left half way does not.
+    assert "guard asked || stamp != finishedStamp else" in look
+    assert look.index("!Task.isCancelled") < look.index("finishedStamp = stamp")
+    # Pull and Try again always read.
+    assert week.count("await load(asked: true)") == 2
+
+
+def test_magpies_answer_grows_with_the_words_around_it():
+    screen = _code("MagpieScreen.swift")
+    assert "MarkdownText(source: ask.answerMarkdown, base: answerSize)" in screen
+    assert "@ScaledMetric(relativeTo: .body) private var answerSize" in screen

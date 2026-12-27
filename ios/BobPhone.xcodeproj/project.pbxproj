@@ -29,6 +29,7 @@
 		H1570EF20000000000000002 /* Insights.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EF20000000000000001 /* Insights.swift */; };
 		H1570EF20000000000000004 /* HistoryInsightsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EF20000000000000003 /* HistoryInsightsSection.swift */; };
 		H1570EE70000000000000004 /* HistoryWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = H1570EE70000000000000003 /* HistoryWeek.swift */; };
+		B16B0A2D0000000000000002 /* ShortRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B16B0A2D0000000000000001 /* ShortRow.swift */; };
 		10C0A11C0000000000000012 /* HistoryRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C0A11C0000000000000011 /* HistoryRules.swift */; };
 		10C0A11C0000000000000022 /* MagpieEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C0A11C0000000000000021 /* MagpieEntry.swift */; };
 		10C0A11C0000000000000032 /* HistoryRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C0A11C0000000000000031 /* HistoryRulesTests.swift */; };
@@ -498,6 +499,7 @@ DEC1510B000000000000002D = {isa = PBXBuildFile; fileRef = 7B0B0E1A00000000000001
 		H1570EF20000000000000001 /* Insights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/Insights.swift; sourceTree = SOURCE_ROOT; };
 		H1570EF20000000000000003 /* HistoryInsightsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryInsightsSection.swift; sourceTree = SOURCE_ROOT; };
 		H1570EE70000000000000003 /* HistoryWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryWeek.swift; sourceTree = SOURCE_ROOT; };
+		B16B0A2D0000000000000001 /* ShortRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/ShortRow.swift; sourceTree = SOURCE_ROOT; };
 		10C0A11C0000000000000011 /* HistoryRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/HistoryRules.swift; sourceTree = SOURCE_ROOT; };
 		10C0A11C0000000000000021 /* MagpieEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhone/MagpieEntry.swift; sourceTree = SOURCE_ROOT; };
 		10C0A11C0000000000000031 /* HistoryRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BobPhoneTests/HistoryRulesTests.swift; sourceTree = SOURCE_ROOT; };
@@ -1187,6 +1189,7 @@ DEC1510B000000000000003F = {isa = PBXFrameworksBuildPhase; buildActionMask = 214
 				H1570EF20000000000000001 /* Insights.swift */,
 				H1570EF20000000000000003 /* HistoryInsightsSection.swift */,
 				H1570EE70000000000000003 /* HistoryWeek.swift */,
+				B16B0A2D0000000000000001 /* ShortRow.swift */,
 				10C0A11C0000000000000011 /* HistoryRules.swift */,
 				10C0A11C0000000000000021 /* MagpieEntry.swift */,
 				H1570EE70000000000000005 /* HistoryWeekView.swift */,
@@ -1671,6 +1674,7 @@ DEC1510B0000000000000042 = {isa = PBXNativeTarget; buildConfigurationList = DEC1
 				H1570EF20000000000000002 /* Insights.swift in Sources */,
 				H1570EF20000000000000004 /* HistoryInsightsSection.swift in Sources */,
 				H1570EE70000000000000004 /* HistoryWeek.swift in Sources */,
+				B16B0A2D0000000000000002 /* ShortRow.swift in Sources */,
 				10C0A11C0000000000000012 /* HistoryRules.swift in Sources */,
 				10C0A11C0000000000000022 /* MagpieEntry.swift in Sources */,
 				H1570EE70000000000000006 /* HistoryWeekView.swift in Sources */,

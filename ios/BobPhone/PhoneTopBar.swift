@@ -491,14 +491,65 @@ struct UnsentSheet: View {
     @ObservedObject var outbox: OutboxStore
     /// Why a Discard did nothing.
     @State private var kept = ""
+    /// What the last Discard took, for its Undo.
+    @State private var taken: [Receipt] = []
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        VStack(spacing: 0) {
+            list
+            discardBar
+        }
+        .lookSheet()
+        .onDisappear { taken = [] }
+    }
+
+    /// Below the list, not over it: the sheet is glass at half height, and
+    /// rows passing behind these words would show through.
+    @ViewBuilder
+    private var discardBar: some View {
+        let stopped = client.stoppedPresses.count
+        if stopped > 1 || !taken.isEmpty {
+            VStack(alignment: .leading, spacing: Look.Size.gap) {
+                if !taken.isEmpty {
+                    AdaptiveStack(stacked: dynamicTypeSize.isAccessibilitySize,
+                                  spacing: Look.Size.gap) {
+                        Text(taken.count == 1 ? "1 press discarded"
+                             : "\(taken.count) presses discarded")
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        DecryptButton("Undo") {
+                            PhoneAnalytics.shared.pressesDiscarded("undo", count: taken.count)
+                            client.undoDiscard(taken)
+                            taken = []
+                        }
+                        .buttonStyle(.look(.plain))
+                    }
+                }
+                if stopped > 1 {
+                    DecryptButton("Discard all") {
+                        taken = client.discardStopped()
+                        kept = ""
+                        PhoneAnalytics.shared.pressesDiscarded("all", count: taken.count)
+                    }
+                    .buttonStyle(.look(.plain, wide: true))
+                    .accessibilityLabel("Discard all \(stopped) stopped presses")
+                }
+            }
+            .padding(Look.Size.edge)
+            .lookProbe("discard-bar")
+        }
+    }
+
+    private var list: some View {
         let rows = PhoneTopBar.unsent(receipts: client.receipts.pillRows,
                                       entries: outbox.entries)
         let stopped = rows.filter(\.refused).count
         let waiting = rows.count - stopped
         let sentence = PillRule.unsentSentence(waiting: waiting, stopped: stopped)
-        List {
+        return List {
             VStack(alignment: .leading, spacing: 4) {
                 Text(PillRule.unsentTitle(waiting: waiting, stopped: stopped))
                     .lookFont(.lead)
@@ -517,7 +568,8 @@ struct UnsentSheet: View {
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
-            PressQueueRows(client: client, receipts: client.receipts, rowGround: .clear)
+            PressQueueRows(client: client, receipts: client.receipts, rowGround: .clear,
+                           discarded: { taken = [$0] })
             if !kept.isEmpty {
                 Text(kept)
                     .lookFont(.detail)
@@ -542,7 +594,6 @@ struct UnsentSheet: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .lookSheet()
     }
 }
 

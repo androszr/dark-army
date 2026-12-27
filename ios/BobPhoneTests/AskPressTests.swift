@@ -301,6 +301,36 @@ final class AskPressTests: XCTestCase {
         XCTAssertNotNil(client.discardUnlessGone(one.id, asked: asked))
     }
 
+    /// Discard all takes what has stopped and leaves a press on its way; Undo
+    /// puts back exactly that, with the marks the Mac knows the presses by.
+    func testDiscardAllTakesStoppedPressesAndUndoBringsThemBack() throws {
+        let pairing = try record()
+        client.standForTests(record: pairing)
+        let ids = ["a", "b", "c"].map { scope in
+            client.receipts.enqueue(action: PhoneActions.boardReview, scope: scope,
+                                    fields: [:], effect: .none, pairingToken: pairing.token,
+                                    authorised: false).id
+        }
+        client.receipts.refuse(ids[0], detail: "It is not in Done.", surfaced: true)
+        client.receipts.gaveUp(ids[1])
+        let taken = client.discardStopped()
+        XCTAssertEqual(taken.map(\.id), [ids[0], ids[1]])
+        XCTAssertEqual(client.receipts.receipts.map(\.id), [ids[2]])
+        client.undoDiscard(taken)
+        XCTAssertEqual(client.receipts.receipts.map(\.id), ids)
+        client.undoDiscard(taken)
+        XCTAssertEqual(client.receipts.receipts.count, 3, "never a second copy")
+    }
+
+    /// A Start the Mac put in line answers 409 with `queued`: it worked.
+    func testAStartPutInLineIsNotARefusal() {
+        let parse = { (json: String) in
+            PhoneActionResult.parse(data: Data(json.utf8), code: 409)
+        }
+        XCTAssertTrue(parse(#"{"ok": false, "detail": "Queued", "queued": true}"#).queued)
+        XCTAssertFalse(parse(#"{"ok": false, "detail": "Not allowed"}"#).queued)
+    }
+
     /// Needs you takes the edge swipe while it stands and hands it back.
     func testLeavingThePageGivesTheSwipeBackGestureBack() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes

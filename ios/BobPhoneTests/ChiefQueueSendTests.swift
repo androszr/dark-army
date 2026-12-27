@@ -23,7 +23,7 @@ final class ChiefQueueSendTests: XCTestCase {
     func testEveryRecordStateBecomesAnItemState() {
         let words: [Receipt.State: String] = [
             .queued: ReceiptLedger.queuedLine, .sending: ReceiptLedger.sendingLine,
-            .sent: ReceiptLedger.sentLine, .accepted: ChiefQueueSend.waitingLine,
+            .sent: ReceiptLedger.unansweredLine, .accepted: ChiefQueueSend.waitingLine,
         ]
         for (state, word) in words {
             let got = ChiefQueueSend.state(

@@ -1522,8 +1522,9 @@ struct AgentBannerMonitor: View {
                 bar(t)
             }
             .padding(10)
-            .frame(maxWidth: .infinity, minHeight: Self.screenHeight, maxHeight: Self.screenHeight,
-                   alignment: .topLeading)
+            // Taller only where larger letters need it.
+            .frame(maxWidth: .infinity, minHeight: Self.screenHeight, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 7).fill(Theme.screen))
             .overlay(RoundedRectangle(cornerRadius: 7)
                 .stroke(live == .done ? Theme.line : tint.opacity(0.85), lineWidth: 1.5))
