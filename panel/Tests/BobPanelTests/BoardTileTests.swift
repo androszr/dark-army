@@ -152,6 +152,40 @@ final class BoardTileTests: XCTestCase {
         }
     }
 
+    /// A branch with no card is a card's line high, and its question, run and
+    /// refusal are readable under it, in a narrow board too.
+    func testABranchWithNoCardIsOneCardLine() {
+        _ = NSApplication.shared
+        var branch = DeployBranch()
+        branch.name = "idea/a-made-up-branch"
+        branch.subject = Self.long
+        branch.ahead = 3
+        branch.sha = "abcdef012345"
+        func line(armed: Bool = false, run: String? = nil, refusal: String = "")
+        -> DeployBranchLine {
+            DeployBranchLine(branch: branch, offered: true, armed: armed, sending: false,
+                             run: run, runInk: .red, refusal: refusal,
+                             arm: {}, merge: {}, cancel: {})
+        }
+        let card = Self.card { $0.title = Self.long }
+        let plain = facts(card)
+        for width in [CGFloat(216), 420, 1000] {
+            let high = NSHostingController(rootView: line().frame(width: width))
+                .sizeThatFits(in: NSSize(width: width, height: 500)).height
+            XCTAssertEqual(high, height(view(card, plain, face: .line), width: width).height)
+            let window = DemoWindow(size: NSSize(width: width, height: 200)) {
+                line(armed: true, run: "Reviewing the branch…", refusal: "No places are free.")
+            }
+            defer { window.close() }
+            window.settle(0.1)
+            let labels = window.labels()
+            for words in ["abcdef0", "3 commits", "Review, fix and merge?", "Cancel",
+                          "Reviewing the branch…", "No places are free."] {
+                XCTAssertTrue(labels.contains(words), "\(width) \(words): \(labels)")
+            }
+        }
+    }
+
     func testATileIsAtMostThreeLinesHoweverMuchTheCardCarries() {
         let card = Self.card("t", "in_progress") {
             $0.title = String(repeating: "a long title word ", count: 8)

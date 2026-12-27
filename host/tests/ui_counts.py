@@ -71,6 +71,9 @@ HELP_SITES = {
     "DashboardStack.swift": 1,
     "DashboardView.swift": 1,
     "DependencyEditor.swift": 1,
+    # A branch's line in the Deploy group: what it cuts, the hash and the
+    # folder (27 Dec 2026).
+    "DeployGroupView.swift": 1,
     "DraftsSheet.swift": 2,
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.

@@ -31,6 +31,23 @@ struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
     }
 }
 
+/// The ground every one-line row stands on: its height, its inset, its fill
+/// and the hairline under it.
+struct BoardLineGround<Fill: View>: ViewModifier {
+    @ViewBuilder var fill: Fill
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 6)
+            .frame(height: BoardCardView.lineHeight)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background { fill }
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Look.line).frame(height: 1)
+            }
+    }
+}
+
 /// One card on the board: what it waits for, its title, its state in words,
 /// and its one button (`docs/panel-window-contract.md`, *A card says one
 /// state*). Everything else a card can do is in `BoardCardMenu`, behind a
@@ -332,10 +349,7 @@ struct BoardCardView: View {
                        maxWidth: Self.verbColumn, alignment: .trailing)
                 .modifier(CardAskPopover(question: facts.ask, actions: actions))
             }
-            .padding(.horizontal, 6)
-            .frame(height: Self.lineHeight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
+            .modifier(BoardLineGround {
                 if facts.dropTargeted {
                     Rectangle().fill(Look.accentSoft)
                 } else if calling {
@@ -343,15 +357,12 @@ struct BoardCardView: View {
                 } else {
                     CardHoverFill(pointer: pointer, always: drawsHover)
                 }
-            }
+            })
             .overlay(alignment: .top) {
                 // A release on a line lands before it; the bar says where.
                 if facts.dropTargeted {
                     Rectangle().fill(Look.accent).frame(height: 2)
                 }
-            }
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Look.line).frame(height: 1)
             }
             .overlay {
                 if facts.revealed {
@@ -627,7 +638,7 @@ struct BoardCardView: View {
 /// Whether the pointer is on one card, as its own object so the card's body
 /// never reads it.
 @MainActor
-private final class CardPointer: ObservableObject {
+final class CardPointer: ObservableObject {
     @Published private(set) var on = false
 
     func note(_ hovering: Bool) {
@@ -662,7 +673,7 @@ private struct CardHoverReveal: ViewModifier {
 }
 
 /// A line's fill under the pointer.
-private struct CardHoverFill: View {
+struct CardHoverFill: View {
     @ObservedObject var pointer: CardPointer
     let always: Bool
 
