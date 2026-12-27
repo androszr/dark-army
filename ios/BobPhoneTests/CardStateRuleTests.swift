@@ -24,25 +24,28 @@ final class CardStateRuleTests: XCTestCase {
         XCTAssertTrue(reading.waitsOnPerson)
     }
 
-    /// The Board's own tile: its line and what VoiceOver hears.
+    /// The Board's own tile: its line, its score and what VoiceOver hears.
     func testAFinishedCardSaysItsPlaceInTheReviewLineOrWhyTheMergeStopped() {
         var waiting = card("done")
         waiting.title = "Mend the toy fence"
         waiting.project = "alpha"
+        waiting.priority = "0"
         waiting.reviewMergeRunning = true
         waiting.reviewMergePlace = 2
         waiting.reviewMergePhase = "waiting"
-        var tile = BoardTileFacts(title: waiting.title, project: waiting.project,
-                                  reading: read(waiting), stage: .done)
+        var tile = BoardTileFacts(card: waiting, reading: read(waiting), stage: .done)
         XCTAssertEqual(tile.stageLine, "alpha \u{00B7} second in line for review")
+        XCTAssertEqual(waiting.scoreWords, "P\u{00A0}0")
         XCTAssertEqual(tile.spoken,
-                       "Mend the toy fence, alpha, Second in line for review")
+                       "Mend the toy fence, priority 0, alpha, Second in line for review")
+        waiting.priority = ""
         waiting.reviewMergePlace = 0
         waiting.reviewMergePhase = "reviewing"
         waiting.reviewRunning = true
-        tile = BoardTileFacts(title: waiting.title, project: waiting.project,
-                                  reading: read(waiting), stage: .done)
+        tile = BoardTileFacts(card: waiting, reading: read(waiting), stage: .done)
         XCTAssertEqual(tile.stageLine, "alpha \u{00B7} in review")
+        XCTAssertEqual(waiting.scoreWords, "")
+        XCTAssertFalse(tile.spoken.contains("priority"))
 
         var c = card("done")
         c.mergeState = "conflict"

@@ -70,21 +70,27 @@ final class BoardTileTests: XCTestCase {
 
     private static let long = String(repeating: "Halve the made-up garden tests ", count: 8)
 
-    /// No title is cut beside empty room, no state either. A text's whole width is its own in a very
+    /// No title is cut beside empty room, no state either, and a score costs
+    /// neither of them a point. A text's whole width is its own in a very
     /// wide row.
     func testALineCutsNothingBesideEmptyRoom() throws {
         let samples: [(title: String, state: String)] = [
             (Self.long, "Waits"), ("Tidy up", "Waits for " + Self.long), (Self.long, Self.long)]
         for sample in samples {
             for project in [true, false] {
-                let card = Self.card { $0.title = sample.title }
+                var card = Self.card { $0.title = sample.title }
                 var one = facts(card)
                 one.reading = Self.reading(.waitsForCard, short: sample.state)
                 one.showsProjectChip = project
                 let whole = try line(card, one, width: 5000)
                 for width in [CGFloat(420), 700, 1000, 1400] {
                     let at = "\(sample.state.prefix(9)) \(project) \(width)"
+                    card.priority = ""
                     let drawn = try line(card, one, width: width)
+                    card.priority = "100"
+                    let scored = try line(card, one, width: width)
+                    XCTAssertEqual(scored.title, drawn.title, at)
+                    XCTAssertEqual(scored.state, drawn.state, at)
                     let end = width - 6 - BoardCardView.verbColumn - 8 - BoardCardView.hoverSlot - 8
                     if drawn.title.width < whole.title.width - 1 {
                         XCTAssertLessThanOrEqual(end - drawn.state.minX,
@@ -102,7 +108,7 @@ final class BoardTileTests: XCTestCase {
     /// Short states start at one place down the list, the pointer moves
     /// nothing, and a held press's countdown is whole.
     func testShortStatesStandInOneColumnAndThePointerMovesNothing() throws {
-        let card = Self.card { $0.title = Self.long }
+        let card = Self.card { $0.title = Self.long; $0.priority = "97" }
         var one = facts(card)
         var starts: [CGFloat] = []
         for word in ["Waits", "Idea", "Ready to start", "Ready to merge", "Checking the work"] {

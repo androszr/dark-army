@@ -440,7 +440,7 @@ epics where the row has any. The column, verbs and drops are unchanged. Prep has
 
 **A compact row draws one line per card** (`BoardRowDensity`): face or
 symbol, title, project, the state in words (`CardStateRule`, the phone's
-rule), then its epic's name, the one button, with the coral hand where the card waits for the
+rule), then its epic's name, its score, the one button, with the coral hand where the card waits for the
 person. A tile adds the title whole and a bar where there is an estimate. A
 click opens the card's window. A compact row has no `rowTileCap` and no gap views —
 a release on a line lands before it. **One choice for the whole board**,

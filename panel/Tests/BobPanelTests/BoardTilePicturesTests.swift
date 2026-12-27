@@ -21,6 +21,7 @@ final class BoardTilePicturesTests: XCTestCase {
                         _ change: (inout BoardCard) -> Void = { _ in }) -> Sample {
         let card = BoardTileTests.card("p\(n)", column) {
             $0.title = title
+            $0.priority = n % 5 == 0 ? "" : "\(101 - n * 4)"
             $0.project = n % 2 == 0 ? "garden-planner" : "library-shelf"
             change(&$0)
         }

@@ -603,6 +603,12 @@ the shorter is drawn whole and the other gets the rest, so nothing is cut
 beside empty room. Short states share a column (112pt; 48 in the Queue, where
 the short one is "Ready"). Resting the pointer on a title shows it whole.
 
+**The score is on every form** as a quiet "P 97": in the slot Jump and the
+three dots appear in, so it costs the words nothing and gives way under the
+pointer or the keyboard; before the state in the Queue, which has no such slot.
+"" is not scored and draws nothing, "0" is a score, and VoiceOver hears
+"priority 97" after the title.
+
 ## The user sizes the window; content scrolls inside it
 
 `PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`

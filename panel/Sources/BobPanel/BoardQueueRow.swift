@@ -183,6 +183,7 @@ struct BoardQueueRow: View {
             : (isNext && !card.queueReason.isEmpty ? card.queueReason : "Ready")
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
                                            title: card.title, wait: card.queueWait)
+        if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
         if !mark.isEmpty { spoken += ", " + mark.lowercased() }
         if isNext && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
         if !refusal.isEmpty { spoken += ", " + refusal }
@@ -213,6 +214,14 @@ struct BoardQueueRow: View {
                                 .help(card.title)
                                 .modifier(BoardFrameReport(key: "title:\(card.id)"))
                         } middle: {
+                            if !card.scoreWords.isEmpty {
+                                Text(card.scoreWords)
+                                    .lookFont(.fine)
+                                    .monospacedDigit()
+                                    .foregroundStyle(Look.muted)
+                                    .fixedSize()
+                                    .padding(.trailing, 8)
+                            }
                             if !mark.isEmpty {
                                 Label(mark, systemImage: "hand.raised.fill")
                                     .lookFont(.detail, .semibold)

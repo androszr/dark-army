@@ -1,5 +1,12 @@
 import SwiftUI
 
+extension BoardCard {
+    /// The score as every board form writes it, "P" keeping it apart from a
+    /// place in line. "" is a card nobody scored; "0" is a score.
+    var scoreWords: String { priority.isEmpty ? "" : "P\u{00A0}\(priority)" }
+    var scoreSpoken: String { priority.isEmpty ? "" : "priority \(priority)" }
+}
+
 /// A line's title, then what stands before the state, then the state: the
 /// shorter of title and state is drawn whole and the other gets the rest.
 /// Neither may take `maxWidth: .infinity`: two such halves cut a title
@@ -148,9 +155,10 @@ struct BoardCardView: View {
         return nil
     }
 
-    /// What VoiceOver hears: title, project, state, time left, refusal.
+    /// What VoiceOver hears: title, score, project, state, time left, refusal.
     var spoken: String {
         var parts = [card.title.isEmpty ? "untitled" : card.title]
+        if !card.scoreSpoken.isEmpty { parts.append(card.scoreSpoken) }
         if !card.project.isEmpty { parts.append(card.project) }
         if !facts.epicName.isEmpty { parts.append(facts.epicName) }
         parts.append(reading.short)
@@ -451,6 +459,7 @@ struct BoardCardView: View {
     }
 
     /// Jump to terminal and the three dots, in a slot that is always there.
+    /// The card's score rests in it, so it takes no room from the words.
     private var hoverControls: some View {
         HStack(spacing: 2) {
             if facts.canJump {
@@ -483,7 +492,8 @@ struct BoardCardView: View {
         }
         .frame(width: Self.hoverSlot, alignment: .trailing)
         .modifier(CardHoverReveal(pointer: pointer, always: drawsHover,
-                                  focused: slotFocus))
+                                  focused: slotFocus,
+                                  resting: card.scoreWords))
     }
 
     /// The card's one button, outlined, in `CardVerbWords`' words.
@@ -625,16 +635,29 @@ private final class CardPointer: ObservableObject {
     }
 }
 
-/// Jump and the three dots, shown under the pointer or the keyboard.
+/// Jump and the three dots, shown under the pointer or the keyboard; the
+/// card's score stands in their place the rest of the time.
 private struct CardHoverReveal: ViewModifier {
     @ObservedObject var pointer: CardPointer
     let always: Bool
     let focused: Bool
+    let resting: String
 
     func body(content: Content) -> some View {
         content
             .opacity(pointer.on || always || focused ? 1 : 0)
             .allowsHitTesting(pointer.on || always)
+            .overlay(alignment: .trailing) {
+                if !resting.isEmpty && !(pointer.on || always || focused) {
+                    Text(resting)
+                        .lookFont(.fine)
+                        .monospacedDigit()
+                        .foregroundStyle(Look.muted)
+                        .fixedSize()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 

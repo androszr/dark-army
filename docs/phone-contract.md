@@ -339,7 +339,8 @@ the row opens the epic's page: how much is done, its cards in order and
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
-area's lead stands in where no agent is bound). A tap opens the card. A held
+area's lead stands in where no agent is bound), and its score after its small
+words ("P 97"; nothing where nobody scored it), in the Queue's lines too. A tap opens the card. A held
 press, a queue mark, `Deleting…` and every refusal are on the card.
 
 **Swipe right for the next step, left for the rest** (`BoardSwipeRow`; the

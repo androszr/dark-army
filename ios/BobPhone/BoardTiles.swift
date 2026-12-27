@@ -52,10 +52,27 @@ extension PhoneClient {
     }
 }
 
+extension BoardCard {
+    /// The score as the Mac's board writes it. "" is a card nobody scored;
+    /// "0" is a score.
+    var scoreWords: String { priority.isEmpty ? "" : "P\u{00A0}\(priority)" }
+    var scoreSpoken: String { priority.isEmpty ? "" : "priority \(priority)" }
+
+    /// A row's small words with the score after them, always quiet.
+    func scored(_ words: String, ink: LookColor) -> Text {
+        let score = Text(scoreWords).foregroundStyle(Look.muted)
+        if words.isEmpty { return score }
+        let said = Text(words).foregroundStyle(ink)
+        if scoreWords.isEmpty { return said }
+        return Text("\(said)\(Text(" \u{00B7} ").foregroundStyle(Look.muted))\(score)")
+    }
+}
+
 /// What one card of a stage says.
 struct BoardTileFacts {
-    var title = ""
-    var project = ""
+    var card: BoardCard
+    var title: String { card.title }
+    var project: String { card.project }
     var reading: CardStateReading
     var face: (slug: String, state: LookFace.State)? = nil
     var stage: BoardStage = .active
@@ -87,6 +104,7 @@ struct BoardTileFacts {
 
     var spoken: String {
         var parts = [title.isEmpty ? "untitled" : title]
+        if !card.scoreSpoken.isEmpty { parts.append(card.scoreSpoken) }
         if !project.isEmpty { parts.append(project) }
         parts.append(reading.short)
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
@@ -163,9 +181,7 @@ struct BoardTile: View {
                             .lookFont(.body, .semibold)
                             .foregroundStyle(Look.text)
                             .fixedSize(horizontal: false, vertical: true)
-                        if facts.stage != .active {
-                            line
-                        }
+                        line
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     trailing
@@ -214,9 +230,15 @@ struct BoardTile: View {
         }
     }
 
+    /// The stage's line and the score; Active says its state below, so only
+    /// the score stands here.
+    @ViewBuilder
     private var line: some View {
-        words(facts.stageLine, ink: calling || reading.tone == .warning
-                     ? reading.tone.ink : Look.muted)
+        let said = facts.stage == .active ? "" : facts.stageLine
+        if !said.isEmpty || !facts.card.scoreWords.isEmpty {
+            fine(facts.card.scored(said, ink: calling || reading.tone == .warning
+                                   ? reading.tone.ink : Look.muted))
+        }
     }
 
     /// Active: the chip for a card that waits, else how far it has come.
@@ -275,9 +297,12 @@ struct BoardTile: View {
     }
 
     private func words(_ text: String, ink: LookColor) -> some View {
-        Text(text)
+        fine(Text(text).foregroundStyle(ink))
+    }
+
+    private func fine(_ text: Text) -> some View {
+        text
             .lookFont(.fine)
-            .foregroundStyle(ink)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
     }

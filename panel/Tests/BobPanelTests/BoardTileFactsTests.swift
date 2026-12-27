@@ -98,25 +98,26 @@ final class BoardTileFactsTests: XCTestCase {
     }
 
     /// A card waiting for its review says its place, before its group's name,
-    /// so a narrow line still shows it.
-    func testAFinishedLineShowsItsReviewPlace() throws {
+    /// so a narrow line still shows it; and every form draws the score.
+    func testAFinishedLineShowsItsReviewPlaceAndItsScore() throws {
         _ = NSApplication.shared
-        func finished(place: Int) -> BoardCard {
+        func finished(place: Int, score: String = "") -> BoardCard {
             BoardTileTests.card("t", "done") {
                 $0.title = String(repeating: "Mend the sample fence ", count: 6)
                 $0.worktreeBranch = "card/a"
+                $0.priority = score
                 $0.reviewMergeRunning = true
                 $0.reviewMergePlace = place
                 $0.reviewMergePhase = place > 0 ? "waiting" : "reviewing"
                 $0.reviewRunning = place == 0
             }
         }
-        func view(_ card: BoardCard) -> BoardCardView {
+        func view(_ card: BoardCard, face: BoardRowDensity.Face = .line) -> BoardCardView {
             let chrome = BoardTileTests.chrome()
             var facts = BoardTileFacts(card: card, state: openState(), chrome: chrome)
             facts.epicName = "Papercut badges, mirroring, and face"
             return BoardCardView(client: DaemonClient(), state: BoardState(), facts: facts,
-                                 card: card, chrome: chrome, face: .line)
+                                 card: card, chrome: chrome, face: face)
         }
         func drawn(_ view: BoardCardView, width: CGFloat) throws -> Data {
             let host = NSHostingView(rootView: view.frame(width: width))
@@ -126,17 +127,25 @@ final class BoardTileFactsTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: map)
             return try XCTUnwrap(map.representation(using: .png, properties: [:]))
         }
-        let second = view(finished(place: 2))
+        let second = view(finished(place: 2, score: "97"))
         XCTAssertEqual(second.stateWords(),
                        "Second in line for review \u{00B7} Papercut badges, mirroring, and face")
+        XCTAssertTrue(second.spoken.contains(", priority 97, "), second.spoken)
         XCTAssertTrue(second.spoken.contains("Second in line for review"), second.spoken)
         XCTAssertFalse(second.spoken.contains("In review"), second.spoken)
+        XCTAssertFalse(view(finished(place: 2)).spoken.contains("priority"))
         XCTAssertEqual(view(finished(place: 0)).stateWords(),
                        "In review \u{00B7} Papercut badges, mirroring, and face")
         for width in [CGFloat(420), 700, 1000] {
             let places = try (0...4).map { try drawn(view(finished(place: $0)), width: width) }
             XCTAssertEqual(try drawn(view(finished(place: 1)), width: width), places[1])
             XCTAssertEqual(Set(places).count, 5, "\(width)")
+            for face in [BoardRowDensity.Face.line, .tile] {
+                let scores = try ["", "0", "97"].map {
+                    try drawn(view(finished(place: 1, score: $0), face: face), width: width)
+                }
+                XCTAssertEqual(Set(scores).count, 3, "\(face) \(width)")
+            }
         }
     }
 

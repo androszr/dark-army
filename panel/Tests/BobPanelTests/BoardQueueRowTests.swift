@@ -20,6 +20,7 @@ final class BoardQueueRowTests: XCTestCase {
         card.id = String(format: "%@%030x", project == "alpha" ? "a1" : "b2", n)
         card.title = "\(Self.titles[n % Self.titles.count]) \(n)"
         card.project = project
+        card.priority = "\(max(0, 97 - n))"
         card.column = "backlog"
         if let place {
             card.queueState = "queued"
@@ -133,6 +134,7 @@ final class BoardQueueRowTests: XCTestCase {
         for compact in [true, false] {
             var cards = queue(3)
             cards[1].title = String(repeating: "Count the demo marbles again ", count: 6)
+            cards[1].priority = "97"
             let (window, _, frames, _, _) = mount(board(cards), compact: compact)
             defer { window.close() }
             let drawn = try cards.map { try XCTUnwrap(frames.values[$0.id]) }
