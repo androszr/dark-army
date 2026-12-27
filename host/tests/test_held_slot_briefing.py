@@ -79,7 +79,7 @@ def test_held_slot_line_caps_at_three_cards_and_its_length():
 
 def test_the_stall_threshold_is_the_park_ceiling():
     assert chief.HELD_STALL_SECONDS == background_watch.PARK_MAX_SECONDS
-    assert chief.HELD_STALL_MINUTES == 60
+    assert chief.HELD_STALL_MINUTES == 90
     assert chief.HELD_SLOT_SECONDS == 600
 
 
