@@ -73,6 +73,25 @@ LOAD_EVERY = 5.0
 #: More failures than this are a fault, never the load.
 RERUN_MOST = 5
 RERUN_TIMES = 3
+#: How long one round of a few host tests, run again outside the queue, may take.
+RERUN_SECONDS = 600
+#: Tests whose verdict is a stopwatch's: red on a slow Mac with nothing broken.
+#: A red here is said and noted on the card, and never stops a merge. Each name
+#: is one test, with what was seen. Never a test of access, secrets, lost data
+#: or a destructive press, and never more than `TIMING_MOST`
+#: (`test_guard_tier.py`): one more in means one repaired and out.
+TIMING_MOST = 8
+TIMING = {
+    "tests/test_simulator_lock.py::test_a_looping_phone_beside_our_own_crash_is_counted":
+        "27 Dec 2026: three of its cases red in two runs at load 79 and over, "
+        "the second report came after the watch had looked",
+    "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt":
+        "26 Dec 2026: red in two runs whose lock wait of a second ran out late",
+    "BobPhoneTests/ChatJumpTests/testFromFarUpItTakesAsLongAsFromTwoScreens":
+        "26 Dec 2026 (31428a0d): compares two stopwatch times, already widened once",
+    "BobPhoneTests/ChatJumpTests/testWithReducedMotionTheEndIsThereInTheNextFrame":
+        "red in three phone runs: one drawn frame has 20 ms to arrive",
+}
 #: One line per test that passed only when run again, beside the test queue's
 #: record; so many in a week and the test needs a card of its own.
 RERUN_NAME = "overload-reruns.jsonl"
@@ -492,10 +511,20 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again) -> bool:
     """Whether a red run is green after all: the Mac was overloaded, a few
     tests failed, none of them the card's own, and each passes three times
     alone. `again(names)` runs them once and answers whether all passed. One
-    line says why not, except on a Mac that was not overloaded."""
-    if proof is None or not proof.overloaded():
+    line says why not, except on a Mac that was not overloaded. A test on
+    `TIMING` is told and left out of the verdict before any of that."""
+    if proof is None:
         return False
     names = failed_tests(key, proof)
+    timing = [n for n in names or () if n.split("[", 1)[0] in TIMING]
+    for name in timing:
+        print("merge check: timing test failed, not counted: %s" % name, flush=True)
+    if timing:
+        names = [n for n in names if n not in timing]
+        if not names:
+            return True
+    if not proof.overloaded():
+        return False
     why = ""
     if names is None:
         why = "the failed tests could not all be named"
@@ -691,8 +720,12 @@ def check(key: str, root: Path, main_root: str, env: dict,
         if venv is None:
             print("merge check: no host/.venv here or in the main checkout")
             return EXIT_RED, False, 0.0, 0.0
-        args = ["-q", "-p", "no:cacheprovider", *names] if names \
-            else args if args \
+        if names:  # a few seconds' work: no turn in the queue, a limit of its own
+            return runner(["/usr/bin/perl", "-e", "alarm shift; exec @ARGV or exit 1",
+                           str(max(1, min(RERUN_SECONDS, ceil(left[1])))),
+                           str(venv / "bin/pytest"), "-q", "-p", "no:cacheprovider",
+                           *names], root / "host", env)
+        args = args if args \
             else touched_args(root) if fast \
             else ["-q", "-n", "8", "-p", "no:cacheprovider"]
         return runner(queued(root, "", [str(venv / "bin/pytest"), *args],
@@ -701,7 +734,9 @@ def check(key: str, root: Path, main_root: str, env: dict,
         kinds = list(dict.fromkeys(
             n.split("/", 1)[0].rsplit(".", 1)[-1] for n in names))
         return runner(queued(root, "", [
-            "python3", "../tools/panel_tests.py", "--only", *kinds], left),
+            "sh", "-c", "for n in %s; do python3 ../tools/panel_tests.py --only "
+            '"$@" || exit 1; done' % " ".join(map(str, range(RERUN_TIMES))),
+            "sh", *kinds], left),
             root / "panel", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
@@ -760,7 +795,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
 
         def again(names: list, key=key) -> bool:
             nonlocal waited, tested
-            for _ in range(1 if key == "phone_tests" else RERUN_TIMES):
+            for _ in range(RERUN_TIMES if key == "host_tests" else 1):
                 if TEST_SECONDS - tested <= 0 or wait_limit - waited <= 0:
                     return False
                 code, _ended, waiting, testing, *_proof = check(

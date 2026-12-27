@@ -538,7 +538,7 @@ def test_a_test_that_failed_under_load_passes_three_times_alone(
     assert code == 0 and len(runner.ran) == 4
     for _key, argv, _cwd, _env in runner.ran[1:]:
         assert argv[-1] == "tests/test_slow.py::test_a[x y]" and "-n" not in argv
-        assert "--front" in argv
+        assert not [word for word in argv if "suite_lock" in word]  # no turn each
     assert "merge check: passed on rerun: tests/test_slow.py::test_a[x y]" in out
     assert "needs its own card" not in out
 
@@ -550,6 +550,20 @@ def test_one_red_in_the_three_stops_the_merge(
     code, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
     assert code == lc.EXIT_RED and "merge check: failed again" in out
     assert "merge check: host_tests failed (exit 1)" in out
+
+
+TIMED = "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt[local]"
+
+
+@pytest.mark.parametrize("others, code, runs", [([], 0, 1), (RED[:1], 0, 4)])
+def test_a_red_timing_test_is_told_and_never_counted(
+        tree, monkeypatch, tmp_path, capsys, others, code, runs):
+    runner = Again(_busy(), ["FAILED %s - late" % TIMED, *others,
+                             "%d failed, 9 passed in 5.00s" % (1 + len(others))])
+    got, out = _second(tree, monkeypatch, tmp_path, capsys, runner)
+    assert (got, len(runner.ran)) == (code, runs)
+    assert "merge check: timing test failed, not counted: " + TIMED in out
+    assert not any(TIMED in argv for _k, argv, _c, _e in runner.ran[1:])
 
 
 def test_a_calm_mac_gives_no_second_chance(tree, monkeypatch, tmp_path, capsys):

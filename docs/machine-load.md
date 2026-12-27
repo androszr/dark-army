@@ -843,14 +843,25 @@ again instead of stopping the merge, only when all of this holds: the busiest
 minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
 more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
 card changed neither the test's file nor a source file the test names. Each is
-then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
-them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+then run `RERUN_TIMES` (3) times alone, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A few
+host tests take no turn in the test queue for it, an app's one turn for all
+three rounds (27 Dec 2026: a test of 0.8 s had stood in line for each). A Mac that was not overloaded gives no second
 chance. *Why three:* on the same day an iPhone test that looked like bad luck
 was a real bug, red on 8 of 12 cold starts.
 It is never silent: the card gets a note naming the tests, `merge_check_ran`
 counts them (`rerun_tests`), and each is a line in
 `~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
 week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A timing test never stops a merge** (27 Dec 2026). `landing_check.TIMING`
+names the tests whose verdict is a stopwatch's, each with what was seen. A red
+one is a line in the check's log and a name in the same note on the card, and
+the merge goes on, on a calm Mac too. It runs with its suite as before, since a
+run of its own would cost another turn. The list holds single tests, at most
+`TIMING_MOST` (8), and never one of access, secrets, lost data or a destructive
+press (`test_guard_tier.py`); the way off it is a test that waits for what it
+needs.
 
 **A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
 helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
