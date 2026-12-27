@@ -154,7 +154,7 @@ size and position are remembered per screen. The **sidebar** lists every place:
 | **Terminals** (⌘3) | The terminals Dark Army hosts, each as a chat or as the raw screen. |
 | **Library** (⌘4) | Plans, plans to approve, and reports. |
 | **Projects** | Press one to see only its work on every page; **+** enrols a folder. |
-| **Team** | The Chief Agent, the Delivery Lead, Lead Agents, Support Agents and Scout, each a conversation of its own. |
+| **Team** | The Chief Agent, the Delivery Agent, Lead Agents, Support Agents and the Scout Agent, each a conversation of its own. |
 | **Autopilot** (⌘5), **History** (⌘6), **Testing Machines** (⌘8) | Goals under way; what finished runs cost; the other Macs that run Dark Army's tests. |
 
 The toolbar carries Back and Forward, the *need you* count with its list, the
@@ -320,7 +320,7 @@ sessions* off (Settings → **Board**) stops the ones that open a session.
 
 | What | When | What it can do | Its switch |
 |---|---|---|---|
-| **Scout's daily reading** | Once a day, after you first open Scout. Needs Dark Army's source folder on this Mac. | Reads his sources, opens him if he is closed and something is new, and he writes a brief. He can start up to ten deeper readings a day, each a card with its own session. He files a plan when you ask him, or by himself (one a day, three a week) with *Let Scout order a plan for a must-steal*, off by default. Only you start building it. | *Read every day* on Scout's page, on from the first opening |
+| **The Scout Agent's daily reading** | Once a day, after you first open the Scout Agent. Needs Dark Army's source folder on this Mac. | Reads his sources, opens him if he is closed and something is new, and he writes a brief. He can start up to ten deeper readings a day, each a card with its own session. He files a plan when you ask him, or by himself (one a day, three a week) with *Let the Scout Agent order a plan for a must-steal*, off by default. Only you start building it. | *Read every day* on the Scout Agent's page, on from the first opening |
 | **Daily analytics review** | Once a day, while Lead Agents is open and quiet | Files up to three Prep cards per project | *Review the numbers daily and suggest cards*, on, but idle until you add analytics credentials |
 | **Unused tool server hint** | When a session ends | Files one Prep card a day per project | *Suggest turning off unused tool servers*, on |
 | **Night maintenance** | At night | Opens a session per chore; each may file one Prep card a day | *Run maintenance at night*, off |
@@ -331,7 +331,7 @@ sessions* off (Settings → **Board**) stops the ones that open a session.
 | **Account hand-off** | A session's account runs out | Continues it on another account | Settings → **Accounts**, off |
 | **The queue and goals** | A place is free | Starts cards you already pressed Start on, and the steps of a goal you started. A running goal's own session gets a fixed line when there is news. | *Start queued cards automatically*, on; stopping the goal |
 | **Testing machines** | A test run of Dark Army itself starts and a Mac you added is free | Copies Dark Army's code to that Mac and runs the tests there | The machine's own switch on **Testing Machines** |
-| **The Delivery Lead's repairs** | While it is open and finds a small cause | Builds a fix to Dark Army itself, with no card, and puts it on main once a check passes. It never pushes. | *Delivery Lead: puts its own fixes on main*, off |
+| **The Delivery Agent's repairs** | While it is open and finds a small cause | Builds a fix to Dark Army itself, with no card, and puts it on main once a check passes. It never pushes. | *Delivery Agent: puts its own fixes on main*, off |
 | **The Chief Agent and his team** | While they are open | Get lines about what happened and answer them, which uses your usage. They can answer a card's question that its agent marked routine, before it reaches you. A quiet Lead is closed or cleared after ten minutes. | Close their tabs |
 
 ## The channel and the board tools

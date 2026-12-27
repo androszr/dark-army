@@ -49,7 +49,7 @@ decision that is really yours, it takes one tap:
 
 You can run every agent yourself. When there is more work than you want to
 steer, open a standing helper from the sidebar's **Team** list. None of them
-runs before you, or the Chief Agent, first open it. After that, Scout comes back
+runs before you, or the Chief Agent, first open it. After that, the Scout Agent comes back
 by himself once a day.
 
 | Who | What they do |
@@ -57,8 +57,8 @@ by himself once a day.
 | **Chief Agent** | The one you talk to. He knows the whole board, hands work to the others, starts cards, decides on Review & merge and tells you what happened. He never writes code. |
 | **Lead Agents** | Up to four conversations that do what he, or you, ask: file cards, start them, press Review & merge. |
 | **Support Agents** | Read your code and answer questions on a free model on your own Mac, through [Ollama](https://ollama.com). They spend no Claude usage, are slower and weaker, and cannot file or start cards. |
-| **Delivery Lead** | Watches where cards get stuck and tells the Chief Agent. It can also repair Dark Army's own tools, behind a switch that is off by default. |
-| **Scout** | Reads your chosen sources once a day and writes a short brief, on your Claude usage. Opening him the first time turns this on; *Read every day* on his page turns it off. Only you can start building a card he suggests. |
+| **Delivery Agent** | Watches where cards get stuck and tells the Chief Agent. It can also repair Dark Army's own tools, behind a switch that is off by default. |
+| **Scout Agent** | Reads your chosen sources once a day and writes a short brief, on your Claude usage. Opening him the first time turns this on; *Read every day* on his page turns it off. Only you can start building a card he suggests. |
 
 None of them answers a permission prompt for you, and none pushes your code
 unless you say so.
@@ -220,7 +220,7 @@ folder and cannot run your projects' tests.
 ## Safety in brief
 
 - By default every listener is on loopback. What Dark Army itself sends out is in
-  SECURITY.md: usage reads, short helper calls to your assistant, Scout's sources
+  SECURITY.md: usage reads, short helper calls to your assistant, the Scout Agent's sources
   once you have opened him, Dark Army's own code to testing machines you add, and
   anonymous usage counts once you add an analytics key. The agents and anything you deploy use the network as they need to.
 - The phone and away doors are off until you switch them on, and every frame
@@ -231,7 +231,7 @@ folder and cannot run your projects' tests.
   cards too, once you open them. Settings → **Board** → *Dark Army may start
   sessions* removes starting entirely.
 - Some things run by themselves:
-  - **Scout**, once you have opened him. Each day Dark Army reads his sources
+  - The **Scout Agent**, once you have opened him. Each day Dark Army reads his sources
     and, when something is new, opens him if he is closed. He writes a brief and
     can start up to ten deeper readings a day, each a card with its own session.
     He files a plan when you ask, or by himself behind a switch that is off.
@@ -259,7 +259,7 @@ What each part opens, sends and stores is in [SECURITY.md](SECURITY.md).
   agents building them, so you see where work waits.
 - **The Chief Agent beside every page.** Open his column and talk while you look
   at the board.
-- **Scout, the Delivery Lead and Testing Machines** joined the sidebar.
+- **The Scout Agent, the Delivery Agent and Testing Machines** joined the sidebar.
 - **Terminals as a chat.** Every terminal Dark Army hosts reads as a
   conversation; the raw screen is one press away.
 
