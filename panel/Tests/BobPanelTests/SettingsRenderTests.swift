@@ -468,7 +468,7 @@ final class SettingsRenderTests: XCTestCase {
         guard let out = environment["DARK_ARMY_LOOK_OUT"], !out.isEmpty else {
             throw XCTSkip("DARK_ARMY_LOOK_OUT is unset")
         }
-        NSApp.setActivationPolicy(.prohibited)
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let folder = URL(fileURLWithPath: out, isDirectory: true)
         try FileManager.default.createDirectory(at: folder,
                                                 withIntermediateDirectories: true)

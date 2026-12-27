@@ -101,7 +101,9 @@ def test_both_writing_surfaces_offer_the_button():
     for name in ("ComposerView.swift", "AnswerBox.swift"):
         source = (composer_text() if name == "ComposerView.swift"
                   else _read(PHONE / name))
-        assert "MicButton" in source, f"{name} offers no microphone"
+        # The answer box asks the look's `LookField` for one (`mic:`).
+        assert "MicButton" in source or 'mic: "answer:' in source, (
+            f"{name} offers no microphone")
         assert "DictationEngine.shared" in source or "dictation.stop()" in source
 
 

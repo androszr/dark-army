@@ -404,6 +404,20 @@ def test_the_diff_names_what_changed_and_what_is_urgent():
         {"session_id": "bob"}]}, skip={"bob"})
     lines, urgent = chief.diff(after, after, {}, wait)
     assert urgent and "NEEDS YOU: fixer (p)" in lines[0]
+    # One wait is told once; a new ask in it, or one gone and back, is told.
+    def told(before_asks, now_asks, prev=wait):
+        return bool(chief.diff(after, after, prev, wait, (), before_asks,
+                               now_asks)[0])
+    assert not told({"s": "q1"}, {"s": "q1"})
+    assert not told({}, {"s": "q1"}) and not told({"s": "q1"}, {})
+    assert told({"s": "turn"}, {"s": "p1"}) and told({"s": "q1"}, {"s": "q2"})
+    assert told({"s": "q1"}, {"s": "q1"}, prev={})
+    assert chief.ask_ids({"waiting": [
+        {"session_id": "a", "question": {"id": "q"}, "waiting_reason": "question"},
+        {"session_id": "b", "question": {"id": "q"}},
+        {"session_id": "c", "waiting_reason": "failure"},
+        {"session_id": "d"}]}, {"b": {"request_id": "p"}}) == {
+            "a": "q", "b": "p", "c": "failure"}
     worrying = chief.card_marks([_card("a", "in_progress", "worrying")])
     lines, urgent = chief.diff(after, worrying, {}, {})
     assert urgent and any("Worrying" in line for line in lines)

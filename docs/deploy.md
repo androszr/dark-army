@@ -534,7 +534,13 @@ closing it; once it is ended, the next pass offers DEPLOY and REVIEW & MERGE
 again, so a run stopped halfway (a `/clear`, a skipped step) is restarted with
 the same press that started it.
 
-**REVIEW & MERGE** (armed, then confirmed: "Review, fix and merge?") sends
+**A branch is one line on the Mac** (`DeployBranchLine`), a card line's own
+parts and height: its last commit's words, then its name and commits, quiet,
+and **Review & merge**, always drawn. What is cut, the hash and the folder are
+in the hover text and VoiceOver. The confirming question, the run and a
+refusal stand under the line.
+
+**Review & merge** (armed, then confirmed: "Review, fix and merge?") sends
 `branch_merge_start {root, branch}`. `start_branch_merge` takes a fresh
 reading and refuses unless the branch is one of its rows
 (`NOT_LISTED_REFUSAL`; a name off the wire is matched, never trusted) and the

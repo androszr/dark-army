@@ -345,7 +345,7 @@ def test_every_grid_menu_section_has_a_screen():
     """A Menu page with no screen name is counted as `other`, and only the
     simulator run used to notice. Off the grid and skipped: `usage`,
     `designSystem`. Off the grid and still checked: `fleet`.
-    Exempt: `accounts`, `maintenance`, `magpie`, the same three as
+    Exempt: `accounts`, `maintenance`, the same two as
     `testEveryTabMenuSectionAndSheetKindHasAScreen` in
     `ios/BobPhoneTests/PhoneAnalyticsTests.swift`; the two move together.
     """
@@ -355,7 +355,7 @@ def test_every_grid_menu_section_has_a_screen():
     sections = _swift_cases("ios/BobPhone/MenuView.swift", "MenuSection")
     assert {"history", "comm", "fleet"} <= set(sections)
     rules = (ROOT / "ios/BobPhone/PhoneAnalyticsRules.swift").read_text(encoding="utf-8")
-    skipped = {"usage", "designSystem", "accounts", "maintenance", "magpie"}
+    skipped = {"usage", "designSystem", "accounts", "maintenance"}
     unnamed = [
         raw for raw in sections
         if raw not in skipped
@@ -403,6 +403,15 @@ def test_refusal_and_the_new_save_event_are_admitted_only_as_listed():
     assert "refusal" not in clean("phone_retry_pressed", {"screen": "board"})
     assert clean("phone_save_merged", {"outcome": "merged"}) == {"outcome": "merged"}
     assert "outcome" not in (clean("phone_save_merged", {"outcome": "a title"}) or {})
+
+
+def test_a_discard_says_how_and_how_many_and_nothing_else():
+    clean = phone_analytics.clean_event
+    for how in ("one", "all", "undo"):
+        assert clean("phone_presses_discarded", {"how": how, "count": 3}) == {
+            "how": how, "count": 3}
+    forged = clean("phone_presses_discarded", {"how": "a title", "count": 3}) or {}
+    assert "how" not in forged
 
 
 def test_an_undone_press_says_which_kind_and_nothing_else():

@@ -32,6 +32,9 @@ enum CommandPalette {
         case view(String)
         /// An agent's row, opened as a click on it opens it.
         case agent(String)
+        /// A Lead Agents, Chief, Delivery Lead, Support or Scout conversation,
+        /// by its tab; `""` is the main one.
+        case conversation(String)
         /// A card, opened in the card window as a double click opens it.
         case card(id: String, root: String)
         /// One rail project shown alone; `""` is ALL.
@@ -60,6 +63,8 @@ enum CommandPalette {
         var name: String
         var project: String
         var state: String
+        /// The conversation's tab, for one of the standing agents.
+        var tab: String? = nil
     }
 
     struct CardFact: Equatable {
@@ -148,10 +153,12 @@ enum CommandPalette {
                          detail: "", shortcut: WindowCommands.glyph(.pickProject),
                          action: .moreProjects))
         for agent in agents {
-            out.append(Entry(id: "agent:\(agent.id)", group: .agents, title: agent.name,
+            out.append(Entry(id: agent.tab.map { "conversation:\($0)" } ?? "agent:\(agent.id)",
+                             group: .agents, title: agent.name,
                              detail: [agent.project, agent.state].filter { !$0.isEmpty }
                                 .joined(separator: " · "),
-                             shortcut: "", action: .agent(agent.id)))
+                             shortcut: "",
+                             action: agent.tab.map { .conversation($0) } ?? .agent(agent.id)))
         }
         for card in cards {
             out.append(Entry(id: "card:\(card.root)|\(card.id)", group: .cards,

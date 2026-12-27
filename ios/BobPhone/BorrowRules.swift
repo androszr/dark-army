@@ -52,8 +52,9 @@ enum BorrowRules {
         count == 1 ? "Delete 1 idea?" : "Delete \(count) ideas?"
     }
 
-    /// How many of the pressed ideas the reload now reads as planned.
+    /// How many of the pressed ideas a good reload no longer offers: the Mac
+    /// takes a planned idea off its list. An older Mac left it there, `planned`.
     static func confirmed(keys: [String], states: [String: String]) -> Int {
-        keys.filter { states[$0] == "planned" }.count
+        keys.filter { (states[$0] ?? "planned") == "planned" }.count
     }
 }

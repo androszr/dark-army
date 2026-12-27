@@ -1241,13 +1241,64 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return _stamped(seen, {"event": "compact"})
 
 
+    # A helper that waits inside a shell call holds its card for nothing:
+    # Claude Code wakes it when a background command exits
+    # (`docs/session-state-contract.md`, *A helper never waits in a shell
+    # call*).
+    _HEREDOC_RE = re.compile(
+        r"<<-?[ ]*(['\\"]?)(\\w+)\\1[^\\n]*\\n.*?^\\t*\\2$", re.M | re.S)
+    _AT_COMMAND = r"(?:^|[;&({\\n]|\\|\\||\\bdo\\b|\\bthen\\b|-c ['\\"])\\s*"
+    _LONG_SLEEP_RE = re.compile(
+        _AT_COMMAND + r"sleep\\s+(?:[3-9]\\d|\\d{3,}|\\d+[mh])(?![\\d.])")
+    _POLL_SLEEP_RE = re.compile(
+        _AT_COMMAND + r"sleep\\s+(?:[5-9]|\\d{2,})(?![\\d.])")
+    _LOOP_RE = re.compile(_AT_COMMAND + r"(?:until|while|for)\\s")
+    WAIT_REFUSAL = (
+        "Do not wait inside a shell call. For your own background command, "
+        "end your turn now: you are woken when it exits. For anything else, "
+        "run this same command with run_in_background: true and end your turn.")
+
+
+    def _waits_in_shell(command):
+        """Whether this shell text sleeps 30 s or more, or polls in a loop.
+        A heredoc's body is data. An over-long command is left alone."""
+        if "sleep" not in command or len(command) > 20000:
+            return False
+        text = _HEREDOC_RE.sub("", command)
+        if _LONG_SLEEP_RE.search(text):
+            return True
+        polls = list(_POLL_SLEEP_RE.finditer(text))
+        return bool(polls) and bool(_LOOP_RE.search(text[:polls[-1].end()]))
+
+
+    def _wait_refusal(hook, msg):
+        """The refusal for a helper's foreground wait, or None. Only for an
+        interactive Claude session's helper in an enrolled project: nobody
+        else is sure to be woken."""
+        if (msg.get("event") != "tool_use" or msg.get("tool_name") != "Bash"
+                or msg.get("provider") != "claude" or not msg.get("agent_id")
+                or not msg.get("key")
+                or os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "cli"):
+            return None
+        asked = _get(hook, "tool_input", "toolInput", default=None)
+        if not isinstance(asked, dict) or asked.get("run_in_background"):
+            return None
+        command = asked.get("command")
+        if not isinstance(command, str) or not _waits_in_shell(command):
+            return None
+        return json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": WAIT_REFUSAL}})
+
+
     # session_stats.quiet_report's rule, byte for byte in behaviour: a work
     # report or the close-out "left open" line as the last line, and neither
     # the bob-tldr nor the bob-actions marker. A parity test pins the two.
     _REPORT_RE = re.compile(r"^##[ \\t]+Work done[ \\t]*$", re.M)
     _LEFT_OPEN_RE = re.compile(r"^[ \\t>]*close-out: terminal left open\\b", re.M)
-    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*(.*?)\\s*-->", re.I | re.S)
-    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*(.*?)\\s*-->", re.I | re.S)
+    _TLDR_RE = re.compile(r"<!--\\s*bob-tldr:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
+    _ACTIONS_RE = re.compile(r"<!--\\s*bob-actions:\\s*((?:(?!<!--).)*?)\\s*-->", re.I | re.S)
 
 
     def _quiet_report(text):
@@ -1256,6 +1307,91 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         if not (_REPORT_RE.search(text) or left_open):
             return False
         return not (_TLDR_RE.search(text) or _ACTIONS_RE.search(text))
+
+
+    # session_stats.asks_person's rule, pinned the same way.
+    # What a closing message says when it wants something of the person. It
+    # never makes a turn quiet: anything it cannot tell reads as not asking.
+    _ASK_RE = re.compile(
+        r"[?\\uff1f]"
+        r"|\\b(?:shall|should|may|can|could) (?:i|we)\\b|\\b(?:do|would) you\\b"
+        r"|\\bwant me to\\b|\\blet me know\\b|\\btell me\\b|\\bplease\\b"
+        r"|\\bsay (?:the word|yes|so|go)\\b|\\b(?:up|over) to you\\b|\\bunless you\\b"
+        r"|\\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead|answer"
+        r"|reply|permission|confirmation|input)\\b"
+        r"|\\bneeds? you|(?<!\\bnothing )\\byou(?:['\\u2019]ll| will)? (?:need to|have to|must)\\b"
+        r"|\\bi(?: still| now| only)? (?:need|require)\\b"
+        r"|\\bawait(?:s|ing)?\\b|\\bwait(?:s|ing)? (?:for|on) (?:you|approval|the person"
+        r"|an? (?:yes|answer|reply|decision|go))"
+        r"|\\bi(?:['\\u2019]ll| will) wait (?:for you|here|until you)\\b|\\bstanding by\\b"
+        r"|\\b(?:when|once|until|before|after|if) you(?:['\\u2019]ve| have)?"
+        r" (?:decide|choose|confirm|approve|answer|reply|say|pick|tell|send|give|paste"
+        r"|sign|log|allow|grant)\\w*"
+        r"|\\b(?:when|once) you(?:['\\u2019]re| are)(?: ready)?\\b"
+        r"|\\b(?:confirm|approve|choose|decide)\\b|\\b(?:checks?|steps?|left) for you\\b"
+        r"|\\bfor you to\\b"
+        r"|\\bi(?:['\\u2019]m| am) (?:not sure|unsure)\\b", re.I)
+    # An order to the reader opening a line, a list item, a sentence or a clause.
+    # A word that is also a noun ("Test results") counts only before its object;
+    # a backtick stands for inline code ("Reply `go`").
+    _ORDER_RE = re.compile(
+        r"(?:^[ \\t>*_#+-]{0,12}(?:\\d{1,3}[.)] {1,3})?[*_]{0,2}"
+        r"|[.!:;)*\\u2014\\u2013-] {1,3}[*_]{0,2}"
+        r"|\\b(?:when|once|if|after|before|to) [^.,;:!\\n]{1,80}, )"
+        r"(?:(?:then|now|first|next|finally|just|so),? )?"
+        r"(?:(?:reply|answer|give|send|paste|click|tap|provide|grant|pick|visit"
+        r"|unlock|sign in|log in|make sure|go to|try) (?=[\\w`(])"
+        r"|(?:press|select|open|enter|type|hit|quit) (?=[*_]{0,2}(?-i:[A-Z`])"
+        r"|(?:the|an?|it|this|that|these|your|one|yes|no|go|ok|any|both|in|on|up)\\b)"
+        r"|(?:run|check|test|review|read|look|restart|reload|install|allow|connect"
+        r"|scan|turn|switch|copy|verify|start|stop|close|use|put|say|ask|set|fill"
+        r"|rerun|retry|refresh|upload|download|delete|update|decide|plug|pair|wait) "
+        r"(?=`|(?:the|an?|it|this|that|these|those|them|your|one|each|both|me|us|on|off"
+        r"|in|at|to|into|out|up|again|for|whether|if|how|which|what|with|yes|no|any"
+        r"|all)\\b))", re.I | re.M)
+    # A Lead's question to the Chief Agent (`chief.ASK_MARKER`) is not the person's.
+    _FOR_CHIEF_RE = re.compile(
+        r"^[ \\t>*_#]{0,12}question for the chief agent\\b", re.I | re.M)
+    _CODE_RE = re.compile(r"`[^`]+`")
+    _ADDRESS_RE = re.compile(r"https?://\\S+")
+    _QUOTED_RE = re.compile(r"\\u201c[^\\u201c\\u201d]*\\u201d")
+
+
+    def _plain_words(text):
+        out, held, fenced = [], [], False
+        for line in text.splitlines():
+            bare = line.strip()
+            if fenced:
+                held.append(line)
+                if bare == "```":
+                    held, fenced = [], False
+            elif bare.startswith("```"):
+                held, fenced = [line], True
+            else:
+                out.append(line)
+        said = []
+        for line in out + held:
+            if line.count("`") % 2 == 0:
+                line = _CODE_RE.sub(" ` ", line)
+            line = _ADDRESS_RE.sub(
+                lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\\"").endswith("?")
+                else " ", line)
+            parts = line.split('"')
+            if len(parts) % 2:
+                line = " ".join(parts[::2])
+            said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
+        return "\\n".join(said).strip()
+
+
+    def _wants(said) -> bool:
+        return bool(_ASK_RE.search(" ".join(said.split())) or _ORDER_RE.search(said))
+
+
+    def _asks_person(text) -> bool:
+        if not isinstance(text, str) or _FOR_CHIEF_RE.search(text):
+            return False
+        return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
+                    or _wants(_plain_words(text)))
 
 
     def _on_stop(hook, seen):
@@ -1270,6 +1406,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         last = _get(hook, "last_assistant_message", "lastAssistantMessage")
         if isinstance(last, str) and last:
             extra["quiet_report"] = _quiet_report(last)
+            extra["asks_person"] = _asks_person(last)
         return _card(seen, "Stop", "Waiting for input", extra or None)
 
 
@@ -1554,6 +1691,11 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
                 delivered = True
         except (OSError, ValueError):
             pass
+
+        refusal = _wait_refusal(hook, msg)
+        if refusal:
+            print(refusal)
+            return
 
         # Ask for the TL;DR and the completion report only when someone just
         # took delivery: no daemon means no row, and a standing instruction to

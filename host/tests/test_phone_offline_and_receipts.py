@@ -193,7 +193,7 @@ def test_a_stuck_receipt_stays_listed():
     body = receipts[start:start + 700]
     assert "finishedStates" in body
     assert ".stuck" not in body
-    assert 'PENDING (' in _text("ProfileView.swift")
+    assert "PressQueueRows(" in _text("PhoneTopBar.swift")
     assert "RETRY" in _text("ProfileView.swift")
     assert "DISCARD" in _text("ProfileView.swift")
 
@@ -224,8 +224,9 @@ def test_both_stores_are_dropped_on_an_unpair():
     plus the conversation cache."""
     client = _text("Client.swift")
     start = client.index("private func forgetPairing()")
-    body = client[start:start + 1500]
+    body = client[start:client.index("\n    }\n", start)]
     assert "cardCache.forget()" in body
+    assert "heldLeftOut = []" in body
     assert "conversationCache.forget()" in body
     assert "readMemo.forget()" in body
     assert "receipts.forget()" in body

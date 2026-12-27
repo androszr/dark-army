@@ -34,6 +34,32 @@ enum BotAccessRules {
         return "on until " + AwaySpan.until(until, now: now)
     }
 
+    /// How long one timed position lasts, in seconds; `nil` for the others.
+    static func seconds(of mode: String) -> Double? {
+        switch mode {
+        case "1h": return 3600
+        case "6h": return 6 * 3600
+        case "24h": return 24 * 3600
+        default: return nil
+        }
+    }
+
+    /// Time left of a running timed grant, or `nil` where no timer runs.
+    static func timeLeft(mode: String, until: Double, now: Double) -> String? {
+        guard timed.contains(mode), until > now else { return nil }
+        let left = Int((until - now).rounded(.up))
+        let minutes = max(1, (left + 59) / 60)
+        if minutes < 60 { return "\(minutes) min" }
+        let rest = minutes % 60
+        return rest == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(rest) min"
+    }
+
+    /// The share of a running timer still to go, 0 to 1; `nil` with no timer.
+    static func share(mode: String, until: Double, now: Double) -> Double? {
+        guard let total = seconds(of: mode), until > now else { return nil }
+        return min(1, max(0, (until - now) / total))
+    }
+
     /// Whether a menu choice is a press worth sending: a position this
     /// build offers that differs from the one the Mac publishes now.
     static func shouldPost(chosen: String, published: String) -> Bool {

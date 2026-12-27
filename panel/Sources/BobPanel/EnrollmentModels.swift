@@ -159,6 +159,43 @@ struct InboxAcks: Decodable, Hashable {
     }
 }
 
+/// The one need-you number (`needs_you`), counted by the daemon.
+/// `available` is stated; an older daemon sends no section.
+struct NeedsYouSection: Decodable, Hashable {
+    struct Project: Decodable, Hashable {
+        var name = ""
+        var count = 0
+
+        enum CodingKeys: String, CodingKey { case name, count }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            name = c.value(.name, "")
+            count = c.value(.count, 0)
+        }
+    }
+
+    var available = false
+    var count = 0
+    var macOnly = 0
+    var projects: [Project] = []
+
+    enum CodingKeys: String, CodingKey {
+        case available, count, projects
+        case macOnly = "mac_only"
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = c.value(.available, false)
+        count = c.value(.count, 0)
+        macOnly = c.value(.macOnly, 0)
+        projects = c.value(.projects, [])
+    }
+}
+
 struct InboxAckRecord: Decodable, Hashable {
     var key = ""
     var kind = ""

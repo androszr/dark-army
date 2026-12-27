@@ -27,11 +27,15 @@ def test_the_agent_decodes_both_keys_with_defaults():
 
 
 def test_the_box_is_gated_on_the_flag_and_presses_the_verb():
-    view = _read("AgentDetailView.swift")
-    assert "if agent.canSwitchLocal" in view
-    assert "switchLocalBox" in view
-    assert "press(.switchLocal, action: PhoneActions.switchLocal" in view
-    assert "agent.switchLocalOffer" in view
+    rule = _read("NeedsYouView.swift")
+    assert "if agent.canSwitchLocal { verbs.append(.switchLocal) }" in rule
+    assert "case .switchLocal: return PhoneActions.switchLocal" in rule
+    sheet = _read("AgentSheetViews.swift")
+    offers = sheet.split("private var limitOffers", 1)[1].split("private var latest", 1)[0]
+    assert "if agent.canSwitchLocal" in offers
+    assert "offer(agent.switchLocalOffer, verb: .switchLocal)" in offers
+    assert "AgentPresses.shared.press(verb" in _read("AgentDetailView.swift")
+
 
 
 def test_needs_you_offers_it_on_the_flag_and_appends_the_case():

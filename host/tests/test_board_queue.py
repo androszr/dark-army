@@ -8,10 +8,13 @@ is the only honest place to assert "no terminal opened".
 """
 
 import asyncio
+import json
 import time
+import types
 
 import pytest
 
+from dark_army_daemon import api_server
 from dark_army_daemon import board_queue
 from dark_army_daemon import daemon_board
 
@@ -916,6 +919,18 @@ async def test_a_fresh_press_still_queues_behind_an_already_queued_card(
     assert detail.startswith("Queued —")
     assert opened == [], "a press may not jump the queue"
     assert store.get(pressed["id"])["queue_state"] == "queued"
+    # The phone is told the press worked; a repeat says so too, and a real
+    # refusal never does (`ApiServer._board_action`).
+    again = (await d.dispatch_card(pressed["id"]))[1]
+    for words, queued in ((detail, True), (again, True), ("no such card", None)):
+        async def start(_by, _start, _ids, words=words):
+            return False, words
+        door = types.SimpleNamespace(
+            _person_starts=start, _daemon=d,
+            _MERGE_PRESSES=api_server.ApiServer._MERGE_PRESSES)
+        status, _ctype, body = await api_server.ApiServer._board_action(
+            door, "board_dispatch", {"card_id": pressed["id"]}, by="phone")
+        assert status == 409 and json.loads(body).get("queued") is queued
 
 
 # --- the dial --------------------------------------------------------------

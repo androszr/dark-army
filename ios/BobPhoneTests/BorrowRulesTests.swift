@@ -26,6 +26,8 @@ final class BorrowRulesTests: XCTestCase {
         let keys = ["a", "b"]
         XCTAssertEqual(BorrowRules.confirmed(keys: keys, states: ["a": "planned", "b": "planned"]), 2)
         XCTAssertEqual(BorrowRules.confirmed(keys: keys, states: ["a": "planned", "b": "open"]), 1)
-        XCTAssertEqual(BorrowRules.confirmed(keys: keys, states: [:]), 0)
+        XCTAssertEqual(BorrowRules.confirmed(keys: keys, states: [:]), 2,
+                       "the Mac takes a planned idea off its list")
+        XCTAssertEqual(BorrowRules.confirmed(keys: keys, states: ["a": "open", "b": "open"]), 0)
     }
 }

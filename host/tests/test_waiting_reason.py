@@ -253,6 +253,8 @@ def test_a_row_the_hysteresis_holds_back_is_not_counted_twice(monkeypatch):
     push()
     settle()
     _drive(d, IDLE)
+    assert _waiting(d.detailed_snapshot())      # a reminder moves nothing
+    _drive(d, STOP)
     assert not _waiting(d.detailed_snapshot())  # the veto this test is about
     push()
     settle()

@@ -344,28 +344,19 @@ final class PhoneRedrawSpeedTests: XCTestCase {
 }
 
 
-/// A failed ask over a held week says so above the week; with nothing held
-/// the line stands alone; an ask in flight or a landed one shows no line.
-final class HistoryWeekFailurePlaceTests: XCTestCase {
-    func testAFailedAskOverAHeldWeekSitsAboveIt() {
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
-                                                askFailed: true, loading: false), .aboveHeldWeek)
-    }
-
-    func testNothingHeldAndAskedShowsTheLineAlone() {
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: true,
-                                                askFailed: true, loading: false), .alone)
-    }
-
-    func testNoLineWhileAskingOrAfterALandedAsk() {
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
-                                                askFailed: true, loading: true), .none)
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: true,
-                                                askFailed: true, loading: true), .none)
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: true, asked: true,
-                                                askFailed: false, loading: false), .none)
-        XCTAssertEqual(HistoryWeekFailure.place(hasPicture: false, asked: false,
-                                                askFailed: false, loading: false), .none)
+/// History's insights decode, as the Month and 3 months pages read them.
+final class HistoryInsightsDecodeTests: XCTestCase {
+    func testAHeldWeekStaysUnderAFailedAskAndNothingHeldFails() {
+        var held = Fetched<String>()
+        held.hold("week", isEmpty: { _ in false })
+        held.take(nil, isEmpty: { _ in false })
+        XCTAssertEqual(held.value, "week")
+        guard case .shown(_, let old) = held.state else { return XCTFail("the copy left") }
+        XCTAssertNotNil(old, "a failed ask over a held copy draws its line")
+        var nothing = Fetched<String>()
+        nothing.take(nil, isEmpty: { _ in false })
+        XCTAssertNil(nothing.value)
+        XCTAssertEqual(nothing.state, .failed(reason: FetchedRule.noAnswer))
     }
 
     // MARK: - History's insights

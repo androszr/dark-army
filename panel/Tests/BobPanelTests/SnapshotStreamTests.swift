@@ -61,6 +61,7 @@ final class SnapshotStreamTests: XCTestCase {
         (.enrollment, "enrollment", #"{"available": true, "enrolled": []}"#),
         (.devices, "devices", #"{"available": true, "devices": []}"#),
         (.inbox, "inbox", #"{"available": true, "acks": []}"#),
+        (.needsYou, "needs_you", #"{"available": true, "count": 2}"#),
         (.security, "security", #"{"available": true, "alerts": []}"#),
         (.mission, "mission", #"{"available": true, "alive": false}"#),
         (.power, "power", #"{"available": true, "present": true, "percent": 40}"#),
@@ -224,7 +225,7 @@ final class SnapshotStreamTests: XCTestCase {
         {"generated_at": 42, "counts": {}, "notifications": [],
          "agents": {"running":[]}, "signals": [], "mesh": [], "collaboration": {"version":1,"available":false},
          "permissions": [], "board": {}, "enrollment": {}, "devices": {}, "inbox": {},
-         "security": {}, "mission": {}, "power": {}, "vitals": {},
+         "needs_you": {}, "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
          "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}, "local_split": {},
          "factory": {}, "work_road": {}, "magpie": {}}

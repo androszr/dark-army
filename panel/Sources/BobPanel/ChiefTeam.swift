@@ -145,6 +145,8 @@ struct ChiefTeamPanel: View {
     /// The sessions that need the person: the panel's `inAttention`.
     let needsYou: Set<String>
     let sessionCards: [String: BoardCard]
+    /// The words of the last refused press, by session id.
+    var refusals: [String: String] = [:]
     let onPress: (FleetTile) -> Void
     /// `⌗` and `↗`, by session id.
     let onShowCard: (String) -> Void
@@ -161,7 +163,7 @@ struct ChiefTeamPanel: View {
     private var sections: [FleetTiles.Section] {
         FleetTiles.build(agents: snapshot.agents, mission: snapshot.mission,
                          cards: snapshot.board.cards, sessionCards: sessionCards,
-                         needsYou: needsYou)
+                         needsYou: needsYou, refusals: refusals)
     }
 
     /// As tall as its tiles: the column scrolls it with the question queue

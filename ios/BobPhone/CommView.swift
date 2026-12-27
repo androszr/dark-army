@@ -254,7 +254,7 @@ struct CommView: View {
     /// Which page each session has served, kept across a relaunch so words
     /// the Mac refused are still in that page's chat.
     private static let pageHomesKey = "chat_page_homes"
-    private static var pageHomes: [String: String] {
+    static var pageHomes: [String: String] {
         UserDefaults.standard.dictionary(forKey: pageHomesKey) as? [String: String] ?? [:]
     }
 
@@ -287,7 +287,8 @@ struct CommView: View {
             return "unreachable"
         }
         if receipt.lastError == ReceiptLedger.tooOldLine { return "too_old" }
-        return receipt.state == .refused ? "refused" : "unreachable"
+        // A refusal nobody read yet is `.stuck` in the Mac's own words.
+        return receipt.statusWord == "REFUSED" ? "refused" : "unreachable"
     }
 
     /// Try again on a bubble that did not go.

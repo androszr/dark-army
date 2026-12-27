@@ -251,7 +251,11 @@ final class ChatJumpTests: XCTestCase {
     /// own call is made as the button makes it with it on.
     func testWithReducedMotionTheEndIsThereInTheNextFrame() throws {
         let chat = try open(120)
+        // A slow machine is still opening the chat after `open`'s wait; its
+        // rest is the end itself, not where it stood on the way there.
+        turn(0) { abs(gap(chat.scroll)) <= 1 }
         let rest = gap(chat.scroll)
+        XCTAssertEqual(rest, 0, accuracy: 1, "a fresh chat stands short of its end")
         showEarlier(chat, rows: 90)
         let keeper = try XCTUnwrap(all(ChatPlaceProbe.View.self, in: chat.view).first?.keeper)
         keeper.jumpToEnd(reduced: true)
@@ -392,6 +396,7 @@ final class ChatJumpTests: XCTestCase {
                 let text = try XCTUnwrap(all(CyberTextView.self, in: chat.view).first)
                 XCTAssertTrue(text.becomeFirstResponder())
                 turn(1.0) { ChatChrome.shared.fieldOwner == "lead" }
+                XCTAssertEqual(ChatChrome.shared.fieldOwner, "lead", "the field has no caret")
                 stand(chat, at: 0)
                 hold(chat.client, turns(62), reset: false)
                 let label = CommChat.newestLabel(unseen: 2, needsOK: false)
@@ -404,10 +409,14 @@ final class ChatJumpTests: XCTestCase {
                 assertClear(button, of: try XCTUnwrap(mark("field", chat), what), what)
                 XCTAssertGreaterThanOrEqual(button.minX, 0, what)
                 XCTAssertLessThanOrEqual(button.maxX, width + 0.5, what)
+                // The app has one lead's page. This one's late blur would
+                // take the caret's owner from the next, so it goes first.
                 chat.window.endEditing(true)
-                turn(0.3)
-                ChatChrome.shared.fieldOwner = ""
-                ChatChrome.shared.jumpLabel = ""
+                turn(0.3) { ChatChrome.shared.fieldOwner.isEmpty }
+                XCTAssertEqual(ChatChrome.shared.fieldOwner, "", what)
+                chat.window.rootViewController = nil
+                chat.window.isHidden = true
+                turn(0.1)
             }
         }
     }

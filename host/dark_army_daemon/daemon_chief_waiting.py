@@ -109,7 +109,7 @@ class ChiefWaitingMixin:
             # Nothing to number, so there is nothing to hold still.
             self.__dict__.pop("_chief_waiting_list", None)
             self._chief_waiting_shown(0, snoozed, "first")
-            text = chief_waiting.NOTHING
+            text = chief.waiting_line((), *self.open_asks_for_person())
             return True, text + (f" {snoozed} snoozed." if snoozed else "")
         start = listed["shown"]
         page = listed["entries"][start:start + chief_waiting.PAGE]

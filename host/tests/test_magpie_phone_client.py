@@ -63,9 +63,9 @@ def test_a_link_is_queued_and_the_screen_refreshes_on_appear():
     assert "post(action: PhoneActions.magpieAdd" not in screen
     assert "client.enqueue(action: PhoneActions.magpieAdd" in screen
     assert "client.magpieRecent" in screen
-    # On appear and on the ten-second loop, beside the ask's own two; never
-    # `refreshNow`, whose spinner belongs to a person's pull.
-    assert screen.count("client.refreshAfterWrite()") == 4
+    # On appear, on the ten-second loop, on Check again and beside the ask's
+    # own two; never `refreshNow`, whose spinner belongs to a person's pull.
+    assert screen.count("client.refreshAfterWrite()") == 5
     assert "refreshNow" not in screen
     assert "10_000_000_000" in screen
     assert "Checking with the Mac" in screen
@@ -92,9 +92,9 @@ def test_the_phone_keeps_its_copy_behind_the_face_gate_and_before_each_lock():
 
 def test_discard_in_the_profile_list_goes_through_recent():
     profile = _read("ProfileView.swift")
-    # Discard asks once: the id is read at the press, the sheet's button sends.
-    assert "let id = receipt.id" in profile
-    assert "client.discardUnlessGone(id, asked: asked)" in profile
+    # One tap: the state the row was drawn with goes along, so a press the Mac
+    # has since taken is never dropped as unsent.
+    assert "receipt.id, asked: receipt.state)" in profile
     client = _read("Client.swift")
     gone = client.split("func discardUnlessGone(", 1)[1].split("\n    }\n", 1)[0]
     assert "discardPress(id)" in gone

@@ -75,12 +75,7 @@ ALLOWED = {
         "the reconnect countdown reflows",
     ("ComposerView.swift", ".lineLimit(5...)"):
         "`5...` is a minimum, not a cap: it reserves five lines and grows",
-    ("AnswerBox.swift", ".lineLimit(5...)"):
-        "the same minimum on the answer field",
-    ("CommView.swift", ".lineLimit(1...)"):
-        "the Comm chat composer's minimum — one line of room that grows, a "
-        "minimum and never a cap; a messaging field starts one line high",
-    ("AgentDetailView.swift", ".lineLimit(1)"):
+    ("AgentFactsView.swift", ".lineLimit(1)"):
         "the cast quote on Details, under the origin lines, is a "
         "one-line caption shrinking to 0.7 before it truncates; it is "
         "flavour, never the agent's own words "
@@ -134,7 +129,7 @@ AT_MOST = ("Theme.swift", "FleetView.swift", "BrandBar.swift")
 SHEET_HEADERS = (
     ("CardStateViews.swift", 'Text(title.isEmpty ? "untitled" : title)'),
     ("WorkRecordView.swift", "Text(current.path)"),
-    ("AgentDetailView.swift", "Text(nickname)"),
+    ("AgentSheetViews.swift", "Text(name)"),
     ("CatchUpView.swift", "Text(item.title)"),
 )
 
@@ -333,4 +328,3 @@ def test_the_minimums_were_not_touched():
     """`5...` reserves height and caps nothing. `test_phone_field_wells.py`
     counts them; this states why they are on ALLOWED."""
     assert _read(PHONE / "ComposerView.swift").count("lineLimit(5...)") == 1
-    assert _read(PHONE / "AnswerBox.swift").count("lineLimit(5...)") == 1
