@@ -585,8 +585,11 @@ async def test_the_grok_confirmation_poll_does_not_hold_the_lane(world, monkeypa
     state = {"pending": True}
     monkeypatch.setattr(grok_events, "permission_pending",
                         lambda path: state["pending"])
+    monkeypatch.setattr(grok_events, "permission_request_mark",
+                        lambda path: "mark-1")
     d._permission_requests["r1"] = {"via": "grok", "session_id": "s1",
-                                    "events_path": "x"}
+                                    "events_path": "x",
+                                    "ask_mark": "mark-1"}
     answer = asyncio.ensure_future(d.answer_permission("r1", "allow"))
     await asyncio.sleep(0.1)
     assert writes == ["1"] and not answer.done()

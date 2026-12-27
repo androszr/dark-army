@@ -165,6 +165,7 @@ struct PanelView: View {
     /// The Scouting page's list, ticks and add field, and its Refresh.
     @State private var scouting = ScoutingPageState()
     @State private var scoutingReload = 0
+    @State private var scoutOpening = false
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
     /// neighbour cannot slide the highlight onto someone else.
@@ -203,23 +204,6 @@ struct PanelView: View {
     /// leaves it whenever it is unfolded or the row is opened afresh, so the
     /// memo is only ever one click old.
     @State private var folding: Set<String> = []
-    /// The list body's real content height, measured inside the scroll view.
-    ///
-    /// The row constants in `PanelMetrics` are one number each for a row that
-    /// may carry a reply bar, a wrap-up strip, a card, a permission bar and a
-    /// message of any length, so the estimate was wrong in both directions:
-    /// an unfolded row scrolled inside a window with half a screen free under
-    /// it, and folding it back left the window shorter than the row it was
-    /// drawing. Measured here rather than guessed there — the content's width
-    /// is fixed, so its height does not depend on the height the scroll view
-    /// is given, which is what keeps this out of the measure-A-to-size-A loop
-    /// the height path was written to avoid. Zero whenever the body is not a
-    /// list; `PanelMetrics` falls back to the estimate then.
-    @State private var listMeasured: CGFloat = 0
-    /// Each rail band's measured content height, keyed by its section —
-    /// `processBand`'s `listMeasured`, one per Active / Recently finished /
-    /// Abandoned list.
-    @State private var bandMeasured: [PanelSection: CGFloat] = [:]
     /// Which rows the dwell is still holding in the attention section — a
     /// **membership set, not a clock**. See `inAttention` for why leaving is
     /// delayed and arriving is not, and `stamps` for why the times are kept
@@ -347,6 +331,15 @@ struct PanelView: View {
     /// The row verbs and their arm-then-confirm gate, shared by mouse and
     /// keyboard. See `RowActions` for why this is not row state.
     @StateObject private var actions = RowActions()
+    /// The terminal tabs' open question, rename and refusal: the agents' row
+    /// and Lead Agents' (`TerminalTabRow`).
+    @StateObject private var sessionDesk = TerminalTabDesk()
+    @StateObject private var leadDesk = TerminalTabDesk()
+    /// The names a person gave terminal tabs on this Mac.
+    @State private var tabNames = PanelPlacement.terminalTabNames()
+    /// `MissionTabChoice`, mirrored so the toolbar and ⌘W follow it.
+    @State private var leadSelected = ""
+    @State private var leadFlipped = false
     /// Who holds the keyboard among the Dashboard's answer cards.
     @StateObject private var askBand = AskBandState()
 
@@ -675,6 +668,10 @@ struct PanelView: View {
     /// listed only where it lives. A filter is a request to see matches, so
     /// it replaces the tab slice.
     private var processRows: [SectionRow] {
+        // On the Agents page the arrows walk what it draws.
+        if nav.spot.place == .sessions {
+            return agentGroups.filter { !isCollapsed($0.section) }.flatMap(\.rows)
+        }
         if !filter.isEmpty {
             return byStart(matchingLive) + filterRecordRows
         }
@@ -692,7 +689,7 @@ struct PanelView: View {
 
     /// The selected project tab's three slices, or nil when a filter or no
     /// tab means the flat list. One computation feeding both `processRows`
-    /// and the grouped rendering in `processSplit`, so the rows drawn and the
+    /// and the Map's rows (`mapRows`), so the rows drawn and the
     /// rows the keyboard walks can never disagree — a collapsed footer's rows
     /// are out of both.
     private var tabSlices:
@@ -737,7 +734,8 @@ struct PanelView: View {
             sidebar: { sidebar(needs: needs) },
             toolbar: { toolbar(needs: needs) },
             banners: { WindowBanners(client: client, openRefusal: sidebarFolded
-                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.support] ?? ""
+                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.delivery]
+                                  ?? nav.agentNotes[.support] ?? ""
                               : "") },
             content: { content(needs: needs) },
             column: { chiefColumn() })
@@ -783,6 +781,7 @@ struct PanelView: View {
             client: client, board: board,
             place: nav.spot.place, folded: sidebarFolded, needs: needs,
             terminalCount: scopedTerminalEntries.count,
+            agentCount: AgentsPageRules.inScope(liveRows, projects: boardMirror.projectFilter).count,
             // The window buttons do not scale with the panel's text size.
             topInset: 44 / PanelScale.factor(client.context.settings.panelScale) - 8,
             onPlace: { goPlace($0, via: .chip) },
@@ -854,6 +853,11 @@ struct PanelView: View {
                     pick: { library.show(LibrarySource.named($0)) })
             }
         default: bar.search = .find
+        }
+        if WindowPlace.agents.contains(place) {
+            bar.segments = [("chat", "Chat"), ("terminal", "Terminal")]
+            bar.segment = Binding(get: { leadShowsChat ? "chat" : "terminal" },
+                                  set: { showLeadChat($0 == "chat") })
         }
         if !shown.isEmpty {
             bar.buttons = [LookBarButton(id: "show_all", symbol: "rectangle.stack",
@@ -998,7 +1002,13 @@ struct PanelView: View {
         .onReceive(navigationRequests, perform: receiveNavigation)
         .onAppear { prepareNav() }
         .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
+        .modifier(TerminalTabSync(
+            closable: closableTab,
+            asking: sessionDesk.question != nil || leadDesk.question != nil,
+            keys: keys, publish: { publishCommandState() }))
+        .onReceive(MissionTabChoice.shared.$flipped) { leadFlipped = $0 }
         .onReceive(MissionTabChoice.shared.$selected) { id in
+            leadSelected = id
             if missionPlace(for: id) == .leads { lastLeadTab = id }
             if terminalsMission { nav.follow(missionPlace(for: id)) }
         }
@@ -1481,6 +1491,8 @@ struct PanelView: View {
             adhocRefusal = ""
             adhocSheetShown = true
             PanelAnalytics.track("new_terminal_opened", ["place": "top_bar"])
+        case .closeTerminal:
+            askToCloseShownTab()
         case .closeWindow:
             mainWindow?.performClose(nil)
         case .minimise:
@@ -1520,6 +1532,24 @@ struct PanelView: View {
         case .leads:
             let chosen = MissionTabChoice.shared.selected
             openMissionTab(missionPlace(for: chosen) == .leads ? chosen : "")
+        case .delivery:
+            PanelAnalytics.track("delivery_opened", ["surface": "palette"])
+            if let tab = ProjectRailRules.deliveryTab(in: client.snapshot.mission) {
+                openMissionTab(tab.id)
+            } else {
+                nav.agentNotes[.delivery] = nil
+                Task { @MainActor in
+                    let result = await client.deliveryOpen()
+                    guard result.ok else {
+                        nav.agentNotes[.delivery] = result.detail.isEmpty
+                            ? DeliveryLead.refusedNote : result.detail
+                        return
+                    }
+                    let id = result.detail
+                    await client.awaitMissionTab(id)
+                    openMissionTab(id)
+                }
+            }
         case .support:
             if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
@@ -1537,6 +1567,13 @@ struct PanelView: View {
                     openMissionTab(id)
                 }
             }
+        case .scout:
+            if let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission) {
+                openMissionTab(tab.id)
+            } else {
+                nav.go(.scout)
+                openScout()
+            }
         case .terminals:
             aimTerminals(at: selected)
             nav.go(.terminals)
@@ -1546,6 +1583,76 @@ struct PanelView: View {
         default:
             nav.go(place)
         }
+    }
+
+    /// Open Scout's conversation beside his list, which shows meanwhile.
+    private func openScout() {
+        guard !scoutOpening else { return }
+        scoutOpening = true
+        nav.agentNotes[.scout] = nil
+        Task { @MainActor in
+            defer { scoutOpening = false }
+            let result = await client.scoutOpen()
+            guard result.ok else {
+                nav.agentNotes[.scout] = result.detail.isEmpty
+                    ? "Scout could not be opened." : result.detail
+                return
+            }
+            let id = result.detail
+            await client.awaitMissionTab(id)
+            // His daily reading may just have been switched on.
+            scoutingReload += 1
+            if nav.spot.place == .scout { openMissionTab(id) }
+        }
+    }
+
+    /// One Lead Agents, Chief Agent, Support Agents or Scout conversation.
+    private var missionColumn: some View {
+        // The terminal alone, full width: the
+        // composer rail beside it is gone (30 Nov
+        // 2026) — the terminal is where you type.
+        MissionTerminalColumn(
+            client: client,
+            onInputFocus: { setStripEditing($0) },
+            onTerminalFocus: { keys.terminalFocused = $0 },
+            answers: { missionAnswers($0) },
+            covered: dashboardOpen,
+            onChief: { openChiefFromBanner(surface: "column") },
+            onRenaming: { keys.tabRenaming = $0 },
+            onKeyboard: { keys.tabRowFocused = $0 },
+            desk: leadDesk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Scout's place: his conversation and the Scouting list beside it.
+    private var scoutPlace: some View {
+        ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
+                   note: scoutOpening ? "Opening Scout." : nav.agentNotes[.scout] ?? "",
+                   onOpen: { openScout() },
+                   chat: { missionColumn },
+                   ideas: { scoutingList })
+    }
+
+    private var scoutingList: some View {
+        ScoutingPane(client: client, page: scouting,
+                     loadKey: scoutingLoadKey,
+                     onRefresh: { scoutingReload += 1 },
+                     onBoard: { goBack() },
+                     boardTitle: backTitle,
+                     onOpenCard: { id in
+                         if let card = client.snapshot.board.cards
+                             .first(where: { $0.id == id }) {
+                             board.openEditor(card, client: client)
+                         } else {
+                             // A card the live board no longer
+                             // carries: read it whole.
+                             Task { @MainActor in
+                                 if let card = await client.boardCard(id) {
+                                     board.openEditor(card, client: client)
+                                 }
+                             }
+                         }
+                     })
     }
 
     /// The place a picked agent opens on, decided before the move so the
@@ -1561,6 +1668,8 @@ struct PanelView: View {
         let mission = client.snapshot.mission
         if ProjectRailRules.isChief(tab, mission: mission) { return .chief }
         if ProjectRailRules.isSupport(tab, mission: mission) { return .support }
+        if ProjectRailRules.isScout(tab, mission: mission) { return .scout }
+        if ProjectRailRules.isDelivery(tab, mission: mission) { return .delivery }
         return .leads
     }
 
@@ -1570,7 +1679,12 @@ struct PanelView: View {
     }
 
     private func prepareNav() {
-        nav.isListed = { [client] id in client.snapshot.agents.row(session: id) != nil }
+        nav.isListed = { [client] id in
+            let agents = client.snapshot.agents
+            // The Agents page opens an abandoned one too.
+            return agents.row(session: id) != nil
+                || agents.abandoned.contains { $0.sessionId == id }
+        }
         if nav.moves == 0 { openWhereItBelongs() }
         publishCommandState()
     }
@@ -1589,7 +1703,8 @@ struct PanelView: View {
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
-            pageKeys: nav.spot.place == .library, pageCovered: pageCovered)
+            pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
+            closableTab: closableTab)
     }
 
     /// Everything that follows a move, however it was made.
@@ -1694,7 +1809,10 @@ struct PanelView: View {
         let cards = client.snapshot.board.cards
             .filter { $0.isScout && $0.prompt.hasPrefix("Scouting page: ") }
             .map { "\($0.id):\($0.column):\($0.linkState):\($0.dispatchError.isEmpty)" }
-        return "\(scoutingReload)\u{1}" + cards.sorted().joined(separator: "\u{1}")
+        // His round ending is when a new day's ideas are on the list.
+        let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission)?.sessionId ?? ""
+        let his = client.snapshot.agents.row(session: tab)?.1 ?? ""
+        return "\(scoutingReload)\u{1}\(his)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
     /// The Library's page.
@@ -1760,6 +1878,7 @@ struct PanelView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg)
             }
+            if case .agents = workspacePane { agentsPage }
             if case .reports = workspacePane {
                 library(scope: boardMirror.projectFilter)
             }
@@ -1793,27 +1912,6 @@ struct PanelView: View {
                     }
                 }
             }
-            if case .scouting = workspacePane {
-                ScoutingPane(client: client, page: scouting,
-                             loadKey: scoutingLoadKey,
-                             onRefresh: { scoutingReload += 1 },
-                             onBoard: { goBack() },
-                             boardTitle: backTitle,
-                             onOpenCard: { id in
-                                 if let card = client.snapshot.board.cards
-                                     .first(where: { $0.id == id }) {
-                                     board.openEditor(card, client: client)
-                                 } else {
-                                     // A card the live board no longer
-                                     // carries: read it whole.
-                                     Task { @MainActor in
-                                         if let card = await client.boardCard(id) {
-                                             board.openEditor(card, client: client)
-                                         }
-                                     }
-                                 }
-                             })
-            }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
                               project: $terminalsProject,
@@ -1828,22 +1926,28 @@ struct PanelView: View {
                                              : .terminals)
                                   }),
                               scope: boardMirror.projectFilter,
+                              tabDesk: sessionDesk,
+                              tabItem: { tabItem($0) },
+                              daemonRefusal: sessionRefusal,
+                              onNewTerminal: offersAdhocTerminal
+                                  ? { openNewTerminalFromTabs() } : nil,
+                              onTabAction: { tabAction($0, $1) },
+                              onTabRename: { renameTab($0, to: $1) },
+                              onTabConfirm: { confirmTabClose($0) },
+                              onTabRetry: { askClose($0, byKey: false) },
+                              onTabRenaming: { tabRenaming($0) },
+                              onTabKeyboard: { keys.tabRowFocused = $0 },
                               gitRoots: ProjectRailRules.gitRootsInScope(
                                   snapshot.board.openProjectRoots,
                                   selected: boardMirror.projectFilter),
                               client: client,
                               onClose: { goBack() },
                               mission: {
-                                  // The terminal alone, full width: the
-                                  // composer rail beside it is gone (30 Nov
-                                  // 2026) — the terminal is where you type.
-                                  MissionTerminalColumn(
-                                      client: client,
-                                      onInputFocus: { setStripEditing($0) },
-                                      onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) },
-                                      covered: dashboardOpen)
-                                  .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  if nav.spot.place == .scout {
+                                      scoutPlace
+                                  } else {
+                                      missionColumn
+                                  }
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
                         agentDetail(row, terminal: true)
@@ -1916,6 +2020,175 @@ struct PanelView: View {
         ProjectRailRules.terminalsInScope(terminalEntries, selected: boardMirror.projectFilter)
     }
 
+    // MARK: - Terminal tabs
+
+    private func tabName(_ sessionId: String) -> String { tabNames[sessionId] ?? "" }
+
+    private func tabWho(_ entry: TerminalTabs.Entry) -> String {
+        TerminalTabWords.who(custom: tabName(entry.sessionId), nickname: entry.nickname,
+                             title: entry.title)
+    }
+
+    /// One agent's tab, from the daemon's row and this Mac's name for it.
+    private func tabItem(_ entry: TerminalTabs.Entry) -> TerminalTabItem {
+        let sid = entry.sessionId
+        let agent = liveRows.first { $0.agent.sessionId == sid }?.agent
+        let custom = tabName(sid)
+        let busy = agent.map { actions.isWrappingUp($0) || actions.isStopping($0) } ?? false
+        let card = client.snapshot.board.card(forSession: sid)
+        return TerminalTabItem(
+            id: sid,
+            slug: agent.map(Cast.character(for:))
+                ?? Cast.character(forNickname: entry.nickname),
+            face: entry.state == .waiting ? .needsYou
+                : entry.state == .working ? .working : .quiet,
+            mark: entry.mark,
+            monogram: entry.project.isEmpty ? "" : ProjectRailRules.monogram(entry.project),
+            label: TerminalTabWords.label(custom: custom, nickname: entry.nickname,
+                                          title: entry.title),
+            who: tabWho(entry),
+            spoken: TerminalTabs.spoken(entry, selected: false),
+            busy: busy,
+            menu: TerminalTabMenu.items(hasCard: card != nil, renamed: !custom.isEmpty))
+    }
+
+    /// The row read again by session id: nil once it is gone.
+    private func closeFacts(_ sessionId: String) -> TerminalCloseFacts? {
+        guard let entry = terminalEntries.first(where: { $0.sessionId == sessionId }),
+              let row = liveRows.first(where: { $0.agent.sessionId == sessionId })
+        else { return nil }
+        return TerminalCloseFacts(
+            agent: row.agent,
+            card: client.snapshot.board.card(forSession: sessionId),
+            permissionOpen: client.snapshot.permissions.contains { $0.sessionId == sessionId },
+            name: tabWho(entry),
+            busy: actions.isWrappingUp(row.agent) || actions.isStopping(row.agent))
+    }
+
+    private func askClose(_ sessionId: String, byKey: Bool) {
+        sessionDesk.press(sessionId, byKey: byKey, facts: closeFacts(sessionId))
+    }
+
+    private func confirmTabClose(_ question: TerminalTabQuestion) {
+        let name = closeFacts(question.tabId)?.name ?? question.name
+        sessionDesk.confirm(question, name: name,
+                            read: { closeFacts(question.tabId) }) { agent, ask in
+            if question.byKey { PanelUsage.shared.stamp(.key) }
+            if case .stop = ask {
+                actions.stopNow(agent, client: client)
+            } else {
+                actions.closeTerminal(agent, client: client)
+            }
+        }
+    }
+
+    private func tabAction(_ sessionId: String, _ action: TerminalTabMenu.Action) {
+        switch action {
+        case .openAgent:
+            guard let row = liveRows.first(where: { $0.agent.sessionId == sessionId }) else {
+                return
+            }
+            nav.openAgent(row.agent.id, on: .board)
+        case .openCard:
+            if let card = client.snapshot.board.card(forSession: sessionId) {
+                board.openEditor(card, client: client)
+            }
+        case .close:
+            askClose(sessionId, byKey: false)
+        default:
+            break
+        }
+    }
+
+    private func renameTab(_ sessionId: String, to typed: String) {
+        var names = tabNames
+        let usual = terminalEntries.first { $0.sessionId == sessionId }.map {
+            TerminalTabWords.who(custom: "", nickname: $0.nickname, title: $0.title)
+        } ?? ""
+        let name = TerminalTabNames.chosen(typed, default: usual)
+        if name.isEmpty {
+            names.removeValue(forKey: sessionId)
+        } else {
+            names[sessionId] = name
+        }
+        let link = client.link
+        var live = client.snapshot.generatedAt != 0 && link != .connecting
+        if case .silent = link { live = false }
+        names = TerminalTabNames.pruned(names, listed: Set(terminalEntries.map(\.sessionId)),
+                                        pictureLive: live)
+        tabNames = names
+        PanelPlacement.saveTerminalTabNames(names)
+    }
+
+    private func tabRenaming(_ on: Bool) {
+        keys.tabRenaming = on
+        setStripEditing(on)
+    }
+
+    /// The daemon's refusal of a close or stop this row asked for.
+    private var sessionRefusal: TerminalTabRefusal? {
+        for (id, name) in sessionDesk.closedHere.sorted(by: { $0.key < $1.key }) {
+            guard let words = actions.refusals[id] else { continue }
+            let move = RefusalRecovery.move(verb: "close_terminal",
+                                            refusal: actions.refusalCodes[id] ?? "",
+                                            attempt: 0)
+            return TerminalTabRefusal(id: id, words: "\(name): \(words)",
+                                      retry: move == .offerRetry)
+        }
+        return nil
+    }
+
+    /// The row's +: today's sheet. No `place`: the daemon knows the top
+    /// bar's alone.
+    private func openNewTerminalFromTabs() {
+        guard offersAdhocTerminal else { return }
+        adhocRefusal = ""
+        adhocSheetShown = true
+        PanelAnalytics.track("new_terminal_opened")
+    }
+
+    /// Whether the Terminals view shows a tab ⇧⌘W and ⌘W can ask about.
+    private var closableTab: Bool {
+        guard terminalsOpen, !terminalsShowGit else { return false }
+        if terminalsMission {
+            let mission = client.snapshot.mission
+            let id = MissionTabRules.selection(leadSelected, tabs: mission.tabs)
+            return !id.isEmpty && !mission.tabs.contains { $0.id == id && ($0.chief || $0.delivery) }
+        }
+        guard let sid = shownTerminal, let facts = closeFacts(sid), !facts.busy else {
+            return false
+        }
+        if case .refuse = facts.ask { return false }
+        return true
+    }
+
+    private var shownTerminal: String? {
+        TerminalsScope.session(selected: terminalsSession, in: scopedTerminalEntries)
+    }
+
+    private func askToCloseShownTab() {
+        guard terminalsOpen, !terminalsShowGit,
+              sessionDesk.question == nil, leadDesk.question == nil,
+              // A question over a rename field would not show.
+              sessionDesk.renaming == nil, leadDesk.renaming == nil else { return }
+        if terminalsMission {
+            leadDesk.requestCloseByKey()
+        } else if let sid = shownTerminal {
+            askClose(sid, byKey: true)
+        }
+    }
+
+    private var leadShowsChat: Bool {
+        CommChat.showsChat(preference: client.context.settings.commChat, phone: false,
+                           flipped: leadFlipped)
+    }
+
+    private func showLeadChat(_ chat: Bool) {
+        guard chat != leadShowsChat else { return }
+        CommFocusGesture.arm()
+        MissionTabChoice.shared.flipped.toggle()
+    }
+
     /// Show one of Lead, Support or Chief Agent's conversations when `tab`
     /// names one, or go back when it names none.
     private func pressSupport(_ tab: String?) {
@@ -1942,13 +2215,19 @@ struct PanelView: View {
                            mission: MissionSection) -> String? {
         let isChief = ProjectRailRules.isChief(chosen, mission: mission)
         let isSupport = ProjectRailRules.isSupport(chosen, mission: mission)
+        let isScout = ProjectRailRules.isScout(chosen, mission: mission)
+        let isDelivery = ProjectRailRules.isDelivery(chosen, mission: mission)
         switch place {
         case .chief:
             return isChief ? nil : ProjectRailRules.chiefTab(in: mission)?.id
+        case .delivery:
+            return isDelivery ? nil : ProjectRailRules.deliveryTab(in: mission)?.id
         case .support:
             return isSupport ? nil : ProjectRailRules.supportTab(in: mission)?.id
+        case .scout:
+            return isScout ? nil : ProjectRailRules.scoutTab(in: mission)?.id
         case .leads:
-            guard isChief || isSupport else { return nil }
+            guard isChief || isSupport || isDelivery || isScout else { return nil }
             return mission.tabs.contains { $0.id == lastLead } ? lastLead : ""
         default:
             return nil
@@ -2165,7 +2444,8 @@ struct PanelView: View {
         PanelUsage.shared.navigation(
             dashboardOpen: dashboardOpen, pane: workspacePane,
             terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
-            railTab: tab.rawValue, railHidden: !columnShown)
+            railTab: tab.rawValue, railHidden: !columnShown,
+            scout: nav.spot.place == .scout)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -2237,7 +2517,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .scouting, .terminals: return true
+        case .reports, .autopilot, .terminals, .agents: return true
         case .board: return false
         }
     }
@@ -3240,95 +3520,25 @@ struct PanelView: View {
         }
     }
 
-    private var processSplit: some View {
-        VStack(spacing: 0) {
-            if let slices = tabSlices {
-                // Three matching lists: Active, Recently finished and
-                // Abandoned, siblings of the same height and the same fold.
-                // The rows drawn are exactly `processRows` (both read
-                // `tabSlices` / `tabTableRows`), so the keyboard walk and
-                // the selection prune agree with the screen.
-                ScrollViewReader { scroll in
-                    VStack(spacing: 0) {
-                        processBand(.pilot, rows: slices.pilot)
-                        processBand(.active, rows: slices.live)
-                        processBand(.category(.finished), rows: slices.finished)
-                        processBand(.category(.abandoned), rows: slices.abandoned)
-                    }
-                    .onAppear { scroller = scroll }
-                }
-            } else {
-                ProcessTableHeader()
-                ScrollViewReader { scroll in
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(processRows) { row in processRow(row) }
-                        }
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(key: ListHeightKey.self,
-                                                       value: geo.size.height)
-                            })
-                    }
-                    .onAppear { scroller = scroll }
-                }
-                .frame(maxHeight: tableHeight)
-                .onPreferenceChange(ListHeightKey.self) { height in
-                    listMeasured = height
-                }
-            }
-            // The selected row's detail is no longer stacked here: it is
-            // drawn by `AgentDetailPane` in the board's place. The spacer
-            // keeps the table top-aligned.
-            Spacer(minLength: 0)
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
+    /// The Agents page's groups: every session of the sidebar's projects.
+    private var agentGroups: [AgentsPageRules.Group] {
+        AgentsPageRules.groups(live: liveRows, finished: finishedRows,
+                               abandoned: abandonedRows,
+                               projects: boardMirror.projectFilter)
     }
 
-    /// One process-row list on the rail: Active, Recently finished or
-    /// Abandoned. Absent — not empty — when the project has none of that
-    /// kind; a rolled-up heading still carries its count. A 7.5-item
-    /// viewport, so the three sections occupy the same amount of list.
-    @ViewBuilder
-    private func processBand(_ section: PanelSection,
-                             rows: [SectionRow]) -> some View {
-        if !rows.isEmpty {
-            let folded = isCollapsed(section)
-            SectionHeader(
-                title: section.title,
-                count: rows.count,
-                collapsed: folded,
-                collapsible: true,
-                toggle: { toggle(section, rows: rows) })
-            if !folded {
-                ProcessTableHeader()
-                // Measured, not counted: a row is 26pt drawn (16pt chip slot
-                // over 5pt either side) against a 24pt estimate, and seven
-                // counted rows cut the seventh mid-line with scrolling
-                // switched off. The same `ListHeightKey` seam `tableHeight`
-                // uses; the count-based estimate only draws the first frame.
-                let measured = bandMeasured[section] ?? 0
-                let height = processViewportHeight(count: rows.count,
-                                                   measured: measured)
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(rows) { row in processRow(row) }
-                    }
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(key: ListHeightKey.self,
-                                                   value: geo.size.height)
-                        })
-                }
-                .frame(height: height)
-                .scrollIndicators(.visible)
-                .scrollDisabled(processBandFits(measured: measured,
-                                                viewport: height))
-                .onPreferenceChange(ListHeightKey.self) { value in
-                    bandMeasured[section] = value
-                }
-            }
-        }
+    private var agentsPage: some View {
+        let groups = agentGroups
+        let named = AgentsPageRules.namesProjects(groups)
+        return AgentsPage(
+            groups: groups,
+            collapsed: { isCollapsed($0) },
+            toggle: { toggle($0.section, rows: $0.rows) },
+            actions: actions, client: client,
+            onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil,
+            returnTo: nav.lastAgent,
+            onScroller: { scroller = $0 },
+            row: { processRow($0, project: named ? $0.agent.project : "") })
     }
 
     /// Lead Agents' own live sessions — the rows `rows(_:)` keeps out
@@ -3444,7 +3654,7 @@ struct PanelView: View {
         sessionCardCache.map(for: client.snapshot.board)
     }
 
-    private func processRow(_ row: SectionRow) -> some View {
+    private func processRow(_ row: SectionRow, project: String) -> some View {
         let bound = sessionCards[row.agent.sessionId]
         return ProcessRow(
             agent: row.agent,
@@ -3454,51 +3664,23 @@ struct PanelView: View {
             ticking: client.visible,
             onSelect: { tapRow(row) },
             // The row's own `⌗` and `↗`: the detail header's two chips,
-            // reachable without opening the detail — `⌗` keeps the board
-            // in view, which is the point of pressing it from the list.
+            // reachable without opening the detail. Neither follows the
+            // agent's project: that would take every other project's rows
+            // off this list.
             onShowCard: bound == nil ? nil
-                : {
-                    followProject(of: row.agent)
-                    showCard(session: row.agent.sessionId)
-                },
+                : { showCard(session: row.agent.sessionId) },
             onJump: row.agent.isJumpable
-                ? {
-                    followProject(of: row.agent)
-                    actions.jump(row.agent, client: client)
-                } : nil,
+                ? { actions.jump(row.agent, client: client) } : nil,
             // The detail header's own title line, so the row names what
             // clicking it opens.
             cardLine: AgentDetailHeader.cardLine(card: bound,
                                                  sessionId: row.agent.sessionId),
             estimate: bound?.runEstimate,
-            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "")
+            pilotLine: bound.map { client.snapshot.board.pilotLine(goal: $0) } ?? "",
+            project: project)
         // The data decides a redraw, not the closures (`ProcessRow ==`).
         .equatable()
         .id(row.id)
-    }
-
-    /// The table is exactly as tall as its rows; what is left under it is a
-    /// spacer now that the selected row's detail is drawn in the board's
-    /// place (`AgentDetailPane`) rather than stacked here.
-    ///
-    /// Both were flexible before this — a scroll view of rows and a scroll
-    /// view of the selected row's last words — so SwiftUI split the rail's
-    /// leftover height between them: the column headings floated a hundred
-    /// points down the rail with nothing above them, a band of empty air sat
-    /// between the last row and the pane, and the pane itself was capped at
-    /// 280pt while the window had half a screen going spare. Capping the table
-    /// at its own content is what makes the split unambiguous.
-    ///
-    /// Measured rather than counted (`ListHeightKey`, the same key the old
-    /// list body used) because a row's height is the row's business. It is not
-    /// the measure-A-to-size-A loop the height path forbids: the rows are
-    /// fixed-width and single-line, so their height does not depend on the
-    /// height this frame hands them, and the count-based estimate stays as the
-    /// value before the first measurement lands.
-    private var tableHeight: CGFloat {
-        listMeasured > 0
-            ? listMeasured
-            : CGFloat(processRows.count) * PanelMetrics.processRow
     }
 
     /// A History to-do line's button, mapped onto verbs the panel already has.
@@ -3518,7 +3700,7 @@ struct PanelView: View {
             openMissionComm()
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
-                                            object: SettingsSectionID.board.rawValue)
+                                            object: SettingsSectionID.models.rawValue)
         case "show_cards":
             history.findingOpen = history.findingOpen == finding.id ? "" : finding.id
         default:
@@ -3571,6 +3753,13 @@ struct PanelView: View {
             },
             mapAsked: $nav.mapAsked,
             band: askBand,
+            onReviewMergeAll: {
+                PanelUsage.shared.stamp(.dashboard)
+                nav.go(.board)
+                board.disarm()
+                board.reviewMergeAllArmed = true
+                if board.rowFolded(.done) { board.toggleRowFold(.done) }
+            },
             onNextWaiting: { jumpNextWaiting() },
             onAllWaiting: { needsShown = true })
     }
@@ -3603,7 +3792,7 @@ struct PanelView: View {
         case .reports: goPlace(.library, via: .dashboard)
         case .autopilot: goPlace(.autopilot, via: .dashboard)
         case .history: goPlace(.history, via: .dashboard)
-        case .scouting: goPlace(.scouting, via: .dashboard)
+        case .scouting: goPlace(.scout, via: .dashboard)
         default: break
         }
     }
@@ -3672,8 +3861,8 @@ struct PanelView: View {
                 case "Board": goPlace(.board, via: .palette)
                 case "Terminals": goPlace(.terminals, via: .palette)
                 case "Inbox", "Needs you": openTopWaiting()
-                // The old rail tabs: the agents are on the Map in the dashboard.
-                case "Dashboard", "Agents", "Map": goPlace(.dashboard, via: .palette)
+                case "Agents": goPlace(.sessions, via: .palette)
+                case "Dashboard", "Map": goPlace(.dashboard, via: .palette)
                 case "Chief": openChiefFromBanner(surface: "palette")
                 default:
                     if let next = Tab(rawValue: name), Tab.tucked.contains(next) {
@@ -3735,5 +3924,20 @@ private final class CaretReturn {
         DispatchQueue.main.async {
             if let window, let responder { window.makeFirstResponder(responder) }
         }
+    }
+}
+
+/// What follows the terminal tabs: the menus' enabling of ⇧⌘W and ⌘W, and
+/// the key monitor's knowing that a question is open.
+private struct TerminalTabSync: ViewModifier {
+    let closable: Bool
+    let asking: Bool
+    let keys: KeyRouter
+    let publish: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: closable) { _, _ in publish() }
+            .onChange(of: asking) { _, now in keys.tabQuestionOpen = now }
     }
 }

@@ -68,21 +68,32 @@ enum ProjectRailRules {
     /// The **Support Agents** tab's session (2026-12-20) counts on its own
     /// tile above, never on Lead Agents'.
     static func split(_ rows: [Agent], mission: MissionSection)
-        -> (projects: [String], mission: Int, support: Int, chief: Int) {
+        -> (projects: [String], mission: Int, support: Int, chief: Int,
+            delivery: Int, scout: Int) {
         let tabIds = mission.tabs.map(\.sessionId)
         let supportIds = Set(mission.tabs.filter(\.support).map(\.sessionId)
             .filter { !$0.isEmpty })
         let chiefIds = Set(mission.tabs.filter(\.chief).map(\.sessionId)
             .filter { !$0.isEmpty })
+        let scoutIds = Set(mission.tabs.filter(\.scout).map(\.sessionId)
+            .filter { !$0.isEmpty })
+        let deliveryIds = Set(mission.tabs.filter(\.delivery).map(\.sessionId)
+            .filter { !$0.isEmpty })
         var projects: [String] = []
+        var deliveryCount = 0
         var missionCount = 0
+        var scoutCount = 0
         var supportCount = 0
         var chiefCount = 0
         for row in rows {
             if chiefIds.contains(row.sessionId) {
                 chiefCount += 1
+            } else if deliveryIds.contains(row.sessionId) {
+                deliveryCount += 1
             } else if supportIds.contains(row.sessionId) {
                 supportCount += 1
+            } else if scoutIds.contains(row.sessionId) {
+                scoutCount += 1
             } else if CommRules.isMissionRow(sessionId: row.sessionId, originBy: row.originBy,
                                       missionSessionId: mission.sessionId,
                                       tabSessionIds: tabIds) {
@@ -91,7 +102,7 @@ enum ProjectRailRules {
                 projects.append(row.project)
             }
         }
-        return (projects, missionCount, supportCount, chiefCount)
+        return (projects, missionCount, supportCount, chiefCount, deliveryCount, scoutCount)
     }
 
     /// The live **Chief Agent** tab, if one is open.
@@ -109,6 +120,28 @@ enum ProjectRailRules {
     static func chiefShown(missionShown: Bool, selected: String,
                            mission: MissionSection) -> Bool {
         missionShown && isChief(selected, mission: mission)
+    }
+
+    /// The live **Delivery Lead** tab, if one is open.
+    static func deliveryTab(in mission: MissionSection) -> MissionTab? {
+        mission.tabs.first { $0.delivery && $0.alive }
+    }
+
+    /// Whether the chosen tab is the Delivery Lead's.
+    static func isDelivery(_ selected: String, mission: MissionSection) -> Bool {
+        let id = MissionTabRules.selection(selected, tabs: mission.tabs)
+        return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.delivery }
+    }
+
+    /// The live **Scout** tab, if one is open.
+    static func scoutTab(in mission: MissionSection) -> MissionTab? {
+        mission.tabs.first { $0.scout && $0.alive }
+    }
+
+    /// Whether the chosen tab is Scout's.
+    static func isScout(_ selected: String, mission: MissionSection) -> Bool {
+        let id = MissionTabRules.selection(selected, tabs: mission.tabs)
+        return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.scout }
     }
 
     /// The live **Support Agents** tab, if one is open.
@@ -137,10 +170,17 @@ enum ProjectRailRules {
         if isChief(selected, mission: mission) {
             return mission.tabs.filter(\.chief).map(\.id)
         }
+        if isDelivery(selected, mission: mission) {
+            return mission.tabs.filter(\.delivery).map(\.id)
+        }
         if isSupport(selected, mission: mission) {
             return mission.tabs.filter(\.support).map(\.id)
         }
-        return [""] + mission.tabs.filter { !$0.support && !$0.chief }.map(\.id)
+        if isScout(selected, mission: mission) {
+            return mission.tabs.filter(\.scout).map(\.id)
+        }
+        return [""] + mission.tabs
+            .filter { !$0.support && !$0.chief && !$0.delivery && !$0.scout }.map(\.id)
     }
 
     /// Support Agents' own budget, the daemon's `MAX_SUPPORT_TABS`.

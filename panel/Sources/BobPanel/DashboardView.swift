@@ -56,6 +56,9 @@ struct DashboardView: View {
     /// Who holds the keyboard among the band's cards, shared with the window.
     var band = AskBandState()
     var presses: AskPresses = .shared
+    /// Every finished card the board offers: it opens the board on its own
+    /// question, and sends nothing.
+    var onReviewMergeAll: () -> Void = {}
     /// The needs cell and the band's "Next waiting": the window's own ⌘J.
     var onNextWaiting: () -> Void = {}
     /// "All 6": the coral count's list.
@@ -79,6 +82,10 @@ struct DashboardView: View {
     }
     /// The Map box's measured width; 0 until the first layout lands.
     @State private var mapWidth: CGFloat = 0
+    /// The Map box: the road first, the org chart behind **Team**; and the
+    /// stage pressed open on it.
+    @State private var mapSide = DashboardRoadBox.Side.work
+    @State private var roadStage: WorkRoad.Stage?
     @State private var resourcesExpanded = false
     /// The *what is using this Mac* box opens folded: a chevron in its
     /// header unfolds it.
@@ -155,19 +162,27 @@ struct DashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DashboardDense.rowGap) {
                     askBand(f)
-                    if mapExpanded {
+                    let road = WorkRoad.joined(f.snapshot.workRoad, selected: scope)
+                    if let road, mapExpanded {
+                        roadBox(f, road)
+                    } else if mapExpanded {
                         mapPanel(f)
+                    } else if let road {
+                        roadBox(f, road)
+                        gauges(f, proxy)
+                        DashPanel(title: "limits", symbol: "gauge.with.needle",
+                                  ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
+                                  trailing: nil, onTrailing: nil) {
+                            UsageDialRow(client: client, place: .dashboard)
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                        }
+                        bottomRow(f)
+                        belowTheFold(f)
                     } else {
                         strip(f, proxy)
                         mainRow(f)
                         bottomRow(f)
-                        // Below the fold.
-                        if let census, census.available {
-                            processes(f, census)
-                        } else {
-                            resources(f)
-                        }
-                        localModelBox(f)
+                        belowTheFold(f)
                     }
                 }
                 .padding(DashboardDense.pagePad)
@@ -195,6 +210,16 @@ struct DashboardView: View {
             }
         }
         .onChange(of: mapAsked.wrappedValue, initial: true) { _, _ in takeMapAsk() }
+    }
+
+    @ViewBuilder
+    private func belowTheFold(_ f: Figures) -> some View {
+        if let census, census.available {
+            processes(f, census)
+        } else {
+            resources(f)
+        }
+        localModelBox(f)
     }
 
     // MARK: - what needs you
@@ -642,20 +667,125 @@ struct DashboardView: View {
                   tag: f.narrowed ? "selected project" : nil,
                   trailing: mapExpanded ? "collapse" : "expand",
                   onTrailing: { mapExpanded.toggle() }) {
-            mapPane(mapExpanded)
-                .environment(\.fleetRailWidth, side + 24)
-                // Without `minWidth: 0` a box drawn at its last width
-                // could grow and never shrink again.
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
-                .background(GeometryReader { geo in
-                    Color.clear.preference(key: DashMapWidth.self, value: geo.size.width)
-                })
-                .onPreferenceChange(DashMapWidth.self) { width in
-                    if abs(mapWidth - width) > 0.5 { mapWidth = width }
-                }
+            orgChart(side)
         }
         .clipped()
         .id("dash.map")
+    }
+
+    private func orgChart(_ side: CGFloat) -> some View {
+        mapPane(mapExpanded)
+            .environment(\.fleetRailWidth, side + 24)
+            // Without `minWidth: 0` a box drawn at its last width
+            // could grow and never shrink again.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: DashMapWidth.self, value: geo.size.width)
+            })
+            .onPreferenceChange(DashMapWidth.self) { width in
+                if abs(mapWidth - width) > 0.5 { mapWidth = width }
+            }
+    }
+
+    // MARK: - the road
+
+    /// Where work waits, across the page (`docs/fleet-map-contract.md`, *The
+    /// road*). Its cards are read again from the snapshot at each press.
+    private func roadBox(_ f: Figures, _ road: WorkRoad.Road) -> some View {
+        let agents = f.snapshot.agents
+        let cards = Dictionary(f.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let side = min(mapWidth > 0 ? mapWidth : 640, 900)
+        return DashboardRoadBox(
+            road: road, expanded: mapExpanded, side: $mapSide, chosen: $roadStage,
+            face: { row in
+                guard let card = cards[row.id] else { return nil }
+                let session = card.column == "done" ? card.reviewSessionId : card.sessionId
+                guard let (agent, bucket) = agents.row(session: session),
+                      bucket != "finished" else { return nil }
+                return (Cast.character(for: agent),
+                        bucket == "waiting" ? .needsYou : bucket == "running" ? .working : .quiet)
+            },
+            verbs: { stage in
+                guard stage != .tests else { return [] }
+                var verbs = [LookVerb(id: "road-board", title: "Open the board", role: .plain) {
+                    countRoad(stage.rawValue, "board", road)
+                    onBoard()
+                }]
+                // The board's button asks about every project, so this one says so.
+                let offered = ReviewMergeAll.ids(f.snapshot.board.cards).count
+                if stage == .merge, offered > 0 {
+                    verbs.insert(LookVerb(id: "road-merge-all",
+                                          title: "Review & merge all \(offered)" + (f.narrowed ? " in every project" : ""),
+                                          role: .main) {
+                        countRoad(stage.rawValue, "review_merge_all", road)
+                        onReviewMergeAll()
+                    }, at: 0)
+                }
+                return verbs
+            },
+            rowVerb: { row in
+                guard let card = cards[row.id],
+                      let verb = DashboardDense.verb(
+                        for: card, dispatchEnabled: f.snapshot.board.dispatchEnabled),
+                      let words = Self.roadVerbs[verb] else { return nil }
+                return LookVerb(id: "road-\(row.id)", title: words, role: .outlined) {
+                    countRoad(verb == .answer ? "building" : verb == .reviewMerge ? "merge" : "queue",
+                              "row_verb", road)
+                    onCardVerb(card, verb)
+                }
+            },
+            open: { row in
+                countRoad(roadStage?.rawValue ?? "map", "card", road)
+                // The panel reads the card again and says so when it has gone.
+                if let card = cards[row.id] { onCardVerb(card, .refine) } else { onBoard() }
+            },
+            count: { stage, verb in countRoad(stage, verb, road) },
+            onExpand: { mapExpanded.toggle() },
+            team: AnyView(orgChart(mapExpanded ? side : mapWidth > 0 ? mapWidth : 640)))
+            .id("dash.map")
+    }
+
+    /// The verbs a road row may carry; every other card only opens.
+    private static let roadVerbs: [CardActionWeight.Verb: String] = [
+        .answer: "Answer", .start: "Start", .reviewMerge: "Review & merge"]
+
+    private func countRoad(_ stage: String, _ verb: String, _ road: WorkRoad.Road) {
+        PanelAnalytics.track("work_road_pressed",
+                             ["stage": stage, "verb": verb, "slow": road.slow == stage])
+    }
+
+    /// Who works, this Mac and today's spend: what the road leans on.
+    private func gauges(_ f: Figures, _ proxy: ScrollViewProxy) -> some View {
+        let running = f.shownLive.filter { $0.category == .running }
+        // A reviewer or a merge helper works on a card too.
+        let helping = Set(f.snapshot.board.cards.flatMap { [$0.reviewSessionId, $0.mergeFixSessionId] })
+        let off = running.filter {
+            f.snapshot.board.card(forSession: $0.agent.sessionId) == nil
+                && !helping.contains($0.agent.sessionId)
+        }.count
+        let spend = DashboardRules.spend(f.snapshot.fleetFigures, section: f.snapshot.spend)
+        let machine = DashboardRules.gauges(vitals: f.snapshot.vitals, power: f.snapshot.power)
+        let cpu = machine.first { $0.label == "cpu" }
+        let all: [DashboardGauge] = [
+            DashboardGauge(name: "Agents working", value: "\(running.count)",
+                           note: off > 0 ? "\(off) on no card" : running.isEmpty ? "" : "all on cards") {
+                countPress("working_cell", "open")
+                onTerminals()
+            },
+            DashboardGauge(name: "This Mac", value: cpu?.value ?? "No reading",
+                           note: cpu == nil ? "" : "busy", warn: cpu?.hot ?? false) {
+                countPress("machine_cell", "scroll")
+                proxy.scrollTo("dash.machine", anchor: .top)
+            },
+            DashboardGauge(name: f.narrowed ? "Spend today, all projects" : "Spend today",
+                           value: spend.empty ? "Not measured" : spend.value) {
+                countPress("spend_cell", "open")
+                onPage(.history)
+            },
+        ]
+        return HStack(spacing: DashboardDense.rowGap) {
+            ForEach(all.indices, id: \.self) { all[$0].frame(minWidth: DashboardGauge.minWidth) }
+        }
     }
 
     // MARK: - the local model

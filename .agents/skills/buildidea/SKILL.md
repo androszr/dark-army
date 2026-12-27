@@ -27,9 +27,11 @@ carries only what differs by assistant. Read the reference for your mode
 
 Nothing here repeats a rule the references state; where this file and a
 reference disagree, the reference wins and this file is the bug. The
-preflight checklist, the plan template and the interview questions are this
-directory's own copies (`PREFLIGHT-CHECKLIST.md`, `templates/plan.md`,
-`templates/questions.md`); `tools/sync_ship_stages_template.py --check` keeps
+plan check is the one script `.claude/skills/buildidea/preflight.sh` for all
+three assistants, reading the checklist beside it; this folder's
+`PREFLIGHT-CHECKLIST.md` is a byte copy for explaining a finding. The plan
+template and the interview questions are this directory's own
+(`templates/plan.md`, `templates/questions.md`); `tools/sync_ship_stages_template.py --check` keeps
 the template's `Stages` block in step with the Claude copy — that script
 checks the `Stages` block alone and is not a workflow synchroniser.
 

@@ -176,6 +176,17 @@ after a confirmed press per project.
   `test_ship_context.py` pin that every rendered profile carries all four
   files and that the resolved text still names every stage.
 
+- **The plan check is one script, the same file everywhere**:
+  `template/.claude/skills/buildidea/preflight.sh` and Dark Army's own
+  `.claude/skills/buildidea/preflight.sh` are byte-identical
+  (`test_agent_pack_render.py`). Both are pre-approved, so the command takes one
+  `.md` plan file (no link) and nothing else, and runs only the lists in its
+  own folder. For each check that says something it prints the heading, the
+  matched text indented, and the `BLOCK:` / `WARN:` lines. A BLOCK stops the
+  plan, and so do a missing, linked or unclosed list, a check that does not
+  parse and a main list with no check. It needs no temporary file, so a
+  refused write cannot lose a finding. A test that needs its own list copies the
+  script beside it.
 - **The shunt skill ships with the pack** (20 Sep 2026,
   the *shunt delegation layer* plan): six placeholder-free
   files under `template/.claude/skills/shunt/` — `SKILL.md`, `bulk_read.py`,
@@ -238,8 +249,9 @@ after a confirmed press per project.
     name in the new place.
   - On the two other assistants the guard should work the same way, but that
     has not been tried.
-  - A recursive search of a parent folder holding several projects, or of
-    Dark Army's own folder, is not refused.
+  - A recursive search of a parent folder holding several projects is not
+    refused. A search of Dark Army's own folder that could print one of its
+    key files is (`docs/hook-door-contract.md`, *The key check*).
   - Some ordinary forms still print a key: a path built by a substitution
     (`"$(pwd)/.dark-army/key"`), `find … -exec` or `| xargs` with no key path
     spelled, `diff -r`, `grep -d recurse`, and `$(…)` inside an unquoted
@@ -618,9 +630,12 @@ rule, not a refusing hook.
 `rg`, `fd`, `ls -R`, `du`, `tree`, `mdfind` without `-onlyin`, and the like —
 rooted at `/`, `~`, or `~/Documents`, `~/Desktop`, `~/Downloads`,
 `~/Pictures`, `~/Music`, `~/Movies` or `~/Library`. Search only the current
-project, `~/.dark-army`, the session's own scratch folder and the folders in
+project, the session's own scratch folder and the folders in
 `~/.dark-army/search-scope.json` (Dark Army's own checkout and every
-enrolled project, either direction). Reading a known exact path is always
+enrolled project, either direction). `~/.dark-army` holds key files, so it
+is never searched whole: one file, one subfolder, or only its logs
+(`--include='*.jsonl'`, `rg -g '*.jsonl'`); the shell guard, a partial
+guard, refuses a search of it that could print one. Reading a known exact path is always
 allowed. A plan or card file is never searched for: a session started from a
 card was handed its plan path, a card's `plan_path` is on the board (the
 `dark_army_*` board tools, the panel), and otherwise the agent asks.
@@ -628,8 +643,8 @@ card was handed its plan path, a card's `plan_path` is on the board (the
 **The list.** `host/dark_army_daemon/search_scope.py` writes
 `paths.SEARCH_SCOPE_PATH` as `{"version": 1, "roots": [...]}` — sorted,
 de-duplicated, folder paths and nothing else (never a digest, key, code or
-claim), 0600 in `paths._PRIVATE_FILES` beside `enrollment.json`. `compose()`
-is pure; `refresh()` rewrites the file only when its bytes differ and never
+claim), 0600 in `paths._PRIVATE_FILES` beside `enrollment.json`. The state
+folder is not on it. `compose()` is pure; `refresh()` rewrites the file only when its bytes differ and never
 raises. It runs after every `enrollment.save()` (so enrol and un-enrol move
 it at once) and once in `app.main()` after `enroll_self()`, before the hooks
 install.
@@ -647,7 +662,7 @@ The two pointers never carry an inline list: the pack resyncs at launch, not
 on enrol, so a list there would go stale. **With no file** (a newer script
 before the app has written it, or a malformed one), the hook prints the
 fallback words *Dark Army has not written its folder list yet - search only
-this project, ~/.dark-army and your scratch folder*; an older build never
+this project and your scratch folder*; an older build never
 reads the file. Pinned by `host/tests/test_search_scope.py` (the file, the
 round trip, no secret, the four carriers), `test_notify_script.py` (the
 printed hint) and `test_hooks_install.py` (the Grok rules).

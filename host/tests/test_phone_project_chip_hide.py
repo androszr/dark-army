@@ -61,11 +61,10 @@ def test_the_strip_offers_hide_on_named_chips_only():
     assert "DecryptButton(role: .destructive" in menu
 
 
-def test_fleet_and_board_pass_the_shared_hide():
-    for name, sig in (("FleetView.swift", "private func projectStrip"),
-                      ("BoardView.swift", "private var projectStrip")):
-        block = _block(_code(PHONE / name), sig)
-        assert "onHide: PhoneProjectShow.onHide(" in block, name
+def test_the_board_passes_the_shared_hide():
+    """Agents filters through its menu; hiding a project is the Board's chip."""
+    block = _block(_code(PHONE / "BoardView.swift"), "private var projectStrip")
+    assert "onHide: PhoneProjectShow.onHide(" in block
     choice = _code(PHONE / "ProjectChoice.swift")
     hide = _block(choice, "static func onHide(")
     assert "guard board.projectShowWritable else { return nil }" in hide

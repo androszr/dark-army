@@ -304,9 +304,26 @@ DECIDE_DRAWINGS = {
     "check-older-mac": ("agents-manual-check-reader",),
 }
 
+#: The same for `AgentsPicturesTests`, step 4a's Agents list.
+AGENTS_DRAWINGS = {
+    "list": ("agents-fleet",),
+    "list-foot": ("agents-fleet",),
+    "list-held": ("undo-rule",),
+    "list-refused": ("agents-fleet",),
+    "list-project": ("agents-fleet",),
+    "list-terminals": ("agents-fleet",),
+    "list-empty": ("shared-empty",),
+    "list-connecting": (),
+    "list-away": ("agents-fleet",),
+    "list-older-mac": ("agents-fleet",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
     "DecidePicturesTests": (DECIDE_DRAWINGS, "Your checks and Quick decisions, step 8b"),
+    "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
+                            "The Map button comes with stage 4c; the row menu is the "
+                            "system's and is not drawn"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),

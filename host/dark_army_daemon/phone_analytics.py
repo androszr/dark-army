@@ -37,7 +37,7 @@ PHONE_SCREENS = (
     "menu_history",
     "menu_scouting", "menu_checks", "menu_plans", "menu_rebuild",
     "menu_design_system", "menu_terminals", "menu_files", "menu_flags",
-    "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you",
+    "menu_autopilot", "menu_map", "menu_your_mac", "road_stage", "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
     "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
@@ -141,7 +141,11 @@ PHONE_EVENTS: dict = {
                        "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch",
-                       "start_batch", "plan_batch", "start_epic", "other"})},
+                       "start_batch", "plan_batch", "start_epic", "hide",
+                       "low_priority", "other"})},
+    # A filter on the Agents list changed. Never a project's name.
+    "phone_agents_filter_changed": {
+        "kind": frozenset({"project", "terminal", "cleared"}), "on": bool},
     # A walk through Quick decisions closed: how many of each, never which.
     "phone_decisions_closed": {
         "merged": (0, 100), "fixed": (0, 100), "started": (0, 100),

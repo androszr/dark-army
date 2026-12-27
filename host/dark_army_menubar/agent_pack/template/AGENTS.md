@@ -143,12 +143,13 @@ rooted at `/`, at your home folder, or at `Documents`, `Desktop`,
 `Downloads`, `Pictures`, `Music`, `Movies` or `Library` inside it. On a Mac
 running Dark Army such a walk is charged to Dark Army and raises Photos,
 Music and Documents privacy prompts naming it. Search only inside this
-project, Dark Army's own folder `~/.dark-army`, your session's own scratch
-folder, and the folders Dark Army knows (its checkout and every project
-onboarded to it, either direction): they are listed in
-`~/.dark-army/search-scope.json` — read that one file (it holds folder
-paths and nothing else); never search for it. Reading a file at a known
-exact path is always fine. A plan or card file is never something to search
+project, your session's own scratch folder, and the folders Dark Army knows
+(its checkout and every project onboarded to it, either direction): they are
+listed in `~/.dark-army/search-scope.json` — read that one file (it holds
+folder paths and nothing else); never search for it. The folder
+`~/.dark-army` holds key files, so never search it whole: name one file or
+one subfolder in it, or keep to its logs with `--include='*.jsonl'`
+(`rg: -g '*.jsonl'`). Reading a file at a known exact path is always fine. A plan or card file is never something to search
 for: a session started from a Dark Army card was handed its plan path, a
 card's `plan_path` is on the board (the `dark_army_*` board tools or Dark
 Army's panel), and otherwise ask the person for the path.

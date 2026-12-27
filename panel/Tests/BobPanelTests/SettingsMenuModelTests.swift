@@ -13,21 +13,11 @@ final class SettingsMenuModelTests: XCTestCase {
         enrollment: Enrollment = Enrollment(),
         devices: Devices = Devices(),
         recordingShortcut: Bool = false,
-        unenrolArmed: String? = nil,
-        unpairArmed: String? = nil,
-        packArmed: String? = nil,
-        stopSyncArmed: String? = nil,
-        killArmed: Bool = false,
-        removeAccountArmed: String? = nil,
         agentModels: DaemonClient.AgentModels? = nil
     ) -> [SettingsRow] {
         SettingsMenuModel.rows(
             settings: settings, context: context, enrollment: enrollment,
             devices: devices, recordingShortcut: recordingShortcut,
-            unenrolArmed: unenrolArmed, unpairArmed: unpairArmed,
-            packArmed: packArmed, stopSyncArmed: stopSyncArmed,
-            killArmed: killArmed,
-            removeAccountArmed: removeAccountArmed,
             agentModels: agentModels)
     }
 
@@ -169,6 +159,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "The Chief Agent may rebuild and restart Dark Army",
             "Fast track: a Lead makes small changes on main",
+            "Delivery Lead: puts its own fixes on main",
             "Pipeline",
             "Model router",
             "Local model",
@@ -180,7 +171,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Group cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
-            "Panel size", "Classic look", "New look",
+            "Window size", "Classic look", "New look",
             "Hosted terminal",
             "Analytics",
             "Dictation",
@@ -205,7 +196,7 @@ final class SettingsMenuModelTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(submenus, [
-            "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Panel size", "Hosted terminal", "Analytics",
+            "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Window size", "Hosted terminal", "Analytics",
             "Dictation", "Talk by voice",
             "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
             "Temporary folders",
@@ -273,13 +264,30 @@ final class SettingsMenuModelTests: XCTestCase {
         })
         XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
                                       "set_board_load_ceiling", "set_default_tool",
-                                      "set_deploy_ci_reruns",
+                                      "set_deploy_ci_reruns", "set_suite_parallel",
                                       "set_launch_account_choice",
                                       "set_helper_account_choice",
                                       "set_account_thresholds",
                                       "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent",
                                       "set_local_split_mode", "set_local_split_model"])
+    }
+
+    /// Two picks, the stored one ticked; 2 when the menu bar sends no key.
+    func testBigTestRunsAtOnceTicksTheStoredNumber() {
+        func picks(_ settings: DaemonClient.Settings) -> [(String, Bool)] {
+            SettingsMenuModel.flattened(rows(settings: settings)).compactMap { row in
+                if case .pick("set_suite_parallel", _, let on) = row.kind {
+                    return (row.title, on)
+                }
+                return nil
+            }
+        }
+        let absent = picks(DaemonClient.Settings())
+        XCTAssertEqual(absent.map(\.0), ["1 (one at a time)", "2"])
+        XCTAssertEqual(absent.map(\.1), [false, true])
+        let one = DaemonClient.Settings(["suite_parallel": 1], base: DaemonClient.Settings())
+        XCTAssertEqual(picks(one).map(\.1), [true, false])
     }
 
     /// Off is ticked by default; a chosen level ticks that one row alone.
@@ -379,14 +387,14 @@ final class SettingsMenuModelTests: XCTestCase {
 
     func testEnrollmentThreeState() {
         let unavailable = SettingsMenuModel.flattened(rows(enrollment: Enrollment()))
-        XCTAssertTrue(unavailable.contains { $0.title == "This daemon does not report enrolment" })
+        XCTAssertTrue(unavailable.contains { $0.title == "Dark Army has not sent the list of projects yet." })
         XCTAssertFalse(unavailable.contains { $0.title == "No project is enrolled" })
 
         var empty = Enrollment()
         empty.available = true
         let emptyTree = SettingsMenuModel.flattened(rows(enrollment: empty))
         XCTAssertTrue(emptyTree.contains { $0.title == "No project is enrolled" })
-        XCTAssertFalse(emptyTree.contains { $0.title == "This daemon does not report enrolment" })
+        XCTAssertFalse(emptyTree.contains { $0.title == "Dark Army has not sent the list of projects yet." })
 
         var listed = Enrollment()
         listed.available = true
@@ -416,22 +424,14 @@ final class SettingsMenuModelTests: XCTestCase {
         }
     }
 
-    func testArmedUnenrolLabel() {
+    func testUnenrolIsOnePlainRedRow() {
         var listed = Enrollment()
         listed.available = true
         listed.enrolled = [EnrolledProject(root: "/a/proj", label: "proj")]
-        let idle = SettingsMenuModel.flattened(
-            rows(enrollment: listed, unenrolArmed: nil))
-        let armed = SettingsMenuModel.flattened(
-            rows(enrollment: listed, unenrolArmed: "/a/proj"))
-        XCTAssertTrue(idle.contains { $0.title == "Un-enrol" })
-        XCTAssertTrue(armed.contains { $0.title == "Un-enrol — really?" })
-        let unenrol = armed.first { $0.title == "Un-enrol — really?" }
-        if case .custom(.unenrol(let root))? = unenrol?.kind {
-            XCTAssertEqual(root, "/a/proj")
-        } else {
-            XCTFail("armed Un-enrol must be custom unenrol")
-        }
+        let rows = SettingsMenuModel.flattened(rows(enrollment: listed))
+        let unenrol = rows.first { $0.title == "Un-enrol" }
+        XCTAssertEqual(unenrol?.kind, .custom(.unenrol(root: "/a/proj")))
+        XCTAssertEqual(unenrol?.danger, true)
     }
 
     func testPairDeviceIsAbsentWhilePhoneAccessIsOff() {
@@ -497,24 +497,16 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertFalse(off.contains { $0.id == "info:lan-exposure" })
     }
 
-    func testArmedUnpairLabel() {
+    func testUnpairIsOnePlainRedRow() {
         var listed = Devices()
         listed.available = true
         listed.devices = [PairedDevice(id: "dev1", name: "Kitchen")]
         var settings = DaemonClient.Settings()
         settings.lanAccess = true
-        let idle = SettingsMenuModel.flattened(
-            rows(settings: settings, devices: listed, unpairArmed: nil))
-        let armed = SettingsMenuModel.flattened(
-            rows(settings: settings, devices: listed, unpairArmed: "dev1"))
-        XCTAssertTrue(idle.contains { $0.title == "Un-pair" })
-        XCTAssertTrue(armed.contains { $0.title == "Un-pair — really?" })
-        let unpair = armed.first { $0.title == "Un-pair — really?" }
-        if case .custom(.unpair(let deviceId))? = unpair?.kind {
-            XCTAssertEqual(deviceId, "dev1")
-        } else {
-            XCTFail("armed Un-pair must be custom unpair")
-        }
+        let rows = SettingsMenuModel.flattened(rows(settings: settings, devices: listed))
+        let unpair = rows.first { $0.title == "Un-pair" }
+        XCTAssertEqual(unpair?.kind, .custom(.unpair(deviceId: "dev1")))
+        XCTAssertEqual(unpair?.danger, true)
     }
 
     func testPickerSelectedMapping() {
@@ -543,7 +535,7 @@ final class SettingsMenuModelTests: XCTestCase {
             let flat = SettingsMenuModel.flattened(SettingsMenuModel.rows(
                 settings: settings, context: DaemonClient.PanelContext(),
                 enrollment: Enrollment(), recordingShortcut: false,
-                unenrolArmed: nil, parallelChoices: [1, 2, 3, 4, 6, 8]))
+                parallelChoices: [1, 2, 3, 4, 6, 8]))
             var all: [String] = []
             var ticked: [String] = []
             for row in flat {
@@ -694,17 +686,8 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertTrue(idle.contains { $0.title == "Web" })
         XCTAssertTrue(idle.contains { $0.title == "iOS" })
         XCTAssertTrue(idle.contains { $0.title == "Both" })
-        let armed = SettingsMenuModel.flattened(
-            rows(settings: settings, enrollment: listed,
-                 packArmed: "/a/proj|web"))
-        XCTAssertTrue(armed.contains { $0.title == "Web — overwrite files?" })
-        let web = armed.first { $0.title == "Web — overwrite files?" }
-        if case .custom(.installPack(let root, let profile))? = web?.kind {
-            XCTAssertEqual(root, "/a/proj")
-            XCTAssertEqual(profile, "web")
-        } else {
-            XCTFail("armed Web must be installPack")
-        }
+        let web = idle.first { $0.title == "Web" }
+        XCTAssertEqual(web?.kind, .custom(.installPack(root: "/a/proj", profile: "web")))
     }
 
     func testPackOfferDrawsTheDaemonsProfileList() {
@@ -753,10 +736,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertTrue(idle.contains { $0.title.hasPrefix("Agent pack: web · synced") })
         XCTAssertTrue(idle.contains { $0.title == "Re-install agent pack" })
         XCTAssertTrue(idle.contains { $0.title == "Stop syncing" })
-        let armed = SettingsMenuModel.flattened(
-            rows(settings: settings, enrollment: listed,
-                 stopSyncArmed: "/a/proj"))
-        XCTAssertTrue(armed.contains { $0.title == "Stop syncing — really?" })
+        XCTAssertEqual(idle.first { $0.title == "Stop syncing" }?.danger, true)
     }
 
     func testPackFailedSyncShowsReason() {
@@ -830,23 +810,13 @@ final class SettingsMenuModelTests: XCTestCase {
         } else {
             XCTFail("the kill switch is not a custom row")
         }
-        // And it is the only row on the page drawn in the alarm ink.
-        XCTAssertEqual(
-            SettingsMenuModel.flattened(tree).filter(\.danger).map(\.id),
-            [SettingsMenuModel.killRowId])
-    }
-
-    /// Armed, the title says what the second press does — not merely that
-    /// something is armed.
-    func testKillSwitchArmedTitle() {
-        XCTAssertEqual(rows(killArmed: true).first?.title,
-                       SettingsMenuModel.killArmedTitle)
-        XCTAssertNotEqual(SettingsMenuModel.killTitle,
-                          SettingsMenuModel.killArmedTitle)
-        // The id does not move with the title: the arming slot and the
-        // heading both key off it.
-        XCTAssertEqual(rows(killArmed: true).first?.id,
-                       SettingsMenuModel.killRowId)
+        // Red words are the rows that ask before they act, and no other.
+        for row in SettingsMenuModel.flattened(tree) where row.danger {
+            guard case .custom(let action) = row.kind else {
+                return XCTFail("\(row.id) is red and is no asked press")
+            }
+            XCTAssertTrue(SettingsAsks.asks(action), row.id)
+        }
     }
 
     /// The tooltip has to say what survives, or the press is a guess.
@@ -1237,29 +1207,23 @@ final class SettingsMenuModelTests: XCTestCase {
         let now = group.first { $0.id == "custom:accountHandoffNow" }
         XCTAssertEqual(now?.title, "Hand off running sessions now")
         XCTAssertEqual(now?.disabled, true)
-        let armed = SettingsMenuModel.accountRows(
-            DaemonClient.Settings(["account_handoff_enabled": true],
-                                  base: DaemonClient.Settings()),
-            handoffNowArmed: true)
-        let armedRow = armed.first { $0.id == "custom:accountHandoffNow" }
-        XCTAssertEqual(armedRow?.title, "Press again: hand off running sessions now")
-        XCTAssertEqual(armedRow?.disabled, false)
+        XCTAssertEqual(now?.danger, true)
     }
 
     func testTheNewRowsDimWithTheMasterSwitch() {
-        // They sit between the choice and the list, which the master governs:
-        // `accountDependentLines` runs from the first dependent heading to
-        // Add an account, so everything between is indented and dimmed.
-        let group = SettingsSearch.groups(rows(settings: accountSettings()))
-            .first { $0.id == "submenu:accounts" }!
-        let governed = SettingsPageView.accountDependentLines(
-            SettingsControls.lines(group.entries))
+        let page = SettingsHomes.pages(rows(settings: accountSettings()))
+            .first { $0.id == .accounts }!
+        let master = "toggle:set_launch_accounts_enabled"
+        let governed = page.groups.reduce(into: Set<String>()) {
+            $0.formUnion(SettingsPageView.dependentLines(
+                SettingsPageView.groupLines($1), master: master))
+        }
         XCTAssertTrue(governed.contains("submenu:account-limits")
                       || governed.contains("heading:submenu:account-limits"))
         for id in ["toggle:set_account_handoff_enabled", "custom:accountHandoffNow"] {
             XCTAssertTrue(governed.contains(id), id)
         }
-        XCTAssertFalse(governed.contains("toggle:set_launch_accounts_enabled"))
+        XCTAssertFalse(governed.contains(master))
     }
 
     func testAStaleAccountOffersRepairAndACurrentOneDoesNot() {
@@ -1273,17 +1237,12 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertTrue(current.contains { $0.title == "Ready · 5h 42% used" })
     }
 
-    func testAnArmedRemoveReadsItsConfirmWords() {
+    func testRemoveIsOnePlainRedRow() {
         let idle = submenuRows(rows(settings: accountSettings()),
                                id: "submenu:account:a1b2c3d4") ?? []
         let plain = idle.first { $0.id == "custom:removeAccount:a1b2c3d4" }
         XCTAssertEqual(plain?.title, "Remove")
-        XCTAssertEqual(plain?.danger, false)
-        let armed = submenuRows(rows(settings: accountSettings(), removeAccountArmed: "a1b2c3d4"),
-                                id: "submenu:account:a1b2c3d4") ?? []
-        let row = armed.first { $0.id == "custom:removeAccount:a1b2c3d4" }
-        XCTAssertEqual(row?.title, "Press again: remove Work")
-        XCTAssertEqual(row?.danger, true)
+        XCTAssertEqual(plain?.danger, true)
     }
 
     func testMainLeadsTheListWithItsReadingAndAddClosesTheGroup() {
@@ -1355,8 +1314,7 @@ final class BoardLauncherRowsTests: XCTestCase {
                                       line: "Has not run yet. Ready")])
         let group = SettingsMenuModel.rows(
             settings: settings, context: DaemonClient.PanelContext(),
-            enrollment: Enrollment(), recordingShortcut: false, unenrolArmed: nil,
-            maintenance: section)
+            enrollment: Enrollment(), recordingShortcut: false, maintenance: section)
             .first { $0.id == "submenu:maintenance" }!
         guard case .submenu(_, let children) = group.kind else {
             return XCTFail("Maintenance is a group")
@@ -1416,8 +1374,7 @@ extension SettingsMenuModelTests {
     func testTheReadinessSubmenuHoldsOneRowPerItem() throws {
         let enrollment = try readinessEnrollment()
         let rows = SettingsMenuModel.projectRows(
-            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
-            packArmed: nil, stopSyncArmed: nil)
+            enrollment, pack: DaemonClient.AgentPack())
         let flat = SettingsMenuModel.flattened(rows)
         let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/one" })
         XCTAssertEqual(menu.title, "Readiness · 5 of 7")
@@ -1432,8 +1389,7 @@ extension SettingsMenuModelTests {
     func testAnUnmeasuredRootSaysSo() throws {
         let enrollment = try readinessEnrollment()
         let rows = SettingsMenuModel.projectRows(
-            enrollment, unenrolArmed: nil, pack: DaemonClient.AgentPack(),
-            packArmed: nil, stopSyncArmed: nil)
+            enrollment, pack: DaemonClient.AgentPack())
         let flat = SettingsMenuModel.flattened(rows)
         let menu = try XCTUnwrap(flat.first { $0.id == "submenu:readiness:/a/two" })
         XCTAssertEqual(menu.title, "Readiness · not measured yet")

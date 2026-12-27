@@ -200,7 +200,7 @@ final class PanelRedrawSpeedTests: XCTestCase {
         defer { bag.cancel() }
         board.query = "typing"
         board.query = "typing more"
-        board.openedLine = "x"
+        board.cardAsk = BoardCardAsk(cardId: "x", verb: .remove)
         XCTAssertEqual(fires, 0, "a search keystroke is not the window's business")
         board.searchFocused = true
         XCTAssertTrue(mirror.searchFocused)

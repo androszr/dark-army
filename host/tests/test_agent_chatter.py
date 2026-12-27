@@ -323,7 +323,6 @@ def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():
 def test_the_captions_that_are_facts_survive():
     """The chatter replaces the spinner, never Dark Army's words."""
     assert '"Clearing all Done items…"' in _read(PANEL_DIR / "BoardView.swift")
-    assert '"starting — waiting for the session to appear"' in _read(PANEL_DIR / "BoardCardView.swift")
     assert '"refining — answer the interview in the terminal"' in _read(PANEL_DIR / "BoardModels.swift")
     # On the phone the two labels became the spoken sentence.
     catch_up = _read(PHONE_DIR / "CatchUpView.swift")

@@ -171,7 +171,7 @@ def _rows_by_session(rows) -> dict:
     return out
 
 
-_HANDOFF_TARGETS = ("mission", "support")
+_HANDOFF_TARGETS = ("mission", "support", "scout")
 
 
 def _handoffs(delegations) -> dict:

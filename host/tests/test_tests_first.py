@@ -187,6 +187,19 @@ def test_a_missing_pytest_is_refused_but_an_import_error_is_a_red(repo, scratch)
     assert (scratch / tf.RECORD_NAME).exists()
 
 
+@pytest.mark.parametrize("argv", [
+    ["sh", "-c", "exit 127"], ["sh", "-c", "exit 126"],
+    ["bash", "-c", "borrowed: x (from y"],
+    ["sh", "-c", "exit 4", "pytest"], ["sh", "-c", "exit 5", "pytest"],
+], ids=["not-found", "not-runnable", "syntax", "pytest-usage", "pytest-no-tests"])
+def test_a_run_that_ran_no_test_is_refused_as_red(repo, scratch, argv):
+    _add_test(repo)
+    done = _red(repo, scratch, argv)
+    assert done.returncode == 5, done.stdout
+    assert "so no test ran" in done.stdout
+    assert not (scratch / tf.RECORD_NAME).exists()
+
+
 def test_a_second_red_exits_2_and_keeps_the_first(repo, scratch):
     _add_test(repo)
     assert _red(repo, scratch).returncode == 0

@@ -171,7 +171,7 @@ DIARY_DETAIL_KEYS = frozenset({
     "risk", "tries", "tok_s", "ttft_ms", "tokens_k",
     "backend", "models", "source", "mirror", "assumed", "restart",
     "beside", "rounds", "ready_seconds", "review_seconds", "own_project",
-    "with_words", "another_pass",
+    "with_words", "another_pass", "rerun_tests", "carried_suites",
 })
 
 #: A refusal's sentence (`dispatch.*_REFUSAL`) → a stable reason. The
@@ -249,6 +249,10 @@ def event_from_diary(kind: str, fields: dict) -> Optional[tuple]:
         props["reason"] = (props.get("reason")
                            if props.get("reason") in account_handoff.FAIL_REASONS
                            else "other")
+    elif kind == "session_error":
+        # A closed set; a line with no reason sends none.
+        if props.get("reason") not in ("usage_limit", "api_error"):
+            props.pop("reason", None)
     elif kind == "analytics_review":
         # The review's own enum (`analytics_review.REASONS`); a sentence is
         # never sent.

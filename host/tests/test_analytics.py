@@ -387,3 +387,7 @@ def test_a_terminal_keeper_stop_sends_its_cause_and_nothing_private(reason, sent
                    "when": "00:24"}})
     assert event == "terminal_host_stopped"
     assert props == {"reason": sent, "count": 10, "via": "live"}
+
+
+def test_a_merge_check_says_how_much_it_did_not_repeat():
+    assert {"rerun_tests", "carried_suites"} <= analytics.DIARY_DETAIL_KEYS

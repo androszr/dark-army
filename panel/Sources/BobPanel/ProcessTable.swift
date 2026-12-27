@@ -74,6 +74,8 @@ struct ProcessRow: View, Equatable {
     /// A goal pilot's small top line (`Board.pilotLine`): which of the
     /// goal's cards is running or next. Empty on every other row.
     var pilotLine: String = ""
+    /// The project's name, where the list mixes several; else empty.
+    var project: String = ""
 
     /// What a redraw depends on: the data and whether each chip is present.
     /// The closures are excluded — they capture the same row and the panel's
@@ -82,7 +84,7 @@ struct ProcessRow: View, Equatable {
         a.agent == b.agent && a.category == b.category && a.selected == b.selected
             && a.attention == b.attention && a.ticking == b.ticking
             && a.cardLine == b.cardLine && a.estimate == b.estimate
-            && a.pilotLine == b.pilotLine
+            && a.pilotLine == b.pilotLine && a.project == b.project
             && (a.onShowCard == nil) == (b.onShowCard == nil)
             && (a.onJump == nil) == (b.onJump == nil)
     }
@@ -192,6 +194,7 @@ struct ProcessRow: View, Equatable {
     private var spokenLabel: String {
         var text = "\(name), \(ProviderMark.displayName(agent.provider)), \(fullState)"
         if category == .waiting || attention { text += ", needs you" }
+        if !project.isEmpty { text += ", " + project }
         if !agent.areaLine.isEmpty { text += ", " + agent.areaLine }
         if agent.tabGone { text += ", tab gone" }
         if !pilotLine.isEmpty { text += ", " + pilotLine }
@@ -341,8 +344,11 @@ struct ProcessRow: View, Equatable {
     }
 
     private var commandCell: some View {
-        let lines = Self.commandLines(for: agent, category: category, cardLine: cardLine,
+        var lines = Self.commandLines(for: agent, category: category, cardLine: cardLine,
                                       pilotLine: pilotLine)
+        if !project.isEmpty {
+            lines.top = lines.top.isEmpty ? project : "\(project) · \(lines.top)"
+        }
         return VStack(alignment: .leading, spacing: 1) {
             if !lines.top.isEmpty {
                 Text(lines.top)
@@ -769,6 +775,18 @@ struct StdoutPane: View {
                     .reportsKeyboardFocus()
                     .font(Theme.mono(11))
                     .accessibilityHint("Hide this row until the session changes")
+            }
+            if agent.canReopen {
+                Button { actions.reopen(agent, client: client) } label: {
+                    Text(actions.reopening == agent.id ? "Opening\u{2026}" : "Open in terminal")
+                        .contentShape(Rectangle().inset(by: -6))
+                }
+                    .buttonStyle(.plain)
+                    .clickable()
+                    .reportsKeyboardFocus()
+                    .disabled(actions.reopening != nil)
+                    .font(Theme.mono(11))
+                    .accessibilityHint("Continue this session in a terminal inside Dark Army")
             }
             if agent.canDismiss {
                 Button { actions.dismiss(agent, client: client) } label: {

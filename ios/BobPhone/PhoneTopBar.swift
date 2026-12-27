@@ -410,10 +410,10 @@ struct PhoneTopBar: ViewModifier {
             sentence = client.lastError.isEmpty ? "The first answer has not arrived yet."
                                                 : client.lastError
         case _ where silent:
-            title = "Your Mac is not answering"
-            // The Mac's or the relay's own words, verbatim.
-            sentence = client.lastError.isEmpty
-                ? "Usually it is asleep or on another network." : client.lastError
+            // A failed try says why; a slow answer says only that.
+            let silence = MacSilent.kind(client)
+            title = AskRules.headline(count: 0, offline: true, slow: silence == .slow)
+            sentence = silence.sentence
         default:
             title = isAway ? "Connected from away" : "Your Mac is answering"
             sentence = isAway ? "Your Mac answers through the private relay."

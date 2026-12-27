@@ -685,6 +685,12 @@ def _ci_reruns(value) -> int:
         return 2
 
 
+def _suite_parallel(value) -> int:
+    """How many big test runs may go side by side: exactly the number 1 or 2.
+    Anything else is 1, the same reading `tools/suite_lock.py` makes."""
+    return value if type(value) is int and value in (1, 2) else 1
+
+
 def _router_names(value) -> list:
     """The typed model router names out of a string (comma or newline
     separated) or a list: only well-formed, deduplicated, at most 50. Any
@@ -959,6 +965,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
             # A Lead's fast track (daemon_fast_track.py). Off until pressed.
             "fast_track": bool(prefs.get("fast_track", False)),
+            # The Delivery Lead's own repairs (daemon_factory_fix.py). Off
+            # until pressed.
+            "factory_fixes": bool(prefs.get("factory_fixes", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
             # watch, unused-tool-server suggestions (all on) and the nudge
             # (off until the person turns it on).
@@ -1030,6 +1039,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "local_split_model": _split_model(prefs.get("local_split_model")),
             # Re-runs of a GitHub run no runner picked up; the daemon clamps.
             "deploy_ci_reruns": _ci_reruns(prefs.get("deploy_ci_reruns", 2)),
+            # Big test runs at once; the tool reads the file itself.
+            "suite_parallel": _suite_parallel(prefs.get("suite_parallel", 2)),
             # And the projects that say otherwise. Unclamped here for
             # `board_parallel`'s reason: one bound, at the daemon.
             "board_parallel_by_root": (
@@ -1156,7 +1167,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # the key reads the default when the stored value is malformed.
             "talk_enabled": prefs.get("talk_enabled") is True,
             "talk_to_chief": prefs.get("talk_to_chief") is not False,
-            "speak_replies": prefs.get("speak_replies") is True,
             "talk_shortcut": _talk_shortcut_or_default(
                 prefs.get("talk_shortcut")),
             # Whether a card arriving in Done disposes the terminal tab.
@@ -1271,6 +1281,8 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._settings.get("chief_rebuilds", True))
         self._daemon.fast_track_enabled = bool(
             self._settings.get("fast_track", False))
+        self._daemon.factory_fixes_enabled = bool(
+            self._settings.get("factory_fixes", False))
         self._feed_maintenance()
         self._daemon.typed_reply_enabled = bool(
             self._settings.get("typed_reply", False))
@@ -2803,6 +2815,15 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if self._daemon:
             self._daemon.fast_track_enabled = enabled
 
+    def _set_factory_fixes(self, enabled: bool) -> None:
+        """Whether the Delivery Lead may put its own repairs on main. The
+        daemon reads the flag at every step, so turning it off stops a
+        landing that has not moved main."""
+        self._settings["factory_fixes"] = enabled
+        save_preferences(updates={"factory_fixes": enabled})
+        if self._daemon:
+            self._daemon.factory_fixes_enabled = enabled
+
     def _feed_maintenance(self) -> None:
         """Hand the daemon the maintenance schedule's three facts from
         `_settings`. Plain attribute assignments, the chore dict **replaced
@@ -3131,6 +3152,13 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         save_preferences(updates={"deploy_ci_reruns": count})
         if self._daemon:
             self._daemon.set_deploy_ci_reruns(count)
+
+    def _set_suite_parallel(self, count: int) -> None:
+        """Settings → Board → Big test runs at once. Only stored: the test
+        line reads the file at every look, so nothing reaches the daemon."""
+        count = _suite_parallel(count)
+        self._settings["suite_parallel"] = count
+        save_preferences(updates={"suite_parallel": count})
 
     def _set_default_tool(self, tool: str) -> None:
         """Settings → Board → Default assistant: the assistant a card that
@@ -3838,13 +3866,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         the next context push."""
         self._settings["talk_to_chief"] = bool(enabled)
         save_preferences(updates={"talk_to_chief": bool(enabled)})
-
-    def _set_speak_replies(self, enabled) -> None:
-        """The Chief Agent's reply to a spoken line is read aloud on this Mac
-        (on) or never (off). A preference only: the panel reads it off the
-        next context push."""
-        self._settings["speak_replies"] = bool(enabled)
-        save_preferences(updates={"speak_replies": bool(enabled)})
 
     def _set_talk_shortcut(self, value) -> None:
         """Remember the talk key, or decline it with one log line.
@@ -4894,6 +4915,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_limit_resume":           lambda app, v: app._set_limit_resume(bool(v)),
         "set_chief_rebuilds":         lambda app, v: app._set_chief_rebuilds(bool(v)),
         "set_fast_track":             lambda app, v: app._set_fast_track(bool(v)),
+        "set_factory_fixes":          lambda app, v: app._set_factory_fixes(bool(v)),
         "set_maintenance":            lambda app, v: app._set_maintenance(bool(v)),
         "set_maintenance_chore":      lambda app, v: app._on_maintenance_request(v),
         "set_maintenance_docs":       lambda app, v: app._set_maintenance_chore("docs", bool(v)),
@@ -4920,6 +4942,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_local_split_model":      lambda app, v: app._set_local_split_model(v),
         "set_model_router_key":       lambda app, v: app._set_model_router_key(v),
         "set_deploy_ci_reruns":       lambda app, v: app._set_deploy_ci_reruns(int(v)),
+        "set_suite_parallel":         lambda app, v: app._set_suite_parallel(int(v)),
         "set_board_parallel_root":    lambda app, v: app._set_board_parallel_root(v),
         "set_board_isolation_root":   lambda app, v: app._set_board_isolation_root(v),
         "set_alerts_quiet_root":      lambda app, v: app._set_alerts_quiet_root(v),
@@ -4948,7 +4971,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "set_dictation_shortcut":     lambda app, v: app._set_dictation_shortcut(v),
         "set_talk_enabled":           lambda app, v: app._set_talk_enabled(bool(v)),
         "set_talk_to_chief":          lambda app, v: app._set_talk_to_chief(bool(v)),
-        "set_speak_replies":          lambda app, v: app._set_speak_replies(bool(v)),
         "set_talk_shortcut":          lambda app, v: app._set_talk_shortcut(v),
         "dictate":                    lambda app, _v: app._on_dictate(),
         "dictate_down":               lambda app, _v: app._on_dictate_down(),
@@ -5190,7 +5212,6 @@ class BobCompanionApp(rumps.App, DaemonObserver):
                 # reaches the panel as the default and never as garbage.
                 "talk_enabled": self._settings.get("talk_enabled") is True,
                 "talk_to_chief": self._settings.get("talk_to_chief") is not False,
-                "speak_replies": self._settings.get("speak_replies") is True,
                 "talk_shortcut": _talk_shortcut_or_default(
                     self._settings.get("talk_shortcut")),
                 # Which model each agent runs on, for the settings window:

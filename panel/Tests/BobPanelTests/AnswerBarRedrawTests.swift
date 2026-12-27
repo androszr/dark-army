@@ -164,11 +164,35 @@ final class AnswerBarRedrawTests: XCTestCase {
     private func otherAgentFrames(_ client: DaemonClient, ask: PermissionPrompt?,
                                   rebuild: Bool = false, reply: Bool = false,
                                   mission: MissionSection? = nil) {
+        // Every frame counts, the first included: the test process builds
+        // SwiftUI's comparison plan at once (`QuietWindows.m`).
         for tick in 1...20 {
             feed(client, tick: tick, ask: ask, rebuild: rebuild, reply: reply, mission: mission)
             XCTAssertEqual(client.snapshot.generatedAt, Double(frames), "the frame landed")
             PumpWait.turn(0.01)
         }
+    }
+
+    // MARK: - The harness itself
+
+    /// Fails by name when the setting in `QuietWindows.m` is not in force,
+    /// instead of the tests below failing on a busy Mac.
+    func testTheFirstFrameIsAlreadyCompared() {
+        let model = TickingModel()
+        ComparedPane.bodies = 0
+        let host = show(ComparedHost(model: model, watched: WatchedByNobody()))
+        host.layoutSubtreeIfNeeded()
+        XCTAssertTrue(PumpWait.until { ComparedPane.bodies > 0 }, "the view never drew")
+        ComparedPane.bodies = 0
+        for tick in 1...5 {
+            model.ticking = "\(tick)"
+            PumpWait.turn(0.01)
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertEqual(model.ticking, "5")
+        XCTAssertEqual(ComparedPane.bodies, 0,
+                       "SwiftUI compared this view late: AG_ASYNC_LAYOUTS is not in force "
+                       + "(docs/machine-load.md)")
     }
 
     // MARK: - Frames about other agents
@@ -425,6 +449,41 @@ final class AnswerBarRedrawTests: XCTestCase {
             var ctx = DaemonClient.PanelContext()
             ctx.settings = settings
             XCTAssertEqual(AnswerBarFacts(ctx).dictation, DictateButton.available(settings))
+        }
+    }
+}
+
+private final class TickingModel: ObservableObject {
+    @Published var ticking = "0"
+}
+
+private final class WatchedByNobody: ObservableObject {}
+
+/// Used by one test alone, so no earlier test has built its comparison plan.
+private struct ComparedPane: View, Equatable {
+    static var bodies = 0
+    let ticking: String
+    @ObservedObject var watched: WatchedByNobody
+    let press: () -> Void
+
+    static func == (lhs: ComparedPane, rhs: ComparedPane) -> Bool {
+        lhs.watched === rhs.watched
+    }
+
+    var body: some View {
+        Self.bodies += 1
+        return Button("Press", action: press)
+    }
+}
+
+private struct ComparedHost: View {
+    @ObservedObject var model: TickingModel
+    let watched: WatchedByNobody
+
+    var body: some View {
+        VStack {
+            Text(model.ticking)
+            ComparedPane(ticking: model.ticking, watched: watched, press: {}).equatable()
         }
     }
 }

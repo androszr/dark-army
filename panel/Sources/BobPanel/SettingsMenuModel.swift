@@ -10,7 +10,7 @@ struct SettingsRow: Equatable, Identifiable {
     var kind: Kind
     var tooltip: String = ""
     var disabled: Bool = false
-    /// Draws in `Theme.alarm` rather than the phosphor. Colour is never the
+    /// Drawn as red words: the press asks first. Colour is never the
     /// only signal — the title already says what the press does — so this is
     /// additive, and today exactly one row sets it.
     var danger: Bool = false
@@ -85,7 +85,7 @@ struct SettingsRow: Equatable, Identifiable {
         case hardRules(root: String, via: String = "settings")
         /// Open the Checks window on this enrolled project's manual checks.
         case manualChecks(root: String)
-        /// Settings ▸ Board ▸ Model router ▸ Model names…: a text prompt for
+        /// Settings ▸ Models ▸ Model router ▸ Model names…: a text prompt for
         /// the names to offer when the router lists none, sent as
         /// `set_model_router_models` (`current` is the stored list, comma
         /// separated).
@@ -116,7 +116,7 @@ struct SettingsRow: Equatable, Identifiable {
         /// back: armed, then confirmed. `stamp` is the copy's identity the
         /// row was drawn from; the menu bar re-checks it when it fires.
         case restoreSettings(stamp: String)
-        /// Settings ▸ Board ▸ Accounts: the add dialog, then
+        /// Settings ▸ Accounts: the add dialog, then
         /// `add_launch_account` (`docs/launch-accounts.md`).
         case addAccount
         /// Remove an account, armed then confirmed.
@@ -167,6 +167,12 @@ enum SettingsMenuModel {
         ("70%", 70),
         ("90%", 90),
         ("Off", 0),
+    ]
+
+    /// Big test runs at once (`set_suite_parallel`): one or two.
+    static let suiteParallelOptions: [(label: String, value: Int)] = [
+        ("1 (one at a time)", 1),
+        ("2", 2),
     ]
 
     /// Default assistant's picks (`set_default_tool`): the assistant a card
@@ -244,7 +250,7 @@ enum SettingsMenuModel {
         ("Background turns and helpers", "helpers"),
     ]
 
-    /// Settings ▸ Board ▸ Local model (`docs/local-model.md`, *Split
+    /// Settings ▸ Models ▸ Local models (`docs/local-model.md`, *Split
     /// traffic*): "Send some work to the local model" (the mode) and "Local
     /// model for that work" (the Ollama tag, `""` the default), with the
     /// daemon's own headline drawn verbatim. The main conversation always
@@ -295,7 +301,7 @@ enum SettingsMenuModel {
                        rows: rows)
     }
 
-    /// Settings ▸ Board ▸ Model router (`docs/local-model.md`, *The model
+    /// Settings ▸ Models ▸ Model router (`docs/local-model.md`, *The model
     /// router*): the switch, the daemon's own status line and set-up words,
     /// and the two verbs. The words come from the `model_router` section and
     /// are drawn verbatim.
@@ -376,6 +382,7 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_chief_rebuilds",
         "set_fast_track",
+        "set_factory_fixes",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -394,7 +401,6 @@ enum SettingsMenuModel {
         "set_analytics_review_enabled",
         "set_talk_enabled",
         "set_talk_to_chief",
-        "set_speak_replies",
         "set_lan_access",
         "set_magpie_enabled",
         "set_remote_access",
@@ -416,15 +422,6 @@ enum SettingsMenuModel {
         enrollment: Enrollment,
         devices: Devices = Devices(),
         recordingShortcut: Bool,
-        unenrolArmed: String?,
-        unpairArmed: String? = nil,
-        awayOffArmed: String? = nil,
-        packArmed: String? = nil,
-        stopSyncArmed: String? = nil,
-        killArmed: Bool = false,
-        deskTokenArmed: Bool = false,
-        removeAccountArmed: String? = nil,
-        handoffNowArmed: Bool = false,
         agentModels: DaemonClient.AgentModels? = nil,
         security: SecuritySection = SecuritySection(),
         maintenance: MaintenanceSection = MaintenanceSection(),
@@ -432,9 +429,7 @@ enum SettingsMenuModel {
         scratchSpace: ScratchSpaceReport? = nil,
         scratchMeasuring: Bool = false,
         scratchFreeing: Bool = false,
-        scratchFreeArmed: Bool = false,
         scratchFreeNote: String = "",
-        restoreSettingsArmed: String? = nil,
         recordingTalkShortcut: Bool = false,
         talkConsent: TalkConsent = .unknown,
         talkClash: Bool = false,
@@ -453,21 +448,21 @@ enum SettingsMenuModel {
         let models = agentModels ?? s.agentModels
         var out: [SettingsRow] = []
 
-        // First row on the page, because the moment you want it is the moment
-        // you do not want to read a page to find it. Armed then confirmed, and
-        // the armed title says what the second press does rather than only
-        // that it is armed.
+        // Stop everything, under This Mac. It asks once (`SettingsAsks`), and
+        // the menus open this row with the question showing.
         out.append(SettingsRow(
             id: killRowId,
-            title: killArmed ? killArmedTitle : killTitle,
+            title: killTitle,
             kind: .custom(.killSwitch),
             tooltip: killTooltip,
             danger: true))
         out.append(divider("after-kill"))
 
         out.append(submenu("Notifications", id: "submenu:notifications", rows: [
-            toggle("Sound", action: "set_notification_sound", isOn: s.notificationSound),
-            toggle("Banners", action: "set_notification_banners", isOn: s.notificationBanners),
+            toggle("Sound", action: "set_notification_sound", isOn: s.notificationSound,
+                   tooltip: "A sound when a session needs you."),
+            toggle("Banners", action: "set_notification_banners", isOn: s.notificationBanners,
+                   tooltip: "A notification on screen when a session needs you."),
             divider("notifications-end"),
             send("Open System Settings…", action: "open_notification_settings"),
         ]))
@@ -534,7 +529,7 @@ enum SettingsMenuModel {
                 + "It covers Start on a board card, which opens that assistant "
                 + "in the project's own terminal, and the + beside the usage "
                 + "rings (+ Terminal), which opens one in a project you pick with no card "
-                + "behind it. Off means neither button is there at all."))
+                + "behind it. When off, no agent starts from Dark Army at all."))
 
         out.append(toggle(
             "The Chief Agent may rebuild and restart Dark Army",
@@ -552,6 +547,16 @@ enum SettingsMenuModel {
                 + "run, with no Review & merge. Dark Army decides what is "
                 + "small, runs the tests and has a second agent read it first. "
                 + "Nothing is pushed. Only you can change this."))
+
+        out.append(toggle(
+            "Delivery Lead: puts its own fixes on main",
+            action: "set_factory_fixes", isOn: s.factoryFixes,
+            tooltip: "The Delivery Lead may build small repairs that shorten "
+                + "waits, with no card and no Review & merge: one at a time, "
+                + "three tries a day. Every test runs and a second agent reads "
+                + "it first. Nothing is pushed, and each one can be taken "
+                + "back. Off, it only watches and proposes, though it may "
+                + "still run tests on this Mac. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",
@@ -610,6 +615,18 @@ enum SettingsMenuModel {
                              selected: s.boardLoadCeiling == option.value)
                     }),
                 submenu(
+                    "Big test runs at once",
+                    id: "submenu:suite-parallel",
+                    tooltip: "How many big test runs may go side by side on "
+                        + "this Mac. Two go together only when they are of "
+                        + "different kinds and the Mac has room. A change "
+                        + "counts for the next run.",
+                    rows: suiteParallelOptions.map { option in
+                        pick(option.label, action: "set_suite_parallel",
+                             value: .int(option.value),
+                             selected: s.suiteParallel == option.value)
+                    }),
+                submenu(
                     "Re-run checks GitHub never started",
                     id: "submenu:deploy-ci-reruns",
                     tooltip: "After DEPLOY pushes, it waits for the project's "
@@ -664,8 +681,7 @@ enum SettingsMenuModel {
             "Accounts", id: accountsGroupId,
             tooltip: "Which Claude subscription the sessions Dark Army opens "
                 + "sign in as.",
-            rows: accountRows(s, removeArmed: removeAccountArmed,
-                             handoffNowArmed: handoffNowArmed)))
+            rows: accountRows(s)))
 
         // Scheduled maintenance (`docs/maintenance-runs.md`); drawn on Board
         // after Accounts. The switches come from the settings push (the
@@ -698,10 +714,9 @@ enum SettingsMenuModel {
         out.append(toggle(
             "Compact cards",
             action: "set_board_compact", isOn: s.boardCompact,
-            tooltip: "On, every card on the board is one line: its importance, "
-                + "title, the start of its summary and its one button. Click a "
-                + "line to open the whole card in place. Off is the standard "
-                + "board, every card drawn in full."))
+            tooltip: "On, every card on the board is one line: its title, "
+                + "project, state and one button. Click a line to open the "
+                + "card's window. Off is the standard tiles."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
@@ -716,7 +731,7 @@ enum SettingsMenuModel {
         // were reachable only by hand-editing `panel_scale`. The key is never
         // renamed; the action rides the stdin/stdout channel, no daemon table.
         out.append(submenu(
-            "Panel size", id: "submenu:panel-size",
+            "Window size", id: "submenu:panel-size",
             tooltip: "Grows the window's text, rows, faces and spacing together. "
                 + "Does not change the colours.",
             rows: PanelScale.steps.map { step in
@@ -781,10 +796,7 @@ enum SettingsMenuModel {
         out.append(divider("after-board"))
 
         out.append(submenu("Projects", id: "submenu:projects",
-                           rows: projectRows(enrollment, unenrolArmed: unenrolArmed,
-                                             pack: s.agentPack,
-                                             packArmed: packArmed,
-                                             stopSyncArmed: stopSyncArmed,
+                           rows: projectRows(enrollment, pack: s.agentPack,
                                              agentModels: models,
                                              deployRemotes: s.deployRemotes,
                                              quietRoots: s.quietRoots,
@@ -795,8 +807,6 @@ enum SettingsMenuModel {
                            rows: deviceRows(devices, lanAccess: s.lanAccess,
                                             remoteAccess: s.remoteAccess,
                                             relayWS: s.relayWS,
-                                            unpairArmed: unpairArmed,
-                                            awayOffArmed: awayOffArmed,
                                             batteryBuzzPercent: s.batteryBuzzPercent,
                                             magpieEnabled: s.magpieEnabled,
                                             magpieInstalled: s.magpieInstalled)))
@@ -841,17 +851,17 @@ enum SettingsMenuModel {
                              id: launchRowId))
         advanced.append(divider("advanced-log"))
         advanced.append(send("Open log", action: "open_log"))
-        advanced.append(contentsOf: restoreRows(
-            s.settingsRestore, armedStamp: restoreSettingsArmed))
+        advanced.append(contentsOf: restoreRows(s.settingsRestore))
         // The desk key, for the person's own command-line tools. Drawn only
         // once the panel holds one, so a press never copies an empty string;
-        // armed then confirmed, because it puts a secret on the clipboard.
+        // it asks first, because it puts a secret on the clipboard.
         if !context.deskToken.isEmpty {
             advanced.append(SettingsRow(
                 id: deskTokenRowId,
-                title: deskTokenArmed ? deskTokenArmedTitle : deskTokenTitle,
+                title: deskTokenTitle,
                 kind: .custom(.copyDeskToken),
-                tooltip: deskTokenTooltip))
+                tooltip: deskTokenTooltip,
+                danger: true))
         }
         let line = buildLine(settings: s, context: context)
         if !line.isEmpty {
@@ -867,7 +877,7 @@ enum SettingsMenuModel {
         out.append(submenu(
             "Temporary folders", id: "submenu:temporary-folders",
             rows: scratchRows(report: scratchSpace, measuring: scratchMeasuring,
-                              freeing: scratchFreeing, armed: scratchFreeArmed,
+                              freeing: scratchFreeing,
                               note: scratchFreeNote)))
 
         out.append(divider("after-advanced"))
@@ -883,7 +893,7 @@ enum SettingsMenuModel {
     /// and — once a press has answered — what it did. Drawn from the daemon's
     /// figures verbatim (`ScratchSpaceRules`); nothing here derives a number.
     static func scratchRows(report: ScratchSpaceReport?, measuring: Bool,
-                            freeing: Bool, armed: Bool, note: String) -> [SettingsRow] {
+                            freeing: Bool, note: String) -> [SettingsRow] {
         var rows: [SettingsRow] = [
             info(ScratchSpaceRules.totalTitle(report, measuring: measuring),
                  id: "info:scratch-total"),
@@ -899,11 +909,12 @@ enum SettingsMenuModel {
             disabled: measuring || freeing))
         rows.append(SettingsRow(
             id: "custom:freeScratch",
-            title: ScratchSpaceRules.freeTitle(report, armed: armed, freeing: freeing),
+            title: ScratchSpaceRules.freeTitle(report, freeing: freeing),
             kind: .custom(.freeScratch),
             tooltip: ScratchSpaceRules.freeTooltip,
             disabled: !ScratchSpaceRules.canFree(report, measuring: measuring,
-                                                 freeing: freeing)))
+                                                 freeing: freeing),
+            danger: true))
         if !note.isEmpty {
             rows.append(info(note, id: "info:scratch-freed"))
         }
@@ -958,8 +969,8 @@ enum SettingsMenuModel {
     }
 
     /// The kill switch's row, spelled once. The id is `SettingsSearch`'s key
-    /// for the heading it lands under, and the panel's arming slot keys off
-    /// nothing else, so a rename here is a rename in three tests.
+    /// for the heading it lands under, and the menus' *Stop Everything…*
+    /// opens it by this id.
     static let killRowId = "custom:killSwitch"
     /// The Copy desk key row under Advanced, spelled once for the tests.
     static let deskTokenRowId = "custom:copyDeskToken"
@@ -974,20 +985,10 @@ enum SettingsMenuModel {
         "The last-good copy cannot be read, so there is nothing safe to put back."
     static let restoreSame = "The last-good copy already matches your settings."
 
-    /// The armed title names both counts and the restart.
-    static func restoreArmedTitle(_ r: DaemonClient.SettingsRestore) -> String {
-        let now = r.currentKeys < 0
-            ? "(the file now cannot be read)"
-            : "(the file now holds \(r.currentKeys))"
-        return "Press again: put back \(r.prevKeys) settings \(now) and restart"
-    }
-
     /// The row, only while a last-good copy exists; greyed with its reason
-    /// when the copy cannot be read or already matches. Armed only while the
-    /// armed stamp is the copy's current stamp, so a changed copy draws
-    /// unarmed.
-    static func restoreRows(_ r: DaemonClient.SettingsRestore,
-                            armedStamp: String?) -> [SettingsRow] {
+    /// when the copy cannot be read or already matches. The press carries the
+    /// copy's stamp, and a changed copy drops the question.
+    static func restoreRows(_ r: DaemonClient.SettingsRestore) -> [SettingsRow] {
         guard r.available else { return [] }
         var rows: [SettingsRow] = []
         if !r.readable || r.same {
@@ -1004,12 +1005,12 @@ enum SettingsMenuModel {
                 tip += " These come back from the copy too: "
                     + r.consentBack.joined(separator: ", ") + "."
             }
-            let armed = armedStamp != nil && armedStamp == r.stamp
             rows.append(SettingsRow(
                 id: restoreRowId,
-                title: armed ? restoreArmedTitle(r) : restoreTitle,
+                title: restoreTitle,
                 kind: .custom(.restoreSettings(stamp: r.stamp)),
-                tooltip: tip))
+                tooltip: tip,
+                danger: true))
         }
         if !r.note.isEmpty {
             rows.append(info(r.note, id: restoreNoteRowId))
@@ -1017,7 +1018,6 @@ enum SettingsMenuModel {
         return rows
     }
     static let deskTokenTitle = "Copy desk key"
-    static let deskTokenArmedTitle = "Press again: copy the desk key"
     static let deskTokenTooltip =
         "Puts Dark Army's desk key on the clipboard, for your own command-line "
         + "tools: export it as DARK_ARMY_DESK_TOKEN in the terminal that runs "
@@ -1026,8 +1026,7 @@ enum SettingsMenuModel {
         + "terminals and reads."
     /// The launch line's row id under Advanced.
     static let launchRowId = "info:launch"
-    static let killTitle = "Kill switch — stop everything"
-    static let killArmedTitle = "Press again: kill everything now"
+    static let killTitle = "Stop everything…"
     static let killTooltip =
         "Stops everything of Dark Army's that is running on this Mac, at once: "
         + "this app and its daemon, the panel, the terminal host and every "
@@ -1372,8 +1371,6 @@ enum SettingsMenuModel {
                    isOn: s.talkToChief,
                    tooltip: "On: the key talks to the Chief Agent, and opens him if he is "
                        + "closed. Off: it talks to Lead Agents."),
-            toggle(CommChat.speakTitle, action: "set_speak_replies",
-                   isOn: s.speakReplies, tooltip: CommChat.speakHint),
             SettingsRow(
                 id: "custom:recordTalkShortcut",
                 title: recordTitle,

@@ -202,6 +202,7 @@ struct AvatarView: View {
     let character: String
     let state: Cast.State
     var size: CGFloat = 44
+    @Environment(\.colorScheme) private var scheme
 
     /// How far below full brightness a portrait sits. See `AvatarDisc`.
     static let portraitDim: Double = 0.88
@@ -210,6 +211,11 @@ struct AvatarView: View {
         VStack(spacing: 3) {
             ZStack {
                 if let image = Cast.portrait(character) {
+                    // The portrait is drawn a touch dim, so on a light page it
+                    // keeps a dark ground under it.
+                    if scheme == .light {
+                        Circle().fill(Look.canvas.dark.color)
+                    }
                     Image(nsImage: image)
                         .interpolation(.high)
                         .resizable()

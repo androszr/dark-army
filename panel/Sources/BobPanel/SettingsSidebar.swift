@@ -1,35 +1,29 @@
 import SwiftUI
 
-/// The settings window's left column: the search field, the nine sections,
-/// and the foot pinned under them on every section — Restart and Quit side by
-/// side, the kill switch under them, all three drawn from the tree's own rows
-/// (`SettingsSections.footer`), so the kill switch's armed title comes from
-/// `SettingsMenuModel.rows` and nowhere else.
+/// The settings window's left column: the nine sections on glass, each with
+/// its symbol and either a coral count or its key, and the version at the foot.
 ///
 /// The section list is a `VStack` of drawn rows rather than a
-/// `List(selection:)`: a list's sidebar chrome draws a vibrancy material
-/// under `.darkAqua` that fights the Signal surfaces. ↑ / ↓ move the
-/// selection (wrapping) once the list holds the keyboard — a click on a
-/// section gives it the keyboard, and so does a Tab from the search box.
+/// `List(selection:)`, so it takes the look's own surfaces. ↑ / ↓ move the
+/// selection (wrapping) once the list holds the keyboard.
 struct SettingsSidebar: View {
     @ObservedObject var state: SettingsWindowState
-    let actions: SettingsActions
-    let footer: [SettingsEntry]
+    let version: String
     let security: SecuritySection
+    /// The sections the open proposals sit on, one each.
+    let proposals: [SettingsSectionID]
     @FocusState private var listFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsSearchField(state: state)
-                .padding(.horizontal, 12)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(SettingsSectionID.allCases) { section in
                     sectionRow(section)
                 }
             }
             .padding(.horizontal, 8)
+            // Clear of the window's three buttons.
+            .padding(.top, 36)
             .focusable()
             .focused($listFocused)
             .focusEffectDisabled()
@@ -44,11 +38,15 @@ struct SettingsSidebar: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Sections")
             Spacer(minLength: 12)
-            foot
-                .padding(12)
+            Text(version.isEmpty ? "Dark Army" : "Dark Army \(version)")
+                .lookFont(.fine)
+                .foregroundStyle(Look.muted)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 14)
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .glassInsetPane(fallback: Theme.surface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .lookGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(8)
     }
 
     /// The section `delta` rows away, wrapping at both ends.
@@ -61,80 +59,44 @@ struct SettingsSidebar: View {
 
     private func sectionRow(_ section: SettingsSectionID) -> some View {
         let chosen = state.section == section && !state.isSearching
-        let badge = SettingsSections.badge(for: section, security: security)
+        let badge = SettingsSections.badge(for: section, security: security,
+                                           proposals: proposals)
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.field, style: .continuous)
         return Button {
             state.select(section: section, via: .sidebar)
             listFocused = true
         } label: {
             HStack(spacing: 8) {
+                Image(systemName: section.symbol)
+                    .frame(width: 18)
+                    .foregroundStyle(chosen ? Look.accent : Look.muted)
+                    .accessibilityHidden(true)
                 Text(section.title)
-                    .font(Theme.prose(13.5, weight: chosen ? .semibold : .regular))
-                    .foregroundStyle(chosen ? Theme.text : Theme.muted)
+                    .lookFont(.body, chosen ? .semibold : .regular)
+                    .foregroundStyle(Look.text)
                 Spacer(minLength: 4)
                 if let badge {
                     Text(badge)
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.attention)
-                        .accessibilityLabel(badge == "1" ? "1 open alert" : "\(badge) open alerts")
+                        .lookFont(.fine, .semibold)
+                        .foregroundStyle(Look.needsFillInk)
+                        .padding(.horizontal, 6)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(Capsule().fill(Look.needsFill))
+                        .accessibilityLabel(badge == "1" ? "1 waits for you"
+                                                         : "\(badge) wait for you")
+                } else {
+                    Text("⌘\(section.keyDigit)")
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
+                        .accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: Theme.controlRadius)
-                .fill(chosen ? Theme.raised : Color.clear))
-            .contentShape(Rectangle())
+            .frame(minHeight: Look.Size.group)
+            .background { if chosen { shape.fill(Look.selected) } }
         }
-        .buttonStyle(.plain)
-        .clickable()
+        .buttonStyle(LookBareStyle(shape: shape))
         .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityHint("Command \(section.keyDigit)")
-    }
-
-    private var foot: some View {
-        let sends = footer.filter {
-            if case .send = $0.row.kind { return true }
-            return false
-        }
-        let others = footer.filter { entry in !sends.contains(entry) }
-        return VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(sends) { entry in
-                    footButton(entry)
-                }
-            }
-            ForEach(others) { entry in
-                footButton(entry)
-            }
-        }
-    }
-
-    private func footButton(_ entry: SettingsEntry) -> some View {
-        let row = entry.row
-        let isKill = row.id == SettingsMenuModel.killRowId
-        return SettingsBorderedButton(
-            title: row.title,
-            danger: SettingsControls.drawsDanger(row),
-            armed: isKill && state.killArmed,
-            disabled: row.disabled,
-            fullWidth: true
-        ) {
-            switch row.kind {
-            case .send(let action, let value):
-                actions.sendAction(action: action, value: value)
-            case .custom(let custom):
-                actions.handleCustom(custom)
-            default:
-                break
-            }
-        }
-        // The kill switch's two paragraphs stay on hover; the title says
-        // what the press does.
-        .help(row.tooltip)
-        .settingsAnchors([row.id])
-        .modifier(SettingsFlash(
-            active: state.highlightedRowId == row.id,
-            onEnd: {
-                if state.highlightedRowId == row.id { state.highlightedRowId = nil }
-            }))
     }
 }

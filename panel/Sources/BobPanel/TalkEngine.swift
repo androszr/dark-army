@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Speech
 
@@ -39,6 +40,8 @@ final class TalkEngine: TalkListening {
     private var finalSeen = false
     private var capTask: Task<Void, Never>?
     private var onTextHandler: ((String) -> Void)?
+    /// The running tap's loudness reporter; nil when not listening.
+    private var meter: LevelMeter?
 
     // MARK: Consent
 
@@ -97,8 +100,9 @@ final class TalkEngine: TalkListening {
         guard format.sampleRate > 0, format.channelCount > 0 else {
             return onFailure(.audio)
         }
+        let meter = LevelMeter()
         input.installTap(onBus: 0, bufferSize: 1024, format: format,
-                         block: Self.tap(into: request))
+                         block: Self.tap(into: request, meter: meter))
         engine.prepare()
         do {
             try engine.start()
@@ -109,6 +113,7 @@ final class TalkEngine: TalkListening {
 
         self.engine = engine
         self.request = request
+        self.meter = meter
         task = speech.recognitionTask(with: request, resultHandler: resultHandler())
 
         capTask = Task { @MainActor in
@@ -119,11 +124,15 @@ final class TalkEngine: TalkListening {
     }
 
     /// The audio thread's closure, built outside the main actor so it does
-    /// not inherit its isolation: it only appends buffers.
+    /// not inherit its isolation: it appends buffers and measures each one's
+    /// loudness, reporting at most 12 times a second.
     nonisolated private static func tap(
-        into request: SFSpeechAudioBufferRecognitionRequest
+        into request: SFSpeechAudioBufferRecognitionRequest, meter: LevelMeter
     ) -> AVAudioNodeTapBlock {
-        return { buffer, _ in request.append(buffer) }
+        return { buffer, _ in
+            request.append(buffer)
+            meter.measure(buffer)
+        }
     }
 
     /// The recogniser's result handler runs on its own queue and hops to the
@@ -178,9 +187,40 @@ final class TalkEngine: TalkListening {
     }
 
     private func stopAudio() {
+        if let meter {
+            meter.stopped = true
+            self.meter = nil
+            TalkLevel.shared.set(0)
+        }
         guard let engine else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         self.engine = nil
+    }
+}
+
+/// One hold's loudness reports. `last` belongs to the audio thread alone,
+/// `stopped` to the main actor alone: a report still on its way when the
+/// hold ends is dropped, so the bars come to rest.
+private final class LevelMeter: @unchecked Sendable {
+    private var last: UInt64 = 0
+    @MainActor var stopped = false
+
+    private static let interval: UInt64 = 1_000_000_000 / 12
+
+    /// On the audio thread: one number per buffer, nothing allocated per
+    /// sample.
+    func measure(_ buffer: AVAudioPCMBuffer) {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard now &- last >= Self.interval, buffer.frameLength > 0,
+              let channel = buffer.floatChannelData?[0] else { return }
+        last = now
+        var rms: Float = 0
+        vDSP_rmsqv(channel, 1, &rms, vDSP_Length(buffer.frameLength))
+        let level = TalkRules.level(rms: Double(rms))
+        Task { @MainActor in
+            guard !self.stopped else { return }
+            TalkLevel.shared.set(level)
+        }
     }
 }

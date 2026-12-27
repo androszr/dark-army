@@ -1,6 +1,9 @@
 """The pure rule behind lead-first questions (`lead_route.py`,
 `docs/chief-agent.md`, *A card's question goes to its Lead first*)."""
 
+import ast
+from pathlib import Path
+
 import pytest
 
 from dark_army_daemon import chief, lead_route as lr
@@ -113,3 +116,54 @@ def test_only_a_turn_the_person_did_not_start_routes(who, ok):
 ])
 def test_card_session(card, expected):
     assert lr.card_session(card) == expected
+
+
+# --- one sentence for every reason ---------------------------------------------
+
+_JUDGES = {
+    "daemon_lead_route.py": ("_lead_may_deliver_now", "_lead_question_open",
+                             "_lead_word_reason", "_lead_dialog_reason",
+                             "_lead_decision_reason"),
+    "lead_route.py": ("question_open", "screen_text"),
+}
+
+
+def _leaves(node) -> set:
+    """The literal strings a returned expression can be: itself, or either
+    branch of a conditional; never a constant inside a test or a call."""
+    if isinstance(node, ast.Constant):
+        return {node.value} if isinstance(node.value, str) and node.value \
+            else set()
+    if isinstance(node, ast.IfExp):
+        return _leaves(node.body) | _leaves(node.orelse)
+    return set()
+
+
+def _reasons() -> set:
+    """Every literal string a judge returns."""
+    found: set = set()
+    root = Path(lr.__file__).parent
+    for name, wanted in _JUDGES.items():
+        for node in ast.walk(ast.parse((root / name).read_text())):
+            if isinstance(node, ast.FunctionDef) and node.name in wanted:
+                for ret in ast.walk(node):
+                    if isinstance(ret, ast.Return):
+                        found |= _leaves(ret.value)
+    return found
+
+
+def test_refusal_words_cover_every_reason_a_judge_returns():
+    reasons = _reasons()
+    assert {"provider", "person_turn", "quote", "failed",
+            "asked_earlier"} <= reasons
+    assert reasons <= set(lr.REFUSAL_WORDS)
+
+
+def test_refusal_words_are_plain():
+    for sentence in lr.REFUSAL_WORDS.values():
+        assert "_" not in sentence and "`" not in sentence
+        assert sentence.endswith(".")
+
+
+def test_refusal_words_read_an_unknown_reason_as_unreadable():
+    assert lr.refusal_words("nonsense") == lr.REFUSAL_WORDS["unreadable"]

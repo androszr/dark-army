@@ -1,10 +1,32 @@
 import SwiftUI
 
-/// The strip above the Settings page that carries Lead Agents' proposals
-/// for the rows on that page: the daemon's sentence verbatim, **Apply** and
-/// **Dismiss**. Apply flips the switch through the row's own path
-/// (`SettingsActions.sendToggle`, the call the row's switch makes), then tells
-/// the daemon the proposal is answered. Nothing here writes a preference.
+/// What a proposal's two presses do, whichever surface drew them: Apply flips
+/// the switch through the row's own path (`SettingsActions.sendToggle`, the
+/// call the row's switch makes), then tells the daemon the proposal is
+/// answered. Nothing here writes a preference.
+@MainActor
+enum SettingProposalPress {
+    static func apply(_ proposal: SettingProposal,
+                      command: (action: String, wanted: Bool),
+                      client: DaemonClient, actions: SettingsActions) async {
+        // The row's own call first; the daemon is told only after it returns.
+        actions.sendToggle(action: command.action, wanted: command.wanted)
+        _ = await client.applySettingProposal(setting: proposal.setting,
+                                              proposalId: proposal.id)
+        await client.refresh()
+    }
+
+    static func dismiss(_ proposal: SettingProposal, client: DaemonClient) async {
+        let fp = InboxFingerprint.value(wire: .settingProposed, material: proposal.id)
+        _ = await client.inboxAck(key: "g:" + proposal.setting,
+                                  kind: "setting_proposed", fingerprint: fp)
+        await client.refresh()
+    }
+}
+
+/// The card above a Settings page that carries Lead Agents' proposals for the
+/// rows on that page, one at a time: the daemon's sentence verbatim,
+/// **Dismiss** and **Apply** (⌘⏎).
 struct SettingProposalBar: View {
     @ObservedObject var client: DaemonClient
     @ObservedObject var state: SettingsWindowState
@@ -21,66 +43,62 @@ struct SettingProposalBar: View {
         let rows = actions.rows()
         let shown = Self.proposals(client.snapshot.settingAsks.proposals,
                                    rows: rows, section: state.section)
-        if !state.isSearching, !shown.isEmpty {
-            VStack(spacing: 6) {
-                ForEach(shown) { proposal in
-                    strip(proposal, rows: rows)
+        if !state.isSearching, state.page == nil, let proposal = shown.first {
+            card(proposal, of: shown.count, rows: rows)
+                .padding(.horizontal, SettingsWindowMetrics.pagePadding)
+                .padding(.bottom, 10)
+        }
+    }
+
+    private func card(_ proposal: SettingProposal, of total: Int,
+                      rows: [SettingsRow]) -> some View {
+        let command = SettingProposalRules.command(for: proposal, rows: rows)
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(total > 1 ? "Lead Agents propose · 1 of \(total)"
+                               : "Lead Agents propose")
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(Look.needsYou)
+                Text(proposal.sentence)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Dismiss") {
+                busy = true
+                Task { @MainActor in
+                    await SettingProposalPress.dismiss(proposal, client: client)
+                    busy = false
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-        }
-    }
-
-    private func strip(_ proposal: SettingProposal, rows: [SettingsRow]) -> some View {
-        let command = SettingProposalRules.command(for: proposal, rows: rows)
-        return HStack(spacing: 10) {
-            Text(proposal.sentence)
-                .font(Theme.prose(13, weight: .semibold))
-                .foregroundStyle(Theme.text)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.look(.quiet))
+            .clickable(!busy)
+            .disabled(busy)
             if let command {
-                Button("Apply") { apply(proposal, command) }
-                    .buttonStyle(GlassOutlineButtonStyle(
-                        prominent: true, outline: AlarmOutline(variant: .primary)))
-                    .clickable(!busy)
-                    .disabled(busy)
+                Button {
+                    busy = true
+                    Task { @MainActor in
+                        await SettingProposalPress.apply(proposal, command: command,
+                                                         client: client, actions: actions)
+                        busy = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Apply")
+                        LookKeys("⌘↩", onFill: true)
+                    }
+                }
+                .buttonStyle(.look(.main))
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(busy || state.ask != nil)
             }
-            Button("Dismiss") { dismiss(proposal) }
-                .buttonStyle(AlarmOutline(variant: .quiet))
-                .clickable(!busy)
-                .disabled(busy)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        // Plain glass (accent tint is a card's one primary verb); Apply is
-        // the one accent element, drawn flat inside it.
-        .glassSurface(radius: Glass.barRadius, classicRadius: 6,
-                      classicStroke: Theme.accent)
-    }
-
-    private func apply(_ proposal: SettingProposal,
-                       _ command: (action: String, wanted: Bool)) {
-        busy = true
-        // The row's own call first; the daemon is told only after it returns.
-        actions.sendToggle(action: command.action, wanted: command.wanted)
-        Task { @MainActor in
-            _ = await client.applySettingProposal(setting: proposal.setting,
-                                                  proposalId: proposal.id)
-            await client.refresh()
-            busy = false
-        }
-    }
-
-    private func dismiss(_ proposal: SettingProposal) {
-        busy = true
-        Task { @MainActor in
-            let fp = InboxFingerprint.value(wire: .settingProposed,
-                                            material: proposal.id)
-            _ = await client.inboxAck(key: "g:" + proposal.setting,
-                                      kind: "setting_proposed", fingerprint: fp)
-            await client.refresh()
-            busy = false
-        }
+        .padding(12)
+        .background(shape.fill(Look.card))
+        .background(shape.fill(Look.needsSoft))
+        .clipShape(shape)
+        .lookContrastEdge(shape)
     }
 }

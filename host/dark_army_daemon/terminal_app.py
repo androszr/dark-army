@@ -437,6 +437,28 @@ def _tty_of(pid: int) -> str:
     return raw if raw.startswith("/dev/") else "/dev/" + raw
 
 
+def _inherited_only(pid: int) -> bool:
+    """True when the process merely *inherited* `TERM_PROGRAM`: it runs on
+    another program's pty (a tool or agent that opened its own terminal), so
+    there is no Terminal tab to raise. Walks up while the tty stays the same;
+    the first process off it is the pty's owner, and a tab's owner is
+    Terminal itself. Anything unreadable answers False, the old reading."""
+    try:
+        proc = psutil.Process(pid)
+        tty = proc.terminal()
+        if not tty:
+            return False
+        for _ in range(64):
+            proc = proc.parent()
+            if proc is None:
+                return False
+            if proc.terminal() != tty:
+                return proc.pid > 1 and proc.name() != "Terminal"
+    except (psutil.Error, OSError, ValueError):
+        pass
+    return False
+
+
 def _lookup(pid) -> tuple:
     """`(in_terminal_app, tty)` for a pid, cached by process start time. An
     answer read from the environment (and a tty read beside a yes) lives as
@@ -459,6 +481,8 @@ def _lookup(pid) -> tuple:
                 or now - at < _FAILURE_TTL_SECONDS):
             return ok, tty
     read = _session_in_terminal_app(pid)
+    if read and _inherited_only(pid):
+        read = False
     tty = ""
     definitive = read is not None
     if read:

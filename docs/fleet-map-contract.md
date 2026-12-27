@@ -9,6 +9,39 @@ project tab's live agents (all with no tab) plus Lead Agents' own sessions.
 The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
 the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 
+## The road
+
+The Dashboard's Map opens on the **road** (**Work**); the org chart below is its
+second view (**Team**), and stays the phone's Menu > Map. The road is where
+work waits: Prep, Queue, Building, Tests, Review & merge, main.
+
+**The Mac decides, the clients draw.** `work_road.py` is pure and composes one
+road a project; `daemon_work_road.py` gathers its facts every 15 seconds on the
+executor (board cards, the queue's own reasons, the test line's records, main's
+first-parent log kept a minute). `slow` names the one slowest stage, `title` and
+`line` say it: a pile at Review & merge of three or more that holds the queue,
+needs 8 hours to clear or saw nothing land; then the queue's own pause; then a
+slow test line; then every place full with three ready; else work is flowing.
+The section is `work_road`, omittable, on both sealed doors: card ids, titles,
+counts, times and Dark Army's own sentences, never a path, a command or a key.
+Twenty cards a stage at most.
+
+**One rule file, one drawing.** `WorkRoad.swift` and `WorkRoadView.swift` are
+byte-equal on the Mac and the phone below their first type
+(`test_work_road.py`). A block is a waiting card, brighter with age (under 4 h,
+4 to 10 h, over 10 h); a dashed block is a free place; a broken line is a stage
+work does not leave. `WorkRoad.joined` adds the chosen projects and names the
+stage furthest along. Side by side where six stages fit, else top to bottom;
+the phone always stacks.
+
+**A press explains, then acts through what exists.** A stage opens its reason
+and its cards: in the box on the Mac, in a sheet on the phone. The road writes
+nothing: a row opens its card, a row's verb is the Dashboard's
+(`DashboardDense.verb`), and **Review & merge all** opens the board on that
+button's own question. A daemon without the section gets the older layout.
+
+## The org chart
+
 **Tiers.** `FleetMap.role` sorts rows in `ProjectRailRules.split`'s order
 (chief, support, `CommRules.isMissionRow`, else card agent), pinned by a test.
 `FleetMap.groups`: the board's card (`card(forSession:)`), else `originCard`;
@@ -62,7 +95,8 @@ a few KB for twenty, far inside `PHONE_PICTURE_MAX_BYTES`.
 **The phone's Map** (`ios/BobPhone/FleetMapScreen.swift`, rules in
 `FleetMap.swift`, wire at the end of `Models.swift`): Menu tile `Map`, read-only.
 The same chart at the screen's width (`FleetMap.layout`, its column counts and
-portrait sizes the panel's), one `Canvas` in a `TimelineView` paused when the
+portrait sizes the panel's), a still `Canvas`, one for what
+flies in a `TimelineView` and one for the stations over it; the clock is paused when the
 screen is not in front, under Reduce Motion or with nothing in flight. A
 portrait press opens that agent's sheet. Counted as `phone_screen_viewed`
 with `screen: menu_map`. The Menu's Map page is the phone's one way to it, with

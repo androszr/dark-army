@@ -95,6 +95,66 @@ final class TalkRulesTests: XCTestCase {
         XCTAssertTrue(TalkRules.stillWorkingLine.hasPrefix("Still working"))
     }
 
+    func testLoudnessRunsFromSilenceToOne() {
+        XCTAssertEqual(TalkRules.level(rms: 0), 0)
+        XCTAssertEqual(TalkRules.level(rms: 0.001), 0)          // a quiet room
+        XCTAssertEqual(TalkRules.level(rms: 0.01), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(TalkRules.level(rms: 0.1), 0.75, accuracy: 0.0001)
+        XCTAssertEqual(TalkRules.level(rms: 1), 1)
+        XCTAssertEqual(TalkRules.level(rms: 2), 1)
+        XCTAssertEqual(TalkRules.level(rms: -1), 0)
+        XCTAssertEqual(TalkRules.level(rms: .nan), 0)
+        XCTAssertEqual(TalkRules.level(rms: .infinity), 0)
+    }
+
+    func testTheWordsOfEveryPhase() {
+        func line(_ phase: TalkRules.Phase, _ target: TalkRules.Target) -> String {
+            TalkRules.pillLine(phase: phase, words: "", message: "why", target: target)
+        }
+        XCTAssertEqual(line(.listening, .chief), "listening\u{2026}")
+        XCTAssertEqual(line(.starting, .chief), "starting the Chief Agent\u{2026}")
+        XCTAssertEqual(line(.starting, .lead), "starting Lead Agents\u{2026}")
+        XCTAssertEqual(line(.sending, .chief), "sending\u{2026}")
+        XCTAssertEqual(line(.waiting, .chief), "waiting for the Chief Agent\u{2026}")
+        XCTAssertEqual(line(.empty, .chief), "Didn't catch that. Hold and speak again.")
+        XCTAssertEqual(line(.refused, .chief), "why")
+        XCTAssertEqual(TalkRules.openLabel(.lead), "Open the chat")
+        XCTAssertEqual(TalkRules.stillWorkingLine,
+                       "Still working \u{2014} Open the chat to follow it.")
+        XCTAssertEqual(TalkRules.startTimeoutLine(.lead),
+                       "Lead Agents did not start in time. Open the chat to see why.")
+        XCTAssertEqual(TalkRules.startTimeoutLine(.chief),
+                       "The Chief Agent did not start in time. Open the chat to see why.")
+    }
+
+    func testTheOneButtonsWords() {
+        XCTAssertEqual(TalkRules.answerLabel(.chief), "Answer the Chief Agent")
+        XCTAssertEqual(TalkRules.answerLabel(.lead), "Answer Lead Agents")
+        XCTAssertEqual(TalkRules.startLabel(.chief), "Start him")
+        XCTAssertEqual(TalkRules.startLabel(.lead), "Open Lead Agents")
+    }
+
+    func testOnlyARefusedOrTimedOutOpeningIsOfferedAgain() {
+        XCTAssertTrue(TalkRules.offersStart(after: .openRefused, words: "hello"))
+        XCTAssertTrue(TalkRules.offersStart(after: .startTimedOut, words: "hello"))
+        XCTAssertFalse(TalkRules.offersStart(after: .openRefused, words: ""))
+        XCTAssertFalse(TalkRules.offersStart(after: .sendRefused, words: "hello"))
+        XCTAssertFalse(TalkRules.offersStart(after: .failed, words: "hello"))
+    }
+
+    func testTheClockStandsStillUnderThePointerOnlyUpToTheLimit() {
+        var clock = TalkRules.Clock(remaining: 1)
+        for _ in 0..<120 {
+            XCTAssertFalse(clock.tick(0.25, hovering: true, pausable: true))
+        }
+        XCTAssertEqual(clock.pausedFor, TalkRules.maxHoverPauseSeconds)
+        XCTAssertEqual(clock.remaining, 1)
+        for _ in 0..<3 { XCTAssertFalse(clock.tick(0.25, hovering: true, pausable: true)) }
+        XCTAssertTrue(clock.tick(0.25, hovering: true, pausable: true))
+        var plain = TalkRules.Clock(remaining: 0.25)
+        XCTAssertTrue(plain.tick(0.25, hovering: true, pausable: false))
+    }
+
     func testOutcomes() {
         XCTAssertEqual(TalkRules.outcome(for: .waiting), "sent")
         XCTAssertEqual(TalkRules.outcome(for: .empty), "empty")

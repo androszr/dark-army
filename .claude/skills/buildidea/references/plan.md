@@ -110,8 +110,16 @@ publish, give the copy alone. Never share the page yourself or make it public.
 
 ## Phase 4: deterministic preflight
 
-Read `PREFLIGHT-CHECKLIST.md` and run every check against the plan file using
-**bash and grep only — no agent spawn**. Classify each finding `BLOCK` or `WARN`.
+From the project root run the plan check, one command and **no agent spawn**:
+
+```bash
+bash .claude/skills/buildidea/preflight.sh "<plan path>"
+```
+
+For each check that finds something it prints the check's name, the text it
+matched (indented) and its `BLOCK:` / `WARN:` lines, and it exits 1 on a BLOCK.
+Classify each finding `BLOCK` or `WARN`.
+Open `PREFLIGHT-CHECKLIST.md` only to explain a finding.
 
 - **Any BLOCK** → do not proceed to Phase 5. Show the abstract plus the BLOCK
   findings with fix hints, and offer `iterate` or `stop`.
@@ -132,8 +140,8 @@ leave the turn open with a `<!-- bob-tldr -->` saying what needs deciding, and
 resume at Phase 4 when the user answers.
 
 **Two rounds, then the user decides.** If the *same* check BLOCKs after two
-iterate rounds, stop translating and show the **raw matched lines**, name the
-check, and offer an explicit override — the plan proceeds with that check waived
+iterate rounds, stop translating and show the **raw matched lines** (the
+indented lines the command printed), name the check, and offer an explicit override — the plan proceeds with that check waived
 and the waiver recorded in the plan's `## Iteration log`. These checks are
 keyword-triggered against prose; a false BLOCK the user cannot see is a stall
 they cannot diagnose, and this loop is the only one in `/buildidea` without a natural

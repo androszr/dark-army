@@ -205,6 +205,46 @@ enum TalkRules {
         hovering && pausedFor < maxHoverPauseSeconds
     }
 
+    /// The reading clock of the pill or the bubble: what is left, and how
+    /// long the pointer has held it still.
+    struct Clock: Equatable {
+        var remaining: TimeInterval
+        var pausedFor: TimeInterval = 0
+
+        /// One step of `step` seconds. True when the time has run out.
+        mutating func tick(_ step: TimeInterval, hovering: Bool, pausable: Bool) -> Bool {
+            if pausable && shouldPause(hovering: hovering, pausedFor: pausedFor) {
+                pausedFor += step
+                return false
+            }
+            remaining -= step
+            return remaining <= 0
+        }
+    }
+
+    // MARK: Loudness
+
+    /// The microphone tap's root mean square as 0...1, for the bars: silence
+    /// (and a room's noise) is 0, ordinary speech is the middle, clamped, and
+    /// never not-a-number. Decibels, since loudness is heard that way.
+    static func level(rms: Double) -> Double {
+        guard rms.isFinite, rms > 0 else { return 0 }
+        let decibels = 20 * log10(rms)
+        return min(1, max(0, (decibels + 50) / 40))
+    }
+
+    // MARK: Trying again
+
+    /// Whether the refused pill offers to try the same words again: only an
+    /// opening that was refused or ran out of time, with words to send.
+    static func offersStart(after event: Event, words: String) -> Bool {
+        (event == .openRefused || event == .startTimedOut) && !words.isEmpty
+    }
+
+    static func startLabel(_ t: Target) -> String {
+        t == .chief ? "Start him" : "Open Lead Agents"
+    }
+
     // MARK: Placement
 
     /// Where the pill or bubble's bottom-left corner goes (screen
@@ -246,13 +286,13 @@ enum TalkRules {
     static let startingLine = "starting Lead Agents…"
     static let sendingLine = "sending…"
     static let waitingLine = "waiting for Lead Agents…"
-    static let emptyLine = "Didn't catch that"
+    static let emptyLine = "Didn't catch that. Hold and speak again."
     static let heldTooLongLine = "Held too long — nothing was sent."
     static let askingLine = "Lead Agents is asking before it acts."
-    static let stillWorkingLine = "Still working — Open Comm to follow it."
-    static let startTimeoutLine = "Lead Agents did not start in time. Open Comm to see why."
+    static let stillWorkingLine = "Still working — Open the chat to follow it."
+    static let startTimeoutLine = "Lead Agents did not start in time. Open the chat to see why."
     static let unavailableLine = "This Mac's Dark Army cannot start Lead Agents."
-    static let openComm = "Open Comm"
+    static let openComm = "Open the chat"
     static let heading = "Lead Agents"
 
     /// The line the pill draws for a phase while a hold is in flight.
@@ -300,11 +340,13 @@ enum TalkRules {
     static func askingLine(_ t: Target) -> String {
         t == .chief ? "The Chief Agent is asking you \u{2014} pick an answer in his chat." : askingLine
     }
-    static func openLabel(_ t: Target) -> String {
-        t == .chief ? "Open Chief Agent" : openComm
+    static func openLabel(_ t: Target) -> String { openComm }
+    /// The bubble's one button when the one spoken to is asking.
+    static func answerLabel(_ t: Target) -> String {
+        t == .chief ? "Answer the Chief Agent" : "Answer Lead Agents"
     }
     static func startTimeoutLine(_ t: Target) -> String {
-        t == .chief ? "The Chief Agent did not start in time. Open his chat to see why." : startTimeoutLine
+        t == .chief ? "The Chief Agent did not start in time. Open the chat to see why." : startTimeoutLine
     }
     static let chiefUnavailableLine = "This Mac's Dark Army cannot start the Chief Agent."
 
