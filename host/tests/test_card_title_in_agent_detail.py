@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DETAIL = ROOT / "panel" / "Sources" / "BobPanel" / "AgentDetailPane.swift"
+BAR = ROOT / "panel" / "Sources" / "BobPanel" / "AgentPaneBar.swift"
 PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "PanelView.swift"
 PHONE_MODELS = ROOT / "ios" / "BobPhone" / "Models.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
@@ -47,16 +48,14 @@ def _code(text: str) -> str:
     return "\n".join(line.split("//")[0] for line in text.splitlines())
 
 
-def test_panel_header_takes_and_draws_the_board_card():
+def test_the_page_is_named_after_its_card():
     src = _read(DETAIL)
-    header = _code(_block(src, "struct AgentDetailHeader"))
-    assert "var boardCard: BoardCard?" in header
+    header = _code(_block(src, "enum AgentDetailHeader"))
     assert SIGNATURE in header
     assert '"Planning: "' in header
-    assert "Text(titleLine)" in header
-    pane = _code(_block(src, "struct AgentDetailPane"))
-    assert "var boardCard: BoardCard?" in pane
-    assert "boardCard: boardCard" in pane
+    assert "var boardCard: BoardCard?" in _code(_block(src, "struct AgentDetailPane"))
+    title = _code(_block(_read(BAR), "static func title("))
+    assert title.index("AgentDetailHeader.cardLine(") < title.index("agent.cardTitle")
 
 
 def test_panel_caller_looks_the_card_up_once():
@@ -126,9 +125,7 @@ def test_the_rule_is_spelled_the_same_on_both_sides():
 def test_no_cap_was_added():
     # The card title is never capped. The one line limit on the phone is
     # the cast quote's: secondary, one line, shrinking to fit.
-    detail = _read(DETAIL)
-    brief = _block(detail, "struct CardBriefBand")
-    assert detail.replace(brief, "").count(".lineLimit(") == 0, DETAIL
+    assert _read(DETAIL).count(".lineLimit(") == 0, DETAIL
     phone = _read(PHONE_DETAIL)
     assert phone.count(".lineLimit(") == 1, PHONE_DETAIL
     assert ".lineLimit(1)" in phone.split("Text(quote)", 1)[1].split("}", 1)[0]
@@ -141,13 +138,13 @@ def test_the_phone_ignore_roster_did_not_grow():
 
 
 def test_the_daemon_was_not_touched():
-    for path, start in ((DETAIL, "struct AgentDetailHeader"),
+    for path, start in ((DETAIL, "enum AgentDetailHeader"),
                         (PHONE_DETAIL, "struct AgentDetailView")):
         assert "card_title" not in _code(_block(_read(path), start)), path
     # The Mac reads the row's `cardTitle` in one place too: the no-card
-    # fallback (`titleLine`), the agents-list row's own order.
-    mac = _code(_read(DETAIL))
-    mline = _code(_block(_read(DETAIL), "private var titleLine: String"))
+    # fallback (`title`), the agents-list row's own order.
+    mac = _code(_read(BAR))
+    mline = _code(_block(_read(BAR), "static func title("))
     assert mac.count("agent.cardTitle") == mline.count("agent.cardTitle") == 1
     # The phone reads the row's `cardTitle` in one place only: the
     # no-card fallback (`sessionLine`), never the linked lead.

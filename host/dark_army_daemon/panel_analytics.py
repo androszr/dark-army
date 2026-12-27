@@ -27,7 +27,7 @@ from .refusals import CODES as _REFUSAL_CODES
 MAX_AGE_MS = 3_600_000
 
 PANEL_SCREENS = (
-    "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
+    "dashboard", "board", "detail_summary", "detail_card", "detail_chat", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
     "autopilot", "scouting", "agents", "other",
 )
@@ -61,7 +61,7 @@ SHORTCUTS = (
     "open", "jump", "dismiss", "stop", "retire", "wrap_up", "focus_filter",
     "clear_filter", "end_editing", "deselect", "back", "next_tab", "prev_tab",
     "toggle_keys", "open_palette", "toggle_fleet_rail", "show_summary",
-    "show_card", "show_terminal", "close_history_run", "close_history_day",
+    "show_card", "show_chat", "show_terminal", "close_history_run", "close_history_day",
     "leave_history", "close_report", "leave_reports", "leave_autopilot",
     "leave_scouting", "close_terminals", "close_list", "other",
     # The window's key table (`WindowCommands`, the panel). The names above

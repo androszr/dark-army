@@ -71,18 +71,13 @@ def test_the_header_reserves_the_slot_and_names_no_column():
     assert 'Text("NAME").frame(width: 56' in header
 
 
-def test_the_detail_header_spells_the_name_and_draws_no_mark():
-    header = _block(_read(DETAIL), "struct AgentDetailHeader")
-    assert "ProviderMark.displayName" in header
-    assert "ProviderMark(" not in header
-    assert "switch agent.provider" not in header
-    assert "switch provider" not in header
-    line = _block(header, "HStack(spacing: 6)")
-    assert "ProviderMark.displayName" in line
-    assert "category.rawValue" in line
-    # The header draws no *provider* mark, but it does wear the shared agent
-    # state mark (AgentStateMark) before the state word.
-    assert "StateMarkView(" in line
+def test_the_agents_page_spells_the_name_and_draws_no_mark():
+    facts = _block(_read(PANEL / "AgentSummary.swift"), "struct AgentSessionFacts")
+    assert "ProviderMark.displayName" in facts
+    assert "ProviderMark(" not in facts
+    # Its state line wears the shared agent state mark before the words.
+    assert "StateMarkView(" in _block(_read(PANEL / "AgentPaneBar.swift"),
+                                      "struct AgentStateLine")
 
 
 def test_the_mapping_lives_on_the_mark():

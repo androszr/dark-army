@@ -1,79 +1,5 @@
 import SwiftUI
 
-/// The approval strip: what the session wants to run, and the two answers.
-///
-/// Drawn in the stdout pane. No arm-then-confirm, unlike
-/// Stop and Retire. Those are irreversible acts Dark Army initiates; this is a
-/// question already on screen in the session's own terminal where one
-/// keypress answers it. The command itself is shown instead, because that
-/// is what makes one press safe. `inputPreview` is capped at three lines
-/// so the reserved 110pt strip can still fit the buttons.
-struct PermissionBar: View {
-    let agent: Agent
-    let prompt: PermissionPrompt
-    @ObservedObject var actions: RowActions
-    let client: DaemonClient
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 5) {
-                Image(systemName: "hand.raised.fill")
-                    .font(.system(size: 9))
-                Text(prompt.summary)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .foregroundStyle(Theme.attention)
-
-            // Buttons above the command so nickname + summary + Allow/Deny
-            // stay above the 110pt fold; only the preview may scroll.
-            if prompt.answerable {
-            HStack(spacing: 8) {
-                Button { answer(allow: true) } label: {
-                    Label("Allow", systemImage: "checkmark")
-                }
-                .clickable()
-                Button { answer(allow: false) } label: {
-                    Label("Deny", systemImage: "xmark")
-                }
-                .clickable()
-                Spacer(minLength: 0)
-                Text("or answer in the terminal")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            } else {
-                Text(prompt.answerNote)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.muted)
-            }
-
-            if !prompt.inputPreview.isEmpty {
-                ScrollView {
-                    Text(prompt.inputPreview)
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .selectable(false)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 42)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Theme.attention.opacity(0.10))
-    }
-
-    private func answer(allow: Bool) {
-        actions.answerPermission(prompt, allow: allow, agent: agent, client: client)
-    }
-}
-
 /// Answering an idle session without leaving the panel.
 ///
 /// Shared by the old row and the attention strip. Drawn only when the
@@ -165,91 +91,13 @@ struct ReplyBar: View {
     }
 }
 
-/// One option of an `AskUserQuestion`, shared by the old row and the attention
-/// strip for `ReplyBar`'s reason: two copies of one control drift.
-///
-/// A button only where `canType` says the daemon can type the answer into the
-/// session's terminal; elsewhere the same words as plain secondary text,
-/// because the label is worth reading even where it cannot be pressed. The
-/// number is the same digit the terminal's dialog binds, so a reader can check
-/// the two surfaces against each other. No arm-then-confirm — see
-/// `RowActions.answerQuestion`. The label wraps to two lines rather than
-/// truncating: it is a choice now, and a choice that ends in an ellipsis is
-/// one nobody can make.
-/// Whether answer rows draw at reading size (the Comm chat) rather than the
-/// rail's compact 10.5pt, two lines at most.
-private struct AnswerProseKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    var answerProse: Bool {
-        get { self[AnswerProseKey.self] }
-        set { self[AnswerProseKey.self] = newValue }
-    }
-}
-
-struct QuestionOptionRow: View {
-    let agent: Agent
-    let index: Int
-    let label: String
-    var detail: String = ""
-    @ObservedObject var actions: RowActions
-    let client: DaemonClient
-    @Environment(\.answerProse) private var prose
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        if agent.canType {
-            // While an answer is in flight every option is disabled and
-            // dimmed, and the pressed one keeps full strength with a spinner
-            // and "Sending…", so a press always shows it landed.
-            let sending = actions.isSending(agent)
-            let chosen = actions.pickedOption(agent) == index
-            Button {
-                actions.answerQuestion(agent, index: index, client: client)
-            } label: {
-                HStack(alignment: .center, spacing: 8) {
-                    content(numberStyle: Theme.muted, labelStyle: Theme.text)
-                    if sending && chosen {
-                        LoadingLine(text: "Sending…", font: Theme.mono(10),
-                                    color: Theme.muted)
-                    }
-                }
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .clickable(!sending)
-            .disabled(sending)
-            .opacity(sending && !chosen ? 0.4 : 1)
-            .accessibilityValue(sending && chosen ? "Sending your answer" : "")
-            .animation(Motion.animation(.easeOut(duration: 0.15), reduced: reduceMotion),
-                       value: sending)
-        } else {
-            content(numberStyle: Theme.subtle, labelStyle: Theme.muted)
-        }
-    }
-
-    private func content(numberStyle: some ShapeStyle,
-                         labelStyle: some ShapeStyle) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("\(index + 1).")
-                    .font(.system(size: 10.5).monospacedDigit())
-                    .foregroundStyle(numberStyle)
-                Text(label)
-                    .font(prose ? Theme.prose(12.5) : .system(size: 10.5))
-                    .foregroundStyle(labelStyle)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !detail.isEmpty {
-                Text(detail)
-                    .font(prose ? Theme.prose(11) : .system(size: 10))
-                    .foregroundStyle(Theme.faint)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 18)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+/// A frame about another agent redraws no reply: `CommAnswers`' own key.
+extension ReplyBar: Equatable {
+    static func == (l: ReplyBar, r: ReplyBar) -> Bool {
+        CommAnswers.steady(l.agent) == CommAnswers.steady(r.agent)
+            && ObjectIdentifier(l.actions) == ObjectIdentifier(r.actions)
+            && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
+            && l.bar === r.bar
     }
 }
 

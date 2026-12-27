@@ -9,6 +9,15 @@ struct PlaceBar {
     var tokens: [LookSearchToken] = []
     var segments: [(id: String, title: String)] = []
     var segment: Binding<String>? = nil
+    /// The segments' hover texts, by id.
+    var hints: [String: String] = [:]
+    /// Moving words after the detail (an agent's state).
+    var after: AnyView? = nil
+    /// Under this width the page draws the segments and buttons itself, and
+    /// from it search is an icon, so they fit; 0 always draws them here.
+    var ownRowBelow: CGFloat = 0
+    /// Told whether they are drawn here.
+    var onHolds: ((Bool) -> Void)? = nil
     var buttons: [LookBarButton] = []
     /// How old the page's read is, after the detail.
     var freshness: (readAt: Date?, loading: Bool, failed: Bool)? = nil
@@ -146,23 +155,28 @@ struct WindowToolbar: View {
     static let searchFloor: CGFloat = 170
 
     private var compact: Bool { Self.compact(folded: folded, width: width) }
+    /// The page has taken the segments and the buttons to a row of its own.
+    private var pageRow: Bool { bar.ownRowBelow > 0 && (folded || width < bar.ownRowBelow) }
+    private var iconSearch: Bool { compact || bar.ownRowBelow > 0 }
 
     var body: some View {
         HStack(spacing: 0) {
             navButtons
             LookToolbar(title: bar.title, detail: bar.detail.isEmpty ? nil : bar.detail,
-                        after: bar.freshness.map {
+                        after: bar.after ?? bar.freshness.map {
                             AnyView(PlaceFreshness(readAt: $0.readAt, loading: $0.loading,
                                                    failed: $0.failed))
                         }) {
                 label
                 rings
                 if let menu = bar.menu { placeMenu(menu) }
-                if !compact { search }
-                if !bar.segments.isEmpty, let segment = bar.segment {
-                    LookSegments(items: bar.segments, choice: segment)
+                if !iconSearch { search }
+                if !pageRow {
+                    if !bar.segments.isEmpty, let segment = bar.segment {
+                        LookSegments(items: bar.segments, choice: segment, hints: bar.hints)
+                    }
+                    if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
                 }
-                if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
                 LookBarGroup(tools)
                     .popover(isPresented: $moreShown, arrowEdge: .bottom) { moreList }
             }
@@ -173,11 +187,15 @@ struct WindowToolbar: View {
         .frame(height: Look.Size.toolbar)
         .background(WindowDragArea())
         .onChange(of: compact, initial: true) { _, now in onCompact(now) }
-        .onGeometryChange(for: Bool.self) { proxy in
-            proxy.size.width < WindowLayout.compactToolbarBelow
-        } action: { narrow in
-            width = narrow ? 1 : WindowLayout.compactToolbarBelow
+        .onChange(of: bar.ownRowBelow > 0 ? (pageRow ? 1 : 2) : 0, initial: true) { _, now in
+            if now > 0 { bar.onHolds?(now == 2) }
         }
+        // Three steps, so a resize redraws the row only as it crosses one.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width < WindowLayout.compactToolbarBelow ? 1
+                : proxy.size.width < AgentPaneBar.toolbarFits
+                ? WindowLayout.compactToolbarBelow : AgentPaneBar.toolbarFits
+        } action: { width = $0 }
     }
 
     private var navButtons: some View {
@@ -315,7 +333,7 @@ struct WindowToolbar: View {
 
     private var tools: [LookBarButton] {
         var out: [LookBarButton] = []
-        if compact {
+        if iconSearch {
             out.append(LookBarButton(id: "search", symbol: "magnifyingglass",
                                      label: "Find Anything — \(WindowCommands.glyph(.find))",
                                      action: onFind))

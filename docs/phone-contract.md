@@ -814,8 +814,8 @@ label stacks above its value at an accessibility text size
 left on.** `PhoneAgentScreenBar` draws **Main**, **Chat** (the chat,
 `AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
 row; on a hosted row the chat offers the raw emulator as a full-screen cover
-(`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
-pinned so (`host/tests/test_detail_tabs.py`) — still decides the stream, and
+(`AgentScreen.offersRaw`). `DetailTab` — the phone's own since the Mac's page has
+four tabs — still decides the stream, and
 only the cover is `.terminal` (`AgentScreen.detailTab`), so the phone asks for
 the terminal only while the cover is up (`syncWatch`, called from
 `.onAppear`, a changed `ownTerminal` and a changed tab); everywhere else it

@@ -25,7 +25,6 @@ INVARIANT_PINS: dict[str, tuple[str, ...]] = {
     # CLAUDE.md, *Shared rules are byte-pinned across clients*.
     "BoardRowFold": (_T + "test_board_rows.py",),
     "BoardEpics": (_T + "test_board_epics_pin.py",),
-    "DetailTab": (_T + "test_detail_tabs.py",),
     "TerminalWhereabouts": (_T + "test_detail_tabs.py",),
     "CardSections": (_T + "test_card_sections.py",),
     "CardTimeline": (_T + "test_card_timeline.py",),

@@ -8,7 +8,7 @@ import XCTest
 /// (`plans/2026-12-07-answer-bars-own-agent-only.md`).
 ///
 /// The bars hold the client for presses only, read dictation and rebuild off
-/// `client.answerBars`, and `StdoutPane` is `Equatable` on the plain inputs
+/// `client.answerBars`, and `AgentVerbBars` is `Equatable` on the plain inputs
 /// the chat already uses. The hosts below re-derive an agent's inputs from the
 /// client per frame the way `PanelView` does, in a real window, fed through
 /// `apply`, with the per-frame prunes `PanelView` runs. Counts, never durations.
@@ -60,6 +60,7 @@ final class AnswerBarRedrawTests: XCTestCase {
         a.idleSeconds = idle
         a.stats.durationSeconds = duration
         a.rebuildOffered = rebuild
+        a.canHide = true
         a.channel = reply
         a.canType = reply
         return a
@@ -116,11 +117,10 @@ final class AnswerBarRedrawTests: XCTestCase {
         return host
     }
 
-    private func hostedDetail(tab: DetailTab?, chat: Bool, ask: PermissionPrompt? = nil,
+    private func hostedDetail(tab: DetailTab?, ask: PermissionPrompt? = nil,
                               rebuild: Bool = false, reply: Bool = false)
         -> (DaemonClient, NSView) {
         let client = DaemonClient()
-        client.context.settings.commChat = chat
         actions = RowActions()
         let memory = DetailMemory()
         if let tab { memory.setTab(tab, for: session) }
@@ -132,7 +132,7 @@ final class AnswerBarRedrawTests: XCTestCase {
 
     private func counters() -> [Int] {
         #if DEBUG
-        return [MissionChatPane.bodyEvaluations, StdoutPane.bodyEvaluations,
+        return [MissionChatPane.bodyEvaluations, AgentVerbBars.bodyEvaluations,
                 ReplyBar.bodyEvaluations, RebuildBar.bodyEvaluations]
         #else
         return []
@@ -142,7 +142,7 @@ final class AnswerBarRedrawTests: XCTestCase {
     private func zero() {
         #if DEBUG
         MissionChatPane.bodyEvaluations = 0
-        StdoutPane.bodyEvaluations = 0
+        AgentVerbBars.bodyEvaluations = 0
         ReplyBar.bodyEvaluations = 0
         RebuildBar.bodyEvaluations = 0
         #endif
@@ -150,7 +150,7 @@ final class AnswerBarRedrawTests: XCTestCase {
 
     private func drawn(_ host: NSView, _ what: String = "the answer bars never drew") {
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return StdoutPane.bodyEvaluations > 0 },
+        XCTAssertTrue(PumpWait.until { host.layoutSubtreeIfNeeded(); return AgentVerbBars.bodyEvaluations > 0 },
                       what)
         #endif
         settle(host)
@@ -197,28 +197,28 @@ final class AnswerBarRedrawTests: XCTestCase {
 
     // MARK: - Frames about other agents
 
-    func testOtherAgentsFramesRedrawNoBarsOnTheDetailsTab() throws {
-        let (client, host) = hostedDetail(tab: nil, chat: false)
+    func testOtherAgentsFramesRedrawNoBarsOnSummary() throws {
+        let (client, host) = hostedDetail(tab: nil)
         drawn(host)
         zero()
         otherAgentFrames(client, ask: prompt("req-1"))
         settle(host)
         XCTAssertEqual(client.snapshot.agents.row(session: other)?.0.currentTool, "Bash 20")
         #if DEBUG
-        print("ANSWER-BARS-REDRAW details: bars=\(StdoutPane.bodyEvaluations)")
-        XCTAssertEqual(StdoutPane.bodyEvaluations, 0)
+        print("ANSWER-BARS-REDRAW details: bars=\(AgentVerbBars.bodyEvaluations)")
+        XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0)
         #endif
     }
 
     func testOtherAgentsFramesRedrawNoBarsUnderTheRawTerminal() throws {
-        let (client, host) = hostedDetail(tab: .terminal, chat: false)
+        let (client, host) = hostedDetail(tab: .terminal)
         drawn(host)
         zero()
         otherAgentFrames(client, ask: prompt("req-1"))
         settle(host)
         #if DEBUG
-        print("ANSWER-BARS-REDRAW raw terminal: bars=\(StdoutPane.bodyEvaluations)")
-        XCTAssertEqual(StdoutPane.bodyEvaluations, 0)
+        print("ANSWER-BARS-REDRAW raw terminal: bars=\(AgentVerbBars.bodyEvaluations)")
+        XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0)
         #endif
     }
 
@@ -250,28 +250,28 @@ final class AnswerBarRedrawTests: XCTestCase {
         settle(host)
         #if DEBUG
         print("ANSWER-BARS-REDRAW mission: chat=\(MissionChatPane.bodyEvaluations) "
-              + "bars=\(StdoutPane.bodyEvaluations)")
+              + "bars=\(AgentVerbBars.bodyEvaluations)")
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0)
-        XCTAssertEqual(StdoutPane.bodyEvaluations, 0)
+        XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0)
         #endif
     }
 
     // MARK: - This agent's own inputs and the two facts
 
-    func testOwnAskChangeRedrawsTheDetailsBars() throws {
-        let (client, host) = hostedDetail(tab: nil, chat: false)
+    func testOwnAskChangeRedrawsTheBars() throws {
+        let (client, host) = hostedDetail(tab: nil)
         drawn(host)
         zero()
         feed(client, tick: 1, ask: prompt("req-2", tool: "Edit"))
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { StdoutPane.bodyEvaluations >= 1 },
+        XCTAssertTrue(PumpWait.until { AgentVerbBars.bodyEvaluations >= 1 },
                       "the changed ask never redrew the bars")
         #endif
         settle(host)
     }
 
     func testRebuildingRedrawsTheRebuildBar() throws {
-        let (client, host) = hostedDetail(tab: nil, chat: false, rebuild: true)
+        let (client, host) = hostedDetail(tab: nil, rebuild: true)
         client.context.canRebuild = true
         drawn(host)
         #if DEBUG
@@ -290,7 +290,7 @@ final class AnswerBarRedrawTests: XCTestCase {
     func testDictationRedrawsTheReplyBar() throws {
         var ask: PermissionPrompt?
         ask = nil
-        let (client, host) = hostedDetail(tab: .terminal, chat: false, reply: true)
+        let (client, host) = hostedDetail(tab: nil, reply: true)
         // No ask: the reply bar is the one that draws.
         feed(client, tick: 1, ask: ask, reply: true)
         drawn(host)
@@ -310,7 +310,7 @@ final class AnswerBarRedrawTests: XCTestCase {
     }
 
     func testAnUnrelatedContextChangeRedrawsNoBar() throws {
-        let (client, host) = hostedDetail(tab: nil, chat: false, rebuild: true)
+        let (client, host) = hostedDetail(tab: nil, rebuild: true)
         client.context.canRebuild = true
         drawn(host)
         settle(host)
@@ -323,7 +323,7 @@ final class AnswerBarRedrawTests: XCTestCase {
         settle(host)
         XCTAssertEqual(sends, 0)
         #if DEBUG
-        XCTAssertEqual(StdoutPane.bodyEvaluations, 0)
+        XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0)
         XCTAssertEqual(ReplyBar.bodyEvaluations, 0)
         XCTAssertEqual(RebuildBar.bodyEvaluations, 0)
         #endif
@@ -353,23 +353,21 @@ final class AnswerBarRedrawTests: XCTestCase {
         XCTAssertTrue(URLProtocol.registerClass(AnswerBarRequestSpy.self))
         tornDown.append { URLProtocol.unregisterClass(AnswerBarRequestSpy.self) }
         AnswerBarRequestSpy.reset()
-        let (_, host) = hostedDetail(tab: nil, chat: false)
+        let (_, host) = hostedDetail(tab: nil)
         drawn(host)
         var pressed = false
         PumpWait.until(timeout: 5) {
             for element in elements(host) {
                 let label = [element.accessibilityLabel?() ?? nil, element.accessibilityTitle?() ?? nil]
                     .compactMap { $0 }.joined(separator: " ")
-                if label == "Allow", element.accessibilityPerformPress?() == true {
+                if label == Verbs.hide.label, element.accessibilityPerformPress?() == true {
                     pressed = true
                     break
                 }
             }
             return pressed
         }
-        XCTAssertTrue(pressed, "no Allow button to press")
-        XCTAssertTrue(PumpWait.until { self.actions.answered.contains("req-1") },
-                      "the press never reached RowActions")
+        XCTAssertTrue(pressed, "no Hide button to press")
         XCTAssertTrue(PumpWait.until { AnswerBarRequestSpy.seen.contains("POST /api/action") },
                       "\(AnswerBarRequestSpy.seen)")
     }
@@ -396,36 +394,21 @@ final class AnswerBarRedrawTests: XCTestCase {
         return a
     }
 
-    private func pane(_ agent: Agent, client: DaemonClient, actions: RowActions,
-                      prompt: PermissionPrompt? = nil, hidden: Bool = false,
-                      chrome: Bool = true, above: Bool = false,
-                      checkKey: String = "") -> StdoutPane {
-        StdoutPane(agent: agent, category: .waiting, card: nil, prompt: prompt,
-                   actions: actions, client: client, checkKey: checkKey,
-                   messageHidden: hidden, chrome: chrome, barsAbove: above)
-    }
-
-    func testStdoutPaneKeyIgnoresClocksAndSeesLayout() {
+    func testTheBarsKeyIgnoresClocksAndSeesThePlace() {
         let client = DaemonClient()
         let rows = RowActions()
-        let base = pane(agent(), client: client, actions: rows)
-        var idle = agent(); idle.idleSeconds = 42
-        var ran = agent(); ran.stats.durationSeconds = 900
-        var metered = agent(); metered.metrics.costUsd = 1.25
-        var trending = agent(); trending.trend.samples = 7
-        for row in [idle, ran, metered, trending] {
-            XCTAssertTrue(pane(row, client: client, actions: rows) == base)
+        func bars(_ agent: Agent, _ place: AgentVerbBars.Place = .page,
+                  prompt: PermissionPrompt? = nil) -> AgentVerbBars {
+            AgentVerbBars(agent: agent, category: .waiting, prompt: prompt, actions: rows,
+                          client: client, place: place)
         }
-        let changed: [(String, StdoutPane)] = [
-            ("messageHidden", pane(agent(), client: client, actions: rows, hidden: true)),
-            ("chrome", pane(agent(), client: client, actions: rows, chrome: false)),
-            ("barsAbove", pane(agent(), client: client, actions: rows, above: true)),
-            ("checkKey", pane(agent(), client: client, actions: rows, checkKey: "c|p")),
-            ("prompt", pane(agent(), client: client, actions: rows, prompt: prompt("req-1"))),
-            ("client", pane(agent(), client: DaemonClient(), actions: rows)),
-            ("actions", pane(agent(), client: client, actions: RowActions())),
-        ]
-        for (name, other) in changed { XCTAssertFalse(other == base, name) }
+        let base = bars(agent())
+        var idle = agent(); idle.idleSeconds = 42
+        var metered = agent(); metered.metrics.costUsd = 1.25
+        XCTAssertTrue(bars(idle) == base)
+        XCTAssertTrue(bars(metered) == base)
+        XCTAssertFalse(bars(agent(), .chat) == base)
+        XCTAssertFalse(bars(agent(), prompt: prompt("req-1")) == base)
     }
 
     func testAnswerBarFactsFromContext() {

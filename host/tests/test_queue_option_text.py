@@ -177,11 +177,9 @@ def test_an_over_long_option_with_white_space_is_never_cut_silently(
 
 
 def test_every_option_row_in_the_dialog_wraps_without_a_line_cap():
-    table = (Path(__file__).resolve().parents[2] / "panel" / "Sources"
-             / "BobPanel" / "ProcessTable.swift").read_text()
-    start = table.index("struct MultiQuestionAnswer: View {")
-    view = table[start:table.index("struct EstimateRing", start)]
-    assert "private func optionContent(" in view
+    view = (Path(__file__).resolve().parents[2] / "panel" / "Sources"
+            / "BobPanel" / "AgentAskView.swift").read_text()
+    assert "LookOptionButton(" in view
     assert ".lineLimit(" not in view
 
 

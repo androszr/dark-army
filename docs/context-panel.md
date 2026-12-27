@@ -100,10 +100,8 @@ the board (absent where the session is bound to no card), `↗` raises its
 terminal through `Triage.jump` (absent unless `isJumpable`); both slots are
 reserved on every row and in the header (`test_process_row_chips.py`).
 **Map view:** `docs/fleet-map-contract.md`. The message, the reply, the wrap-up and the
-permission bar live in the `StdoutPane`, drawn by `AgentDetailPane` **in the
-board's place** for the selected row only. The detail leads with `AgentDetailHeader` (`‹ Board`, face, name, `project ·
-branch`, state, the `card ⌗` / `jump ↗` chips), which stays put on both
-tabs. Under the header, on both tabs, `MessageQueueBand` draws the row's `message_queue` verbatim (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
+question are drawn by `AgentDetailPane` **in the
+board's place** for the selected row only. Its name, state, tabs and buttons stand in the toolbar or in a row on top of the page (`AgentPaneBar`). `MessageQueueBand` draws the row's `message_queue` verbatim on every tab (`docs/steering-queue.md`). **A session Dark Army started says so on its own row.** `origin.py` stamps
 `BOB_COMPANION_ORIGIN` into the terminal at the spawn, the hook carries it
 beside the enrolment key, and the row publishes `origin_by` / `origin_card` /
 The Accounts tiles under Settings ▸ Accounts and a row's
@@ -119,29 +117,22 @@ draws nothing (`docs/session-state-contract.md`, `docs/codex-contract.md`).
 leads with the newest live helper's role, so the stage shows unopened. A row carries the parent's
 origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
-`liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
-a board card, Terminal where Dark Army hosts it — and a row with only
-Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
-byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
-`defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
-read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
-(the `details` case) is what a decision reads, most urgent first: header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
-message hidden) when the session waits on a person, `AgentProgressBand` (the
-card's `run_estimate` ring and bar, the Now line, the journey rail), the last
-message (`StdoutPane`, `messageHidden: false`, `barsAbove` when the band took
-the asks), a vitals row (`AgentFacts.vitals`) and the card's footnote; it is
-where a session with nothing remembered lands. **Card** is the long read: `CardBriefBand`, the journey, every fact tile, the origin and area
-lines and the collaboration map; each reopens on the tab and Terminal view it
-was left on (`DetailMemory`, panel memory, pruned with the snapshot). **Terminal** is the live screen, `TerminalPane` filling what is
-left, with permission, question, reply, wrap-up and low-priority bars kept
-above it as a compact strip when they have something to show
-(`StdoutPane.messageHidden`) — a permission ask is answered on its own screen. **Leaving the Terminal tab is the
-disconnect**: not drawing the pane fires its `.onDisappear`, which cancels
-the socket and sends `panel_terminal` empty, so `_panel_focused_sessions()`
-empties and the pty's width goes to the phone; returning re-attaches, and
-`Screen.paint()` opens every connection, so leaving loses nothing. `alerts.py` re-arms this session's banners while Details shows,
-because the screen is not on screen. ⌥⌘1 / ⌥⌘2 / ⌥⌘3 switch tabs
-(`docs/panel-window-contract.md`).
+`liveStageNames`: folding it in stops a card highlighting its stage. **An agent's page has up to four tabs — Summary, Card, Chat and
+Terminal**, each only where it applies, with its question first
+(`docs/panel-window-contract.md`, *One agent, four tabs*). The Mac's
+`DetailTab` is pure rules tabled in `DetailTabTests.swift`; the phone keeps an
+enum of its own, and `TerminalWhereabouts` beside it is byte-equal on both.
+Every tab shows the open ask (`AgentAskView`), so a permission ask is
+answered on its own screen, and the session's verbs are one box
+(`AgentVerbBars`). Each session reopens on the tab it was left on
+(`DetailMemory`, panel memory, pruned with the snapshot). **Leaving the
+Terminal tab is the disconnect**: not drawing the pane fires its
+`.onDisappear`, which cancels the socket and sends `panel_terminal` empty, so
+`_panel_focused_sessions()` empties and the pty's width goes to the phone;
+returning re-attaches, and `Screen.paint()` opens every connection, so
+leaving loses nothing. `alerts.py` re-arms this session's banners while
+another tab shows, because the screen is not on screen. ⌥⌘1 to ⌥⌘4 switch
+tabs.
 **The pane is one framed socket, not requests** (`TerminalStream.swift`):
 the opening paint is `Screen.paint()`, **never the raw ring**, and **the
 width has one owner at a time**, the Mac while its pane shows the session,
@@ -335,7 +326,7 @@ combination** and the monitor deriving nothing —
 `TerminalKeys.verdict(keyCode:flags:characters:)`: `.type` bytes at the pty
 (⌘⌫/⌘⌦/⌘←/⌘→/fn-⌫/⌘K, and ⇧⏎/⌥⏎ as **ESC CR**, since nothing on the pty
 answers `CSI ? u` and kitty is never negotiated), `.app` (⌘C/⌘V/⌘A),
-`.nobody` (⌘⌥O), `.triage` (⌥⌘1/⌥⌘2/⌥⌘3), `.swiftTerm` otherwise; **Option composes, it is
+`.nobody` (⌘⌥O), `.triage` (⌥⌘1 to ⌥⌘4), `.swiftTerm` otherwise; **Option composes, it is
 not Meta** (`optionAsMetaKey = false`, ⌥←/⌥→/⌥⌫/⌥⌦ restored by name, **no
 preference key**); **a click claims the caret** (`PaneTerminalView`,
 `TerminalKeys.claimsCaret`) and `DictationFocus.promote` refuses
@@ -398,7 +389,7 @@ press is remembered in `_low_priority_sent` for
 prompt ∧ rate-limit `StopFailure` card ∧ not within the cooldown — computed
 beside `can_close` in `_enrich_agent_stubs`, `can_type` first so the one
 shared `ps` is never asked twice. The panel draws `LowPriorityBar` above
-`WrapUpBar` in the `StdoutPane`; the phone draws `lowPriorityBox`; both decode
+`WrapUpBar` in `AgentVerbBars`; the phone draws `lowPriorityBox`; both decode
 the flag false by default and the card's `error_kind` as `""`. The action
 `low_priority` is on `LAN_ACTIONS` and `REMOTE_ACTIONS` and deliberately not
 in the phone's `settlingActions` — the row is not leaving. Its sibling
@@ -725,7 +716,7 @@ that session at a time and the pty's width keeps one owner. **Or a chat**
 (5 Dec 2026, `MissionChatPane.swift`; `CommChat.swift` byte-equal with the
 phone's, `test_comm_chat.py`): Settings ▸ General ▸ *Terminals
 as a chat*, `comm_chat`, on by default, panel-only (the `cyber_cursor`
-shape), for Lead Agents and every agent's Terminal tab. The window's
+shape), for Lead Agents and every agent's Chat tab. The window's
 chrome is Liquid Glass (`Glass.swift`), switched back to the opaque look by
 `classic_look` (off by default, panel-only, the same shape; Settings ▸
 General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The terminal
@@ -733,8 +724,8 @@ runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
 else every four, only while shown, and sends on `terminal_input`. A dialog is answered in the chat by
-`StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
-flips the view (an agent's, per session), never the setting. The field is the
+`AgentAskView` above the field; in an agent's page the raw screen is its
+Terminal tab. The field is the
 cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)

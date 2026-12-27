@@ -798,7 +798,7 @@ struct PanelView: View {
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
             : FleetRailLayout.tooltip(hidden: !columnShown)
         // The Library's line, menu and freshness move with its own state.
-        return LibraryWatch(state: library) { WindowToolbar(
+        return LibraryWatch(state: library) { DetailWatch(memory: detailMemory) { WindowToolbar(
             client: client, bar: placeBar(for: place), board: board,
             needs: needs.count, folded: sidebarFolded,
             canBack: nav.canBack, canForward: nav.canForward,
@@ -828,7 +828,7 @@ struct PanelView: View {
                     close: { needsShown = false },
                     dismiss: dismissals.controls(available: client.snapshot.inbox.available),
                     snapshot: client.snapshot))
-            }) }
+            }) } }
         .onChange(of: bands) { _, now in nav.bandsChanged(now) }
         // Escape closes the list before it goes anywhere.
         .onChange(of: needsShown) { _, _ in syncKeyFlags() }
@@ -836,6 +836,7 @@ struct PanelView: View {
 
     /// What the toolbar says for one place.
     private func placeBar(for place: WindowPlace) -> PlaceBar {
+        if !dashboardOpen, !agentBesideBoard, let row = detailRow { return agentBar(row) }
         let shown = boardMirror.projectFilter
         var bar = PlaceBar(title: place.title, detail: WindowToolbar.detail(
             shown: shown, order: client.snapshot.board.projects.map(\.name), link: client.link))
@@ -870,6 +871,39 @@ struct PanelView: View {
                               label: "Refresh — \(WindowCommands.glyph(.refresh))",
                               action: { refreshPage(place) }), at: 0)
         }
+        return bar
+    }
+
+    /// The toolbar of an agent whose page covers the place: its name, state
+    /// and tabs (`AgentPaneBar`).
+    private func agentBar(_ row: SectionRow) -> PlaceBar {
+        let agent = row.agent
+        let card = client.snapshot.board.card(forSession: agent.sessionId)
+        let memory = detailMemory
+        let tabs = AgentPaneBar.tabs(agent, carded: card != nil)
+        var bar = PlaceBar(title: AgentPaneBar.title(agent, card: card),
+                           detail: AgentPaneBar.detail(agent, card: card))
+        bar.after = AnyView(AgentStateLine(agent: agent, category: row.category,
+                                           estimate: card?.runEstimate,
+                                           asOf: client.snapshot.agentsStamp,
+                                           ticking: client.visible))
+        if tabs.count > 1 {
+            bar.segments = tabs.map { ($0.rawValue, $0.title) }
+            bar.hints = AgentTabs.hints(tabs)
+            bar.segment = AgentTabs.choice(agent, tabs: tabs, memory: memory)
+        }
+        bar.buttons = AgentPaneBar.buttons(
+            agent,
+            onShowCard: card == nil ? nil : {
+                followProject(of: agent)
+                showCard(session: agent.sessionId)
+            },
+            onJump: {
+                followProject(of: agent)
+                actions.jump(agent, client: client)
+            })
+        bar.ownRowBelow = AgentPaneBar.toolbarFits
+        bar.onHolds = { memory.toolbarHolds(tabs: $0) }
         return bar
     }
 
@@ -1063,9 +1097,9 @@ struct PanelView: View {
             let agents = client.snapshot.agents
             detailMemory.prune(keeping: { agents.row(session: $0) != nil })
             terminalsMemory.prune(keeping: { agents.row(session: $0) != nil })
-            // A row that gained or lost its hosted terminal gains or loses
-            // the tabs the two chords switch.
-            keys.detailTabsShown = shownDetail() != nil
+            // A row that gained or lost its terminal or its card gains or
+            // loses the tabs the chords switch.
+            keys.detailTabsShown = shownTabs
             // And a confirmed Wrap up clears on the same evidence: `/clear` ends
             // the session id and starts a new one, so the row this was pressed
             // on stops being listed. Its own 12s backstop covers a clear that
@@ -1293,12 +1327,12 @@ struct PanelView: View {
             needsShown = false
         case .leavePlace:
             leavePlace()
-        case .showSummary:
-            if let shown = shownDetail() { shown.memory.setTab(.details, for: shown.session) }
-        case .showCard:
-            if let shown = shownDetail() { shown.memory.setTab(.card, for: shown.session) }
-        case .showTerminal:
-            if let shown = shownDetail() { shown.memory.setTab(.terminal, for: shown.session) }
+        case .showSummary, .showCard, .showChat, .showTerminal:
+            if let shown = shownDetail(), let tab = AgentPaneBar.tab(intent),
+               shown.tabs.contains(tab) {
+                CommFocusGesture.arm()
+                shown.memory.setTab(tab, for: shown.session)
+            }
         case .open:
             // Space scrolls the Library's reader.
             if page == .reports { library.scrollRequest += 1; break }
@@ -1767,24 +1801,33 @@ struct PanelView: View {
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
         keys.detailOpen = tab.showsFleet && !terminalsOpen && selected != nil
-        keys.detailTabsShown = shownDetail() != nil
+        keys.detailTabsShown = shownTabs
     }
 
-    /// The agent detail with two tabs that is on show, and the memory it
-    /// reads: the Terminals view's session while that view shows a project's
-    /// terminals, else the Agents detail's row when Dark Army hosts its
-    /// terminal, else nil — where ⌥⌘1 / ⌥⌘2 have nothing to switch.
-    private func shownDetail() -> (session: String, memory: DetailMemory)? {
+    /// The intents of the tabs the agent on show offers.
+    private var shownTabs: [TriageIntent] {
+        shownDetail()?.tabs.map(AgentPaneBar.intent) ?? []
+    }
+
+    /// The agent on show, its tabs and the memory it reads: the Terminals
+    /// view's session while that view shows a project's terminals, else the
+    /// Agents detail's row, else nil — where ⌥⌘1 to ⌥⌘4 have nothing to
+    /// switch.
+    private func shownDetail() -> (session: String, memory: DetailMemory, tabs: [DetailTab])? {
         if terminalsOpen {
             guard !terminalsMission, !terminalsShowGit else { return nil }
             guard let sid = TerminalsScope.session(selected: terminalsSession,
                                                    in: scopedTerminalEntries),
                   let row = liveRows.first(where: { $0.agent.sessionId == sid }),
                   row.agent.ownTerminal else { return nil }
-            return (sid, terminalsMemory)
+            return (sid, terminalsMemory, tabs(of: row.agent))
         }
-        guard let row = detailRow, row.agent.ownTerminal else { return nil }
-        return (row.agent.sessionId, detailMemory)
+        guard let row = detailRow else { return nil }
+        return (row.agent.sessionId, detailMemory, tabs(of: row.agent))
+    }
+
+    private func tabs(of agent: Agent) -> [DetailTab] {
+        AgentPaneBar.tabs(agent, carded: client.snapshot.board.card(forSession: agent.sessionId) != nil)
     }
 
     /// Leave History the way Back does.
@@ -2420,6 +2463,7 @@ struct PanelView: View {
                         if terminal { goBack() } else { deselect() }
                     },
                     backTitle: backTitle,
+                    toolbarOwned: !terminal && !agentBesideBoard,
                     collaborationHelper: collaborationHelper,
                     onCollaborationSession: { provider, sid, helper in
                         showCollaboration(provider: provider, session: sid, helper: helper)
@@ -2428,6 +2472,7 @@ struct PanelView: View {
                     onReplyFocus: setStripEditing,
                     onInputFocus: setStripEditing,
                     onTerminalFocus: { keys.terminalFocused = $0 },
+                    onAskHold: { keys.askHeld = $0 },
                     // The Terminals view always lands on the live screen.
                     terminalRequest: terminal ? 1
                         : (terminalRequest?.agentId == row.agent.id

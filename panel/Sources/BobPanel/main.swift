@@ -754,7 +754,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// dictation promoted (`DictationFocus`) survive a hide exactly as they
     /// did before — neither is ever the responder this resigns.
     private func releaseSwitcherFocus(reason: String) {
-        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld else { return }
+        guard boardState.switcherFocused != nil || AskBandState.keyboardHeld || keys.askHeld
+        else { return }
         Trace.log("keyboard released (\(reason))")
         panel?.makeFirstResponder(nil)
     }

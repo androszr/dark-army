@@ -1,45 +1,55 @@
 import Foundation
 
-/// Which of the agent detail's two tabs is on show, and the pure rules that
-/// decide whether there are tabs at all.
+/// Which tab of an agent's page is on show, and the pure rules that decide
+/// which tabs there are (`docs/panel-window-contract.md`, *One agent, four
+/// tabs*). The Mac's own rule: the iPhone's page has two buttons, so the two
+/// no longer share it. `TerminalWhereabouts` below stays byte-equal.
 ///
-/// A session on a terminal Dark Army hosts has two things worth reading — the
-/// live screen and everything the pane showed before hosted terminals arrived
-/// — and one pane to draw them in. These are the tabs. **`defaultTab` is
-/// where a session with no memory lands** — a "fresh open" below means
-/// exactly that. On the Mac each session reopens on the tab it was left on
-/// (`DetailMemory.swift`, Mac-only, never persisted); those rules live
-/// there and not here, because this enum is byte-pinned with the phone.
+/// Each session reopens on the tab it was left on (`DetailMemory.swift`,
+/// never persisted); one with no memory lands on `defaultTab`.
 ///
 /// `terminalAttached` is the whole of the stream's lifetime, because not
 /// drawing `TerminalPane` *is* the disconnect: its `.onDisappear` hands the
 /// pty's width back to the phone and its `dismantleNSView` cancels the
-/// socket. Nothing on the daemon changes.
-enum DetailTab: String, CaseIterable {
-    case details = "Details"
-    case card = "Card"
-    case terminal = "Terminal"
+/// socket. Chat reads the journal and never attaches it.
+enum DetailTab: String, CaseIterable, Hashable {
+    case summary, card, chat, terminal
 
-    /// What a fresh open lands on, always.
-    static let defaultTab: DetailTab = .details
+    static let defaultTab: DetailTab = .summary
 
-    /// The tabs a row offers, in order: Details always, Card where the
-    /// session is on a board card, Terminal where Dark Army hosts it.
-    static func tabs(hosted: Bool, carded: Bool) -> [DetailTab] {
-        allCases.filter { $0 == .details || ($0 == .card && carded) || ($0 == .terminal && hosted) }
+    var title: String {
+        switch self {
+        case .summary: return "Summary"
+        case .card: return "Card"
+        case .chat: return "Chat"
+        case .terminal: return "Terminal"
+        }
     }
 
-    /// A row with only Details has nowhere to switch to and draws no tab
-    /// bar at all.
-    static func showsTabBar(hosted: Bool, carded: Bool = false) -> Bool {
-        tabs(hosted: hosted, carded: carded).count > 1
+    /// Whether Dark Army reads this session's conversation: every hosted one,
+    /// and any other of a harness whose journal the daemon opens.
+    static func readable(hosted: Bool, provider: String) -> Bool {
+        hosted || ["claude", "codex", "grok"].contains(provider.lowercased())
     }
 
-    /// The tab actually drawn. A row that *stops* being hosted mid-view
-    /// cannot leave a dead Terminal tab selected, nor a row that leaves its
-    /// card a dead Card tab: the pane falls back to Details.
-    static func pane(hosted: Bool, tab: DetailTab, carded: Bool = true) -> DetailTab {
-        tabs(hosted: hosted, carded: carded).contains(tab) ? tab : .details
+    /// The tabs a page offers, in order: Summary always, Card where the
+    /// session is on a board card, Chat where its conversation can be read,
+    /// Terminal where Dark Army hosts it.
+    static func tabs(hosted: Bool, carded: Bool, readable: Bool) -> [DetailTab] {
+        allCases.filter { tab in
+            switch tab {
+            case .summary: return true
+            case .card: return carded
+            case .chat: return readable
+            case .terminal: return hosted
+            }
+        }
+    }
+
+    /// The tab actually drawn: a remembered one that is no longer offered
+    /// answers Summary.
+    static func pane(hosted: Bool, tab: DetailTab, carded: Bool, readable: Bool) -> DetailTab {
+        tabs(hosted: hosted, carded: carded, readable: readable).contains(tab) ? tab : .summary
     }
 
     /// Whether the live screen is on show — and so whether the stream is

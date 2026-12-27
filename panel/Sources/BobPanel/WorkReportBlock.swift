@@ -8,7 +8,7 @@ import SwiftUI
 /// Draws `WorkReport.Parsed` as the daemon sent it (`work_report.py`); every
 /// word and caption comes from `WorkReport`, the rule the phone's
 /// `PhoneWorkReportBlock` draws by too. An unlabelled report never reaches
-/// here: `StdoutPane` keeps the raw markdown block for it.
+/// here: `AgentSummary` keeps the raw markdown block for it.
 struct WorkReportBlock: View {
     let parsed: WorkReport.Parsed
     /// The session's own card carries a manual check (`Board.manualCheckCard`).

@@ -79,7 +79,7 @@ final class PanelUsage {
     // state.
     private var dashboardOpen = false
     private var pane: RailLayout.LeftPane = .board
-    private var detailTabShown: DetailTab = .details
+    private var detailTabShown: DetailTab = .summary
     private var libraryPlans = false
     private var terminalsMission = false
     private var terminalsGit = false

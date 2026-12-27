@@ -14,6 +14,7 @@ enum PanelScreen: String {
     case board = "board"
     case detailSummary = "detail_summary"
     case detailCard = "detail_card"
+    case detailChat = "detail_chat"
     case detailTerminal = "detail_terminal"
     case terminals = "terminals"
     case terminalsGit = "terminals_git"
@@ -210,8 +211,9 @@ enum PanelUsageRules {
         case .board: return .board
         case .detail:
             switch detailTab {
-            case .details: return .detailSummary
+            case .summary: return .detailSummary
             case .card: return .detailCard
+            case .chat: return .detailChat
             case .terminal: return .detailTerminal
             }
         case .history: return .history
@@ -306,6 +308,7 @@ enum PanelUsageRules {
         case .closeList: return "close_list"
         case .showSummary: return "show_summary"
         case .showCard: return "show_card"
+        case .showChat: return "show_chat"
         case .showTerminal: return "show_terminal"
         case .window(let command): return WindowCommands.row(command)?.analytics
         }

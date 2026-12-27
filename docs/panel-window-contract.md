@@ -194,7 +194,7 @@ it walks the keyboard focus between the drawn buttons (Full Keyboard
 Access) and is never consumed; the page walk is ⌃Tab, handled only
 while no text box holds the caret. Stop and Delete are also drawn —
 `StopBar` where `canStop`, `DeleteBar` on an abandoned row, in the
-`StdoutPane` over the same `RowActions` gate — so the arm the letters set
+page's last box (`AgentVerbBars`) over the same `RowActions` gate — so the arm the letters set
 is visible. **A focused control takes Return and Space**: the Tab-reachable
 controls claim their focus in `FocusedControls` (`KeyboardFocus.swift`), and
 below the terminal and caret guards the monitor performs
@@ -211,46 +211,68 @@ this platform Return presses the default button, never a focused one, and a
 child's Return never bubbles into its parent. Pinned by
 `test_panel_keyboard_reach.py`.
 
-**The detail remembers its tab, and ⌥⌘1 / ⌥⌘2 switch it** (6 Dec 2026,
-`plans/2026-12-06-remember-detail-tab.md`). Each session reopens on the tab
-(Summary or Terminal) and the Terminal view (chat or raw) it was last left
-on. The memory is `DetailMemory` (`DetailMemory.swift`): keyed by session
-id, held in the panel process only — never a preference, a file or a
-snapshot key — and pruned when the snapshot stops listing the session, so a
-restart or a `/clear` (a new id) lands on Summary, `DetailTab.defaultTab`,
-which keeps its byte-pinned meaning: where a session with no memory lands.
-The view is stored as the one chosen by hand, not as a flip, so a session
-left raw stays raw when `comm_chat` changes. `PanelView` keeps **two**: the
-Agents detail's and the Terminals view's, whose constant Jump puts every
-session it shows on Terminal and would otherwise rewrite the Agents memory.
-Both are held in `@State` and not observed — a tab press redraws the pane,
-not the panel — and every write assigns only on a change, so a snapshot
-that prunes nothing publishes nothing. The place is derived from the
-session id on every pass, never copied into `@State`, so no frame draws one
-row on another's tab. A Jump still wins (`AgentDetailPane.landing`).
+**One agent, four tabs** (27 Dec 2026, the redesign's step 6b). An agent's
+page (`AgentDetailPane`) has **Summary, Card, Chat and Terminal**, each only
+where it applies: Card where the session is on a board card, Chat where
+`DetailTab.readable` (hosted, or a harness whose journal the daemon opens),
+Terminal where Dark Army hosts it. One tab draws no control, and a remembered
+tab that is no longer offered draws Summary. `DetailTab` is the Mac's own
+(the phone's page has two buttons and keeps its own enum);
+`TerminalWhereabouts` beside it stays byte-equal.
 
-The old rule — every open lands on Details, nothing remembered, no key —
-had three reasons, and each still holds. Details is where reading starts:
-it still is for every session the person has not left on Terminal. Drawing
-`TerminalPane` *is* the stream and the Mac's claim on the pty's width: it
-still is, and selecting a session left on Terminal now attaches at once and
-quiets its banners while drawn — the consequence of the person's own
-earlier press, intended. Banners follow what is drawn: unchanged. And a
-waiting ask is on every drawing — Details draws the whole `StdoutPane`, both
-Terminal views the answer strip under `showsActions`, which says yes first
-for an open prompt (`test_detail_tabs.py::test_a_waiting_ask_is_drawn_on_every_tab`).
+- **The bar** is `AgentPaneBar`'s words in one of two places: the window's
+  toolbar (`PlaceBar`, filled by `PanelView.agentBar`) when the page is the
+  agent's own, or `AgentPaneRow` on top of the page beside the Board and on
+  the Terminals page. Under `AgentPaneBar.toolbarFits`, or with the sidebar
+  folded, the toolbar keeps the name and the tabs move to the row; the
+  toolbar measures once and tells the page (`DetailMemory.tabsInToolbar`). The title is the card's, else the agent's name; then name,
+  project, where an unhosted terminal is, the state with its wait counted, and
+  the time left only where the board has an estimate.
+- **One question view.** `AgentAskView` draws the ask of
+  `AskModel.ask(session:)` on Summary (first, coral), in the chat above the
+  message field and as a strip over the terminal; Card says the ask is there
+  and leads to it. It keeps no answer: every press is `AskPresses`', with its
+  five seconds of Undo. A question in several parts is one part at a time,
+  read back, then one Send. Where Dark Army cannot type, every option is read
+  only with the way to the terminal; the reply stays there when the channel
+  reaches the agent. A question already there when the page opens is given
+  the keyboard unless somebody types; a permission never is. While it holds
+  it, `KeyRouter.askHeld` hands the ask its own keys (digits, Return) first.
+- **Summary** is two columns from 900 pt, one `AnyLayout` so a written reply
+  survives a resize: the question, the reply, *What … said last* with its
+  report and reviews, and the last five steps (read from the journal on open
+  and when the tool or state changes, no timer); then Progress, This session
+  and Works with. **Card** holds the card, its road, six figures with *All
+  figures*, the collaboration map and how the work got here.
+- **One box of verbs.** `AgentVerbBars` holds Stop, Delete, Rebuild, Low
+  priority, Local model, close, Hide, Open in terminal and Dismiss: last on
+  Summary, in the chat (Stop only once armed, the message field stops a
+  turn), and on Card and Terminal only what is armed. A refusal
+  (`AgentRefusal`) stands under the bar on every tab until it is put away.
+- **Chat reads the journal and never attaches the terminal.** Drawing
+  `TerminalPane` *is* the stream and the Mac's claim on the pty's width, so
+  only the Terminal tab does it.
 
-The keys are **⌥⌘1** (Summary) and **⌥⌘2** (Terminal), `TriageKeys.detailChords`,
-matched by **key code** (18, 19) with ⌘ and ⌥ down and ⌃ and ⇧ up — a
-layout with Shifted digits still works, and `charactersIgnoringModifiers`
-keeps Shift. Not ⌘1 / ⌘2: those are the project rail's (`ProjectRail.numberShortcuts`)
-and the settings window's sections. Not ⌃ digits, which reach a pty as
-control bytes, nor ⌥ digits, which compose. ⌥⌘ together types nothing, so
-the rung sits below the switcher guard and above Escape and the caret
-guards, gated on `KeyRouter.detailTabsShown`, and works with the caret in a
-reply box; inside the terminal branch it is the fifth verdict, `.triage`.
-The tab cells' tooltips and the `?` sheet are drawn from the same list.
-An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
+**The page remembers its tab.** `DetailMemory`: keyed by session id, held in
+the panel process only — never a preference, a file or a snapshot key — and
+pruned when the snapshot stops listing the session. `PanelView` keeps
+**two**: the Agents detail's and the Terminals view's, whose constant Jump
+puts every session it shows on Terminal. Neither is observed by the window
+(`DetailWatch` wraps the toolbar alone), and every write assigns only on a
+change. The place is derived from the session id on every pass, never copied
+into `@State`, so no frame draws one row on another's tab. A Jump still wins
+(`AgentDetailPane.landing`).
+
+The keys are **⌥⌘1** Summary, **⌥⌘2** Card, **⌥⌘3** Chat and **⌥⌘4**
+Terminal, `TriageKeys.detailChords`, matched by **key code** (18 to 21) with
+⌘ and ⌥ down and ⌃ and ⇧ up — a layout with Shifted digits still works. Not
+⌘ digits (the views), not ⌃ digits, which reach a pty as control bytes, nor
+⌥ digits, which compose. ⌥⌘ together types nothing, so the rung sits below
+the switcher guard and above Escape and the caret guards, gated on
+`KeyRouter.detailTabsShown` (the tabs on offer), and works with the caret in
+a field; inside the terminal branch it is the fifth verdict, `.triage`. The
+tabs' hover text and the shortcut sheet are drawn from the same list. An
+outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
 
 **The palette, the sheet and the rail** (6 Dec 2026, UI audit B4,
 `plans/2026-12-06-ui-audit-pass.md`; pinned by
@@ -264,7 +286,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
 - **The palette owns no verb** (`CommandPalette.swift`, Foundation only;
   `CommandPaletteView`). It lists doors onto verbs the panel already
   performs, each with the key that does the same: the selected agent's
-  letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
+  letter verbs, Jump and the ⌥⌘1 to ⌥⌘4 tabs (from `TriageKeys`, listed
   only while an agent is selected, so Stop and Delete still arm first);
   the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
@@ -366,7 +388,7 @@ intent sent to the view (`KeyRouter.send`).
 | ⌥⌫ / ⌥⌦ / ⌥← / ⌥→ | `.type` `ESC DEL` / `ESC d` / `ESC b` / `ESC f` | the four things Option gave as Meta, restored by name |
 | ⌘K | `.type` `^L` | the clear a shell performs itself, so the daemon's emulator sees it and it survives a reattach |
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
-| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
+| ⌥⌘1 to ⌥⌘4 (key codes 18 to 21) | `.triage(.showSummary)`, `.showCard`, `.showChat`, `.showTerminal` | the tabs of an agent's page; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
 | ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; ⌘W asks about a tab that can be closed (*The tab row*), else hides the panel, and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
@@ -753,13 +775,12 @@ chat and on `PanelExit`. Both Markdown parses are memoised by source
 pins the counts.
 
 **The answer bars observe no client** (7 Dec 2026,
-`plans/2026-12-07-answer-bars-own-agent-only.md`). `StdoutPane`,
-`MultiQuestionAnswer` and every bar in `RowBars.swift` hold the client for
+`plans/2026-12-07-answer-bars-own-agent-only.md`). `AgentVerbBars` and every bar in `RowBars.swift` hold the client for
 presses only (`let client`) and read dictation and rebuild from
 `client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published
-only when a fact moved). `StdoutPane` is `Equatable` on a `CommAnswers` built
-from its own fields (the row's clocks and meters left out, closures excluded)
-plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and
+only when a fact moved). `AgentVerbBars` and `ReplyBar` are `Equatable` on
+`CommAnswers.steady` (the row's clocks and meters left out, closures
+excluded) and the client's identity, and
 each caller applies `.equatable()`, so a frame about another agent redraws no
 bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
 as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests`

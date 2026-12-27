@@ -58,38 +58,31 @@ def _code(text: str) -> str:
     return "\n".join(line.split("//")[0] for line in text.splitlines())
 
 
-def test_panes_left_the_rail_for_the_detail():
+def test_the_page_draws_the_one_question_view_and_the_one_verb_view():
+    """Summary, Chat and Terminal draw the same two parts; the panel's root
+    draws neither."""
     view = _read(PANEL_VIEW)
     detail = _read(DETAIL)
-    stdout = _read(PANEL / "ProcessTable.swift")
+    summary = _read(PANEL / "AgentSummary.swift")
     chat = _read(PANEL / "MissionChatPane.swift")
-    # One sanctioned use outside the detail (6 Dec 2026): the chat builds the
-    # same answer bars, message hidden, from the plain `CommAnswers` both
-    # callers hand it (`missionAnswers` and the agent's Terminal tab).
-    assert view.count("StdoutPane(") == 0
-    assert chat.count("StdoutPane(") == 1
-    assert "messageHidden: true, chrome: false," in chat
-    # The chat's answer bars may pass more after it (`answersOnly:`).
-    assert ("composerReplies: true)" in chat
-            or "composerReplies: true," in chat)
+    for name in ("AgentAskView(", "AgentVerbBars("):
+        assert view.count(name) == 0
+        for host in (summary, detail, chat):
+            assert host.count(name) == 1, name
     assert view.count("TerminalPane(") == 0
-    assert detail.count("StdoutPane(") == 1
     assert detail.count("TerminalPane(") == 1
     assert "AgentDetailPane(" in view
-    assert "var messageHidden: Bool = false" in stdout
 
 
 def test_answer_bars_read_no_ticking_agent_field():
     """`CommAnswers` ignores the row's clocks and meters when it decides the
     chat need not redraw (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`):
     every fleet frame re-sends them for every row. That is only sound while
-    nothing the answer bars draw reads them — `StdoutPane`, the multi-question
-    answer it builds, and every bar in `RowBars.swift`. A bar that starts
+    nothing the answer bars draw reads them: the verbs' box and every bar in
+    `RowBars.swift`. A bar that starts
     reading one must take it out of `CommAnswers.steady` first."""
-    table = _read(PANEL / "ProcessTable.swift")
     drawn = {
-        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
-        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "AgentVerbBars.swift": _code(_read(PANEL / "AgentVerbBars.swift")),
         "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
     }
     for name, code in drawn.items():
@@ -105,23 +98,21 @@ def test_answer_bars_read_no_ticking_agent_field():
 def test_answer_bars_observe_no_client():
     """The bars hold the client for presses only
     (`plans/2026-12-07-answer-bars-own-agent-only.md`): dictation and rebuild
-    come from `client.answerBars`, `StdoutPane` is `Equatable` and each caller
+    come from `client.answerBars`, `AgentVerbBars` is `Equatable` and each caller
     applies `.equatable()`, so another agent's frame redraws no bar."""
-    table = _read(PANEL / "ProcessTable.swift")
     drawn = {
-        "StdoutPane": _code(_block(table, "struct StdoutPane: View {")),
-        "MultiQuestionAnswer": _code(_block(table, "struct MultiQuestionAnswer: View {")),
+        "AgentVerbBars.swift": _code(_read(PANEL / "AgentVerbBars.swift")),
         "RowBars.swift": _code(_read(PANEL / "RowBars.swift")),
     }
     for name, code in drawn.items():
         assert "@ObservedObject var client" not in code, f"{name} observes the client"
         assert "client.context" not in code, f"{name} reads the client's context"
         assert "let client: DaemonClient" in code, name
-    assert "extension StdoutPane: Equatable" in table
-    detail = _code(_block(_read(DETAIL), "private func stdout("))
-    assert ".equatable()" in detail
-    chat = _code(_block(_read(PANEL / "MissionChatPane.swift"), "private func answerBars("))
-    assert ".equatable()" in chat
+    assert "extension AgentVerbBars: Equatable" in _read(PANEL / "AgentVerbBars.swift")
+    for source in (_read(DETAIL), _read(PANEL / "AgentSummary.swift"),
+                   _read(PANEL / "MissionChatPane.swift")):
+        drawn_at = source.index("AgentVerbBars(")
+        assert ".equatable()" in source[drawn_at:drawn_at + 400]
 
 
 def test_left_pane_is_decided_by_rail_layout():
@@ -189,8 +180,6 @@ def test_one_geometry_reader_sizes_the_terminal_and_terminal_has_none():
     assert "RailLayout.draggedFraction(" not in detail
     assert "PanelMetrics.terminalCols(forWidth: geo.size.width)" in detail
     assert "PanelMetrics.terminalRows(forHeight: geo.size.height)" in detail
-    assert "messageHidden: true" in detail
-    assert "private var showsActions" in detail
 
 
 def test_the_hosted_pane_is_a_native_terminal():
@@ -212,9 +201,8 @@ def test_no_spinner_in_the_new_files():
 
 
 def test_drawn_controls_take_the_pointer():
-    # back, card, jump take the hand. There is no divider to resize.
+    # There is no divider to resize; the page's buttons are the look's own.
     detail = _read(DETAIL)
-    assert detail.count(".clickable()") >= 3
     assert "struct SplitHandle" not in detail
     assert ".resizableVertically()" not in detail
     assert "func resizableVertically(" in _read(PANEL / "Cursor.swift")
@@ -259,8 +247,7 @@ def test_hosted_jump_opens_the_detail_and_does_not_yield_the_panel():
     sheet_jump = _block(sheet, "private func jump(_ row: Agent)")
     assert "row.ownTerminal" in sheet_jump
     assert ".panelShowSession" in sheet_jump
-    header = _read(DETAIL)
-    assert "agent.canJump && !agent.ownTerminal" in header
+    assert "agent.canJump, !agent.ownTerminal" in _read(PANEL / "AgentPaneBar.swift")
     models = _read(PANEL / "Models.swift")
     assert "var isJumpable: Bool { canJump || ownTerminal }" in models
 
@@ -417,12 +404,10 @@ def test_table_tests_name_every_rail_layout_function():
 
 
 def test_permitted_hide_is_visible_and_uses_selected_agent_action():
-    stdout = _read(PANEL / 'ProcessTable.swift')
-    assert 'if agent.canHide {' in stdout
-    # The label is the shared word list's since 25 Sep 2026 (`Verbs.swift`).
-    assert 'Button { actions.dismiss(agent, client: client) } label:' in stdout
-    assert 'Text(Verbs.hide.label)' in stdout
-    assert 'if agent.canHide { return true }' in _read(DETAIL)
+    bars = _read(PANEL / 'AgentVerbBars.swift')
+    assert 'if full, agent.canHide {' in bars
+    assert 'plain(Verbs.hide.label' in bars
+    assert 'actions.dismiss(agent, client: client)' in bars
     assert 'agent.canHide ? "hide_session" : "dismiss"' in _read(TRIAGE)
 
 

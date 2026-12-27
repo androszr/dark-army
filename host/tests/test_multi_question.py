@@ -719,17 +719,11 @@ def test_the_answer_box_has_the_batch_send_and_keeps_the_reply_path():
 
 
 def test_the_panel_reads_the_picks_back_before_sending():
-    """Desktop and phone answer the same dialog, so the beat is the same on
-    both: ANSWER ALL reads the picks back, and a second press sends."""
-    source = (ROOT / "panel" / "Sources" / "BobPanel"
-              / "ProcessTable.swift").read_text()
-    assert "confirmSummary" in source
-    assert "SEND THESE \\(questions.count) ANSWERS?" in source
-    assert '"Yes, send"' in source  # sentence case (UI audit F6)
-    assert "YES, SEND" not in source
-    assert 'Button("Change")' in source
-    # The send itself is still the batch verb, unchanged.
-    assert "actions.answerQuestions(agent, choices: ordered" in source
+    """Several parts are read back on a page of their own, and one Send
+    answers them all (`AgentAskViewTests` runs the steps)."""
+    source = (ROOT / "panel" / "Sources" / "BobPanel" / "AgentAskView.swift").read_text()
+    assert '"Your answers"' in source
+    assert source.count("presses.answer(ask, picks:") == 1
 
 
 def test_a_singular_press_is_refused_while_a_burst_is_typing(monkeypatch):

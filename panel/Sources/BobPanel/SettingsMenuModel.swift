@@ -761,7 +761,7 @@ enum SettingsMenuModel {
                            + "glyph rain on Enter, a sweep when the answer lands. "
                            + "Off is the plain cursor."),
                 toggle(CommChat.preferenceTitle, action: CommChat.preferenceAction,
-                       isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
+                       isOn: s.commChat, tooltip: "Lead Agents and the Chief Agent show as a chat. Off is the raw terminal."),
             ]))
 
         // Product analytics (`docs/analytics.md`). Sends nothing until a key

@@ -518,7 +518,7 @@ enum CommLinkPhase: Equatable { case hidden, lost, back }
 
 // MARK: the pane
 
-/// What the chat's answer bars are built from (`StdoutPane`, message hidden):
+/// What the chat's question and verbs are built from:
 /// the plain facts both callers hand the chat, never a built view, so the
 /// chat can tell an unchanged ask from a changed one and skip its redraw
 /// (`plans/2026-12-06-chat-answer-bars-plain-inputs.md`). Copied from the
@@ -584,10 +584,8 @@ struct MissionChatPane: View {
     /// The Chief Agent's own chat: typing "/" in his box lists his phrases,
     /// **Status & next** first (`CommRules.chiefChips`).
     var chief: Bool = false
-    /// What the answer bars the agent's detail already draws (permission,
-    /// questions, reply, wrap-up) are built from: drawn above the composer in
-    /// place of the plain ask card, so a dialog is answered from the chat
-    /// itself. Plain values, so an unchanged ask compares equal (`==` below).
+    /// What the question and the verbs above the message field are built from
+    /// (`AgentAskView`, `AgentVerbBars`), in place of the plain ask card. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
     /// Set for a conversation the person only reads (the Delivery Lead's):
     /// in place of the message box, one line and this press.
@@ -1408,42 +1406,50 @@ struct MissionChatPane: View {
 
     // MARK: the ask
 
-    /// The live answer bars in the chat's own column, under the same lead
-    /// the plain ask card wears: what is asked in reading type, the answers
-    /// at reading size, and the terminal as the route for an answer that is
-    /// not on the list. Keyed on the dialog so a new question fades in
-    /// rather than morphing out of the last one.
-    /// The bars themselves: the detail's `StdoutPane`, message hidden, with
-    /// no well of its own — the card around it is the chat's.
-    private func answerBars(_ a: CommAnswers) -> some View {
-        StdoutPane(agent: a.agent, category: a.category, card: a.card, prompt: a.prompt,
-                   actions: a.actions, client: client, onReplyFocus: a.onReplyFocus,
-                   uncheckedFlagged: a.uncheckedFlagged, onOpenCheck: a.onOpenCheck,
-                   checkKey: a.checkKey,
-                   messageHidden: true, chrome: false,
-                   composerReplies: true,
-                   answersOnly: CommAskStub.answersOnly(standing: chief || isMission))
-            .equatable()
-            .environment(\.answerProse, true)
+    /// The open question, read as every other place reads it. The pane does
+    /// not observe the snapshot: `facts` redraws it when an ask moves.
+    private var ask: Ask? {
+        guard !permissions.isEmpty || !questions.isEmpty else { return nil }
+        return AskModel.ask(session: session, in: client.snapshot)
     }
 
-    /// What the dock holds: the lead, then the answer bars (or the plain
-    /// ask), then the terminal route. The dock's own frame, tint and
+    /// The question and, in an agent's own chat, its verbs. A standing chat
+    /// (the Chief Agent's, Lead Agents') never closes: answers only.
+    private func answerBars(_ a: CommAnswers) -> some View {
+        let ask = self.ask
+        let standing = CommAskStub.answersOnly(standing: chief || isMission)
+        return VStack(alignment: .leading, spacing: 8) {
+            if let ask {
+                // The message field below already takes an answer in own words.
+                AgentAskView(ask: ask, from: .chat,
+                             parts: AgentAskView.parts(of: a.agent, ask: ask),
+                             keyboard: false, ownWords: .hidden)
+                    .equatable()
+            }
+            AgentAskNotes(agent: a.agent, ask: ask, prompt: a.prompt)
+            if standing {
+                AgentRefusal(agent: a.agent, ask: ask, actions: a.actions)
+            } else {
+                AgentVerbBars(agent: a.agent, category: a.category, prompt: a.prompt,
+                              actions: a.actions, client: client, place: .chat)
+                    .equatable()
+            }
+        }
+    }
+
+    /// What the dock holds: the question with its answers (or the plain ask),
+    /// then the terminal route. The dock's own frame, tint and
     /// padding wrap it (`CommAskDock`).
     @ViewBuilder
     private var askDockContent: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(askLead.uppercased())
-                .font(Theme.mono(10, weight: .semibold))
-                .tracking(0.8)
-                .foregroundStyle(Theme.attention)
+            if ask == nil || answers == nil {
+                Text(askLead.uppercased())
+                    .font(Theme.mono(10, weight: .semibold))
+                    .tracking(0.8)
+                    .foregroundStyle(Theme.attention)
+            }
             if let answers {
-                if permissions.isEmpty, questions.count == 1 {
-                    Text(questions[0].text)
-                        .font(Theme.prose(13, weight: .medium))
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 answerBars(answers)
                 Button("Answer in the terminal") { onShowTerminal() }
                     .buttonStyle(.plain)

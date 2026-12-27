@@ -103,10 +103,10 @@ def test_the_panel_decodes_the_field_and_draws_it_under_the_latest_words():
     # Absent must decode empty, never blank the pane.
     assert "lastReport = c.value(.lastReport, \"\")" in models
 
-    pane = (PANEL / "ProcessTable.swift").read_text(encoding="utf-8")
+    pane = (PANEL / "AgentSummary.swift").read_text(encoding="utf-8")
     assert "agent.lastReport" in pane
     assert "static func reportToShow(" in pane
-    assert '"# work done"' in pane
+    assert '"Work done"' in pane
 
 
 # --- the parsed shape beside it (`work_report`) --------------------------------

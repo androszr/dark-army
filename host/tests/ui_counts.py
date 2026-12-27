@@ -56,7 +56,8 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
-    "AgentDetailPane.swift": 1,
+    # The row on top of an agent's half cuts a long title; hover has it whole.
+    "AgentPaneBar.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
     "BoardProjectControls.swift": 2,
@@ -73,7 +74,7 @@ HELP_SITES = {
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.
     "FleetTileView.swift": 1,
-    "ProcessTable.swift": 4,
+    "ProcessTable.swift": 3,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 5,
     "SettingsRows.swift": 4,
@@ -87,6 +88,8 @@ HELP_SITES = {
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     # The "+" among the usage rings says "+ Terminal".
     "LookToolbar.swift": 2,
+    # One hover text on a segmented choice: an agent's tab and its key.
+    "LookControls.swift": 1,
     # Needs you's Dismiss (an x, which an icon cannot say) and Dismiss all,
     # which says on hover what it hides and what it leaves (card c00a7fec).
     "NeedsYouDismiss.swift": 2,
@@ -185,19 +188,18 @@ EXACT_COUNTS = (
     ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
     ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),
     ("panel", "Triage.swift", None, "case toggleKeys", 1, True),
-    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "StopBar(", 1, True),
-    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "DeleteBar(", 1, True),
+    ("panel", "AgentVerbBars.swift", None, "StopBar(", 1, True),
+    ("panel", "AgentVerbBars.swift", None, "DeleteBar(", 1, True),
     # Two notes, one claim: focus gained and focus lost (a block count).
     ("panel", "KeyboardFocus.swift", "struct ClaimsKeyboardFocus: ViewModifier {",
      "FocusedControls.shared.note(", 2, True),
     # The agent detail pane (`test_detail_tabs.py`).
-    ("panel", "AgentDetailPane.swift", None, "StdoutPane(", 1, False),
     ("panel", "AgentDetailPane.swift", None, "TerminalPane(", 1, False),
     ("panel", "AgentDetailPane.swift", None, "GeometryReader", 1, True),
-    # The one capped text is the card brief's summary and instructions; the
-    # pane's own lines (title, stream, bands) stay uncapped.
-    ("panel", "AgentDetailPane.swift", None, ".lineLimit(", 1, False),
-    ("panel", "AgentDetailPane.swift", "struct CardBriefBand", ".lineLimit(", 1, False),
+    # An agent's words are never capped.
+    ("panel", "AgentDetailPane.swift", None, ".lineLimit(", 0, False),
+    ("panel", "AgentSummary.swift", None, ".lineLimit(", 0, False),
+    ("panel", "AgentCardTab.swift", None, ".lineLimit(", 0, False),
 )
 
 HELP = ".help("

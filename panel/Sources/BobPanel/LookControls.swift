@@ -211,9 +211,13 @@ struct LookKeys: View {
 struct LookSegments: View {
     let items: [(id: String, title: String)]
     @Binding var choice: String
+    /// What the pointer reads over an item, by its id: a tab's name and key.
+    let hints: [String: String]
     @Environment(\.colorScheme) private var scheme
 
-    init(items: [(id: String, title: String)], choice: Binding<String>) {
+    init(items: [(id: String, title: String)], choice: Binding<String>,
+         hints: [String: String] = [:]) {
+        self.hints = hints
         self.items = items
         self._choice = choice
     }
@@ -248,6 +252,7 @@ struct LookSegments: View {
                 }
         }
         .buttonStyle(LookBareStyle(shape: shape))
+        .help(hints[id] ?? "")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
