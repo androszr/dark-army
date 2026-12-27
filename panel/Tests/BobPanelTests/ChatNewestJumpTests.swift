@@ -6,7 +6,7 @@ import XCTest
 /// The jump to the newest message: `ChatJump`'s numbers moved on a real
 /// scroll view of this process, and which chat ⌘↓ is for.
 @MainActor
-final class ChatJumpTests: XCTestCase {
+final class ChatNewestJumpTests: XCTestCase {
     private var windows: [NSWindow] = []
 
     override func tearDown() async throws {

@@ -184,8 +184,6 @@ def test_one_geometry_reader_sizes_the_terminal_and_terminal_has_none():
     # No divider: the terminal takes the remaining height under the header
     # (and under the action strip, when that strip is present).
     assert "SplitHandle" not in detail
-    assert "RailLayout.splitHeights(" not in detail
-    assert "RailLayout.draggedFraction(" not in detail
     assert "PanelMetrics.terminalCols(forWidth: geo.size.width)" in detail
     assert "PanelMetrics.terminalRows(forHeight: geo.size.height)" in detail
 

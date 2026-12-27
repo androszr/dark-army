@@ -602,40 +602,6 @@ struct BoardCardView: View {
         state.disarm()
         if !state.picks(card.id, NSEvent.modifierFlags) { open() }
     }
-
-    /// The label rule, pure so a test can hold it. `""` for the tool is the
-    /// unassigned placeholder and a model beside it would be a claim about
-    /// nobody.
-    ///
-    /// The model's own `<tool>-` prefix is dropped, because the chip has just
-    /// said it: a pinned id on a 260pt card came out as
-    /// `claude · claude-opus-5[1m]`, whose first two thirds are the same word
-    /// twice. Display only — the stored value and everything sent to the
-    /// daemon is the full id.
-    ///
-    /// **Only when a family name survives the cut**, which is why the rest is
-    /// required to start with a letter: `claude-opus-5` → `opus-5` still says
-    /// which model it is, while `grok-4.5` → `4.5` is a bare version number
-    /// that names nothing, and losing the word is worse than repeating it.
-    ///
-    /// The card's effort, when it names one, follows as ` · <effort>`
-    /// (`claude · opus · high`); Default adds nothing, so a card from before
-    /// the setting reads exactly as it did.
-    static func toolChipLabel(tool: String, model: String,
-                              effort: String = "") -> String {
-        if tool.isEmpty { return "assign…" }
-        var label = tool
-        if !model.isEmpty {
-            var shown = model
-            if shown.hasPrefix(tool + "-") {
-                let rest = shown.dropFirst(tool.count + 1)
-                if rest.first?.isLetter == true { shown = String(rest) }
-            }
-            label = tool + " · " + shown
-        }
-        if !effort.isEmpty { label += " · " + effort }
-        return label
-    }
 }
 
 /// The box that picks a card for a step with others.

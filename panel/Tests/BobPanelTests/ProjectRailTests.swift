@@ -57,13 +57,6 @@ final class ProjectRailTests: XCTestCase {
         XCTAssertEqual(ProjectRailRules.selection(after: .toggle, on: "a", current: ["a"]), [])
     }
 
-    func testAllIsLitWhenNothingNarrowsOrEverythingIsChosen() {
-        let names = onBoard.map(\.name)
-        XCTAssertTrue(ProjectRailRules.allLit(selected: [], names: names))
-        XCTAssertTrue(ProjectRailRules.allLit(selected: Set(names), names: names))
-        XCTAssertFalse(ProjectRailRules.allLit(selected: ["dark-army"], names: names))
-    }
-
     func testFleetFollowsOnlyASingleChoiceItHasATabFor() {
         let tabs: [ProjectTab] = [.project("dark-army"), .project("model-trains")]
         XCTAssertEqual(ProjectRailRules.fleetTab(for: ["dark-army"], in: tabs), .project("dark-army"))
@@ -176,9 +169,6 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertEqual(split.mission, 2)
         XCTAssertEqual(split.projects, ["dark-army"])
         XCTAssertEqual(ProjectRailRules.supportTab(in: mission)?.id, "t2")
-        XCTAssertTrue(ProjectRailRules.supportShown(missionShown: true, selected: "t2", mission: mission))
-        XCTAssertFalse(ProjectRailRules.supportShown(missionShown: true, selected: "", mission: mission))
-        XCTAssertFalse(ProjectRailRules.supportShown(missionShown: false, selected: "t2", mission: mission))
         // Support Agents' strip holds its own tabs; Lead Agents' never does.
         XCTAssertEqual(ProjectRailRules.stripIds(selected: "t2", mission: mission), ["t2"])
         XCTAssertFalse(ProjectRailRules.stripIds(selected: "", mission: mission).contains("t2"))

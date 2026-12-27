@@ -87,7 +87,91 @@ SIMILAR = 0.6
 RETIRE_ROWS = 500
 #: Protected tests that went because their feature did: id -> the reason.
 #: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
-PROTECTED_RETIRED: dict = {}
+PROTECTED_RETIRED: dict = {
+    "panel/Tests/BobPanelTests/BoardFoldTests.swift::"
+    "BoardFoldTests.testRowFlipsAreReadDroppedAndWrittenInRowOrderBesideTheOtherKeys":
+        "the board has columns now: testColumnFoldsAreReadAndWrittenBesideTheOtherKeys, same "
+        "file",
+    "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
+    "BoardMergeVerbTests.testArmingReviewMergeDropsEveryOtherArm":
+        "no press is armed any more; "
+        "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
+    "panel/Tests/BobPanelTests/BoardMergeVerbTests.swift::"
+    "BoardMergeVerbTests.testMergeAndFixArmInTheirOwnSlotsAndDisarmTogether":
+        "no press is armed any more; "
+        "test_mac_card_window.py::test_no_arming_slot_survives_in_the_panel",
+    "panel/Tests/BobPanelTests/BulkClearDoneTests.swift::"
+    "BulkClearDoneTests.testBothConfirmationStagesCanBeCancelled":
+        "one question instead of two stages: testTheQuestionCanBeCancelled, same file",
+    "panel/Tests/BobPanelTests/BulkClearDoneTests.swift::"
+    "BulkClearDoneTests.testIntentAndFirstConfirmationCannotSend":
+        "one question instead of two stages: testOnlyTheQuestionsYesSends, same file",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
+    "ChatCardTests.testAPressSendsNothingBeforeTheHoldEnds":
+        "the chat's own hold is gone: AskPressesTests.testOnePressSendsOnceAfterTheWait",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::ChatCardTests.testARefusalIsShown":
+        "the chat's own hold is gone: AskPressesTests.testARefusalIsKeptRetriedAndPutAway",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
+    "ChatCardTests.testAnItemThatIsGoneSendsNothing":
+        "the chat's own hold is gone: "
+        "AskPressesTests.testAChangedOrMissingQuestionSendsNothingAndSaysSo",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::"
+    "ChatCardTests.testTheButtonsAreTheQueueItemsOptions":
+        "grew: testTheButtonsAreTheQueueItemsOptionsInOnePlace, same file",
+    "panel/Tests/BobPanelTests/ChatCardTests.swift::ChatCardTests.testUndoSendsNothing":
+        "the chat's own hold is gone: AskPressesTests.testUndoTakesItBack",
+    "panel/Tests/BobPanelTests/CodexCapabilityTests.swift::"
+    "CodexCapabilityTests.testExplanationPrecedenceAndOlderSnapshotFallback":
+        "the pane that said it is gone: AskModelTests.testWhatCannotBeAnsweredHere has the "
+        "older snapshot's words, testCodexOwnershipAndQuestionCapabilitiesAreIndependent "
+        "Codex's own",
+    "panel/Tests/BobPanelTests/RelayDevicesMenuTests.swift::"
+    "RelayDevicesMenuTests.testARefusedBotAccessChangeIsNeverSilent":
+        "one rule for every device press now: testARefusedPressIsNeverSilent, same file",
+    "tests/test_board_rows.py::test_claude_md_says_rows_and_names_the_key":
+        "the key's name changed: test_claude_md_names_the_rule_and_the_key, same file",
+    "tests/test_board_rows.py::"
+    "test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_one":
+        "now two retired keys: "
+        "test_the_habit_file_gained_a_new_key_and_never_reads_the_retired_ones, same file",
+    "tests/test_card_merge_rule.py::"
+    "test_the_board_sends_the_three_verbs_and_the_window_keeps_its_slots":
+        "the window's slots are gone: "
+        "test_one_file_sends_the_three_verbs_for_the_board_and_the_window, same file",
+    "tests/test_card_sections.py::"
+    "test_both_views_reset_the_open_set_on_card_swap_and_stage_change":
+        "the Mac opens a window for each card: "
+        "test_the_phone_resets_its_tab_on_card_swap_and_stage_change, same file",
+    "tests/test_card_sections.py::test_closing_the_card_window_disarms_the_tiles_slots":
+        "no press is armed any more: test_closing_a_card_puts_its_question_away, same file",
+    "tests/test_cyber_field.py::test_a_send_stamps_the_episode_and_clears_it_after":
+        "the Mac's field plays no episode: test_only_the_phone_keeps_the_effects, same file",
+    "tests/test_cyber_field.py::test_both_comm_composers_are_the_cyber_field":
+        "the Mac has its own field: test_the_phones_message_field_is_the_cyber_field_plain, "
+        "same file, and test_mac_message_field.py::test_one_field_in_every_chat",
+    "tests/test_cyber_field.py::test_the_mac_and_the_phone_share_one_file":
+        "the Mac's copy is deleted: test_only_the_phone_keeps_the_effects, same file",
+    "tests/test_delivery_lead.py::test_a_reply_at_either_door_is_turned_away":
+        "the person may write to the Delivery Agent now (plans/2026-12-27-scout-agent- "
+        "delivery-agent-2-mac-window-and-writing.md)",
+    "tests/test_detail_tabs.py::test_a_row_in_an_editor_kept_its_band_on_the_panel":
+        "the band is gone: Jump is in the page's one verb bar, and what each kind of terminal "
+        "says is DetailTabTests.testTheWordsNeverSendSomebodyToAnEditorForAGoneTerminal",
+    "tests/test_detail_tabs.py::"
+    "test_summary_leads_with_needs_you_then_progress_and_the_card_tab_holds_the_rest":
+        "the page's new order: "
+        "test_summary_puts_the_question_first_and_the_card_tab_holds_the_rest, same file",
+    "tests/test_detail_tabs.py::test_the_rules_are_pure_and_live_in_their_own_file":
+        "read the names of rules that changed; DetailTabTests runs them",
+    "tests/test_detail_tabs.py::test_the_rules_are_tabled_in_swift":
+        "read the text of a Swift test; DetailTabTests is that test",
+    "tests/test_kill_switch.py::test_the_emergency_menu_leads_with_the_kill_switch":
+        "it stands last now, past Quit: test_the_native_rows_end_with_the_kill_switch, same "
+        "file",
+    "tests/test_own_terminal_spawn.py::test_here_has_its_own_arm_slot":
+        "no press is armed on the Mac: test_start_in_a_new_tab_is_a_verb_of_its_own, same "
+        "file, keeps the phone's half",
+}
 #: A test whose name or file says it guards access, a secret, a locked door or
 #: destruction is never payment, listed in `guard_tier.py` or not.
 GUARDS = re.compile(

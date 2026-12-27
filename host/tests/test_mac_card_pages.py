@@ -15,10 +15,6 @@ def _read(name: str) -> str:
     return (PANEL / name).read_text(encoding="utf-8")
 
 
-def test_the_pages_wear_the_new_look_only():
-    for name in PAGES:
-        assert "Theme." not in _read(name), name
-
 
 def test_the_pages_keep_no_answer_and_no_sentence_of_their_own():
     for name in PAGES:

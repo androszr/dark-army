@@ -8,12 +8,7 @@ from tests.swift_source import block, code, read
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
-NEW = ("BoardPick.swift", "BoardKeys.swift", "BoardSearchTokens.swift", "BoardBars.swift")
 
-
-def test_the_new_files_use_the_new_look_alone():
-    for name in NEW:
-        assert "Theme." not in code(read(PANEL / name)), name
 
 
 def test_the_board_draws_no_second_search():

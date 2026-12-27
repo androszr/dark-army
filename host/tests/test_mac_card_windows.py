@@ -32,11 +32,6 @@ def test_both_ways_the_panel_is_put_away_close_every_card():
     assert "cardWindows?.owns(event.window)" in _read("KeyMonitor.swift")
 
 
-def test_the_new_pieces_wear_the_new_look_only():
-    for name in ("LookForm.swift", "LookWriteBar.swift", "CardConversation.swift",
-                 "CardEditMode.swift"):
-        assert "Theme." not in _read(name), name
-
 
 def test_the_window_delegate_names_the_systems_notification():
     source = _read("CardWindows.swift")

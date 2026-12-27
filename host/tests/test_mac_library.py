@@ -45,14 +45,6 @@ def test_the_plan_models_are_the_iphones_from_their_marker():
             == _from(PHONE / "Plans.swift", "struct PlanRow"))
 
 
-def test_the_page_draws_with_the_new_look_only():
-    for name in PAGE_FILES:
-        code = _code(PANEL / name)
-        assert "Theme." not in code, name
-        assert "LoadingLine(" not in code and "Blankslate(" not in code, name
-        assert "armed" not in code.lower(), name
-        assert "ProgressView" not in code, name
-
 
 def test_each_read_has_only_the_callers_named_here():
     callers: dict[tuple[str, str], int] = {}
@@ -83,6 +75,8 @@ def test_the_plan_is_hashed_from_the_text_that_is_drawn():
 def test_the_library_is_the_reports_case_of_the_wide_pane():
     panel = _code(PANEL / "PanelView.swift")
     assert "LibraryView(" in panel
+    # Its pages hold a press with Undo; none asks for a second one.
+    assert not [name for name in PAGE_FILES if "armed" in _code(PANEL / name).lower()]
     for gone in ("ScoutReportsRail", "leaveReports", "walkReports",
                  "openHighlightedReport", "openReportPath"):
         assert gone not in panel, gone

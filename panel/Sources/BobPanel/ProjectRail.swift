@@ -149,14 +149,6 @@ enum ProjectRailRules {
         mission.tabs.first { $0.support && $0.alive }
     }
 
-    /// Whether Support Agents is the conversation on show: Lead
-    /// Agents' terminals fill the window and the chosen tab is a support
-    /// one.
-    static func supportShown(missionShown: Bool, selected: String,
-                             mission: MissionSection) -> Bool {
-        missionShown && isSupport(selected, mission: mission)
-    }
-
     /// Whether the chosen tab is one of Support Agents'.
     static func isSupport(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
@@ -223,12 +215,6 @@ enum ProjectRailRules {
             if next.contains(name) { next.remove(name) } else { next.insert(name) }
             return next
         }
-    }
-
-    /// Whether the ALL tile is lit: nothing narrows the board, or every
-    /// project on the list is selected.
-    static func allLit(selected: Set<String>, names: [String]) -> Bool {
-        projectFilterShowsAll(selected: selected, allNames: names)
     }
 
     /// The Fleet tab a rail selection turns to: the one project chosen, when

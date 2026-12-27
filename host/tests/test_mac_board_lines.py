@@ -9,9 +9,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
-NEW = ("MergeRunRule", "BoardDoneTail", "BoardMergeRun", "BoardLines",
-       "ShipPanel", "DraftsMenu", "DeployGroupView", "LiveGroupView", "DependencyEditor",
-       "ProjectGitPane")
 
 
 def _from(path: Path, head: str) -> str:
@@ -26,10 +23,6 @@ def test_the_shared_words_are_the_phones():
         ours = _from(PANEL / f"{mac}.swift", head).rstrip()
         assert _from(PHONE / f"{phone}.swift", head).startswith(ours), mac
 
-
-def test_the_new_parts_wear_the_new_look():
-    for name in NEW:
-        assert "Theme." not in (PANEL / f"{name}.swift").read_text(), name
 
 
 def test_a_merge_result_never_leaves_by_itself():

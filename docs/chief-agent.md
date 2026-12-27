@@ -1682,7 +1682,7 @@ choices, **Wake** for a put-off one; the link or card as a button; `⋯` holds
 be answered together has one press, **Do both** or **Do all 3**, which sends
 only while it holds exactly those items. An answer waits five seconds with
 Undo, a risky one asks once and goes (`docs/answering-in-place.md`, *The
-queue*). `tileBadge` adds the queue to the sessions waiting; the column draws no Needs you list, so a
+queue*). The column draws no Needs you list, so a
 queued card decision shows once, in the queue. Only chat and dismiss are
 `chief_ask_answered`; every other answer is `queue_item_answered`.
 

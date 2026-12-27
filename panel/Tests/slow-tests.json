@@ -177,7 +177,6 @@
 "BobPanelTests.LookTests/testUndoDropsThePressAndIsCounted": 0.3,
 "BobPanelTests.NewLookRenderTests/testEveryPartDrawsSolidInDarkAndLight": 13.1,
 "BobPanelTests.OverlayRasterTests/testTheLegacyOverlaysDrawSomethingSoTheComparisonIsNotVacuous": 1.1,
-"BobPanelTests.OverlayRasterTests/testVignetteOverlayLeavesReadingSurfaceUntouched": 2.3,
 "BobPanelTests.PanelIdleRedrawTests/testAnIdlePanelStopsAnnouncingKeyFlags": 1.7,
 "BobPanelTests.ReviewFixTests/testTheSettledSignalIsBuiltOnceAndFollowsAPause": 0.3,
 "BobPanelTests.SettingsAskTests/testAQuestionWhoseFactsMovedDoesNotAct": 0.3,

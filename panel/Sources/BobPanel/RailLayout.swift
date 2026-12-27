@@ -8,9 +8,8 @@ import Foundation
 /// selected agent's detail (`leftPane`); which rung Escape takes
 /// (`escapeRung`); whether a click on a row selects or unselects it
 /// (`selectionAfterTap`); whether a changed row list is allowed to re-aim the
-/// selection (`reaimAfterListChange`). Two more are the arithmetic behind the
-/// message/terminal divider in `AgentDetailPane` (`splitHeights`,
-/// `draggedFraction`). Nothing here reads a window.
+/// selection (`reaimAfterListChange`). Nothing here
+/// reads a window.
 enum RailLayout {
     /// What the wide pane draws.
     enum LeftPane: Equatable {
@@ -149,42 +148,5 @@ enum RailLayout {
     static func aimAfterSnapshot(pending: Bool, selected: String?,
                                  revealedForCard: Bool) -> Bool {
         pending && selected == nil && !revealedForCard
-    }
-
-    /// Split `total` between the message region (top) and the terminal
-    /// (bottom), the bottom taking `fraction`. Both halves are held at
-    /// `minEach` where `total` allows; below `2 * minEach` the height is
-    /// split evenly. Always sums to `total`.
-    static func splitHeights(total: CGFloat, fraction: CGFloat,
-                             minEach: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
-        let total = max(0, total)
-        if total < 2 * minEach {
-            let half = total / 2
-            return (total - half, half)
-        }
-        let bottom = min(max(total * fraction, minEach), total - minEach)
-        return (total - bottom, bottom)
-    }
-
-    /// The terminal's share after a drag of `delta` points (positive is
-    /// downward, which shrinks the terminal) from the share the drag began
-    /// on. Clamped to 0.2…0.8 so neither region can be dragged away; a
-    /// `total` of zero or less leaves the share alone.
-    static func draggedFraction(start: CGFloat, delta: CGFloat,
-                                total: CGFloat) -> CGFloat {
-        guard total > 0 else { return start }
-        return min(0.8, max(0.2, start - delta / total))
-    }
-
-    /// The divider's share of the height, in `splitHeights`' terms, is what
-    /// `draggedFraction` and `steppedFraction` both move.
-    static let fractionStep: CGFloat = 0.1
-
-    /// The terminal's share after one keyboard / assistive step: `up`
-    /// grows the terminal by `fractionStep`, `down` shrinks it, under the
-    /// same 0.2…0.8 clamp the drag has.
-    static func steppedFraction(start: CGFloat, up: Bool) -> CGFloat {
-        let next = up ? start + fractionStep : start - fractionStep
-        return min(0.8, max(0.2, next))
     }
 }

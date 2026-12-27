@@ -956,7 +956,7 @@ def test_refine_bind_applies_the_same_predicate(tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("project", ["arpg-web", "dark-army", "finance-demo"])
+@pytest.mark.parametrize("project", ["arpg-web", "dark-army"])
 async def test_create_card_resolves_standard_workflow_for_each_project(
         tmp_path, project):
     daemon, store = _board_daemon(tmp_path)

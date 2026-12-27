@@ -228,22 +228,6 @@ enum ChiefQueueRules {
         asks.filter { $0.snoozedUntil > 0 }.count
     }
 
-    /// `2 queued`, `2 queued \u{00B7} 1 snoozed`, `1 snoozed`, `""` for none.
-    /// The same words, from the same table, as the phone's
-    /// `ChiefQueuePane.countWords`.
-    static func countWords(awake: Int, snoozed: Int) -> String {
-        var parts: [String] = []
-        if awake > 0 { parts.append("\(awake) queued") }
-        if snoozed > 0 { parts.append("\(snoozed) snoozed") }
-        return parts.joined(separator: " \u{00B7} ")
-    }
-
-    /// The muted note beside the `queued` tally: `1 snoozed` or `""`.
-    static func snoozedNote(_ asks: [ChiefAsk]) -> String {
-        let n = snoozedCount(asks)
-        return n > 0 ? "\(n) snoozed" : ""
-    }
-
     /// Whether Snooze is offered: an awake Blocking or Risky item. A Next
     /// lapses on its own and a snoozed item has Bring back now instead.
     static func canSnooze(_ ask: ChiefAsk) -> Bool {
@@ -301,12 +285,6 @@ enum ChiefQueueRules {
             return "lapses in \(max(1, Int((left / 60).rounded(.up)))) min"
         }
         return "lapses in \(Int((left / 3600).rounded(.up))) h"
-    }
-
-    /// The briefcase tile's badge: the sessions waiting on the person (the
-    /// fleet's own count) and the questions in the queue.
-    static func tileBadge(sessionsWaiting: Int, queued: Int) -> Int {
-        sessionsWaiting + queued
     }
 
     /// Whether the top bar's `queued` tally is drawn red: something has

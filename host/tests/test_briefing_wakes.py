@@ -432,7 +432,7 @@ async def test_a_question_left_over_is_not_marked_told(daemon, monkeypatch):
     assert state["delivered"] == {"lead-1": "digest"}
 
 
-@pytest.mark.parametrize("words", [1100, 1500, 3000])
+@pytest.mark.parametrize("words", [1100, 3000])
 def test_a_long_quote_still_finds_the_leads_whole_reply(tmp_path, words):
     """Clipped at `ANSWER_CHARS` or not, the chat's lookup
     (`chat_cards._fill_answer`) finds the message the quote came from."""

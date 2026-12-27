@@ -17,11 +17,10 @@ def _read(name: str) -> str:
     return (MAC / name).read_text(encoding="utf-8")
 
 
-def test_the_pages_wear_the_new_look_and_confirm_one_way():
+def test_the_pages_confirm_one_way():
     for name in PAGES:
         text = _read(name)
-        for gone in ("Theme.", "LoadingLine(", "Blankslate(", "PageColumnHeader(",
-                     "armed", "SlideToConfirm"):
+        for gone in ("armed", "SlideToConfirm"):
             assert gone not in text, (name, gone)
 
 

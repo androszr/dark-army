@@ -120,11 +120,6 @@ final class ChiefQueueTests: XCTestCase {
         }
     }
 
-    func testTheTileBadgeSumsSessionsAndTheQueue() {
-        XCTAssertEqual(ChiefQueueRules.tileBadge(sessionsWaiting: 2, queued: 3), 5)
-        XCTAssertEqual(ChiefQueueRules.tileBadge(sessionsWaiting: 0, queued: 0), 0)
-    }
-
     func testTheQueueIsUrgentOnlyForBlockingOrRisky() {
         XCTAssertTrue(ChiefQueueRules.queueIsUrgent([ask("a")]))
         XCTAssertTrue(ChiefQueueRules.queueIsUrgent([ask("a", lane: "risky")]))
@@ -164,21 +159,8 @@ final class ChiefQueueTests: XCTestCase {
         XCTAssertEqual(ChiefQueueRules.awakeCount(asks), 2)
         XCTAssertEqual(ChiefQueueRules.snoozedCount(asks), 1)
         XCTAssertEqual(ChiefAsks.count(asks), 2)
-        XCTAssertEqual(ChiefQueueRules.snoozedNote(asks), "1 snoozed")
-        XCTAssertEqual(ChiefQueueRules.snoozedNote([ask("a")]), "")
         XCTAssertFalse(ChiefQueueRules.queueIsUrgent([asleep("s")]))
         XCTAssertTrue(ChiefQueueRules.queueIsUrgent([asleep("s"), ask("a")]))
-    }
-
-    /// The same table as the phone's `DecodeToleranceTests`.
-    func testCountWordsTable() {
-        let table: [(Int, Int, String)] = [
-            (2, 0, "2 queued"), (2, 1, "2 queued \u{00B7} 1 snoozed"),
-            (0, 1, "1 snoozed"), (0, 0, ""), (1, 3, "1 queued \u{00B7} 3 snoozed"),
-        ]
-        for (awake, snoozed, words) in table {
-            XCTAssertEqual(ChiefQueueRules.countWords(awake: awake, snoozed: snoozed), words)
-        }
     }
 
     func testCanSnoozeIsFalseForANextAndForASnoozedItem() {
@@ -221,11 +203,5 @@ final class ChiefQueueTests: XCTestCase {
             asleep("a", until: later.timeIntervalSince1970), now: now, calendar: cal),
             "back at 15:00")
         XCTAssertEqual(ChiefQueueRules.backAtLine(ask("a"), now: now, calendar: cal), "")
-    }
-
-    func testTheBadgeTakesTheAwakeCount() {
-        let asks = [ask("a"), asleep("s")]
-        XCTAssertEqual(ChiefQueueRules.tileBadge(
-            sessionsWaiting: 1, queued: ChiefQueueRules.awakeCount(asks)), 2)
     }
 }

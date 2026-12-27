@@ -2,8 +2,7 @@ import Foundation
 
 /// How the seven-column History picture is laid out. Pure geometry over a
 /// `LedgerPicture`: every figure and word still comes from `LedgerFold`,
-/// and this only decides where it sits, in what order and how tall. The
-/// thin columns' widths stay in `LedgerColumnLayout`.
+/// and this only decides where it sits, in what order and how tall.
 enum LedgerWeekLayout {
     static let columnGap: Double = 5
     /// The column's inner padding. The usual line is pulled out by exactly
@@ -56,43 +55,6 @@ enum LedgerWeekLayout {
         case "codex": return .codex
         default: return .claude
         }
-    }
-
-    /// How far above the bar's foot the usual line sits: spent lens only,
-    /// clamped to the full scale. Nil means no line.
-    static func usualLift(usual: Double?, lens: LedgerLens, scale: Double) -> Double? {
-        guard lens == .spent, scale > 0, let usual else { return nil }
-        return min(max(usual / scale, 0), 1) * segmentMax
-    }
-
-    struct FigurePart: Equatable {
-        var text: String
-        var ink: LedgerInk
-    }
-
-    /// The day's figure on one line: the token cost, then the reported
-    /// dollar when one exists (`$0.00 reported` included), then the
-    /// not-priced dash when part of the day is unknown and the figure is not
-    /// already that dash. An empty figure (a day nothing happened) is left
-    /// out rather than drawn as $0.00.
-    static func figureLine(_ column: LedgerDayColumn) -> [FigurePart] {
-        var parts: [FigurePart] = []
-        if !column.figure.isEmpty {
-            parts.append(FigurePart(text: column.figure, ink: .claude))
-        }
-        if let mark = column.reportedMark {
-            parts.append(FigurePart(text: mark, ink: .reported))
-        }
-        if column.unknown, column.figure != LedgerFold.dash {
-            parts.append(FigurePart(text: LedgerFold.dash, ink: .unknown))
-        }
-        return parts
-    }
-
-    /// The tile's last line: the card's figure and its turns, the two
-    /// strings the tile always drew, on one line.
-    static func tileMeta(_ card: LedgerCardLine) -> String {
-        "\(card.figure) · \(card.turns) turns"
     }
 
     /// The acceptance sentence split for two weights: the three counts lead,
