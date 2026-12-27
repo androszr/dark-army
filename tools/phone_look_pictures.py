@@ -14,6 +14,13 @@ with `simctl create`: it brings its own.
 
     python3 tools/suite_lock.py -- python3 tools/phone_look_pictures.py \\
         --device 'iPhone 17' --derived-data <dir> --drawings <dir> --out <dir>
+
+Each entry's pictures go to a folder of its own, `<out>/<entry>`. Two ways to
+run it need no simulator: `--list` prints the entries that count, one a line,
+and `--coverage <map.tsv> --drawings <dir> --out <dir>` names every drawing of
+the map with no light picture beside it (exit 1) and writes `<out>/index.html`,
+each drawing beside its picture, dark and light. `--also <prefix>` adds the
+drawings of a folder whose names start so (`--also <dir>/fz-a-`).
 """
 
 from __future__ import annotations
@@ -66,7 +73,8 @@ TABS_DRAWINGS = {
 #: field's own from `field-round-2`, handed in one folder).
 CHIEF_DRAWINGS = {
     "chief-tab": ("chat-chief-tab",),
-    "draft-keyboard-down": ("fz-a-rest",),
+    # The field's second round replaced the first drawing of it.
+    "draft-keyboard-down": ("fz-a-rest", "chat-composer"),
     "field-short": ("fz-a-short",),
     "field-long": ("fz-a-typing", "fz-a-ax"),
     "field-past-eight": ("fz-a-long",),
@@ -135,6 +143,14 @@ DRAWN_BY_IOS = {
                         "out-island-compact", "out-lease-reminder", "out-siri"),
 }
 
+#: The system's own menus: a test cannot open one. The rows are checked by test.
+OPENED_BY_IOS = {
+    "agents-fleet-row-actions": "a row's long-press menu",
+    "agents-agent-actions": "the sheet's three-dot menu",
+    "chat-queue-snooze": "the Snooze menu",
+    "chat-reply-menu": "a message's long-press menu",
+}
+
 #: The same for `CardPicturesTests`, step 5's card screen.
 CARD_DRAWINGS = {
     "summary": ("board-card-summary", "board-card-bar"),
@@ -151,6 +167,7 @@ CARD_DRAWINGS = {
     "work": ("agents-work-record",),
     "files": ("agents-work-record", "agents-work-file"),
     "details": (),
+    "crew": ("agents-crew-band",),
     "edit": ("board-card-edit",),
     "conflict": ("board-card-conflict",),
     "confirm": ("agents-confirmations",),
@@ -175,7 +192,7 @@ CARD_DRAWINGS = {
 #: The same for `DashboardPicturesTests`.
 DASHBOARD_DRAWINGS = {
     "dashboard": ("agents-dashboard",),
-    "dashboard-speed-up": ("agents-dashboard",),
+    "dashboard-speed-up": ("agents-dashboard", "agents-speed-up-strip"),
     "dashboard-nothing": (),
     "dashboard-held": ("agents-needs-you-verdict-hold",),
     "dashboard-offline": ("agents-dashboard-offline",),
@@ -350,6 +367,12 @@ OLD_PARTS_DRAWINGS = {
     "old-buttons": (),
     "old-fields": (),
     "helper-screens": (),
+    "faces": (),
+    # The card's times stand under the journey's stops, not in a list of their own.
+    "journey": ("agents-agent-details", "menu-timing-card"),
+    # The drawn Map was called off (27 Dec 2026): today's Map stands for it.
+    "map": ("agents-map", "agents-map--helpers", "agents-map--sheet",
+            "agents-map--large", "agents-map--375", "agents-map--helpers--375"),
     "typing": (),
     "terminal": ("agents-agent-raw-terminal",),
     "picture": ("chat-picture",),
@@ -563,16 +586,110 @@ def write_index(out: Path, drawings: Path,
     (out / "index.html").write_text("\n".join(body) + "\n")
 
 
+def entries() -> list[str]:
+    """The entries that count: the New look page is a sample, not a screen."""
+    return sorted(name for name in TESTS if name != "LookPicturesTests")
+
+
+def drawings_of(map_file: Path) -> list[str]:
+    """The drawings the map names, once each. Its second column is a name or
+    a list, `name,name=caption`."""
+    names: dict = {}
+    for line in map_file.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        columns = line.split("|")
+        if len(columns) < 2:
+            raise ValueError(f"no drawing on this line of the map: {line}")
+        for part in columns[1].split(","):
+            # A caption may hold a comma: what follows it is no drawing.
+            name = part.split("=")[0].strip()
+            if re.fullmatch(r"[a-z0-9]+(-+[a-z0-9]+)*", name):
+                names[name] = True
+    return list(names)
+
+
+def coverage(names: list[str], drawings: list[Path], out: Path) -> list[str]:
+    """The drawings with no light picture, and `<out>/index.html`."""
+    shots: dict = {}
+    for entry in entries():
+        for shot, drawn in TESTS[entry][0].items():
+            for name in drawn:
+                shots.setdefault(name, []).append((entry, shot))
+    by_ios = {name for drawn in DRAWN_BY_IOS.values() for name in drawn}
+    gaps, body = [], ["<!doctype html><meta charset=utf-8><title>Light beside drawn</title>",
+                      "<style>body{font:14px system-ui;background:#777;margin:16px}"
+                      "div{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}"
+                      "figure{margin:0;width:268px}img{width:100%;border-radius:20px}</style>",
+                      "<h1>Every drawing beside its picture</h1>"]
+
+    def figure(path: Path, caption: str) -> str:
+        link = html.escape(os.path.relpath(path, out))
+        return (f'<figure><img loading="lazy" src="{link}">'
+                f"<figcaption>{html.escape(caption)}</figcaption></figure>")
+
+    for name in names:
+        taken = [(entry, shot) for entry, shot in shots.get(name, ())
+                 if (out / entry / f"{shot}--light--glass.png").is_file()]
+        why = ("drawn by iOS" if name in by_ios else OPENED_BY_IOS.get(name, ""))
+        body.append(f"<h2>{html.escape(name)}</h2><div>")
+        for scheme, suffix in (("light", "--light.webp"), ("dark", ".webp")):
+            for folder in drawings:
+                if (folder / f"{name}{suffix}").is_file():
+                    copy = out / keep_drawing(folder / f"{name}{suffix}", out)
+                    body.append(figure(copy, f"drawn, {scheme}"))
+                    break
+            for entry, shot in taken:
+                picture = out / entry / f"{shot}--{scheme}--glass.png"
+                if picture.is_file():
+                    body.append(figure(picture, f"{entry}: {shot}, {scheme}"))
+        if not taken:
+            body.append(f"<p>{html.escape(why or 'NO PICTURE')}</p>")
+            if not why:
+                gaps.append(name)
+        body.append("</div>")
+    (out / "index.html").write_text("\n".join(body) + "\n")
+    return gaps
+
+
 def main(argv: list | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", help="the simulator model to copy")
-    parser.add_argument("--derived-data", required=True, type=Path)
-    parser.add_argument("--drawings", required=True, type=Path)
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--derived-data", type=Path)
+    parser.add_argument("--drawings", type=Path)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--test", choices=sorted(TESTS), default="LookPicturesTests")
+    parser.add_argument("--list", action="store_true", help="print the entries that count")
+    parser.add_argument("--coverage", type=Path, metavar="MAP",
+                        help="name every drawing of this map with no light picture")
+    parser.add_argument("--also", type=Path, action="append", default=[], metavar="PREFIX",
+                        help="with --coverage: more drawings, a folder and how names start")
     args = parser.parse_args(argv)
+    if args.list:
+        print("\n".join(entries()))
+        return 0
+    if not args.drawings or not args.out:
+        parser.error("--drawings and --out are needed")
+    if args.coverage:
+        names = drawings_of(args.coverage)
+        for prefix in args.also:
+            found = sorted({p.name.removesuffix(".webp").removesuffix("--light")
+                            for p in prefix.parent.glob(f"{prefix.name}*.webp")})
+            if not found:
+                parser.error(f"no drawing starts with {prefix}")
+            names += found
+        out = args.out.resolve()
+        out.mkdir(parents=True, exist_ok=True)
+        gaps = coverage(names, [args.drawings.resolve(),
+                                *(p.parent.resolve() for p in args.also)], out)
+        for name in gaps:
+            print(f"no light picture: {name}")
+        print(f"{len(names)} drawings, {len(gaps)} without a picture; {out / 'index.html'}")
+        return 1 if gaps else 0
+    if not args.derived_data:
+        parser.error("--derived-data is needed")
     udid = os.environ.get("DARK_ARMY_SIMULATOR_OWN")
     if not udid:
         # Run again, on a phone the helper makes, watches and removes.
@@ -580,7 +697,7 @@ def main(argv: list | None = None) -> int:
         return subprocess.run(["bash", str(GATE), "simulator-own", *like, "--",
                                sys.executable, str(Path(__file__).resolve()),
                                *argv]).returncode
-    out = args.out.resolve()
+    out = args.out.resolve() / args.test
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.png"):
         if _NAME.match(old.name):
