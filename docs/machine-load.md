@@ -867,15 +867,14 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
 
-**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
-`parallelizable` in the scheme, so Xcode makes about five copies of the named
-iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
-It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
-`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
-second: the copies make the Mac busy, so the merge check asks for three
-(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
-(`-parallel-testing-enabled NO`), so both ways stay proved; so does
-`phone-targeted`, whose few classes finish before copies would have started.
+**On one phone, in order** (27 Dec 2026). Neither test bundle is `parallelizable`
+in the scheme, the one place every run shares, so no command says how many
+phones it wants. For a day Xcode made copies of the iPhone and gave each test
+class to one: 1,530 tests in 351 s on five copies instead of 785, and 413 to
+594 s on three. Every copy is a whole started iPhone of about 180 programs:
+three of them and the named one were 725 programs at load 420 on 18 cores, and
+the tests that failed by chance failed then. `gate.sh reuse phone` still counts
+the lines a run on copies prints.
 
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only

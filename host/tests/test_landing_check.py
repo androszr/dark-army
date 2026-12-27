@@ -152,7 +152,7 @@ def test_the_phone_suite_takes_its_simulators_lock_inside_the_queue(
     at = argv.index("xcodebuild")
     assert argv[at - 5:at] == ["--", "/bin/bash", str(gate), "simulator", "--"]
     assert argv.index(str(tree / "tools/suite_lock.py")) < at - 5
-    assert argv[argv.index("-maximum-parallel-testing-workers") + 1] == "3"
+    assert not [word for word in argv if "parallel-testing" in word]  # the scheme's say
 
 
 def test_the_phone_is_never_started_outside_the_gate_helper(
@@ -622,7 +622,6 @@ def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
     argv = runner.ran[0][1]
     assert argv[argv.index("-test-iterations") + 1] == "3"
     assert argv[argv.index("-test-repetition-relaunch-enabled") + 1] == "YES"
-    assert argv[argv.index("-parallel-testing-enabled") + 1] == "NO"
     assert "-only-testing:BobPhoneTests/ChatTests/testOne" in argv
 
 

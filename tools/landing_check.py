@@ -67,9 +67,6 @@ EXIT_STUCK = 76
 #: time on a turn.
 WAIT_SECONDS = 3000
 TEST_SECONDS = 2400
-#: Copies of the iPhone that share the phone's tests. Xcode's own choice, five,
-#: held the load near 800 while they started, and slow tests failed by chance.
-PHONE_COPIES = "3"
 #: A run is on an overloaded Mac past this many waiting programs per core.
 OVERLOAD_PER_CORE = 2.0
 LOAD_EVERY = 5.0
@@ -718,11 +715,11 @@ def check(key: str, root: Path, main_root: str, env: dict,
     # for its home screen. A boot here would hide the cold start from it.
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
     try:
-        shape = ["-maximum-parallel-testing-workers", PHONE_COPIES]
+        shape = []
         if names:  # one build, then every test three times, each a cold start
-            shape = ["-parallel-testing-enabled", "NO", "-test-iterations",
-                     str(RERUN_TIMES), "-test-repetition-relaunch-enabled",
-                     "YES", *["-only-testing:" + n for n in names]]
+            shape = ["-test-iterations", str(RERUN_TIMES),
+                     "-test-repetition-relaunch-enabled", "YES",
+                     *["-only-testing:" + n for n in names]]
         answer = runner(queued(root, "phone", on_simulator(root, [
             "xcodebuild", "test", "-project", "BobPhone.xcodeproj",
             "-scheme", "BobPhone", "-destination",
