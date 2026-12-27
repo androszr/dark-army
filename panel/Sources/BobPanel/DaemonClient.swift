@@ -20,7 +20,7 @@ final class DaemonClient: ObservableObject {
     @Published var snapshot = Snapshot() {
         didSet {
             boardFeed.take(snapshot)
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
         }
     }
     /// The board's own feed (`BoardFeed`): the board and its cards observe
@@ -102,7 +102,7 @@ final class DaemonClient: ObservableObject {
     @Published var historyClaude = true
     @Published var historyGrok = true
     /// A held report is on screen while its range is read again
-    /// (`loadHistory`'s cache): the filter bar says "refreshing…".
+    /// (`loadHistory`'s cache): the toolbar says "reading".
     @Published var historyRefreshing = false
     /// Reports already read, by `"range\u{1}root"`, newest last: a range seen
     /// before shows at once while it is read again
@@ -116,12 +116,20 @@ final class DaemonClient: ObservableObject {
     /// When the report on screen was read; `today` is dropped on a new day.
     var historyLoadedAt: Date?
     /// A refresh over a held report failed (not merely cancelled): the
-    /// subtitle says "could not refresh" instead of dropping "refreshing…".
+    /// toolbar says "could not refresh" and the page says why.
     @Published var historyRefreshFailed = false
+    /// Why that refresh failed, in the daemon's words where it sent any.
+    var historyRefreshReason = ""
     /// History's insights (`Insights.Report`, `loadInsights`): the headline,
     /// figures, trend and to-do lines the daemon composes. Read beside the
     /// report above, for the same range and project.
     @Published var insightsLoad: InsightsLoad = .idle
+    /// `historyRefreshing`, `historyRefreshFailed` and its reason, for the
+    /// insights: each read fails alone.
+    @Published var insightsRefreshing = false
+    @Published var insightsRefreshFailed = false
+    var insightsRefreshReason = ""
+    var insightsLoadedAt: Date?
     /// The insights request actually in flight, `"range\u{1}root"` — the
     /// same re-entry guard `historyFetching` is, for the same reason.
     var insightsFetching: String?
@@ -137,7 +145,7 @@ final class DaemonClient: ObservableObject {
     /// The chat's row facts (`CommRowFeed`) read the dictation settings.
     @Published var context = PanelContext() {
         didSet {
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             answerBars.take(context)
             // The desk token arriving frees the analytics hold (`PanelAnalytics`).
             if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
@@ -148,6 +156,8 @@ final class DaemonClient: ObservableObject {
     private let port = 19874
     /// Set by `start()`, which the app calls once at launch, hidden or not.
     private var started = false
+    /// Whether this client talks to a daemon at all; a picture's never does.
+    var isStarted: Bool { started }
     /// The port asked. A client nobody started (a test's frame drawn off
     /// screen) asks port 0, so it never reads the running Dark Army.
     private var reach: Int { started ? port : 0 }
@@ -191,7 +201,7 @@ final class DaemonClient: ObservableObject {
     @Published var visible = true {
         didSet {
             guard visible != oldValue else { return }
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             if visible {
                 windowAsked()
                 if let held = pending { pending = nil; snapshot = held }
@@ -586,6 +596,7 @@ final class DaemonClient: ObservableObject {
         case .modelRouter: target.modelRouter = source.modelRouter
         case .localSplit: target.localSplit = source.localSplit
         case .factory: target.factory = source.factory
+        case .magpie: target.magpie = source.magpie
         }
     }
 

@@ -1003,7 +1003,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "chief_rebuilds": bool(prefs.get("chief_rebuilds", True)),
             # A Lead's fast track (daemon_fast_track.py). Off until pressed.
             "fast_track": bool(prefs.get("fast_track", False)),
-            # The Delivery Lead's own repairs (daemon_factory_fix.py). Off
+            # The Delivery Agent's own repairs (daemon_factory_fix.py). Off
             # until pressed.
             "factory_fixes": bool(prefs.get("factory_fixes", False)),
             # The repo-economy switches: learned command facts, the stuck-turn
@@ -1153,7 +1153,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             "comm_chat": bool(prefs.get("comm_chat", True)),
             # One line per card on the panel's board. On by default; the
             # daemon never reads it.
-            "board_compact": bool(prefs.get("board_compact", True)),
+            "board_compact": bool(prefs.get("board_compact", False)),
             # The phone's Magpie tile switch. The daemon reads it; the row's
             # words read what the daemon found (`magpie_installed`, added to the context push).
             "magpie_enabled": bool(prefs.get("magpie_enabled", True)),
@@ -2984,7 +2984,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             self._daemon.fast_track_enabled = enabled
 
     def _set_factory_fixes(self, enabled: bool) -> None:
-        """Whether the Delivery Lead may put its own repairs on main. The
+        """Whether the Delivery Agent may put its own repairs on main. The
         daemon reads the flag at every step, so turning it off stops a
         landing that has not moved main."""
         self._settings["factory_fixes"] = enabled
@@ -3644,6 +3644,9 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             remote = deploys.clean_remote(value.get("remote"))
             if str(value.get("remote") or "").strip() and not remote:
                 logger.info("ignoring a deploy remote git could not use")
+                return
+            if deploys.holds_secret(remote):
+                logger.info("ignoring a deploy remote with a password in it")
                 return
             if remote:
                 entry["remote"] = remote

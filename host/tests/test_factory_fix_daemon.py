@@ -1,4 +1,4 @@
-"""The Delivery Lead's repair lane end to end (`daemon_factory_fix.py`).
+"""The Delivery Agent's repair lane end to end (`daemon_factory_fix.py`).
 
 Real git repositories under `tmp_path`, a real `BoardStore`, a stubbed spawner
 whose reader answers through `answer_card_by_session`, and a stubbed landing
@@ -474,10 +474,11 @@ async def test_the_question_names_every_file_that_needs_the_yes(lane):
     assert ASK in item["question"] and "3 more" in item["question"]
 
 
-def test_the_paired_bot_is_kept_out_of_its_session(lane, monkeypatch):
+@pytest.mark.parametrize("kind", ["delivery", "scout"])
+def test_the_paired_bot_is_kept_out_of_its_session(lane, monkeypatch, kind):
     d = lane.d
     monkeypatch.setattr(d, "_mission_extras", lambda: [
-        {"id": "t1", "delivery": True, "handle": "h1", "session_id": LEAD}])
+        {"id": "t1", kind: True, "handle": "h1", "session_id": LEAD}])
     assert d.chief_owns(handle="h1") and d.chief_owns(LEAD)
     assert not d.chief_owns(handle="h2")
 

@@ -271,27 +271,18 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertFalse(HeldReturn.swallows(code: 36, repeats: true))
     }
 
-    /// Chat is the chat and Terminal the raw screen, whatever the setting.
+    /// Chat is the chat and Terminal the terminal, whatever the setting.
     func testTheViewNamedIsTheViewShown() {
-        XCTAssertEqual(CardSessionDoors.wantsChat(CardSessionDoors.userInfo(.chat)), true)
-        XCTAssertEqual(CardSessionDoors.wantsChat(CardSessionDoors.userInfo(.terminal)), false)
-        XCTAssertNil(CardSessionDoors.wantsChat(["terminal": true]), "another jump keeps the view")
-        XCTAssertNil(CardSessionDoors.wantsChat(nil))
+        XCTAssertEqual(CardSessionDoors.tab(CardSessionDoors.userInfo(.chat)), .chat)
+        XCTAssertEqual(CardSessionDoors.tab(CardSessionDoors.userInfo(.terminal)), .terminal)
+        XCTAssertNil(CardSessionDoors.tab(["terminal": true]), "another jump keeps the tab")
+        XCTAssertNil(CardSessionDoors.tab(nil))
         for preference in [true, false] {
             // A standing agent opens in its own tab, by the same two words.
             XCTAssertTrue(CommChat.showsChat(preference: preference, phone: false,
                 flipped: ChiefPlacement.flippedForChat(preference: preference)))
             XCTAssertFalse(CommChat.showsChat(preference: preference, phone: false,
                 flipped: ChiefPlacement.flippedForTerminal(preference: preference)))
-            for chat in [true, false] {
-                let memory = DetailMemory()
-                memory.showTerminalTab(chat: chat, for: "s")
-                let place = memory.place(for: "s")
-                XCTAssertEqual(place.tab, .terminal)
-                XCTAssertEqual(CommChat.showsChat(
-                    preference: preference, phone: false,
-                    flipped: place.flipped(preference: preference)), chat)
-            }
         }
     }
 

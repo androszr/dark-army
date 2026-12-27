@@ -28,26 +28,25 @@ extension Foundation.Notification.Name {
     /// no editor window to uncover. `userInfo["front"]` brings the main window
     /// in front first: a card's own window sends it, because the agent opens
     /// behind it otherwise. `["chat"]` and `["terminal"]` name the tab;
-    /// `["raw"]` the screen itself (`CardSessionDoors.wantsChat`).
+    /// `["raw"]` the screen itself (`CardSessionDoors.tab`).
     static let panelShowSession = Foundation.Notification.Name("bob.panelShowSession")
     /// A card detail asking the main panel to reveal an exact current card.
     static let panelShowCard = Foundation.Notification.Name("bob.panelShowCard")
-    /// The Inbox's Open log press asking for the access-log window
-    /// (`AccessLogWindow.swift`), `panelOpenSettings`'s copy and for its
-    /// reason: the window is this process's and a view has no handle on
-    /// `AppDelegate`.
+    /// Asks for the refused tries: Settings, Security.
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
     /// The top bar's Flags press asking for the Flags window
     /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
     /// the window is this process's and a view has no handle on `AppDelegate`.
     static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
-    /// Open the Hard rules window on one root (the notification's object),
+    /// Open the Library's hard rules at one root (the notification's object),
     /// with where the press came from in `userInfo["via"]`
     /// (`requestHardRules`); `panelOpenFlags`' copy and for its reason.
     static let panelOpenHardRules = Foundation.Notification.Name("bob.panelOpenHardRules")
+    /// Open the Autopilot page at one goal (its card's id as the object).
+    static let panelOpenAutopilot = Foundation.Notification.Name("bob.panelOpenAutopilot")
 }
 
-/// Ask the main panel to open the Hard rules window on `root`. `via` is one
+/// Ask the main panel to open the Library's hard rules at `root`. `via` is one
 /// of `settings`, `goal_card`, `card_window`, `maintenance`,
 /// `start_when_planned`, `composer` (`panel_analytics.HARD_RULES_VIA`).
 func requestHardRules(root: String, via: String) {
@@ -140,21 +139,18 @@ struct BulkClearDoneScope: Equatable {
         let ending = " There is no undo. Outcome evidence and measurements "
             + "remain in history."
         guard root != nil else {
-            return "Final confirmation: permanently clear all \(count) Done "
-                + "items across projects, outside this search, and outside the "
-                + "recent-card window." + liveSentence + ending
+            return "This deletes all \(count) finished cards across projects, "
+                + "including ones outside this search." + liveSentence + ending
         }
         return warning + ending
     }
 
-    var confirmWord: String {
-        root == nil ? "Confirm clear all" : "Confirm clear \(displayName)"
+    var question: String {
+        root == nil ? "Clear finished cards in every project?"
+                    : "Clear the finished cards of \(displayName)?"
     }
 
-    var finalWord: String {
-        root == nil ? "Clear all \(count) now"
-                    : "Clear \(count) in \(displayName) now"
-    }
+    var finalWord: String { "Clear \(count)" }
 }
 
 /// The order and names of **Clear done in one project**.
@@ -198,12 +194,11 @@ enum BoardUndoOffer {
     static let seconds: Double = 5
 }
 
-/// Initial intent, two confirmations, the request, then the authoritative
-/// snapshot. The HTTP answer does not remove cards from the view.
+/// The question, the request, then the authoritative snapshot. The HTTP
+/// answer does not remove cards from the view.
 enum BulkClearDoneGate: Equatable {
     case idle
-    case firstConfirmation(BulkClearDoneScope)
-    case finalConfirmation(BulkClearDoneScope)
+    case asking(BulkClearDoneScope)
     case requesting(BulkClearDoneScope)
     case awaitingSnapshot(BulkClearDoneScope)
 }
@@ -228,22 +223,47 @@ final class BoardState: ObservableObject {
     /// `Picker` tagged both `""` and selecting Other silently showed
     /// everything). Every filter goes through `showsProject(_:)` so that
     /// distinction cannot be re-lost one call site at a time.
-    /// Changing it **keeps** a row's select mode and its ticks: a person
-    /// who ticks cards, looks at another project and comes back finds the
-    /// batch where they left it. The batch button's count names every
-    /// ticked card, seen or not. It disarms a Start that waits on its
-    /// confirmation, because the person confirmed a board they no longer see.
-    @Published var projectFilter: Set<String> {
-        didSet { if projectFilter != oldValue { rowBatchArmed = false } }
-    }
-    /// The board rows a person has flipped away from their default fold —
-    /// `BoardRowFold`'s `flipped`, never the folded set itself. Seeded from
-    /// the habit file beside `projectFilter`, saved on every toggle.
-    @Published var rowFlips: Set<String>
-    /// Settings ▸ Board ▸ Compact cards (`BoardRowDensity`), as the panel
-    /// last heard it on the context push; `PanelView` keeps it current. On
-    /// until told otherwise, which is the preference's own default.
-    @Published var compactCards = true
+    /// Changing it **keeps** the picked cards: a person who picks some, looks
+    /// at another project and comes back finds them where they left them. The
+    /// bar counts what is hidden and never sends it (`BoardPickActions`).
+    @Published var projectFilter: Set<String>
+    /// The board columns a person has flipped away from `BoardRowFold`'s
+    /// default, never the folded set itself. Seeded from the habit file
+    /// (never saved is every column open), saved on every toggle.
+    @Published var columnFlips: Set<String>
+    /// The stage a narrow window shows. Kept while the panel runs, not stored.
+    @Published private(set) var stage = BoardColumn.inProgress
+    /// The strip pressed or revealed last: the width rule keeps it open.
+    @Published private(set) var lastOpened: BoardColumn?
+    /// The cards named by the one need-you list (`NeedsYou.items`): every
+    /// column's coral number is counted from these.
+    @Published var needsYouCards: Set<String> = []
+    /// A window too narrow for columns (`WindowLayout.foldBelow`).
+    @Published var windowNarrow = false
+    /// The cards whose own state waits for the person, as the last redraw
+    /// ordered them (`BoardVisible.Slot`); a move up or down stays in its half.
+    var waitingCards: Set<String> = []
+    /// Done's cards that are finished with (`BoardDoneTail`).
+    var finishedCards: Set<String> = []
+    /// The two folds at the end of Done.
+    @Published var mergedOpen = false
+    @Published var olderOpen = false
+    /// The branches no card owns, under Done's cards.
+    @Published var branchesOpen = true
+    /// The Ship panel beside the columns.
+    @Published var shipOpen = false
+    /// What a press in Ship came to, by project, branch or report (`ShipNote`).
+    @Published var shipNotes: [String: String] = [:]
+    /// The goal whose line stands in full; empty is the first running one.
+    @Published var goalShown = ""
+    /// The board's shape as last drawn, for `board_viewed`.
+    var drawnLayout = "columns"
+    /// A queue's order as a drop left it, by project, until the board reports
+    /// it (`BoardQueueRules`).
+    @Published private(set) var queueHeld: [String: BoardQueueRules.Held] = [:]
+    /// Settings ▸ Board ▸ Show the board as lines (`BoardRowDensity`), as the
+    /// panel last heard it on the context push; `PanelView` keeps it current.
+    @Published var compactCards = false
 
     init() {
         // Seed from the panel's own habit file. Deliberately *not* pruned
@@ -252,7 +272,11 @@ final class BoardState: ObservableObject {
         // stays visible (and individually clearable) through the menu's
         // union rule in `projectFilterItems`.
         projectFilter = Set(PanelPlacement.boardProjects() ?? [])
-        rowFlips = BoardRowFold.decode(PanelPlacement.boardRowFlips())
+        // Never saved, or nothing in it is a column: every column stands
+        // open, Done included, which holds cards that wait for the person.
+        let stored = PanelPlacement.boardColumnFlips()
+        let flips = BoardRowFold.decode(stored)
+        columnFlips = stored == nil || (flips.isEmpty && stored != []) ? ["done"] : flips
         epicFolds = Set(PanelPlacement.boardEpicFolds() ?? [])
         // The DRAFTS button has to be right on the first frame, not after the
         // first autosave tick.
@@ -312,7 +336,7 @@ final class BoardState: ObservableObject {
     /// a reveal and the revealed card's row draws open with no
     /// reveal-specific fold code; clearing the search brings the folds back.
     func rowFolded(_ column: BoardColumn) -> Bool {
-        BoardRowFold.drawnFolded(column.rawValue, flipped: rowFlips,
+        BoardRowFold.drawnFolded(column.rawValue, flipped: columnFlips,
                                  searching: !query.isEmpty)
     }
 
@@ -322,11 +346,41 @@ final class BoardState: ObservableObject {
     /// `toggleProjectFilter` makes.
     func toggleRowFold(_ column: BoardColumn) {
         disarm()
-        rowBatchArmed = false
-        // Folding keeps select mode and its ticks: the folded heading still
-        // draws the batch control, so the count and CANCEL stay in reach.
-        rowFlips = BoardRowFold.toggled(column.rawValue, flipped: rowFlips)
-        PanelPlacement.saveBoardRowFlips(BoardRowFold.encode(rowFlips))
+        columnFlips = BoardRowFold.toggled(column.rawValue, flipped: columnFlips)
+        PanelPlacement.saveBoardColumnFlips(BoardRowFold.encode(columnFlips))
+        // A column folded by hand is no longer the one asked for last.
+        if lastOpened == column, BoardRowFold.folded(column.rawValue, flipped: columnFlips) {
+            lastOpened = nil
+        }
+    }
+
+    /// Put one column in front of the person whatever the board's shape: the
+    /// stage of a narrow window, the open column of a wide one. A fold is
+    /// taken back. A strip's press, a reveal and the map come through here.
+    func show(stage column: BoardColumn) {
+        if BoardRowFold.folded(column.rawValue, flipped: columnFlips) { toggleRowFold(column) }
+        if stage != column { stage = column }
+        if lastOpened != column { lastOpened = column }
+    }
+
+    /// Hold a project's queue as the drop left it until the board reports it,
+    /// the Mac refuses, or the wait is over.
+    func holdQueue(_ project: String, _ held: BoardQueueRules.Held) {
+        queueHeld[project] = held
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(BoardQueueRules.holdSeconds))
+            if self?.queueHeld[project] == held { self?.queueHeld[project] = nil }
+        }
+    }
+
+    /// Let go of the held orders the board now reports or refused.
+    func settleQueue(with board: Board, now: Date = Date()) {
+        let kept = queueHeld.filter { project, held in
+            !BoardQueueRules.released(
+                held, reported: board.queued(in: project).reversed().map(\.id),
+                refused: !(refusals[held.moved] ?? "").isEmpty, now: now)
+        }
+        if kept != queueHeld { queueHeld = kept }
     }
 
     /// A press on an epic heading: fold it or open it, and save the folds for
@@ -337,22 +391,11 @@ final class BoardState: ObservableObject {
         PanelPlacement.saveBoardEpicFolds(BoardEpics.encode(joined: epicFolds).split(separator: ",").map(String.init))
     }
 
-    /// The epic heading's START: first press arms, second fires
-    /// (`pressStartSelected`'s arm-then-confirm).
-    func pressStartEpic(_ epicId: String, client: DaemonClient) {
-        if epicStartArmed == epicId {
-            startEpic(epicId, client: client)
-        } else {
-            disarm()
-            epicStartArmed = epicId
-        }
-    }
-
-    /// One `board_start_epic`; the daemon's words, including what it left
+    /// One `board_start_epic`, once its question is answered
+    /// (`EpicHeading`); the daemon's words, including what it left
     /// behind, are drawn under the heading whether or not the press landed.
     func startEpic(_ epicId: String, client: DaemonClient) {
         PanelUsage.shared.cardVerb(.startEpic, via: .menu, column: nil)
-        epicStartArmed = nil
         refusals[epicId] = ""
         Task { @MainActor in
             let result = await client.boardStartEpic(epicId)
@@ -410,23 +453,89 @@ final class BoardState: ObservableObject {
         BoardRowDensity.compact(column.rawValue, enabled: compactCards)
     }
 
-    /// Filter over title, summary and prompt. Empty is no filter. Changing
-    /// it keeps a row's select mode and disarms, `projectFilter`'s rule.
-    @Published var query = "" {
-        didSet { if query != oldValue { rowBatchArmed = false } }
+    /// Filter over title, summary and prompt. Empty is no filter.
+    @Published var query = ""
+    /// What the filters in the search field keep (`BoardFacets`). Memory only:
+    /// a launch starts unfiltered.
+    @Published var facets = BoardFacets.Selection()
+    /// Only one goal's cards: the goal card's id, empty for none.
+    @Published var goalFilter = ""
+    /// How many cards the words and filters leave, for the toolbar's line.
+    @Published var matchCount = 0
+
+    /// The goal a card belongs to: a goal card's own id, else the one it was
+    /// filed under; empty for none.
+    nonisolated static func goal(of card: BoardCard) -> String {
+        card.kind == "goal" ? card.id
+            : card.goalId.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    /// What the board's Filter (beside the search) keeps (`BoardFacets`).
-    /// Memory only: a launch starts unfiltered. Changing it keeps a row's
-    /// select mode and disarms, `query`'s rule.
-    @Published var facets = BoardFacets.Selection() {
-        didSet { if facets != oldValue { rowBatchArmed = false } }
+
+    /// Words or filters narrow the board; the project is another choice.
+    var searching: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !facets.isEmpty || !goalFilter.isEmpty
+    }
+
+    /// Whether words, filters and the project all let this card show.
+    func shows(_ card: BoardCard) -> Bool {
+        showsProject(card.project) && keepsFacets(card) && matches(card)
+    }
+
+    /// Clear search: words, filters and the goal go, the project stays.
+    func clearSearch() {
+        query = ""
+        if !goalFilter.isEmpty { setGoal("") }
+        clearFacets()
+    }
+
+    /// Escape while typing: the words go, a named card's label stays.
+    func clearWords() {
+        if CardToken.parseAll(query) == nil { query = "" }
+    }
+
+    func setGoal(_ id: String) {
+        goalFilter = goalFilter == id ? "" : id
+        noteFilter("goal", on: !goalFilter.isEmpty)
+    }
+
+    /// A project ticked or let go in the filter list or by its label.
+    func filterProject(_ name: String) {
+        if projectFilter == [name] { clearProjectFilter() } else { toggleProjectFilter(name) }
+        noteFilter("project", on: projectFilter.contains(name))
+    }
+
+    /// Never which project or goal: the value is always `other`.
+    private func noteFilter(_ facet: String, on: Bool) {
+        PanelAnalytics.track("board_filter_changed", [
+            "facet": facet, "value": "other", "on": on,
+            "active": facets.activeCount + projectFilter.count + (goalFilter.isEmpty ? 0 : 1),
+        ])
+    }
+
+    /// Everything narrowing the board, as the search field's labels.
+    func searchTokens(cards: [BoardCard]) -> [BoardSearchTokens.Token] {
+        BoardSearchTokens.tokens(facets: facets, projects: projectFilter.sorted(),
+                                 goal: goalFilter, query: query, cards: cards,
+                                 areaName: Areas.name)
+    }
+
+    /// One label taken away writes back where it came from.
+    func remove(_ token: BoardSearchTokens.Token) {
+        switch token.kind {
+        case .facet(let facet, let value): toggleFacet(facet, value)
+        case .project(let name): filterProject(name)
+        case .goal: setGoal("")
+        case .card: query = ""
+        }
     }
 
     /// Whether the Filter keeps this card. A `#card` search names exactly the
     /// cards it names, so it **bypasses** the Filter: a banner's reveal must
     /// never land on an emptied board.
     func keepsFacets(_ card: BoardCard) -> Bool {
-        if facets.isEmpty || CardToken.parseAll(query) != nil { return true }
+        if CardToken.parseAll(query) != nil { return true }
+        guard goalFilter.isEmpty || Self.goal(of: card) == goalFilter else { return false }
+        if facets.isEmpty { return true }
         return BoardFacets.keeps(
             facets, source: card.source, kind: card.kind, area: card.area,
             tool: card.tool,
@@ -559,27 +668,19 @@ final class BoardState: ObservableObject {
     /// What has been typed into that box, by card. **Not published**: a
     /// keystroke must redraw the box alone, never the board.
     var reopenDrafts: [String: AnotherPass.Draft] = [:]
-    /// The store-wide Done clear is deliberately three presses: intent, first
-    /// confirmation, final confirmation. Count and exact membership ride
-    /// together through every stage and are re-checked in SQLite.
+    /// Clear finished cards asks one question. Count and exact membership ride
+    /// with it and are re-checked in SQLite.
     @Published var clearDoneGate = BulkClearDoneGate.idle
     /// A bulk refusal cannot live on a card: every Done card may be gone, so it
     /// has a line of its own in the column chrome.
     @Published var clearDoneRefusal = ""
-    /// Review & merge all (`ReviewMergeAll`). Here, not in the board view's
-    /// own state: the Done row's heading sits in a lazy stack that redraws
-    /// only on this object's changes (`BoardRowRedraw`), so a press kept in
-    /// the view's state never dimmed the button. Armed and awaiting the
-    /// confirm; the presses still going out; the cards of the press in
-    /// flight (empty: none), the ones seen at work since and the ones the
-    /// daemon refused — what the "x of y" line counts; and the refusals,
-    /// card title first.
-    @Published var reviewMergeAllArmed = false
-    @Published var reviewMergeAllSending = false
-    @Published var reviewMergeAllBatch: [String] = []
-    @Published var reviewMergeAllSeenBusy: Set<String> = []
-    @Published var reviewMergeAllRefusedIds: Set<String> = []
-    @Published var reviewMergeAllRefusals: [String] = []
+    /// Where the question is drawn: at Done's three dots, at its foot, or at
+    /// the board's top edge where neither is on screen.
+    enum ClearDonePlace { case heading, foot, edge }
+    var clearDonePlace = ClearDonePlace.heading
+    /// What became of merging several cards. It stays until the person
+    /// closes it; a board, a page or a minute later it is still here.
+    @Published var mergeRun: BoardMergeRun?
 
     var clearingDone: Bool {
         switch clearDoneGate {
@@ -674,35 +775,25 @@ final class BoardState: ObservableObject {
             await after?()
         }
     }
-    /// The row whose select mode is on, or nil. **One row at a time, one
-    /// selection** — never a set per verb: the row names the verb
-    /// (`RowSelection`), so a second select mode would be a second press
-    /// fighting the first for the same tick boxes.
-    @Published var selectingRow: BoardColumn? = nil
+    /// The chosen card and the picked ones (`BoardPick`).
+    @Published var pick = BoardPick()
+    /// The card under the quick look.
+    @Published var look: String?
+    /// Why the last press for several cards was turned down, in the bar until
+    /// the next press or Cancel.
+    @Published var pickRefusal = ""
+    /// A press for several cards is on its way.
+    @Published var pickSending = false
+    /// The board's keys, from the monitor to the board; nothing is drawn for
+    /// a press that changes nothing.
+    let keyPresses = PassthroughSubject<BoardKeys.Action, Never>()
+    /// The open columns and their cards as they stand on screen, asked for
+    /// when a key or a click needs them. The board sets it.
+    var columnsOnScreen: (() -> [BoardPick.Column])?
     /// Rows the person opened past `BoardVisible.rowTileCap` with
     /// "show all". View state for this window only: a fresh panel starts
     /// every long row short again.
     @Published var expandedRows: Set<BoardColumn> = []
-    /// Projects whose line in Queue the person opened past the nearest six.
-    /// View state for this window only, as `expandedRows`.
-    @Published var openedQueueLines: Set<String> = []
-    /// The cards ticked in that row, by id. Pruned against every snapshot, so
-    /// a card that stops being tickable — refined by somebody else, moved,
-    /// deleted — falls out of the batch by itself.
-    @Published var rowSelection: Set<String> = []
-    /// The daemon's own words for a refused batch press, drawn verbatim under
-    /// the row's batch button. `refusals`' rule: nothing else on screen moves
-    /// when a launch does not happen.
-    @Published var rowBatchRefusal = ""
-    /// Whether the Backlog row's START n TOGETHER has been pressed once and
-    /// waits for its confirmation. Its own slot rather than `armed`, which
-    /// names one card; cleared by leaving select mode, a project change
-    /// (which leaves it) and a fold.
-    @Published var rowBatchArmed = false
-    /// The ticked cards themselves, in tick order, kept beside `rowSelection`
-    /// so `RowSelection.admits` can compare a candidate's folder with the
-    /// first card ticked. Refreshed from each snapshot by `reconcile`.
-    private(set) var rowSelectionCards: [BoardCard] = []
     /// The one question a board card is asking before a press that cannot be
     /// taken back: start without a plan, start the changed plan, done while
     /// a session is at work, a merge nobody reviewed, remove. One at a time;
@@ -771,10 +862,8 @@ final class BoardState: ObservableObject {
     @Published var retryOffers: [String: RetryOffer] = [:]
     /// The epics a person folded (`BoardEpics`), persisted to the habit file.
     @Published var epicFolds: Set<String> = []
-    /// The epic whose heading is showing its name field, and the epic whose
-    /// START is armed (the first press arms, the second fires).
+    /// The epic whose heading is showing its name field.
     @Published var renamingEpic: String?
-    @Published var epicStartArmed: String?
     /// The drag hover target and its drop-time latch. A plain `let`: its
     /// changes fan out per row (`BoardRowDrag`) and never publish this object.
     let drag = BoardDragState()
@@ -802,6 +891,8 @@ final class BoardState: ObservableObject {
     /// button reads this list, nothing re-derives draft-ness from a snapshot
     /// field or a join, and the daemon has never heard of any of it.
     @Published var drafts: [CardDraft] = []
+    /// Why deleting the drafts deleted nothing; put away by the person.
+    @Published var draftNotice = ""
     /// Banks the open composer every `CardDrafts.autosaveInterval`. `[weak
     /// self]` in the closure form: a `Timer` holding `self` strongly would
     /// keep `BoardState` alive for the life of the run loop.
@@ -813,7 +904,6 @@ final class BoardState: ObservableObject {
     /// moving on disarms — both gates, because a click elsewhere is not evidence
     /// for either of them.
     func disarm() {
-        epicStartArmed = nil
         reopenAsk = nil
         resetClearDoneGate()
     }
@@ -921,110 +1011,149 @@ final class BoardState: ObservableObject {
         return result
     }
 
-    // MARK: - A row's select mode
+    // MARK: - Picking cards
 
-    /// Turn `column`'s select mode on, empty. Entering another row's mode
-    /// drops whatever the first row had ticked.
-    func enterRowSelection(_ column: BoardColumn) {
-        selectingRow = column
-        rowSelection = []
-        rowSelectionCards = []
-        rowBatchRefusal = ""
-    }
-
-    /// Tick or untick one card. Untick always; tick only where
-    /// `RowSelection.admits` holds for the row being selected.
-    func toggleRowSelection(_ card: BoardCard, chrome: BoardChrome) {
-        guard let row = selectingRow else { return }
-        rowBatchRefusal = ""
-        // A changed selection is not the one "Really start N?" confirmed.
-        rowBatchArmed = false
-        if rowSelection.contains(card.id) {
-            rowSelection.remove(card.id)
-            rowSelectionCards.removeAll { $0.id == card.id }
-            return
+    /// The chosen card, where it is on screen: a key never acts on a card
+    /// the person cannot see.
+    func chosenCard(in board: Board) -> BoardCard? {
+        guard let id = pick.chosen, let card = board.cards.first(where: { $0.id == id }),
+              shows(card) else { return nil }
+        if let columns = columnsOnScreen?(), !columns.contains(where: { $0.cards.contains(id) }) {
+            return nil
         }
-        guard RowSelection.admits(row, card: card, given: rowSelectionCards,
-                                  chrome: chrome) else { return }
-        rowSelection.insert(card.id)
-        rowSelectionCards.append(card)
+        return card
     }
 
-    /// Leave select mode: the row, the ticks and the refusal line all go.
-    func exitRowSelection() {
-        selectingRow = nil
-        rowSelection = []
-        rowSelectionCards = []
-        rowBatchRefusal = ""
-        rowBatchArmed = false
+    /// Whether a click picks the card instead of opening it: ⌘ takes it or
+    /// lets it go, ⇧ takes the run from the last one, and in a column with
+    /// tick boxes any click ticks.
+    func picks(_ id: String, _ keys: NSEvent.ModifierFlags) -> Bool {
+        let column = columnsOnScreen?().first { $0.cards.contains(id) }
+        if keys.contains(.shift) {
+            pickRefusal = ""
+            pick.run(to: id, in: column?.cards ?? [id])
+            return true
+        }
+        guard keys.contains(.command) || (pick.column != nil && pick.column == column?.id)
+        else { return false }
+        pickRefusal = ""
+        pick.toggle(id)
+        return true
     }
 
-    /// START n TOGETHER, confirmed: one `board_start_batch` naming every
-    /// ticked card, in board order. `refineSelected`'s optimism — every
-    /// ticked card shows as starting at once, taken back the moment the
-    /// daemon refuses. The daemon's report is drawn whether or not the press
-    /// landed, START PROJECT's rule: under the batch button while selecting
-    /// (a refusal keeps the ticks so the person can fix one and press
-    /// again), and in START PROJECT's slot for the project once a landed
-    /// press has left select mode.
-    func startSelected(board: Board, client: DaemonClient) {
-        let picked = board.cards.filter { rowSelection.contains($0.id) }
-        let ids = picked.map(\.id)
-        rowBatchArmed = false
-        guard ids.count >= RowSelection.minimum else { return }
-        PanelUsage.shared.cardVerb(.startBatch, via: .batch, column: BoardColumn.backlog.rawValue)
-        rowBatchRefusal = ""
-        for id in ids { refusals[id] = "" }
-        starting.formUnion(ids)
-        let root = picked.first?.root ?? ""
-        Task { @MainActor in
-            let result = await client.boardStartBatch(ids)
-            if result.ok {
-                exitRowSelection()
-                if !root.isEmpty { refusals[root] = result.detail }
-            } else {
-                starting.subtract(ids)
-                rowBatchRefusal = result.detail
+    /// *Select* in a card's list: the card is ticked and its column draws
+    /// tick boxes.
+    func pickOne(_ card: BoardCard) {
+        let column = columnsOnScreen?().first { $0.cards.contains(card.id) }
+        select(in: column?.id ?? card.column, holding: Set(column?.cards ?? [card.id]))
+        if !pick.ticked.contains(card.id) { pick.toggle(card.id) }
+    }
+
+    /// *Select…* in a column's list.
+    func select(in column: String, holding cards: Set<String>) {
+        pickRefusal = ""
+        pick.select(in: column, holding: cards)
+    }
+
+    // MARK: - Review & merge, several cards
+
+    nonisolated static let mergeAllPress = "board:merge_all:"
+
+    /// *Review & merge N*: every card of the shown projects that is offered
+    /// it, held with Undo. The press names its cards, so one that finishes
+    /// during the wait never joins.
+    func holdMergeAll(client: DaemonClient, presses: LookPresses = .shared,
+                      send: (@MainActor (String) async -> ActionResult)? = nil) {
+        let ids = ReviewMergeAll.ids(
+            client.snapshot.board.cards.filter { showsProject($0.project) })
+        guard !ids.isEmpty, mergeRun?.sending != true else { return }
+        let press = Self.mergeAllPress + ids.sorted().joined(separator: ",")
+        guard presses.current?.id != press else { return }
+        disarm()
+        presses.press(id: press,
+                      words: ids.count == 1 ? CardVerbWords.held(.reviewMerge)
+                          : RowSelection.Step.merge.held(ids.count),
+                      counts: .merge) {
+            LastSends.run { [weak self] in
+                PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row,
+                                           column: BoardColumn.done.rawValue)
+                await self?.reviewMergeAll(ids, client: client, send: send)
             }
-            await client.refresh()
         }
     }
 
-    /// The Backlog row's batch button: the first press arms, the second
-    /// fires. `startButton`'s arm-then-confirm, for the same reason.
-    func pressStartSelected(board: Board, client: DaemonClient) {
-        if rowBatchArmed {
-            startSelected(board: board, client: client)
+    /// Sends `ids` one by one. Each card is read again before it goes; one
+    /// that no longer fits is not sent and says so. A second run joins the
+    /// result on screen.
+    func reviewMergeAll(_ ids: [String], client: DaemonClient,
+                        send: (@MainActor (String) async -> ActionResult)? = nil) async {
+        func cards() -> [String: BoardCard] {
+            Dictionary(client.snapshot.board.cards.map { ($0.id, $0) },
+                       uniquingKeysWith: { a, _ in a })
+        }
+        let held = cards()
+        let titles = Dictionary(ids.map { ($0, held[$0]?.title ?? "") },
+                                uniquingKeysWith: { a, _ in a })
+        if var run = mergeRun {
+            let left = Set(run.ids.filter {
+                held[$0]?.column == BoardColumn.done.rawValue && held[$0]?.mergeState != "merged"
+            })
+            run.ids = MergeRunRule.carried(run.ids, unmerged: left, new: ids)
+            run.notes = MergeRunRule.without(run.notes, Set(ids))
+            run.titles.merge(titles) { _, new in new }
+            if run.sending {
+                // The loop already running takes these too.
+                run.batch += ids.filter { !run.batch.contains($0) }
+                run.stopped = false
+                mergeRun = run
+                return
+            }
+            run.batch = ids
+            run.sent = 0
+            run.sending = true
+            run.stopped = false
+            mergeRun = run
         } else {
-            disarm()
-            rowBatchArmed = true
+            mergeRun = BoardMergeRun(ids: ids, batch: ids, titles: titles)
         }
+        while let run = mergeRun, !run.stopped, run.sent < run.batch.count {
+            let id = run.batch[run.sent]
+            if let card = cards()[id] {
+                if !ReviewMergeAll.ids([card]).isEmpty {
+                    refusals[id] = ""
+                    let result: ActionResult
+                    if let send { result = await send(id) } else { result = await client.boardReviewMerge(id) }
+                    if result.ok {
+                        mergeRun?.waiting[id] = Self.verbMark(card)
+                    } else {
+                        refusals[id] = result.detail
+                        mergeRun?.notes[id] = result.detail
+                    }
+                } else if !ReviewMergeAll.busy(card), card.mergeState != "merged" {
+                    mergeRun?.notes[id] = "It changed since the press, so it was not sent."
+                }
+            }
+            mergeRun?.sent += 1
+            noteMergeRun(client.snapshot.board)
+        }
+        mergeRun?.sending = false
+        // A press nobody picks up is not at work for ever.
+        let waiting = mergeRun?.waiting ?? [:]
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.verbPressPatience))
+            for (id, mark) in waiting where self?.mergeRun?.waiting[id] == mark {
+                self?.mergeRun?.waiting[id] = nil
+            }
+        }
+        if send == nil { await client.refresh() }
+        noteMergeRun(client.snapshot.board)
     }
 
-    /// REFINE n TOGETHER: one `board_refine_batch` naming every ticked card,
-    /// in board order. `refineCard`'s optimism exactly — every ticked card
-    /// spins at once, taken back the moment the daemon refuses (with its
-    /// words under the button), and otherwise held until the snapshot
-    /// carries each card's own `refineState`. A landed press leaves select
-    /// mode; a refused one keeps the ticks so the person can fix one and
-    /// press again.
-    func refineSelected(board: Board, client: DaemonClient) {
-        let ids = board.cards.filter { rowSelection.contains($0.id) }.map(\.id)
-        guard ids.count >= RowSelection.minimum else { return }
-        PanelUsage.shared.cardVerb(.refineBatch, via: .batch, column: BoardColumn.prep.rawValue)
-        rowBatchRefusal = ""
-        for id in ids { refusals[id] = "" }
-        refining.formUnion(ids)
-        Task { @MainActor in
-            let result = await client.boardRefineBatch(ids)
-            if !result.ok {
-                refining.subtract(ids)
-                rowBatchRefusal = result.detail
-            } else {
-                exitRowSelection()
-            }
-            await client.refresh()
-        }
+    /// The run against a new board (`BoardMergeRun.note`).
+    func noteMergeRun(_ board: Board) {
+        guard var run = mergeRun else { return }
+        run.note(Dictionary(board.cards.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }))
+        if run != mergeRun { mergeRun = run }
     }
 
     /// **The rule, because we have now been bitten by it twice: every route
@@ -1090,24 +1219,16 @@ final class BoardState: ObservableObject {
         if reopenAsk == id { reopenAsk = nil }
     }
 
-    func armClearDone(scope: BulkClearDoneScope) {
+    func armClearDone(scope: BulkClearDoneScope, at place: ClearDonePlace = .heading) {
         disarm()
-        clearDoneGate = .firstConfirmation(scope)
+        clearDonePlace = place
+        clearDoneGate = .asking(scope)
         clearDoneRefusal = ""
-    }
-
-    func advanceClearDone(currentScope: BulkClearDoneScope) {
-        guard case .firstConfirmation(let expected) = clearDoneGate,
-              expected == currentScope else {
-            noteDoneScopeChanged(currentScope)
-            return
-        }
-        clearDoneGate = .finalConfirmation(expected)
     }
 
     func beginClearDone(currentScope: BulkClearDoneScope)
         -> BulkClearDoneScope? {
-        guard case .finalConfirmation(let expected) = clearDoneGate,
+        guard case .asking(let expected) = clearDoneGate,
               expected == currentScope else {
             noteDoneScopeChanged(currentScope)
             return nil
@@ -1138,12 +1259,11 @@ final class BoardState: ObservableObject {
 
     func noteDoneScopeChanged(_ currentScope: BulkClearDoneScope) {
         switch clearDoneGate {
-        case .firstConfirmation(let expected),
-             .finalConfirmation(let expected):
+        case .asking(let expected):
             guard expected != currentScope else { return }
             resetClearDoneGate()
-            clearDoneRefusal = "Done changed while you were confirming. "
-                + "Nothing was cleared; confirm again against the new set."
+            clearDoneRefusal = "Done changed while you were asked. "
+                + "Nothing was cleared; ask again for the new set."
         default:
             break
         }
@@ -1155,8 +1275,7 @@ final class BoardState: ObservableObject {
 
     private func reconcileClearDone(with board: Board) {
         switch clearDoneGate {
-        case .firstConfirmation(let expected),
-             .finalConfirmation(let expected):
+        case .asking(let expected):
             noteDoneScopeChanged(expected.current(in: board))
         case .awaitingSnapshot(let expected):
             if expected.current(in: board) != expected {
@@ -1402,6 +1521,50 @@ final class BoardState: ObservableObject {
 
     func reloadDrafts() {
         drafts = CardDrafts.all()
+    }
+
+    nonisolated static let dropAllDraftsPress = "drafts:clear"
+    nonisolated static func dropDraftPress(_ id: String) -> String { "draft:\(id)" }
+
+    /// The drafts still there: one whose deletion waits for Undo is gone.
+    func shownDrafts(held press: String?) -> [CardDraft] {
+        guard let press else { return drafts }
+        if press == Self.dropAllDraftsPress { return drafts.filter { $0.id == stagingId } }
+        return drafts.filter { Self.dropDraftPress($0.id) != press }
+    }
+
+    /// Deletes one draft and its files, held with Undo. The one open in the
+    /// composer is never deleted: its files are still on the form.
+    func dropDraft(_ draft: CardDraft, presses: LookPresses = .shared) {
+        let id = draft.id
+        guard id != stagingId else { return }
+        draftNotice = ""
+        presses.press(id: Self.dropDraftPress(id), words: "Draft deleted", counts: .clear) {
+            [weak self] in
+            guard let self, id != self.stagingId else { return }
+            CardDrafts.remove(id)
+            Task.detached { CardAttachments.discard(id) }
+            self.reloadDrafts()
+        }
+    }
+
+    /// Deletes every draft but the open one, held with Undo, if there are
+    /// still as many as were named.
+    func dropAllDrafts(presses: LookPresses = .shared) {
+        let count = drafts.filter { $0.id != stagingId }.count
+        guard count > 0 else { return }
+        draftNotice = ""
+        presses.press(id: Self.dropAllDraftsPress,
+                      words: count == 1 ? "Draft deleted" : "\(count) drafts deleted",
+                      counts: .clear) { [weak self] in
+            guard let self else { return }
+            if let gone = CardDrafts.clearAll(expectedCount: count, excluding: self.stagingId) {
+                for id in gone { Task.detached { CardAttachments.discard(id) } }
+            } else {
+                self.draftNotice = BoardDraftWords.changed
+            }
+            self.reloadDrafts()
+        }
     }
 
     /// The record the open composer would be banked as, or nil when there is
@@ -1667,6 +1830,7 @@ final class BoardState: ObservableObject {
     /// the daemon has given up on it and sent the card back to Backlog.
     func reconcile(with board: Board) {
         reconcileClearDone(with: board)
+        settleQueue(with: board)
         if !starting.isEmpty {
             // Preparing the card's folder is part of starting it: clearing
             // there re-enabled Start for the seconds the folder took, and
@@ -1701,20 +1865,11 @@ final class BoardState: ObservableObject {
             }
             if kept.count != verbPressed.count { verbPressed = kept }
         }
-        // A ticked card that can no longer be ticked leaves the batch, and
-        // the kept copies are refreshed so the folder rule reads today's.
-        if let row = selectingRow, !rowSelection.isEmpty {
-            let chrome = BoardChrome(board)
-            let still = board.cards.filter {
-                rowSelection.contains($0.id)
-                    && RowSelection.tickable(row, card: $0, chrome: chrome)
-            }
-            let kept = Set(still.map(\.id))
-            if kept != rowSelection { rowSelection = kept }
-            rowSelectionCards = rowSelectionCards.compactMap { old in
-                still.first { $0.id == old.id }
-            }
-        }
+        // A card that left the board leaves the choice and the quick look.
+        var kept = pick
+        kept.keep(Set(board.cards.map(\.id)))
+        if kept != pick { pick = kept }
+        if let id = look, !board.cards.contains(where: { $0.id == id }) { look = nil }
     }
 }
 

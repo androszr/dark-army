@@ -766,6 +766,8 @@ def test_a_remote_git_would_read_as_an_option_is_never_stored(monkeypatch):
     saved = []
     app = _app(monkeypatch, saved)
     app._set_deploy_remote_root({"root": "/x", "remote": "--upload-pack=x"})
+    app._set_deploy_remote_root(
+        {"root": "/x", "remote": "https://me:made-up@example.com/a.git"})
     app._set_deploy_remote_root("/x")
     app._set_deploy_remote_root({"remote": "origin"})
     assert saved == [] and app._daemon.set == []
@@ -1008,3 +1010,13 @@ def test_bodies_are_read_apart_from_the_subjects():
     how = deploys.steps_for(remote="origin", branch="main",
                             vis="private")[1]["how"]
     assert "Merge batch/" in how
+
+
+def test_a_web_address_with_a_password_is_refused_and_an_old_one_still_works():
+    for bad in ("https://me:made-up@example.com/a.git", "HTTP://token@example.com/a",
+                "https://me@example.com"):
+        assert deploys.holds_secret(bad), bad
+        assert deploys.clean_entry({"remote": bad}) == {"remote": bad}
+    for fine in ("https://example.com/@scope/a.git", "git@example.com:me/a.git",
+                 "ssh://git@example.com/a.git", "origin", "", None):
+        assert not deploys.holds_secret(fine), fine

@@ -48,16 +48,19 @@ final class WindowCommandTests: XCTestCase {
                        .app(.copy))
     }
 
-    func testTheSheetHasSixGroups() {
+    func testTheSheetHasSevenGroups() {
         XCTAssertEqual(TriageLegend.groups.map(\.title),
                        ["Places", "Projects", "Agents", "Going", "Window",
-                        "On the selected agent"])
+                        "On the chosen card", "On the selected agent"])
         XCTAssertFalse(TriageLegend.line.contains("⌘P"))
     }
 
     func testAGreyedCommandSaysSo() {
         let state = WindowCommandState()
         XCTAssertFalse(state.enabled(.back))
+        XCTAssertFalse(state.enabled(.newestMessage))
+        XCTAssertTrue(WindowCommandState(newestMessage: true).enabled(.newestMessage))
+        XCTAssertEqual(WindowCommands.glyph(.newestMessage), "⌘↓")
         XCTAssertFalse(state.enabled(.needsList))
         XCTAssertFalse(state.enabled(.project(1)))
         XCTAssertTrue(state.enabled(.go(.board)))

@@ -159,7 +159,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "The Chief Agent may rebuild and restart Dark Army",
             "Fast track: a Lead makes small changes on main",
-            "Delivery Lead: puts its own fixes on main",
+            "Delivery Agent: puts its own fixes on main",
             "Pipeline",
             "Model router",
             "Local model",
@@ -167,7 +167,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Maintenance",
             "Agent models",
             "Close the terminal when a card is done",
-            "Compact cards",
+            "Show the board as lines",
             "Group cards into epics automatically",
             "Regroup now",
             "Not regrouped yet",
@@ -181,7 +181,6 @@ final class SettingsMenuModelTests: XCTestCase {
             "Devices",
             "Security",
             "—",
-            "Pilot lessons",
             "Design system",
             "—",
             "Advanced",
@@ -198,7 +197,7 @@ final class SettingsMenuModelTests: XCTestCase {
         XCTAssertEqual(submenus, [
             "Notifications", "Pipeline", "Model router", "Local model", "Accounts", "Maintenance", "Agent models", "Window size", "Hosted terminal", "Analytics",
             "Dictation", "Talk by voice",
-            "Projects", "Devices", "Security", "Pilot lessons", "Design system", "Advanced",
+            "Projects", "Devices", "Security", "Design system", "Advanced",
             "Temporary folders",
         ])
         let removed = [
@@ -578,7 +577,7 @@ final class SettingsMenuModelTests: XCTestCase {
         let flat = SettingsMenuModel.flattened(rows(settings: settings, context: context))
         let titles = flat.map(\.title)
         XCTAssertTrue(titles.contains("Build stale (built Aug 30 15:06) — 1.2.3"))
-        XCTAssertFalse(titles.contains("Rebuild & Reload"))
+        XCTAssertFalse(titles.contains(RebuildControl.name))
         let build = flat.first { $0.id == "info:build" }
         XCTAssertEqual(build?.disabled, true)
         if case .info? = build?.kind {} else { XCTFail("build line must be info") }
@@ -589,18 +588,19 @@ final class SettingsMenuModelTests: XCTestCase {
     }
 
     func testCanRebuildFalseOmitsRebuildAndTrueInsertsItUnderAdvanced() {
-        XCTAssertFalse(SettingsMenuModel.flattened(rows()).contains { $0.title == "Rebuild & Reload" })
+        XCTAssertFalse(SettingsMenuModel.flattened(rows()).contains { $0.title == RebuildControl.name })
 
         var context = DaemonClient.PanelContext()
         context.canRebuild = true
         context.rebuildLabel = "Rebuild & Deploy"
         let flat = SettingsMenuModel.flattened(rows(context: context))
-        XCTAssertTrue(flat.contains { $0.title == "Rebuild & Deploy" })
+        XCTAssertTrue(flat.contains { $0.title == RebuildControl.name })
         // Under Advanced, never on the top level.
         XCTAssertFalse(SettingsMenuModel.topLevelLabels(rows(context: context))
-            .contains("Rebuild & Deploy"))
+            .contains(RebuildControl.name))
         let rebuild = flat.first { $0.id == "send:rebuild" }
         XCTAssertEqual(rebuild?.disabled, false)
+        XCTAssertTrue(rebuild?.tooltip.contains("puts it in Applications") ?? false)
 
         var settings = DaemonClient.Settings()
         settings.rebuilding = true
@@ -1047,7 +1047,7 @@ final class SettingsMenuModelTests: XCTestCase {
 
     func testSecurityGroupStatesTheOpenAlertCountAndOffersTheLog() {
         let none = SettingsMenuModel.securityRows(SecuritySection(available: true))
-        XCTAssertEqual(none.map(\.title), ["No open alerts", "Access log…"])
+        XCTAssertEqual(none.map(\.title), ["No open alerts", "Every refused try"])
         XCTAssertEqual(none[1].kind, .custom(.accessLog))
         let one = SettingsMenuModel.securityRows(
             SecuritySection(available: true, alerts: [AccessAlert(id: "a")]))
@@ -1060,9 +1060,9 @@ final class SettingsMenuModelTests: XCTestCase {
         // nothing it happens to carry is counted.
         let stale = SettingsMenuModel.securityRows(
             SecuritySection(available: false, alerts: [AccessAlert(id: "a")]))
-        XCTAssertEqual(stale[0].title, "Access log unavailable")
+        XCTAssertEqual(stale[0].title, "Refused tries have not been reported yet")
         XCTAssertEqual(SettingsMenuModel.securityRows(SecuritySection())[0].title,
-                       "Access log unavailable")
+                       "Refused tries have not been reported yet")
     }
 
     // MARK: - Accounts (docs/launch-accounts.md)

@@ -571,7 +571,7 @@ extension CardWindowView {
         if row.ownTerminal {
             NotificationCenter.default.post(
                 name: .panelShowSession, object: row.sessionId,
-                userInfo: ["terminal": true, "front": true])
+                userInfo: ["terminal": true, "front": true, "raw": true])
             return
         }
         let id = card.id

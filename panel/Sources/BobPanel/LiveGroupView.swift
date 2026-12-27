@@ -16,7 +16,6 @@ struct LiveGroupView: View {
     @State private var armed: String?
     private static let every = "*every*"
     @State private var sending = false
-    @State private var report = ""
 
     private var live: LiveGroup { feed.board.live }
     private var shown: [LiveCard] {
@@ -96,13 +95,7 @@ struct LiveGroupView: View {
                 }
                 .padding(.top, 10)
             }
-            if !report.isEmpty {
-                Text(report)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-            }
+            ShipNote(key: ShipNote.live, notes: $state.shipNotes)
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
@@ -162,11 +155,11 @@ struct LiveGroupView: View {
     private func clear(root: String?) {
         armed = nil
         sending = true
-        report = ""
+        state.shipNotes[ShipNote.live] = nil
         Task { @MainActor in
             let result = await client.clearLive(root: root)
             sending = false
-            report = result.detail
+            state.shipNotes[ShipNote.live] = result.detail
             await client.refresh()
         }
     }

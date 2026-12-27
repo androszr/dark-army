@@ -175,21 +175,28 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 
 ## The pages
 
-The Mac's Scouting page is the list in Scout's place (`ScoutPlace`; `ScoutingPane`,
-`ScoutingPageState`): add line, pending rows, each source's ideas, a bar for
-**Create plans (n)** and **Delete (n)**, each armed then confirmed. The phone's
+The Mac's Scouting page is the side panel of the Scout Agent's window (`AgentSidePanel`; `ScoutingPane`,
+`ScoutingPageState`): the add line on top, the Scout Agent's day, pending rows with a button to their card, then each
+source's ideas. **⌘V anywhere on the page** fills the add line with a web address while nothing else has the caret;
+Return adds, because adding starts an agent. The toolbar's search narrows ideas by title and summary and never
+unticks one. **A floating bar** stands at the bottom while something is ticked (`ScoutingPane.barRoom` is kept under
+the last row): **Create 3 plans** (⌘⏎) waits five seconds with Undo under an id naming the ideas
+(`ScoutingPageState.planID`), sends only the ideas still open, and says "3 cards are on the board" only once the
+list, which drops a planned idea, confirms it, for at most six reads; then "Not confirmed yet". A refusal keeps the
+ticks. **Delete 3**, *Not for us* and *Delete page…* each ask once (`lookAsk`). Escape: the question, the caret, the
+search, the ticks, then Back. The phone's
 **Ideas to borrow** plans with Undo and asks before deleting
 (`docs/phone-contract.md`); its reports are in the Library. Both
 draw the daemon's words verbatim; `ScoutingRules.swift` (selectable, toggled,
-pruned, `maxPlan`, the button titles, `priorityWord`, `joined`) is byte-pinned
-between them. An open page shows its `inspiration` under **THE BIG PICTURE** above its
-ideas, and each idea shows its kind as a word beside its priority
-(`ScoutingRules.kindWord`; none on an older list). A planned idea's card
+pruned, `maxPlan`, `joined` and the phone's words) is byte-pinned
+between them. An open page shows its `inspiration` as **The big picture** above its
+ideas, and each idea wears tags for value, kind and size in the phone's words
+(`ScoutingWords`, equal to `BorrowRules`; none on an older list). A planned idea's card
 notes carry the kind on the `Scouting idea:` line and the page's
 `inspiration` as a closing `Big picture:` line. Sources are newest first (the day read, then when the list was written, then the folder); **each page folds under its heading**, every one folded on entering the page, opened by a click or tap. On the
-Mac each heading also carries **Source ↗** (opens the article's link in the
-browser, http and https only) and **Delete page** (armed, then confirmed:
-`scouting_delete` with every open idea of that page, so the page leaves the
+Mac each heading also carries **Source** (opens the article's link in the
+browser, http and https only) and, under ⋯, **Delete page…**
+(`scouting_delete` with every open idea of that page, so the page leaves the
 list). **An add never holds the add line**: the field empties as the
 link is sent (the daemon's add takes seconds, worktree included), so a second
 link can be pasted at once; a refused link returns only to an empty field
@@ -231,7 +238,7 @@ daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
 shortcut (`PanelUsageRules.swift` and `panel_analytics.py` move together).
 
-Scout, the standing agent who reads his sources every day and sits beside this
+The Scout Agent, the standing agent who reads his sources every day and sits beside this
 list, is `docs/scout-agent.md`. His day is a folder of the same shape
 (`<day>-scouting-daily`) whose ideas each name their own `url`, `source_title`
 and `bar` (`must` or `nice`); an idea's card then names that link as its source.

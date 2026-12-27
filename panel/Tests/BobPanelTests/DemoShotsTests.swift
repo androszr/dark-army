@@ -306,7 +306,7 @@ final class DemoShotsTests: XCTestCase {
         client.context = context
 
         let board = BoardState()
-        board.rowFlips = ["done"]
+        board.columnFlips = ["done"]
         let keys = KeyRouter()
         let focus = FocusRouter()
 
@@ -351,7 +351,7 @@ final class DemoShotsTests: XCTestCase {
         let boardWindow = DemoWindow(size: boardSize) {
             DemoWindowChrome(title: "") {
                 PanelView(client: client, keys: KeyRouter(), focus: FocusRouter(),
-                          board: { let s = BoardState(); s.rowFlips = ["done"]; return s }())
+                          board: { let s = BoardState(); s.columnFlips = ["done"]; return s }())
             }
         }
         defer { boardWindow.close() }

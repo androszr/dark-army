@@ -529,6 +529,32 @@ final class ChatHoldsStillTests: XCTestCase {
         var body: some View { Color.clear.frame(height: above.height) }
     }
 
+    /// The field growing to its last line, made large and small again, and
+    /// folding what stands above it: a reader up in the chat keeps the words
+    /// they read, one at the end keeps the last.
+    func testTheFieldChangingItsHeightMovesNoWords() throws {
+        for scrolledUp in [true, false] {
+            let chat = open(chief: true)
+            defer { CommDrafts.set(session, "") }
+            if scrolledUp { scrollUp(chat) }
+            let field = try XCTUnwrap(all(CyberNSTextView.self, in: chat.host).first)
+            func check(_ what: String, _ change: () -> Void) {
+                if scrolledUp { assertHolds(chat, what, change) }
+                else { assertFollows(chat, what, change) }
+            }
+            XCTAssertTrue(chat.window.makeFirstResponder(field))
+            settle(chat.host)
+            check("the first letter") {
+                field.insertText("a", replacementRange: field.selectedRange())
+            }
+            check("fourteen lines") {
+                for _ in 0..<13 { field.insertText("\na", replacementRange: field.selectedRange()) }
+            }
+            check("large") { MessageFieldFocus.shared.expand() }
+            check("small again") { MessageFieldFocus.shared.expand() }
+        }
+    }
+
     // MARK: - The button
 
     /// SwiftUI builds its accessibility tree only for a client that asked
@@ -582,9 +608,12 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertNil(button(chat), "no button at the bottom")
         let height = chat.scroll.frame.height
         scrollUp(chat)
+        let read = anchor(chat)
         XCTAssertTrue(PumpWait.until { self.label(chat) == "Go to the newest messages" },
                       "no plain button: \(label(chat))")
         XCTAssertEqual(chat.scroll.frame.height, height, "the button took height from the chat")
+        XCTAssertEqual(place(read.tag, chat) ?? -10_000, read.y, accuracy: 1,
+                       "the button moved the words")
         adopt(plus(turns(45), 2))
         XCTAssertTrue(PumpWait.until { self.label(chat) == "2 new messages, go to them" },
                       "the count: \(label(chat))")
@@ -593,6 +622,57 @@ final class ChatHoldsStillTests: XCTestCase {
         settle(chat.host, 40)
         atNewest(chat.scroll, "one press takes them there")
         XCTAssertTrue(PumpWait.until { self.button(chat) == nil }, "the button clears")
+    }
+
+    /// From the first of 400 messages and from two screens up, by the button
+    /// and by the key: the same short glide, exactly to the end, and words on
+    /// screen in every frame of it. Also in an older Mac's lazy column.
+    func testTheJumpIsAsQuickFromTheTopAsFromNearby() {
+        defer { ChatStackKind.lazyForTests = false }
+        for lazy in [false, true] {
+            ChatStackKind.lazyForTests = lazy
+            let chat = open(400)
+            var took: [Double] = []
+            for far in [true, false] {
+                for key in [false, true] {
+                    if far {
+                        _ = PumpWait.until(timeout: 90) {
+                            self.wheel(chat, 6_000)
+                            self.settle(chat.host, 3)
+                            return self.place("M0.", chat).map { $0 >= 0 } == true
+                        }
+                        XCTAssertNotNil(place("M0.", chat), "the first message was never reached")
+                    } else {
+                        scrollUp(chat, 2 * chat.scroll.contentView.bounds.height)
+                    }
+                    let what = "lazy \(lazy), far \(far), key \(key)"
+                    XCTAssertTrue(ChatNewest.shared.can, what)
+                    let began = Date()
+                    if key {
+                        ChatNewest.shared.press()
+                    } else {
+                        ChatNewest.shared.target?.press(via: "button")
+                    }
+                    var blank = 0
+                    let there = PumpWait.until(timeout: 5, step: 0.004) {
+                        let seen = chat.scroll.contentView.bounds
+                        let words = self.texts(chat).contains {
+                            $0.convert($0.bounds, to: chat.scroll.contentView).intersects(seen)
+                        }
+                        if !words { blank += 1 }
+                        return self.gap(chat.scroll) <= 1
+                    }
+                    took.append(Date().timeIntervalSince(began))
+                    XCTAssertTrue(there, "\(what): \(gap(chat.scroll)) pt short of the end")
+                    XCTAssertEqual(blank, 0, "\(what): a frame with no words")
+                    settle(chat.host, 30)
+                    XCTAssertLessThanOrEqual(gap(chat.scroll), 1, "\(what): it did not stay")
+                }
+            }
+            print("JUMP lazy \(lazy): \(took)")
+            let far = min(took[0], took[1]), near = min(took[2], took[3])
+            XCTAssertLessThan(far, near + 0.5, "slower from far up than from near")
+        }
     }
 
     // MARK: - At the end, whatever was heard on the way there
@@ -732,6 +812,29 @@ final class ChatHoldsStillTests: XCTestCase {
         XCTAssertNotNil(keeper.rested, "the resting check was never set")
         chat.window.contentView = nil
         XCTAssertTrue(PumpWait.until { keeper.rested == nil }, "the check was kept")
+    }
+
+    // MARK: - Messages not sent
+
+    func testTheStripComesGrowsAndGoesAndTheChatStays() {
+        ChatUnsent.shared.reload()
+        defer { for r in ChatUnsent.shared.records(session) { ChatUnsent.shared.remove(r.id) } }
+        func refuse(_ text: String) {
+            let record = ChatUnsent.Record(text: text)
+            ChatUnsent.shared.add(record, chat: session)
+            ChatUnsent.shared.refuse(record.id, reason: "The tab is gone.", cause: .refused)
+        }
+        let chat = open()
+        refuse("one")
+        settle(chat.host, 30)
+        atNewest(chat.scroll, "the strip came")
+        refuse("two")
+        settle(chat.host, 30)
+        atNewest(chat.scroll, "the strip grew")
+        scrollUp(chat)
+        assertHolds(chat, "the strip went") {
+            for record in ChatUnsent.shared.records(session) { ChatUnsent.shared.remove(record.id) }
+        }
     }
 
     // MARK: - The person's own acts

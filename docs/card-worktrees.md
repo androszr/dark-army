@@ -768,7 +768,7 @@ daemon and the pack's generic `gate.sh` do not do this.
 On by default for every git project. `board_isolation_by_root` in
 `preferences.json` stores only the projects that switched it **off**
 (`{canonical root: false}`); switching it on removes the row. The panel's
-`ISOLATE ON` / `ISOLATE OFF` chip on the In progress heading (drawn while the
+*Separate folders* switch in the line above the board (drawn while the
 project picker names one git project) sends `set_board_isolation_root
 {root, enabled}` on the stdin channel → `_set_board_isolation_root` (store,
 save, `set_board_isolation_override`, republish); the app's startup feed
@@ -1944,8 +1944,8 @@ Needs you entry, wire kind `merge_trip` (LOOK AT, raw value after
 `review_picks`), subject `p:<root>`, dismissable and fingerprinted on the root
 and the whole second of `tripped_at` (`inbox_ack.merge_trip_material`), so a
 dismissed entry returns only with a new trip. It routes and does not answer:
-on the Mac it opens that project on the board, under a `MergeTripBanner` with
-the line and **Resume**; on the phone it pushes the project's screen, where
+on the Mac it opens that project on the board, under a line of the window's
+banners (`WindowBanners`) with **Resume**; on the phone it pushes the project's screen, where
 the same line and a **Resume** button (behind `merge_trip_resume_writable`,
 absent-never-inert) sit. No buzz, no Live Activity.
 

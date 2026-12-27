@@ -13,7 +13,7 @@ closes to Done commits its work once, on its own card branch (by path on
 go through `.claude/skills/releasing/SKILL.md`.
 
 Dark Army itself commits two things to local main: a fast track
-(`docs/fast-track.md`) and a Delivery Lead's fix (`docs/delivery-lead.md`,
+(`docs/fast-track.md`) and a Delivery Agent's fix (`docs/delivery-lead.md`,
 agreed by the person on 26 Dec 2026), each behind its own switch, after its
 checks and a second reader. Neither agent commits, and nothing is pushed.
 

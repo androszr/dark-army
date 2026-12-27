@@ -185,7 +185,8 @@ final class BoardTileTests: XCTestCase {
         func line(armed: Bool = false, run: String? = nil, refusal: String = "")
         -> DeployBranchLine {
             DeployBranchLine(branch: branch, offered: true, armed: armed, sending: false,
-                             run: run, runInk: .red, refusal: refusal,
+                             run: run, runInk: Look.warning,
+                             notes: .constant(["k": refusal]), noteKey: "k",
                              arm: {}, merge: {}, cancel: {})
         }
         let card = Self.card { $0.title = Self.long }

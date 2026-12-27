@@ -56,10 +56,29 @@ ALLOWED = {
     ("WindowSidebar.swift", 'Button("Open in Finder") {'),
     ("WindowSidebar.swift", 'Button("Copy Path") {'),
     ("WindowSidebar.swift", 'Button("Un-enrol…", role: .destructive) { askUnenrol(tile) }'),
+    # A project's menu in Settings, and a sheet's folder menu.
+    ("SettingsPages.swift", 'Button("Open Settings") { open(item) }'),
+    ("SettingsPages.swift",
+     'Button("Knowledge") { actions.handleCustom(.knowledge(root: item.root)) }'),
+    ("SettingsPages.swift",
+     'Button("Hard Rules") { actions.handleCustom(.hardRules(root: item.root)) }'),
+    ("SettingsPages.swift",
+     'Button("Manual Checks") { actions.handleCustom(.manualChecks(root: item.root)) }'),
+    ("SettingsPages.swift", 'Button("Show in Finder") {'),
+    ("SettingsPages.swift", 'Button("Un-enrol…", role: .destructive) {'),
+    ("PairingView.swift", 'Button("", action: onClose)'),
+    ("SettingsSecurityPage.swift", 'Button("Copy Row") { copy(picked) }'),
+    ("SettingsSecurityPage.swift", 'Button("Show Only This Device") { log.only = one.source }'),
+    ("SettingsSheets.swift", 'Button("Make a new folder for it") { form.folder = nil }'),
+    ("SettingsSheets.swift", 'Button("Use a folder I already have…") {'),
     # Find anything's dimmed backdrop: a click outside closes, not a control.
     ("PanelView.swift", '.onTapGesture { closeFind() }'),
     # The no-work Delete is drawn through `weighted`, whose two branches each
     # carry their own `.clickable(enabled)` (a call site adds none).
+    # The message field's own ground: a click puts the caret in the words.
+    ("MessageField.swift", ".onTapGesture {"),
+    # A terminal's question bar: a click beside the answers gives it the keys.
+    ("TerminalFrame.swift", ".onTapGesture(perform: onKeys)"),
     # The column background's full-surface cancel tap. Not a control — a hand
     # over the empty part of a column advertises a button that does not exist.
     ("BoardView.swift", ".onTapGesture { state.disarm() }"),
@@ -358,13 +377,3 @@ def test_clickable_call_sites_stay_inside_the_budget():
         f"{count} .clickable( call sites outside Cursor.swift; "
         "the ceiling is a budget, not a target"
     )
-
-
-def test_board_presentations_turn_cursor_affordances_back_on():
-    board = (PANEL / "BoardView.swift").read_text()
-    # The drafts sheet; a card's questions are the shared pop-up, which
-    # brings its own.
-    assert board.count(".cursorAffordances(true)") >= 1
-    drafts = (PANEL / "DraftsSheet.swift").read_text()
-    assert drafts.count(".cursorAffordances(true)") >= 1
-

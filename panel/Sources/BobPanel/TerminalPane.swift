@@ -21,40 +21,96 @@ struct TerminalPane: View {
     @ObservedObject var client: DaemonClient
     var cols: Int = PanelMetrics.terminalCols
     var rows: Int = PanelMetrics.terminalRows
+    /// The person's own name for the tab, `""` for the agent's.
+    var name = ""
+    /// A waiting question stands over the foot.
+    var asks = false
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    var onAskHold: (Bool) -> Void = { _ in }
+    /// Whether the session on show has ended; false again where it is live.
+    var onEnded: (Bool) -> Void = { _ in }
+    /// The ended row's two ways on, each only where the host has it.
+    var onClose: (() -> Void)?
+    var onReport: (() -> Void)?
 
     @State private var title = ""
     @State private var note = ""
-    @State private var exited = false
+    @State private var link: TerminalFrameFacts.Link = .connecting
+    @State private var caret = false
+    /// The caret came: the beat's use. A caret the pane took by itself folds
+    /// no question, so presses and typed keys are counted apart.
+    @State private var uses = 0
+    @State private var presses = 0
+    @State private var handle = TerminalHandle()
     @State private var ptySize: PtySize
     /// Reduce Motion: the cyber cursor is a still green block with a glow.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The panel is covered and the stream's grace is running: the pane
-    /// stops naming its session while `client.visible` still says true.
+    /// Which window this stands in: `""` is the main one.
+    @Environment(\.terminalWindowName) private var windowName
+    /// The panel is covered and the stream's grace is running.
     @ObservedObject private var cover = GraceCover.shared
+    /// One session is drawn in one place.
+    @ObservedObject private var windows = TerminalWindows.shared
 
     init(agent: Agent, client: DaemonClient,
          cols: Int = PanelMetrics.terminalCols,
          rows: Int = PanelMetrics.terminalRows,
+         name: String = "", asks: Bool = false,
          onInputFocus: @escaping (Bool) -> Void = { _ in },
-         onTerminalFocus: @escaping (Bool) -> Void = { _ in }) {
+         onTerminalFocus: @escaping (Bool) -> Void = { _ in },
+         onAskHold: @escaping (Bool) -> Void = { _ in },
+         onEnded: @escaping (Bool) -> Void = { _ in },
+         onClose: (() -> Void)? = nil, onReport: (() -> Void)? = nil) {
         self.agent = agent
         _client = ObservedObject(wrappedValue: client)
         self.cols = cols
         self.rows = rows
+        self.name = name
+        self.asks = asks
         self.onInputFocus = onInputFocus
         self.onTerminalFocus = onTerminalFocus
+        self.onAskHold = onAskHold
+        self.onEnded = onEnded
+        self.onClose = onClose
+        self.onReport = onReport
         _ptySize = State(initialValue: PtySize(cols: cols, rows: rows))
     }
 
-    /// How often the pane restates which session it is showing, so alert
-    /// suppression keeps trusting it (`_panel_focused_sessions`).
-    static let focusEveryNanoseconds: UInt64 = 2_000_000_000
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
+        if windowName != agent.sessionId, windows.sessions.contains(agent.sessionId) {
+            TerminalElsewhere(session: agent.sessionId)
+        } else {
+            framed
+        }
+    }
+
+    private var ask: Ask? {
+        asks ? AskModel.ask(session: agent.sessionId, in: client.snapshot) : nil
+    }
+
+    private var facts: TerminalFrameFacts {
+        let own = agent.nickname.isEmpty ? String(agent.sessionId.prefix(8)) : agent.nickname
+        return TerminalFrameFacts(
+            name: name.isEmpty ? own : name, project: agent.project, card: agent.cardTitle,
+            branch: agent.branch, link: link,
+            help: TerminalFrameFacts.size(cols: ptySize.cols, rows: ptySize.rows, title: title),
+            note: note)
+    }
+
+    private var framed: some View {
+        let ask = self.ask
+        return TerminalFrameView(
+            facts: facts, caret: caret, uses: presses, queue: agent.messageQueue, ask: ask,
+            parts: AgentAskView.parts(of: agent, ask: ask),
+            onCaret: { handle.take() }, onLetGo: { handle.letGo() },
+            onHold: {
+                handle.hold($0)
+                onAskHold($0)
+            },
+            onField: onInputFocus,
+            onClose: onClose,
+            onReport: agent.workReport == nil ? nil : onReport) {
             NativeTerminalHost(
                 session: agent.sessionId,
                 client: client,
@@ -63,107 +119,43 @@ struct TerminalPane: View {
                 bucket: client.snapshot.agents.row(session: agent.sessionId)?.1,
                 covered: cover.inGrace,
                 folder: agent.cwd,
+                handle: handle,
                 onSize: { c, r in
                     ptySize.cols = c
                     ptySize.rows = r
                 },
                 onTitle: { title = $0 },
                 onNote: { note = $0 },
-                onExit: { exited = true },
+                onExit: {
+                    link = .ended
+                    onEnded(true)
+                },
                 onFocus: { focused in
+                    caret = focused
+                    if focused { uses += 1 }
                     onInputFocus(focused)
                     onTerminalFocus(focused)
-                })
+                },
+                onLink: { up in
+                    guard link != .ended else { return }
+                    link = up ? .live : .reconnecting
+                    if up { onEnded(false) }
+                },
+                onUse: { presses += 1 })
             .background(TerminalLook.background)
+            // A terminal stays dark, whatever the app is.
+            .environment(\.colorScheme, .dark)
         }
-        .background(TerminalLook.background)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.hair).frame(height: 1)
+        .modifier(TellsTerminalBeat(session: agent.sessionId, kind: .terminal, client: client,
+                                    uses: uses + presses))
+        .onChange(of: agent.sessionId) { _, _ in
+            title = ""
+            note = ""
+            link = .connecting
         }
-        .overlay(alignment: .bottom) {
-            if !note.isEmpty {
-                Label(note, systemImage: "exclamationmark.triangle.fill")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.attention)
-                    .labelStyle(.titleAndIcon)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(TerminalLook.background.opacity(0.92))
-            }
-        }
-        .task(id: agent.sessionId) { await keepFocusStated() }
         .onDisappear {
             onTerminalFocus(false)
             onInputFocus(false)
-            Panel.send(action: "panel_terminal", value: "")
-        }
-        .onChange(of: client.visible) { _, now in
-            Panel.send(action: "panel_terminal",
-                       value: GraceCover.stated(session: agent.sessionId, visible: now,
-                                                inGrace: cover.inGrace))
-        }
-        .onChange(of: cover.inGrace) { _, covered in
-            Panel.send(action: "panel_terminal",
-                       value: GraceCover.stated(session: agent.sessionId,
-                                                visible: client.visible, inGrace: covered))
-        }
-        // A terminal stays dark, its note and header with it.
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("# terminal")
-                .foregroundStyle(Theme.faint)
-            Text("·")
-                .foregroundStyle(Theme.faint)
-            Text(title.isEmpty ? (agent.nickname.isEmpty
-                                  ? String(agent.sessionId.prefix(8))
-                                  : agent.nickname)
-                               : title)
-                .foregroundStyle(Theme.phosphorBright)
-                .lineLimit(1)
-            if exited {
-                Text("·")
-                    .foregroundStyle(Theme.faint)
-                Text("ended")
-                    .foregroundStyle(Theme.dim)
-            }
-            Spacer(minLength: 4)
-            Text("\(ptySize.cols)×\(ptySize.rows)")
-                .foregroundStyle(Theme.faint)
-        }
-        .font(Theme.mono(10))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.well)
-    }
-
-    /// The heartbeat: the session id every `focusEveryNanoseconds` while the
-    /// panel can be seen, and **asleep while it cannot** — a hidden pane
-    /// waits for the next visible edge instead of waking every two seconds
-    /// to send nothing. The daemon trusts the last beat for
-    /// `FRONTMOST_TRUST_SECONDS`, and the `.onChange` below sends `""` on the
-    /// hidden edge, so a beat that stops while hidden is what it expects.
-    private func keepFocusStated() async {
-        title = ""
-        note = ""
-        exited = false
-        while !Task.isCancelled {
-            if cover.inGrace {
-                // Covered, grace running: the `.onChange` above already
-                // said `""`; sleep until the cover lifts or settles.
-                for await covered in cover.$inGrace.values where !covered { break }
-            } else if client.visible {
-                Panel.send(action: "panel_terminal", value: agent.sessionId)
-                try? await Task.sleep(nanoseconds: Self.focusEveryNanoseconds)
-            } else {
-                // Ends on the first `true`, or when the task is cancelled
-                // (the sequence finishes), so the loop re-checks either way.
-                for await now in client.$visible.values where now { break }
-            }
         }
     }
 }
@@ -198,6 +190,15 @@ enum TerminalLook {
         SwiftTerm.Color(red: UInt16((hex >> 16) & 0xff) * 257,
                         green: UInt16((hex >> 8) & 0xff) * 257,
                         blue: UInt16(hex & 0xff) * 257)
+    }
+
+    /// One letter's box, as SwiftTerm works it out (`computeFontDimensions`).
+    static func cell(scale: CGFloat) -> CGSize {
+        let font = font
+        let scale = max(scale, 1)
+        let width = font.advancement(forGlyph: font.glyph(withName: "W")).width
+        let height = ceil(font.ascender - font.descender + font.leading)
+        return CGSize(width: max(1, (width * scale).rounded() / scale), height: max(1, height))
     }
 
     static var font: NSFont {
@@ -272,6 +273,10 @@ final class PaneTerminalView: TerminalView {
     /// dropped file inside it is typed relative (`TerminalDrop.named`).
     /// Empty until the row lands, and every path then stays as it is.
     var dropFolder = ""
+    /// A mouse press in the terminal: somebody uses it.
+    var onPress: () -> Void = {}
+    /// The question over the pane has the keyboard.
+    var askHolds = false
 
     override func didAddSubview(_ subview: NSView) {
         super.didAddSubview(subview)
@@ -283,6 +288,7 @@ final class PaneTerminalView: TerminalView {
         // application that tracks the mouse is forwarded as a report and
         // returns early, and that click must still take the caret.
         window?.makeFirstResponder(self)
+        onPress()
         super.mouseDown(with: event)
     }
 
@@ -349,7 +355,8 @@ final class PaneTerminalView: TerminalView {
             paneAttached: true,
             windowIsKey: true,
             currentIsTerminal: window.firstResponder === self,
-            currentIsEditable: DictationFocus.isEditing(window)) else { return }
+            currentIsEditable: DictationFocus.isEditing(window),
+            askHolds: askHolds) else { return }
         window.makeFirstResponder(self)
     }
 }
@@ -393,7 +400,7 @@ struct TerminalNoteHold: Equatable {
 /// runs — the one thing `client.visible` cannot say during those seconds,
 /// because the gate deliberately stays open through them. **Not a second
 /// visibility flag on `DaemonClient`**: it gates no stream and no snapshot;
-/// only the terminal pane's `panel_terminal` heartbeat reads it, so the
+/// only `TerminalBeat` and the panes read it, so the
 /// daemon's alert suppression (`_panel_focused_sessions`) stops trusting a
 /// covered pane at the cover, exactly as before the grace. Written only by
 /// the app delegate: `note` on every occlusion verdict, `clear` when the
@@ -413,13 +420,6 @@ final class GraceCover: ObservableObject {
     }
 
     func clear() { inGrace = false }
-
-    /// What the pane states on an edge: its session only while the panel
-    /// can be seen and no cover's grace is running, else `""`.
-    nonisolated static func stated(session: String, visible: Bool,
-                                   inGrace: Bool) -> String {
-        visible && !inGrace ? session : ""
-    }
 }
 
 /// What a hidden pane does with the pty bytes nobody can see: **hold them,
@@ -478,11 +478,16 @@ struct NativeTerminalHost: NSViewRepresentable {
     var covered = false
     /// The session's working folder, handed to the view for drops.
     var folder = ""
+    var handle: TerminalHandle?
     var onSize: (Int, Int) -> Void
     var onTitle: (String) -> Void
     var onNote: (String) -> Void
     var onExit: () -> Void
     var onFocus: (Bool) -> Void
+    /// The stream shows this session, or was lost and is asked for again.
+    var onLink: (Bool) -> Void = { _ in }
+    /// A mouse press or a typed key.
+    var onUse: () -> Void = {}
 
     func makeCoordinator() -> Coordinator {
         Coordinator(client: client, onSize: onSize, onTitle: onTitle,
@@ -492,6 +497,11 @@ struct NativeTerminalHost: NSViewRepresentable {
     func makeNSView(context: Context) -> TerminalView {
         let view = PaneTerminalView(frame: .zero)
         view.dropFolder = folder
+        let coordinator = context.coordinator
+        coordinator.onLink = onLink
+        coordinator.onUse = onUse
+        view.onPress = { [weak coordinator] in coordinator?.onUse() }
+        handle?.view = view
         view.terminalDelegate = context.coordinator
         TerminalLook.apply(to: view)
         context.coordinator.view = view
@@ -519,6 +529,9 @@ struct NativeTerminalHost: NSViewRepresentable {
         context.coordinator.onNote = onNote
         context.coordinator.onExit = onExit
         context.coordinator.onFocus = onFocus
+        context.coordinator.onLink = onLink
+        context.coordinator.onUse = onUse
+        handle?.view = view
         if context.coordinator.session != session {
             context.coordinator.attach(session: session)
             DispatchQueue.main.async { view.window?.makeFirstResponder(view) }
@@ -537,6 +550,10 @@ struct NativeTerminalHost: NSViewRepresentable {
         var onNote: (String) -> Void
         var onExit: () -> Void
         var onFocus: (Bool) -> Void
+        var onLink: (Bool) -> Void = { _ in }
+        var onUse: () -> Void = {}
+        /// What was last said to `onLink`, so a chunk of output says nothing.
+        private var linked: Bool?
         weak var view: TerminalView?
         private(set) var session = ""
 
@@ -605,6 +622,7 @@ struct NativeTerminalHost: NSViewRepresentable {
         func attach(session: String) {
             self.session = session
             exited = false
+            linked = nil
             lastSize = (0, 0)
             // A held refusal is the old session's: a row switch must not
             // draw it over the new one's first open.
@@ -666,6 +684,12 @@ struct NativeTerminalHost: NSViewRepresentable {
             overlay?.setScrolledBack(back)
         }
 
+        private func link(_ up: Bool) {
+            guard linked != up else { return }
+            linked = up
+            onLink(up)
+        }
+
         private func open() {
             reconnect?.cancel()
             stream?.cancel()
@@ -691,6 +715,7 @@ struct NativeTerminalHost: NSViewRepresentable {
             conn.onData = { [weak self] data in
                 DispatchQueue.main.async {
                     guard let self, gen == self.generation, let view = self.view else { return }
+                    self.link(true)
                     // Decided here, on main, in frame order: a hidden panel
                     // holds the bytes and the visible edge replays them.
                     if MainActor.assumeIsolated({ self.client.visible }) {
@@ -723,6 +748,7 @@ struct NativeTerminalHost: NSViewRepresentable {
                 DispatchQueue.main.async {
                     guard let self, gen == self.generation else { return }
                     self.stream = nil
+                    if !self.exited, !self.closed { self.link(false) }
                     self.scheduleReconnect()
                 }
             }
@@ -771,7 +797,8 @@ struct NativeTerminalHost: NSViewRepresentable {
                     paneAttached: view.window != nil,
                     windowIsKey: window.isKeyWindow,
                     currentIsTerminal: window.firstResponder === view,
-                    currentIsEditable: DictationFocus.isEditing(window)) {
+                    currentIsEditable: DictationFocus.isEditing(window),
+                    askHolds: (view as? PaneTerminalView)?.askHolds == true) {
                     window.makeFirstResponder(view)
                 }
                 self.sampleFocus()
@@ -851,6 +878,9 @@ struct NativeTerminalHost: NSViewRepresentable {
             // The whole frame, before a paste is chunked: ESC CR must be seen
             // as ESC CR, not as the CR it ends in.
             overlay?.noteInput([UInt8](data))
+            // Reports the emulator answers by itself come this way too.
+            if NSApp.currentEvent?.type == .keyDown,
+               view?.window?.firstResponder === view { onUse() }
             guard let stream else {
                 onNote("The terminal is reconnecting; that key was not sent.")
                 return
@@ -946,6 +976,20 @@ private final class PtySize {
 /// keystroke takes. SwiftTerm's `keyDown` is `public` and not `open`, so that
 /// cannot be a subclass; the monitor is the seam we do own.
 enum TerminalFocus {
+    /// The key that was down when a question gave the caret to the terminal.
+    private static var handed: UInt16?
+
+    static func handOver(_ event: NSEvent?) {
+        handed = event?.type == .keyDown ? event?.keyCode : nil
+    }
+
+    /// Whether a press is that same key still held down: Escape on the
+    /// question must not go on as Escape to the agent.
+    static func stillHandedOver(keyCode: UInt16, isRepeat: Bool) -> Bool {
+        if isRepeat, keyCode == handed { return true }
+        handed = nil
+        return false
+    }
 
     static func holdsCaret(_ window: NSWindow?) -> Bool {
         terminal(in: window) != nil

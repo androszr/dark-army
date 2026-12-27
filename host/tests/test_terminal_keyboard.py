@@ -41,6 +41,14 @@ def monitor() -> str:
     return src[start:]
 
 
+@pytest.fixture(scope="module")
+def terminal() -> str:
+    """The body of `terminalKey`: a press with the caret in a hosted terminal,
+    in the main window or in the terminal's own."""
+    src = MAIN.read_text()
+    return src[src.index("private func terminalKey("):src.index("func installKeyMonitor()")]
+
+
 def test_the_terminal_guard_stands_above_every_triage_rung(monitor):
     """Not Escape alone: the guard is above the letter verbs, the arrows
     and Space, so all of them reach the pty."""
@@ -67,10 +75,14 @@ def test_the_guard_sits_below_the_other_windows(monitor):
         assert monitor.index(owner) < guard, owner
 
 
-def test_the_line_edits_are_typed_at_the_pty(monitor):
+def test_the_line_edits_are_typed_at_the_pty(terminal):
     """⌘⌫ was doing nothing at all; the mapped ones are consumed here."""
-    assert "TerminalKeys.verdict(" in monitor
-    assert "TerminalFocus.send(bytes, to: terminalWindow)" in monitor
+    assert "TerminalKeys.verdict(" in terminal
+    # Performed for both kinds of window, and for nobody else.
+    src = MAIN.read_text()
+    assert src.count("self.terminalKey(") == 2
+    assert src.count("TerminalKeys.verdict(") == 1
+    assert "TerminalFocus.send(bytes, to: window)" in terminal
 
 
 def test_the_monitor_performs_the_verdicts_and_decides_nothing():
@@ -80,15 +92,15 @@ def test_the_monitor_performs_the_verdicts_and_decides_nothing():
     assert "keyBytes" not in PANE.read_text()
 
 
-def test_every_verdict_is_performed(monitor):
+def test_every_verdict_is_performed(terminal):
     for arm in ("case .type(", "case .triage(", "case .app(", "case .nobody:",
                 "case .swiftTerm:"):
-        assert arm in monitor, arm
+        assert arm in terminal, arm
     # The tab chord's arm sits before `.app`, outside the `.nobody` …
     # `.swiftTerm` slice the caret-left pin reads.
-    assert monitor.index("case .triage(") < monitor.index("case .app(")
+    assert terminal.index("case .triage(") < terminal.index("case .app(")
     for action in ("view.copy(", "view.paste(", "view.selectAll("):
-        assert action in monitor, action
+        assert action in terminal, action
 
 
 def test_the_table_says_what_each_key_types():
@@ -208,22 +220,22 @@ def test_the_osc_52_clipboard_read_stays_unanswered():
     assert "NSPasteboard.general.setData(content, forType: .string)" in copy
 
 
-def test_copy_with_no_selection_does_not_wipe_the_clipboard(monitor):
+def test_copy_with_no_selection_does_not_wipe_the_clipboard(terminal):
     """`validateUserInterfaceItem` gates `copy:` on `selection.active`, and
     calling the method straight bypasses it — SwiftTerm's `copy(_:)` is
     unconditional and writes an empty string, so ⌘C on an unselected screen
     would clear the system clipboard."""
-    copy_arm = monitor[monitor.index("case .copy:"):monitor.index("case .paste:")]
+    copy_arm = terminal[terminal.index("case .copy:"):terminal.index("case .paste:")]
     assert "view.selection?.active == true" in copy_arm
     assert copy_arm.index("selection?.active") < copy_arm.index("view.copy(")
 
 
-def test_nothing_is_swallowed_once_the_caret_has_left(monitor):
+def test_nothing_is_swallowed_once_the_caret_has_left(terminal):
     """The branch is entered on the 0.15s poll *or* `holdsCaret`, so for up
     to 150 ms after the caret leaves the pane the flag is still true; ⌘X / ⌘Z
     must not be taken away from the field that now has it."""
-    arm = monitor[monitor.index("case .nobody:"):monitor.index("case .swiftTerm:")]
-    assert "TerminalFocus.terminal(in: terminalWindow) != nil" in arm
+    arm = terminal[terminal.index("case .nobody:"):terminal.index("case .swiftTerm:")]
+    assert "TerminalFocus.terminal(in: window) != nil" in arm
     assert "? nil : event" in arm
 
 

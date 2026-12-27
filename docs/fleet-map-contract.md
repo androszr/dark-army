@@ -70,12 +70,12 @@ one reading of "open": the tier's tabs that are `alive`, and for the Lead tier
 the main tab while `mission.alive` and not `mission.exited` (an exited main tab
 keeps its session id). Any Map, on either client, **must** take its rows through
 `FleetMap.mapRows(…, category:, mission:)` with every live bucket and
-`finished`: a finished Chief, Lead, Support Agent or Delivery Lead stays while its tab is open,
-a finished card agent, a finished Scout (a plain agent here) and an abandoned
+`finished`: a finished Chief, Lead, Support Agent or Delivery Agent stays while its tab is open,
+a finished card agent, a finished Scout Agent (a plain agent here) and an abandoned
 row never do. It must take the words of
 an empty tier from `FleetMap.emptyTierWords`: the Chief reads `not open` only
 with no open tab (`open` when his tab has no row yet), the Lead row `none open`
-only with no open Lead, Support or Delivery Lead tab, else `N open`. The Chief's dashed circle stays wherever his
+only with no open Lead, Support or Delivery Agent tab, else `N open`. The Chief's dashed circle stays wherever his
 face is not drawn. Under a finished face the note reads `finished`
 (`tierNote`) and the spoken word is `stateWord`'s. The four-argument `mapRows`
 keeps every bucket it is given and is for `AgentOrder` alone. The "needs you"

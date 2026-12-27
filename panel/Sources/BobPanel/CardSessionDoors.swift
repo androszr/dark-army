@@ -91,23 +91,21 @@ struct CardSessionDoors: Equatable {
         }
     }
 
+    /// The tab of the agent's page a press names, nil for the one it was left on.
+    static func tab(_ info: [AnyHashable: Any]?) -> DetailTab? {
+        if info?["chat"] as? Bool == true { return .chat }
+        if info?["raw"] as? Bool == true { return .terminal }
+        return nil
+    }
+
     enum Door: String { case chat, terminal }
     /// Where the press was made, for the count.
     enum Place: String { case topBar = "top_bar", summary, key }
 
-    /// What `.panelShowSession` is told: the view named, whatever the chat
-    /// setting says, with the main window in front.
+    /// What `.panelShowSession` is told: the tab named, with the main window in front.
     static func userInfo(_ door: Door) -> [String: Bool] {
         door == .chat ? ["chat": true, "front": true]
             : ["terminal": true, "raw": true, "front": true]
-    }
-
-    /// The view such a note asks for: true the chat, false the raw screen,
-    /// nil whatever the agent showed last.
-    static func wantsChat(_ info: [AnyHashable: Any]?) -> Bool? {
-        if info?["chat"] as? Bool == true { return true }
-        if info?["raw"] as? Bool == true { return false }
-        return nil
     }
 
     static let terminalKey = "\u{2325}\u{23CE}"

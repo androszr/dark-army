@@ -55,7 +55,7 @@ struct ManualChecksWindowRoot: View {
     }
 }
 
-/// One reused Checks window. `KnowledgeWindowController`'s shape: never a
+/// One reused Checks window. `LibraryWindowController`'s shape: never a
 /// second window; `forceClose` from hide and windowWillClose; its occlusion
 /// feeds the panel's SSE gate.
 @MainActor

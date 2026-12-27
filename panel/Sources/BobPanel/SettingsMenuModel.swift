@@ -63,7 +63,8 @@ struct SettingsRow: Equatable, Identifiable {
         case githubRemote(root: String)
         case pairDevice
         case unpair(deviceId: String)
-        case relayAddress
+        /// The relay sheet; `openLive` opens its live link part.
+        case relayAddress(openLive: Bool)
         /// Grant this phone a length, in days, from `awayDayChoices`.
         case awayDays(deviceId: String, days: Int)
         /// End this phone's away access now — the same verb at zero days.
@@ -96,7 +97,7 @@ struct SettingsRow: Equatable, Identifiable {
         /// Settings ▸ Projects ▸ Deploy ▸ Set the remote…: a text prompt for a
         /// git remote name or URL, sent as `set_deploy_remote_root`.
         case deployRemote(root: String, current: String)
-        /// Open the phone doors' access log window.
+        /// Show the refused tries: Settings, Security.
         case accessLog
         /// Open the bundled, offline Signal component workshop.
         case designSystem
@@ -557,9 +558,9 @@ enum SettingsMenuModel {
                 + "Nothing is pushed. Only you can change this."))
 
         out.append(toggle(
-            "Delivery Lead: puts its own fixes on main",
+            "Delivery Agent: puts its own fixes on main",
             action: "set_factory_fixes", isOn: s.factoryFixes,
-            tooltip: "The Delivery Lead may build small repairs that shorten "
+            tooltip: "The Delivery Agent may build small repairs that shorten "
                 + "waits, with no card and no Review & merge: one at a time, "
                 + "three tries a day. Every test runs and a second agent reads "
                 + "it first. Nothing is pushed, and each one can be taken "
@@ -716,15 +717,15 @@ enum SettingsMenuModel {
                 + "(a Terminal window with more than one tab, or an assistant "
                 + "it has no handle on), the tab is left alone."))
 
-        // Compact or standard cards, one choice for the whole board
+        // Lines or cards, one choice for the whole board
         // (13 Nov 2026, `BoardRowDensity`). The key is never renamed; the
         // action rides the stdin/stdout channel, no daemon table.
         out.append(toggle(
-            "Compact cards",
+            "Show the board as lines",
             action: "set_board_compact", isOn: s.boardCompact,
             tooltip: "On, every card on the board is one line: its title, "
                 + "project, state and one button. Click a line to open the "
-                + "card's window. Off is the standard tiles."))
+                + "card's window. Off, the board is columns of cards."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
@@ -769,7 +770,7 @@ enum SettingsMenuModel {
                            + "glyph rain on Enter, a sweep when the answer lands. "
                            + "Off is the plain cursor."),
                 toggle(CommChat.preferenceTitle, action: CommChat.preferenceAction,
-                       isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
+                       isOn: s.commChat, tooltip: "Lead Agents and the Chief Agent show as a chat. Off is the raw terminal."),
             ]))
 
         // Product analytics (`docs/analytics.md`). Sends nothing until a key
@@ -824,15 +825,6 @@ enum SettingsMenuModel {
 
         out.append(divider("after-projects"))
 
-        // The Pilot lessons page draws its own body (`PilotLessonsPage`); the
-        // group is here so search finds the page and `rows` stays the one
-        // inventory.
-        out.append(submenu("Pilot lessons", id: "submenu:pilot-lessons", rows: [
-            info("Lessons goal pilots keep about running a goal, shared by every goal. "
-                 + "Edit them, or restore one of the last 30 versions.",
-                 id: "info:pilot-lessons"),
-        ]))
-
         out.append(submenu("Design system", id: "submenu:design-system", rows: [
             SettingsRow(id: "custom:design-system", title: "Open Signal workshop",
                         kind: .custom(.designSystem),
@@ -877,8 +869,9 @@ enum SettingsMenuModel {
         }
         if context.canRebuild {
             advanced.append(send(
-                s.rebuilding ? "Rebuilding…" : context.rebuildLabel,
+                s.rebuilding ? "Rebuilding…" : RebuildControl.name,
                 action: "rebuild",
+                tooltip: RebuildControl.explanation(label: context.rebuildLabel),
                 disabled: s.rebuilding))
         }
         out.append(submenu("Advanced", id: "submenu:advanced", rows: advanced))
@@ -1233,7 +1226,7 @@ enum SettingsMenuModel {
     static func securityRows(_ security: SecuritySection) -> [SettingsRow] {
         let line: String
         if !security.available {
-            line = "Access log unavailable"
+            line = "Refused tries have not been reported yet"
         } else {
             let open = security.alerts.count
             switch open {
@@ -1244,9 +1237,9 @@ enum SettingsMenuModel {
         }
         return [
             info(line, id: "info:security"),
-            SettingsRow(id: "custom:accessLog", title: "Access log…",
+            SettingsRow(id: "custom:accessLog", title: "Every refused try",
                         kind: .custom(.accessLog),
-                        tooltip: "Every refused attempt to reach Dark Army over "
+                        tooltip: "The access log: every refused attempt to reach Dark Army over "
                             + "the phone doors, with when, where from and why."),
         ]
     }

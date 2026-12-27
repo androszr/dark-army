@@ -28,7 +28,7 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
     var state = "open"
     var cardId = ""
     var cardLine = ""
-    /// From Scout's daily brief: `must` or `nice`, and the idea's own link.
+    /// From the Scout Agent's daily brief: `must` or `nice`, and the idea's own link.
     /// Empty on a page's list and from an older Mac.
     var bar = ""
     var url = ""
@@ -69,7 +69,7 @@ struct ScoutingIdea: Decodable, Equatable, Identifiable {
     }
 }
 
-/// One place Scout reads every day, and why it was not read if it was not.
+/// One place the Scout Agent reads every day, and why it was not read if it was not.
 struct ScoutSource: Decodable, Equatable, Identifiable {
     var id = ""
     var title = ""
@@ -90,7 +90,7 @@ struct ScoutSource: Decodable, Equatable, Identifiable {
     }
 }
 
-/// Scout's day (`docs/scout-agent.md`); `supported` false from an older Mac.
+/// The Scout Agent's day (`docs/scout-agent.md`); `supported` false from an older Mac.
 struct ScoutDay: Decodable, Equatable {
     var supported = false
     var on = false

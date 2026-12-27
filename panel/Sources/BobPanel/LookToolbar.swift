@@ -14,10 +14,17 @@ struct LookBarButton: Identifiable {
     /// Something new behind it; green, because coral is a person waiting.
     var fresh: Bool
     var enabled: Bool
+    /// How many it holds, drawn at its corner; 0 is none.
+    var count: Int
+    /// What the arrow beside it lists; nil draws no arrow.
+    var menu: (() -> AnyView)?
+    /// What the arrow is called aloud.
+    var menuWords: String
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
-         waiting: Bool = false, fresh: Bool = false, enabled: Bool = true,
+         waiting: Bool = false, fresh: Bool = false, enabled: Bool = true, count: Int = 0,
+         menu: (() -> AnyView)? = nil, menuWords: String = "",
          action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
@@ -26,6 +33,9 @@ struct LookBarButton: Identifiable {
         self.waiting = waiting
         self.fresh = fresh
         self.enabled = enabled
+        self.count = count
+        self.menu = menu
+        self.menuWords = menuWords
         self.action = action
     }
 }
@@ -42,6 +52,7 @@ struct LookBarGroup: View {
         HStack(spacing: 0) {
             ForEach(buttons) { button in
                 face(button)
+                if let menu = button.menu { arrow(button, menu) }
             }
         }
         .padding(.horizontal, 3)
@@ -57,7 +68,19 @@ struct LookBarGroup: View {
                 .foregroundStyle(button.isOn ? Look.accent : Look.text)
                 .frame(width: 32, height: Look.Size.control)
                 .overlay(alignment: .topTrailing) {
-                    if button.waiting || button.fresh {
+                    if button.count > 0 {
+                        Text("\(button.count)")
+                            .lookFont(.fine, .bold)
+                            .monospacedDigit()
+                            .foregroundStyle(Look.text)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 15)
+                            .background(Capsule().fill(Look.raised))
+                            .overlay(Capsule().strokeBorder(Look.line, lineWidth: 1))
+                            .fixedSize()
+                            .offset(x: 2, y: -3)
+                            .accessibilityHidden(true)
+                    } else if button.waiting || button.fresh {
                         Circle().fill(button.waiting ? Look.needsFill : Look.accent)
                             .frame(width: 8, height: 8)
                             .padding(.top, 3)
@@ -71,6 +94,23 @@ struct LookBarGroup: View {
         .help(button.label)
         .accessibilityLabel(button.label)
         .accessibilityValue(button.waiting ? "waiting for you" : button.fresh ? "something new" : (button.isOn ? "on" : ""))
+    }
+
+    private func arrow(_ button: LookBarButton, _ menu: () -> AnyView) -> some View {
+        Menu { menu() } label: {
+            Image(systemName: "chevron.down")
+                .lookFont(.fine, .bold)
+                .foregroundStyle(Look.muted)
+                .frame(width: 18, height: Look.Size.control)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel(button.menuWords.isEmpty ? "More for \(button.label)"
+            : button.menuWords)
     }
 }
 
@@ -267,11 +307,14 @@ struct LookSearchToken: Identifiable, Equatable {
     let id: String
     var words: String
     var needsYou: Bool
+    /// Drawn with a × of its own.
+    var removable: Bool
 
-    init(id: String, words: String, needsYou: Bool = false) {
+    init(id: String, words: String, needsYou: Bool = false, removable: Bool = false) {
         self.id = id
         self.words = words
         self.needsYou = needsYou
+        self.removable = removable
     }
 }
 
@@ -287,11 +330,18 @@ struct LookSearchField: View {
     /// Steps to ask for the caret (⌘F, taken by the window's key table).
     private let focusRequest: Int
     private let onFocus: (Bool) -> Void
+    /// The list of filters, behind the button at the field's end.
+    private let filter: AnyView?
+    /// Whether the caret is here as soon as the field is.
+    private let startsTyping: Bool
     @FocusState private var typing: Bool
 
     init(prompt: String, text: Binding<String>, tokens: Binding<[LookSearchToken]>,
          key: String? = LookSearchField.findKey, focusRequest: Int = 0,
+         filter: AnyView? = nil, startsTyping: Bool = false,
          onFocus: @escaping (Bool) -> Void = { _ in }) {
+        self.filter = filter
+        self.startsTyping = startsTyping
         self.focusRequest = focusRequest
         self.onFocus = onFocus
         self.prompt = prompt
@@ -306,9 +356,7 @@ struct LookSearchField: View {
             Image(systemName: "magnifyingglass")
                 .accessibilityHidden(true)
                 .foregroundStyle(Look.muted)
-            ForEach(tokens) { token in
-                chip(token)
-            }
+            if !tokens.isEmpty { chips }
             TextField("", text: $text,
                       prompt: Text(prompt).foregroundStyle(Look.muted))
                 .textFieldStyle(.plain)
@@ -325,6 +373,16 @@ struct LookSearchField: View {
                     return .handled
                 }
             if let key { LookKeys(key) }
+            if let filter {
+                Menu { filter } label: {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .lookFont(.body, .semibold)
+                        .foregroundStyle(tokens.isEmpty ? Look.muted : Look.accent)
+                        .frame(width: 24, height: 24)
+                }
+                .modifier(LookFieldMenu(words: tokens.isEmpty ? "Filter"
+                                        : "Filter, \(tokens.count) on"))
+            }
         }
         .lookFont(.body)
         .padding(.leading, 11)
@@ -334,6 +392,7 @@ struct LookSearchField: View {
         .lookFocusRing(shape, on: typing)
         .onChange(of: focusRequest) { _, _ in typing = true }
         .onChange(of: typing) { _, focused in onFocus(focused) }
+        .onAppear { if startsTyping { typing = true } }
         .onDisappear { if typing { onFocus(false) } }
         .background {
             if key == Self.findKey {
@@ -345,15 +404,78 @@ struct LookSearchField: View {
         }
     }
 
+    /// As many labels as fit beside the words, and how many more there are.
+    private var chips: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach((0...tokens.count).reversed(), id: \.self) { shown in
+                HStack(spacing: 6) {
+                    ForEach(tokens.prefix(shown)) { chip($0) }
+                    if shown < tokens.count { more(tokens.count - shown) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func more(_ count: Int) -> some View {
+        let words = Text("+\(count)")
+            .lookFont(.detail, .semibold)
+            .foregroundStyle(Look.text)
+            .fixedSize()
+        if let filter {
+            Menu { filter } label: { words }
+                .modifier(LookFieldMenu(words: "\(count) more filters"))
+        } else {
+            words
+        }
+    }
+
+    /// A long title keeps its start and its end.
+    static func shortened(_ words: String) -> String {
+        words.count <= 26 ? words : "\(words.prefix(15))\u{2026}\(words.suffix(9))"
+    }
+
     private func chip(_ token: LookSearchToken) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-        return Text(token.words)
-            .lookFont(.detail, .semibold)
-            .foregroundStyle(token.needsYou ? Look.needsYou : Look.text)
-            .padding(.horizontal, 7)
-            .frame(minHeight: 22)
-            .background(shape.fill(token.needsYou ? Look.needsSoft : Look.selected))
+        return HStack(spacing: 2) {
+            Text(Self.shortened(token.words))
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(token.needsYou ? Look.needsYou : Look.text)
+            if token.removable {
+                Button {
+                    tokens.removeAll { $0.id == token.id }
+                } label: {
+                    Image(systemName: "xmark")
+                        .lookFont(.fine, .bold)
+                        .foregroundStyle(token.needsYou ? Look.needsYou : Look.muted)
+                        .frame(width: 18, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("Remove \(token.words)")
+            }
+        }
+        .padding(.leading, 7)
+        .padding(.trailing, token.removable ? 0 : 7)
+        .frame(minHeight: 22)
+        .background(shape.fill(token.needsYou ? Look.needsSoft : Look.selected))
+        .fixedSize()
+    }
+}
+
+/// A list opened from inside the search field.
+private struct LookFieldMenu: ViewModifier {
+    let words: String
+
+    func body(content: Content) -> some View {
+        content
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
             .fixedSize()
+            .clickable()
+            .accessibilityLabel(words)
     }
 }
 

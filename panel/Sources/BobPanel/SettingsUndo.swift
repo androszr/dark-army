@@ -36,18 +36,31 @@ final class SettingsUndo: ObservableObject {
     }
 }
 
-/// The toast, in the Settings window only.
+/// The toast in the Settings window: a changed setting's offer, or the press
+/// being held (an alert's **That was me**), whichever is newer.
 struct SettingsUndoToast: View {
     @ObservedObject var undo: SettingsUndo
     @ObservedObject var presses: LookPresses
+    @ObservedObject var held: LookPresses
 
-    init(undo: SettingsUndo) {
+    init(undo: SettingsUndo, held: LookPresses) {
         self.undo = undo
         self.presses = undo.presses
+        self.held = held
+    }
+
+    private var heldHere: LookPresses.Press? {
+        guard held.toastHost == LookPresses.settingsHost, let press = held.current,
+              presses.current.map({ $0.since <= press.since }) ?? true else { return nil }
+        return press
     }
 
     var body: some View {
-        if let press = presses.current {
+        if let press = heldHere {
+            LookUndoToast(press: press, seconds: held.seconds,
+                          emptyFieldUndoes: true) { held.undo() }
+                .padding(.bottom, 14)
+        } else if let press = presses.current {
             LookUndoToast(press: press, seconds: presses.seconds,
                           emptyFieldUndoes: true) { undo.undo() }
                 .padding(.bottom, 14)

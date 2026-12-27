@@ -113,16 +113,17 @@ async def test_the_loopback_query_string_reaches_the_read(repo, daemon):
     assert status == 400
 
 
-def test_terminals_and_git_is_a_switch_with_both_sides_drawn():
+def test_git_is_one_toolbar_button_that_says_whether_it_is_on():
     """30 Nov 2026: one button naming the *other* view hid which one was on.
-    The strip draws both sides, the shown one marked selected."""
+    The toolbar's button keeps one name and carries its state."""
     from pathlib import Path
-    pane = (Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
-            / "TerminalsPane.swift").read_text()
-    assert 'Button(showGit ? "terminals" : "git")' not in pane
-    assert 'modeSegment("terminals", on: !showGit' in pane
-    assert 'modeSegment("git", on: showGit' in pane
-    assert ".accessibilityAddTraits(on ? .isSelected : [])" in pane
+    panel = Path(__file__).resolve().parents[2] / "panel" / "Sources" / "BobPanel"
+    view = (panel / "PanelView.swift").read_text()
+    button = view[view.index('id: "git", symbol: "arrow.triangle.branch"'):][:260]
+    assert 'label: "Git: the project\'s changes"' in button
+    assert "isOn: terminalsShowGit" in button
+    # Said to VoiceOver too.
+    assert 'button.isOn ? "on" : ""' in (panel / "LookToolbar.swift").read_text()
 
 
 def test_commits_split_into_local_and_pushed_against_the_upstream(

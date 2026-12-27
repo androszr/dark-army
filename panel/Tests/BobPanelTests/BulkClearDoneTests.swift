@@ -15,7 +15,7 @@ final class BulkClearDoneTests: XCTestCase {
     }
 
     @MainActor
-    func testIntentAndFirstConfirmationCannotSend() {
+    func testOnlyTheQuestionsYesSends() {
         let scope = BulkClearDoneScope(board: board(done: 2, token: tokenA))
         let state = BoardState()
 
@@ -23,27 +23,21 @@ final class BulkClearDoneTests: XCTestCase {
         XCTAssertEqual(state.clearDoneGate, .idle)
 
         state.armClearDone(scope: scope)
-        XCTAssertEqual(state.clearDoneGate, .firstConfirmation(scope))
-        XCTAssertNil(state.beginClearDone(currentScope: scope))
-        XCTAssertEqual(state.clearDoneGate, .firstConfirmation(scope))
+        XCTAssertEqual(state.clearDoneGate, .asking(scope))
+        XCTAssertNil(state.beginClearDone(
+            currentScope: BulkClearDoneScope(board: board(done: 2, token: tokenB))))
 
-        state.advanceClearDone(currentScope: scope)
-        XCTAssertEqual(state.clearDoneGate, .finalConfirmation(scope))
+        state.armClearDone(scope: scope)
         XCTAssertEqual(state.beginClearDone(currentScope: scope), scope)
         XCTAssertEqual(state.clearDoneGate, .requesting(scope))
     }
 
     @MainActor
-    func testBothConfirmationStagesCanBeCancelled() {
+    func testTheQuestionCanBeCancelled() {
         let scope = BulkClearDoneScope(board: board(done: 3, token: tokenA))
         let state = BoardState()
 
         state.armClearDone(scope: scope)
-        state.cancelClearDone()
-        XCTAssertEqual(state.clearDoneGate, .idle)
-
-        state.armClearDone(scope: scope)
-        state.advanceClearDone(currentScope: scope)
         state.cancelClearDone()
         XCTAssertEqual(state.clearDoneGate, .idle)
     }
@@ -74,8 +68,6 @@ final class BulkClearDoneTests: XCTestCase {
         let state = BoardState()
         state.armClearDone(scope: BulkClearDoneScope(
             board: board(done: 2, token: tokenA)))
-        state.advanceClearDone(currentScope: BulkClearDoneScope(
-            board: board(done: 2, token: tokenA)))
 
         state.reconcile(with: board(done: 2, token: tokenB))
 
@@ -89,7 +81,6 @@ final class BulkClearDoneTests: XCTestCase {
         let scope = BulkClearDoneScope(board: current)
         let state = BoardState()
         state.armClearDone(scope: scope)
-        state.advanceClearDone(currentScope: scope)
         XCTAssertNotNil(state.beginClearDone(currentScope: scope))
 
         state.finishClearDone(
@@ -107,7 +98,6 @@ final class BulkClearDoneTests: XCTestCase {
         let scope = BulkClearDoneScope(board: current)
         let state = BoardState()
         state.armClearDone(scope: scope)
-        state.advanceClearDone(currentScope: scope)
         XCTAssertNotNil(state.beginClearDone(currentScope: scope))
 
         state.finishClearDone(ActionResult(ok: true, detail: ""),
@@ -197,7 +187,7 @@ final class BulkClearDoneTests: XCTestCase {
         state.reconcile(with: before)
         state.reconcile(with: after)
         XCTAssertEqual(state.clearDoneGate,
-                       .firstConfirmation(BulkClearDoneScope(mine)))
+                       .asking(BulkClearDoneScope(mine)))
     }
 
     @MainActor
@@ -275,8 +265,7 @@ final class BulkClearDoneTests: XCTestCase {
         let scopes = [scope("/w/x/alpha", "alpha", count: 2, token: tokenA),
                       scope("/w/y/alpha", "alpha", count: 2, token: tokenB)]
         let armed = BulkClearDoneScope(scopes[1], among: scopes)
-        for words in [armed.warning, armed.finalWarning, armed.confirmWord,
-                      armed.finalWord] {
+        for words in [armed.warning, armed.finalWarning, armed.question] {
             XCTAssertTrue(words.contains("alpha — y"), words)
         }
         var held = board(done: 4, token: tokenA)

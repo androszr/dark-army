@@ -80,6 +80,7 @@ final class SnapshotStreamTests: XCTestCase {
         (.localSplit, "local_split", #"{"mode": "background", "model": "qwen3.8:27b", "proxy": "up", "headline": "Words"}"#),
         (.factory, "factory", #"{"available": true, "stations": [], "fixes": []}"#),
         (.workRoad, "work_road", #"{"available": true, "projects": []}"#),
+        (.magpie, "magpie", #"{"supported": true, "sends": []}"#),
     ]
 
     func testEverySectionIsCoveredByTheCarryRule() {
@@ -227,7 +228,7 @@ final class SnapshotStreamTests: XCTestCase {
          "needs_you": {}, "security": {}, "mission": {}, "power": {}, "vitals": {},
          "review": {}, "fleet_activity": {}, "spend": {}, "flags": {}, "accounts": {},
          "maintenance": {}, "setting_asks": {}, "local_model": {}, "model_router": {}, "local_split": {},
-         "factory": {}, "work_road": {}}
+         "factory": {}, "work_road": {}, "magpie": {}}
         """.utf8))
         let applied = fill(frame, store: &store, stamps: &stamps)
         XCTAssertTrue(applied.carried.isEmpty)

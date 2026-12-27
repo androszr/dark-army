@@ -99,15 +99,11 @@ def test_the_memo_carries_the_facets_and_a_card_token_bypasses_them():
     assert "CardToken.parseAll(query) != nil" in keeps
 
 
-def test_the_search_bar_draws_the_filter_and_a_chip_per_choice():
-    view = (PANEL / "BoardView.swift").read_text()
-    assert "BoardFacets.chips(state.facets" in view
-    assert "filterMenu" in view and '"FILTER' in view
-    assert "state.toggleFacet(" in view and "state.clearFacets()" in view
-    assert BoardSearchBarClear in (PANEL / "BoardLanes.swift").read_text()
-
-
-BoardSearchBarClear = 'static let clearLabel = "× CLEAR"'
+def test_the_search_field_draws_a_label_per_choice_and_the_list():
+    assert "BoardFacets.chips(facets" in (PANEL / "BoardSearchTokens.swift").read_text()
+    field = (PANEL / "BoardBars.swift").read_text()
+    assert "board.toggleFacet(" in field and "board.clearSearch()" in field
+    assert "if shown.cardSourceSupported {" in field
 
 
 def test_the_card_window_states_who_added_it():

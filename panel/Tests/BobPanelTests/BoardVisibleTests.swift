@@ -107,10 +107,10 @@ final class BoardVisibleTests: XCTestCase {
 
     func testAFoldDoesNotNarrowTheCards() {
         let state = openState()
-        state.rowFlips = []                    // Done folded by default
+        state.columnFlips = []                    // Done folded by default
         XCTAssertTrue(state.rowFolded(.done))
         let folded = BoardVisible.compute(board: board, state: state)
-        state.rowFlips = ["done"]              // Done flipped open
+        state.columnFlips = ["done"]              // Done flipped open
         XCTAssertFalse(state.rowFolded(.done))
         let open = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(folded, open, "folding is rowFolded's rule, never this one's")
@@ -122,11 +122,11 @@ final class BoardVisibleTests: XCTestCase {
     /// card being read off the screen on every tick (28 Sep 2026).
     func testTickingNeverReordersTheSelectingRow() {
         let state = openState()
-        state.enterRowSelection(.backlog)
-        state.rowSelection = ["b3", "b2"]
+        state.pick.column = "backlog"
+        state.pick.ticked = ["b3", "b2"]
         let visible = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(visible.cards(.backlog).map(\.id), ["b1", "b2", "b3"])
-        state.exitRowSelection()
+        state.pick.clear()
         let plain = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(plain.cards(.backlog).map(\.id), ["b1", "b2", "b3"])
     }
@@ -139,9 +139,9 @@ final class BoardVisibleTests: XCTestCase {
         slot.refresh(board: board, state: state)
         XCTAssertEqual(slot.value.cards(.backlog).count, 3)
         slot.value = BoardVisible()                     // a sentinel
-        state.enterRowSelection(.backlog)
-        state.rowSelection = ["b1"]
-        state.epicStartArmed = "b2"
+        state.pick.column = "backlog"
+        state.pick.ticked = ["b1"]
+        state.reopenAsk = "b2"
         slot.refresh(board: board, state: state)
         XCTAssertFalse(slot.value.anyVisible, "nothing the pass reads changed")
         state.query = "Wire"
@@ -151,6 +151,30 @@ final class BoardVisibleTests: XCTestCase {
         moved.cards.removeAll { $0.id == "i1" }
         slot.refresh(board: moved, state: state)
         XCTAssertFalse(slot.value.anyVisible, "a new board is a new pass")
+    }
+
+    /// Merged and read: one short line, in the order it finished, so no
+    /// *Move up*. The same card with Review & merge still offered keeps it.
+    func testAFinishedCardHasNoPlaceToMoveAndAnOfferedOneIsNotFinished() {
+        let state = openState()
+        let slot = BoardVisible.Slot()
+        var merged = card("m", .done)
+        merged.mergeState = "merged"
+        var offered = card("o", .done)
+        offered.sessionId = "s"
+        offered.mergeState = "offered"
+        var shown = board
+        shown.dispatchEnabled = true
+        shown.cards = [merged, offered]
+        slot.refresh(board: shown, state: state)
+        XCTAssertTrue(state.finishedCards.contains("m"))
+        for card in shown.cards where CardMainVerb.of(card, board: BoardChrome(shown)) != nil {
+            XCTAssertFalse(state.finishedCards.contains(card.id), card.id)
+        }
+        let client = DaemonClient()
+        client.snapshot.board = shown
+        let actions = BoardCardActions(state: state, client: client, presses: LookPresses())
+        XCTAssertEqual(actions.facts(merged).column.count, 0)
     }
 
     /// A long row draws its first `rowTileCap` cards and says how many it

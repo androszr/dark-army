@@ -16,7 +16,9 @@ that happens below him. He never writes code.
   which is also on `LAN_ACTIONS` and `REMOTE_ACTIONS` because the phone's
   Chief Agent tab opens him. The action reads no payload field, and the
   bot is refused it (`BOT_NEVER_ACTIONS`). There is **at most one** Chief
-  Agent: a press while he lives returns his tab's id. He runs on Claude and
+  Agent: a press while he lives returns his tab's id. A fresh opening of his
+  opens the Scout Agent and the Delivery Agent too (`docs/delivery-lead.md`,
+  *Open at a start*). He runs on Claude and
   is not counted against Lead Agents' `MAX_MISSION_TABS` or Support Agents'
   `MAX_SUPPORT_TABS`.
 - **The same terminal identity.** He runs under Lead Agents' `PTY_NAME`, so
@@ -1249,7 +1251,7 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above. The Delivery Lead's questions are his to settle, never
+its Lead first*, above. The Delivery Agent's questions are his to settle, never
 filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
 whom*).
 
@@ -1354,7 +1356,7 @@ prompt keeps its name.
     says `starting` for four minutes after its tab opened
     (`LeadTabs.restingWords`, the daemon's `chief.DELIVERY_WAIT_SECONDS`, aged
     against the panel's own clock), then `waiting for a message`.
-  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
+  - **One press opens the agent**: a Lead, Support, Scout Agent or Delivery Agent tab
     as its mission tab, any other in the middle, a gone one its card. **Jump
     to terminal** (where the row is `isJumpable`) is the process table's own
     jump, and on a Lead or Support tab it lands on that tab's terminal view.
@@ -1390,9 +1392,11 @@ prompt keeps its name.
   option, or answers it in the person's own words when it matches none (a
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
-  (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
+  (`docs/comm-composer.md`, *The question dock*, *One microphone in every
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
-  are words only: nothing is read aloud on either device.
+  are words only: nothing is read aloud on either device. Off duty, his column
+  keeps the message field: writing starts him and the words go in when he is
+  ready (*Messages not sent*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.

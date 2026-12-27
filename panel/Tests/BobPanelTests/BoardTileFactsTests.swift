@@ -153,15 +153,14 @@ final class BoardTileFactsTests: XCTestCase {
         let state = openState()
         let chrome = BoardChrome(Board())
         let prep = card("p"), backlog = card("b", .backlog)
-        state.enterRowSelection(.prep)
+        state.pick.column = "prep"
         let p = BoardTileFacts(card: prep, state: state, chrome: chrome)
-        XCTAssertEqual(p.selectingRow, .prep)
+        XCTAssertTrue(p.ticking)
         XCTAssertFalse(p.ticked)
-        XCTAssertNil(BoardTileFacts(card: backlog, state: state, chrome: chrome).selectingRow)
-        state.rowSelection = ["p"]
+        XCTAssertFalse(BoardTileFacts(card: backlog, state: state, chrome: chrome).ticking)
+        state.pick.ticked = ["p"]
         let ticked = BoardTileFacts(card: prep, state: state, chrome: chrome)
         XCTAssertTrue(ticked.ticked)
-        XCTAssertTrue(ticked.tickAdmitted, "a ticked card may always be unticked")
         XCTAssertNotEqual(ticked, p)
     }
 }

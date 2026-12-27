@@ -36,11 +36,17 @@ struct AskCard: View {
     /// False where the ask has left the picture: only what was said stays.
     var live = true
     var guardSeconds = 0.5
+    /// Where "Something else…" is written, where the ask takes own words.
+    var ownWords: AgentAskView.OwnWords = .field
+    /// The answer came from a view this card replaces while it waits.
+    var takesKeysOver = false
     var onHold: ((Bool) -> Void)?
     /// Told while "Something else…" is open.
     var onField: ((Bool) -> Void)?
     /// The dismiss control, where the entry may be dismissed.
     var dismiss: AnyView?
+    /// Apply, on a proposed setting (`SettingProposalNeeds`).
+    var apply: LookVerb?
     var open: ((Ask) -> Void)?
     /// The strip's menu: what its way into the window is called. It has no
     /// field, so "Something else…" goes there too, and Escape is the menu's,
@@ -81,7 +87,7 @@ struct AskCard: View {
         case .held(let said, let since):
             frame { held(said, since: since) }
                 .modifier(LookCardKeys(
-                    keyboard: keyboard && keepsKeys, wantsKeys: true, guardSeconds: 0,
+                    keyboard: keyboard && (keepsKeys || takesKeysOver), wantsKeys: true, guardSeconds: 0,
                     onHold: { cardHolds = $0 },
                     press: { $0.key == .return ? .handled : .ignored }))
         case .sending:
@@ -114,7 +120,10 @@ struct AskCard: View {
             if answersOnCard {
                 pickOne(below: writing ? AnyView(field) : nil)
             } else if ask.shape == .row {
-                frame { row }
+                frame {
+                    row
+                    if let apply { verbs(apply) }
+                }
             } else {
                 frame { shaped }
             }
@@ -224,16 +233,28 @@ struct AskCard: View {
             },
             risk: ask.risky ? "Asks once more before it is sent" : nil,
             pick: { choose($0, byKey: false) },
-            writeOwn: ask.takesWords ? { elsewhere() } : nil,
+            writeOwn: writeOwn,
             snooze: ask.canSnooze ? { presses.snooze(ask) } : nil,
             framed: framed, keyboard: keyboard, wantsKeys: wantsKeys,
             guardSeconds: guardSeconds, onHold: { cardHolds = $0 },
             pickByKey: { choose($0, byKey: true) }, since: ask.since, about: ask.about,
-            corner: corner, below: below)
+            corner: corner, below: below, subject: subject)
     }
 
-    private func elsewhere() {
-        if openWord != nil, let open { open(ask) } else { write() }
+    /// The queue's own verbs name an item by its id (`ColumnPress.settle`).
+    private var subject: String {
+        if case .queue(let id) = ask.id { return id }
+        return "\(ask.id)"
+    }
+
+    private var writeOwn: (() -> Void)? {
+        guard ask.takesWords else { return nil }
+        if openWord != nil, let open { return { open(ask) } }
+        switch ownWords {
+        case .field: return { write() }
+        case .host(let open): return open
+        case .hidden: return nil
+        }
     }
 
     private func write() {
@@ -393,6 +414,20 @@ struct AskCard: View {
         return .handled
     }
 
+    /// A proposed setting's presses, under its words.
+    private func verbs(_ apply: LookVerb) -> some View {
+        HStack(spacing: 6) {
+            LookVerbButton(verb: apply)
+            if let dismiss { dismiss }
+            Spacer(minLength: 0)
+            if let open {
+                LookVerbButton(verb: LookVerb(id: "open", title: "Open", role: .quiet,
+                                              spoken: "Open, \(ask.who)",
+                                              action: { open(ask) }))
+            }
+        }
+    }
+
     private var row: some View {
         HStack(alignment: .top, spacing: 8) {
             if ask.slug.isEmpty {
@@ -419,7 +454,7 @@ struct AskCard: View {
                 LookPlaceLine(place: ask.place, since: ask.since)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let open {
+            if apply == nil, let open {
                 let word = openWord ?? wire.map(AskRowVerb.word) ?? "Open"
                 let heard = "\(word), \(ask.who)"
                 LookVerbButton(verb: LookVerb(id: "open", title: word, role: .outlined,
@@ -427,7 +462,7 @@ struct AskCard: View {
                                               action: { open(ask) }))
                     .fixedSize()
             }
-            if let dismiss { dismiss }
+            if apply == nil, let dismiss { dismiss }
         }
     }
 

@@ -2,7 +2,7 @@ import Foundation
 
 /// How the dashboard's limits panel and the top bar fold the rate-limit
 /// windows: one **dial per account** (`UsageDialRow` draws what these say) and
-/// one small **ring per window** (`UsageTopBarRings`). Foundation only,
+/// one small **ring per window** (`LookRings`). Foundation only,
 /// and pure, so the tests can pin it.
 ///
 /// A dial has up to two rings: the **outer** is the account's short window

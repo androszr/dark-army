@@ -102,14 +102,12 @@ priority everywhere (the epic's rank orders its starts, not its drawing); every 
 no epic is gathered after them under one foldable "Not in an epic" divider
 (`BoardEpics.looseTitle`, fold key `none:<row>`, no START, no menu, never a
 tray), and a row with no epic card draws flat. In progress and Done stay flat.
-Each epic is drawn as a **tray** one step lighter than its row: the name with
-a fact line under it (`BoardEpics.tallyLine`, `3 of 7 done · 2 here`), a
-**stage bar** of the epic's cards across the whole board
-(`BoardEpics.stageCounts` over `stageRows`; four segments stepping in
-lightness — line, control, accent, text — full width open, short folded),
-and START worded by `BoardEpics.startWord` (`START 2 PLANNED`, then
-`CONFIRM START 2`). The Mac keeps its stacked rows and adaptive tile grid
-inside the tray. The phone folds an epic into one row of Prep and Backlog
+On the Mac each epic is a **bordered group**: its name with `1 of 4 done`
+across the whole board, then the project and a **stage bar**
+(`BoardEpics.stageCounts` over `stageRows`; green done, pale green under way,
+grey waiting; a piece for each card up to twelve, a piece for each stage after
+that). **Start N planned** and **Delete epic** ask first. A card that waits for
+the person stands above the groups and is still counted in its own. The phone folds an epic into one row of Prep and Backlog
 that opens the epic's own page, with **Start the N planned** behind
 `start_epic_supported`; it does not rename, move or regroup
 (`docs/phone-contract.md`, *The Board shows one stage at a time*).

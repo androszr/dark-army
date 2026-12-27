@@ -322,8 +322,8 @@ async def test_never_twice_a_line_told_lost_is_not_typed_again(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target,who", [
-    ("support", "Support Agents (Echo)"), ("delivery", "the Delivery Lead"),
-    ("scout", "Scout")])
+    ("support", "Support Agents (Echo)"), ("delivery", "the Delivery Agent"),
+    ("scout", "Scout Agent")])
 async def test_a_lost_line_names_the_agent_it_was_for(
         daemon, monkeypatch, target, who):
     d, pty = _fake(daemon, monkeypatch)

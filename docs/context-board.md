@@ -462,9 +462,8 @@ older daemon. **The limit is published resolved, per card**: `parallel_limit`
 `work_active` / `run_active` — plus the board's scalar `parallel_limit` (the
 *clamped* machine default, never `preferences.json`) and `parallel_overrides`,
 for the picker's tick-state alone and **never a denominator**. The board's
-In progress heading draws a `RUN 2/3` picker (`RunLimitPicker`,
-`BoardProjectControls.swift`), floored at 1, only while the project picker
-names one project with something running or queued — **absent, not empty**
+Queue draws *Agents at once* in each project's group (`BoardAgentsAtOnce`,
+`BoardQueueRow.swift`), or in the line above the columns with one project chosen
 — and derives nothing: `BoardProjectControls.resolvedLimit` is the first
 card whose figure is non-zero, the scalar only where every card reads 0.
 Choosing a rung sends `set_board_parallel_root`
@@ -1064,7 +1063,9 @@ real columns and to what the prompt builders send.
      re-runs `launch_guard` and `adhoc_guard` under `_dispatch_lock`, and
      never starts a card or moves a column (`docs/launch-accounts.md`). The
      one bounded exception is the daily analytics review, which files only
-     Prep cards (`docs/analytics.md`, *The daily review*).
+     Prep cards (`docs/analytics.md`, *The daily review*). At a start two
+     conversations open with no work in them (`docs/delivery-lead.md`, *Open
+     at a start*).
   2. **A preference removes it entirely** — `board_dispatch`, checked at
      the top of every start verb; `dispatch_enabled` rides the board
      snapshot, so the button is *absent* rather than inert.
@@ -1197,7 +1198,7 @@ real columns and to what the prompt builders send.
   **Fast track** (`fast_track.py`, `daemon_fast_track.py`): a Lead Agents tab
   may make one small change in a card's folder, which Dark Army checks and puts
   on main as one commit, never pushed, with no Review & merge:
-  `docs/fast-track.md`. The Delivery Lead's repairs (`factory_fix.py`,
+  `docs/fast-track.md`. The Delivery Agent's repairs (`factory_fix.py`,
   `daemon_factory_fix.py`) use the same gate with no card:
   `docs/delivery-lead.md`.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.

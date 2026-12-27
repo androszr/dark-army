@@ -688,24 +688,24 @@ struct BoardCardActions {
         await refresh()
     }
 
-    /// The cards drawn in this card's own section of its column (a goal's
-    /// autopilot band, an epic, or the loose cards), top first: a move past a
-    /// card drawn elsewhere would change nothing on screen. A band's goal
-    /// card is drawn first whatever its place, so it takes no part.
+    /// The cards drawn in this card's own section of its column (an epic, or
+    /// the loose cards), top first: a move past a card drawn elsewhere would
+    /// change nothing on screen.
     private func columnPlaces(_ card: BoardCard) -> [BoardCardMenu.Place] {
         let column = BoardColumn(rawValue: card.column) ?? .backlog
-        func goal(_ c: BoardCard) -> String {
-            BoardAutopilot.goal(of: BoardAutopilot.Member(id: c.id, kind: c.kind,
-                                                          goalId: c.goalId))
-        }
         let known = BoardEpics.groups(card.column) ? Set(board.epics.map(\.id)) : []
         func epic(_ c: BoardCard) -> String { known.contains(c.epicId) ? c.epicId : "" }
-        let band = goal(card)
+        let waits = state.waitingCards
+        let done = state.finishedCards
+        // Done's end stands by the day each card finished.
+        if done.contains(card.id) { return [] }
         return board.cards(in: card.column)
+            // Those that wait stand above the rest, in a half of their own.
+            .filter { waits.contains($0.id) == waits.contains(card.id) }
+            .filter { !done.contains($0.id) }
             .filter { !$0.isQueued && state.showsProject($0.project)
                 && state.keepsFacets($0) && state.matches($0) }
-            .filter { goal($0) == band && (band.isEmpty ? epic($0) == epic(card)
-                                                        : $0.id != band) }
+            .filter { epic($0) == epic(card) }
             .sorted { BoardVisible.cardOrder($0, $1, column: column) }
             .map { BoardCardMenu.Place(id: $0.id, priority: $0.priority) }
     }
@@ -750,11 +750,18 @@ struct BoardCardActions {
     func menu(_ card: BoardCard) -> [BoardCardMenu.Entry] {
         let card = current(card.id) ?? card
         let facts = facts(card)
+        let main = CardMainVerb.of(card, board: facts.chrome)
         let entries = leadsWithMain
-            ? BoardCardMenu.rightClick(card: card, facts: facts,
-                                       main: CardMainVerb.of(card, board: facts.chrome))
+            ? BoardCardMenu.rightClick(card: card, facts: facts, main: main)
             : BoardCardMenu.entries(card: card, facts: facts)
-        return entries.filter { !leavesOut.contains($0.id) }
+        let shown = entries.filter { !leavesOut.contains($0.id) }
+        // The board's keys do nothing in a card's own window.
+        if inWindow { return shown }
+        return BoardKeys.keyed(
+            shown,
+            main: main.map(CardMainVerb.word),
+            column: BoardColumn.holding(card, supported: board.queueColumnSupported),
+            shown: BoardColumn.shown(for: board))
     }
 
     /// One entry of the list, pressed.
@@ -764,7 +771,11 @@ struct BoardCardActions {
         switch act {
         case .open:
             state.disarm()
+            state.pick.choose(id)
             state.openEditor(card, client: client)
+        case .select:
+            state.disarm()
+            state.pickOne(card)
         case .verb(let verb):
             press(verb, card, via: via)
         case .edit:
@@ -911,8 +922,8 @@ struct BoardCardActions {
                                         userInfo: CardSessionDoors.userInfo(.chat))
     }
 
-    /// `raw` is the card window's Terminal: the screen itself, whatever the
-    /// chat setting says. Every other jump keeps the view the agent had.
+    /// `raw` is the card window's Terminal: the agent's Terminal tab, whichever
+    /// it was left on.
     func jump(_ card: BoardCard, raw: Bool = false) {
         guard let row = jumpRow(card) else { return }
         state.disarm()
@@ -966,6 +977,8 @@ struct BoardCardActions {
     /// A press of the refused verb (or a refusal that named none) clears it;
     /// another verb's press leaves it standing.
     private func clearRefusal(_ cardId: String, _ verb: CardVerb) {
+        // A card that is tried again keeps no old word in the merge's result.
+        state.mergeRun?.notes[cardId] = nil
         if let refused = state.refusedVerbs[cardId], refused != verb { return }
         putAway(cardId)
     }

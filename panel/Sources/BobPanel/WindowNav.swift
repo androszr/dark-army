@@ -168,6 +168,12 @@ final class WindowNav: ObservableObject {
         if !overlay { PanelPlacement.saveChiefColumnState(column) }
     }
 
+    /// A press that names what the slot holds: opened, never closed. A
+    /// floating one leaves the remembered choice alone.
+    func openColumn(overlay: Bool) {
+        if !column.shown(spot.place, overlay: overlay) { toggleColumn(overlay: overlay) }
+    }
+
     func toggleSidebar() {
         sidebarFolded.toggle()
         PanelPlacement.saveSidebarFolded(sidebarFolded)

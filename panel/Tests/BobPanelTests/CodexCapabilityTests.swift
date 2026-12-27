@@ -56,14 +56,7 @@ final class CodexCapabilityTests: XCTestCase {
             XCTAssertFalse(row.canType, kind)
             XCTAssertFalse(row.channel, kind)
             XCTAssertEqual(row.question.options, ["Yes", "No"])
-            XCTAssertEqual(StdoutPane.interactionExplanation(note: row.interactionNote, captions: true), note)
+            XCTAssertEqual(AgentAskNotes.lines(agent: row, ask: nil, permission: false), [note])
         }
-    }
-
-    func testExplanationPrecedenceAndOlderSnapshotFallback() {
-        XCTAssertEqual(StdoutPane.interactionExplanation(note: "Codex note", captions: true), "Codex note")
-        XCTAssertEqual(StdoutPane.interactionExplanation(note: "Codex note", captions: false), "Codex note")
-        XCTAssertEqual(StdoutPane.interactionExplanation(note: "", captions: true), StdoutPane.cannotTypeNote)
-        XCTAssertEqual(StdoutPane.interactionExplanation(note: "", captions: false), "")
     }
 }

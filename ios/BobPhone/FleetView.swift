@@ -506,7 +506,7 @@ struct FleetView: View {
                 tone: .needsYou))
     }
 
-    /// The Delivery Lead's row: how the factory is doing, unless it asks.
+    /// The Delivery Agent's row: how the factory is doing, unless it asks.
     private func deliveryFacts(_ member: AgentsRules.Member, agent: Agent?,
                                asks: [String: String], now: Double) -> AgentRowFacts {
         let waiting = member.group == .waiting

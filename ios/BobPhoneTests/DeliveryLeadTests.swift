@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPhone
 
-/// The Delivery Lead on the phone (`docs/delivery-lead.md`): its section
+/// The Delivery Agent on the phone (`docs/delivery-lead.md`): its section
 /// decodes tolerantly, is carried by a delta, and its row names the slowest
 /// step.
 final class DeliveryLeadTests: XCTestCase {

@@ -190,6 +190,14 @@ struct WrapLayout: Layout {
     var spacing: CGFloat = 4
     var lineSpacing: CGFloat = 6
 
+    /// A child's own size, or the size it takes at the full width where it is
+    /// wider than that.
+    private static func size(_ view: LayoutSubviews.Element, in width: CGFloat) -> CGSize {
+        let ideal = view.sizeThatFits(.unspecified)
+        return ideal.width > width
+            ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : ideal
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
                       cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
@@ -198,7 +206,7 @@ struct WrapLayout: Layout {
         var lineHeight: CGFloat = 0
         var maxX: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = Self.size(view, in: width)
             if x > 0, x + size.width > width {
                 x = 0
                 y += lineHeight + lineSpacing
@@ -220,7 +228,7 @@ struct WrapLayout: Layout {
         var lines: [[(LayoutSubviews.Element, CGSize)]] = [[]]
         var x: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = Self.size(view, in: bounds.width)
             if x > 0, x + size.width > bounds.width {
                 lines.append([])
                 x = 0
@@ -237,7 +245,7 @@ struct WrapLayout: Layout {
                     at: CGPoint(x: lineX,
                                 y: y + (lineHeight - size.height) / 2),
                     anchor: .topLeading,
-                    proposal: .unspecified)
+                    proposal: ProposedViewSize(size))
                 lineX += size.width + spacing
             }
             y += lineHeight + lineSpacing

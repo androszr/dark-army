@@ -89,11 +89,40 @@ final class LibraryRenderTests: XCTestCase {
                 body: "## What was found\n\nThe app asks for every trail before it draws the "
                     + "first one.\n\n## What was not checked\n\nA slow network.\n")
             await state.loadReport { _ in body }
+        } else if !source.showsPlans {
+            try await seedProjects(state, client)
         } else {
             state.choose(plan: index.rows[0])
             await state.loadPlanDocument()
         }
         return (state, client)
+    }
+
+    /// Two projects' notes and rules, and six links.
+    private func seedProjects(_ state: LibraryState, _ client: DaemonClient) async throws {
+        typealias F = LibraryFixtures
+        client.snapshot.enrollment = try F.enrollment(
+            [(root: "/pw", name: "pocket-weather"), (root: "/ta", name: "trailhead-api"),
+             (root: "/mg", name: "magpie")], words: 2)
+        await state.loadNotes(["/pw", "/ta", "/mg"]) { root in
+            root == "/mg" ? F.notes(root, []) : F.notes(root, [
+                ("forecast source", "Open-Meteo, hourly. No key needed."),
+                ("audience", "People checking rain before a walk, mostly on a phone."),
+                ("never", "Ask for precise location. City level is enough for a forecast."),
+            ])
+        }
+        await state.loadRules("/pw") { F.rules($0, words: 2, enforced: 4, judgment: 9) }
+        state.chosenRules = "/pw"
+        let links = [("Why small apps last", "running", "Magpie is reading it."),
+                     ("A page behind a login", "refused", "Magpie does not take that address."),
+                     ("How maps draw labels", "queued", "Waiting in Magpie's queue."),
+                     ("A field guide to widgets", "failed", "Magpie could not file it."),
+                     ("Offline tiles, done right", "filed", "Filed into the knowledge base.")]
+        client.snapshot.magpie = try F.magpie(links.enumerated().map { index, link in
+            ["id": "s-\(index)", "url": "https://example.org/\(index)", "title": link.0,
+             "state": link.1, "detail": link.2, "at": "2026-12-25T1\(index):20:00+01:00"]
+        })
+        state.chosenLink = "s-3"
     }
 
     func testDrawTheLibrary() async throws {
@@ -172,6 +201,33 @@ final class LibraryRenderTests: XCTestCase {
         try await draw("library-plans-narrow", size: NSSize(width: 960, height: 600),
                        source: .plans, verdict: "x", drawing: "pages-library--narrow",
                        holds: "Approve the plan")
+
+        let small = NSSize(width: 960, height: 600)
+        for (name, size, source, drawing, phrase) in [
+            ("library-knowledge", whole, LibrarySource.knowledge, "pages-library--knowledge", "Confirm"),
+            ("library-rules", whole, .rules, "pages-library--rules", "Ask for a check"),
+            ("library-magpie", whole, .magpie, "pages-magpie-on-mac", "Open Magpie"),
+            ("library-rules-narrow", small, .rules, "pages-library--rules", "Ask for a check"),
+            ("library-magpie-narrow", small, .magpie, "pages-magpie-on-mac", "Open Magpie"),
+        ] {
+            try await draw(name, size: size, source: source, verdict: "x", drawing: drawing,
+                           holds: phrase)
+        }
+        let (held, client) = try await seed(.knowledge, verdict: "x", root: tempRoot.path)
+        held.choose(note: NoteID(root: "/pw", key: "never"))
+        for light in [false, true] {
+            let window = DemoWindow(size: NSSize(width: 720, height: 720),
+                                    appearance: light ? .aqua : .darkAqua) {
+                LibraryWindowRoot(state: held, client: client, reads: false, now: now,
+                                  onOpenCard: { _ in }, onShowOnBoard: { _ in }, onRules: { _ in })
+            }
+            window.settle(0.8)
+            XCTAssertTrue(window.labels().contains("Mark as archived"), window.labels())
+            let file = "reader-window-\(light ? "light" : "dark").png"
+            try window.write(to: out.appendingPathComponent(file))
+            window.close()
+            page += "<h3>\(file)</h3><img src=\"\(file)\">"
+        }
 
         // The piece's own states.
         let link = WindowLink.live

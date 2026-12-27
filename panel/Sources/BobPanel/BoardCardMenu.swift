@@ -3,8 +3,7 @@ import Foundation
 /// The one list of what a card can do, in one order, for the right-click and
 /// the three dots in every row (`docs/panel-window-contract.md`, *Card verbs
 /// and one confirmation rule*). Pure: it names acts and decides nothing about
-/// how one is sent, which is `BoardCardActions`'. `key` is nil until the
-/// keys work.
+/// how one is sent, which is `BoardCardActions`'. `key` is `BoardKeys`'.
 enum BoardCardMenu {
     enum Act: Equatable {
         case open
@@ -27,6 +26,8 @@ enum BoardCardMenu {
         case epicMove(epicId: String, before: String)
         case newEpic
         case copyTitle
+        /// Tick it, and show its column's tick boxes.
+        case select
     }
 
     struct Entry: Identifiable, Equatable {
@@ -101,6 +102,9 @@ enum BoardCardMenu {
                            main: CardActionWeight.Verb?) -> [Entry] {
         var out = entries(card: card, facts: facts, main: main)
         // Remove already stands last; a second copy of it would be two of one.
+        if let at = out.firstIndex(where: { $0.id == "copyTitle" }) {
+            out.insert(item("select", "Select", "checkmark.circle", .select), at: at)
+        }
         guard let main, main != .delete else { return out }
         let verb = CardMainVerb.word(main)
         if !facts.taken.contains(verb) { out.insert(entry(verb), at: 1) }
@@ -296,5 +300,48 @@ enum BoardCardMenu {
         }
         return [Entry(id: "epicMenu", title: "Epic", symbol: "square.stack",
                       children: children)]
+    }
+}
+
+/// The keys beside the list's entries.
+extension BoardKeys {
+    /// The stages in the order a card goes through them.
+    static func stage(after column: BoardColumn, forward: Bool,
+                      shown: [BoardColumn]) -> BoardColumn? {
+        let order = [BoardColumn.prep, .backlog, .queue, .inProgress, .done]
+            .filter(shown.contains)
+        guard let at = order.firstIndex(of: column) else { return nil }
+        let next = forward ? at + 1 : at - 1
+        return order.indices.contains(next) ? order[next] : nil
+    }
+
+    /// The card's list with each entry's key beside it. `main` is the card's
+    /// button and `column` where the card stands.
+    static func keyed(_ entries: [BoardCardMenu.Entry], main: CardVerb?, column: BoardColumn,
+                      shown: [BoardColumn]) -> [BoardCardMenu.Entry] {
+        let after = stage(after: column, forward: true, shown: shown)
+        let before = stage(after: column, forward: false, shown: shown)
+        func key(_ act: BoardCardMenu.Act?) -> String? {
+            switch act {
+            case .open: return glyph(.open)
+            case .jump: return glyph(.jump)
+            case .copyTitle: return glyph(.copyTitle)
+            case .verb(.remove): return glyph(.remove)
+            case .verb(let verb) where verb == main: return glyph(.press)
+            case .stage(let to) where to == after: return glyph(.stage(forward: true))
+            case .stage(let to) where to == before: return glyph(.stage(forward: false))
+            case .nudge(let up): return glyph(.order(up: up))
+            // The lowest card is next: up the column is later.
+            case .queue(.later): return glyph(.order(up: true))
+            case .queue(.sooner): return glyph(.order(up: false))
+            default: return nil
+            }
+        }
+        return entries.map { entry in
+            var entry = entry
+            entry.key = key(entry.act)
+            entry.children = keyed(entry.children, main: main, column: column, shown: shown)
+            return entry
+        }
     }
 }

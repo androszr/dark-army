@@ -1,4 +1,4 @@
-"""Where Scout reads: the source list, one careful fetch, and feeds and pages
+"""Where the Scout Agent reads: the source list, one careful fetch, and feeds and pages
 read into items (`docs/scout-agent.md`).
 
 Everything fetched is untrusted. `fetch` takes https on port 443 only, checks

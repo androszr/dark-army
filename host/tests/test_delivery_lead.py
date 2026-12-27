@@ -1,4 +1,4 @@
-"""The Delivery Lead's tab (`delivery.py`, `daemon_factory.py`): one of it,
+"""The Delivery Agent's tab (`delivery.py`, `daemon_factory.py`): one of it,
 its own grant, read-only for the person, and its line to the Chief Agent."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 from dark_army_daemon import (api_server, channel_server, chief,
                               daemon_factory, delivery, factory_flow as flow,
-                              setting_asks)
+                              scout_agent, setting_asks)
 from tests.test_chief_agent import _pool
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     _close_all, _enrol, _real_spawn, checkout, daemon)
@@ -45,7 +45,7 @@ async def test_it_opens_once_with_its_own_brief_and_grant(
         argv = opened[-1]["argv"]
         assert argv[-1] == delivery.OPENING_PROMPT
         assert argv[argv.index("--agent") + 1] == delivery.AGENT_NAME
-        assert argv[argv.index("--name") + 1] == "Delivery Lead"
+        assert argv[argv.index("--name") + 1] == "Delivery Agent"
         snap = d.mission_snapshot()
         entry = next(t for t in snap["tabs"] if t["id"] == tab)
         assert entry["delivery"] is True
@@ -67,30 +67,28 @@ async def test_it_opens_once_with_its_own_brief_and_grant(
         assert d._question_owner(sid, "What now?") == "chief"
         handle = next(e["handle"] for e in d._mission_extras()
                       if e.get("delivery"))
-        # Before its first hook the folder-trust question is the person's.
-        d._session_states.pop(sid, None)
-        assert d._delivery_typing_refusal(handle, b"1\r") == ""
-        d._session_states[sid] = {"state": "idle"}
-        monkeypatch.setattr(d, "_prompts_by_session", lambda: {})
-        for keys in (b"hello\r", "/clear\r", b"\r", b"\x1b[200~x\x1b[201~",
-                     b"\x1b[Ax", ""):
-            assert d._delivery_typing_refusal(handle, keys) \
-                == delivery.READ_ONLY_REFUSAL, keys
-        for keys in (b"\x03", b"\x1b", b"\x1b[A", b"\x1bOB"):
-            assert d._delivery_typing_refusal(handle, keys) == "", keys
-        # Dark Army's own line, typed again after a reload, is not a person's.
-        d._typed_retyping.add((sid, "report"))
-        _ok, detail = await d.terminal_input(sid, "report")
-        assert detail != delivery.READ_ONLY_REFUSAL
-        d._typed_retyping.clear()
-        ok, detail = await d.terminal_input(sid, "do this")
-        assert not ok and detail == delivery.READ_ONLY_REFUSAL
-        ok, detail = d.terminal_stream_input(handle, b"do this\r")
-        assert not ok and detail == delivery.READ_ONLY_REFUSAL
-        monkeypatch.setattr(d, "_prompts_by_session", lambda: {sid: [1]})
-        assert d._delivery_typing_refusal(handle, b"1") == ""
-        assert d.delivery_reply_refusal(sid) == delivery.READ_ONLY_REFUSAL
-        assert d.delivery_reply_refusal(snap["session_id"]) == ""
+        # The person's keys and words reach it, from either door.
+        typed = []
+        monkeypatch.setattr(d, "_steer_raw", lambda lane, run, *a: (
+            typed.append(lane), (True, ""))[1])
+        monkeypatch.setattr(d, "_steer", AsyncMock(return_value=(True, "")))
+        assert d.terminal_stream_input(handle, b"do this\r") == (True, "")
+        assert await d.terminal_input(sid, "", data=b"do this\r") == (True, "")
+        assert typed == ["pty:" + handle] * 2
+        assert await d.terminal_input(sid, "do this") == (True, "")
+        assert await d.terminal_input(sid, "do this", from_phone=True) == (
+            True, "")
+        # Whose words they are is the door's record, and unknown is no.
+        assert not d._person_wrote_last(sid)
+        d._fast_prompted(sid, "person")
+        assert not d._person_wrote_last(sid), "Dark Army's own opening line"
+        d._fast_prompted(sid, "person")
+        assert d._person_wrote_last(sid)
+        d._fast_wrote(sid)
+        assert not d._person_wrote_last(sid)
+        # A turn the person started leaves nothing for the Chief Agent.
+        d._fast_prompted(sid, "person")
+        assert d._chief_answers(d._chief_state(), 1.0) == []
     finally:
         await _close_all(d)
 
@@ -113,7 +111,8 @@ def test_it_can_ask_nobody_and_writes_only_in_its_own_copies():
 
 def test_the_brief_tells_it_who_it_talks_to():
     text = " ".join((REPO / delivery.BRIEF_RELPATH).read_text().split())
-    for words in ("Only the Chief Agent", "Question for the Chief Agent:",
+    for words in ("The person may write to you here too", "is their word",
+                  "Question for the Chief Agent:",
                   "Never commit, merge, push", "dark_army_factory_fix"):
         assert words in text
     chief_brief = (REPO / "docs/chief-agent-brief.md").read_text()
@@ -121,16 +120,21 @@ def test_the_brief_tells_it_who_it_talks_to():
 
 
 @pytest.mark.asyncio
-async def test_a_reply_at_either_door_is_turned_away(monkeypatch):
-    server = api_server.ApiServer.__new__(api_server.ApiServer)
-    sent = AsyncMock(return_value=(True, ""))
-    server._daemon = SimpleNamespace(
-        reply_to_session=sent,
-        delivery_reply_refusal=lambda sid: delivery.READ_ONLY_REFUSAL)
-    status, _ctype, body = await server._reply("s1", "do this")
-    assert status == 409
-    assert json.loads(body)["detail"] == delivery.READ_ONLY_REFUSAL
-    sent.assert_not_awaited()
+async def test_a_persons_message_is_counted_without_its_words(daemon,  # noqa: F811
+                                                              monkeypatch):
+    d, _ = daemon
+    monkeypatch.setattr(d, "_standing_session_ids",
+                        lambda kind: {"dl"} if kind == "delivery" else {"sc"})
+    seen = []
+    monkeypatch.setattr(d, "track_event", lambda *a: seen.append(a))
+    for sid, source, door in (("dl", "mac", True), ("sc", "phone", True),
+                              ("dl", "mac", False), ("other", "mac", True)):
+        d._steer_persons_words(SimpleNamespace(
+            session_id=sid, source=source, from_door=door, kind="reply"),
+            arrived=True)
+    assert seen == [
+        ("standing_agent_messaged", {"agent": "delivery", "surface": "mac"}),
+        ("standing_agent_messaged", {"agent": "scout", "surface": "phone"})]
 
 
 def test_opening_it_is_the_persons_and_the_switch_is_theirs_alone():
@@ -181,8 +185,28 @@ async def test_a_hand_off_opens_it_when_it_is_not_running(
 
 
 def test_the_words_of_a_hand_off_name_it():
-    assert chief.who_of("delivery", "x") == "the Delivery Lead"
+    assert chief.who_of("delivery", "x") == "the Delivery Agent"
     assert "Lead Agents" not in chief.delegation_text("delivery", "hi")
+
+
+def test_a_conversation_begun_under_an_old_name_wears_the_new_one(
+        daemon, tmp_path):  # noqa: F811
+    """An older Dark Army saved the tab's name and typed the opening."""
+    d, _ = daemon
+    for who, old, name in ((delivery, "Delivery Lead", d._delivery_row_name),
+                           (scout_agent, "Scout", None)):
+        flag = {who.TARGET: True}
+        assert d._mission_tab_name({"name": old, **flag}) == who.TAB_NAME
+        assert d._mission_tab_name({"name": "Mine", **flag}) == "Mine"
+        assert d._mission_tab_name({"name": old}) == old
+        for n, intro in enumerate((who.OPENING_INTRO, *who.LEGACY_INTROS)):
+            path = tmp_path / f"{who.TARGET}-{n}.jsonl"
+            path.write_text(json.dumps({"type": "user", "message": {
+                "role": "user", "content": intro + ", then wait."}}) + "\n")
+            row = (name("sid", str(path)) if name
+                   else d._scout_row_name(str(path)))
+            assert row == who.READY_NAME
+    assert delivery.is_ours(delivery.LEGACY_INTROS[0] + ", then")
 
 
 @pytest.mark.asyncio

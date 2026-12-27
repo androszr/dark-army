@@ -77,7 +77,7 @@ extension DaemonClient {
         /// Whether a Lead may plan, make and commit a small change on main
         /// in one run. Off unless the daemon says otherwise.
         var fastTrack = false
-        /// Whether the Delivery Lead may put its own checked repairs on main.
+        /// Whether the Delivery Agent may put its own checked repairs on main.
         /// Off unless the daemon says otherwise.
         var factoryFixes = false
         /// The repo-economy switches: learned command facts, the stuck-turn
@@ -182,7 +182,7 @@ extension DaemonClient {
         /// Whether the board draws one line per card (`BoardRowDensity`).
         /// On by default and when the key is absent (an older menu bar
         /// never sends it); the key is never renamed.
-        var boardCompact = true
+        var boardCompact = false
         /// Whether the phone's Magpie tile works (`magpie_enabled`). On by
         /// default and when the key is absent; the key is never renamed.
         var magpieEnabled = true

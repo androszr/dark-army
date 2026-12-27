@@ -63,13 +63,32 @@ final class CyberComposerGrowthTests: XCTestCase {
         grows(f, to: line * CGFloat(f.maxLines), accuracy: 3)
         XCTAssertEqual(f.bounds.height, line * CGFloat(f.maxLines), accuracy: 3,
                        "the field stops at maxLines")
-        let text = f.textView.string
-        let last = try XCTUnwrap(f.rect(ofCharacter: text.count - 1, in: text),
-                                 "the last letter typed is in sight, not scrolled out")
-        XCTAssertTrue(f.convert(f.bounds, to: f.overlay).insetBy(dx: -1, dy: -1).contains(last),
-                      "the last line sits inside the field: \(last)")
-        XCTAssertNil(f.rect(ofCharacter: 0, in: text),
-                     "the first line has scrolled up inside the field")
+        assertWholeLines(f)
+        XCTAssertGreaterThan(f.scrollView.contentView.bounds.minY, 0,
+                             "the first line has scrolled up inside the field")
+        // The caret taken to the top by the keys brings the first line back,
+        // whole, and an emoji's taller line is never cut either.
+        f.textView.insertText("🧭 ", replacementRange: NSRange(location: 0, length: 0))
+        f.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        f.textView.doCommand(by: #selector(NSResponder.moveToBeginningOfDocument(_:)))
+        assertWholeLines(f)
+        XCTAssertEqual(f.scrollView.contentView.bounds.minY, 0, accuracy: 0.5)
         window.orderOut(nil)
+    }
+
+    /// The top of what is on screen is the top of a line, and the caret's
+    /// line is all inside.
+    @MainActor
+    private func assertWholeLines(_ f: CyberFieldNSView, file: StaticString = #filePath,
+                                  line: UInt = #line) {
+        f.window?.contentView?.layoutSubtreeIfNeeded()
+        let rows = CyberFieldMeter.rows(f.textView.layoutManager!, f.textView.textContainer!,
+                                        font: f.textView.font!)
+        let shown = f.scrollView.contentView.bounds
+        XCTAssertTrue(rows.contains { abs($0.line.top - shown.minY) < 0.5 },
+                      "half a line at the top: \(shown)", file: file, line: line)
+        let at = rows[CyberFieldMeter.row(of: f.textView.selectedRange().location, in: rows)].line
+        XCTAssertGreaterThanOrEqual(at.top, shown.minY - 0.5, file: file, line: line)
+        XCTAssertLessThanOrEqual(at.top + at.height, shown.maxY + 1.5, file: file, line: line)
     }
 }

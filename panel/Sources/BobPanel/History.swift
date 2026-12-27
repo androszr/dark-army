@@ -1077,5 +1077,8 @@ enum HistoryLoad {
     case idle
     case loading
     case loaded(HistoryReport)
+    /// No database yet: it fills as agents work.
+    case empty
+    /// The daemon's words, empty where it did not answer.
     case failed(String)
 }

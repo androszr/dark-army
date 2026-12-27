@@ -203,18 +203,22 @@ final class ColumnTextTests: XCTestCase {
                               inMode: .default, dequeue: true) != nil {}
     }
 
-    /// A question over answers that are sent at once.
+    /// A question over answers that are sent at once, as its card draws them
+    /// in the Chief Agent's column.
     private func rows(_ ask: ChiefAsk, pick: ((Int) -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ColumnText(text: ask.question, size: 12, color: Theme.text)
             ForEach(Array(ask.options.enumerated()), id: \.offset) { index, option in
-                ChiefOptionRow(option: option, recommended: index == 0, prominent: index == 0,
-                               selected: nil, subject: ask.id) { [unowned self] in
+                LookOptionButton(option: LookOption(id: "\(index)", label: option.label,
+                                                    detail: option.detail, recommended: index == 0),
+                                 look: index == 0 ? .filled : .plain, number: index + 1,
+                                 subject: ask.id) { [unowned self] in
                     if let pick { pick(index + 1) } else { self.answers.append(index + 1) }
                 }
             }
         }
         .padding(12)
+        .environment(\.lookWordsSelect, true)
     }
 
     private let label = "Merge it and see claude.ai/artifact/abc"

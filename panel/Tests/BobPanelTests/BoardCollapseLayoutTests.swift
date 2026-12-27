@@ -21,7 +21,8 @@ final class BoardCollapseLayoutTests: XCTestCase {
             return card
         }
         let state = BoardState()
-        state.rowFlips = []
+        state.columnFlips = []
+        state.compactCards = true
         let host = NSHostingView(rootView: BoardView(client: client, state: state))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 650),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -68,15 +69,15 @@ final class BoardCollapseLayoutTests: XCTestCase {
         let scroll = try XCTUnwrap(scrollView(in: host))
         let document = try XCTUnwrap(scroll.documentView)
         XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 500))
         scroll.reflectScrolledClipView(scroll.contentView)
         settle()
-        state.rowFlips = ["prep", "backlog", "done"]
+        state.columnFlips = ["prep", "backlog", "done"]
         settle(until: fits)
         XCTAssertGreaterThan(document.frame.height, 100)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1)
         XCTAssertLessThan(scroll.contentView.bounds.minY, document.frame.maxY)
-        state.rowFlips = ["prep", "backlog", "in_progress"]
+        state.columnFlips = ["prep", "backlog", "in_progress"]
         settle(until: { s, d in fits(s, d) && abs(s.contentView.bounds.minY) <= 1 })
         XCTAssertGreaterThan(document.frame.height, 100)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1,
@@ -85,19 +86,19 @@ final class BoardCollapseLayoutTests: XCTestCase {
         XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
         // Search temporarily opens folded stages, then restores the folds.
         // This must invalidate layout too, without changing the saved flips.
-        let flips = state.rowFlips
+        let flips = state.columnFlips
         state.query = "Layout card"
         settle(until: overflows)
         XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: 900))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 500))
         scroll.reflectScrolledClipView(scroll.contentView)
         settle()
         state.query = ""
         settle(until: { s, d in fits(s, d) && abs(s.contentView.bounds.minY) <= 1 })
-        XCTAssertEqual(state.rowFlips, flips)
+        XCTAssertEqual(state.columnFlips, flips)
         XCTAssertLessThanOrEqual(document.frame.height, scroll.contentView.bounds.height + 1)
         XCTAssertEqual(scroll.contentView.bounds.minY, 0, accuracy: 1)
-        state.rowFlips = []
+        state.columnFlips = []
         settle(until: overflows)
         XCTAssertGreaterThan(document.frame.height, scroll.contentView.bounds.height)
     }

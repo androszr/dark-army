@@ -271,22 +271,6 @@ final class BoardQueueTests: XCTestCase {
         XCTAssertEqual(BoardProjectControls.projectRoot(cards: []), "")
     }
 
-    func testTheRunHeadingIsACountOverALimit() {
-        XCTAssertEqual(BoardProjectControls.runHeading(count: 2, limit: 3), "RUN 2/3")
-        XCTAssertEqual(BoardProjectControls.runHeading(count: 0, limit: 1), "RUN 0/1")
-        // The same floor the decode applies, restated where a zero would be
-        // read as a rule rather than as a missing field.
-        XCTAssertEqual(BoardProjectControls.runHeading(count: 1, limit: 0), "RUN 1/1")
-    }
-
-    /// The heading answers two questions — spare capacity, and why the queue
-    /// waits — so it is drawn exactly where one of them exists.
-    func testTheHeadingIsDrawnOnlyWithRunningOrQueuedWork() {
-        XCTAssertTrue(BoardProjectControls.showsRunHeading(running: 1, queued: 0))
-        XCTAssertTrue(BoardProjectControls.showsRunHeading(running: 0, queued: 1))
-        XCTAssertFalse(BoardProjectControls.showsRunHeading(running: 0, queued: 0))
-    }
-
     // MARK: - The queued card's line
 
     /// The daemon's sentence wins outright: it is composed against a count the

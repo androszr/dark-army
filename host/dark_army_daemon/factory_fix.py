@@ -1,4 +1,4 @@
-"""The Delivery Lead's repair lane: the pure rules (`docs/delivery-lead.md`).
+"""The Delivery Agent's repair lane: the pure rules (`docs/delivery-lead.md`).
 
 What it may change, what needs a yes, how many, what a refusal says, how the
 record on disk reads and whether a fix helped. No git, no clock, no I/O;

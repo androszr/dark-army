@@ -106,7 +106,7 @@ enum SettingsHomes {
             "submenu:projects", "submenu:project:", "info:enrollment", "custom:enrolFolder",
         ]),
 
-        SettingsHome(section: .devices, heading: "Paired", patterns: [
+        SettingsHome(section: .devices, heading: paired, patterns: [
             "submenu:devices", "custom:pairDevice", "submenu:device:", "info:device-id:",
             "info:device-home:", "info:device-lease:", "info:device-away:",
             "info:device-socket:", "info:device-grant:", "info:device-lock-screen:",
@@ -118,7 +118,7 @@ enum SettingsHomes {
             "toggle:set_lan_access", "info:lan-exposure", "toggle:set_magpie_enabled",
             "info:magpie", "submenu:battery-buzz", "pick:set_battery_buzz_percent:",
         ]),
-        SettingsHome(section: .devices, heading: "Away from home", patterns: [
+        SettingsHome(section: .devices, heading: awayFromHome, patterns: [
             "toggle:set_remote_access", "info:away-needs-lan", "custom:relayAddress",
             "toggle:set_relay_ws", "custom:relaySocketAddress", "submenu:remote-activity",
             "info:remote-activity:",
@@ -130,18 +130,18 @@ enum SettingsHomes {
 
         SettingsHome(section: .thisMac, heading: "Dark Army on this Mac", patterns: [
             "info:build", "send:rebuild", "toggle:set_chief_rebuilds", "send:restart",
-            "send:quit_app",
         ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Night maintenance", patterns: [
-            "submenu:maintenance", "toggle:set_maintenance", "toggle:set_maintenance_docs",
-            "toggle:set_maintenance_sweep", "toggle:set_maintenance_crew",
-            "info:maintenance-hardrules", "info:maintenance-docs", "info:maintenance-sweep",
-            "info:maintenance-crew", "submenu:maintenance-hour",
-            "pick:set_maintenance_hour:", "custom:hardRules:maintenance:",
-        ]),
+            "submenu:maintenance", "toggle:set_maintenance", "submenu:maintenance-hour",
+            "pick:set_maintenance_hour:", "toggle:set_maintenance_docs",
+            "info:maintenance-docs", "toggle:set_maintenance_sweep",
+            "info:maintenance-sweep", "toggle:set_maintenance_crew",
+            "info:maintenance-crew", "info:maintenance-hardrules",
+            "custom:hardRules:maintenance:",
+        ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Stop", patterns: [
-            SettingsMenuModel.killRowId,
-        ]),
+            "send:quit_app", SettingsMenuModel.killRowId,
+        ], ordered: true),
 
         SettingsHome(section: .advanced, heading: "Repairs", patterns: [
             "submenu:advanced", "send:install_hooks", "send:resync_agent_packs",
@@ -153,21 +153,21 @@ enum SettingsHomes {
             "info:scratch-freeable", "info:scratch-measured", "info:scratch-freed",
             "custom:measureScratch", "custom:freeScratch",
         ]),
-        SettingsHome(section: .advanced, heading: pilotLessons, patterns: [
-            pilotLessonsRowId, "info:pilot-lessons",
-        ]),
         SettingsHome(section: .advanced, heading: developerTools, patterns: [
             "submenu:design-system", SettingsMenuModel.deskTokenRowId, "custom:design-system",
         ], ordered: true),
     ]
 
+    static let paired = "Paired"
+    static let awayFromHome = "Away from home"
     static let temporaryFolders = "Temporary folders"
-    static let pilotLessons = "Pilot lessons"
     static let developerTools = "Developer tools"
-    static let pilotLessonsRowId = "submenu:pilot-lessons"
     static let designSystemRowId = "custom:design-system"
     /// The Developer tools fold's key in `SettingsWindowState.openBlocks`.
     static let developerFold = "fold:developer"
+    /// The Model router's set-up words, folded away under its rows.
+    static let routerFold = "fold:router"
+    static let routerHowToRowId = "info:model-router-how-to"
 
     /// Headings that are no longer drawn as rows. Their words still find the
     /// rows under them.
@@ -177,6 +177,12 @@ enum SettingsHomes {
         "submenu:model-router", "submenu:local-split", "submenu:projects",
         "submenu:devices", "submenu:security", "submenu:advanced",
         "submenu:temporary-folders", "submenu:design-system", "submenu:agent-models",
+    ]
+
+    /// Old names of a row, never drawn, so a search still finds it.
+    static let searchWords: [String: [String]] = [
+        "toggle:set_relay_ws": ["Socket link"],
+        "custom:relaySocketAddress": ["Socket address"],
     ]
 
     private static let projectPrefix = "submenu:project:"
@@ -224,14 +230,14 @@ enum SettingsHomes {
     static func landing(_ word: String) -> SettingsSectionID? {
         switch word {
         case "sessions": return .board
-        case "pilotLessons": return .advanced
         default: return SettingsSectionID(rawValue: word)
         }
     }
 
-    /// The page inside its section a word opens, or nil.
-    static func landingPage(_ word: String) -> String? {
-        word == "pilotLessons" ? pilotLessonsRowId : nil
+    /// The pilots' lessons left Settings for the Autopilot page: an old
+    /// section word or row id of theirs opens that page.
+    static func isPilotLessons(_ word: String) -> Bool {
+        ["pilotLessons", "submenu:pilot-lessons", "info:pilot-lessons"].contains(word)
     }
 
     private struct Placed {
@@ -255,7 +261,7 @@ enum SettingsHomes {
                     var entry = SettingsEntry(row: row, block: block, foldedUnder: fold)
                     entry.words = parents.filter { undrawn.contains($0.id) }
                         .flatMap { [$0.title, $0.tooltip] }
-                        .filter { !$0.isEmpty }
+                        .filter { !$0.isEmpty } + (searchWords[row.id] ?? [])
                     order += 1
                     let rank = home.ordered
                         ? home.patterns.firstIndex { matches($0, row.id) } ?? Int.max : 0
