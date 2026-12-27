@@ -24,7 +24,7 @@ MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 
 MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView",
-                "FleetMapView", "AgentDetailPane", "CardWorkTab",
+                "FleetMapView", "AgentPaneBar", "CardWorkTab",
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
 # Agents draws faces too, under a heading that says the state in words.

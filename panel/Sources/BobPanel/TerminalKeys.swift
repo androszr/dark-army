@@ -121,7 +121,7 @@ enum TerminalKeys {
         // SwiftTerm's.
         if command, !control {
             if option {
-                // ⌥⌘1 / ⌥⌘2 switch the agent detail's tabs: the one table
+                // ⌥⌘1 to ⌥⌘4 switch the agent page's tabs: the one table
                 // the monitor's triage rung reads too.
                 if let intent = TriageKeys.detailChord(keyCode: keyCode, command: command,
                                                        option: option, control: control,

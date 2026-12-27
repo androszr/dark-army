@@ -24,13 +24,14 @@ final class PanelUsageTests: XCTestCase {
     // MARK: screens
 
     func testScreenForEveryPane() {
-        func screen(_ pane: RailLayout.LeftPane, dash: Bool = false, tab: DetailTab = .details,
+        func screen(_ pane: RailLayout.LeftPane, dash: Bool = false, tab: DetailTab = .summary,
                     mission: Bool = false, git: Bool = false) -> PanelScreen {
             PanelUsageRules.screen(dashboardOpen: dash, pane: pane, detailTab: tab,
                                    terminalsMission: mission, terminalsGit: git)
         }
         XCTAssertEqual(screen(.board), .board)
-        XCTAssertEqual(screen(.detail("s"), tab: .details), .detailSummary)
+        XCTAssertEqual(screen(.detail("s"), tab: .summary), .detailSummary)
+        XCTAssertEqual(screen(.detail("s"), tab: .chat), .detailChat)
         XCTAssertEqual(screen(.detail("s"), tab: .card), .detailCard)
         XCTAssertEqual(screen(.detail("s"), tab: .terminal), .detailTerminal)
         XCTAssertEqual(screen(.history), .history)

@@ -28,11 +28,11 @@ enum TriageIntent: Equatable {
     case closeList
     /// Escape's last rung: go Back from the place on show.
     case leavePlace
-    /// Show the agent detail's Summary, Card or Terminal tab — ⌥⌘1, ⌥⌘2
-    /// and ⌥⌘3 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
+    /// Show the Summary, Card, Chat or Terminal tab of the agent on show —
+    /// ⌥⌘1 to ⌥⌘4 (`TriageKeys.detailChords`). Plain cases, no payload: this enum
     /// is compiled on its own beside `TriageKeys.swift` by
     /// `test_panel_keyboard_reach.py`.
-    case showSummary, showCard, showTerminal
+    case showSummary, showCard, showChat, showTerminal
     /// One of the window's commands (`WindowCommands`, the one key table).
     case window(WindowCommand)
 }
@@ -77,9 +77,13 @@ final class KeyRouter: ObservableObject {
     var detailOpen = false { willSet { announce(detailOpen, newValue) } }
     /// The list under the toolbar's coral label is open.
     var listOpen = false { willSet { announce(listOpen, newValue) } }
-    /// An agent detail with two tabs is on show, in the Agents pane or the
-    /// Terminals view, so ⌥⌘1 / ⌥⌘2 have something to switch.
-    var detailTabsShown = false { willSet { announce(detailTabsShown, newValue) } }
+    /// The tabs the agent on show offers, as the intents that show them; empty
+    /// with no agent on show. A chord for a tab not here is passed on.
+    var detailTabsShown: [TriageIntent] = [] {
+        willSet { if detailTabsShown != newValue { objectWillChange.send() } }
+    }
+    /// A question on an agent's page has the keyboard (`TriageKeys.askOwns`).
+    var askHeld = false
     /// The hosted native terminal holds the caret. Escape must reach the
     /// pty (vim, grok, a cancel) rather than close the detail.
     @Published var terminalFocused = false
@@ -806,6 +810,9 @@ final class RowActions: ObservableObject {
         wrappingTimeouts[id]?.cancel()
         wrappingTimeouts[id] = nil
     }
+
+    /// A refusal read.
+    func putAway(_ agent: Agent) { note(agent, "") }
 
     @discardableResult
     private func run(_ action: String, _ agent: Agent, _ client: DaemonClient) async -> Bool {

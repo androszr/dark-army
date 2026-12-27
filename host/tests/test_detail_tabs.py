@@ -1,14 +1,10 @@
 # host/tests/test_detail_tabs.py
-"""The agent detail's two tabs — source pins over the Swift.
+"""An agent's page and its four tabs — source pins over the Swift.
 
-`plans/2026-09-06-detail-tabs-terminal-and-summary.md`. The rules themselves
-are tabled in `panel/Tests/BobPanelTests/DetailTabTests.swift`; what this
-file pins is what the Swift tests cannot see: that the phone holds no copy (its
-recorded exception, `AgentScreen`), that nothing about the tab is
-persisted, that a waiting ask is drawn on every tab, and that both panes read
-`TerminalWhereabouts` rather than the literal. The pane's counted literals
-are `ui_counts.EXACT_COUNTS` (`test_ui_counts.py`); the tab bar's layout
-pins retired on 6 Dec 2026 (`plans/2026-12-06-retire-swift-text-pins.md`).
+The rules are tabled in `panel/Tests/BobPanelTests/DetailTabTests.swift`;
+what this file pins is what the Swift tests cannot see: that nothing about
+the tab is persisted, that a waiting ask is drawn on every tab, and that both
+clients read one `TerminalWhereabouts`. The phone draws no tabs (`AgentScreen`).
 """
 
 from __future__ import annotations
@@ -21,39 +17,10 @@ from tests.swift_source import (
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 DETAIL = PANEL / "AgentDetailPane.swift"
-LAYOUT = PANEL / "RailLayout.swift"
 TAB = PANEL / "DetailTab.swift"
 MEMORY = PANEL / "DetailMemory.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
 PHONE_FACTS = ROOT / "ios" / "BobPhone" / "AgentFactsView.swift"
-SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "DetailTabTests.swift"
-
-ENUM = "enum DetailTab: String, CaseIterable {"
-
-
-# --- the rules live in one place, spelled the same on both sides -------------
-
-
-def test_the_rules_are_pure_and_live_in_their_own_file():
-    """Their own file, not `RailLayout.swift`: that file's own pin tables
-    every `static func` it declares against `RailLayoutTests`, and these are
-    tabled in `DetailTabTests` instead."""
-    src = _read(TAB)
-    block = _code(_block(src, ENUM))
-    for needle in ("case details = \"Details\"",
-                   "case card = \"Card\"",
-                   "case terminal = \"Terminal\"",
-                   "static let defaultTab: DetailTab = .details",
-                   "static func tabs(hosted: Bool, carded: Bool) -> [DetailTab]",
-                   "static func showsTabBar(hosted: Bool, carded: Bool = false) -> Bool",
-                   "static func pane(hosted: Bool, tab: DetailTab, carded: Bool = true) -> DetailTab",
-                   "static func terminalAttached(hosted: Bool, tab: DetailTab) -> Bool"):
-        assert needle in block, needle
-    # Rules, not views: this file has never imported SwiftUI and must not
-    # start now, and nothing here spins.
-    assert "import SwiftUI" not in _code(src)
-    assert "ProgressView" not in src
-    assert "DetailTab" not in _read(LAYOUT)
 
 
 def test_the_phone_draws_one_sheet_the_recorded_exception():
@@ -64,15 +31,6 @@ def test_the_phone_draws_one_sheet_the_recorded_exception():
     screen = _code(_read(ROOT / "ios" / "BobPhone" / "AgentScreen.swift"))
     assert "static let buttons: [AgentScreen] = [.conversation, .details]" in screen
     assert "## One sheet, two buttons" in _read(ROOT / "docs" / "phone-contract.md")
-
-
-def test_the_rules_are_tabled_in_swift():
-    src = _read(SWIFT_TESTS)
-    for needle in ("DetailTab.pane(hosted: false, tab: .terminal)",
-                   "DetailTab.terminalAttached(hosted: false, tab: .terminal)",
-                   "DetailTab.allCases.count, 3",
-                   "DetailTab.defaultTab, .details"):
-        assert needle in src, needle
 
 
 # --- the panel ---------------------------------------------------------------
@@ -95,44 +53,24 @@ def test_each_row_reopens_where_it_was_left_and_nothing_is_persisted():
             assert needle not in source, needle
 
 
-def test_a_row_in_an_editor_kept_its_band_on_the_panel():
-    """A row whose terminal is elsewhere keeps the band that raises its own
-    window on Summary; a hosted row draws no terminal band there since the
-    Summary rework (6 Dec 2026) — the Terminal tab sits right above it."""
-    pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
-    assert "ElsewhereTerminalBand(agent: agent, category: category," in pane
-    guard = pane.index("if !agent.ownTerminal {")
-    assert pane.index("DetailTab.terminalAttached(") < guard
-    assert guard < pane.index("ElsewhereTerminalBand(")
-    assert "HostedTerminalBand(" not in pane
-
-
-def test_summary_leads_with_needs_you_then_progress_and_the_card_tab_holds_the_rest():
-    """The Summary rework: the amber Needs you band first (the asks drawn
-    by the stdout pane with its message hidden), then the progress band
-    with the board's estimate, then the last message with its bars handed
-    up, the vitals row and the card's footnote. The Card tab holds the brief,
-    every figure and the collaboration map."""
-    pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
-    body = _block(pane, "var body: some View")
-    card_tab = body.index("== .card,")
-    summary = body.index("} else {", card_tab)
-    card_branch = body[card_tab:summary]
-    for needle in ("CardBriefBand(", "AgentFactsGrid(", "CollaborationView(", "runRails"):
-        assert needle in card_branch, needle
-    rest = body[summary:]
-    order = [rest.index(n) for n in ("part: .hero", "NeedsYouBand(", "AgentProgressBand(",
-                                      "stdout(messageHidden: false, chrome: false, barsAbove: needsYou)",
-                                      "only: AgentFacts.vitals", "CardFootnote(")]
+def test_summary_puts_the_question_first_and_the_card_tab_holds_the_rest():
+    summary = _code(_read(PANEL / "AgentSummary.swift"))
+    left = _block(summary, "private var left: some View")
+    order = [left.index(n) for n in ("asked", "said", "steps")]
     assert order == sorted(order)
-    assert "CollaborationView(" not in rest
-    assert "CardBriefBand(" not in rest
-    gate = _block(pane, "private var needsYou: Bool")
-    assert "guard showsActions else { return false }" in gate
+    body = _block(summary, "var body: some View")
+    # One layout that turns, never two trees: a typed answer is kept.
+    assert "AnyLayout(HStackLayout(" in body and "AnyLayout(VStackLayout(" in body
+    assert body.index("{ left }") < body.index("{ right }") < body.index("AgentVerbBars(")
+    card = _code(_read(PANEL / "AgentCardTab.swift"))
+    for needle in ("CardBriefBand(", "AgentFactsGrid(", "CollaborationView(", "rails()"):
+        assert needle in card, needle
+        if needle != "rails()":
+            assert needle not in summary, needle
 
 
 def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
-    """⌥⌘1 / ⌥⌘2 switch the tabs; Escape's rungs did not move, and the
+    """⌥⌘1 to ⌥⌘4 switch the tabs; Escape's rungs did not move, and the
     monitor reads the chord from one place."""
     main = _code(_read(PANEL / "main.swift"))
     monitor = _code(_read(PANEL / "KeyMonitor.swift"))
@@ -146,34 +84,16 @@ def test_escape_is_unchanged_and_the_tabs_ride_one_chord_rung():
 
 
 def test_a_waiting_ask_is_drawn_on_every_tab():
-    """Whatever tab a session reopens on, its question or permission request
-    is on screen: Details draws the full pane outside any `showsActions`
-    test, both Terminal drawings carry the answer strip under it, and
-    `showsActions` says yes first for an open permission prompt."""
+    """Whatever tab a session reopens on, its question is on screen: Summary
+    leads with it, Chat hands it to the message field's dock, the Terminal
+    wears it as a strip, and Card says it is there with the way to it."""
     pane = _code(_block(_read(DETAIL), "struct AgentDetailPane"))
-    body = _block(pane, "var body: some View")
-    chat = body.index("if terminalUp && showsChat {")
-    raw = body.index("} else if terminalUp {")
-    detached = body.index("} else {", raw)
-    # The chat hands the strip over as its answers, under `showsActions`:
-    # the plain inputs (`CommAnswers`) the chat builds the same bars from.
-    chat_branch = body[chat:raw]
-    assert "answers: showsActions" in chat_branch
-    assert "CommAnswers(" in chat_branch
-    assert chat_branch.index("answers: showsActions") < chat_branch.index("CommAnswers(")
-    # The raw terminal draws the strip above the screen, under `showsActions`.
-    raw_branch = body[raw:detached]
-    assert "if showsActions {" in raw_branch
-    assert raw_branch.index("if showsActions {") < raw_branch.index("stdout(messageHidden: true")
-    # Summary draws the asks in the Needs you band when there are any,
-    # and otherwise leaves them in the whole pane beneath.
-    details = body[detached:]
-    assert "stdout(messageHidden: false, chrome: false, barsAbove: needsYou)" in details
-    assert "if needsYou {" in details
-    assert "stdout(messageHidden: true, chrome: false)" in details
-    gate = _block(pane, "private var showsActions: Bool")
-    first = gate[gate.index("{") + 1:].strip().splitlines()[0].strip()
-    assert first == "if prompt != nil { return true }"
+    assert "ask: ask" in _block(pane, "private func summary(")
+    assert "ask: ask" in _block(pane, "private func cardPage(")
+    assert "answers: CommAnswers(" in _block(pane, "private var chat: some View")
+    terminal = _block(pane, "private func terminal(")
+    assert terminal.index("AgentAskView(") < terminal.index("TerminalPane(")
+    assert "AskModel.ask(session: agent.sessionId, in: client.snapshot)" in pane
 
 
 # --- the phone ---------------------------------------------------------------
@@ -205,7 +125,6 @@ def test_the_disconnect_is_the_view_and_no_new_verb():
 def test_the_contracts_state_the_tab_rule():
     claude = _read(ROOT / "CLAUDE.md")
     assert "TerminalPane fills what is left under the header" not in claude
-    assert "DetailTab" in claude
     contract = _read(ROOT / "docs" / "phone-contract.md")
     assert "## The terminal is a real emulator, and it is the one exception" in contract
     assert "Details" in contract
@@ -238,14 +157,14 @@ def test_terminal_whereabouts_is_one_table_on_both_clients():
 def test_both_detail_panes_read_the_whereabouts_and_never_the_literal():
     """The literal editor wording lives in the table alone: a pane that
     wrote it by hand would draw it for a dead ad-hoc terminal again."""
-    band = _code(_block(_read(DETAIL), "struct ElsewhereTerminalBand: View"))
-    assert "TerminalWhereabouts.of(originBy: agent.originBy, hosted: agent.ownTerminal, tabGone: agent.tabGone," in band
-    assert "terminalApp: agent.terminalApp)" in band
-    assert "whereabouts.label" in band and "whereabouts.hint" in band
-    assert "runs in the editor" not in band
-    assert "find it in the editor yourself" not in band
-    # The jump button is the editor's verb: absent on a gone terminal.
-    assert "if agent.canJump && (whereabouts == .editor || whereabouts == .window) {" in band
+    bar = _code(_read(PANEL / "AgentPaneBar.swift"))
+    where = _block(bar, "static func whereabouts(")
+    assert "originBy: agent.originBy, hosted: agent.ownTerminal," in where
+    assert "tabGone: agent.tabGone, terminalApp: agent.terminalApp" in where
+    facts = _code(_read(PANEL / "AgentSummary.swift"))
+    assert "AgentPaneBar.whereabouts(agent)" in facts and "place.hint" in facts
+    for source in (bar, facts, _code(_read(DETAIL))):
+        assert "runs in the editor" not in source
     phone = _code(_read(PHONE_FACTS))
     phone_view = phone[phone.index("private var elsewhereTerminal"):
                        phone.index("private var elsewhereTerminal") + 2500]

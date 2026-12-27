@@ -1404,9 +1404,11 @@ prompt keeps its name.
   option, or answers it in the person's own words when it matches none (a
   typed line does the same; `docs/transport-contract.md`, *An answer may be the
   person's own words*); his questions sit in one fixed dock
-  (`docs/comm-composer.md`, *The question dock*, *Talk in the Chief Agent's
+  (`docs/comm-composer.md`, *The question dock*, *One microphone in every
   chat*; `docs/phone-contract.md`, *Talk to the Chief Agent*). His answers
-  are words only: nothing is read aloud on either device.
+  are words only: nothing is read aloud on either device. Off duty, his column
+  keeps the message field: writing starts him and the words go in when he is
+  ready (*Messages not sent*).
 - **Persona name.** The capitalised name stands only in
   `CHIEF_PERSONA_FILES` (`test_product_name.py`); the lowercase word stays
   banned everywhere.

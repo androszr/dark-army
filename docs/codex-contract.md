@@ -420,6 +420,6 @@ manual steps are named in `## Work done`, the card is closed, and no flag is
 claimed. Tool availability lasts for the native session lifetime.
 
 Codex rows publish a bounded `interaction_note` explaining replies/questions
-in the original session. Desktop `StdoutPane` and phone `AnswerBox` render it
+in the original session. Desktop `AgentAskView` / `AgentAskNotes` and phone `AnswerBox` render it
 verbatim, replacing their generic cannot-type caption; capabilities remain
 the only authority for controls.

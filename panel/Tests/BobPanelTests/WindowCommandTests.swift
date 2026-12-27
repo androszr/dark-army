@@ -58,6 +58,9 @@ final class WindowCommandTests: XCTestCase {
     func testAGreyedCommandSaysSo() {
         let state = WindowCommandState()
         XCTAssertFalse(state.enabled(.back))
+        XCTAssertFalse(state.enabled(.newestMessage))
+        XCTAssertTrue(WindowCommandState(newestMessage: true).enabled(.newestMessage))
+        XCTAssertEqual(WindowCommands.glyph(.newestMessage), "⌘↓")
         XCTAssertFalse(state.enabled(.needsList))
         XCTAssertFalse(state.enabled(.project(1)))
         XCTAssertTrue(state.enabled(.go(.board)))

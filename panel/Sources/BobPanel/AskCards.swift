@@ -36,6 +36,10 @@ struct AskCard: View {
     /// False where the ask has left the picture: only what was said stays.
     var live = true
     var guardSeconds = 0.5
+    /// Where "Something else…" is written, where the ask takes own words.
+    var ownWords: AgentAskView.OwnWords = .field
+    /// The answer came from a view this card replaces while it waits.
+    var takesKeysOver = false
     var onHold: ((Bool) -> Void)?
     /// Told while "Something else…" is open.
     var onField: ((Bool) -> Void)?
@@ -80,7 +84,7 @@ struct AskCard: View {
         case .held(let said, let since):
             frame { held(said, since: since) }
                 .modifier(LookCardKeys(
-                    keyboard: keyboard && keepsKeys, wantsKeys: true, guardSeconds: 0,
+                    keyboard: keyboard && (keepsKeys || takesKeysOver), wantsKeys: true, guardSeconds: 0,
                     onHold: { cardHolds = $0 },
                     press: { $0.key == .return ? .handled : .ignored }))
         case .sending:
@@ -226,7 +230,7 @@ struct AskCard: View {
             },
             risk: ask.risky ? "Asks once more before it is sent" : nil,
             pick: { choose($0, byKey: false) },
-            writeOwn: ask.takesWords ? { elsewhere() } : nil,
+            writeOwn: writeOwn,
             snooze: ask.canSnooze ? { presses.snooze(ask) } : nil,
             framed: framed, keyboard: keyboard, wantsKeys: wantsKeys,
             guardSeconds: guardSeconds, onHold: { cardHolds = $0 },
@@ -234,8 +238,14 @@ struct AskCard: View {
             corner: corner, below: below)
     }
 
-    private func elsewhere() {
-        if openWord != nil, let open { open(ask) } else { write() }
+    private var writeOwn: (() -> Void)? {
+        guard ask.takesWords else { return nil }
+        if openWord != nil, let open { return { open(ask) } }
+        switch ownWords {
+        case .field: return { write() }
+        case .host(let open): return open
+        case .hidden: return nil
+        }
     }
 
     private func write() {

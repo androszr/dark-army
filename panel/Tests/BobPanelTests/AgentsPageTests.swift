@@ -47,7 +47,7 @@ final class AgentsPageTests: XCTestCase {
         XCTAssertEqual(RailLayout.pane(for: WindowSpot(.sessions, agent: "s")), .detail("s"))
         XCTAssertEqual(PanelView.placeForAgent(from: .sessions, hosted: true), .sessions)
         XCTAssertEqual(PanelUsageRules.screen(
-            dashboardOpen: false, pane: .agents, detailTab: .details,
+            dashboardOpen: false, pane: .agents, detailTab: .summary,
             terminalsMission: false, terminalsGit: false), .agents)
     }
 

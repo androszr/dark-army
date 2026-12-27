@@ -41,7 +41,6 @@ LABELS = (
 #: The view files that draw these verbs, and must read the table.
 READERS = (
     PANEL / "RowBars.swift",
-    PANEL / "ProcessTable.swift",
     PHONE / "AgentDetailView.swift",
     PHONE / "NeedsYouView.swift",
 )

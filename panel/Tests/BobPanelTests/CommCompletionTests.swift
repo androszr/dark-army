@@ -170,12 +170,36 @@ final class CommCompletionTests: XCTestCase {
         XCTAssertEqual(model.items, fivePhrases)
     }
 
-    func testTheFooterSaysSendOnlyForAPhrase() {
-        XCTAssertEqual(CommCompletionPopover.footer(for: phrase("Go", key: "go")),
-                       "\u{2191}\u{2193} choose \u{00B7} \u{23CE} send \u{00B7} esc")
-        let insert = "\u{2191}\u{2193} choose \u{00B7} \u{23CE} insert \u{00B7} esc"
-        XCTAssertEqual(CommCompletionPopover.footer(for: command("/compact")), insert)
-        XCTAssertEqual(CommCompletionPopover.footer(for: nil), insert)
+    @MainActor
+    func testTheFootSaysSendOnlyForAPhraseThatGoes() {
+        var fix = phrase("Fix it", key: "fix")
+        fix.fills = true
+        XCTAssertEqual(CommCompletionPopover.verb(for: phrase("Go", key: "go")), "send")
+        XCTAssertEqual(CommCompletionPopover.verb(for: fix), "insert")
+        XCTAssertEqual(CommCompletionPopover.verb(for: command("/compact")), "insert")
+        XCTAssertEqual(CommCompletionPopover.verb(for: nil), "insert")
+        XCTAssertTrue(CommComplete.accepts(.tab, fix))
+    }
+
+    func testAHeadingStandsWhereANewKindBegins() {
+        let rows = [phrase("Go", key: "go"), phrase("Lineup", key: "lineup"), command("/compact")]
+        XCTAssertEqual(rows.indices.map { CommComplete.heading(rows, at: $0, kind: .slash) },
+                       ["Phrases", nil, "Commands"])
+        XCTAssertEqual(CommComplete.heading([command("a.swift")], at: 0, kind: .file), "Files")
+    }
+
+    /// A word nothing matches is said, and Escape puts that away too.
+    @MainActor
+    func testNoMatchIsSaid() async throws {
+        let model = CommCompletionModel()
+        model.update(text: "/deplo", caret: 6) { _, _ in [] }
+        XCTAssertFalse(model.isEmptyHanded, "not before the read is back")
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(model.isEmptyHanded)
+        XCTAssertEqual(CommComplete.noMatch(try XCTUnwrap(model.trigger)),
+                       "No phrase, command or file matches “/deplo”")
+        model.dismiss()
+        XCTAssertFalse(model.isEmptyHanded)
     }
 
     func testTheChiefAgentsIconIsABriefcaseThatExists() {

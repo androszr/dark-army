@@ -1,129 +1,79 @@
 # Panel window contract
 
-This is the full statement of how `BobPanel` behaves as a macOS window: who
-owns it, how it leaves, where it is placed, how it is sized and scaled, how
-settings are built, and what the keyboard and the pointer do. `CLAUDE.md`
-restates the invariants and names the tests; the argument and the detail live
-here. What the window *draws* — the rail, the board, the inbox, the detail
-pane — is `CLAUDE.md`'s own `### Panel` section.
+This is the full statement of how `BobPanel` behaves as a macOS window: who owns it, how it leaves, where it is placed, how it is sized and scaled, how settings
+are built, and what the keyboard and the pointer do. `CLAUDE.md` restates the invariants and names the tests; the argument and the detail live here. What the
+window *draws* — the rail, the board, the inbox, the detail pane — is `CLAUDE.md`'s own `### Panel` section.
 
 ## Exactly one panel, owned by someone
 
-`Lifecycle.swift` enforces **exactly one panel, owned by someone**: it quits
-when `getppid() == 1` (an orphan still holds `panel.pid` and an SSE slot), a
-`--hidden` instance evicts the pid in `~/.dark-army/panel.pid` (verified
-via `proc_pidpath` first), and EOF on stdin quits when stdin is a **pipe or
-socket** rather than when `--hidden` was passed.
+`Lifecycle.swift` enforces **exactly one panel, owned by someone**: it quits when `getppid() == 1` (an orphan still holds `panel.pid` and an SSE slot), a
+`--hidden` instance evicts the pid in `~/.dark-army/panel.pid` (verified via `proc_pidpath` first), and EOF on stdin quits when stdin is a **pipe or socket**
+rather than when `--hidden` was passed.
 
 ## It can actually leave
 
-`NSApplication.terminate` is a *request*, and with an **attached sheet** AppKit
-bails out above `applicationShouldTerminate`. Two of the four quit paths are
-escalated from outside (`PanelProcess.quit()` follows with `.kill()`,
-`PanelLock.claim` SIGTERMs then SIGKILLs a stale holder); the **orphan
-watchdog has nobody behind it**, so `PanelExit` splits the departure.
+`NSApplication.terminate` is a *request*, and with an **attached sheet** AppKit bails out above `applicationShouldTerminate`. Two of the four quit paths are
+escalated from outside (`PanelProcess.quit()` follows with `.kill()`, `PanelLock.claim` SIGTERMs then SIGKILLs a stale holder); the **orphan watchdog has nobody
+behind it**, so `PanelExit` splits the departure.
 
-`requested` (stdin `quit`, stdin EOF, the app-menu Quit) ends every attached
-sheet first with `NSWindow.endSheet(_:)` — **synchronous** where clearing the
-SwiftUI `.sheet(item:)` binding is not — then asks, with a one-second
-`.common`-mode backstop under `PanelProcess.quit()`'s 2s wait. `now` is the
-watchdog's route: a `Trace` line, `PanelLock.release()` by hand because
-`applicationWillTerminate` will not run, then `_exit`.
+`requested` (stdin `quit`, stdin EOF, the app-menu Quit) ends every attached sheet first with `NSWindow.endSheet(_:)` — **synchronous** where clearing the
+SwiftUI `.sheet(item:)` binding is not — then asks, with a one-second `.common`-mode backstop under `PanelProcess.quit()`'s 2s wait. `now` is the watchdog's
+route: a `Trace` line, `PanelLock.release()` by hand because `applicationWillTerminate` will not run, then `_exit`.
 
-Sheet-detaching is private to `PanelExit` and legal **only** on a path ending
-in process death. An open `NSMenu` starves the main thread and is *not*
-addressed.
+Sheet-detaching is private to `PanelExit` and legal **only** on a path ending in process death. An open `NSMenu` starves the main thread and is *not* addressed.
 
 ## The window's frame
 
-`WindowScaffold` arranges, and decides nothing: a glass sidebar
-(`WindowSidebar`) down the left with the window's three buttons inside its
-top, a toolbar row (`WindowToolbar`), the banners (`WindowBanners`), the
-place's content, the Chief Agent's column and the one held press's Undo
-toast. The window carries an empty unified `NSToolbar` only so the three
-buttons stand level with that row. Its floor is **960 by 600** logical points
-(`WindowLayout`, `PanelPlacement`), and every limit is there: below 1100 the
-column floats over the page (starts closed, never saved, Escape or ⌥⌘0 closes
-it), below 1000 the sidebar folds to icons, and a toolbar narrower than 760
-keeps one ring and drops *More*. A resize redraws the frame only when a limit
-is crossed. Where this section and an older one below disagree about the top
-bar, the project rail or the fleet rail, this one is current.
+`WindowScaffold` arranges, and decides nothing: a glass sidebar (`WindowSidebar`) down the left with the window's three buttons inside its top, a toolbar row
+(`WindowToolbar`), the banners (`WindowBanners`), the place's content, the Chief Agent's column and the one held press's Undo toast. The window carries an empty
+unified `NSToolbar` only so the three buttons stand level with that row. Its floor is **960 by 600** logical points (`WindowLayout`, `PanelPlacement`), and
+every limit is there: below 1100 the column floats over the page (starts closed, never saved, Escape or ⌥⌘0 closes it), below 1000 the sidebar folds to icons,
+and a toolbar narrower than 760 keeps one ring and drops *More*. A resize redraws the frame only when a limit is crossed. Where this section and an older one
+below disagree about the top bar, the project rail or the fleet rail, this one is current.
 
-**One owner of the place.** `WindowNav` holds the spot (`WindowPlace` and the
-opened agent), back and forward (`WindowTrail`, 50 steps, an agent that has
-left is skipped), the column's per-place choice (`chief_column_flips`; an
-older `fleet_rail_hidden` answers for the Dashboard only while the key is
-absent), `sidebar_width` and `sidebar_folded`, all in `panel-position.json`.
-`PanelView`'s old flags are computed from it. The sidebar lists Dashboard,
-Board, Agents, Terminals, Library, the projects, the five agents, then Autopilot
-and History. The window opens on the Dashboard at launch and
-whenever something waits, else where it was (`WindowOpening`).
+**One owner of the place.** `WindowNav` holds the spot (`WindowPlace` and the opened agent), back and forward (`WindowTrail`, 50 steps, an agent that has left
+is skipped), the column's per-place choice (`chief_column_flips`; an older `fleet_rail_hidden` answers for the Dashboard only while the key is absent),
+`sidebar_width` and `sidebar_folded`, all in `panel-position.json`. `PanelView`'s old flags are computed from it. The sidebar lists Dashboard, Board, Agents,
+Terminals, Library, the projects, the five agents, then Autopilot and History. The window opens on the Dashboard at launch and whenever something waits, else
+where it was (`WindowOpening`).
 
-**One coral count.** `NeedsYou` is the only caller of `Inbox.items`, and its
-`count` is the daemon's number (`docs/session-state-contract.md`, *The
-need-you number*), the list's length only on an older daemon; a staff entry
-opens its own conversation; the
-toolbar label and its list, the Dashboard's sidebar badge, the project rows
-and the Dashboard's cell all read it. Lead, Support and Chief rows show a
-hand, never a number.
+**One coral count.** `NeedsYou` is the only caller of `Inbox.items`, and its `count` is the daemon's number (`docs/session-state-contract.md`, *The need-you
+number*), the list's length only on an older daemon; a staff entry opens its own conversation; the toolbar label and its list, the Dashboard's sidebar badge,
+the project rows and the Dashboard's cell all read it. Lead, Support and Chief rows show a hand, never a number.
 
-**One key table.** `WindowCommands` names every window key, its menu and its
-analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
-and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
-⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
-Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
-lets every ⌘ chord through except the line-editing keys, copy, paste and
-select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
-terminal**. Escape climbs one ladder, `RailLayout.escapeRung`: end typing,
-close the list under the coral label (the palette steers its own Escape, and
-a popover of the window closes itself), close the floating column, close the
-open agent, leave a drill, then go Back. It never puts the
-window away. **One press delivers one intent** (`KeyRouter.escapeText`): with a
-caret it ends typing, the next press clears the search on show (the
-Library's, or the Board's on the Board). `RailLayout.pane(for:)` turns the spot into the pane
-`ChiefPlacement` and the usage rules read.
+**One key table.** `WindowCommands` names every window key, its menu and its analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no
+key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column, ⌃⌘S the sidebar, ⌘/ the shortcut sheet, and,
+only while a message field has the caret, ⌥⌘E larger or smaller and ⇧⌘A a file, and, only while a chat is scrolled up, ⌘↓ its newest message
+(`docs/comm-composer.md`). The key monitor, the File, View and Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal lets every ⌘ chord
+through except the line-editing keys, copy, paste and select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a terminal**. Escape climbs one ladder,
+`RailLayout.escapeRung`: end typing, close the list under the coral label (the palette steers its own Escape, and a popover of the window closes itself), close
+the floating column, close the open agent, leave a drill, then go Back. It never puts the window away. **One press delivers one intent**
+(`KeyRouter.escapeText`): with a caret it ends typing, the next press clears the search on show (the Library's, or the Board's on the Board).
+`RailLayout.pane(for:)` turns the spot into the pane `ChiefPlacement` and the usage rules read.
 
-**An agent beside the Board.** On the Board, where the wide pane keeps 420
-points for the board and 480 for the agent, the two stand side by side with a
-draggable divider (`BoardBeside`, width `agent_pane_width`; a double press
-returns 480); everywhere else the agent covers the content. The pane's views
-are one stack in both cases, so the terminal is mounted once and the board is
-never unmounted or disabled; while covered it claims no keys.
+**An agent beside the Board.** On the Board, where the wide pane keeps 420 points for the board and 480 for the agent, the two stand side by side with a
+draggable divider (`BoardBeside`, width `agent_pane_width`; a double press returns 480); everywhere else the agent covers the content. The pane's views are one
+stack in both cases, so the terminal is mounted once and the board is never unmounted or disabled; while covered it claims no keys.
 
-**Closing, asking and leaving.** Closing an agent takes its spot off both
-stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the
-Board with nowhere behind does nothing. The opening rule stands aside when a
-banner, a card, the talk bubble or a menu moved the window while it was away
-(`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses
-that agent's tab, and skips a place whose conversation has closed
-(`WindowNav.isOpen`). One that closes while it is on show, or a Lead's that
-Back returns to, says **This conversation has closed.** with a button to open
-it or the main Lead, and draws no composer
-(`PanelView.conversationClosed`): never another agent's conversation. A refused Chief or Support open is said under the row, or as
-a banner while the sidebar is folded. A picked agent chooses its place before
-the move (`PanelView.placeForAgent`): from a page it opens on the Board, from a
-terminal place on Terminals when its terminal is hosted, else on the Board;
-`routeTerminals` only aims, since it also runs as Back arrives. Widening past 1100 closes the floating
-column. Find anything takes the caret from a hosted terminal and gives it back
-on a plain close. A sheet on the window greys the menus. Full screen puts the
-empty `NSToolbar` away. A quit sends the held press first, for at most 0.7
-seconds (`LastSends`, inside `PanelExit`'s one-second backstop). Before the
-first picture the label says *Connecting…*, never *All clear* or *live*.
+**Closing, asking and leaving.** Closing an agent takes its spot off both stacks (`WindowTrail.close`), and Escape's last rung on the Dashboard or the Board
+with nowhere behind does nothing. The opening rule stands aside when a banner, a card, the talk bubble or a menu moved the window while it was away
+(`WindowNav.noteAway` / `openOnShow`). Back onto an agent's place chooses that agent's tab, and skips a place whose conversation has closed
+(`WindowNav.isOpen`). One that closes while it is on show, or a Lead's that Back returns to, says **This conversation has closed.** with a button to open it or
+the main Lead, and draws no composer (`PanelView.conversationClosed`): never another agent's conversation. A refused Chief or Support open is said under the
+row, or as a banner while the sidebar is folded. A picked agent chooses its place before the move (`PanelView.placeForAgent`): from a page it opens on the
+Board, from a terminal place on Terminals when its terminal is hosted, else on the Board; `routeTerminals` only aims, since it also runs as Back arrives.
+Widening past 1100 closes the floating column. Find anything takes the caret from a hosted terminal and gives it back on a plain close. A sheet on the window
+greys the menus. Full screen puts the empty `NSToolbar` away. A quit sends the held press first, for at most 0.7 seconds (`LastSends`, inside `PanelExit`'s
+one-second backstop). Before the first picture the label says *Connecting…*, never *All clear* or *live*.
 
-**Widths that give way.** A docked column is drawn no wider than leaves the
-toolbar 508 points (never under 260, `WindowLayout.dockedColumn`), the
-toolbar's title is cut last, its search field keeps 170 points and one limit
-ring stays. The column draws the Chief Agent's office from 380 points, so
-his name is whole at the standard 340. The shortcut sheet's groups scroll.
+**Widths that give way.** A docked column is drawn no wider than leaves the toolbar 508 points (never under 260, `WindowLayout.dockedColumn`), the toolbar's
+title is cut last, its search field keeps 170 points and one limit ring stays. The column draws the Chief Agent's office from 380 points, so his name is whole
+at the standard 340. The shortcut sheet's groups scroll.
 
-**An old picture never looks live.** `DaemonClient.link` (`WindowLinkRule`:
-12 seconds unheard and 2 since the window asked) dims the content and the
-column's head and turns the label into *As of 14:02*; nothing is disabled.
-Before the first picture the content says it is connecting. The line under
-the toolbar's title (`WindowToolbar.detail`) says what is shown: *All
-projects · live*, one name, two names joined by *and*, else the number, with
-*· as of 14:02* while silent. A `DaemonClient` nobody started (a test's frame
-drawn off screen) asks port 0, never the running Dark Army.
+**An old picture never looks live.** `DaemonClient.link` (`WindowLinkRule`: 12 seconds unheard and 2 since the window asked) dims the content and the column's
+head and turns the label into *As of 14:02*; nothing is disabled. Before the first picture the content says it is connecting. The line under the toolbar's title
+(`WindowToolbar.detail`) says what is shown: *All projects · live*, one name, two names joined by *and*, else the number, with *· as of 14:02* while silent. A
+`DaemonClient` nobody started (a test's frame drawn off screen) asks port 0, never the running Dark Army.
 
 ## The panel is an ordinary window
 
@@ -154,14 +104,10 @@ picture it claims nothing.
 
 ## A frame per screen
 
-`Placement.swift` holds **a frame per screen** and the board's tick/fold sets:
-`frames`, keyed by `CGDirectDisplayID` holding `[x, y, w, h]`, written with
-the read-merge-write discipline of `board_projects` / `board_folded_lanes`.
-`applyStoredFrame` resolves the screen (anchor hint → the window's own screen
-→ main), takes the stored frame or a centred 0.8-of-visible default, and
-**clamps on every show**. Saves ride a 0.5s coalescing timer off
-`windowDidMove`/`windowDidEndLiveResize`, never `setFrameAutosaveName`. The
-anchor the menu bar sends on `show` picks the *screen*, nothing more.
+`Placement.swift` holds **a frame per screen** and the board's tick/fold sets: `frames`, keyed by `CGDirectDisplayID` holding `[x, y, w, h]`, written with the
+read-merge-write discipline of `board_projects` / `board_folded_lanes`. `applyStoredFrame` resolves the screen (anchor hint → the window's own screen → main),
+takes the stored frame or a centred 0.8-of-visible default, and **clamps on every show**. Saves ride a 0.5s coalescing timer off
+`windowDidMove`/`windowDidEndLiveResize`, never `setFrameAutosaveName`. The anchor the menu bar sends on `show` picks the *screen*, nothing more.
 
 ## Settings is a window with a sidebar, built from one descriptor tree
 
@@ -169,191 +115,113 @@ In full: `docs/settings-window.md`.
 
 ## The keyboard is one reader, and the verbs are one object
 
-↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
-the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
-terminal, the window's chords (*The window's frame*), ⌃Tab / ⌃⇧Tab walk
-the seven views, and
-Escape climbs `RailLayout.escapeRung` (*The window's frame* states the
+↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the terminal,
+the window's chords (*The window's frame*), ⌃Tab / ⌃⇧Tab walk the seven views, and Escape climbs `RailLayout.escapeRung` (*The window's frame* states the
 ladder).
 
-**The letters are one table, read twice** (25 Sep 2026,
-`plans/2026-09-25-usability-accessibility-pass.md`). `TriageKeys.table`
-(`TriageKeys.swift`, Foundation only) maps each character to its
-`TriageIntent` and its word; the monitor performs `TriageKeys.intent(for:)`
-and hands anything the table does not name back to AppKit, and the **?**
-button in the brand bar (or the `?` key) opens the shortcut sheet,
-composed from the same table — a view, never a tooltip (*The palette, the
-sheet and the rail*, below). The words are
-`Verbs.swift`'s, the list the phone shares. **A plain Tab is AppKit's**:
-it walks the keyboard focus between the drawn buttons (Full Keyboard
-Access) and is never consumed; the page walk is ⌃Tab, handled only
-while no text box holds the caret. Stop and Delete are also drawn —
-`StopBar` where `canStop`, `DeleteBar` on an abandoned row, in the
-`StdoutPane` over the same `RowActions` gate — so the arm the letters set
-is visible. **A focused control takes Return and Space**: the Tab-reachable
-controls claim their focus in `FocusedControls` (`KeyboardFocus.swift`), and
-below the terminal and caret guards the monitor performs
-`TriageKeys.handsToControl`, handing the two keys to the control; with
-nothing focused they are Jump and Unfold as before. **One cursor, never
-two**: an arrow (`TriageKeys.endsControlFocus`) clears every claim and takes
-the focus off before it moves the selection, and a selection change clears
-the claims too. `ClaimsKeyboardFocus` is the one writer — it withdraws on
-disappear, and under `keyboardClaimsSuppressed` (the board covered by an
-agent's detail) its control leaves the focus chain and claims nothing, so a
-verb nobody can see is never pressed. An inbox entry and a card tile open
-on Return (a tile on Space too) only while the view itself is focused — on
-this platform Return presses the default button, never a focused one, and a
-child's Return never bubbles into its parent. Pinned by
-`test_panel_keyboard_reach.py`.
+**The letters are one table, read twice** (25 Sep 2026, `plans/2026-09-25-usability-accessibility-pass.md`). `TriageKeys.table` (`TriageKeys.swift`, Foundation
+only) maps each character to its `TriageIntent` and its word; the monitor performs `TriageKeys.intent(for:)` and hands anything the table does not name back to
+AppKit, and the **?** button in the brand bar (or the `?` key) opens the shortcut sheet, composed from the same table — a view, never a tooltip (*The palette,
+the sheet and the rail*, below). The words are `Verbs.swift`'s, the list the phone shares. **A plain Tab is AppKit's**: it walks the keyboard focus between the
+drawn buttons (Full Keyboard Access) and is never consumed; the page walk is ⌃Tab, handled only while no text box holds the caret. Stop and Delete are also
+drawn — `StopBar` where `canStop`, `DeleteBar` on an abandoned row, in the page's last box (`AgentVerbBars`) over the same `RowActions` gate — so the arm the
+letters set is visible. **A focused control takes Return and Space**: the Tab-reachable controls claim their focus in `FocusedControls` (`KeyboardFocus.swift`),
+and below the terminal and caret guards the monitor performs `TriageKeys.handsToControl`, handing the two keys to the control; with nothing focused they are
+Jump and Unfold as before. **One cursor, never two**: an arrow (`TriageKeys.endsControlFocus`) clears every claim and takes the focus off before it moves the
+selection, and a selection change clears the claims too. `ClaimsKeyboardFocus` is the one writer — it withdraws on disappear, and under
+`keyboardClaimsSuppressed` (the board covered by an agent's detail) its control leaves the focus chain and claims nothing, so a verb nobody can see is never
+pressed. An inbox entry and a card tile open on Return (a tile on Space too) only while the view itself is focused — on this platform Return presses the default
+button, never a focused one, and a child's Return never bubbles into its parent. Pinned by `test_panel_keyboard_reach.py`.
 
-**The detail remembers its tab, and ⌥⌘1 / ⌥⌘2 switch it** (6 Dec 2026,
-`plans/2026-12-06-remember-detail-tab.md`). Each session reopens on the tab
-(Summary or Terminal) and the Terminal view (chat or raw) it was last left
-on. The memory is `DetailMemory` (`DetailMemory.swift`): keyed by session
-id, held in the panel process only — never a preference, a file or a
-snapshot key — and pruned when the snapshot stops listing the session, so a
-restart or a `/clear` (a new id) lands on Summary, `DetailTab.defaultTab`,
-which keeps its byte-pinned meaning: where a session with no memory lands.
-The view is stored as the one chosen by hand, not as a flip, so a session
-left raw stays raw when `comm_chat` changes. `PanelView` keeps **two**: the
-Agents detail's and the Terminals view's, whose constant Jump puts every
-session it shows on Terminal and would otherwise rewrite the Agents memory.
-Both are held in `@State` and not observed — a tab press redraws the pane,
-not the panel — and every write assigns only on a change, so a snapshot
-that prunes nothing publishes nothing. The place is derived from the
-session id on every pass, never copied into `@State`, so no frame draws one
-row on another's tab. A Jump still wins (`AgentDetailPane.landing`).
+**One agent, four tabs** (27 Dec 2026, the redesign's step 6b). An agent's page (`AgentDetailPane`) has **Summary, Card, Chat and Terminal**, each only where it
+applies: Card where the session is on a board card, Chat where `DetailTab.readable` (hosted, or a harness whose journal the daemon opens), Terminal where Dark
+Army hosts it. One tab draws no control, and a remembered tab that is no longer offered draws Summary. `DetailTab` is the Mac's own (the phone's page has two
+buttons and keeps its own enum); `TerminalWhereabouts` beside it stays byte-equal.
 
-The old rule — every open lands on Details, nothing remembered, no key —
-had three reasons, and each still holds. Details is where reading starts:
-it still is for every session the person has not left on Terminal. Drawing
-`TerminalPane` *is* the stream and the Mac's claim on the pty's width: it
-still is, and selecting a session left on Terminal now attaches at once and
-quiets its banners while drawn — the consequence of the person's own
-earlier press, intended. Banners follow what is drawn: unchanged. And a
-waiting ask is on every drawing — Details draws the whole `StdoutPane`, both
-Terminal views the answer strip under `showsActions`, which says yes first
-for an open prompt (`test_detail_tabs.py::test_a_waiting_ask_is_drawn_on_every_tab`).
+- **The bar** is `AgentPaneBar`'s words in one of two places: the window's toolbar (`PlaceBar`, filled by `PanelView.agentBar`) when the page is the agent's
+  own, or `AgentPaneRow` on top of the page beside the Board and on the Terminals page. Under `AgentPaneBar.toolbarFits`, or with the sidebar folded, the
+  toolbar keeps the name and the tabs move to the row; the toolbar measures once and tells the page (`DetailMemory.tabsInToolbar`). The title is the card's,
+  else the agent's name; then name, project, where an unhosted terminal is, the state with its wait counted, and the time left only where the board has an
+  estimate.
+- **One question view.** `AgentAskView` draws the ask of `AskModel.ask(session:)` on Summary (first, coral), in the chat above the message field and as a strip
+  over the terminal; Card says the ask is there and leads to it. It keeps no answer: every press is `AskPresses`', with its five seconds of Undo. A question in
+  several parts is one part at a time, read back, then one Send. Where Dark Army cannot type, every option is read only with the way to the terminal; the reply
+  stays there when the channel reaches the agent. A question already there when the page opens is given the keyboard unless somebody types; a permission never
+  is. While it holds it, `KeyRouter.askHeld` hands the ask its own keys (digits, Return) first.
+- **Summary** is two columns from 900 pt, one `AnyLayout` so a written reply survives a resize: the question, the reply, *What … said last* with its report and
+  reviews, and the last five steps (read from the journal on open and when the tool or state changes, no timer); then Progress, This session and Works with.
+  **Card** holds the card, its road, six figures with *All figures*, the collaboration map and how the work got here.
+- **One box of verbs.** `AgentVerbBars` holds Stop, Delete, Rebuild, Low priority, Local model, close, Hide, Open in terminal and Dismiss: last on Summary, in
+  the chat (Stop only once armed, the message field stops a turn), and on Card and Terminal only what is armed. A refusal (`AgentRefusal`) stands under the bar
+  on every tab until it is put away.
+- **Chat reads the journal and never attaches the terminal.** Drawing `TerminalPane` *is* the stream and the Mac's claim on the pty's width, so only the
+  Terminal tab does it.
 
-The keys are **⌥⌘1** (Summary) and **⌥⌘2** (Terminal), `TriageKeys.detailChords`,
-matched by **key code** (18, 19) with ⌘ and ⌥ down and ⌃ and ⇧ up — a
-layout with Shifted digits still works, and `charactersIgnoringModifiers`
-keeps Shift. Not ⌘1 / ⌘2: those are the project rail's (`ProjectRail.numberShortcuts`)
-and the settings window's sections. Not ⌃ digits, which reach a pty as
-control bytes, nor ⌥ digits, which compose. ⌥⌘ together types nothing, so
-the rung sits below the switcher guard and above Escape and the caret
-guards, gated on `KeyRouter.detailTabsShown`, and works with the caret in a
-reply box; inside the terminal branch it is the fifth verdict, `.triage`.
-The tab cells' tooltips and the `?` sheet are drawn from the same list.
-An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
+**The page remembers its tab.** `DetailMemory`: keyed by session id, held in the panel process only — never a preference, a file or a snapshot key — and pruned
+when the snapshot stops listing the session. `PanelView` keeps **two**: the Agents detail's and the Terminals view's, whose constant Jump puts every session it
+shows on Terminal. Neither is observed by the window (`DetailWatch` wraps the toolbar alone), and every write assigns only on a change. The place is derived
+from the session id on every pass, never copied into `@State`, so no frame draws one row on another's tab. A Jump still wins (`AgentDetailPane.landing`).
 
-**The palette, the sheet and the rail** (6 Dec 2026, UI audit B4,
-`plans/2026-12-06-ui-audit-pass.md`; pinned by
-`host/tests/test_mac_keyboard_and_layout.py`).
+The keys are **⌥⌘1** Summary, **⌥⌘2** Card, **⌥⌘3** Chat and **⌥⌘4** Terminal, `TriageKeys.detailChords`, matched by **key code** (18 to 21) with ⌘ and ⌥ down
+and ⌃ and ⇧ up — a layout with Shifted digits still works. Not ⌘ digits (the views), not ⌃ digits, which reach a pty as control bytes, nor ⌥ digits, which
+compose. ⌥⌘ together types nothing, so the rung sits below the switcher guard and above Escape and the caret guards, gated on `KeyRouter.detailTabsShown` (the
+tabs on offer), and works with the caret in a field; inside the terminal branch it is the fifth verdict, `.triage`. The tabs' hover text and the shortcut sheet
+are drawn from the same list. An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
 
-- **⌘K is Find anything and ⌥⌘0 the Chief Agent column**, rows of
-  `WindowCommands.table` like every window key; ⌘J is Next waiting. The
-  monitor's rung sits below the hosted-terminal branch and above the
-  switcher, Escape and caret guards. A hosted terminal lets both through
-  (*The window's frame*).
-- **The palette owns no verb** (`CommandPalette.swift`, Foundation only;
-  `CommandPaletteView`). It lists doors onto verbs the panel already
-  performs, each with the key that does the same: the selected agent's
-  letter verbs, Jump and the ⌥⌘1 / ⌥⌘2 tabs (from `TriageKeys`, listed
-  only while an agent is selected, so Stop and Delete still arm first);
-  the seven views (⌘1…⌘7), the waiting list and the five agent places;
-  the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
-  All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief
-  Agent, the Delivery Agent, Support Agents and the Scout Agent by name, each opening
-  its own conversation (`Action.conversation`); every card (opened in
-  the card window, `openEditor`); and Settings and its nine sections (the
-  `.panelOpenSettings` post carries the section). Every word of the query
-  must match; a title starting with the query sorts first. The monitor's
-  palette rung, **above** the sheet guard, takes ↑ / ↓
-  (wrapping), Return and Escape (`CommandPalette.key`); every other key
-  types. It floats over the frame rather than being a sheet. Before
-  anything is typed it lists the seven views and what was lately chosen
-  (memory only); an empty result names the words typed.
-- **The shortcut sheet** (`ShortcutSheet`) replaced the one-line legend
-  under the bar: `TriageLegend.groups` — **Places, Projects, Agents, Going,
-  Window, On the selected agent** — every key a keycap chip (`KeyCaps`) beside its word at 12pt,
-  each table key named exactly once; Done or Escape closes it.
+**The palette, the sheet and the rail** (6 Dec 2026, UI audit B4, `plans/2026-12-06-ui-audit-pass.md`; pinned by `host/tests/test_mac_keyboard_and_layout.py`).
+
+- **⌘K is Find anything and ⌥⌘0 the Chief Agent column**, rows of `WindowCommands.table` like every window key; ⌘J is Next waiting. The monitor's rung sits
+  below the hosted-terminal branch and above the switcher, Escape and caret guards. A hosted terminal lets both through (*The window's frame*).
+- **The palette owns no verb** (`CommandPalette.swift`, Foundation only; `CommandPaletteView`). It lists doors onto verbs the panel already performs, each with
+  the key that does the same: the selected agent's letter verbs, Jump and the ⌥⌘1 to ⌥⌘4 tabs (from `TriageKeys`, listed only while an agent is selected, so
+  Stop and Delete still arm first); the seven views (⌘1…⌘7), the waiting list and the five agent places; the Map, the column, the sidebar and the sheet; the
+  projects (⌃1…⌃9, All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief Agent, the Delivery Agent, Support Agents and the Scout Agent by name,
+  each opening its own conversation (`Action.conversation`); every card (opened in the card window, `openEditor`); and Settings and its nine sections (the
+  `.panelOpenSettings` post carries the section). Every word of the query must match; a title starting with the query sorts first. The monitor's palette rung,
+  **above** the sheet guard, takes ↑ / ↓ (wrapping), Return and Escape (`CommandPalette.key`); every other key types. It floats over the frame rather than being
+  a sheet. Before anything is typed it lists the seven views and what was lately chosen (memory only); an empty result names the words typed.
+- **The shortcut sheet** (`ShortcutSheet`) replaced the one-line legend under the bar: `TriageLegend.groups` — **Places, Projects, Agents, Going, Window, On the
+  selected agent** — every key a keycap chip (`KeyCaps`) beside its word at 12pt, each table key named exactly once; Done or Escape closes it.
   `TriageLegend.line` stays as the flattened text for VoiceOver and tests.
-- **The Chief Agent column is dragged between 300 and 560pt**
-  (`FleetRailLayout`, `FleetRailDivider`): the hairline has a 7pt grab with
-  the left-right resize cursor, the width moves live and is saved once on
-  release, a double click puts back the standard 340. A width stored up to
-  the old 640 is drawn at 560. The width is kept in `panel-position.json`
-  under the key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`,
-  merge writes beside the frames and folds: an absent, malformed or
-  out-of-bounds width reads as 340, an absent or non-boolean hidden flag
-  as shown, the defaults remove their keys, and an older build ignores
-  both. The map sizes off the drawn width (`EnvironmentValues.fleetRailWidth`).
-  The window's floor still assumes the standard rail; a wider rail takes
-  its room from the board.
-- **A bar button and ⌥⌘0 hide the rail** — the brand bar's `sidebar.right`
-  button beside **?**, its hover naming the chord
-  (`FleetRailLayout.tooltip`), lit while the rail is drawn and dim while it
-  is hidden; hidden, the wide pane takes the room, and `/` (the rail's
-  filter) brings it back.
+- **The Chief Agent column is dragged between 300 and 560pt** (`FleetRailLayout`, `FleetRailDivider`): the hairline has a 7pt grab with the left-right resize
+  cursor, the width moves live and is saved once on release, a double click puts back the standard 340. A width stored up to the old 640 is drawn at 560. The
+  width is kept in `panel-position.json` under the key `fleet_rail_width` and the hidden state under `fleet_rail_hidden`, merge writes beside the frames and
+  folds: an absent, malformed or out-of-bounds width reads as 340, an absent or non-boolean hidden flag as shown, the defaults remove their keys, and an older
+  build ignores both. The map sizes off the drawn width (`EnvironmentValues.fleetRailWidth`). The window's floor still assumes the standard rail; a wider rail
+  takes its room from the board.
+- **A bar button and ⌥⌘0 hide the rail** — the brand bar's `sidebar.right` button beside **?**, its hover naming the chord (`FleetRailLayout.tooltip`), lit
+  while the rail is drawn and dim while it is hidden; hidden, the wide pane takes the room, and `/` (the rail's filter) brings it back.
 
-A local `NSEvent` monitor (`installKeyMonitor`, `KeyMonitor.swift` — an
-extension of `AppDelegate`, split out of `main.swift` on 20 Sep 2026 beside
-`StdinCommands.swift`), not `onKeyPress`; it asks the
-view (`KeyRouter.editing`, published up from `@FocusState`), never
-`panel.firstResponder`. Arm-then-confirm lives in `RowActions`, not the row,
-and moving the selection disarms it. A **confirmed** Stop or Delete enters
-`RowActions.stopping`, which fades the row until the *snapshot* stops listing
-it as live (never on the HTTP 200). The filter appears only above eight rows
-and **overrides a collapsed section**.
+A local `NSEvent` monitor (`installKeyMonitor`, `KeyMonitor.swift` — an extension of `AppDelegate`, split out of `main.swift` on 20 Sep 2026 beside
+`StdinCommands.swift`), not `onKeyPress`; it asks the view (`KeyRouter.editing`, published up from `@FocusState`), never `panel.firstResponder`.
+Arm-then-confirm lives in `RowActions`, not the row, and moving the selection disarms it. A **confirmed** Stop or Delete enters `RowActions.stopping`, which
+fades the row until the *snapshot* stops listing it as live (never on the HTTP 200). The filter appears only above eight rows and **overrides a collapsed
+section**.
 
 ### A focused hosted terminal owns every key
 
-The monitor's terminal branch sits below the sheet, card-window,
-Library-window, pairing-window and settings-window guards and **above every triage rung**,
-gated on `keys.terminalFocused` *or* `TerminalFocus.holdsCaret(window)` — the
-published flag rides a 0.15s poll and cannot be the only test, so AppKit's own
+The monitor's terminal branch sits below the sheet, card-window, Library-window, pairing-window and settings-window guards and **above every triage rung**,
+gated on `keys.terminalFocused` *or* `TerminalFocus.holdsCaret(window)` — the published flag rides a 0.15s poll and cannot be the only test, so AppKit's own
 answer at the instant of the press is the floor underneath it.
 
-**A focused assistant switcher owns its keys too.** The card face's
-`ProviderSwitch` is one focusable group (a roving cursor, ← / → to move it,
-Space or Return to choose, Escape to let go, Tab to leave) and it handles
-those keys itself through `onKeyPress`. The monitor's guard is
-`KeyRouter.controlFocused` — folded by `PanelView` from
-`BoardState.switcherFocused`, **the id of the card whose switcher holds the
-keyboard** (`nil` for none), `searchFocused`'s route with an identity in
-place of a bool — and it sits **below** the terminal guard and **above**
-Escape and the letter verbs, returning the event untouched. It is
-deliberately not `keys.editing`: Escape on `editing` ends typing and the
-next press empties the search, and a focused switcher must not. Every card
-face reports through `noteSwitcherFocus(card:focused:)`: a claim always
-lands, a release lands only from the card holding the slot — a snapshot
-that rebinds or recycles *another* card's tile fires that tile's
-disappearance, and a bool would have been cleared while the focused row
-still drew its ring. The slot is **assigned only when its holder changes**:
-the lazy rows tear tiles down on every scroll step, and an unguarded
-`nil = nil` republished `BoardState` — every tile, row and the panel — once
-per tile scrolled away, the board's scroll stutter
-(`BoardScrollRedrawTests`). The slot is released on the switcher's own Escape, on
-its disappearance, and on every hide of the panel — where
-`AppDelegate.releaseSwitcherFocus` resigns the first responder (guarded on
-the slot being held, so the hosted terminal's caret and a dictation-promoted
-field are never the responder it resigns) and the row's own `onChange`
-clears it; `PanelView`'s by-hand clears are the floor, never the only
-release. The card window and the
-ad-hoc sheet need no guard: the window and sheet guards above already return
-every key. The rule deciding the tiles, the group's spoken value and where the
-cursor may move is `ProviderChoice`, byte-equal on the phone.
+**A focused assistant switcher owns its keys too.** The card face's `ProviderSwitch` is one focusable group (a roving cursor, ← / → to move it, Space or Return
+to choose, Escape to let go, Tab to leave) and it handles those keys itself through `onKeyPress`. The monitor's guard is `KeyRouter.controlFocused` — folded by
+`PanelView` from `BoardState.switcherFocused`, **the id of the card whose switcher holds the keyboard** (`nil` for none), `searchFocused`'s route with an
+identity in place of a bool — and it sits **below** the terminal guard and **above** Escape and the letter verbs, returning the event untouched. It is
+deliberately not `keys.editing`: Escape on `editing` ends typing and the next press empties the search, and a focused switcher must not. Every card face reports
+through `noteSwitcherFocus(card:focused:)`: a claim always lands, a release lands only from the card holding the slot — a snapshot that rebinds or recycles
+*another* card's tile fires that tile's disappearance, and a bool would have been cleared while the focused row still drew its ring. The slot is **assigned only
+when its holder changes**: the lazy rows tear tiles down on every scroll step, and an unguarded `nil = nil` republished `BoardState` — every tile, row and the
+panel — once per tile scrolled away, the board's scroll stutter (`BoardScrollRedrawTests`). The slot is released on the switcher's own Escape, on its
+disappearance, and on every hide of the panel — where `AppDelegate.releaseSwitcherFocus` resigns the first responder (guarded on the slot being held, so the
+hosted terminal's caret and a dictation-promoted field are never the responder it resigns) and the row's own `onChange` clears it; `PanelView`'s by-hand clears
+are the floor, never the only release. The card window and the ad-hoc sheet need no guard: the window and sheet guards above already return every key. The rule
+deciding the tiles, the group's spoken value and where the cursor may move is `ProviderChoice`, byte-equal on the phone.
 
-Inside the branch nothing is decided: `TerminalKeys.verdict(keyCode:flags:
-characters:)` is one pure table — no AppKit event in its signature, so every
-row is a test case without a window
-(`panel/Tests/BobPanelTests/TerminalKeyTests.swift`) — and the monitor only
-performs it. Five verdicts: **`.type`** bytes handed to the view's own
-delegate (`TerminalFocus.send`, the route every other keystroke takes),
-**`.app`** a SwiftTerm method called directly, **`.swiftTerm`** the event
-returned to AppKit, **`.nobody`** consumed and dropped, **`.triage`** an
-intent sent to the view (`KeyRouter.send`).
+Inside the branch nothing is decided: `TerminalKeys.verdict(keyCode:flags: characters:)` is one pure table — no AppKit event in its signature, so every row is a
+test case without a window (`panel/Tests/BobPanelTests/TerminalKeyTests.swift`) — and the monitor only performs it. Five verdicts: **`.type`** bytes handed to
+the view's own delegate (`TerminalFocus.send`, the route every other keystroke takes), **`.app`** a SwiftTerm method called directly, **`.swiftTerm`** the event
+returned to AppKit, **`.nobody`** consumed and dropped, **`.triage`** an intent sent to the view (`KeyRouter.send`).
 
 | Combination | Verdict | Why |
 |---|---|---|
@@ -363,166 +231,92 @@ intent sent to the view (`KeyRouter.send`).
 | ⌥⌫ / ⌥⌦ / ⌥← / ⌥→ | `.type` `ESC DEL` / `ESC d` / `ESC b` / `ESC f` | the four things Option gave as Meta, restored by name |
 | ⌘K | `.type` `^L` | the clear a shell performs itself, so the daemon's emulator sees it and it survives a reattach |
 | ⌘C / ⌘V / ⌘A | `.app(.copy/.paste/.selectAll)` | SwiftTerm's own. `copy` is called **only where `selection.active`** — the Edit menu's `validateUserInterfaceItem` gates it there and calling the method straight bypasses that, and SwiftTerm's `copy(_:)` is unconditional: with no selection it clears the pasteboard and writes an empty string. With no selection this does nothing, exactly as VS Code |
-| ⌥⌘1 / ⌥⌘2 (key codes 18 / 19) | `.triage(.showSummary)` / `.triage(.showTerminal)` | the agent detail's two tabs; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
+| ⌥⌘1 to ⌥⌘4 (key codes 18 to 21) | `.triage(.showSummary)`, `.showCard`, `.showChat`, `.showTerminal` | the tabs of an agent's page; they type nothing at the pty, and are consumed even where no tabs are shown (Lead Agents' column) so they never reach `doCommand` |
 | ⌘⌥O, ⌘⌥← / ⌘⌥→, ⌘X / ⌘Z / ⌘⇧Z / ⌘↑ / ⌘↓ | `.nobody` | ⌘⌥O is SwiftTerm's hidden `optionAsMetaKey` toggle and must never fire by accident; the rest reach `doCommand`'s unhandled-selector print |
 | ⌘W / ⌘M / ⌘H / ⌘Q / ⌘, | `.swiftTerm` | the window's and the app's; ⌘W asks about a tab that can be closed (*The tab row*), else hides the panel, and the pty belongs to the broker |
 | everything else — Escape, Tab, Return, Space, the arrows, every letter, every ⌃ and every ⇧ combination | `.swiftTerm` | SwiftTerm's handling is correct for all of them, and ⇧ is what selects text while an application tracks the mouse (`shiftBypassesMouseReporting`) |
 
-Ordering inside the function is load-bearing: ⇧⏎ / ⌥⏎ first (Shift alone would
-otherwise fall into the unmodified rung), then the ⌥ rows **before** the
-bare-key fall-through, then the ⌘ rows, which require `.command` present and
-`.control` absent — so ⌘⌃← is SwiftTerm's and not ⌘←'s.
+Ordering inside the function is load-bearing: ⇧⏎ / ⌥⏎ first (Shift alone would otherwise fall into the unmodified rung), then the ⌥ rows **before** the bare-key
+fall-through, then the ⌘ rows, which require `.command` present and `.control` absent — so ⌘⌃← is SwiftTerm's and not ⌘←'s.
 
-**ESC CR rather than the kitty keyboard protocol.** Return is not a kitty
-functional key, so `keyDown` falls through to `interpretKeyEvents` →
-`insertNewline:` and the modifier set is empty by the time any encoder sees
-it. Negotiating the protocol is not available either: `vtgrid._csi` drops
-every private-marked CSI whose mark is not `?`, so `CSI = flags u` and
-`CSI > flags u` are never recorded, `Screen.paint()` replays DEC private modes
-alone, and **nothing on Dark Army's pty answers a device query at all** — `vtgrid`
-is pure and performs no I/O — so an assistant's startup `CSI ? u` goes
-unanswered and `keyboardEnhancementFlags` is empty on both sides for the life
-of the session. ESC CR is the sequence the assistants already accept.
+**ESC CR rather than the kitty keyboard protocol.** Return is not a kitty functional key, so `keyDown` falls through to `interpretKeyEvents` → `insertNewline:`
+and the modifier set is empty by the time any encoder sees it. Negotiating the protocol is not available either: `vtgrid._csi` drops every private-marked CSI
+whose mark is not `?`, so `CSI = flags u` and `CSI > flags u` are never recorded, `Screen.paint()` replays DEC private modes alone, and **nothing on Dark Army's
+pty answers a device query at all** — `vtgrid` is pure and performs no I/O — so an assistant's startup `CSI ? u` goes unanswered and `keyboardEnhancementFlags`
+is empty on both sides for the life of the session. ESC CR is the sequence the assistants already accept.
 
-**Option composes; it is not Meta.** `TerminalLook.apply(to:)` sets
-`optionAsMetaKey = false` (SwiftTerm defaults it true) and is re-asserted from
-`Coordinator.attach(session:)`, matching Terminal.app and VS Code's
-`terminal.integrated.macOptionIsMeta` default, so a Polish or
-German layout types its own characters. There is deliberately **no preference
-and no settings row** for it (the cyber cursor's switch, below, is the pane's
-one preference): `SettingsMenuModel.rows` is the settings window's only
-inventory and a key can never be renamed.
+**Option composes; it is not Meta.** `TerminalLook.apply(to:)` sets `optionAsMetaKey = false` (SwiftTerm defaults it true) and is re-asserted from
+`Coordinator.attach(session:)`, matching Terminal.app and VS Code's `terminal.integrated.macOptionIsMeta` default, so a Polish or German layout types its own
+characters. There is deliberately **no preference and no settings row** for it (the cyber cursor's switch, below, is the pane's one preference):
+`SettingsMenuModel.rows` is the settings window's only inventory and a key can never be renamed.
 
-**The hosted terminal wears the cyber cursor.** A port of the MIT
-ghostty-cursor-fx "cyber" effect (credited in `CyberCursor.swift` and
-`THIRD_PARTY_NOTICES.md`). `CyberCursorOverlay` is a transparent `NSView`
-above `PaneTerminalView`: `hitTest` nil, rect-scoped invalidation only. It
-paints the green block, a decrypt over a typed letter's cell and two
-episodes, **Enter** (rain through the input box, found on the character grid
-once per episode; `CyberGeometry` replicates SwiftTerm's internal cell maths)
-and **done** (two sweeps that meet). **Triggers:** the local Enter
-(`noteInput`, the whole frame before a paste is chunked; CR, never ESC CR) and
-the snapshot's bucket hop (`Agents.row(session:)`: into `running` is Enter,
-out of it to `waiting`/`sleeping` is done); a local Enter mutes the hop for
-3 s. **`CyberScheduler`:** 1/60 s in an episode, 1/15 s within 30 s of
-activity, no timer when hidden or covered (`GraceCover`), scrolled back
-(normal buffer; the alternate screen reports 0), quiet or under Reduce
-Motion, which leaves a still block. Hidden output never wakes it. **Switch:**
-`cyber_cursor` (on, never renamed, panel-only, off `PHONE_PREFERENCES`), one
-row under General, **Hosted terminal**; off restores the pale caret via
-`TerminalLook.applyCaret`, apart from `apply(to:)` so its pins hold.
+**The hosted terminal wears the cyber cursor.** A port of the MIT ghostty-cursor-fx "cyber" effect (credited in `CyberCursor.swift` and
+`THIRD_PARTY_NOTICES.md`). `CyberCursorOverlay` is a transparent `NSView` above `PaneTerminalView`: `hitTest` nil, rect-scoped invalidation only. It paints the
+green block, a decrypt over a typed letter's cell and two episodes, **Enter** (rain through the input box, found on the character grid once per episode;
+`CyberGeometry` replicates SwiftTerm's internal cell maths) and **done** (two sweeps that meet). **Triggers:** the local Enter (`noteInput`, the whole frame
+before a paste is chunked; CR, never ESC CR) and the snapshot's bucket hop (`Agents.row(session:)`: into `running` is Enter, out of it to `waiting`/`sleeping`
+is done); a local Enter mutes the hop for 3 s. **`CyberScheduler`:** 1/60 s in an episode, 1/15 s within 30 s of activity, no timer when hidden or covered
+(`GraceCover`), scrolled back (normal buffer; the alternate screen reports 0), quiet or under Reduce Motion, which leaves a still block. Hidden output never
+wakes it. **Switch:** `cyber_cursor` (on, never renamed, panel-only, off `PHONE_PREFERENCES`), one row under General, **Hosted terminal**; off restores the pale
+caret via `TerminalLook.applyCaret`, apart from `apply(to:)` so its pins hold.
 
-**Classic look.** Chrome is Liquid Glass on macOS 26 (`Glass.swift`: one
-helper, smoked glass, never glass on glass); `classic_look` (off, never
-renamed, panel-only, off `PHONE_PREFERENCES` and the proposable settings),
-one row under General, draws every glass call as the opaque Signal look it
-was, as do Reduce Transparency and macOS 14. Every window's root sets
-`signalGlassAllowed` through `.signalLook(client)`.
+**Classic look.** Chrome is Liquid Glass on macOS 26 (`Glass.swift`: one helper, smoked glass, never glass on glass); `classic_look` (off, never renamed,
+panel-only, off `PHONE_PREFERENCES` and the proposable settings), one row under General, draws every glass call as the opaque Signal look it was, as do Reduce
+Transparency and macOS 14. Every window's root sets `signalGlassAllowed` through `.signalLook(client)`.
 
-**A click claims the caret.** AppKit does not promote a plain `NSView` on
-click and SwiftTerm's `mouseDown` never asks, so once the caret left the pane
-nothing brought it back. `PaneTerminalView` overrides `mouseDown` — calling
-`makeFirstResponder` **before** `super`, because a click inside an application
-tracking the mouse is forwarded as a report and returns early — and
-`viewDidMoveToWindow`, plus a `NSWindow.didBecomeKeyNotification` observer in
-`Coordinator.startFocusWatch()` torn down in `shutdown()`. All three ask
-`TerminalKeys.claimsCaret(paneAttached:windowIsKey:currentIsTerminal:
-currentIsEditable:)`, whose last clause is what stops this becoming a theft in
-the other direction: a reply field or the board's search box keeps a caret a
-person put there. `keyDown` is `public` and not `open`, so it is **not**
-overridden; the monitor is the seam.
+**A click claims the caret.** AppKit does not promote a plain `NSView` on click and SwiftTerm's `mouseDown` never asks, so once the caret left the pane nothing
+brought it back. `PaneTerminalView` overrides `mouseDown` — calling `makeFirstResponder` **before** `super`, because a click inside an application tracking the
+mouse is forwarded as a report and returns early — and `viewDidMoveToWindow`, plus a `NSWindow.didBecomeKeyNotification` observer in
+`Coordinator.startFocusWatch()` torn down in `shutdown()`. All three ask `TerminalKeys.claimsCaret(paneAttached:windowIsKey:currentIsTerminal:
+currentIsEditable:)`, whose last clause is what stops this becoming a theft in the other direction: a reply field or the board's search box keeps a caret a
+person put there. `keyDown` is `public` and not `open`, so it is **not** overridden; the monitor is the seam.
 
-**And dictation may not take it.** `DictationFocus.promote` refuses
-(`mayPromote(currentIsTerminal:currentIsEditable:)`) while a terminal holds
-the caret, and its `.flagsChanged` monitor promotes only for the *recorded*
-push-to-talk modifier (`isShortcutModifier`), never for every modifier down.
-The old behaviour was the whole fault: `firstEditableTextView` skips only
-`isHiddenOrHasHiddenAncestor` and the board under the detail sits at **opacity
-0**, so pressing Shift to type a capital letter moved the caret into the
-board's search field and every letter after it was read as a triage verb.
+**And dictation may not take it.** `DictationFocus.promote` refuses (`mayPromote(currentIsTerminal:currentIsEditable:)`) while a terminal holds the caret, and
+its `.flagsChanged` monitor promotes only for the *recorded* push-to-talk modifier (`isShortcutModifier`), never for every modifier down. The old behaviour was
+the whole fault: `firstEditableTextView` skips only `isHiddenOrHasHiddenAncestor` and the board under the detail sits at **opacity 0**, so pressing Shift to
+type a capital letter moved the caret into the board's search field and every letter after it was read as a triage verb.
 
-**`.app` and `.nobody` both need a terminal that is really there.** The
-branch is entered on the poll *or* `holdsCaret`, so for up to 150 ms after the
-caret leaves the pane the flag is still true; all three arms hand the event
-back when `TerminalFocus.terminal(in:)` is nil, so ⌘X / ⌘Z are not taken away
-from the field that now has the caret.
+**`.app` and `.nobody` both need a terminal that is really there.** The branch is entered on the poll *or* `holdsCaret`, so for up to 150 ms after the caret
+leaves the pane the flag is still true; all three arms hand the event back when `TerminalFocus.terminal(in:)` is nil, so ⌘X / ⌘Z are not taken away from the
+field that now has the caret.
 
-**The OSC-52 clipboard *read* is deliberately unanswered.**
-`Coordinator.clipboardRead` returns nil. SwiftTerm's `oscClipboard` answers a
-bare `ESC ] 52 ; c ; ?` by base64-ing the delegate's answer back **up the pty,
-onto the input line**, and the trigger is output the pty printed — a `cat` of
-an untrusted file, a diff, a stray `printf` — not a gesture a person made. So
-answering would hand the whole system clipboard, passwords and tokens
-included, to whatever is running, with no prompt and no log line. Terminal.app
-does not implement the read, VS Code does not, and iTerm2 requires opt-in, so
-answering is *more* permissive than all three parity targets; the phone's
-identical delegate agrees. The **write** half (`clipboardCopy`) stays, and it
-is **not** free: it is reachable from pty output by the same route, so an agent
-printing `ESC ] 52 ; c ; <base64>` replaces the person's clipboard silently.
-It is kept because it is the direction a person still has to act on — the
-substituted text does nothing until they paste it — and because it is what
-this pane has always done; gating it behind a preference is its own change,
-not this one. ⌘V never comes this way at all: `TerminalView.paste(_:)` reads
-`NSPasteboard.general` itself, on a keystroke.
+**The OSC-52 clipboard *read* is deliberately unanswered.** `Coordinator.clipboardRead` returns nil. SwiftTerm's `oscClipboard` answers a bare `ESC ] 52 ; c ;
+?` by base64-ing the delegate's answer back **up the pty, onto the input line**, and the trigger is output the pty printed — a `cat` of an untrusted file, a
+diff, a stray `printf` — not a gesture a person made. So answering would hand the whole system clipboard, passwords and tokens included, to whatever is running,
+with no prompt and no log line. Terminal.app does not implement the read, VS Code does not, and iTerm2 requires opt-in, so answering is *more* permissive than
+all three parity targets; the phone's identical delegate agrees. The **write** half (`clipboardCopy`) stays, and it is **not** free: it is reachable from pty
+output by the same route, so an agent printing `ESC ] 52 ; c ; <base64>` replaces the person's clipboard silently. It is kept because it is the direction a
+person still has to act on — the substituted text does nothing until they paste it — and because it is what this pane has always done; gating it behind a
+preference is its own change, not this one. ⌘V never comes this way at all: `TerminalView.paste(_:)` reads `NSPasteboard.general` itself, on a keystroke.
 
-**Paste is chunked, not refused.** `Coordinator.send` splits outgoing bytes
-with `TerminalKeys.chunks` at `frameLimit` (128 KiB) — under the daemon's
-`TERMINAL_MAX_RAW_BYTES` (256 KiB), which refuses an over-long raw write
-whole. Order holds because `TerminalStreamConnection` serialises every write
-on its own queue; it is still one socket and still no drain wait. Bracketed
-paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
+**Paste is chunked, not refused.** `Coordinator.send` splits outgoing bytes with `TerminalKeys.chunks` at `frameLimit` (128 KiB) — under the daemon's
+`TERMINAL_MAX_RAW_BYTES` (256 KiB), which refuses an over-long raw write whole. Order holds because `TerminalStreamConnection` serialises every write on its own
+queue; it is still one socket and still no drain wait. Bracketed paste survives a reattach because `Screen.paint()` re-emits `\x1b[?2004h`.
 
-**A dropped file types its path**, as in Terminal.app and VS Code's
-terminal, by **one rule on both routes**: a hosted terminal
-(`PaneTerminalView`: a session's Terminal tab, a card's run, Lead
-Agents) and the Comm chat's input (`CyberNSTextView` and the dock around
-it, through `CommDrop`, which asks `TerminalDrop` for every step). Each path
-is backslash-escaped outside `[A-Za-z0-9/._-+,:@%]` and non-ASCII letters
-(`TerminalDrop.escaped`), single-quoted whole when it holds a control
-character, several joined by a space. **A file inside the session's own
-folder is named relative to it** (`TerminalDrop.named`, against the agent
-row's `cwd`, decoded verbatim and `""` when absent): `src/a.swift`, with
-`./` before a name starting with `-` or `+`. Everything else keeps its full path:
-no folder known, the folder itself, a sibling sharing only the start of its
-name, a file anywhere else (a card run's folder is its worktree, so the main
-checkout's copy is *outside* it) and **a picture** (`png`, `jpg`, `jpeg`,
-`gif`, `webp`), so a Claude session attaches it. The terminal types one
-trailing space; dropped text that is not a file is typed as it is. Picture
-data with no file behind it (out of a browser or a preview window) is
-written as a PNG among the drop copies below (`TerminalDrop.stageImage`) —
-on the drop, never the hover — and typed by its full path.
-The bytes are wrapped in bracketed-paste markers when the program turned
-bracketed paste on — how Claude Code recognises a dragged image path — and
-go through the pane's own `send`, so chunking, the reconnect note and the
-exited guard all apply. **A drop never presses Enter**:
-`TerminalDrop.bytes` returns `nil`, and nothing is typed, when the text holds
-an `ESC` (it could close the fence early) or, while the program reads
-unfenced keys, any control character but tab (a line break is Enter; the
-daemon's `TERMINAL_CONTROL_REFUSAL` rule) — so multi-line text dropped on
-such a program types nothing at all. A dropped regular file
-inside a folder macOS guards per app (Desktop, Documents, Downloads,
-Pictures, Movies, Music, iCloud Drive) is typed as a **copy**: the assistant
-runs under Dark Army's terminal host, which holds no grant to those folders,
-so the original path reaches it as "Operation not permitted". On the drop
-(never the hover) the panel, which may read what the person dropped on it,
-copies the file to `dark-army-drops/<uuid>/` (`0o700`) in its own temporary
-folder and types that path, which keeps its full path; a file in a git work
-tree under such a folder is not copied, so its edits land in the real file.
-A folder, a file over 25 MiB (`TerminalDrop.stageMaxBytes`) or a failed copy
-types the original path; copies older than a day are swept on the next
-drop. **The chat differs in one thing, for the phone**: a picture is copied
-into Dark Army's attachments folder instead (`CommDrop.pictureExtensions`,
-the image kinds cards may carry), which the phone's thumbnails are served
-from; every other file is named in place, never copied there. Over the
-field a drop lands at the drop point; anywhere else on the dock it lands at
-the caret the field last had (`CommDrop.inserting`, the end when it has had
-none), a space either side where a word would touch it (`CommDrop.spaced`).
-The chat's drop only edits the draft; only the person's Send leaves the
-panel. **The card window's file rows drag as files**: its attachments and
-its Referenced files offer the file's URL (`PanelFileDrag.provider`; an
-empty provider for an empty or missing path), so they drop on a terminal or
-the chat exactly as from Finder. `TerminalDropTests`,
-`CommComposerSupportTests` and `PanelFileDragTests` table it.
+**A dropped file types its path**, as in Terminal.app and VS Code's terminal, by **one rule on both routes**: a hosted terminal (`PaneTerminalView`: a session's
+Terminal tab, a card's run, Lead Agents) and the Comm chat's input (`CyberNSTextView` and the dock around it, through `CommDrop`, which asks `TerminalDrop` for
+every step). Each path is backslash-escaped outside `[A-Za-z0-9/._-+,:@%]` and non-ASCII letters (`TerminalDrop.escaped`), single-quoted whole when it holds a
+control character, several joined by a space. **A file inside the session's own folder is named relative to it** (`TerminalDrop.named`, against the agent row's
+`cwd`, decoded verbatim and `""` when absent): `src/a.swift`, with `./` before a name starting with `-` or `+`. Everything else keeps its full path: no folder
+known, the folder itself, a sibling sharing only the start of its name, a file anywhere else (a card run's folder is its worktree, so the main checkout's copy
+is *outside* it) and **a picture** (`png`, `jpg`, `jpeg`, `gif`, `webp`), so a Claude session attaches it. The terminal types one trailing space; dropped text
+that is not a file is typed as it is. Picture data with no file behind it (out of a browser or a preview window) is written as a PNG among the drop copies below
+(`TerminalDrop.stageImage`) — on the drop, never the hover — and typed by its full path. The bytes are wrapped in bracketed-paste markers when the program
+turned bracketed paste on — how Claude Code recognises a dragged image path — and go through the pane's own `send`, so chunking, the reconnect note and the
+exited guard all apply. **A drop never presses Enter**: `TerminalDrop.bytes` returns `nil`, and nothing is typed, when the text holds an `ESC` (it could close
+the fence early) or, while the program reads unfenced keys, any control character but tab (a line break is Enter; the daemon's `TERMINAL_CONTROL_REFUSAL` rule)
+— so multi-line text dropped on such a program types nothing at all. A dropped regular file inside a folder macOS guards per app (Desktop, Documents, Downloads,
+Pictures, Movies, Music, iCloud Drive) is typed as a **copy**: the assistant runs under Dark Army's terminal host, which holds no grant to those folders, so the
+original path reaches it as "Operation not permitted". On the drop (never the hover) the panel, which may read what the person dropped on it, copies the file to
+`dark-army-drops/<uuid>/` (`0o700`) in its own temporary folder and types that path, which keeps its full path; a file in a git work tree under such a folder is
+not copied, so its edits land in the real file. A folder, a file over 25 MiB (`TerminalDrop.stageMaxBytes`) or a failed copy types the original path; copies
+older than a day are swept on the next drop. **The chat differs in one thing, for the phone**: a picture is copied into Dark Army's attachments folder instead
+(`CommDrop.pictureExtensions`, the image kinds cards may carry), which the phone's thumbnails are served from; every other file is named in place, never copied
+there. Over the field a drop lands at the drop point; anywhere else on the dock it lands at the caret the field last had (`CommDrop.inserting`, the end when it
+has had none), a space either side where a word would touch it (`CommDrop.spaced`). The chat's drop only edits the draft; only the person's Send leaves the
+panel. **The card window's file rows drag as files**: its attachments and its Referenced files offer the file's URL (`PanelFileDrag.provider`; an empty provider
+for an empty or missing path), so they drop on a terminal or the chat exactly as from Finder. `TerminalDropTests`, `CommComposerSupportTests` and
+`PanelFileDragTests` table it.
 
 ## Card verbs and one confirmation rule
 
@@ -632,13 +426,10 @@ after the title.
 
 ## The user sizes the window; content scrolls inside it
 
-`PanelMetrics` sizes drawn bands from constants; the old popover's `Layout`
-and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the
-window from the window. The Chief column is 340 logical
-points by default and dragged between 300 and 560 (above); the board's columns
-share the remaining pane (`BoardColumnsRule`, below);
-ordinary-width usability and native accessibility still require observation
-(see [R24 protocol](research/r24-desktop-usability-protocol.md)).
+`PanelMetrics` sizes drawn bands from constants; the old popover's `Layout` and `bodyHeight` window arithmetic are gone. No `GeometryReader` may size the window
+from the window. The Chief column is 340 logical points by default and dragged between 300 and 560 (above); the board's columns share the remaining pane
+(`BoardColumnsRule`, below); ordinary-width usability and native accessibility still require observation (see [R24
+protocol](research/r24-desktop-usability-protocol.md)).
 
 ## One scale grows the whole window
 
@@ -676,18 +467,13 @@ Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by `host/
 
 ## The pointer is an affordance too
 
-`Cursor.swift`: `.clickable()` is a transparent overlay owning a
-`.cursorUpdate` **tracking area** — not `onHover` + `NSCursor.push()/pop()`,
-which leaks here. The overlay's `hitTest` returns nil. Only drawn controls get
-it.
+`Cursor.swift`: `.clickable()` is a transparent overlay owning a `.cursorUpdate` **tracking area** — not `onHover` + `NSCursor.push()/pop()`, which leaks here.
+The overlay's `hitTest` returns nil. Only drawn controls get it.
 
 ## A refining card's window says what its tile says
 
-`CardWindowView.statusSection` draws `BoardCard.refiningLine` (the tile's
-words, one rule, off the daemon's `refine_state` alone, no optimistic press)
-with the refining caret, then `batchPlanningLine`; the unplanned note is
-the line under the top row, once. Pinned by
-`host/tests/test_card_window_refining_status.py`.
+`CardWindowView.statusSection` draws `BoardCard.refiningLine` (the tile's words, one rule, off the daemon's `refine_state` alone, no optimistic press) with the
+refining caret, then `batchPlanningLine`; the unplanned note is the line under the top row, once. Pinned by `host/tests/test_card_window_refining_status.py`.
 
 ## The Agents page
 
@@ -730,19 +516,12 @@ Agents terminal?` / *Its conversation ends. This cannot be undone.* (a confirmat
 *Close terminal…*. End confirms inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id,
 session, alive and opened-at, never a handle; Send goes to the chosen tab.
 
-**The Delivery Agent** has one tab and its own row under Agents
-(`WindowPlace.delivery`, ⇧⌘D): no + and no ×.
-**The Delivery Agent and the Scout Agent have the Chief Agent's window**: the
-conversation in the middle, or one line and an Open button while the agent is
-not running (`StandingPlace`), and a side panel in the Chief column's slot
-(`AgentSidePanel.swift`): the steps of the work (`DeliveryStrip`, the `factory`
-section), or the Scouting page with its search, Refresh and freshness in the
-panel's header. The button, ⌥⌘0, the widths, the floating form and what is
-remembered (`chief_column_flips`) are the column's own; it is closed at first.
-A press that names Scouting opens it. ⌘⏎ presses the page's button only while
-the panel is open and neither the message field nor the terminal has the
-keyboard. Above the message field one quiet line says the Chief Agent is the
-better way, with **Ask the Chief Agent**; it stops nothing.
+**The Delivery Agent** has one tab and its own row under Agents (`WindowPlace.delivery`, ⇧⌘D): no + and no ×. **The Delivery Agent and the Scout Agent have the
+Chief Agent's window**: the conversation in the middle, or one line and an Open button while the agent is not running (`StandingPlace`), and a side panel in the
+Chief column's slot (`AgentSidePanel.swift`): the steps of the work (`DeliveryStrip`, the `factory` section), or the Scouting page with its search, Refresh and
+freshness in the panel's header. The button, ⌥⌘0, the widths, the floating form and what is remembered (`chief_column_flips`) are the column's own; it is closed
+at first. A press that names Scouting opens it. ⌘⏎ presses the page's button only while the panel is open and neither the message field nor the terminal has the
+keyboard. Above the message field one quiet line says the Chief Agent is the better way, with **Ask the Chief Agent**; it stops nothing.
 
 **A tab can be renamed on the Mac and the name shows on the phone**: right-click, *Rename…* turns it into a field
 (Return or clicking away keeps, Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the name in the Lead Agents record
@@ -756,13 +535,12 @@ its own session's row, asks, `visible` and the dictation flag, published only wh
 and at once on send, on leaving the chat and on `PanelExit`. Both Markdown parses are memoised by source (`Markdown.blocks` / `inline`, `NSCache`, both copies).
 `CommChatRedrawTests` pins the counts.
 
-**The answer bars observe no client** (7 Dec 2026, `plans/2026-12-07-answer-bars-own-agent-only.md`). `StdoutPane`, `MultiQuestionAnswer` and every bar in
-`RowBars.swift` hold the client for presses only (`let client`) and read dictation and rebuild from `client.answerBars` (`AnswerBarBox`, fed from `context`'s
-`didSet`, published only when a fact moved). `StdoutPane` is `Equatable` on a `CommAnswers` built from its own fields (the row's clocks and meters left out,
-closures excluded) plus `messageHidden`, `chrome`, `barsAbove` and the client's identity, and each caller applies `.equatable()`, so a frame about another agent
-redraws no bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop, as `pruneStopping` and `pruneWrapping` already did.
-`AnswerBarRedrawTests` pins the counts. A view's first frames may redraw until SwiftUI has built its comparison plan; tests build it at once
-(`docs/machine-load.md`).
+**The answer bars observe no client** (7 Dec 2026, `plans/2026-12-07-answer-bars-own-agent-only.md`). `AgentVerbBars` and every bar in `RowBars.swift` hold the
+client for presses only (`let client`) and read dictation and rebuild from `client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published only
+when a fact moved). `AgentVerbBars` is `Equatable` on `CommAnswers.steady` (the row's clocks and meters left out, closures excluded) and the client's identity,
+and each caller applies `.equatable()`, so a frame about another agent redraws no bar. `RowActions.pruneSending` and `pruneAnswered` publish only a real drop,
+as `pruneStopping` and `pruneWrapping` already did. `AnswerBarRedrawTests` pins the counts. A view's first frames may redraw until SwiftUI has built its
+comparison plan; tests build it at once (`docs/machine-load.md`).
 
 ## One state mark
 
@@ -918,8 +696,8 @@ committed. Where the end comes to them (room opening below), the scroll view may
 those sizes (`CommPlaceKeeper.whenSettled`) and is dropped when the end is still out of reach at them, when they scroll, or on a release. That arrival is only
 the quick way: **where the chat rests decides**. After each settle a reader who rests within reach of the end, or whose own last move reached it
 (`CommChat.reachedEnd`, `CommChat.restsAtEnd`, `CommPlaceKeeper.confirmRest`), counts as at the bottom, so the button and its count go and, where the end has
-moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button over the lower edge (`↓ Newest` / `↓ n new`, `comm_newest_pressed`) takes them
-to the newest; their own send and a session change go there too (`ChatHoldsStillTests`).
+moved on since, the chat follows. macOS 14 keeps the foot row's signal. A button on the line above the message field (`↓ Newest` / `↓ n new`,
+`comm_newest_pressed`) or ⌘↓ takes them to the newest; their own send and a session change go there too (`ChatHoldsStillTests`).
 
 ## The Queue column
 
@@ -978,39 +756,31 @@ A right- or ⌃-click on the strip opens it (`StripMenuWindowController`; `Strip
 points wide under the item on its own screen, scrolling inside when it is taller than the room. It is a non-activating panel
 that can be key, so the app in front stays in front. The left click is unchanged.
 
-**What stands in it.** "2 need you" or "All clear"; the first three entries of `NeedsYou.waiting(in:)` as `AskCard`s, whole,
-and "Show all 5" for the rest; who works, with the daemon's own estimate where there is one; the toolbar's rings, which open
-the window with the limits; Show Dark Army, Settings…, the hour's pause for notifications (it says "until 15:20" once the
-menu bar app has answered), Quit, and *Stop everything…*, which arms first
-(`docs/kill-switch.md`). It has no text field: "Something else…" and whatever cannot be answered here open that entry in the
-window (`NeedsYouDoor`, kept until the window has its first live picture). **It never says "All clear" from an old
-picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…", and after five seconds why not, with Try
-again.
+**What stands in it.** "2 need you" or "All clear"; the first three entries of `NeedsYou.waiting(in:)` as `AskCard`s, whole, and "Show all 5" for the rest; who
+works, with the daemon's own estimate where there is one; the toolbar's rings, which open the window with the limits; Show Dark Army, Settings…, the hour's
+pause for notifications (it says "until 15:20" once the menu bar app has answered), Quit, and *Stop everything…*, which arms first (`docs/kill-switch.md`). It
+has no text field: "Something else…" and whatever cannot be answered here open that entry in the window (`NeedsYouDoor`, kept until the window has its first
+live picture). **It never says "All clear" from an old picture**: until the stream brings one (`DaemonClient.live`) it says "Loading…", and after five seconds
+why not, with Try again.
 
-**Answering** is `AskPresses`' and nothing else: the same wait, the same check before it goes, the same words when it is
-refused. Digits mark, Return sends what is marked, ⌘Z takes back. A permission has the keyboard only when the person gives it.
-Escape closes the menu and never denies.
+**Answering** is `AskPresses`' and nothing else: the same wait, the same check before it goes, the same words when it is refused. Digits mark, Return sends what
+is marked, ⌘Z takes back. A permission has the keyboard only when the person gives it. Escape closes the menu and never denies.
 
-**Closing never drops an answer.** Escape, a click elsewhere, a Space change, a row that leads away, a second right-click,
-`hide()`, the red button and Quit all go through one `close()`. A click on the strip is not "elsewhere": its own line
-arrives a moment later. A press still held stays held and is told to the menu bar app (`held_press`: an id, the words already
-shown, the session), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended` takes the
-notification down or, for a refusal, says so in one. Opened again, the menu takes the notification back and shows the Undo
-itself. The words are never logged. A panel that dies with a press held is said to have lost it.
+**Closing never drops an answer.** Escape, a click elsewhere, a Space change, a row that leads away, a second right-click, `hide()`, the red button and Quit all
+go through one `close()`. A click on the strip is not "elsewhere": its own line arrives a moment later. A press still held stays held and is told to the menu
+bar app (`held_press`: an id, the words already shown, the session), which posts its Undo; Undo comes back as that id (`undo_press`), and `held_press_ended`
+takes the notification down or, for a refusal, says so in one. Opened again, the menu takes the notification back and shows the Undo itself. The words are never
+logged. A panel that dies with a press held is said to have lost it.
 
-**It is not the window being seen.** `client.stripMenuOpen` keeps the stream open while the menu is up or an answer from it
-waits, and never sets `visible`, so no terminal counts as watched and no notification is held back. `KeyMonitor` stands
-aside for it first of all.
+**It is not the window being seen.** `client.stripMenuOpen` keeps the stream open while the menu is up or an answer from it waits, and never sets `visible`, so
+no terminal counts as watched and no notification is held back. `KeyMonitor` stands aside for it first of all.
 
 ## The new look's shared parts
 
-Step 1 of the Mac redesign: the parts every later step composes, and one window
-that shows each of them working on made-up data. No other screen uses them.
+Step 1 of the Mac redesign: the parts every later step composes, and one window that shows each of them working on made-up data. No other screen uses them.
 
-**The values.** `design-system/phone-look.json` (the iPhone's colours and
-fills) and `design-system/mac-look.json` (the Mac's sizes, type and six fills)
-generate `MacLook.generated.swift` (`enum Look`); `docs/design-system.md`, *The
-Mac's new look*.
+**The values.** `design-system/phone-look.json` (the iPhone's colours and fills) and `design-system/mac-look.json` (the Mac's sizes, type and six fills)
+generate `MacLook.generated.swift` (`enum Look`); `docs/design-system.md`, *The Mac's new look*.
 
 | File | Gives |
 |---|---|
@@ -1024,50 +794,31 @@ Mac's new look*.
 
 **Rules the parts keep.**
 
-- Glass is for the toolbar, pop-ups and the toast; cards, rows and questions
-  are solid. Glass is off (the same shape filled solid with a `line` edge) on
-  macOS 14 and 15, under Reduce Transparency, Classic look or Increase
-  Contrast, and under the page's *Solid*. `.glassEffect` lives in `Glass.swift`
-  and `Look.swift` alone.
-- Coral is only a person waiting. *Not answering* is a clear pill with an amber
-  mark, and a destructive verb is red words on `raised`.
-- A hovered or selected row uses `text` and `muted` (`subtle` and `needsYou`
-  do not reach 4.5:1 there); coral words sit on `needsSoft`.
+- Glass is for the toolbar, pop-ups and the toast; cards, rows and questions are solid. Glass is off (the same shape filled solid with a `line` edge) on macOS
+  14 and 15, under Reduce Transparency, Classic look or Increase Contrast, and under the page's *Solid*. `.glassEffect` lives in `Glass.swift` and `Look.swift`
+  alone.
+- Coral is only a person waiting. *Not answering* is a clear pill with an amber mark, and a destructive verb is red words on `raised`.
+- A hovered or selected row uses `text` and `muted` (`subtle` and `needsYou` do not reach 4.5:1 there); coral words sit on `needsSoft`.
 - Code and commands use `Theme.mono`, and nothing else does.
-- A keyboard stop shared by several look controls sits behind the rows, in
-  `.background`, never round them: round them, each one reads as focused and
-  draws a ring. The list draws its one ring itself, on the chosen row
-  (`SettingsSidebar`).
-- **Messages.** Empty says what is missing and what to do; loading says what is
-  coming, with a caret and no spinner; failed says what did not load, why, and
-  *Try again*; refused shows the daemon's own words in amber, with *Try again*
-  only where `RefusalRecovery.move` says `offerRetry`.
-- **Taken back: Undo. Not taken back: one question.** A press is held five
-  seconds (`BoardUndoOffer.seconds`); the same id pressed again drops the held
-  one unsent, another id sends it at once, and a press expiring within ten
-  seconds goes at once. So an id names the subject and the action. ⌘Z presses
-  Undo except while the person types in a field. `lookAsk` is a pop-up on the
-  pressed button: keep is filled green (Esc), the act is red words (Return,
-  a fresh press only); a click outside keeps. One answer: a key pressed while
-  the pop-up fades does nothing.
-- **The question card**, while it holds the keyboard: 1 to 9 mark an answer,
-  Return sends the marked or else the recommended one, O opens *Something
-  else…*; a click answers at once. With nothing marked or recommended, Return
-  does nothing.
+- A keyboard stop shared by several look controls sits behind the rows, in `.background`, never round them: round them, each one reads as focused and draws a
+  ring. The list draws its one ring itself, on the chosen row (`SettingsSidebar`).
+- **Messages.** Empty says what is missing and what to do; loading says what is coming, with a caret and no spinner; failed says what did not load, why, and
+  *Try again*; refused shows the daemon's own words in amber, with *Try again* only where `RefusalRecovery.move` says `offerRetry`.
+- **Taken back: Undo. Not taken back: one question.** A press is held five seconds (`BoardUndoOffer.seconds`); the same id pressed again drops the held one
+  unsent, another id sends it at once, and a press expiring within ten seconds goes at once. So an id names the subject and the action. ⌘Z presses Undo except
+  while the person types in a field. `lookAsk` is a pop-up on the pressed button: keep is filled green (Esc), the act is red words (Return, a fresh press only);
+  a click outside keeps. One answer: a key pressed while the pop-up fades does nothing.
+- **The question card**, while it holds the keyboard: 1 to 9 mark an answer, Return sends the marked or else the recommended one, O opens *Something else…*; a
+  click answers at once. With nothing marked or recommended, Return does nothing.
 
-**The window.** Settings ▸ General ▸ *New look* opens `NewLookWindow.swift`:
-one reused window, 900 × 700 at least, scaled, closed by both hide paths, with
-the Flags window's key-monitor guard (which also covers its pop-up question, a
-child window). It takes no `DaemonClient` data and is **not** in
-`publishSeen()`, so it never holds the live stream open. It opens dark when the
-Mac is dark or *Always dark* is on; Dark/Light, Glass/Solid and contrast last
-while it is open. *Always dark* (`always_dark`, off by default, panel-only)
-is read by this window alone. The window's one held press is `LookPresses.shared`,
-flushed by both hide paths and by Quit.
+**The window.** Settings ▸ General ▸ *New look* opens `NewLookWindow.swift`: one reused window, 900 × 700 at least, scaled, closed by both hide paths, with the
+Flags window's key-monitor guard (which also covers its pop-up question, a child window). It takes no `DaemonClient` data and is **not** in `publishSeen()`, so
+it never holds the live stream open. It opens dark when the Mac is dark or *Always dark* is on; Dark/Light, Glass/Solid and contrast last while it is open.
+*Always dark* (`always_dark`, off by default, panel-only) is read by this window alone. The window's one held press is `LookPresses.shared`, flushed by both
+hide paths and by Quit.
 
-**Later steps** add the board tile (4), the agent tile (6), the message field
-(7) and light for the whole app (12). The sidebar and banners are built
-(*The window's frame*).
+**Later steps** add the board tile (4), the agent tile (6), the message field (7) and light for the whole app (12). The sidebar and banners are built (*The
+window's frame*).
 
 ## The Library
 
@@ -1109,43 +860,33 @@ unobserved; the page and the toolbar's line (`PageWatch`) observe it, so a keyst
 
 ## The Autopilot page
 
-`AutopilotPane` is a `PageSplit` without sources: the goals, and the chosen goal or *Lessons for every pilot*.
-`AutopilotPageState` holds the list and the goal as two `Fetched`, so either may fail alone, and is observed by
-the page and the toolbar's line only.
+`AutopilotPane` is a `PageSplit` without sources: the goals, and the chosen goal or *Lessons for every pilot*. `AutopilotPageState` holds the list and the goal
+as two `Fetched`, so either may fail alone, and is observed by the page and the toolbar's line only.
 
-- **The list.** *Needs you*, *Running*, *Paused* (also a loop whose week ended and a goal not started) and
-  *Finished* (`AutopilotRules.groups`). A goal is under *Needs you* when `NeedsYou` holds an entry for its card,
-  one of its steps or a session on them; nothing else decides it and nothing here adds to the coral count. The
-  chosen goal stays chosen when the groups change. The sidebar's projects and the search narrow the list.
-- **What needs you.** The goal's entries of Needs you, drawn by `AskCard(from: .goal)`: a question and a
-  permission are answered in place through `AskPresses`, every other entry opens. Then the daemon's own needs
-  whose card has no such entry, so nothing is listed twice. One button is filled, the first need's, and ⌘↩ presses
-  it unless the first need is a question. **Fix with an agent** asks once and posts `autopilot_fix`; it stands
-  under *Trouble* when no need offers it. **Keep going for a week** posts `board_loop_renew`.
-  An answer that was not sent stays under *Needs you* after its question left (`AskPresses.kept`).
-- **Pause, Go on and Start** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need, *Start* also
-  beside the title of a goal never started, where the board would offer it) are the board's move back
-  to Backlog and Start. Both are held with Undo, under the board's press ids, and look the goal's card up again when
-  the wait ends: a goal that finished or moved sends nothing and says so. A refusal stands under its button.
-- **Steps** are `GoalMap`'s; a step's review, risk and recap unfold behind its chevron and the row opens the card,
-  an old Done card read whole.
-- **Reads** happen when the page opens, on Refresh, when the choice changes, after its own presses and every 15 s;
-  a goal's card reads every 20 s. Both stop while the window is hidden.
-- **Lessons for every pilot** (`PilotLessonsEditor`, `docs/pilot-lessons.md`) also opens from the Library's *Pilot
-  lessons* and from the old Settings words (`SettingsHomes.isPilotLessons`). An unsaved text outlives the page.
-- **A goal's card** (`GoalMissionBand`, in the card window and on the agent's page) draws the same read with a state
-  of its own: the numbered steps, the first need, *Now*, *Done*, *Ahead* and *Done when*. It answers its steps'
-  questions; the goal's own agent asks on the page it stands on.
+- **The list.** *Needs you*, *Running*, *Paused* (also a loop whose week ended and a goal not started) and *Finished* (`AutopilotRules.groups`). A goal is under
+  *Needs you* when `NeedsYou` holds an entry for its card, one of its steps or a session on them; nothing else decides it and nothing here adds to the coral
+  count. The chosen goal stays chosen when the groups change. The sidebar's projects and the search narrow the list.
+- **What needs you.** The goal's entries of Needs you, drawn by `AskCard(from: .goal)`: a question and a permission are answered in place through `AskPresses`,
+  every other entry opens. Then the daemon's own needs whose card has no such entry, so nothing is listed twice. One button is filled, the first need's, and ⌘↩
+  presses it unless the first need is a question. **Fix with an agent** asks once and posts `autopilot_fix`; it stands under *Trouble* when no need offers it.
+  **Keep going for a week** posts `board_loop_renew`. An answer that was not sent stays under *Needs you* after its question left (`AskPresses.kept`).
+- **Pause, Go on and Start** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need, *Start* also beside the title of a goal never started, where
+  the board would offer it) are the board's move back to Backlog and Start. Both are held with Undo, under the board's press ids, and look the goal's card up
+  again when the wait ends: a goal that finished or moved sends nothing and says so. A refusal stands under its button.
+- **Steps** are `GoalMap`'s; a step's review, risk and recap unfold behind its chevron and the row opens the card, an old Done card read whole.
+- **Reads** happen when the page opens, on Refresh, when the choice changes, after its own presses and every 15 s; a goal's card reads every 20 s. Both stop
+  while the window is hidden.
+- **Lessons for every pilot** (`PilotLessonsEditor`, `docs/pilot-lessons.md`) also opens from the Library's *Pilot lessons* and from the old Settings words
+  (`SettingsHomes.isPilotLessons`). An unsaved text outlives the page.
+- **A goal's card** (`GoalMissionBand`, in the card window and on the agent's page) draws the same read with a state of its own: the numbered steps, the first
+  need, *Now*, *Done*, *Ahead* and *Done when*. It answers its steps' questions; the goal's own agent asks on the page it stands on.
 
 ## A fetched page loads and fails one way
 
-A page that reads from the daemon holds one `Fetched<Value>` per subject and draws it through `FetchedPage`
-(`FetchedPage.swift`, the iPhone's rule and cases): **loading** (`LookLoading`), **failed** (`LookFailed`, "…
-did not load", the daemon's words or "Dark Army did not answer.", **Try again**), **empty** (the page's own
-`LookEmptyPage` with one verb) and **shown**. A later read that fails keeps what was on screen under one amber
-banner naming when it was read; while the link is silent that banner is withheld, because the window's own
-says it. A search with no match is its own page, *Clear search*, never the empty one.
+A page that reads from the daemon holds one `Fetched<Value>` per subject and draws it through `FetchedPage` (`FetchedPage.swift`, the iPhone's rule and cases):
+**loading** (`LookLoading`), **failed** (`LookFailed`, "… did not load", the daemon's words or "Dark Army did not answer.", **Try again**), **empty** (the
+page's own `LookEmptyPage` with one verb) and **shown**. A later read that fails keeps what was on screen under one amber banner naming when it was read; while
+the link is silent that banner is withheld, because the window's own says it. A search with no match is its own page, *Clear search*, never the empty one.
 
-A page with columns uses `PageSplit` (`PageSplit.swift`): dragged dividers kept in `page_column_widths` as
-`<id>.sources` and `<id>.list`, a width out of range reading as the default, and a reader that never goes
-under 300 points.
+A page with columns uses `PageSplit` (`PageSplit.swift`): dragged dividers kept in `page_column_widths` as `<id>.sources` and `<id>.list`, a width out of range
+reading as the default, and a reader that never goes under 300 points.

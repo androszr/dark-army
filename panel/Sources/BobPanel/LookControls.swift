@@ -215,11 +215,14 @@ struct LookSegments: View {
     var waiting: [String: Int] = [:]
     /// What each choice is wrapped in, where it does more than be pressed.
     var wrap: ((String, AnyView) -> AnyView)?
+    /// What the pointer reads over an item, by its id: a tab's name and key.
+    let hints: [String: String]
     @Environment(\.colorScheme) private var scheme
 
     init(items: [(id: String, title: String)], choice: Binding<String>,
-         waiting: [String: Int] = [:],
+         waiting: [String: Int] = [:], hints: [String: String] = [:],
          wrap: ((String, AnyView) -> AnyView)? = nil) {
+        self.hints = hints
         self.items = items
         self._choice = choice
         self.waiting = waiting
@@ -265,6 +268,7 @@ struct LookSegments: View {
             }
         }
         .buttonStyle(LookBareStyle(shape: shape))
+        .help(hints[id] ?? "")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

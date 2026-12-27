@@ -20,7 +20,7 @@ final class DaemonClient: ObservableObject {
     @Published var snapshot = Snapshot() {
         didSet {
             boardFeed.take(snapshot)
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
         }
     }
     /// The board's own feed (`BoardFeed`): the board and its cards observe
@@ -145,7 +145,7 @@ final class DaemonClient: ObservableObject {
     /// The chat's row facts (`CommRowFeed`) read the dictation settings.
     @Published var context = PanelContext() {
         didSet {
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             answerBars.take(context)
             // The desk token arriving frees the analytics hold (`PanelAnalytics`).
             if !context.deskToken.isEmpty { PanelAnalytics.flushHeld() }
@@ -201,7 +201,7 @@ final class DaemonClient: ObservableObject {
     @Published var visible = true {
         didSet {
             guard visible != oldValue else { return }
-            CommRowFeed.shared.take(snapshot, visible: visible, settings: context.settings)
+            CommRowFeed.shared.take(snapshot, visible: visible)
             if visible {
                 windowAsked()
                 if let held = pending { pending = nil; snapshot = held }

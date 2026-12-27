@@ -154,7 +154,7 @@ extension CardWindowView {
                 })
                 .onAppear {
                     keeper.reading = { [reader] in !reader.atBottom }
-                    reader.jump = {
+                    reader.jump = { _ in
                         keeper.release()
                         reader.reached()
                         proxy.scrollTo(Self.foot, anchor: .bottom)
@@ -473,7 +473,7 @@ private struct NewMessages: View {
         if !reader.atBottom, reader.unseen > 0 {
             LookVerbButton(verb: LookVerb(id: "newest", title: "New messages",
                                           symbol: "arrow.down", role: .main) {
-                reader.jump?()
+                reader.jump?("button")
             })
             .fixedSize()
             .padding(.bottom, 8)

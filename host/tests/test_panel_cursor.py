@@ -75,6 +75,8 @@ ALLOWED = {
     ("PanelView.swift", '.onTapGesture { closeFind() }'),
     # The no-work Delete is drawn through `weighted`, whose two branches each
     # carry their own `.clickable(enabled)` (a call site adds none).
+    # The message field's own ground: a click puts the caret in the words.
+    ("MessageField.swift", ".onTapGesture {"),
     # The column background's full-surface cancel tap. Not a control — a hand
     # over the empty part of a column advertises a button that does not exist.
     ("BoardView.swift", ".onTapGesture { state.disarm() }"),

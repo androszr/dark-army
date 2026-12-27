@@ -31,6 +31,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &watching)
+        MessageFieldFocus.shared.changed.merge(with: ChatNewest.shared.changed)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &watching)
         keys.$terminalFocused.removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -77,6 +81,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         })
         add(.newTerminal, to: menu)
         add(.openWindow, to: menu)
+        add(.attachFile, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
         add(.editCard, to: menu)
@@ -100,7 +105,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(.separator())
         for command in [WindowCommand.sidebar, .column] { add(command, to: menu) }
         menu.addItem(.separator())
-        for command in [WindowCommand.bigger, .smaller, .actualSize, .fullScreen] {
+        for command in [WindowCommand.bigger, .smaller, .actualSize, .expandField, .fullScreen] {
             add(command, to: menu)
         }
         return menu
@@ -108,7 +113,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
 
     func goMenu() -> NSMenu {
         let menu = make("Go")
-        for command in [WindowCommand.back, .forward, .nextWaiting, .needsList] {
+        for command in [WindowCommand.back, .forward, .nextWaiting, .needsList, .newestMessage] {
             add(command, to: menu)
         }
         menu.addItem(.separator())
@@ -189,7 +194,8 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         for (item, command, key) in items {
             let terminalOwns = keys.terminalFocused
                 && (!(key.map(WindowCommands.passesTerminal) ?? true)
-                    || WindowCommands.pageKeys.contains(command))
+                    || WindowCommands.pageKeys.contains(command)
+                    || WindowCommands.fieldKeys.contains(command))
             if WindowCommands.cardKeys.contains(command) {
                 if enabled(command) { apply(key, to: item) } else { item.keyEquivalent = "" }
             } else if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {

@@ -253,9 +253,11 @@ def test_every_call_site_speaks():
             # A rail button's own `spoken:` is its accessibility label, not a
             # chatter sentence (`ScoutReportsRail.swift`, 25 Sep 2026); its label
             # may be a value (the sort row's, 5 Dec 2026).
+            # So is a `LookVerb`'s.
             spoken -= len(re.findall(r'railButton\(label: [^,\n]+, spoken: "', text))
-            # So is a card verb's (the card window, 27 Dec 2026).
-            spoken -= len(re.findall(r'LookVerb\((?:(?!LookVerb\()[\s\S]){0,200}?spoken: "', text))
+            verbs = (r'LookVerb\([^{}]*?spoken: "',
+                     r'LookVerb\((?:(?!LookVerb\()[\s\S]){0,200}?spoken: "')
+            spoken -= len({m.end() for v in verbs for m in re.finditer(v, text)})
             assert calls == spoken, f"{path.name}: {calls} chatter calls, {spoken} spoken sentences"
 
 

@@ -67,11 +67,10 @@ struct CardSessionDoors: Equatable {
         }
     }
 
-    /// The view the agent's Terminal tab is asked to draw: true the chat,
-    /// false the raw screen, nil whatever it showed last.
-    static func wantsChat(_ info: [AnyHashable: Any]?) -> Bool? {
-        if info?["chat"] as? Bool == true { return true }
-        if info?["raw"] as? Bool == true { return false }
+    /// The tab of the agent's page a press names, nil for the one it was left on.
+    static func tab(_ info: [AnyHashable: Any]?) -> DetailTab? {
+        if info?["chat"] as? Bool == true { return .chat }
+        if info?["raw"] as? Bool == true { return .terminal }
         return nil
     }
 

@@ -31,24 +31,34 @@ enum TriageKeys {
         (glyph: "⎋", word: "back"),
     ]
 
-    /// The agent detail's three tabs, by key code: 18, 19 and 20 are the 1, 2 and 3
+    /// The four tabs of an agent's page, by key code: 18 to 21 are the 1 to 4
     /// keys wherever the layout puts the digits (some need Shift, and
-    /// `charactersIgnoringModifiers` keeps Shift). The words are the tab
-    /// bar's own (`DetailTabBar.label`), lowercased; a Swift test holds the
-    /// two lists together, since this file may not name the view.
+    /// `charactersIgnoringModifiers` keeps Shift). The words are
+    /// `DetailTab.title`, lowercased; a Swift test holds the two lists
+    /// together, since this file may not name that type.
     static let detailChords: [(keyCode: UInt16, intent: TriageIntent, glyph: String, word: String)] = [
         (keyCode: 18, intent: .showSummary, glyph: "⌥⌘1", word: "summary"),
         (keyCode: 19, intent: .showCard, glyph: "⌥⌘2", word: "card"),
-        (keyCode: 20, intent: .showTerminal, glyph: "⌥⌘3", word: "terminal"),
+        (keyCode: 20, intent: .showChat, glyph: "⌥⌘3", word: "chat"),
+        (keyCode: 21, intent: .showTerminal, glyph: "⌥⌘4", word: "terminal"),
     ]
 
-    /// The tab a press shows, or nil where it is not one of the two chords.
+    /// The tab a press shows, or nil where it is not one of the chords.
     /// ⌘ and ⌥ down, ⌃ and ⇧ up: ⌘1 / ⌘2 are the project rail's, ⌥ alone
     /// composes a character, and ⌃ digits reach a pty as control bytes.
     static func detailChord(keyCode: UInt16, command: Bool, option: Bool,
                             control: Bool, shift: Bool) -> TriageIntent? {
         guard command, option, !control, !shift else { return nil }
         return detailChords.first { $0.keyCode == keyCode }?.intent
+    }
+
+    /// The keys a question on an agent's page owns while it has the keyboard:
+    /// 1 to 9, Return, Enter, Escape and O. The arrows and the letters stay
+    /// triage, so walking the agents never stops at one that asks.
+    static func askOwns(keyCode: UInt16, characters: String?) -> Bool {
+        if pressKeyCodes.contains(keyCode) || keyCode == 53 { return true }
+        guard let characters, characters.count == 1 else { return false }
+        return "123456789oO".contains(characters)
     }
 
     /// A focused card's and control's own keys, listed for the sheet.

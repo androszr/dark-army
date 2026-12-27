@@ -369,24 +369,31 @@ enum DictationFocus {
 struct HoldProbe: NSViewRepresentable {
     var onDown: () -> Void
     var onUp: () -> Void
+    /// How far the pointer is from where it went down.
+    var onDrag: (CGFloat) -> Void = { _ in }
 
     func makeNSView(context: Context) -> HoldProbeView {
         let view = HoldProbeView()
         view.onDown = onDown
         view.onUp = onUp
+        view.onDrag = onDrag
         return view
     }
 
     func updateNSView(_ view: HoldProbeView, context: Context) {
         view.onDown = onDown
         view.onUp = onUp
+        view.onDrag = onDrag
     }
 }
 
 final class HoldProbeView: NSView {
     var onDown: (() -> Void)?
     var onUp: (() -> Void)?
+    var onDrag: ((CGFloat) -> Void)?
     private var down = false
+    /// Where the pointer went down, on the screen: the view may move under it.
+    private var from = NSPoint.zero
     private var upMonitor: Any?
 
     override init(frame frameRect: NSRect) {
@@ -405,14 +412,16 @@ final class HoldProbeView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         down = true
+        from = NSEvent.mouseLocation
         onDown?()
         // mouseUp is not delivered to this view if the pointer has moved
         // (the sheet is a ScrollView). A local monitor catches the release
         // anywhere in the app without a tracking-mode loop, which would
         // stall the runloop and the deferred dictate_down.
         if upMonitor == nil {
-            upMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] ev in
-                self?.finish()
+            upMonitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseUp, .leftMouseDragged]) { [weak self] ev in
+                if ev.type == .leftMouseUp { self?.finish() } else { self?.dragged() }
                 return ev
             }
         }
@@ -426,6 +435,11 @@ final class HoldProbeView: NSView {
         super.viewDidMoveToWindow()
         guard window == nil else { return }
         finish()
+    }
+
+    private func dragged() {
+        let at = NSEvent.mouseLocation
+        onDrag?(hypot(at.x - from.x, at.y - from.y))
     }
 
     private func finish() {

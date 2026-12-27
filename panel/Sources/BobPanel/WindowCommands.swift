@@ -24,6 +24,10 @@ enum WindowCommand: Hashable {
     case editCard, save
     /// The notes on changed lines of the card in front.
     case sendNotes
+    /// The message field with the caret: large or small, and a file for it.
+    case expandField, attachFile
+    /// To the end of the chat on screen.
+    case newestMessage
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -46,6 +50,7 @@ struct WindowKey: Hashable {
         switch character {
         case "\t": out += "⇥"
         case "\r": out += "↩"
+        case Self.down: out += "↓"
         default: out += character.uppercased()
         }
         return out
@@ -68,6 +73,9 @@ struct WindowKey: Hashable {
         if !typed.isEmpty, typed.unicodeScalars.allSatisfy(\.isASCII) { return false }
         return Self.ansi[character.lowercased()] == pressed
     }
+
+    /// The ↓ key as a menu wants it.
+    static let down = "\u{F701}"
 
     static let ansi: [String: UInt16] = [
         "k": 40, "f": 3, "n": 45, "j": 38, "m": 46, "c": 8, "l": 37, "u": 32,
@@ -139,6 +147,10 @@ enum WindowCommands {
     /// The commands a card's window performs, never the main window.
     static let cardKeys: Set<WindowCommand> = [.editCard, .save]
 
+    /// Keys of a chat and its message field: where they can do nothing, and
+    /// in a hosted terminal, they are the press's own.
+    static let fieldKeys: Set<WindowCommand> = [.expandField, .attachFile, .newestMessage]
+
     static let table: [Row] = places + projects + agents + going + window
 
     private static let places: [Row] = WindowPlace.views.map { place in
@@ -198,6 +210,9 @@ enum WindowCommands {
         Row(command: .needsList, title: "Needs You List",
             keys: [.command("n", shift: true)], menu: .go, group: .going,
             analytics: "needs_list"),
+        Row(command: .newestMessage, title: "Newest Message",
+            keys: [.command(WindowKey.down, code: 125)], menu: .go, group: .going,
+            analytics: "newest_message"),
         Row(command: .find, title: "Find Anything…", keys: [.command("k")],
             menu: .go, group: .going, analytics: "open_palette"),
         Row(command: .searchView, title: "Search This View", keys: [.command("f")],
@@ -227,6 +242,9 @@ enum WindowCommands {
         Row(command: .actualSize, title: "Actual Size",
             keys: [.command("0", code: WindowKey.digitCodes[0])], menu: .view,
             group: .window, analytics: "text_actual"),
+        Row(command: .expandField, title: "Expand message field",
+            keys: [.command("e", option: true, code: 14)], menu: .view, group: .window,
+            analytics: "expand_field"),
         Row(command: .fullScreen, title: "Full Screen",
             keys: [.command("f", control: true)], menu: .view, group: .window,
             analytics: "full_screen"),
@@ -251,6 +269,9 @@ enum WindowCommands {
         Row(command: .sendNotes, title: "Send the Notes on a Card",
             keys: [.command("\r", shift: true, code: 36)], menu: .none, group: .window,
             analytics: "other"),
+        Row(command: .attachFile, title: "Attach a File…",
+            keys: [.command("a", shift: true, code: 0)], menu: .file, group: .window,
+            analytics: "attach_file"),
         Row(command: .closeTerminal, title: "Close Terminal\u{2026}",
             keys: [.command("w", shift: true)], menu: .file, group: .window,
             analytics: "wrap_up"),
@@ -285,7 +306,8 @@ enum WindowCommands {
                         terminal: Bool = false) -> WindowCommand? {
         for row in table where !appKitOwn.contains(row.command) {
             for key in row.keys {
-                if terminal, !passesTerminal(key) || pageKeys.contains(row.command) { continue }
+                if terminal, !passesTerminal(key) || pageKeys.contains(row.command)
+                    || fieldKeys.contains(row.command) { continue }
                 if key.matches(keyCode: keyCode, characters: characters,
                                command: command, option: option,
                                control: control, shift: shift) {
@@ -316,6 +338,10 @@ struct WindowCommandState: Equatable {
     var pageCovered = false
     /// The Terminals view shows a tab a close or a stop can be asked of.
     var closableTab = false
+    /// A message field has the caret.
+    var messageField = false
+    /// A chat on screen is scrolled up, and no words stand after its caret.
+    var newestMessage = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -330,6 +356,8 @@ struct WindowCommandState: Equatable {
         case .mainPress: return (pageKeys || boardKeys) && !pageCovered
         case .closeTerminal: return closableTab
         case .editCard, .save, .sendNotes: return false
+        case .expandField, .attachFile: return messageField
+        case .newestMessage: return newestMessage
         default: return true
         }
     }

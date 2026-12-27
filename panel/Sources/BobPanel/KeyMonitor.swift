@@ -72,6 +72,12 @@ extension AppDelegate {
                 CommandPaletteKeys.perform(key)
                 return nil
             }
+            // **Escape ends a hold of a chat's microphone first of all**, and
+            // sends nothing.
+            if event.keyCode == 53, let cancel = TalkMic.cancelHold {
+                cancel()
+                return nil
+            }
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
                 return event
             }
@@ -207,7 +213,7 @@ extension AppDelegate {
                     return TerminalFocus.send(bytes, to: terminalWindow)
                         ? nil : event
                 case .triage(let intent):
-                    // ⌥⌘1 / ⌥⌘2: the detail's tabs. Consumed even where no
+                    // ⌥⌘1 to ⌥⌘4: the page's tabs. Consumed even where no
                     // tabs are on show (Lead Agents' column), so the
                     // press never reaches SwiftTerm's unhandled-selector
                     // print; the view does nothing with it there.
@@ -260,7 +266,14 @@ extension AppDelegate {
                 shift: chordFlags.contains(.shift)) {
                 // A page's keys stay with a field that has the caret, and
                 // with whoever owns them where the page has none.
-                if !WindowCommands.pageKeys.contains(command)
+                let field = WindowCommands.fieldKeys.contains(command)
+                if field {
+                    if self.windowNav.commandState.enabled(command),
+                       self.panel?.attachedSheet == nil {
+                        self.keys.send(.window(command))
+                        return nil
+                    }
+                } else if !WindowCommands.pageKeys.contains(command)
                     || (!self.keys.editing
                         && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
                         && self.windowNav.commandState.enabled(command)
@@ -280,18 +293,25 @@ extension AppDelegate {
             if self.keys.tabRowFocused, event.keyCode == 123 || event.keyCode == 124 {
                 return event
             }
-            // **⌥⌘1 / ⌥⌘2 show the agent detail's Summary and Terminal
-            // tabs**, while a detail with tabs is on show. Above the
+            // The keys of a question on the open agent's page.
+            if self.keys.askHeld,
+               event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               TriageKeys.askOwns(keyCode: event.keyCode, characters: event.characters) {
+                return event
+            }
+            // **⌥⌘1 to ⌥⌘4 show the open agent's tabs**, each only while its
+            // tab is on offer. Above the
             // modifier and caret guards on purpose: the chord types nothing,
             // so it works with the caret in a reply box or the chat
             // composer. Any other press falls through unchanged.
-            if self.keys.detailTabsShown {
+            if !self.keys.detailTabsShown.isEmpty {
                 let flags = event.modifierFlags
                 if let intent = TriageKeys.detailChord(keyCode: event.keyCode,
                                                        command: flags.contains(.command),
                                                        option: flags.contains(.option),
                                                        control: flags.contains(.control),
-                                                       shift: flags.contains(.shift)) {
+                                                       shift: flags.contains(.shift)),
+                   self.keys.detailTabsShown.contains(intent) {
                     self.keys.send(intent)
                     return nil
                 }
@@ -350,7 +370,7 @@ extension AppDelegate {
                     // Ends typing, or clears the search that is left: a
                     // filter is a thing you back out of even when the field
                     // no longer has focus. A focused reply field's caret
-                    // lives inside `ReplyBar`, so it is resigned here too.
+                    // lives inside its own view, so it is resigned here too.
                     if onBoard, self.boardState.searchFocused { self.boardState.clearWords() }
                     self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
@@ -403,7 +423,7 @@ extension AppDelegate {
             // is never consumed here.
             guard !modified else { return event }
 
-            // A focused ReplyBar or filter keeps the caret. Arrows and
+            // A focused message field or filter keeps the caret. Arrows and
             // Enter used to sit above this guard and retarget the waiter
             // (destroying the draft) while Space was already gated.
             guard !self.keys.editing else { return event }

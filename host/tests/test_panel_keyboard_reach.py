@@ -146,20 +146,20 @@ def test_the_legend_names_every_key_the_monitor_performs(triage_probe):
     for word in triage_probe["words"]:
         assert word in legend, word
     for glyph in ("⎵", "D", "S", "R", "W", "↑↓", "⏎", "⌃⇥", "⎋",
-                  "⌥⌘1", "⌥⌘2", "⌘K", "⌥⌘0", "⌘/"):
+                  "⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4", "⌘K", "⌥⌘0", "⌘/"):
         assert glyph in legend, glyph
     assert "stop" in triage_probe["words"] and "delete" in triage_probe["words"]
 
 
 def test_the_monitor_reads_the_detail_tab_chord_once_above_escape():
-    """⌥⌘1 / ⌥⌘2 sit below the switcher guard and above Escape and the
+    """⌥⌘1 to ⌥⌘4 sit below the switcher guard and above Escape and the
     caret guards: the chord types nothing, so it works with the caret in a
     reply box. One call, gated on a detail with tabs being on show."""
     code = _code(_read(MONITOR))
     chord = code.index("TriageKeys.detailChord(")
     assert code.index("if self.keys.controlFocused { return event }") < chord
     assert chord < code.index("RailLayout.escapeRung(")
-    assert "if self.keys.detailTabsShown {" in code[:chord]
+    assert "self.keys.detailTabsShown.contains(" in code[chord:chord + 700]
     # The table stays Foundation-only: `triage_probe` compiles it on its own.
     keys = _read(TRIAGE_KEYS)
     assert "import SwiftUI" not in keys and "import AppKit" not in keys
@@ -221,20 +221,16 @@ def test_stopbar_and_deletebar_are_drawn_over_the_same_gate():
         assert armed_branch.index(verb) < armed_branch.index('Button("Cancel"'), name
         assert "Spacer(minLength: 8)" in unarmed_branch, name
         assert '"Cancel"' not in unarmed_branch, name
-    pane = _code(_block(_read(PROCESS_TABLE), "struct StdoutPane: View {"))
+    pane = _code(_block(_read(PANEL / "AgentVerbBars.swift"), "struct AgentVerbBars: View {"))
     assert "if agent.canStop" in pane
-    assert "if category == .abandoned {" in pane
+    assert "if category == .abandoned," in pane
     assert pane.index("StopBar(") < pane.index("LowPriorityBar(")
 
 
-def test_the_small_chips_and_hide_reach_past_their_drawing():
+def test_the_small_chips_reach_past_their_drawing():
     table = _code(_read(PROCESS_TABLE))
     chip = _block(table, "struct RowChip: View {")
     assert ".contentShape(Rectangle().inset(by: -6))" in chip
-    hide = table[table.index("if agent.canHide {"):]
-    hide = hide[:hide.index(".accessibilityHint(")]
-    assert "Text(Verbs.hide.label)" in hide
-    assert ".contentShape(Rectangle().inset(by: -6))" in hide
 
 
 @pytest.mark.slow
@@ -403,9 +399,8 @@ def test_the_remaining_drawn_verbs_report_focus():
     table = _code(_read(PROCESS_TABLE))
     chip = _block(table, "struct RowChip: View {")
     assert ".reportsKeyboardFocus()" in chip
-    hide = table[table.index("if agent.canHide {"):]
-    hide = hide[:hide.index(".accessibilityHint(")]
-    assert ".reportsKeyboardFocus()" in hide
+    plain = _block(_code(_read(PANEL / "AgentVerbBars.swift")), "private func plain(")
+    assert ".reportsKeyboardFocus()" in plain
     tabs = _code(_read(PROJECT_TABS))
     tab_chip = tabs[tabs.index("private func tabChip("):]
     assert ".disabled(!enabled)" in tab_chip[:tab_chip.index(".accessibilityLabel(")]

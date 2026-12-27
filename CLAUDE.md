@@ -4,7 +4,7 @@ Project guidance for coding agents. **This file is read completely by every
 agent, on every run, and it stays under 30,000 UTF-8 bytes**
 (`host/tests/test_claude_md_size.py`). It states the universal rules, the
 architecture map and where each contract lives; the detail
-is in the documents `## What to read` selects. Plans hold history; this file states the current contract:
+is in the documents `## What to read` selects. Plans hold history, this file the current contract:
 replace obsolete facts, and put no detail here.
 
 ## Project Overview
@@ -231,7 +231,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **Shared rules are byte-pinned: both copies move together**: `BoardRowFold` (folds: `board_column_flips`),
   `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`, `FieldLines`, `ChatJump`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),
