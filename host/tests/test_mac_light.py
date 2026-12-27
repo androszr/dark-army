@@ -43,6 +43,7 @@ TYPED: dict[str, tuple[str, str]] = {
     "BoardCardView.swift": ("a green wash at 18%", "the text on it reads in both looks"),
     "Cast.swift": ("a hairline and a shadow", "right on both grounds"),
     "WindowScaffold.swift": ("a shadow", "right on both grounds"),
+    "CardConversation.swift": ("a shadow", "right on both grounds"),
     "PanelView.swift": ("a veil and a shadow", "right on both grounds"),
     "PairingView.swift": ("white behind the square code", "right on both grounds"),
 }
