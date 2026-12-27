@@ -56,6 +56,17 @@ struct SettingsWindowRoot: View {
             .overlay(alignment: .bottom) { SettingsUndoToast(undo: state.undo) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Under a sheet the page takes no press and no key.
+        .disabled(state.sheet != nil)
+        .accessibilityHidden(state.sheet != nil)
+        .overlay {
+            if let sheet = state.sheet {
+                SettingsSheetView(sheet: sheet, actions: actions).id(sheet.id)
+            }
+        }
+        .onChange(of: state.sheet) { old, now in
+            if old != nil, now == nil { state.requestFocus() }
+        }
         .background(Look.canvas)
         .ignoresSafeArea()
         .environment(\.settingsLink, client.link)
@@ -117,18 +128,18 @@ struct SettingsWindowRoot: View {
     /// menu, which would make them app-wide.
     private func shortcuts(hits: [SettingsSearch.Hit]) -> some View {
         ZStack {
-            // Escape: the question, the page, the search, then the window.
+            // Escape: the sheet, the question, the page, the search, then the window.
             hidden { state.escape() }
                 .keyboardShortcut(.cancelAction)
-            // ⌘1…⌘9: the sections. They rest while a question is open.
+            // ⌘1…⌘9: the sections. They rest while a question or a sheet is open.
             ForEach(SettingsSectionID.allCases) { section in
                 hidden { state.select(section: section) }
                     .keyboardShortcut(
                         KeyEquivalent(Character(String(section.keyDigit))),
                         modifiers: .command)
-                    .disabled(state.ask != nil)
+                    .disabled(state.ask != nil || state.sheet != nil)
             }
-            if state.isSearching, state.ask == nil, !hits.isEmpty {
+            if state.isSearching, state.ask == nil, state.sheet == nil, !hits.isEmpty {
                 hidden { state.searchSelection = max(state.searchSelection - 1, 0) }
                     .keyboardShortcut(.upArrow, modifiers: [])
                 hidden {

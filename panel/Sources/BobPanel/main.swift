@@ -352,6 +352,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsWindow.actions.onKnowledge = { [weak self] root in
             self?.openLibrary(.knowledge, root: root, via: "settings")
         }
+        SettingProposalNeeds.shared.actions = settingsWindow.actions
+        settingsWindow.actions.onMagpieLinks = { [weak self] in self?.openMagpieLinks() }
         manualChecksWindow = ManualChecksWindowController(client: client)
         manualChecksWindow.screenHint = { [weak self] in self?.panel?.screen }
         manualChecksWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
@@ -562,6 +564,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowNav.noteAsked()
         windowNav.go(.library)
         Trace.log("library shown at \(source.rawValue)")
+    }
+
+    /// Settings ▸ This Mac's door to the links from the phone.
+    private func openMagpieLinks() {
+        library.search.text = ""
+        library.search.tokens = []
+        library.show(.magpie, via: "settings")
+        show(x: nil, y: nil)
+        windowNav.noteAsked()
+        windowNav.go(.library)
+        Trace.log("library shown at magpie")
     }
 
     /// The Autopilot page with *Lessons for every pilot* open: an old way to

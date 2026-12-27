@@ -196,7 +196,7 @@ final class SettingsSectionsTests: XCTestCase {
     func testQuitIsFoundOnThisMac() {
         let found = hits("quit", in: rows()).filter { $0.entry.id == "send:quit_app" }
         XCTAssertEqual(found.map(\.section), [.thisMac])
-        XCTAssertEqual(found.first?.crumb, "This Mac ▸ Dark Army on this Mac")
+        XCTAssertEqual(found.first?.crumb, "This Mac ▸ Stop")
     }
 
     func testAnEmptyOrWhitespaceQueryFindsNothing() {

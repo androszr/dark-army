@@ -860,8 +860,9 @@ enum SettingsMenuModel {
         }
         if context.canRebuild {
             advanced.append(send(
-                s.rebuilding ? "Rebuilding…" : context.rebuildLabel,
+                s.rebuilding ? "Rebuilding…" : RebuildControl.name,
                 action: "rebuild",
+                tooltip: RebuildControl.explanation(label: context.rebuildLabel),
                 disabled: s.rebuilding))
         }
         out.append(submenu("Advanced", id: "submenu:advanced", rows: advanced))

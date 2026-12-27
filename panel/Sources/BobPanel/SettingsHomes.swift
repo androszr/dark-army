@@ -130,18 +130,18 @@ enum SettingsHomes {
 
         SettingsHome(section: .thisMac, heading: "Dark Army on this Mac", patterns: [
             "info:build", "send:rebuild", "toggle:set_chief_rebuilds", "send:restart",
-            "send:quit_app",
         ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Night maintenance", patterns: [
-            "submenu:maintenance", "toggle:set_maintenance", "toggle:set_maintenance_docs",
-            "toggle:set_maintenance_sweep", "toggle:set_maintenance_crew",
-            "info:maintenance-hardrules", "info:maintenance-docs", "info:maintenance-sweep",
-            "info:maintenance-crew", "submenu:maintenance-hour",
-            "pick:set_maintenance_hour:", "custom:hardRules:maintenance:",
-        ]),
+            "submenu:maintenance", "toggle:set_maintenance", "submenu:maintenance-hour",
+            "pick:set_maintenance_hour:", "toggle:set_maintenance_docs",
+            "info:maintenance-docs", "toggle:set_maintenance_sweep",
+            "info:maintenance-sweep", "toggle:set_maintenance_crew",
+            "info:maintenance-crew", "info:maintenance-hardrules",
+            "custom:hardRules:maintenance:",
+        ], ordered: true),
         SettingsHome(section: .thisMac, heading: "Stop", patterns: [
-            SettingsMenuModel.killRowId,
-        ]),
+            "send:quit_app", SettingsMenuModel.killRowId,
+        ], ordered: true),
 
         SettingsHome(section: .advanced, heading: "Repairs", patterns: [
             "submenu:advanced", "send:install_hooks", "send:resync_agent_packs",
@@ -163,6 +163,9 @@ enum SettingsHomes {
     static let designSystemRowId = "custom:design-system"
     /// The Developer tools fold's key in `SettingsWindowState.openBlocks`.
     static let developerFold = "fold:developer"
+    /// The Model router's set-up words, folded away under its rows.
+    static let routerFold = "fold:router"
+    static let routerHowToRowId = "info:model-router-how-to"
 
     /// Headings that are no longer drawn as rows. Their words still find the
     /// rows under them.

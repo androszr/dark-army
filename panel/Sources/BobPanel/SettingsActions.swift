@@ -24,10 +24,22 @@ final class SettingsWindowState: ObservableObject {
     /// page or search, by the window closing, and when what it names changed
     /// (`SettingsActions.reconcileAsk`).
     @Published var ask: SettingsAsk?
+    /// The sheet that takes typed words (`SettingsSheets.swift`). The page
+    /// under it rests.
+    @Published var sheet: SettingsSheet? {
+        didSet { if sheet != nil { ask = nil } }
+    }
+    /// Said over the project list: the open project was un-enrolled.
+    @Published var pageNote = ""
     /// A page shown inside a section, by row id (one project, the
     /// design system); nil is the section itself.
     @Published var page: String? {
-        didSet { if page != oldValue { ask = nil } }
+        didSet {
+            if page != oldValue {
+                ask = nil
+                pageNote = ""
+            }
+        }
     }
     /// The search result ↑ ↓ stand on.
     @Published var searchSelection = 0
@@ -65,6 +77,7 @@ final class SettingsWindowState: ObservableObject {
             if section != oldValue {
                 ask = nil
                 page = nil
+                pageNote = ""
             }
             reportSection()
         }
@@ -122,6 +135,9 @@ final class SettingsWindowState: ObservableObject {
         if mark == SettingsMenuModel.deskTokenRowId || mark == SettingsHomes.designSystemRowId {
             openBlocks.insert(SettingsHomes.developerFold)
         }
+        if mark == SettingsHomes.routerHowToRowId {
+            openBlocks.insert(SettingsHomes.routerFold)
+        }
         highlightedRowId = mark
         jumpSerial += 1
         let serial = jumpSerial
@@ -145,6 +161,7 @@ final class SettingsWindowState: ObservableObject {
     var onCloseRequest: (() -> Void)?
 
     enum EscapeOutcome: Equatable {
+        case closedSheet
         case closedAsk
         case leftPage
         case clearedQuery
@@ -155,10 +172,14 @@ final class SettingsWindowState: ObservableObject {
     /// Escape ladder's first rung is counted like the button.
     var onKeepAsk: (() -> Void)?
 
-    /// The Escape ladder: the question, then the page, then the search, then
-    /// the window.
+    /// The Escape ladder: the sheet, the question, then the page, then the
+    /// search, then the window.
     @discardableResult
     func escape() -> EscapeOutcome {
+        if sheet != nil {
+            sheet = nil
+            return .closedSheet
+        }
         if ask != nil {
             if let onKeepAsk { onKeepAsk() } else { ask = nil }
             return .closedAsk
@@ -217,6 +238,9 @@ final class SettingsActions {
     /// (the Library, `LibraryNotes.swift`); owned by the app delegate for the same
     /// reason `onKnowledge` is.
     var onHardRules: ((String, String) -> Void)?
+
+    /// Shows the Library's *Magpie links* in the main window.
+    var onMagpieLinks: (() -> Void)?
 
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
@@ -507,11 +531,13 @@ final class SettingsActions {
 
     /// Back to the list when the open project is no longer enrolled.
     func reconcilePage() {
-        guard SettingsProjectsPage.root(page: state.page) != nil else { return }
+        guard let root = SettingsProjectsPage.root(page: state.page) else { return }
         let layout = rows().first { $0.id == "submenu:projects" }
             .map(SettingsProjectsPage.build(projectsRow:))
         if layout.flatMap({ SettingsProjectsPage.open(page: state.page, in: $0) }) == nil {
             state.page = nil
+            state.pageNote = "\(URL(fileURLWithPath: root).lastPathComponent) is no longer "
+                + "enrolled."
         }
     }
 
@@ -632,69 +658,11 @@ final class SettingsActions {
         case .manualChecks(let root):
             onManualChecks?(root)
         case .deployRemote(let root, let current):
-            let alert = NSAlert()
-            alert.messageText = "Deploy remote"
-            alert.informativeText = "A git remote name such as origin, or its URL. "
-                + "It must be one of this project's git remotes. Leave it empty "
-                + "to push to the branch's own upstream."
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            field.stringValue = current
-            field.placeholderString = "origin"
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                let typed = field.stringValue.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-                if let why = DeployRemoteSetting.problem(typed) {
-                    // Said here, not dropped in silence by the app.
-                    let refused = NSAlert()
-                    refused.messageText = "Deploy remote not saved"
-                    refused.informativeText = why
-                    refused.runModal()
-                    return
-                }
-                Panel.send(action: "set_deploy_remote_root",
-                           value: ["root": root, "remote": typed])
-            }
+            open(.deployRemote(root: root, current: current))
         case .routerModels(let current):
-            let alert = NSAlert()
-            alert.messageText = "Model names"
-            alert.informativeText = "Model names to offer when the router "
-                + "lists none, separated by commas or new lines, exactly as "
-                + "the router shows them."
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            field.stringValue = current
-            field.placeholderString = "provider/model"
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                Panel.send(action: "set_model_router_models",
-                           value: field.stringValue)
-            }
+            open(.routerModels(current: current))
         case .routerKey:
-            let alert = NSAlert()
-            alert.messageText = "Model router client key"
-            alert.informativeText = "Only if the router asks for one. It is "
-                + "kept in a file only you can read and handed to agents "
-                + "through that file; it is never shown again."
-            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                let typed = field.stringValue.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-                if !typed.isEmpty {
-                    // The value rides the stdout pipe only; nothing logs or
-                    // tracks it.
-                    Panel.send(action: "set_model_router_key", value: typed)
-                }
-            }
+            open(.routerKey)
         case .accessLog:
             onAccessLog?()
         case .newLook:
@@ -703,9 +671,7 @@ final class SettingsActions {
         case .designSystem:
             state.page = SettingsHomes.designSystemRowId
         case .addAccount:
-            if let request = Self.accountRequest() {
-                Panel.send(action: "add_launch_account", value: request)
-            }
+            open(.account)
         case .removeAccount(let id):
             Panel.send(action: "remove_launch_account", value: id)
         case .repairAccount(let id):
@@ -732,7 +698,7 @@ final class SettingsActions {
 
     // MARK: - Another Claude account
 
-    /// What the confirmation says before anything is written.
+    /// What the sheet says above **Set up**, before anything is written.
     static let accountConfirmation =
         "Dark Army will make a new folder for it in your home folder — or use "
         + "the one you chose — and write its live updates, status line and "
@@ -740,53 +706,22 @@ final class SettingsActions {
         + "anything already there. Then a Terminal window opens for you to "
         + "sign in. Dark Army never sees your sign-in."
 
-    /// The add dialog: a name and where the folder comes from, the folder
-    /// chooser when it is one the person has, then the confirmation. Nil on
-    /// any cancel — nothing is sent. `{label}` or `{label, folder}`.
-    static func accountRequest() -> [String: String]? {
-        let alert = NSAlert()
-        alert.messageText = "Add a Claude account"
-        alert.informativeText = "A short name for it, such as Work. Dark Army "
-            + "keeps a separate folder for each account; you sign in there yourself."
-        let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 340, height: 56))
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-        field.placeholderString = "Work"
-        let where_ = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 24),
-                                   pullsDown: false)
-        where_.addItems(withTitles: ["Make a new folder for it",
-                                     "Use a folder I already have…"])
-        stack.addArrangedSubview(field)
-        stack.addArrangedSubview(where_)
-        field.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        alert.accessoryView = stack
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let label = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !label.isEmpty else { return nil }
-        var request = ["label": label]
-        if where_.indexOfSelectedItem == 1 {
-            let picker = NSOpenPanel()
-            picker.canChooseFiles = false
-            picker.canChooseDirectories = true
-            picker.allowsMultipleSelection = false
-            picker.showsHiddenFiles = true
-            picker.prompt = "Use"
-            picker.message = "Choose the folder this Claude account keeps its settings in."
-            guard picker.runModal() == .OK, let url = picker.url else { return nil }
-            request["folder"] = url.path
-        }
-        let confirm = NSAlert()
-        confirm.messageText = "Set up \(label)?"
-        confirm.informativeText = accountConfirmation
-        confirm.addButton(withTitle: "Set up")
-        confirm.addButton(withTitle: "Cancel")
-        guard confirm.runModal() == .alertFirstButtonReturn else { return nil }
-        return request
+    /// The folder of an account the person already has. A seam, so a test can
+    /// stand in a cancel.
+    static var accountFolderPicker: () -> URL? = {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.showsHiddenFiles = true
+        picker.prompt = "Use"
+        picker.message = "Choose the folder this Claude account keeps its settings in."
+        return picker.runModal() == .OK ? picker.url : nil
+    }
+
+    /// One sheet at a time: a second row's press does nothing to the first.
+    private func open(_ sheet: SettingsSheet) {
+        if state.sheet == nil { state.sheet = sheet }
     }
 
     // MARK: - Other windows

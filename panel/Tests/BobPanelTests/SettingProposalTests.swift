@@ -55,6 +55,28 @@ final class SettingProposalTests: XCTestCase {
                                                     rows: tree)?.wanted, false)
     }
 
+    /// Apply in Needs you sends the row's own switch; a gone suggestion sends
+    /// nothing and says so.
+    @MainActor
+    func testApplyInNeedsYouSendsTheRowsSwitchOnceAndOnlyWhileItIsThere() throws {
+        var sent: [String] = []
+        Panel.record = { action, _ in sent.append(action) }
+        defer { Panel.record = nil }
+        let client = DaemonClient()
+        client.snapshot.settingAsks.proposals = [compact()]
+        let actions = SettingsActions(client: client, state: SettingsWindowState())
+        let needs = SettingProposalNeeds()
+        let entry = try XCTUnwrap(items([compact()]).first)
+        XCTAssertNil(needs.apply(entry), "no Settings, no Apply")
+        needs.actions = actions
+        let verb = try XCTUnwrap(needs.apply(entry))
+        client.snapshot.settingAsks.proposals = []
+        XCTAssertNil(needs.apply(entry))
+        verb.action()
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(needs.refusals[entry.id], SettingProposalNeeds.gone)
+    }
+
     func testAnActionOffTheTwinListOrAMissingRowGivesNoApply() {
         let tree = rows()
         // The kill switch is a custom row, and a toggle off the list is refused.

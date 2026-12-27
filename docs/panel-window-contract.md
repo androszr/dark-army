@@ -938,7 +938,7 @@ account, the reset line short ("resets 22 Dec", the time only today,
 small ring per window (`UsageTopBarRings`, each account's five hours then
 seven days; a 14pt ring with its figure beside it, the elapsed time a dot on
 the ring; the row fits in 136pt for two two-digit accounts and is no taller than
-the status tally capsule) just left of Rebuild & Deploy on every view, at the default
+the status tally capsule) just left of the bar's presses on every view, at the default
 layout priority. `ViewThatFits` tries all, the busiest four, the busiest two,
 the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in
 account order). `UsageDialRules` is the only source of colour and thresholds,

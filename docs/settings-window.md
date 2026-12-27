@@ -26,8 +26,8 @@ lives in `preferences.DEFAULTS`.
 **Where a row is drawn is `SettingsHomes.table`** (Foundation only): nine
 sections, each with its headings and the row ids under them: **General**,
 **Board**, **Accounts**, **Models**, **Projects**, **Devices**, **Security**,
-**This Mac** (rebuild, the Chief Agent's rebuild switch, Restart, Quit, night
-maintenance, *Stop everything…*) and **Advanced** (repairs, temporary folders,
+**This Mac** (rebuild, the Chief Agent's rebuild switch, Restart, night
+maintenance, Quit and *Stop everything…*) and **Advanced** (repairs, temporary folders,
 Developer tools). It names places, never rows, has no fallback,
 and `SettingsHomesTests` fails on an id of the old window (kept in
 `SettingsRowsFixture`) with no home. A heading that is no longer drawn stays a
@@ -65,16 +65,41 @@ second send of the old value; letting it run out, a second change or closing
 the window keeps the new one. No offer for Devices and Security rows, a
 proposal's Apply, a hand-off's press or a choice with nothing chosen before.
 
+**Typed words go in a sheet** (`SettingsSheets.swift`): an account's name, a
+deploy address, the router's model names and its client key. One card over the
+dimmed page, inside the window's own view, never a system sheet, so nothing
+holds up a quit (`SettingsWindowState.sheet`, one slot). The page under it
+takes no press and no key; ⏎ acts, Escape and **Cancel** close, a click
+outside does nothing. A refusal stands under its field and the words stay
+until they change; closing forgets them. The router key is never given back
+to its field: the sheet says only whether one is stored. The account sheet
+stays open and busy until the menu bar answers (the account is there, or
+`account_error`), or says *Dark Army did not answer.* after a minute.
+
+**This Mac** (`SettingsThisMacPage.swift`) opens on how Dark Army is: running,
+its version, the processor's share and the power in the iPhone's words; a fact
+nobody measured is left out. **Rebuild and restart** says how the running
+build stands (`RebuildControl.state`, which the window's banner reads too) and
+what the rebuild really does; after a failure the first line of the reason, **Try
+again**, and *Show why* with the whole text. *Also on this Mac* holds two
+doors, Magpie links (the Library) and Flags, with no row id and nothing on the
+wire. **Accounts** (`SettingsAccountsPage.swift`) opens on a tile per account
+with its two limits as rings, then *Which account* and a row per account.
+
 **Models is a table**: `SettingsModelsTable` regroups the Agent models pick
 runs into roles down and assistants across, one pop-up per cell, sending
-only a changed choice; the assistants' columns share the card's whole width.
+only a changed choice; the assistants' columns share the card's whole width,
+and an assistant with nothing for a role reads *Not offered*. Without a list
+the page says so and offers **Restart**. The router's set-up words fold.
 **Projects is one list, and each project a page**
-(`SettingsProjectsPage`): the enrolled folders across the page with name,
-folder and pack, **Enrol a folder…** under them; a press opens that project's
-page (`SettingsWindowState.page` = `submenu:project:<root>`, keyed by the
-folder, never the label): agent pack, Knowledge and Checks, its own model table
+(`SettingsProjectsPage`): **Enrol a folder…**, then the enrolled folders across
+the page with name, folder, readiness and pack, and a ⋯ and right-click menu
+(Knowledge, Hard Rules, Manual Checks, Show in Finder, Un-enrol…); a press opens
+that project's page (`SettingsWindowState.page` = `submenu:project:<root>`,
+keyed by the folder, never the label): readiness, agent pack, repository and
+deploy, alerts and bug reports, knowledge, rules and checks, its own model table
 (Inherit first), Un-enrol. The arrow or Escape goes back, and a project
-un-enrolled while open goes back by itself (`reconcilePage`). No section draws
+un-enrolled while open goes back by itself (`reconcilePage`) and the list says so. No section draws
 a short column beside a long one (`SettingsRenderTests`).
 `SettingsModelsGridMetrics.minimumWidth` fits the
 page at 820 and at 960, and cells anchor and flash, never a `GridRow`.
@@ -87,14 +112,16 @@ its section (and the project's page, and the Developer tools fold where the
 row is in it), scrolls to the row and flashes it, an outline instead under Reduce
 Motion; `jump(to:)` clears the mark after `markSeconds`.
 
-**Proposals.** A card above the page says *Lead Agents propose* with the
+**Proposals.** Needs you offers the same **Apply** and **Dismiss** on the entry
+itself (`SettingProposalNeeds`): Apply reads the proposal again at the press,
+stands only where a live switch is found, and its refusal stands on the entry. A card above the page says *Lead Agents propose* with the
 daemon's sentence, **Dismiss** and **Apply** (⌘⏎), one at a time. A sidebar
 row counts its section's proposals, and Security also its open alerts.
 
 **Keys and the window.** ⌘1…⌘9 pick a section and ⌘F holds the search field,
 through controls on this window only (never the main menu, which would make
 them app-wide); ↑ / ↓ move the sidebar's selection once it holds the
-keyboard; Escape closes the question, then a page inside a section (a project,
+keyboard; Escape closes the sheet, the question, then a page inside a section (a project,
 the design system), then the search, then the window. The pop-up
 counts as this window for the key monitor. The window is a
 `LookWindowStyle` named `settings`: opens at **960 × 680**, floors at

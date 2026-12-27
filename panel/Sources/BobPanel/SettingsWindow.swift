@@ -88,7 +88,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let win = ensureWindow()
         // A question a hand-off press left while nobody could see it must not
         // pop up, with Return on its act, at a later opening.
-        if !win.isVisible { state.ask = nil }
+        if !win.isVisible {
+            state.ask = nil
+            state.sheet = nil
+        }
         Self.style.place(win, on: screenHint?(), placed: placed)
         placed = true
         win.makeKeyAndOrderFront(nil)
@@ -160,6 +163,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         actions.cancelTalkShortcutRecording()
         if let window, placed { Self.style.remember(window) }
         state.ask = nil
+        state.sheet = nil
         // A page belongs to this opening: the next one starts on the
         // settings themselves.
         state.page = nil

@@ -41,6 +41,8 @@ struct AskCard: View {
     var onField: ((Bool) -> Void)?
     /// The dismiss control, where the entry may be dismissed.
     var dismiss: AnyView?
+    /// Apply, on a proposed setting (`SettingProposalNeeds`).
+    var apply: LookVerb?
     var open: ((Ask) -> Void)?
     @ObservedObject var presses: AskPresses = .shared
 
@@ -107,7 +109,10 @@ struct AskCard: View {
             if answersOnCard {
                 pickOne(below: writing ? AnyView(field) : nil)
             } else if ask.shape == .row {
-                frame { row }
+                frame {
+                    row
+                    if let apply { verbs(apply) }
+                }
             } else {
                 frame { shaped }
             }
@@ -368,6 +373,20 @@ struct AskCard: View {
         return .handled
     }
 
+    /// A proposed setting's presses, under its words.
+    private func verbs(_ apply: LookVerb) -> some View {
+        HStack(spacing: 6) {
+            LookVerbButton(verb: apply)
+            if let dismiss { dismiss }
+            Spacer(minLength: 0)
+            if let open {
+                LookVerbButton(verb: LookVerb(id: "open", title: "Open", role: .quiet,
+                                              spoken: "Open, \(ask.who)",
+                                              action: { open(ask) }))
+            }
+        }
+    }
+
     private var row: some View {
         HStack(alignment: .top, spacing: 8) {
             if ask.slug.isEmpty {
@@ -394,7 +413,7 @@ struct AskCard: View {
                 LookPlaceLine(place: ask.place, since: ask.since)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let open {
+            if apply == nil, let open {
                 let word = wire.map(AskRowVerb.word) ?? "Open"
                 let heard = "\(word), \(ask.who)"
                 LookVerbButton(verb: LookVerb(id: "open", title: word, role: .outlined,
@@ -402,7 +421,7 @@ struct AskCard: View {
                                               action: { open(ask) }))
                     .fixedSize()
             }
-            if let dismiss { dismiss }
+            if apply == nil, let dismiss { dismiss }
         }
     }
 

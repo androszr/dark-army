@@ -95,6 +95,9 @@ struct SettingsPageView: View {
         case .projects: projectsBody
         case .devices: devicesBody
         case .advanced: advancedBody
+        case .thisMac:
+            SettingsThisMacPage(page: page, actions: actions, state: state,
+                                client: actions.client)
         default: plainBody
         }
     }
@@ -153,7 +156,7 @@ struct SettingsPageView: View {
             .padding(.horizontal, 6)
     }
 
-    // MARK: - General, Security, This Mac
+    // MARK: - General, Security
 
     private var plainBody: some View {
         ForEach(page.groups) { group in
@@ -184,7 +187,11 @@ struct SettingsPageView: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsAccountTiles(client: actions.client)
             ForEach(page.groups) { group in
-                groupBlock(group, master: "toggle:" + SettingsMenuModel.accountsToggleAction)
+                if group.title == "Your accounts" {
+                    SettingsAccountList(group: group, actions: actions, state: state)
+                } else {
+                    groupBlock(group, master: "toggle:" + SettingsMenuModel.accountsToggleAction)
+                }
             }
         }
     }
@@ -202,21 +209,26 @@ struct SettingsPageView: View {
     }
 
     private func developerFold(_ group: SettingsGroup) -> some View {
-        let open = state.openBlocks.contains(SettingsHomes.developerFold)
+        fold(SettingsHomes.developerFold, title: SettingsHomes.developerTools,
+             lines: Self.groupLines(group))
+    }
+
+    private func fold(_ key: String, title: String, lines: [SettingsLine]) -> some View {
+        let open = state.openBlocks.contains(key)
         return VStack(alignment: .leading, spacing: 8) {
             Button {
-                state.toggleBlock(SettingsHomes.developerFold)
+                state.toggleBlock(key)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: open ? "chevron.down" : "chevron.right")
                         .accessibilityHidden(true)
-                    Text(SettingsHomes.developerTools)
+                    Text(title)
                 }
             }
             .buttonStyle(.look(.quiet))
             .accessibilityValue(open ? "shown" : "hidden")
             if open {
-                SettingsLinesCard(lines: Self.groupLines(group), actions: actions, state: state)
+                SettingsLinesCard(lines: lines, actions: actions, state: state)
             }
         }
     }
@@ -284,21 +296,36 @@ struct SettingsPageView: View {
 
     @ViewBuilder
     private var modelsBody: some View {
-        let table = page.groups.first { $0.title.isEmpty }
-        if let table {
-            let modelRows = table.entries.filter { !SettingsHomes.undrawn.contains($0.id) }
-            VStack(alignment: .leading, spacing: 12) {
-                if !table.tooltip.isEmpty {
-                    caption(table.tooltip)
+        let group = page.groups.first { $0.title.isEmpty }
+        let table = SettingsModelsTable.build(entries: group?.entries ?? [])
+        if table.isEmpty {
+            SettingsCard {
+                SettingsRowShell(description: SettingsModelsTable.missing) {
+                    SettingsBorderedButton(title: "Restart") {
+                        actions.sendAction(action: "restart", value: nil)
+                    }
                 }
-                SettingsModelsGrid(table: SettingsModelsTable.build(entries: modelRows),
-                                   actions: actions, state: state)
             }
         } else {
-            caption("Dark Army has not sent the list of models yet.")
+            VStack(alignment: .leading, spacing: 12) {
+                if let words = group?.tooltip, !words.isEmpty { caption(words) }
+                SettingsModelsGrid(table: table, actions: actions, state: state)
+            }
         }
         ForEach(page.groups.filter { !$0.title.isEmpty }) { group in
-            groupBlock(group)
+            let howTo = group.entries.filter { $0.id == SettingsHomes.routerHowToRowId }
+            if howTo.isEmpty {
+                groupBlock(group)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    groupBlock(SettingsGroup(
+                        id: group.id, title: group.title,
+                        entries: group.entries.filter { $0.id != SettingsHomes.routerHowToRowId },
+                        tooltip: group.tooltip))
+                    fold(SettingsHomes.routerFold, title: "How to set it up",
+                         lines: SettingsControls.lines(howTo))
+                }
+            }
         }
     }
 
@@ -392,7 +419,9 @@ struct SettingsModelsGrid: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
-                                Text("—").foregroundStyle(Look.muted)
+                                Text("Not offered")
+                                    .lookFont(.detail)
+                                    .foregroundStyle(Look.muted)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -404,58 +433,126 @@ struct SettingsModelsGrid: View {
     }
 }
 
-/// Projects: the enrolled folders across the page, each opening its own page,
-/// then the enrolment line and **Enrol a folder…**.
+/// Projects: **Enrol a folder…**, then the enrolled folders across the page,
+/// each opening its own page and carrying a menu.
 struct SettingsProjectList: View {
     let layout: SettingsProjectsPage.Layout
     let actions: SettingsActions
     @ObservedObject var state: SettingsWindowState
 
+    static let enrolRowId = "custom:enrolFolder"
+
     var body: some View {
-        SettingsCard {
-            ForEach(Array(layout.projects.enumerated()), id: \.element.id) { index, item in
-                if index > 0 { SettingsHairline() }
-                line(item)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                if !state.pageNote.isEmpty {
+                    Text(state.pageNote)
+                        .lookFont(.body)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if let enrol = layout.listFooter.first(where: { $0.id == Self.enrolRowId }) {
+                    LookVerbButton(verb: LookVerb(id: enrol.id, title: enrol.title,
+                                                  symbol: "folder.badge.plus", role: .main) {
+                        actions.handleCustom(.enrolFolder)
+                    })
+                    .settingsMarked([enrol.id], state: state)
+                }
             }
-            let footer = SettingsControls.lines(layout.listFooter.map { SettingsEntry(row: $0) })
-            ForEach(footer) { line in
-                if !layout.projects.isEmpty || line.id != footer.first?.id { SettingsHairline() }
-                SettingsLineView(line: line, actions: actions, state: state)
+            let words = SettingsControls.lines(layout.listFooter
+                .filter { $0.id != Self.enrolRowId }.map { SettingsEntry(row: $0) })
+            if !layout.projects.isEmpty || !words.isEmpty {
+                SettingsCard {
+                    ForEach(Array(layout.projects.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { SettingsHairline() }
+                        line(item)
+                    }
+                    ForEach(words) { line in
+                        SettingsLineView(line: line, actions: actions, state: state)
+                    }
+                }
             }
         }
     }
 
     private func line(_ item: SettingsProjectsPage.ProjectItem) -> some View {
-        Button {
-            state.page = SettingsProjectsPage.page(root: item.root)
-        } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.label)
-                        .lookFont(.body, .semibold)
+        HStack(spacing: 4) {
+            Button { open(item) } label: {
+                HStack(spacing: 12) {
+                    Text(ProjectRailRules.monogram(item.label))
+                        .lookFont(.detail, .semibold)
                         .foregroundStyle(Look.text)
-                    Text(item.folder)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Look.muted)
-                    if let profile = SettingsMenuModel.flattened(item.rows)
-                        .first(where: \.checked)?.title {
-                        Text(profile)
+                        .frame(width: 32, height: 32)
+                        .background(RoundedRectangle(cornerRadius: Look.Radius.icon,
+                                                     style: .continuous).fill(Look.raised))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.label)
+                            .lookFont(.body, .semibold)
+                            .foregroundStyle(Look.text)
+                        Text(item.folder)
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Look.muted)
+                        Text(facts(item))
                             .lookFont(.fine)
                             .foregroundStyle(Look.muted)
                     }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(Look.muted)
+                        .accessibilityHidden(true)
                 }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(Look.muted)
-                    .accessibilityHidden(true)
+                .padding(.vertical, 10)
+                .padding(.leading, 14)
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 14)
+            .buttonStyle(LookBareStyle(shape: Rectangle()))
+            .accessibilityHint("Opens its settings")
+            Menu { menu(item) } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(Look.muted)
+                    .frame(width: Look.Size.control, height: Look.Size.control)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .clickable()
+            .accessibilityLabel("More, \(item.label)")
+            .modifier(SettingsAskAnchor(rowId: "custom:unenrol:" + item.root,
+                                        actions: actions, state: state))
+            .padding(.trailing, 8)
         }
-        .buttonStyle(LookBareStyle(shape: Rectangle()))
-        .accessibilityHint("Opens its settings")
+        .contextMenu { menu(item) }
+    }
+
+    /// "8 of 8 ready", and the agent pack where one is installed.
+    private func facts(_ item: SettingsProjectsPage.ProjectItem) -> String {
+        [item.ready, SettingsMenuModel.flattened(item.rows).first(where: \.checked)?.title]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func open(_ item: SettingsProjectsPage.ProjectItem) {
+        state.page = SettingsProjectsPage.page(root: item.root)
+    }
+
+    @ViewBuilder
+    private func menu(_ item: SettingsProjectsPage.ProjectItem) -> some View {
+        Button("Open Settings") { open(item) }
+        Divider()
+        Button("Knowledge") { actions.handleCustom(.knowledge(root: item.root)) }
+        Button("Hard Rules") { actions.handleCustom(.hardRules(root: item.root)) }
+        Button("Manual Checks") { actions.handleCustom(.manualChecks(root: item.root)) }
+        Button("Show in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.root)])
+        }
+        Divider()
+        Button("Un-enrol…", role: .destructive) {
+            actions.handleCustom(.unenrol(root: item.root))
+        }
     }
 }
 
@@ -486,14 +583,35 @@ struct SettingsProjectParts {
         }
     }
 
+    /// The page's headed cards in order. A row nothing names lands in the
+    /// last one, so none is dropped.
+    var cards: [(title: String, rows: [SettingsRow])] {
+        let homes: [(title: String, prefixes: [String])] = [
+            ("Readiness", ["submenu:readiness:"]),
+            ("Repository and deploy", ["custom:githubRemote:", "info:githubRemote:",
+                                       "submenu:deploy:"]),
+            ("Alerts and bug reports", ["pick:set_alerts_quiet_root:",
+                                        "pick:set_agent_issues_root:"]),
+        ]
+        func home(_ row: SettingsRow) -> String? {
+            homes.first { $0.prefixes.contains { row.id.hasPrefix($0) } }?.title
+        }
+        var out = homes.map { place in
+            (title: place.title, rows: rest.filter { home($0) == place.title })
+        }
+        out.insert((title: "Agent pack", rows: pack), at: 1)
+        out.append((title: "Knowledge, rules and checks", rows: rest.filter { home($0) == nil }))
+        return out.filter { !$0.rows.isEmpty }
+    }
+
     /// Rows (a pack submenu's children included) as drawn lines.
     static func lines(_ rows: [SettingsRow]) -> [SettingsLine] {
         SettingsControls.lines(SettingsMenuModel.flattened(rows).map { SettingsEntry(row: $0) })
     }
 }
 
-/// One project's page: its name and folder, its agent pack, its Knowledge and
-/// Checks, its own model table (always open), then Un-enrol.
+/// One project's page: its name and folder, its headed cards, its own model
+/// table (always open), then Un-enrol.
 struct SettingsProjectDetail: View {
     let item: SettingsProjectsPage.ProjectItem
     let actions: SettingsActions
@@ -516,16 +634,12 @@ struct SettingsProjectDetail: View {
                         .settingsMarked([rootRow.id], state: state)
                 }
             }
-            if !parts.pack.isEmpty {
+            ForEach(parts.cards, id: \.title) { card in
                 VStack(alignment: .leading, spacing: 8) {
-                    SettingsGroupHeading(title: "Agent pack")
-                    SettingsLinesCard(lines: SettingsProjectParts.lines(parts.pack),
+                    SettingsGroupHeading(title: card.title)
+                    SettingsLinesCard(lines: SettingsProjectParts.lines(card.rows),
                                       actions: actions, state: state)
                 }
-            }
-            if !parts.rest.isEmpty {
-                SettingsLinesCard(lines: SettingsProjectParts.lines(parts.rest),
-                                  actions: actions, state: state)
             }
             if let models = parts.models, case .submenu(let title, let nested) = models.kind {
                 VStack(alignment: .leading, spacing: 8) {

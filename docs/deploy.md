@@ -99,7 +99,7 @@ adds a remote to a project's git config. Every published URL goes through
 `redact_url`: a scheme URL loses everything up to the last `@` before its
 path (an unencoded `@` in a password included) and its query and fragment;
 an scp-style `user@host:path` keeps its user only when it is `git`. The
-settings alert refuses a typed remote `clean_remote` would drop, in words
+settings sheet refuses a typed remote `clean_remote` would drop, in words
 (`DeployRemoteSetting.problem`, pinned against `clean_remote`).
 
 ## The deploy run

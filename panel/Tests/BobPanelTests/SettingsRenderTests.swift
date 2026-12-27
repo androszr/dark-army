@@ -87,6 +87,52 @@ final class SettingsRenderTests: XCTestCase {
         return Shot(window: window, state: state, actions: actions)
     }
 
+    private func needsWindow(client: DaemonClient,
+                             appearance: NSAppearance.Name) -> DemoWindow {
+        let actions = SettingsActions(client: client, state: SettingsWindowState())
+        SettingProposalNeeds.shared.actions = actions
+        let needs = NeedsYou(items: Inbox.items(
+            rows: [], prompts: [], cards: [],
+            proposals: client.snapshot.settingAsks.proposals))
+        let window = DemoWindow(size: NSSize(width: NeedsYouList.width, height: 380),
+                                appearance: appearance) {
+            NeedsYouList(needs: needs, agents: client.snapshot.agents, open: { _ in },
+                         close: {}, snapshot: client.snapshot)
+                .background(Look.bar)
+        }
+        // Apply looks its row up through the actions, which the shared part
+        // only borrows.
+        withExtendedLifetime(actions) { window.settle(0.5) }
+        return window
+    }
+
+    /// The four sheets, one refused; no list of models; a failed rebuild.
+    private func writeTheStates(
+        client: DaemonClient,
+        write: (String, String, NSAppearance.Name, SettingsSectionID, SettingsSheet?) throws -> Void
+    ) throws {
+        let kept = client.context
+        defer { client.context = kept }
+        let root = "/Users/me/proj"
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let light = suffix == "light" ? "--light" : ""
+            try write("sheet-account-\(suffix)", "", appearance, .accounts, .account)
+            try write("sheet-deploy-\(suffix)", "pages-settings-alerts" + light, appearance,
+                      .projects, .deployRemote(root: root, current: "two words"))
+            try write("sheet-models-\(suffix)", "", appearance, .models,
+                      .routerModels(current: "provider/model"))
+            try write("sheet-key-\(suffix)", "", appearance, .models, .routerKey)
+            client.context.rebuildOutcome = "failed"
+            client.context.rebuildError = "The build stopped: no space left on the disk.\nmore"
+            try write("rebuild-failed-\(suffix)", "pages-settings-advanced" + light, appearance,
+                      .thisMac, nil)
+            client.context.settings.agentModels = DaemonClient.AgentModels()
+            try write("models-missing-\(suffix)", "", appearance, .models, nil)
+            client.context = kept
+        }
+    }
+
     private func views(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(views)
     }
@@ -395,6 +441,7 @@ final class SettingsRenderTests: XCTestCase {
             .accounts: "pages-settings-board--accounts", .models: "pages-settings-models",
             .projects: "pages-settings-projects", .devices: "pages-settings-devices",
             .security: "pages-settings-security", .advanced: "pages-settings-advanced",
+            .thisMac: "pages-settings-window",
         ]
         for section in SettingsSectionID.allCases {
             for (suffix, appearance): (String, NSAppearance.Name)
@@ -464,7 +511,22 @@ final class SettingsRenderTests: XCTestCase {
                       })
         }
 
-        XCTAssertGreaterThanOrEqual(made.count, 32)
+        try writeTheStates(client: client, write: { name, drawing, appearance, section, sheet in
+            try write(name, drawing: drawing, appearance: appearance,
+                      prepare: { state, _ in state.section = section; state.sheet = sheet })
+        })
+        client.snapshot = proposed
+        for (suffix, appearance): (String, NSAppearance.Name)
+            in [("dark", .darkAqua), ("light", .aqua)] {
+            let window = needsWindow(client: client, appearance: appearance)
+            defer { window.close() }
+            let name = "needs-proposal-\(suffix).png"
+            try window.write(to: folder.appendingPathComponent(name))
+            made.append((name, ""))
+        }
+        client.snapshot = plain
+
+        XCTAssertGreaterThanOrEqual(made.count, 46)
         let drawn = environment["DARK_ARMY_LOOK_DRAWINGS"] ?? ""
         var html = "<!doctype html><meta charset=utf-8><title>Settings</title>"
             + "<style>body{font:14px -apple-system;background:#222;color:#eee}"

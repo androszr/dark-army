@@ -59,3 +59,14 @@ def test_no_settings_test_names_the_state_folder():
         text = path.read_text()
         assert ".dark-army" not in text, path.name
         assert ".bob-companion" not in text, path.name
+
+
+def test_no_system_alert_asks_for_text_and_the_key_is_never_given_back():
+    actions = _read("SettingsActions.swift")
+    assert "accessoryView = field" not in actions
+    assert "NSSecureTextField" not in actions
+    sheets = _read("SettingsSheets.swift")
+    assert "case .account, .routerKey: break" in sheets
+    for path in SOURCES.glob("*.swift"):
+        text = path.read_text()
+        assert not re.search(r"(print|Trace\.log)\([^\n]*set_model_router_key", text), path.name

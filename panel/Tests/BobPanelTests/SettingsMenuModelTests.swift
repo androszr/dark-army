@@ -560,7 +560,7 @@ final class SettingsMenuModelTests: XCTestCase {
         let flat = SettingsMenuModel.flattened(rows(settings: settings, context: context))
         let titles = flat.map(\.title)
         XCTAssertTrue(titles.contains("Build stale (built Aug 30 15:06) — 1.2.3"))
-        XCTAssertFalse(titles.contains("Rebuild & Reload"))
+        XCTAssertFalse(titles.contains(RebuildControl.name))
         let build = flat.first { $0.id == "info:build" }
         XCTAssertEqual(build?.disabled, true)
         if case .info? = build?.kind {} else { XCTFail("build line must be info") }
@@ -571,18 +571,19 @@ final class SettingsMenuModelTests: XCTestCase {
     }
 
     func testCanRebuildFalseOmitsRebuildAndTrueInsertsItUnderAdvanced() {
-        XCTAssertFalse(SettingsMenuModel.flattened(rows()).contains { $0.title == "Rebuild & Reload" })
+        XCTAssertFalse(SettingsMenuModel.flattened(rows()).contains { $0.title == RebuildControl.name })
 
         var context = DaemonClient.PanelContext()
         context.canRebuild = true
         context.rebuildLabel = "Rebuild & Deploy"
         let flat = SettingsMenuModel.flattened(rows(context: context))
-        XCTAssertTrue(flat.contains { $0.title == "Rebuild & Deploy" })
+        XCTAssertTrue(flat.contains { $0.title == RebuildControl.name })
         // Under Advanced, never on the top level.
         XCTAssertFalse(SettingsMenuModel.topLevelLabels(rows(context: context))
-            .contains("Rebuild & Deploy"))
+            .contains(RebuildControl.name))
         let rebuild = flat.first { $0.id == "send:rebuild" }
         XCTAssertEqual(rebuild?.disabled, false)
+        XCTAssertTrue(rebuild?.tooltip.contains("puts it in Applications") ?? false)
 
         var settings = DaemonClient.Settings()
         settings.rebuilding = true
