@@ -520,6 +520,27 @@ final class LiveActivityRuleTests: XCTestCase {
         XCTAssertEqual(state.working, 2)
         XCTAssertEqual(state.needsYou, 1)
         XCTAssertEqual(state.standingBy, 0)
+        // The Mac's one number wins where it is sent: cards count too.
+        var counted = snap
+        counted.needsYou = try JSONDecoder().decode(
+            NeedsYouSection.self, from: Data(#"{"available":true,"count":5}"#.utf8))
+        XCTAssertEqual(NeedsYouActivityRule.fleetState(from: counted)?.needsYou, 5)
+    }
+
+    func testAQuietLeadLendsNoFaceAndAnAskingOneDoes() throws {
+        for (extra, face) in [("", false), (#","questions":[{"text":"ok?"}]"#, true),
+                              (#","waiting_reason":"failure""#, true)] {
+            let snap = try snapshot("""
+            {
+              "agents": {"waiting": [
+                {"session_id":"l1","nickname":"Alpha","project":"P","origin_by":"mission"\(extra)}
+              ]},
+              "counts": {"working": 1, "idle": 0, "attention": 1},
+              "board": {"live_activity_fleet": true}
+            }
+            """)
+            XCTAssertEqual(NeedsYouActivityRule.fleetState(from: snap)?.hasFace, face, extra)
+        }
     }
 
     func testOnlyIdleRowsAreNotACard() throws {

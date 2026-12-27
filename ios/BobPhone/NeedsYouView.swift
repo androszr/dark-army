@@ -94,6 +94,7 @@ struct NeedsYouView: View {
                     ForEach(items) { item in
                         row(entry(item).opacity(opacity))
                     }
+                    if !snapshot.needsYou.macLine.isEmpty { row(macLine) }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -167,7 +168,13 @@ struct NeedsYouView: View {
 
     // MARK: - nothing waiting
 
+    /// What waits and only the Mac can show (a proposed setting).
+    private var macLine: some View {
+        LookRow(symbol: "desktopcomputer", title: snapshot.needsYou.macLine, detail: "")
+    }
+
     private func empty(silent: Bool) -> some View {
+        let onMac = silent ? "" : snapshot.needsYou.macLine
         let words = AskRules.emptyPage(
             offline: silent,
             working: FleetView.rows(snapshot: snapshot)
@@ -176,7 +183,9 @@ struct NeedsYouView: View {
         return ScrollView {
             VStack(spacing: 0) {
                 if silent { MacSilentCard(client: client).padding(Look.Size.edge) }
-                LookEmptyPage(symbol: words.symbol, title: words.title,
+                // Something waits on the Mac: the page never says it is quiet.
+                LookEmptyPage(symbol: onMac.isEmpty ? words.symbol : "desktopcomputer",
+                              title: onMac.isEmpty ? words.title : onMac,
                               detail: words.detail,
                               verb: decide.map { found in
                                   LookVerb(id: "decide", title: found.title,

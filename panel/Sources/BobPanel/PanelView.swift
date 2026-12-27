@@ -423,7 +423,11 @@ struct PanelView: View {
     /// Everything waiting on a person, in one list and one count
     /// (`NeedsYou`): a computed property over the snapshot, nothing stored.
     private var needs: NeedsYou {
-        NeedsYou.build(rows: attentionRows,
+        NeedsYou.build(rows: NeedsYou.rows(agents: snapshot.agents,
+                                           notified: snapshot.notifications,
+                                           prompts: snapshot.permissions,
+                                           answered: actions.answered,
+                                           mission: snapshot.mission),
                        prompts: snapshot.permissions,
                        cards: snapshot.board.cards,
                        answered: actions.answered,
@@ -437,7 +441,8 @@ struct PanelView: View {
                        fleet: snapshot.agents,
                        review: snapshot.review,
                        trips: snapshot.board.mergeTrips,
-                       proposals: snapshot.settingAsks.proposals)
+                       proposals: snapshot.settingAsks.proposals,
+                       section: snapshot.needsYou)
     }
 
     /// Land the reader on the surface that can answer the entry.
@@ -450,6 +455,11 @@ struct PanelView: View {
     private func open(item: InboxItem) {
         switch item.target {
         case .session(let id):
+            // Staff have no row in the fleet: their own conversation opens.
+            if id == snapshot.mission.sessionId { return openMissionTab("") }
+            if let tab = snapshot.mission.tabs.first(where: { $0.sessionId == id }) {
+                return openMissionTab(tab.id)
+            }
             guard let row = focusableRow(id) else {
                 Trace.log("inbox — gone \(id.prefix(8))")
                 return
@@ -3837,7 +3847,7 @@ struct PanelView: View {
         let rows = (liveRows + finishedRows + abandonedRows)
             .filter { !isMissionSession($0.agent.sessionId) }
         let tiles = ProjectRailRules.tiles(onBoard: snap.board.projects,
-                                           waiting: needs.items.map(\.project),
+                                           waiting: needs.projects,
                                            working: snap.agents.running.map(\.project),
                                            selected: board.projectFilter)
         return CommandPalette.entries(

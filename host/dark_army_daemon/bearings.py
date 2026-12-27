@@ -50,10 +50,11 @@ _BUCKET_STATE = {
 
 def compose(*, snapshot, prompts, notified, cards, acks, events,
             diary_available, since=None, now, skip_sessions=(),
-            queue=None, chief_on=False, projects=()) -> dict:
+            queue=None, chief_on=False, projects=(), asks=(0, 0)) -> dict:
     """One digest. Equal inputs produce equal dicts and equal ``text``.
     ``queue`` is the awake question queue; None where it could not be read,
-    and then no number of decisions is stated.
+    and then no number of decisions is stated. ``asks`` is how many permission
+    prompts and questions are open on screen, for the same line.
     ``projects`` is the board's published open projects; only Coming next
     reads it, the other sections and the tally count every card."""
     skip = _skip_set(skip_sessions)
@@ -76,7 +77,7 @@ def compose(*, snapshot, prompts, notified, cards, acks, events,
         "sections": sections,
         "text": render(sections, tally=tally_counts,
                        waiting="" if queue is None
-                       else chief.waiting_line(queue)),
+                       else chief.waiting_line(queue, *asks)),
     }
 
 
@@ -214,8 +215,10 @@ def call_entries(snapshot, prompts, notified, cards, acks,
             # A merged close is stamped reviewed by the merge itself
             # (`BoardStore.record_merge`), so what reaches here is finished
             # work nobody has merged or marked reviewed yet — say exactly that.
-            text = (f"{closer} finished {title} — not merged or "
-                    "marked reviewed yet")
+            tail = ("not merged: the review said STOP"
+                    if str(card.get("review_verdict") or "") == "stop"
+                    else "not merged or marked reviewed yet")
+            text = f"{closer} finished {title} — {tail}"
             kind = "awaiting_review"
         else:
             continue
@@ -295,11 +298,17 @@ def _waits_to_start(card: dict) -> bool:
             or _preparing(card))
 
 
+def _run_stuck(health) -> bool:
+    """Whether the run keeps repeating one failing call (`run_health`'s
+    `stuck`, absent below three). Its `attention` is also true of a large
+    context or many fix rounds, which is a run at work."""
+    return bool(isinstance(health, dict) and health.get("stuck"))
+
+
 def _card_stuck(card: dict, rows: dict) -> bool:
     if _waits_to_start(card):
         return False
-    health = card.get("run_health") if isinstance(card.get("run_health"), dict) else {}
-    return _card_state(card, rows) == _GONE or bool((health or {}).get("attention"))
+    return _card_state(card, rows) == _GONE or _run_stuck(card.get("run_health"))
 
 
 def tally(snapshot, cards) -> dict:
@@ -307,7 +316,7 @@ def tally(snapshot, cards) -> dict:
 
     Counts cards (never sessions, so the strip's buckets are not derived a
     second way): In progress is stuck when its assistant has gone or its run
-    needs attention, else running; a queued Backlog card is queued; a closed
+    keeps repeating one failing call, else running; a queued Backlog card is queued; a closed
     Done card not yet reviewed is waiting on merge.
     """
     rows = _row_map(snapshot or {})
@@ -386,7 +395,7 @@ def underway(snapshot, cards, skip_sessions=(), his=()) -> list[dict]:
         if klass:
             text += f", {klass} run"
         # The last run's warning says nothing about one that waits to start.
-        if (health or {}).get("attention") and not _waits_to_start(card):
+        if _run_stuck(health) and not _waits_to_start(card):
             text += ", needs attention"
         out.append(_item(
             text=text, kind="card", card_id=str(card.get("id") or ""),

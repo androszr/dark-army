@@ -292,7 +292,7 @@ def test_both_counts_include_cards_and_decode_is_tolerant():
     assert 'case needsYou = "needs_you"' in models
     assert "needsYou = c.value(.needsYou, false)" in models
     assert "cards.filter(\\.needsYou)" in models
-    assert "var needsYouCount: Int { decisionItems.count }" in models
+    assert "needsYou.available ? needsYou.count : decisionItems.count" in models
     assert "agents.waiting.count + board.needsYouCards.count" not in models
     assert 'case closedBy = "closed_by"' in models
     assert 'case reviewedAt = "reviewed_at"' in models
