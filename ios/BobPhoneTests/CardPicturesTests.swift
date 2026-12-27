@@ -121,6 +121,12 @@ final class CardPicturesTests: XCTestCase {
             Shot(name: "plan", card: planned, tab: .plan, plan: Self.planText),
             Shot(name: "work", card: merge, tab: .work),
             Shot(name: "details", card: merge, page: .details),
+            Shot(name: "crew", card: card("in_progress") {
+                $0.linkState = "live"
+                $0.sessionId = "run-1"
+                $0.workflow = "bc-implementer, bc-verifier, bc-bug-auditor"
+                $0.agentTrail = "bc-implementer"
+            }, page: .details, agent: agent()),
             Shot(name: "edit", card: planned, page: .edit),
             Shot(name: "conflict", card: planned, page: .edit, conflict: [
                 "revision": 4, "title": "Show the state of a card first",

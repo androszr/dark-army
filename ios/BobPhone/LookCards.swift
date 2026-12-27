@@ -111,7 +111,7 @@ struct LookRow: View {
     private var row: some View {
         if let opens {
             DecryptButton(action: opens) { content }
-                .buttonStyle(.plain)
+                .lookPress()
                 .accessibilityHint("Opens")
         } else {
             content

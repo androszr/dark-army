@@ -3725,6 +3725,7 @@ nothing for it.
 | `LookColor`, `LookRGBA`, `LookOptions` | `ios/Shared/LookColor.swift` | dark, light and two contrast sets; compiled into the app and the widget |
 | `LookType`, `lookFont` | `Look.swift` | six type roles through `Theme.prose(_:weight:as:)`, no ceiling |
 | `lookGlass`, `LookGlassGroup`, `lookSheet` | `Look.swift` | glass or solid by `LookRules.solid` |
+| `lookDarkPage`, `lookBarsOverDark` | `Look.swift` | a full-screen page that is dark on a light phone too (terminal, full-size picture), its clock included; its bars and notices wear the look of the page behind it, solid in light |
 | `.look(.main / .plain / .destructive)`, `LookVerb`, `LookSegments`, `LookTag`, `LookFace` | `LookControls.swift` | 50 or 44 points tall; segments stack at accessibility sizes; a face speaks its name and state |
 | `LookTopBar`, `LookPill` | `LookBars.swift` | lead: menu, back or close; pill: needs you, all clear, not sent, away, not answering; zero waiting reads *All clear* and is not coral |
 | `LookActionBar`, `LookBarShell`, `lookBars` | `LookBars.swift` | verbs (main, second, a menu of more), holding (Undo), waiting, refused, answers; the shell keeps its place |
@@ -3767,4 +3768,5 @@ unchanged.
 made for that run and removed after it (`gate.sh simulator-own`,
 `docs/machine-load.md`, *A phone of your own*; `--device` names the model to
 copy), in glass, solid, stronger contrast and the largest text, dark and
-light, and writes each beside its drawing.
+light, and writes each beside its drawing. With `--coverage <map.tsv>` it takes
+no picture and names every drawing that has no light one.

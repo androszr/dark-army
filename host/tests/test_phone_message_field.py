@@ -653,8 +653,8 @@ def test_the_chat_follows_light_and_dark():
     comm = _code("CommView.swift").split("struct HelperConversationPane: View", 1)[0]
     assert not old.findall(comm)
     assert "textColor: Look.text.uiColor" in _code("MessageField.swift")
-    # The agent sheet around the shared chat stays dark, as it was.
-    assert ".environment(\\.colorScheme, asksInField || followsLook ? scheme : .dark)" in _code("CommChatView.swift")
+    # The shared chat follows the page around it, the agent sheet's too.
+    assert ".colorScheme, .dark" not in _code("CommChatView.swift") + _code("CommView.swift")
 
 
 def test_refused_words_are_never_out_of_reach():

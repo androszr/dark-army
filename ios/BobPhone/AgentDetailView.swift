@@ -79,6 +79,7 @@ struct AgentDetailView: View {
     @Environment(\.phoneSheetDetent) private var sheetDetent
     @Environment(\.phoneSheetChrome) private var chrome
     @Environment(\.decryptFeedback) private var decryptFeedback
+    @Environment(\.colorScheme) private var scheme
     let seed: Agent
     let category: Category
     @ObservedObject var client: PhoneClient
@@ -673,6 +674,7 @@ struct AgentDetailView: View {
     /// one line says so and Answer closes the screen onto the sheet.
     private var terminalScreen: some View {
         let entries = TerminalSwitcher.entries(client.snapshot)
+        let app = scheme
         return VStack(alignment: .leading, spacing: 0) {
             TerminalPagesHeader(entries: entries, current: shownSession,
                                 fallbackTitle: nickname,
@@ -682,18 +684,21 @@ struct AgentDetailView: View {
                                 close: { dismissTerminal() },
                                 menu: terminalMenu(entries),
                                 pick: { showTerminal($0) })
-                .padding(.horizontal, 14)
+                .terminalBar(app: app)
+                .lookBarsOverDark(app: app)
+                .padding(.horizontal, app == .light ? 8 : 14)
                 .padding(.vertical, 8)
             if TerminalStrip.needsPress(prompts: prompts.count,
                                         questions: agent.questionList.count) {
-                askLine
+                askLine.lookBarsOverDark(app: app)
             }
-            PhoneTerminalPane(agent: agent, client: client,
+            PhoneTerminalPane(agent: agent, client: client, app: app,
                               keyboardOnOpen: terminalInputHere, reconnects: reconnects,
                               onEnded: { terminalEnded = $0 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Look.canvas)
+        .lookDarkPage()
     }
 
     private var askLine: some View {
@@ -1756,7 +1761,7 @@ struct NotDoneBranch: View {
                 ForEach(reasons, id: \.self) { reason in
                     Text(reason)
                         .font(Theme.mono(size))
-                        .foregroundStyle(Theme.amber.opacity(0.8))
+                        .foregroundStyle(Theme.amber)
                 }
             }
             .padding(.leading, 6)

@@ -259,7 +259,7 @@ def test_a_card_being_deleted_is_drawn_dimmed_rather_than_hidden():
     assert ".disabled(leaving)" in row, "a card being destroyed can still be opened"
     assert "PhoneClient.cardLeavingLine" in row, (
         "greying alone is colour-alone; the card must say the word")
-    assert ".opacity(facts.leaving ? 0.45 : 1)" in _read(
+    assert ".lookQuiet(facts.leaving, dark: 0.45)" in _read(
         BOARD_VIEW.parent / "BoardTiles.swift")
 
 

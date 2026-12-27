@@ -373,7 +373,6 @@ struct CommView: View {
                 tabStrip(tabs)
             }
             if !helper.isEmpty, tabs.contains(where: { $0.id == helper }) {
-                // The helper's own pane is the old dark one, whole.
                 HelperConversationPane(
                     client: client,
                     session: activeSessionId,
@@ -381,7 +380,6 @@ struct CommView: View {
                     label: CommHelperTabs.label(helperLabel, id: helper),
                     row: selectedHelper,
                     selected: selected)
-                    .environment(\.colorScheme, .dark)
                     .id(helper)
             } else {
                 // One page per terminal, tagged by tab id so a tab closing in

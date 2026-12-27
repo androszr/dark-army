@@ -1,0 +1,7 @@
+# picture	words	kind (off, terminal, photo, behind, effect)	reason
+old-buttons--*	Switched off	off	the switched-off look of the old buttons
+notification--*	Open-Meteo	off	an answer button is off until the latest question has arrived
+notification--*	Free, no key. Recommended.	off	the same answer button's second line
+notification--*	WeatherKit	off	an answer button is off until the latest question has arrived
+dashboard*--*	!Dashboard|Chief|Board|Agents|Search	behind	the page scrolls under the system's glass tab bar
+typing--*	!Ship the fix after the tests	effect	falling glyphs behind the typing, gone in a moment
