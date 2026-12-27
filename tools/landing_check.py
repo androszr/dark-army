@@ -338,8 +338,9 @@ def wait_budget(env) -> int:
 
 def queued(root: Path, label: str, command: list,
            left: "tuple[float, float]") -> list:
-    """`command` at low priority, at the front of the test queue. `left` is
-    the check's `(waiting, testing)` seconds still to spend."""
+    """`command` at the front of the test queue, at normal priority: a merge
+    check is what the other runs step back for. `left` is the check's
+    `(waiting, testing)` seconds still to spend."""
     waiting, testing = left
     limit = min(suite_lock.run_limit_for(command), testing)
     argv = [sys.executable, str(root / "tools/suite_lock.py"), "--front",
@@ -348,8 +349,7 @@ def queued(root: Path, label: str, command: list,
     if label:
         argv += ["--label", label]
     argv += ["--", *command]
-    low = root / ".claude/skills/buildidea/low-priority.sh"
-    return ["/bin/bash", str(low), *argv] if low.is_file() else argv
+    return argv
 
 
 def on_simulator(root: Path, command: list) -> list:

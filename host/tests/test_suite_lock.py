@@ -1974,3 +1974,83 @@ def test_a_reviews_runs_are_not_the_cards(lock, card_folder, monkeypatch):
     assert tool.card_tally(lock.parent, CARD)["phone"] == 8
     _seed(lock, _card_rows(card_folder, 2, phone=True, ended="stuck", review=True))
     assert tool.admitted(*say) is False
+
+
+# --- a quiet Mac while a merge is tested --------------------------------------------
+
+
+def test_merge_signal_a_front_runs_holder_line_has_the_documented_keys(lock):
+    read = "import sys; sys.stdout.write(open(%r).read())" % str(lock)
+    front = json.loads(_run("--front", "--", sys.executable, "-c", read).stdout)
+    assert set(front) == {"pid", "label", "kind", "since", "began", "cwd", "slowable", "front"}
+    assert front["front"] is True and front["slowable"] is True
+    assert isinstance(front["pid"], int) and isinstance(front["since"], int)
+    assert isinstance(front["began"], float) and isinstance(front["cwd"], str)
+    ordinary = json.loads(_run("--", sys.executable, "-c", read).stdout)
+    assert "front" not in ordinary and ordinary["slowable"] is True
+
+
+def test_merge_signal_a_front_row_says_what_was_slowed(lock):
+    assert _run("--front", "--", "true").returncode == 0
+    assert _run("--", "true").returncode == 0
+    front, ordinary = _rows(lock)
+    assert front["calm_s"] == 0 and front["calm_most"] == 0
+    assert "calm_s" not in ordinary and "slowed_s" not in ordinary
+
+
+def test_merge_signal_a_row_says_nothing_of_the_quiet_when_it_is_off(lock):
+    (lock.parent / "preferences.json").write_text('{"quiet_merges": false}')
+    assert _run("--front", "--", "true").returncode == 0
+    row = _rows(lock)[-1]
+    assert row["front"] is True
+    assert "calm_s" not in row and "calm_most" not in row
+
+
+SLOWED_DRIVER = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("suite_lock_slowed", sys.argv[1])
+tool = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tool)
+real = tool._slowed_now
+tool._slowed_now = lambda lock: __import__("os").path.exists(sys.argv[2])
+sys.exit(tool.main(sys.argv[3:]))
+"""
+
+
+def _slowed_run(tmp_path, mark: Path, *args: str) -> subprocess.Popen:
+    (tmp_path / "driver.py").write_text(SLOWED_DRIVER)
+    return subprocess.Popen([sys.executable, str(tmp_path / "driver.py"), str(TOOL),
+                             str(mark), *args], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+
+
+@pytest.mark.parametrize("limit, script", [
+    (("--run-limit", "3"), "import time; time.sleep(6)"),
+    (("--idle-limit", "2"), "import time; time.sleep(6)"),
+], ids=["too-long", "stuck"])
+def test_slowed_run_time_does_not_count_and_the_limits_work_after(lock, tmp_path, limit, script):
+    mark = tmp_path / "slowed"
+    mark.touch()
+    proc = _slowed_run(tmp_path, mark, *limit, "--", sys.executable, "-c", script)
+    assert proc.wait(timeout=60) == 0
+    row = _rows(lock)[-1]
+    assert row["ended"] == "own" and row["slowed_s"] > 0
+    assert row["held_s"] >= 5  # the turn's own time is not shortened
+    mark.unlink()
+    proc = _slowed_run(tmp_path, mark, *limit, "--", sys.executable, "-c",
+                       "import time; time.sleep(60)")
+    assert proc.wait(timeout=60) == 76
+    assert "slowed_s" not in _rows(lock)[-1]
+
+
+def test_slowed_run_is_read_from_a_living_helpers_record(lock):
+    tool = _load()
+    record = Path(str(lock) + ".slowed")
+    assert tool._slowed_now(lock) is False
+    record.write_text(json.dumps({"pid": os.getpid(), "slowed": [[os.getpid(), "s"]]}))
+    assert tool._slowed_now(lock) is True
+    record.write_text(json.dumps({"pid": os.getpid(), "slowed": [[1, "s"]]}))
+    assert tool._slowed_now(lock) is False
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    record.write_text(json.dumps({"pid": dead.pid, "slowed": [[os.getpid(), "s"]]}))
+    assert tool._slowed_now(lock) is False

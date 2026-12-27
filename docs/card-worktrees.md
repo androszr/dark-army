@@ -1016,7 +1016,7 @@ and the Mac and phone suites when `panel/`/`ios/` differ between the old main
 line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
 the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
 each at
-low priority through `tools/suite_lock.py --front` (*The merge's place in the
+normal priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
 Every merge of the
@@ -1138,6 +1138,10 @@ the run in progress. The rule:
    passes into the other place resets neither: the tool keeps the last front
    and short start, and the last such turn, in `<lock>.last`.
 3. Front tickets go in the order they joined.
+
+While a front run goes, running cards in every project are slowed and a new
+ordinary run waits (`docs/machine-load.md`, *A quiet Mac while a merge is
+tested*).
 
 **App builds, the short lane** (24 Dec 2026,
 `plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test

@@ -371,3 +371,25 @@ def test_pairs_reads_rows_without_the_new_keys_and_counts_red(tmp_path):
     done = _pairs(tmp_path, rows)
     assert done.returncode == 0, done.stdout
     assert "red 1" in done.stdout and "guard 0 s" in done.stdout
+
+
+def test_merges_are_told_apart_by_whether_others_were_held_back(tmp_path):
+    def rows(root):
+        out = _merges(0, 0)(root)
+        out += [_front(root, 0, BASE + 2000, 1, 10, kind="host", code=1),
+                _front(root, 1, BASE + 40000, 1, 20, kind="panel", code=75),
+                _front(root, 2, BASE + 60000, 1, 4, kind="host", calm_s=100.0, calm_most=3)]
+        return out
+    done = _merge_report(tmp_path, rows)
+    text = done.stdout
+    assert ("without the quiet: 2 merges, testing 15.0 min median, 1 with a red run "
+            "(host 600 s, panel 1200 s)") in text
+    assert ("with the quiet: 1 merges, testing 4.0 min median, 0 with a red run "
+            "(host 240 s)") in text
+    assert done.returncode == 0 and text.strip().splitlines()[-1] == "merges: MET"
+
+
+def test_merges_with_no_quiet_yet_print_only_the_before_line(tmp_path):
+    done = _merge_report(tmp_path, _merges(3, 4))
+    assert "without the quiet: 3 merges" in done.stdout
+    assert "with the quiet" not in done.stdout

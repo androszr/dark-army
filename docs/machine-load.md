@@ -162,7 +162,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   second. A second place or turn lock that cannot be opened, a read-only first
   place or no queue folder make a run unknown: first place only, and alone.
 - **The start rule.** Nothing going: it starts, whatever the Mac is doing.
-  Otherwise it waits for one of these, in this order: two runs are going;
+  Otherwise it waits for one of these, in this order: a merge is being tested
+  (an ordinary run only, *A quiet Mac while a merge is tested*); two runs are going;
   Settings allows one at a time; either run is of an unknown kind; both are the
   same kind; the Mac has no room. For each live waiter ahead, if it may start
   this one waits; if it may not and can use only the first place, that place is
@@ -189,7 +190,9 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   run joins it.
 - **The lock file and its holder line.** Each place holds one JSON line
   (`pid`, `label`, `kind`, `since` in epoch seconds, `began` as a float,
-  `cwd`). The path is
+  `cwd`, `slowable`: this copy leaves slowed time out of its limits). A front
+  run's line also says `"front": true` and a short-lane build's `"short": true`.
+  The line is never cleared, so it counts only while its `pid` lives. The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not
   `$TMPDIR`, which a sandboxed session can see differently, splitting the
   machine-wide lock into per-session ones). No descriptor is inherited, so
@@ -278,6 +281,11 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   | Too long | 1200 s since its turn began, 1800 when the command says `pytest` and for `phone_look_pictures.py`, 3000 for `phone_archive_check.py` (its own limit is 45 min) | `--run-limit` |
   | Memory | one program holds over 12 GB of physical footprint on two looks | `--memory-limit` |
 
+  **Slowed time does not count.** While the record of a live helper lists the
+  wrapper itself (*A quiet Mac while a merge is tested*), the *Too long* clock
+  stands still and the idle window starts again at every look; the memory limit
+  stays. The row then says `slowed_s`. The hold's own limit bounds it.
+
   Only those programs are signalled (`SIGTERM`, then `SIGKILL` after 15 s), each
   only while its start time still matches; never by name or group, so
   simulators, the pty broker and other cards' runs are not touched. The wrapper
@@ -298,6 +306,10 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   waiter that left, with `at`, `label`, `cwd`, `wait_s`, `held_s`, `device`,
   `ended` (`own`, `stuck`, `over_time`, `memory`, `gave_up`, `left`,
   `refused`), `tries`, `code`, `quiet_s` and `peak_gb`; never the command.
+  A front run's row also says `calm_s` (seconds the other cards were slowed, 0
+  when none were) and `calm_most` (most programs at once), neither with the quiet
+  switched off, and a run slowed for
+  somebody's merge says `slowed_s`.
   Also `kind` when known, `place` (2 only) and `room_s` (seconds only the guard
   held it). It is appended and trimmed under `<lock>.turn`. A
   recognised whole suite's row also says `"suite"` (`host`, `panel` or `phone`)
@@ -346,7 +358,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   command*). Its phone release build takes the queue under `phone-archive`.
 - **Low priority.** `child_argv()` in the tool is the one place the command line
   is shaped; a change that runs suites under `nice` adds it there and nowhere
-  else.
+  else. The merge check's suites run at normal priority
+  (`landing_check.queued`): they are what everything else steps back for.
 - **Reviews.** A Review & merge helper runs small covering files while it
   fixes, then each whole suite once on its last commit, through this queue
   (`dispatch.REVIEW_TEST_ORDERS`, `docs/card-worktrees.md`, *Review & merge*).
@@ -387,6 +400,95 @@ panel runs included, so its panel figure flatters until those rows are gone.
 The raw readings stay on this Mac, in the
 uncommitted `manual-check/2026-12-26-two-test-runs-at-once/`. Two whole host runs side by
 side saved only 3% on 24 Dec, so two of one kind never pair.
+
+## A quiet Mac while a merge is tested
+
+While a finished card's merge is tested, the heavy commands of running cards, in
+every project, step back to the Mac's background policy, and come back by
+themselves. Nothing is stopped or failed. `tools/quiet_mac.py` holds the rule;
+the merge check's run (`--front`) starts it when its turn begins and stops it
+when the run ends. Only merges whose checks go through this test queue count,
+which today are Dark Army's own.
+
+**Who is slowed.** An assistant (`claude`, `codex` or `grok`) working in a card
+folder (`/.worktrees/`): each shell it started and everything below it. A card
+folder's program left to `launchd`, with everything below it, unless an
+assistant is below. A program is slowed once two looks (5 s apart) have seen it,
+so a hook or a short command never is. **Never slowed**: an assistant itself
+(also one started inside a command), its message servers and `caffeinate`, the
+terminal's own shell, the person's apps, a session in a main checkout, Dark
+Army, the terminal host, the merge check and the merging card's own folder, and
+a run of an older copy of this tool while it holds a place (it would count the
+slowed time against itself). Simulator apps are started by `launchd` and are not
+slowed; their `xcodebuild` is.
+
+**The experiments** (27 Dec 2026, throwaway programs only, load 25 to 68).
+
+| Question | Answer |
+|---|---|
+| Can a running program be put in the policy from outside, without root? | Yes: `setpriority(PRIO_DARWIN_PROCESS=4, pid, PRIO_DARWIN_BG=0x1000)`; priority 31 became 4 at once |
+| Can it be undone? | Yes, `setpriority(4, pid, 0)`. Undoing twice, or a program never slowed, is harmless; one that chose the policy itself keeps it |
+| Do children inherit it? | Yes, and they stay slowed after the parent is undone. Each needs its own undo |
+| Can it be read back? | No: `getpriority` answers 0 for another program. So there is a record |
+| Is `nice` reversible? | No: `renice 0` after `renice 10` is refused |
+| How much slower? | Fixed work, 0.75 s became 1.4 s; a whole suite in the policy (row D below) 3.4 times |
+| Side effect | A 10 ms sleep woke 200 to 300 ms late. Test limits under a second are at risk |
+
+**The limits.** At most 2,700 s of slowing added up over one stretch, then 600 s
+at full speed, also across merge checks; a gap of 600 s without slowing starts a
+new stretch. Between two suites of one merge nothing is slowed. During the rest a
+new run may start.
+
+**It always ends.** The helper is its own small process at normal priority,
+waiting on a pipe the tested command never holds: a byte when the run ends, end
+of file when the run is force-killed. It then gives back every recorded program,
+everything below it and every program in a card folder, looking again until it
+finds nobody new (a child born meanwhile inherits). A program born under a slowed
+one whose parent left before a look is in no record (a build server, a detached
+test server), so it also gives back everything left to `launchd` that started
+since this hold first slowed something; on a program never slowed that is
+harmless. If the helper was killed too,
+the next run of the tool undoes the record at its start.
+
+**The record**, `<lock>.slowed` (0600, replaced whole): `pid` (the helper),
+`at`, `owner` (the front run), `first` (when this hold first slowed something,
+0 once undone), `since`, `slowed_s`, `ended`, `rest_until` (the
+stretch), `calm_s` and `most` (this check), `cards` (8-character card ids) and
+`slowed` (`[pid, start time]`). A pid is written before it is slowed. The helper
+holds a `flock` on `<lock>.quiet` for its life; a second one waits for it. With
+`$DARK_ARMY_SUITE_LOCK` set, only programs working below that file's folder are
+ever touched, so a test reaches no real card.
+
+**New runs wait.** An ordinary run asking for a place while a living front holder
+is there and the hold is not resting waits, saying `a merge is being tested, so
+this run starts after it`. Front runs and the ticket order are unchanged. The
+work map (`docs/fleet-map-contract.md`, *The road*) says `Slowed down while
+another card is tested for its merge` beside a slowed card.
+
+**The switch.** `"quiet_merges": false` in `preferences.json` beside the lock
+turns all of it off at the next look, with no build. Absent is on; there is no
+Settings row. An older copy of the tool ignores `slowable`, `calm_s`,
+`slowed_s` and the two files.
+
+**Before, 27 Dec 2026**: the card's own count that day, 11 checks passed (median
+14.6 min with the wait) and 6 failed, 143 min wasted, finished to merged median
+4.8 h; through `suite_line_report.merges_of`, card folders only, 20 merges,
+median testing 11.2 min, median wait 5.7 min, 7 with a red run; median and
+longest per suite: host 538 / 1490 s, panel 153 / 352 s, phone 493 / 734 s.
+Since 23 Dec: 105 merges, 7.2 min testing, 16 red. The record keeps about six
+days. `suite_line_report.py --merges 10` prints testing time and red runs for
+merges with and without the quiet.
+
+**The signal other projects read.** A holder line (both places, `<lock>` and
+`<lock>.2`) with `front` equal to `true` means a merge is being tested, only
+while its `pid` lives. `front` is only ever `true` and only a merge check sets
+it; `began` and `since` are epoch seconds; the line is never cleared; neither
+key is renamed.
+
+| Card | Does | Does not |
+|---|---|---|
+| this one (7f2b6435) | slows what running cards of any project have going; owns the signal's shape | count or limit plays; touch model-trains |
+| model-trains 943b32d3 | how many plays run: six, three while the signal stands (`front === true`, a live pid, `began` or `since` at most 3600 s old) | slow anything; change Dark Army |
 
 ## Sharing the long files
 
@@ -627,6 +729,8 @@ Every suite and build an agent starts runs through
 `.claude/skills/buildidea/low-priority.sh` (`gate.sh run` and the baseline
 replay do it themselves; the verifier's suite rows name it). CI does not.
 `SHIP_PRIORITY=normal` is the person's switch for a run they are waiting on.
+The merge check is the exception: it runs at normal priority, and while it goes
+the running cards step back instead (*A quiet Mac while a merge is tested*).
 
 The full host suite, `cd host && <prefix> .venv/bin/pytest -q -n 8 -p
 no:cacheprovider`, was run once per candidate with `/usr/bin/time -p`, while a
