@@ -28,7 +28,9 @@ MAC_SURFACES = ("ProcessTable", "ProjectTabs", "TerminalsPane", "TerminalTabView
                 "FleetTileView")
 # Needs you draws faces whose ring says the state since the redesign's step 3.
 # Agents draws faces too, under a heading that says the state in words.
-PHONE_SURFACES = ("AgentDetailView",)
+# So does an agent's sheet since step 4b: a face with its ring, and the
+# state in words beside the name.
+PHONE_SURFACES: tuple[str, ...] = ()
 
 
 def _text(path: Path) -> str:

@@ -204,6 +204,11 @@ final class MagpieRecentTests: XCTestCase {
         XCTAssertEqual(client.magpieRecent.first { $0.id == "gone" }?.state, "failed")
         client.discardPress(press.id)
         XCTAssertNil(client.magpieRecent.first { $0.id == "gone" })
+        client.receipts.restore([press], pairingToken: pairing().token)
+        client.receipts.gaveUp(press.id)
+        client.keepMagpieRecent(token: pairing().token)
+        XCTAssertEqual(client.magpieRecent.first { $0.id == "gone" }?.state, "failed")
+        client.discardPress(press.id)
     }
 
     func testAnUnfinishedRowTheLiveListNoLongerHoldsSaysNoWord() {

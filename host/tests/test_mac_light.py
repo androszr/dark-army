@@ -31,8 +31,8 @@ TYPED: dict[str, tuple[str, str]] = {
     "MissionChatPane.swift": (
         "the chat's green and blue", "dark values with light partners"),
     "Markdown.swift": (
-        "the agent banner's role tints and screen",
-        "card 89c1f259 owns the file; its two copies must stay equal"),
+        "the agent banner's role tints",
+        "drawn on the monitor's dark screen in both looks"),
     "ChatPictureViewer.swift": (
         "black and white round the full-size picture", "dark on purpose"),
     "TerminalPane.swift": ("the terminal's ground", "terminals stay dark"),

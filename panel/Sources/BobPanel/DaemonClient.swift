@@ -516,6 +516,7 @@ final class DaemonClient: ObservableObject {
         case .enrollment: target.enrollment = source.enrollment
         case .devices: target.devices = source.devices
         case .inbox: target.inbox = source.inbox  // case inbox
+        case .needsYou: target.needsYou = source.needsYou
         case .security: target.security = source.security  // case security
         case .mission: target.mission = source.mission  // case mission
         case .review: target.review = source.review  // case review

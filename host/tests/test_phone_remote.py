@@ -521,7 +521,7 @@ def test_the_client_opens_the_socket_on_screen_and_away_only():
     assert "applyState(body, record: record, route: .relay)" in push
     assert 'kind: "push"' in push and "LinkTimingRoute.socket" in push
     assert "@Published var socket: String" in client
-    assert 'row(label: "socket", value: away.socket)' in _read(PHONE / "ProfileView.swift")
+    assert 'row(label: "socket", value: away.socket)' in _read(PHONE / "SettingsPages.swift")
 
 
 # --- the pairing screen (UI audit Q8) -----------------------------------------

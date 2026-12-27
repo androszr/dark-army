@@ -202,23 +202,17 @@ final class TerminalFramingTests: XCTestCase {
     }
 }
 
-/// The fold above the live terminal (`TerminalStrip`, `AgentDetailView.swift`):
-/// folded by default so the screen is the terminal, opened by itself only
-/// where something is blocking the agent, and labelled with what it holds.
+/// The line above the live terminal (`TerminalStrip`, `AgentDetailView.swift`):
+/// drawn only where something is blocking the agent.
 final class TerminalStripTests: XCTestCase {
 
-    func testNothingBlockingKeepsTheFoldShut() {
+    func testNothingBlockingDrawsNoLine() {
         XCTAssertFalse(TerminalStrip.needsPress(prompts: 0, questions: 0))
-        XCTAssertEqual(TerminalStrip.foldLabel(open: false, prompts: 0, questions: 0), "▸ controls")
-        XCTAssertEqual(TerminalStrip.foldLabel(open: true, prompts: 0, questions: 0), "▾ controls")
     }
 
-    func testAnAskOpensTheFoldAndNamesItself() {
+    func testAnAskDrawsTheLine() {
         XCTAssertTrue(TerminalStrip.needsPress(prompts: 1, questions: 0))
         XCTAssertTrue(TerminalStrip.needsPress(prompts: 0, questions: 2))
-        XCTAssertEqual(TerminalStrip.foldLabel(open: false, prompts: 0, questions: 2), "▸ question")
-        // A permission ask outranks a question: it is the one blocking a tool call.
-        XCTAssertEqual(TerminalStrip.foldLabel(open: true, prompts: 1, questions: 2), "▾ permission")
     }
 }
 

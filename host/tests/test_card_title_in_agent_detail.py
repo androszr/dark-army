@@ -19,6 +19,8 @@ BAR = ROOT / "panel" / "Sources" / "BobPanel" / "AgentPaneBar.swift"
 PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "PanelView.swift"
 PHONE_MODELS = ROOT / "ios" / "BobPhone" / "Models.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
+PHONE_SHEET = ROOT / "ios" / "BobPhone" / "AgentSheetViews.swift"
+PHONE_FACTS = ROOT / "ios" / "BobPhone" / "AgentFactsView.swift"
 
 SIGNATURE = "static func cardLine(card: BoardCard?, sessionId: String)"
 
@@ -94,21 +96,21 @@ def test_phone_detail_draws_and_opens_the_card():
     assert SIGNATURE in view
     assert '"Planning: "' in view
     assert "sheets.show(.card(card))" in view
-    assert ".accessibilityLabel(cardLine.isEmpty" in view
-    assert 'on card \\(cardLine)")' in view
+    sheet = _code(_read(PHONE_SHEET))
+    assert "AgentDetailView.cardLine(card: card, sessionId: agent.sessionId)" in sheet
+    assert '.accessibilityLabel("Open card, \\(title).' in sheet
 
 
 def test_the_phone_draws_the_title_on_both_bodies():
-    """Main draws the card in the lead; every other tab keeps the card's
-    title as the one fixed line under the screen bar."""
-    src = _read(PHONE_DETAIL)
-    view = _code(_block(src, "struct AgentDetailView"))
-    assert view.count("cardLead") >= 2, "declared and drawn on Main"
-    assert "cardLead" in _code(_block(src, "private var mainScreen: some View"))
-    body = _code(_block(src, "var body: some View"))
-    assert body.index("PhoneAgentScreenBar(") < body.index("titleLine")
-    title = _code(_block(src, "private var titleLine: some View"))
-    assert "cardLine" in title and "sheets.show(.card(card))" in title
+    """The sheet draws the card as a row, or as its journey while it is
+    being built; the menu opens it from every page."""
+    main = _code(_block(_read(PHONE_SHEET), "struct AgentSheetMain: View"))
+    panel = _block(main, "@ViewBuilder private var cardPanel: some View")
+    assert "journeyPanel(card)" in panel and "cardRow(card)" in panel
+    body = _block(main, "var body: some View")
+    assert "cardPanel" in body
+    menu = _code(_block(_read(PHONE_DETAIL), "private var menu: AgentMenu"))
+    assert 'title: "Open its card"' in menu
 
 
 def test_the_rule_is_spelled_the_same_on_both_sides():
@@ -123,23 +125,25 @@ def test_the_rule_is_spelled_the_same_on_both_sides():
 
 
 def test_no_cap_was_added():
-    # The card title is never capped. The one line limit on the phone is
-    # the cast quote's: secondary, one line, shrinking to fit.
+    # The card title is never capped. The one line limit on the sheet's
+    # files is the cast quote's: secondary, one line, shrinking to fit.
     assert _read(DETAIL).count(".lineLimit(") == 0, DETAIL
-    phone = _read(PHONE_DETAIL)
-    assert phone.count(".lineLimit(") == 1, PHONE_DETAIL
+    assert _read(PHONE_DETAIL).count(".lineLimit(") == 0, PHONE_DETAIL
+    assert _read(PHONE_SHEET).count(".lineLimit(") == 0, PHONE_SHEET
+    phone = _read(PHONE_FACTS)
+    assert phone.count(".lineLimit(") == 1, PHONE_FACTS
     assert ".lineLimit(1)" in phone.split("Text(quote)", 1)[1].split("}", 1)[0]
 
 
 def test_the_phone_ignore_roster_did_not_grow():
-    view = _read(PHONE_DETAIL)
-    block = _block(view, "struct AgentDetailView")
-    assert block.count(".accessibilityElement(children: .ignore)") == 2
+    block = _block(_read(PHONE_FACTS), "struct AgentFactsView")
+    assert block.count(".accessibilityElement(children: .ignore)") == 1
 
 
 def test_the_daemon_was_not_touched():
     for path, start in ((DETAIL, "enum AgentDetailHeader"),
-                        (PHONE_DETAIL, "struct AgentDetailView")):
+                        (PHONE_DETAIL, "struct AgentDetailView"),
+                        (PHONE_SHEET, "struct AgentSheetMain: View")):
         assert "card_title" not in _code(_block(_read(path), start)), path
     # The Mac reads the row's `cardTitle` in one place too: the no-card
     # fallback (`title`), the agents-list row's own order.
@@ -148,8 +152,8 @@ def test_the_daemon_was_not_touched():
     assert mac.count("agent.cardTitle") == mline.count("agent.cardTitle") == 1
     # The phone reads the row's `cardTitle` in one place only: the
     # no-card fallback (`sessionLine`), never the linked lead.
-    phone = _code(_read(PHONE_DETAIL))
-    line = _code(_block(_read(PHONE_DETAIL), "private var sessionLine: String"))
+    phone = _code(_read(PHONE_DETAIL)) + _code(_read(PHONE_SHEET))
+    line = _code(_block(_read(PHONE_SHEET), "private var sessionLine: String"))
     assert phone.count("agent.cardTitle") == line.count("agent.cardTitle") == 1
 
 
@@ -159,12 +163,12 @@ def test_the_phone_falls_back_to_the_session_name_without_a_card():
     blank. 23 Sep 2026: its name is then the `New session` placeholder, so
     the fleet row's own ladder leads — the daemon's `card_title`, else the
     session's name — as plain words, no link."""
-    src = _read(PHONE_DETAIL)
-    lead = _code(_block(src, "@ViewBuilder private var cardLead: some View"))
-    assert "} else if !sessionLine.isEmpty {" in lead
-    fallback = lead[lead.index("} else if !sessionLine.isEmpty {"):]
-    assert "Text(sessionLine)" in fallback
-    assert "DecryptButton" not in fallback and "sheets.show" not in fallback
+    src = _read(PHONE_SHEET)
+    panel = _code(_block(src, "@ViewBuilder private var cardPanel: some View"))
+    assert "if card == nil, !sessionLine.isEmpty {" in panel
+    fallback = panel.split("if card == nil, !sessionLine.isEmpty {", 1)[1].split("}", 1)[0]
+    assert "text(sessionLine" in fallback
+    assert "DecryptButton" not in fallback and "openCard" not in fallback
     name = _code(_block(src, "private var sessionLine: String"))
     assert "agent.name" in name
     assert name.index("agent.cardTitle") < name.index("agent.name")

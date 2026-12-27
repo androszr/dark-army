@@ -26,6 +26,10 @@ The section is `work_road`, omittable, on both sealed doors: card ids, titles,
 counts, times and Dark Army's own sentences, never a path, a command or a key.
 Twenty cards a stage at most.
 
+A card under Building that is slowed while another card is tested for its merge
+says so in its line (`docs/machine-load.md`, *A quiet Mac while a merge is
+tested*); "Nobody is working on it now" goes first.
+
 **One rule file, one drawing.** `WorkRoad.swift` and `WorkRoadView.swift` are
 byte-equal on the Mac and the phone below their first type
 (`test_work_road.py`). A block is a waiting card, brighter with age (under 4 h,
@@ -169,7 +173,12 @@ main tab's included), the Chief and a Support Agent open their own tab
 through `FleetMapPress.target` and one non-toggling verb (`openMissionTab`,
 `""` for main); a press never closes the view. Only the rail's Lead Agents
 tile toggles (`pressMission()`). A finished face presses like a busy one:
-`PanelView.isMission` asks `FleetMapPress.target`, never the live rows. Counted as `fleet_map_portrait_pressed`
+`PanelView.isMission` asks `FleetMapPress.target`, never the live rows. A
+Lead Agents row that no tab holds any more opens as itself, never as another
+Lead's conversation. Every other press that names a session (a banner, a
+link, a jump, a waiting entry, a using-this-Mac row, a tile) asks the same
+rule, and one that names nothing on the snapshot leaves the window where it
+is (`WindowFlowTests.testEveryPressOpensTheSessionItNames`). Counted as `fleet_map_portrait_pressed`
 (`tier`, `ring`, `tab`: `main` / `extra` / `none`; on the Mac `where`:
 `dashboard` / `map_full`), and logged once as `map press <tier> → <tab>`.
 The dashboard sets `fleetRailWidth` to its width + 24 (the panel's whole

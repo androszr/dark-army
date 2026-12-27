@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// Projects as a list and a detail, split from the `submenu:projects` row the
+/// Projects as one list and a page each, split from the `submenu:projects` row the
 /// tree already builds.
 final class SettingsProjectsPageTests: XCTestCase {
 
@@ -21,41 +21,42 @@ final class SettingsProjectsPageTests: XCTestCase {
 
     func testTwoProjectsSharingALabelAreTwoItemsKeyedByRoot() {
         let layout = SettingsProjectsPage.build(
-            projectsRow: projectsRow(enrolled([("/a/app", "app"), ("/b/app", "app")])),
-            selectedRoot: nil)
+            projectsRow: projectsRow(enrolled([("/a/app", "app"), ("/b/app", "app")])))
         XCTAssertEqual(layout.projects.map(\.root), ["/a/app", "/b/app"])
         XCTAssertEqual(layout.projects.map(\.label), ["app", "app"])
         XCTAssertEqual(Set(layout.projects.map(\.id)).count, 2)
     }
 
-    func testTheSelectionFallsBackToTheFirst() {
-        let row = projectsRow(enrolled([("/a/one", "one"), ("/b/two", "two")]))
-        XCTAssertEqual(SettingsProjectsPage.build(projectsRow: row, selectedRoot: nil)
-            .selected?.root, "/a/one")
-        XCTAssertEqual(SettingsProjectsPage.build(projectsRow: row, selectedRoot: "/gone")
-            .selected?.root, "/a/one")
-        XCTAssertEqual(SettingsProjectsPage.build(projectsRow: row, selectedRoot: "/b/two")
-            .selected?.root, "/b/two")
+    /// A page is named by its folder, so two projects with one name stay two.
+    func testAPageOpensItsOwnProjectAndNothingElse() {
+        let layout = SettingsProjectsPage.build(
+            projectsRow: projectsRow(enrolled([("/a/app", "app"), ("/b/a:pp", "app")])))
+        for root in ["/a/app", "/b/a:pp"] {
+            let page = SettingsProjectsPage.page(root: root)
+            XCTAssertEqual(SettingsProjectsPage.root(page: page), root)
+            XCTAssertEqual(SettingsProjectsPage.open(page: page, in: layout)?.root, root)
+        }
+        for page in [nil, SettingsHomes.pilotLessonsRowId,
+                     SettingsProjectsPage.page(root: "/gone")] {
+            XCTAssertNil(SettingsProjectsPage.open(page: page, in: layout), page ?? "no page")
+        }
     }
 
-    func testNoProjectsSelectsNothingAndKeepsTheEnrolmentLineAndTheEnrolButton() {
+    func testNoProjectsKeepsTheEnrolmentLineAndTheEnrolButton() {
         for enrollment in [Enrollment(), enrolled([])] {
-            let layout = SettingsProjectsPage.build(projectsRow: projectsRow(enrollment),
-                                                    selectedRoot: nil)
+            let layout = SettingsProjectsPage.build(projectsRow: projectsRow(enrollment))
             XCTAssertTrue(layout.projects.isEmpty)
-            XCTAssertNil(layout.selected)
             XCTAssertEqual(layout.listFooter.map(\.id), ["info:enrollment", "custom:enrolFolder"])
         }
         // With projects, the enrol button is still under the list.
         let some = SettingsProjectsPage.build(
-            projectsRow: projectsRow(enrolled([("/a/one", "one")])), selectedRoot: nil)
+            projectsRow: projectsRow(enrolled([("/a/one", "one")])))
         XCTAssertEqual(some.listFooter.map(\.id), ["custom:enrolFolder"])
     }
 
     func testEachItemStartsWithItsRootAndEndsWithUnenrol() {
         let layout = SettingsProjectsPage.build(
-            projectsRow: projectsRow(enrolled([("/a/one", "one"), ("/b/two", "two")])),
-            selectedRoot: nil)
+            projectsRow: projectsRow(enrolled([("/a/one", "one"), ("/b/two", "two")])))
         for item in layout.projects {
             XCTAssertEqual(item.rows.first?.id, "info:project-root:\(item.root)")
             XCTAssertEqual(item.rows.last?.id, "custom:unenrol:\(item.root)")
@@ -74,7 +75,7 @@ final class SettingsProjectsPageTests: XCTestCase {
             enrollment: enrolled([("/a/proj", "proj"), ("/b/other", "other")]),
             recordingShortcut: false)
             .first { $0.id == "submenu:projects" }!
-        let layout = SettingsProjectsPage.build(projectsRow: row, selectedRoot: nil)
+        let layout = SettingsProjectsPage.build(projectsRow: row)
 
         func quietPicks(_ root: String) -> [(title: String, value: SettingsRow.SendValue,
                                              selected: Bool)] {
@@ -106,20 +107,16 @@ final class SettingsProjectsPageTests: XCTestCase {
 
     func testAnythingButASubmenuYieldsAnEmptyLayout() {
         let layout = SettingsProjectsPage.build(
-            projectsRow: SettingsRow(id: "info:x", title: "x", kind: .info),
-            selectedRoot: nil)
-        XCTAssertEqual(layout, SettingsProjectsPage.Layout(projects: [], listFooter: [],
-                                                           selected: nil))
+            projectsRow: SettingsRow(id: "info:x", title: "x", kind: .info))
+        XCTAssertEqual(layout, SettingsProjectsPage.Layout(projects: [], listFooter: []))
     }
 
-    /// The detail pane and the full-width foot split a project's rows with
-    /// nothing dropped and nothing drawn twice; the model table and Un-enrol
-    /// are the foot's.
+    /// A project's page splits its rows with nothing dropped and nothing
+    /// drawn twice.
     func testThePartsPlaceEveryRowOnce() {
         var enrollment = enrolled([("/a/one", "one")])
         enrollment.available = true
-        let item = SettingsProjectsPage.build(projectsRow: projectsRow(enrollment),
-                                              selectedRoot: nil).selected!
+        let item = SettingsProjectsPage.build(projectsRow: projectsRow(enrollment)).projects[0]
         let parts = SettingsProjectParts(item: item)
         XCTAssertEqual(parts.rootRow?.id, "info:project-root:/a/one")
         XCTAssertEqual(parts.unenrol.map(\.id), ["custom:unenrol:/a/one"])

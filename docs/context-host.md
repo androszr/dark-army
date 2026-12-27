@@ -762,7 +762,9 @@ hold:
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` sorts
   every session into working / idle / attention through
   `session_stats.categorize()`, and both the strip
-  (`on_activity_change`) and the panel read it — neither re-derives.
+  (`on_activity_change`) and the panel read it — neither re-derives. What
+  needs the person is counted once beside it, by `needs_you.py`
+  (`docs/session-state-contract.md`, *The need-you number*).
   States run `registered` → `thinking` → `working` → `idle` → `confused` /
   `error`; a `StopFailure`'s `error` is a **machine token** never shown
   raw (`stop_failure_message`, riding on as `error_kind`); `confused`
@@ -778,8 +780,8 @@ hold:
   `transcript_path`, stored **before** the card decision (`.` mangles to `-`
   too), and opened `O_NONBLOCK` on a regular-**fd** test, a hook having chosen
   that name. The row and the rung share one helper reader, the daemon asks
-  again about a held turn itself, and a plain-prose question can be held
-  while a helper's own command runs, at most 60 minutes (rules and bounds:
+  again about a held turn, and a plain-prose question can be held
+  while a helper's own command runs, at most 90 minutes (rules and bounds:
   `docs/session-state-contract.md`, *Parked turns*). **A fourth
   rung is the shell's version of the third** (`_background_task_reason`
   over `background_watch`): a `Bash` run in the background returns at once
@@ -791,7 +793,7 @@ hold:
   one name the harness writes (`…/tasks/<id>.output`, same `O_NONBLOCK`
   open) says whether it exited (`[exited with code`). Nothing is stored
   between looks, so a finished task releases at the next decision;
-  `PARK_MAX_SECONDS` (60 min, over a TestFlight archive) bounds being
+  `PARK_MAX_SECONDS` (90 min, over a TestFlight archive) bounds being
   wrong; Grok and Codex end no turn on pending work and never park here. A
   parked parent is exempt from eviction (`async_park_at`, on the same
   window, stamped by both file-reading rungs). Cleared by

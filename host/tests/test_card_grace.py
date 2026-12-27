@@ -157,6 +157,7 @@ def test_the_event_carries_only_an_enum_a_number_and_a_bool():
     {"event": "subagent_stop", "hook": "SubagentStop", "agent_id": "x",
      "subagent_type": "x"},
     {"event": "compact", "hook": "PreCompact"},
+    {"event": "session_start", "hook": "SessionStart", "source": "compact"},
     {"event": "tool_done", "hook": "PostToolUse", "tool_name": "Bash"},
 ])
 def test_an_event_that_proves_nothing_does_not_cancel_the_card(late):
@@ -215,3 +216,25 @@ def test_the_recheck_asks_the_one_verdict():
     asyncio.run(go())
     assert asked == ["Stop", "Stop"]
     assert "s" not in d._active_notifications
+
+
+# --- an ordinary answer calls the person --------------------------------------
+
+def test_an_ordinary_answer_calls_whatever_an_older_hook_sent(tmp_path):
+    """An older handler's `asks_nothing` and an older build's saved
+    `your_turn_at` change nothing."""
+    path = tmp_path / "sessions.json"
+    d = _daemon()
+    d._sessions_path = path
+    d._session_states["s"]["your_turn_at"] = time.time()
+
+    async def go():
+        await d._handle_message({"session_id": "s", **_stop(),
+                                 "asks_nothing": True, "asks_person": False,
+                                 "quiet_report": False})
+        await asyncio.sleep(GRACE * 3)
+    asyncio.run(go())
+    assert "s" in d._active_notifications
+    d._session_states["s"]["last_event_monotonic"] -= 200
+    row = d.detailed_snapshot()["waiting"][0]
+    assert row["session_id"] == "s" and "your_turn" not in row

@@ -545,12 +545,14 @@ def pytest_configure(config):
     registered only when `DARK_ARMY_LINE_RECORD` names a folder.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import guard_tier, slow_tier
+    from tests import guard_tier, slow_tier, tooling_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
     if plugins is not None and not plugins.is_registered(guard_tier):
         plugins.register(guard_tier, "dark-army-guard-tier")
+    if plugins is not None and not plugins.is_registered(tooling_tier):
+        plugins.register(tooling_tier, "dark-army-tooling-tier")
     if plugins is not None and os.environ.get("DARK_ARMY_LINE_RECORD"):
         from tests import line_record
         if not plugins.is_registered(line_record):
@@ -589,7 +591,12 @@ def pytest_collection_modifyitems(config, items):
     `tools/swift_pin_audit.py check-marker` proves no reader is left out).
     The deliberate counts those checks hold are `tests/ui_counts.py`, never
     imported here.
+
+    Only a run that asks by the mark pays for the reading: it was a fifth of
+    collecting the suite, in every worker of every run.
     """
+    if "swift_pin" not in (config.getoption("markexpr", "") or ""):
+        return
     global _SWIFT_ANALYSER
     from pathlib import Path
     from tests import swift_pin_static

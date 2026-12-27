@@ -36,6 +36,17 @@ final class ChatDraftsTests: XCTestCase {
         XCTAssertEqual(again.draft(ChatDrafts.chiefKey).paths, ["s/p.jpg"])
     }
 
+    func testUnsentWordsStayOutOfTheBackup() throws {
+        let drafts = store()
+        for words in ["first", "second"] {
+            drafts.setText(words, for: ChatDrafts.chiefKey)
+            drafts.flushNow()
+            let values = try URL(fileURLWithPath: file.path)
+                .resourceValues(forKeys: [.isExcludedFromBackupKey])
+            XCTAssertEqual(values.isExcludedFromBackup, true, words)
+        }
+    }
+
     func testASentMessageIsOffTheDiskAtOnce() {
         let first = store()
         first.setText("queued words", for: "chief")

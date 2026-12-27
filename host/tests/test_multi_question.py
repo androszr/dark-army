@@ -699,23 +699,21 @@ def test_the_answer_box_has_the_batch_send_and_keeps_the_reply_path():
     source = _read("AnswerBox.swift")
     assert "PhoneActions.answerQuestions" in source
     assert "option_indexes" in source
-    # At least one pick per question behind a single send that stays off
-    # until the dialog is fully answered.
+    # One question at a time, and one send for the whole dialog that stays
+    # off until every question has a pick.
     assert ".disabled(!complete)" in source
-    assert "Answer all" in source  # sentence case (UI audit F6)
-    # And that send is a two-press: the picks are read back under a
-    # "send these N answers?" line before anything is typed into the
-    # terminal, the same beat the terminal's own summary screen is.
-    assert "confirming" in source
-    assert "send these \\(questions.count) answers?" in source
-    assert '"Yes, send"' in source  # sentence case (UI audit F6)
-    assert "YES, SEND" not in source
-    assert '"Change"' in source
+    assert source.count('DecryptButton("Send answers")') == 1
+    assert 'DecryptButton("Back")' in source and 'DecryptButton("Next")' in source
+    # That send is held five seconds with Undo, the way a single answer is,
+    # before anything is typed into the terminal.
+    assert "AskPress.shared.answerAll(" in source
+    assert "LookUndoBar(" in source
+    assert "confirming" not in source and '"Yes, send"' not in source
     # And the bob-actions/reply mechanism is untouched beside it.
     assert "PhoneActions.reply" in source
     assert "replyButtons" in source
     # The read-only shape still says why there is no button.
-    assert "cannot type into this terminal" in source
+    assert "AskRules.cannotType" in source
 
 
 def test_the_panel_reads_the_picks_back_before_sending():

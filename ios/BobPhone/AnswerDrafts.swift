@@ -17,7 +17,13 @@ final class AnswerDrafts: ObservableObject {
         /// one shape, because the pick-one group is the degenerate case and
         /// a parallel field would be two truths the send has to reconcile.
         var choices: [Int: Set<Int>] = [:]
-        var confirming = false
+        /// The question a walked dialog is showing.
+        var step = 0
+        /// "Something else…" is open, kept while the sheet's pages change.
+        var writing = false
+        /// What is typed there, so leaving for Chat or Details loses nothing;
+        /// `PhoneClient.setOwnWords` saves the same words to disk.
+        var words = ""
     }
 
     @Published private var entries: [String: Entry] = [:]
@@ -43,9 +49,23 @@ final class AnswerDrafts: ObservableObject {
         entries[key] = entry
     }
 
-    func setConfirming(_ key: String, _ value: Bool) {
+    func setStep(_ key: String, _ value: Int) {
         var entry = entries[key] ?? Entry()
-        entry.confirming = value
+        entry.step = value
+        entries[key] = entry
+    }
+
+    func setWriting(_ key: String, _ value: Bool) {
+        guard entry(key).writing != value else { return }
+        var entry = entries[key] ?? Entry()
+        entry.writing = value
+        entries[key] = entry
+    }
+
+    func setWords(_ key: String, _ value: String) {
+        guard entry(key).words != value else { return }
+        var entry = entries[key] ?? Entry()
+        entry.words = value
         entries[key] = entry
     }
 

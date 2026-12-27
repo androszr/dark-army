@@ -417,6 +417,8 @@ def test_a_passer_does_not_undo_the_one_that_went_ahead(lock, monkeypatch, front
     """One front or short run goes ahead of a waiting test run, then the
     waiter: a run that passes into the other place must not reset that."""
     monkeypatch.setattr(tool, "room", lambda *a: None)
+    # The 10-minute break of a quiet Mac: a merge being tested holds no new run.
+    monkeypatch.setattr(tool, "merge_holds", lambda *a: False)
     short = not front
     queue = Path(str(lock) + ".queue")
     queue.mkdir()
@@ -449,3 +451,49 @@ def test_a_passer_does_not_undo_the_one_that_went_ahead(lock, monkeypatch, front
             os.close(extra)
         os.close(fd)
         waiter.remove()
+
+
+def test_merge_tested_an_ordinary_run_of_another_kind_waits_and_says_why(lock, runs):
+    front = runs("f", "panel", None, "--front")
+    _until(lambda: _started(runs.marks) == ["f"])
+    other = runs("o", "host", 0.2)
+    why = "a merge is being tested, so this run starts after it"
+    _until(lambda: why in other.said())
+    assert _started(runs.marks) == ["f"]
+    runs.let_go("f")
+    _finish(front, other)
+    assert _started(runs.marks) == ["f", "o"] and _most_at_once(runs.marks) == 1
+
+
+def test_merge_tested_during_a_rest_a_new_run_may_start(lock, runs):
+    Path(str(lock) + ".slowed").write_text(json.dumps(
+        {"slowed": [], "rest_until": time.time() + 500, "slowed_s": 2700,
+         "ended": time.time()}))
+    front = runs("f", "panel", None, "--front")
+    _until(lambda: _started(runs.marks) == ["f"])
+    other = runs("o", "host", 0.2)
+    _finish(other)
+    assert _started(runs.marks) == ["f", "o"]
+    runs.let_go("f")
+    _finish(front)
+
+
+@pytest.mark.parametrize("line, holds", [
+    ({"front": True}, True), ({"front": 1}, False), ({}, False)],
+    ids=["front", "not-true", "ordinary"])
+def test_merge_tested_only_a_living_merge_check_counts(tmp_path, line, holds):
+    live = dict(line, pid=os.getpid())
+    assert tool.merge_holds(tmp_path / "l", {1: live}) is holds
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    assert tool.merge_holds(tmp_path / "l", {1: dict(line, pid=dead.pid)}) is False
+
+
+def test_merge_tested_a_front_run_beside_an_ordinary_one_as_before(lock, runs):
+    first = runs("o", "host", None)
+    _until(lambda: _started(runs.marks) == ["o"])
+    front = runs("f", "panel", 0.2, "--front")
+    _finish(front)
+    assert _started(runs.marks) == ["o", "f"]
+    runs.let_go("o")
+    _finish(first)

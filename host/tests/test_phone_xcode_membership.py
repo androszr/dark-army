@@ -53,6 +53,12 @@ def test_parser_finds_every_target_and_todays_shape():
     assert "BobPhone/AgentReportView.swift" in sources["BobPhone"]
 
 
+def test_the_light_mode_test_files_are_built():
+    sources = sources_by_target(_REAL_TEXT)
+    for name in ("ThemeLightTests.swift", "OldPartsPicturesTests.swift"):
+        assert f"BobPhoneTests/{name}" in sources["BobPhoneTests"], name
+
+
 def test_a_file_dropped_from_the_project_is_reported():
     mutated = _drop_build_file(_REAL_TEXT, "AgentReportView.swift")
     assert membership_problems(mutated, _REAL_DISK) == [
@@ -134,7 +140,9 @@ PINNED_MEMBERS: dict[str, frozenset[str]] = {
     "BobPhone/DecryptFeedback.swift": APP,
     "BobPhone/DecryptMotion.swift": APP,
     "BobPhone/Dictation.swift": APP,
+    "BobPhone/HistoryRules.swift": APP,
     "BobPhone/HistoryWeek.swift": APP,
+    "BobPhone/MagpieEntry.swift": APP,
     "BobPhone/HistoryWeekView.swift": APP,
     "BobPhone/HomeTransport.swift": APP,
     "BobPhone/Inbox.swift": APP,
@@ -194,7 +202,10 @@ PINNED_MEMBERS: dict[str, frozenset[str]] = {
     "BobPhoneTests/DecryptFeedbackTests.swift": TESTS,
     "BobPhoneTests/DecryptMotionTests.swift": TESTS,
     "BobPhoneTests/DemoShotsTests.swift": TESTS,
+    "BobPhoneTests/HistoryMagpiePicturesTests.swift": TESTS,
+    "BobPhoneTests/HistoryRulesTests.swift": TESTS,
     "BobPhoneTests/HistoryWeekTests.swift": TESTS,
+    "BobPhoneTests/MagpieEntryTests.swift": TESTS,
     "BobPhoneTests/HomeAddressTests.swift": TESTS,
     "BobPhoneTests/LifecycleReportTests.swift": TESTS,
     "BobPhoneTests/LinkTimingTests.swift": TESTS,

@@ -39,6 +39,7 @@ import pytest
 
 #: Whole files: every test in them is slow.
 SLOW_MODULES: frozenset[str] = frozenset({
+    "test_phone_agent_sheet.py",
     "test_agent_pack_commit.py",
     "test_terminal_carrier.py",
     "test_agent_pack_keeps_edits.py",
@@ -48,6 +49,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_fast_track_daemon.py",
     "test_landing_check.py",
     "test_merge_lanes.py",
+    "test_merge_train.py",
     "test_merge_overlap.py",
     "test_chief_agent.py",
     "test_checks_report.py",
@@ -136,6 +138,7 @@ SLOW_MODULES: frozenset[str] = frozenset({
     "test_suite_places.py",
     "test_run_tmp.py",
     "test_suite_lock.py",
+    "test_quiet_mac.py",
     "test_swift_build.py",
     "test_taste_planning.py",
     "test_tests_first.py",
@@ -224,6 +227,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
     ("test_phone_agents.py", "ran"),
+    ("test_phone_history_magpie.py", "rules_binary"),
     ("test_phone_tabs_and_search.py", "ran"),
     ("test_phone_widget_reload_budget.py", "budget_bin"),
     ("test_review_rules.py", "probe"),

@@ -97,6 +97,10 @@ def test_an_unpair_drops_the_held_press_and_only_sent_merges_are_kept():
     forget = _block(client, "private func forgetPairing()")
     assert "LookPresses.shared.undo()" in forget
     assert "MergeRunRule.notesKey" in forget
+    # The other Mac's cards: every held page and its stamp goes.
+    for held in ("heldDoneArchive = []", 'doneArchiveClearStamp = ""',
+                 'doneArchiveViewStamp = ""', "heldLeftOut = []", 'heldLeftOutToken = ""'):
+        assert held in forget, held
     merge = _block(_code("BoardSelectView.swift"), "static func merge(")
     assert "if result.ok { accepted.append(card) }" in merge
     assert "keepRun(accepted, client: client)" in merge

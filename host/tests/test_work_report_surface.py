@@ -158,9 +158,9 @@ def test_the_mac_press_opens_the_flagged_card_check():
 
 
 def test_the_phone_press_opens_the_flagged_card():
-    text = (PHONE / "AgentDetailView.swift").read_text(encoding="utf-8")
+    text = (PHONE / "AgentFactsView.swift").read_text(encoding="utf-8")
     body = text[text.index("private func workReport(for agent: Agent"):]
-    body = body[:body.index("    /// The reply, on the Details tab")]
+    body = body[:body.index("struct PhoneDetailsSection")]
     assert "manualCheckCard(forSession:" in body
     assert "sheets.show(.card(" in body
 

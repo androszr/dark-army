@@ -182,6 +182,24 @@ final class SettingsAskTests: XCTestCase {
         XCTAssertEqual(daemonWrites, [])
     }
 
+    func testAnOpenProjectThatIsGoneGoesBackToTheList() {
+        let page = SettingsProjectsPage.page(root: "/Users/me/proj")
+        state.section = .projects
+        state.page = page
+        actions.handleCustom(.unenrol(root: "/Users/me/proj"))
+        actions.reconcilePage()
+        XCTAssertEqual(state.page, page)
+        XCTAssertNotNil(state.ask)
+        client.snapshot = Snapshot()
+        actions.reconcilePage()
+        XCTAssertNil(state.page)
+        XCTAssertNil(state.ask)
+        // A page that is no project's is left alone.
+        state.page = SettingsHomes.designSystemRowId
+        actions.reconcilePage()
+        XCTAssertEqual(state.page, SettingsHomes.designSystemRowId)
+    }
+
     func testAQuestionWhoseFactsMovedDoesNotAct() throws {
         actions.handleCustom(.unpair(deviceId: "abc"))
         let ask = try XCTUnwrap(state.ask)

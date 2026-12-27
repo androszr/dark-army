@@ -65,7 +65,7 @@ struct WindowSidebar: View {
                       selected: Set<String>) -> [ProjectRailRules.Tile] {
         ProjectRailRules.tiles(
             onBoard: snapshot.board.projects,
-            waiting: needs.items.map(\.project),
+            waiting: needs.projects,
             working: ProjectRailRules.split(snapshot.agents.running,
                                             mission: snapshot.mission).projects,
             selected: selected)
@@ -441,7 +441,8 @@ struct WindowSidebar: View {
         switch target {
         case .leads:
             let chosen = MissionTabChoice.shared.selected
-            let keeps = !ProjectRailRules.isChief(chosen, mission: mission)
+            let keeps = mission.tabs.contains { $0.id == chosen }
+                && !ProjectRailRules.isChief(chosen, mission: mission)
                 && !ProjectRailRules.isSupport(chosen, mission: mission)
                 && !ProjectRailRules.isScout(chosen, mission: mission)
                 && !ProjectRailRules.isDelivery(chosen, mission: mission)

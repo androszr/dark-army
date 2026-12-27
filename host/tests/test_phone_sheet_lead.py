@@ -1,7 +1,7 @@
 """The agent sheet's half height is a glance: the rules run under swiftc.
 
 `ios/BobPhone/AgentSheetLead.swift` holds the Foundation-only rules the agent
-sheet's lead and conversation read — the still's size per detent, the status
+sheet's lead and conversation read — the status
 line under the name, the context figure, the question's words, and the fold
 that drops tool-result rows and gathers runs of tool calls into one line.
 They are compiled here beside `PhoneSheet.swift` and `ConversationModels.swift`
@@ -58,11 +58,6 @@ let mixed = [t(0, "user"), t(1, "agent"), t(2, "tool", "Bash"), t(3, "result"),
              t(7, "tool", "Grep"), t(8, "user")]
 
 switch CommandLine.arguments[1] {
-case "still_sizes":
-    precondition(AgentSheetLead.stillSize(detent: .medium) == 40)
-    precondition(AgentSheetLead.stillSize(detent: .large) == 96)
-    precondition(AgentSheetLead.stillSize(detent: nil) == 96)
-    precondition(AgentSheetLead.compactStill < AgentSheetLead.fullStill)
 case "status_line_joins":
     precondition(AgentSheetLead.statusLine(head: "Working — running Bash", age: "1h",
                                            ctx: "ctx 20%↑")
@@ -153,7 +148,8 @@ case "details_helpers_value":
                                              summary: "2 helpers") == "2 · Explore, bc-verifier")
 case "details_section_order":
     precondition(AgentSheetLead.DetailsSection.allCases.map(\.rawValue)
-                 == ["status", "latest", "run", "place", "origin", "collaboration"])
+                 == ["status", "latest", "run", "place", "origin", "queue", "rails",
+                     "collaboration"])
     precondition(AgentSheetLead.DetailsSection.status.title.isEmpty)
     precondition(AgentSheetLead.DetailsSection.collaboration.title == "COLLABORATION")
 default:
@@ -163,7 +159,6 @@ print("ok")
 '''
 
 CASES = [
-    "still_sizes",
     "status_line_joins",
     "status_line_drops_empties",
     "status_line_drops_undated_dash",
@@ -222,16 +217,12 @@ def test_the_helper_conversation_folds_its_rows_and_scrolls_by_them():
 
 
 def test_the_question_rides_the_chat_as_ask():
-    conv = CONVERSATION.read_text()
-    screen = conv.split("struct ConversationScreen: View", 1)[1].split(
-        "struct ConversationClose", 1)[0]
-    assert "ask" not in re.findall(r"\b(?:var|let) (\w+)", screen)
     chat = (PHONE / "CommChatView.swift").read_text()
     ask = chat.split("private var ask: String {", 1)[1].split("}", 1)[0]
     assert "AgentSheetLead.questionText(" in ask
     block = chat.split("private var askBlock: some View", 1)[1]
     assert block.index("Text(ask)") < block.index("AnswerBox(")
-    detail = _code(_block(DETAIL.read_text(), "var body: some View"))
+    detail = _code(_block(DETAIL.read_text(), "private var chatPage: some View"))
     assert "ask:" not in detail and "header:" not in detail
     assert "typing: keyboardUp" in detail
 
@@ -245,7 +236,7 @@ def test_the_sheet_frame_tells_its_content_the_detent_and_hosts_the_caption():
     assert "glyphs != nil ? Theme.phosphor : Theme.hair" in host
     detail = DETAIL.read_text()
     assert "@Environment(\\.phoneSheetDetent) private var sheetDetent" in detail
-    assert "AgentSheetLead.stillSize(detent: sheetDetent)" in detail
+    assert "full: sheetDetent == .large" in detail
 
 
 def test_a_surface_under_a_host_mounts_no_strip():
@@ -258,38 +249,22 @@ def test_a_surface_under_a_host_mounts_no_strip():
 
 
 def test_the_lead_is_name_status_and_card():
-    text = DETAIL.read_text()
-    identity = _code(_block(text, "private var identity: some View"))
-    assert "AgentSheetLead.statusLine(" in identity
-    assert "PhoneAgentFacts.head(agent: agent, category: liveCategory)" in identity
-    # VoiceOver hears words, not the pace arrow.
-    assert ".accessibilityLabel(AgentSheetLead.spokenStatus(" in identity
-    assert "agent.trend.pace?.spoken" in identity
-    assert "client.snapshot.generatedAt" in identity
-    assert "Date()" not in identity
-    assert ".lineLimit(" not in identity
-    rest = _code(_block(text, "private var rest: some View"))
-    assert "Text(quote)" in rest and "originLead" in rest
-    lead = _code(_block(text, "private var mainScreen: some View"))
-    assert "originLead" not in lead
-    assert "size: leadStill" in lead
-
-
-def test_the_quiet_verbs_share_one_row():
-    text = DETAIL.read_text()
-    quiet = _code(_block(text, "private var quietVerbs: some View"))
-    assert "AdaptiveStack(" in quiet
-    for label in ("closeLabel", "stopLabel", "deleteLabel", "Verbs.hide.label"):
-        assert label in quiet, label
-    assert "closeBox" in quiet
-    ask = _code(_block(text, "private var askVerbs: some View"))
-    for needle in ("ForEach(cards)", "ForEach(prompts)", "lowPriorityBox"):
-        assert needle in ask, needle
-    verbs = _code(_block(text, "private var verbs: some View"))
-    assert verbs.index("askVerbs") < verbs.index("quietVerbs")
-    close = _code(_block(text, "private var closeBox: some View"))
-    assert "if arm.close != nil || closeInPlay" in close
-    assert "DecryptButton(" not in close, "the button is in the row, not the sentence"
+    sheet = (PHONE / "AgentSheetViews.swift").read_text()
+    head = _code(_block(sheet, "struct AgentSheetHead: View"))
+    face = head.index("LookFace(")
+    assert face < head.index("Text(name)") < head.index("Text(words)")
+    assert "size: AgentSheetLead.faceSize" in head
+    assert "Date()" not in head and ".lineLimit(" not in head
+    # One state line, read by the sheet's head and the terminal's bar.
+    detail = _code(_block(DETAIL.read_text(), "private var stateLine:"))
+    assert "AgentSheetLead.stateWords(" in detail
+    assert "AgentSheetLead.state(bucket: liveCategory.rawValue" in DETAIL.read_text()
+    main = _code(_block(sheet, "struct AgentSheetMain: View"))
+    assert main.index("AnswerBox(") > 0
+    assert "originLead" not in main
+    body = _block(main, "var body: some View")
+    assert body.index("head") < body.index("lead") < body.index("cardPanel") \
+        < body.index("foot")
 
 
 def test_the_sheet_reads_the_live_bucket_not_the_seed():
@@ -316,3 +291,16 @@ def test_a_run_holding_an_expanded_call_stays_open():
     row = pane.split("case .run(let tools):", 1)[1].split("onToggleTool", 1)[0]
     assert "ConversationFold.runIsOpen(tools, id: item.id" in row
     assert "expanded.remove(tool.seq)" in row
+
+
+def test_the_verbs_are_in_the_menu():
+    """Close, Stop, Wrap up, Hide and the rest are the menu's, offered by the
+    one rule; nothing on the sheet repeats them."""
+    text = DETAIL.read_text()
+    menu = _code(_block(text, "private var menu: AgentMenu"))
+    assert "InboxAgentVerb.menuOrder where offered.contains(verb)" in menu
+    assert "InboxAgentVerb.offered(" in menu
+    assert "Verbs.delete.label" in menu
+    sheet = _code((PHONE / "AgentSheetViews.swift").read_text())
+    for label in ("Verbs.stop", "Verbs.closeTerminal", "Verbs.delete", "Verbs.hide"):
+        assert label not in sheet, label

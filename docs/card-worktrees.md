@@ -1011,12 +1011,14 @@ and the line falls back to `MERGING_NOTE` when the checks end.
 writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
-`tools/landing_check.py` **of the merge commit**: the whole host suite, always,
+`tools/landing_check.py` **of the merge commit**: the whole host suite, always
+(the test tools' own tests only when woken: `docs/ship-efficiency.md`, *Tests of
+the test tools*),
 and the Mac and phone suites when `panel/`/`ios/` differ between the old main
 line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
 the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
 each at
-low priority through `tools/suite_lock.py --front` (*The merge's place in the
+normal priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
 Every merge of the
@@ -1138,6 +1140,10 @@ the run in progress. The rule:
    passes into the other place resets neither: the tool keeps the last front
    and short start, and the last such turn, in `<lock>.last`.
 3. Front tickets go in the order they joined.
+
+While a front run goes, running cards in every project are slowed and a new
+ordinary run waits (`docs/machine-load.md`, *A quiet Mac while a merge is
+tested*).
 
 **App builds, the short lane** (24 Dec 2026,
 `plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test
@@ -1545,7 +1551,7 @@ card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
 *Related* (`merge_overlap.py`): the same file (`docs/`, `plans/`,
-`analytics/events.md`, the root `*.md` files and the test registries do not
+`analytics/events.md`, the phone's `project.pbxproj`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
 added lines, where a plain word (`finished`) counts only when it is called. Up to
@@ -1573,7 +1579,8 @@ line stand. Every doubt still means related, held as *Who may start* says.
 last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
 project's hand order. A card that starts, leaves Done or is taken out loses its
 place. The order is `hand_order` in `review-merge.json` and starts nothing.
-*Who lands next*: the SHIPs land one at a time, in that order; one whose
+*Who lands next*: the first SHIP in that order, and with it every other one
+that fits (*The merge train* below); one whose
 terminal will not close holds
 nobody, and only that wait is timed (`held_since`, forgotten once nothing of
 its own holds it), never a landing ahead.
@@ -1641,7 +1648,10 @@ card and window and the phone's card screen). Dark Army's own next round
 after an overtaken merge joins at the front. The line rides the persisted
 `review-merge.json` (a missing `root` is counted in every line until the
 next pass fills it). Each waiting card publishes `review_merge_place`
-(1 = next) and a `merge_line` naming it, "queued, 2nd in line".
+(1 = next) and a `merge_line` naming it, "queued, 2nd in line". Both boards
+say that place as the card's state ("Second in line for review"); a held press
+with no place yet says "Waiting for review", and "In review" is only for a card
+whose review runs. `review_merge_running` is true for a waiting card too.
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with
@@ -1962,7 +1972,58 @@ build ignores it, and prunes a `p:` row from `inbox-acks.json`.
 `merge_trip_raised` (`count`, `state`) and `merge_trip_resumed`
 (`duration_seconds`, `count`): numbers and enums only.
 
+## The merge train
+
+Finished cards that wait to land go in together (27 Dec 2026,
+`daemon_merge_train.py`, `MergeTrainMixin`), where the project is side by side
+and while the flag `merge-one-by-one` is off. **Only the landing is shared**:
+each card keeps its own press, reviewer, verdict and rounds, because one
+reviewer reading ten unrelated cards reads each of them worse. Nobody chooses
+the cards, and no landing waits for more of them: they gather while the one
+before runs.
+
+**Coupling.** The first SHIP in the line lands as always, in its own folder.
+Once its merge commit stands on main's tip, the other waiting SHIPs are merged
+on top in the line's order (`_train_couple`), each with its own ordinary
+`Merge card/<id8>` commit, at most `TRAIN_MOST` (8, because a red check runs its failed
+tests once per card). One landing check runs, on the last commit; main moves
+once, to it; each card is recorded merged on its own commit, folder and branch
+cleared as after a landing alone. Every reader of history sees cards merged one
+after another.
+
+**Who rides.** Only a card already pressed and shipped, at its reviewed tip,
+through the landing's own gate, with a clean folder. One with a hold, an open
+decision, a one-way verdict, a running goal or an unmerged card it waits for
+that is not aboard lands alone, as it did (`_train_refusal_sync`; the first
+card is asked too), and so does a joined group. A
+card related to one aboard waits; one with something related landed since its
+review leaves for its second look at once. A clash with a card aboard is
+undone. All of these keep their place and are sooner or later first, where
+the single card's rules apply. The rules are asked again before main moves.
+
+**Red.** The landing check (`DARK_ARMY_LANDS_ON` is main's tip) says which
+commit is at fault. The host's failed tests (`BLAME_MOST`) run again alone, in
+one turn of the queue, on the last commit and then on each before it, oldest
+first: the first they fail on is the one (`tools/train_blame.py`). A red Mac or
+iPhone suite is its one card's that touches the app; of several, each lands
+alone next. The card at fault is stopped as any red card and starts its own
+next round, with a copy of the log. The others go back to the line and land on
+**one more whole run**: that they pass without it is proved by nothing less.
+A failure that blames nobody is tried once more together, then each card lands
+alone. So every red train loses a card or splits, and none goes round for ever.
+
+**Otherwise.** A busy queue, a timeout or main moving counts for the first
+card alone, its passed review kept as described above; the others go back
+uncounted. Every SHIP aboard is in `landing` before the check starts, so a
+restart takes each back, and one already on main is recorded merged.
+`card_merged` and `merge_check_ran` carry `train`, the cards that landed or
+were tested together.
+
 ## Several cards as one review
+
+For cards that change the **same** code and would otherwise be reviewed one
+after another. Unrelated cards need no joining (*The merge train*).
+
 
 `dark_army_review_merge` with `card_ids` (two to four,
 `merges.MAX_BATCH_MERGE`) and an optional `reason` joins finished cards of one

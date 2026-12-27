@@ -44,7 +44,8 @@ for p in group.projects {
     print("TONE \\(DeployRules.runTone(p.run))")
     if !p.branches.isEmpty { print("BHEAD " + DeployRules.branchesHeading(p)) }
     for b in p.branches {
-        print("BDETAIL " + DeployRules.branchDetail(b))
+        print("BLINE " + DeployRules.branchTitle(b) + " | " + DeployRules.branchQuiet(b))
+        print("BWHOLE " + DeployRules.branchWhole(b).replacingOccurrences(of: "\\n", with: " / "))
         print("BRUN " + (DeployRules.mergeRunLine(p.mergeRun, branch: b.name) ?? "-"))
     }
     print("MTONE \\(DeployRules.mergeRunTone(p.mergeRun))")
@@ -210,10 +211,12 @@ def test_the_branch_words(rules_bin):
     ]})
     assert got["COUNT"] == ["2"]          # two branches, nothing to deploy
     assert got["BHEAD"] == ["Not merged into main — 3 branches with no card"]
-    assert got["BDETAIL"] == ["2 commits · in idea-one · Try it", "1 commit"]
+    assert got["BLINE"] == ["Try it | idea/one · 2 commits", "solo | 1 commit"]
+    assert got["BWHOLE"] == ["Try it / idea/one · 2 commits / abcdef0 / in idea-one",
+                             "solo / 1 commit / 1234567"]
     assert got["BRUN"] == ["Merged — merged into main", "-"]
     assert got["MTONE"] == ["good"]
-    assert got["MERGE"] == ["REVIEW & MERGE"]
+    assert got["MERGE"] == ["Review & merge"]
     assert got["MERGEARMED"] == ["Review, fix and merge?"]
     assert got["SIG"] == ["/p|false|0|0|||true|m1|done||0|"
                           "idea/one@abcdef012345,solo@1234567890ab"]

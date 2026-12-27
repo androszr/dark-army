@@ -38,6 +38,9 @@ final class WindowNav: ObservableObject {
     /// Whether the snapshot still lists an agent; back and forward skip the
     /// ones it does not.
     var isListed: (String) -> Bool = { _ in true }
+    /// Whether an agent's place still has its conversation; back and forward
+    /// skip the ones that do not.
+    var isOpen: (WindowPlace) -> Bool = { _ in true }
     /// What the menus may grey out, published by the panel.
     var commandState = WindowCommandState()
     /// ⇧⌘M: the Dashboard's Map opens expanded.
@@ -96,13 +99,13 @@ final class WindowNav: ObservableObject {
     }
 
     func back() {
-        if let target = trail.back(from: spot, live: isListed) {
+        if let target = trail.back(from: spot, live: isListed, open: isOpen) {
             arrive(target, via: .back)
         }
     }
 
     func forward() {
-        if let target = trail.forward(from: spot, live: isListed) {
+        if let target = trail.forward(from: spot, live: isListed, open: isOpen) {
             arrive(target, via: .back)
         }
     }

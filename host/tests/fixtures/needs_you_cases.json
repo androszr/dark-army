@@ -1,0 +1,1893 @@
+[
+ {
+  "name": "nothing",
+  "picture": {
+   "agents": {
+    "running": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "waiting": [],
+    "sleeping": [
+     {
+      "session_id": "b",
+      "nickname": "Kit",
+      "project": "Trains"
+     }
+    ],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a stopped agent",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a failed turn",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "failure"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a question",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "question",
+      "questions": [
+       {
+        "text": "Blue?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a published card on a sleeping agent",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [
+    {
+     "session_id": "a"
+    }
+   ],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a running agent with an open permission",
+  "picture": {
+   "agents": {
+    "running": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "a",
+     "request_id": "p-a",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a permission whose agent has no row",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "ghost",
+     "request_id": "p-ghost",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:ghost"
+   ]
+  }
+ },
+ {
+  "name": "a prompt on a finished row",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "a",
+     "request_id": "p-a",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a finished row that still has a question",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "questions": [
+       {
+        "text": "Blue?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "abandoned": []
+   },
+   "notifications": [
+    {
+     "session_id": "a"
+    }
+   ],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a question that is with a Lead",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "with_who": "Alpha",
+      "questions": [
+       {
+        "text": "Blue?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "stopped early",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "needs_you": true,
+      "needs_you_mark": "m1"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
+ },
+ {
+  "name": "a check by hand",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "done",
+      "manual_check_due": true,
+      "manual_steps": "1. Look"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
+ },
+ {
+  "name": "a decision",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "decision_due": true,
+      "decision_question": "Red or blue?"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
+ },
+ {
+  "name": "an asked start does not stand for its session",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "backlog",
+      "start_ask_id": "k1",
+      "session_id": "a"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 2,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 2
+    }
+   ],
+   "keys": [
+    "c:c1",
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a card and its waiting agent",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "needs_you": true,
+      "needs_you_mark": "m1",
+      "session_id": "a"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
+ },
+ {
+  "name": "a permission over its card's check",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "a",
+     "request_id": "p-a",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "manual_check_due": true,
+      "manual_steps": "1. Look",
+      "session_id": "a"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a card with a decision and a check",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "decision_due": true,
+      "decision_question": "Red?",
+      "manual_check_due": true,
+      "manual_steps": "1. Look",
+      "needs_you": true,
+      "needs_you_mark": "m1"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "c:c1"
+   ]
+  }
+ },
+ {
+  "name": "a dismissed question",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "questions": [
+       {
+        "text": "Blue?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": [
+     {
+      "key": "s:a",
+      "kind": "question",
+      "fp": "question:bfb8c5f7052df80a4dce4219e85cf952cdc812b15483524ab7718564d54d0c05"
+     }
+    ]
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a new question after a dismissed one",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "questions": [
+       {
+        "text": "Green?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": [
+     {
+      "key": "s:a",
+      "kind": "question",
+      "fp": "question:bfb8c5f7052df80a4dce4219e85cf952cdc812b15483524ab7718564d54d0c05"
+     }
+    ]
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a dismissed card lets its agent back in",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "in_progress",
+      "needs_you": true,
+      "needs_you_mark": "m1",
+      "session_id": "a"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": [
+     {
+      "key": "c:c1",
+      "kind": "ended_work",
+      "fp": "ended_work:ca0df2c95aa144c1d0ff2ff3c8f967fdc1de9ef0c4120b3726416701b519d619"
+     }
+    ]
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a permission is never dismissed",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Vex",
+      "project": "Trains"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "a",
+     "request_id": "p-a",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": [
+     {
+      "key": "s:a",
+      "kind": "permission",
+      "fp": "permission:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+     }
+    ]
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:a"
+   ]
+  }
+ },
+ {
+  "name": "a review waiting on picks",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "r1",
+      "nickname": "Rook",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": [
+     {
+      "id": "run1",
+      "state": "picks",
+      "project": "Trains",
+      "root": "/t",
+      "session_id": "r1",
+      "scope_line": "",
+      "findings": [],
+      "findings_at": 1700000000.0,
+      "started_at": 1699999000.0
+     }
+    ]
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "r:run1"
+   ]
+  }
+ },
+ {
+  "name": "a review that is fixing",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "r1",
+      "nickname": "Rook",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": [
+     {
+      "id": "run1",
+      "state": "fixing",
+      "project": "Trains",
+      "root": "/t",
+      "session_id": "r1",
+      "scope_line": "",
+      "findings": [],
+      "findings_at": 1700000000.0,
+      "started_at": 1699999000.0
+     }
+    ]
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:r1"
+   ]
+  }
+ },
+ {
+  "name": "a review that is done",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "r1",
+      "nickname": "Rook",
+      "project": "Trains",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": [
+     {
+      "id": "run1",
+      "state": "done",
+      "project": "Trains",
+      "root": "/t",
+      "session_id": "r1",
+      "scope_line": "",
+      "findings": [],
+      "findings_at": 1700000000.0,
+      "started_at": 1699999000.0
+     }
+    ]
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a paused project",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": [
+     {
+      "root": "/t",
+      "project": "Trains",
+      "tripped_at": 1700000000.0,
+      "line": "Paused"
+     }
+    ]
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Trains",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "p:/t"
+   ]
+  }
+ },
+ {
+  "name": "a proposed setting",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": [
+     {
+      "id": "s1",
+      "setting": "night",
+      "sentence": "Turn on the night shift",
+      "asked_at": 1700000000.0
+     }
+    ]
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 1,
+   "projects": [
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "g:night"
+   ]
+  }
+ },
+ {
+  "name": "a Lead that finished talking",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "l1",
+      "nickname": "Alpha",
+      "project": "dark-army",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [
+    {
+     "session_id": "l1"
+    }
+   ],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "l1",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 0,
+   "mac_only": 0,
+   "projects": [],
+   "keys": []
+  }
+ },
+ {
+  "name": "a Lead with a question",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "l1",
+      "nickname": "Alpha",
+      "project": "dark-army",
+      "waiting_reason": "question",
+      "questions": [
+       {
+        "text": "Start it?",
+        "id": ""
+       }
+      ]
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": [
+     {
+      "id": "t0",
+      "session_id": "l1"
+     }
+    ]
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:l1"
+   ]
+  }
+ },
+ {
+  "name": "a Lead whose turn failed",
+  "picture": {
+   "agents": {
+    "running": [],
+    "waiting": [
+     {
+      "session_id": "l1",
+      "nickname": "Alpha",
+      "project": "dark-army",
+      "origin_by": "mission",
+      "waiting_reason": "failure"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:l1"
+   ]
+  }
+ },
+ {
+  "name": "the Chief Agent with a permission",
+  "picture": {
+   "agents": {
+    "running": [
+     {
+      "session_id": "ch",
+      "nickname": "Chief",
+      "project": "dark-army",
+      "origin_by": "mission"
+     }
+    ],
+    "waiting": [],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "ch",
+     "request_id": "p-ch",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 1,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:ch"
+   ]
+  }
+ },
+ {
+  "name": "two projects and a nameless one",
+  "picture": {
+   "agents": {
+    "running": [
+     {
+      "session_id": "b",
+      "nickname": "Bo",
+      "project": "Boats"
+     }
+    ],
+    "waiting": [
+     {
+      "session_id": "a",
+      "nickname": "Ann",
+      "project": "Trains",
+      "questions": [
+       {
+        "text": "Blue?",
+        "id": ""
+       }
+      ]
+     },
+     {
+      "session_id": "n",
+      "nickname": "Ned",
+      "project": "",
+      "waiting_reason": "turn"
+     }
+    ],
+    "sleeping": [],
+    "finished": [],
+    "abandoned": []
+   },
+   "notifications": [],
+   "permissions": [
+    {
+     "session_id": "b",
+     "request_id": "p-b",
+     "tool_name": "Bash"
+    }
+   ],
+   "board": {
+    "cards": [
+     {
+      "id": "c1",
+      "title": "Points",
+      "project": "Trains",
+      "column_name": "done",
+      "manual_check_due": true,
+      "manual_steps": "1. Look"
+     }
+    ],
+    "merge_trips": []
+   },
+   "review": {
+    "available": true,
+    "runs": []
+   },
+   "inbox": {
+    "available": true,
+    "acks": []
+   },
+   "mission": {
+    "available": true,
+    "session_id": "",
+    "tabs": []
+   },
+   "setting_asks": {
+    "available": true,
+    "proposals": []
+   }
+  },
+  "expected": {
+   "count": 4,
+   "mac_only": 0,
+   "projects": [
+    {
+     "name": "Boats",
+     "count": 1
+    },
+    {
+     "name": "Trains",
+     "count": 2
+    },
+    {
+     "name": "",
+     "count": 1
+    }
+   ],
+   "keys": [
+    "s:b",
+    "s:a",
+    "c:c1",
+    "s:n"
+   ]
+  }
+ }
+]

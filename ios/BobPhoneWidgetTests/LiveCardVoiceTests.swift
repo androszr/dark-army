@@ -6,6 +6,16 @@ import XCTest
 /// Allow as their own named buttons, in that order, after the words.
 @MainActor
 final class LiveCardVoiceTests: XCTestCase {
+    private var spokenBefore: Bool?
+
+    override func setUp() async throws {
+        spokenBefore = SpokenScreen.set(true)
+        XCTAssertNotNil(spokenBefore, "the card's labels cannot be read")
+    }
+
+    override func tearDown() async throws {
+        SpokenScreen.set(spokenBefore ?? false)
+    }
 
     private var asking: NeedsYouAttributes.ContentState {
         .init(nickname: "Ledger", slug: "ledger", kind: "permission", work: "Run the tests",

@@ -4,8 +4,7 @@
 The rules are tabled in `panel/Tests/BobPanelTests/DetailTabTests.swift`;
 what this file pins is what the Swift tests cannot see: that nothing about
 the tab is persisted, that a waiting ask is drawn on every tab, and that both
-clients read one `TerminalWhereabouts`. The Mac's `DetailTab` is its own
-since the page has four tabs; the phone keeps its own.
+clients read one `TerminalWhereabouts`. The phone draws no tabs (`AgentScreen`).
 """
 
 from __future__ import annotations
@@ -21,6 +20,18 @@ DETAIL = PANEL / "AgentDetailPane.swift"
 TAB = PANEL / "DetailTab.swift"
 MEMORY = PANEL / "DetailMemory.swift"
 PHONE_DETAIL = ROOT / "ios" / "BobPhone" / "AgentDetailView.swift"
+PHONE_FACTS = ROOT / "ios" / "BobPhone" / "AgentFactsView.swift"
+
+
+def test_the_phone_draws_one_sheet_the_recorded_exception():
+    """The phone holds no copy of the Mac's tabs (4b): one sheet with two
+    buttons, `AgentScreen`, and the contract says why."""
+    for path in sorted((ROOT / "ios" / "BobPhone").glob("*.swift")):
+        assert "DetailTab" not in _code(_read(path)), path.name
+    screen = _code(_read(ROOT / "ios" / "BobPhone" / "AgentScreen.swift"))
+    assert "static let buttons: [AgentScreen] = [.conversation, .details]" in screen
+    assert "## One sheet, two buttons" in _read(ROOT / "docs" / "phone-contract.md")
+
 
 # --- the panel ---------------------------------------------------------------
 
@@ -90,11 +101,11 @@ def test_a_waiting_ask_is_drawn_on_every_tab():
 # the enum itself did not move.
 
 
-def test_the_phone_reply_box_comes_back_on_details():
+def test_the_phone_terminal_takes_typing_only_on_its_screen():
     gate = _code(_block(_read(PHONE_DETAIL), "private var terminalInputHere: Bool"))
     assert "agent.ownTerminal && agent.canTerminalInput" in gate
     assert "client.snapshot.board.terminalStreamSupported" in gate
-    assert "hostedTab == .terminal" in gate
+    assert "AgentScreen.terminalAttached(hosted: hostedTerminal, screen: screen)" in gate
 
 
 # --- nothing reached the daemon ----------------------------------------------
@@ -154,7 +165,7 @@ def test_both_detail_panes_read_the_whereabouts_and_never_the_literal():
     assert "AgentPaneBar.whereabouts(agent)" in facts and "place.hint" in facts
     for source in (bar, facts, _code(_read(DETAIL))):
         assert "runs in the editor" not in source
-    phone = _code(_read(PHONE_DETAIL))
+    phone = _code(_read(PHONE_FACTS))
     phone_view = phone[phone.index("private var elsewhereTerminal"):
                        phone.index("private var elsewhereTerminal") + 2500]
     assert "TerminalWhereabouts.of(originBy: agent.originBy," in phone_view

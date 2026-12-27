@@ -206,3 +206,53 @@ def test_send_back_rule_matches_dispatch_expiry():
     daemon = (root / "host/dark_army_daemon/daemon_board.py").read_text()
     assert "var sendBackColumn: BoardColumn { planPath.isEmpty ? .prep : .backlog }" in panel
     assert '"backlog" if str(card.get("plan_path")' in daemon
+
+
+def test_stop_unwatched_asks_when_nobody_carries_the_verdict(tmp_path,
+                                                             monkeypatch):
+    """A review's STOP belongs to the Chief Agent or the card's Lead while one
+    is there; with neither, the card itself calls the person."""
+    daemon, store = _board_daemon(tmp_path)
+    try:
+        card, _ = store.create({"title": "mine", "project": "bob"})
+        cid = card["id"]
+        store.update(cid, {"column_name": "done"}, bump=False)
+        store.record_review_verdict(cid, "stop", "a" * 40)
+
+        def row():
+            return next(c for c in daemon._build_board_state()["cards"]
+                        if c["id"] == cid)
+
+        chief = {"sid": ""}
+        monkeypatch.setattr(daemon, "_chief_session_id", lambda: chief["sid"])
+        seen = row()
+        assert seen["needs_you"] is True
+        assert seen["needs_you_mark"] == "review_stop:" + "a" * 40
+        assert "said STOP" in seen["needs_you_line"]
+        # A new version judged is a new ask; the mark is what a dismissal keeps.
+        store.record_review_verdict(cid, "stop", "b" * 40)
+        assert row()["needs_you_mark"] == "review_stop:" + "b" * 40
+        daemon._run_figures_drifted = lambda: False
+        daemon._reconcile_board(_running())
+        # Dismissed, it stays so while the Chief Agent comes and goes.
+        from dark_army_daemon import inbox_ack
+        daemon._inbox_acks = inbox_ack.InboxAckStore(None)
+        daemon._agents_snapshot_cache = {}
+        kind, fp = inbox_ack.card_kind_and_fp(row())
+        daemon._inbox_acks.ack("c:" + cid, kind, fp)
+        for sid in ("bob", ""):
+            chief["sid"] = sid
+            daemon._refresh_board_state()
+            assert [a["fp"] for a in daemon._inbox_acks.records()] == [fp]
+        chief["sid"] = "bob"
+        assert row()["needs_you"] is False
+        assert daemon._reconcile_board(_running()) is True   # it clears itself
+        chief["sid"] = ""
+        assert row()["needs_you"] is True
+        monkeypatch.setattr(daemon, "_review_merge_running", lambda c: True)
+        assert row()["needs_you"] is False
+        monkeypatch.undo()
+        store.record_review_verdict(cid, "ship", "b" * 40)
+        assert row()["needs_you"] is False
+    finally:
+        store.close()
