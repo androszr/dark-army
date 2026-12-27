@@ -338,6 +338,7 @@ struct ChiefQueueList: View {
     var cardIds: Set<String> = []
     var onOpenCard: (String) -> Void = { _ in }
     @ObservedObject var presses: AskPresses = .shared
+    var places: QuestionPlaces = .shared
 
     @State private var opened = false
     @State private var refusals: [String: String] = [:]
@@ -366,6 +367,17 @@ struct ChiefQueueList: View {
             || presses.pressed(group: ChiefQueueRules.groupKey(ask)) != nil
     }
 
+    /// The items whose answers are drawn here; a chat's card about one of them
+    /// points here. An answer waiting in a folded queue is its Undo, not its
+    /// answers, so the card it was pressed on keeps it.
+    private var answered: Set<String> {
+        Set(asks.filter { ask in
+            if !folds || opened || refusals[ask.id]?.isEmpty == false { return true }
+            if case .refused = presses.state(.queue(id: ask.id)) { return true }
+            return false
+        }.map(\.id))
+    }
+
     private var sections: [ChiefQueueRules.Section] {
         ChiefQueueRules.sections(asks.filter(stands), order: drawn)
     }
@@ -383,6 +395,7 @@ struct ChiefQueueList: View {
             content(context.date)
         }
         .environment(\.lookWordsSelect, true)
+        .answersQuestions(answered, at: .queue, places: places)
         .onHover { order.hold(.pointer, $0) }
         .onReceive(NotificationCenter.default.publisher(
             for: NSMenu.didBeginTrackingNotification)) { _ in
