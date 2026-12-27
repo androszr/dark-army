@@ -305,3 +305,30 @@ enum AgentRows {
         return snap
     }
 }
+
+/// Each of Chat and Terminal opens the view it names, whatever the chat
+/// setting says and whichever view the agent was left on.
+@MainActor
+final class CardDoorViewTests: XCTestCase {
+    func testEachDoorNamesItsOwnView() {
+        XCTAssertEqual(CardSessionDoors.wantsChat(["chat": true, "front": true]), true)
+        XCTAssertEqual(CardSessionDoors.wantsChat(["terminal": true, "raw": true]), false)
+        XCTAssertNil(CardSessionDoors.wantsChat(["terminal": true, "raw": false]),
+                     "the board's jump keeps the view")
+        XCTAssertNil(CardSessionDoors.wantsChat(nil))
+    }
+
+    func testTheAskedViewIsShownWhateverTheSetting() {
+        for preference in [true, false] {
+            for chat in [true, false] {
+                let memory = DetailMemory()
+                memory.showTerminalTab(chat: chat, for: "s")
+                let place = memory.place(for: "s")
+                XCTAssertEqual(place.tab, .terminal)
+                XCTAssertEqual(CommChat.showsChat(
+                    preference: preference, phone: false,
+                    flipped: place.flipped(preference: preference)), chat)
+            }
+        }
+    }
+}

@@ -67,6 +67,14 @@ struct CardSessionDoors: Equatable {
         }
     }
 
+    /// The view the agent's Terminal tab is asked to draw: true the chat,
+    /// false the raw screen, nil whatever it showed last.
+    static func wantsChat(_ info: [AnyHashable: Any]?) -> Bool? {
+        if info?["chat"] as? Bool == true { return true }
+        if info?["raw"] as? Bool == true { return false }
+        return nil
+    }
+
     enum Door: String { case chat, terminal }
     /// Where the press was made, for the count.
     enum Place: String { case topBar = "top_bar", summary, key }

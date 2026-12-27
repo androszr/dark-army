@@ -930,7 +930,9 @@ struct BoardCardActions {
             // The agent's full pane, which is the live terminal.
             NotificationCenter.default.post(
                 name: .panelShowSession, object: row.sessionId,
-                userInfo: ["terminal": true, "front": true])
+                // The card's Terminal means the terminal, not the
+                // view the agent was left on.
+                userInfo: ["terminal": true, "front": true, "raw": inWindow])
             return
         }
         Task { @MainActor in
