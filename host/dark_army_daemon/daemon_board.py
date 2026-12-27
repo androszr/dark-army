@@ -1552,6 +1552,8 @@ class BoardVerbsMixin:
             # key — which decodes false, so the phone draws the timing
             # section **absent** rather than present and 404ing.
             "lifecycle_supported": True,
+            # This daemon answers that read for every project (`all=1`).
+            "lifecycle_all_supported": True,
             # And on `queue_writable`'s argument once more: this daemon
             # serves the sealed `history_week` read, and an older one simply
             # sends no key — which decodes false, so the phone's History

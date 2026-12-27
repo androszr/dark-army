@@ -683,7 +683,7 @@ struct PhoneSheetFrame: View {
         Group {
             if let entry = router.top {
                 content(entry)
-                    .environment(\.phoneSheetChrome, kind == .card ? chrome : nil)
+                    .environment(\.phoneSheetChrome, ownBar ? chrome : nil)
                     .environment(\.phoneSheetEntry, router.topState)
                     .environment(\.phoneSheetDetent, detent)
                     .environment(\.decryptCaptionHost, captionHost)
@@ -695,7 +695,7 @@ struct PhoneSheetFrame: View {
         .safeAreaInset(edge: .top, spacing: 0) { frameHeader }
         .presentationDetents(offeredDetents, selection: presentationBinding)
         .presentationDragIndicator(.visible)
-        .modifier(CardSheetLook(card: kind == .card, full: detent == .large))
+        .modifier(CardSheetLook(card: ownBar, full: detent == .large))
         .overlay(ScanlineOverlay())
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
@@ -716,9 +716,24 @@ struct PhoneSheetFrame: View {
         }
     }
 
-    /// A card draws its own top bar.
+    /// What a past question's rung draws: the live card or agent behind it,
+    /// or the record itself.
+    private var route: DecisionRoute? {
+        guard case .decision(let item) = router.top?.subject else { return nil }
+        return DecisionRoute.of(item, client: client)
+    }
+
+    /// A card and a past question draw their own top bar.
+    private var ownBar: Bool {
+        switch route {
+        case .none: return kind == .card
+        case .card?, .record?, .gone?: return true
+        case .agent?, .unpaired?: return false
+        }
+    }
+
     @ViewBuilder private var frameHeader: some View {
-        if kind != .card { header }
+        if !ownBar { header }
     }
 
     private var chrome: PhoneSheetChrome {
@@ -824,8 +839,15 @@ struct PhoneSheetFrame: View {
         // nested-presentation crash. The cover's own onAppear already flipped
         // `terminalPresented`; a poll or decrypt tick must not re-aim.
         guard !router.terminalPresented else { return }
-        detent = PhoneSheet.initialDetent(kind, column, dynamicTypeSize.isAccessibilitySize)
-        offeredDetents = Set(PhoneSheet.detents(kind, column, dynamicTypeSize.isAccessibilitySize).map(\.presentation))
+        // A past question that opens a live card takes that card's height.
+        var shown = kind
+        var lane = column
+        if case .card(let card)? = route {
+            shown = .card
+            lane = card.column
+        }
+        detent = PhoneSheet.initialDetent(shown, lane, dynamicTypeSize.isAccessibilitySize)
+        offeredDetents = Set(PhoneSheet.detents(shown, lane, dynamicTypeSize.isAccessibilitySize).map(\.presentation))
     }
 }
 

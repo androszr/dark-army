@@ -27,8 +27,8 @@ final class LifecycleReportTests: XCTestCase {
         """#)
         XCTAssertEqual(decoded.overlapNote, LifecycleFormat.overlapNote)
         XCTAssertEqual(LifecycleFormat.coverage(decoded.summaries["review"]!),
-                       "2 of 4 episodes")
-        XCTAssertEqual(LifecycleFormat.empty, "No observed episodes in this period")
+                       "2 of 4 finished")
+        XCTAssertEqual(LifecycleFormat.empty, "Nothing to time in this period")
     }
 
     func testDeletedCardHasNoLiveAction() throws {
@@ -81,7 +81,7 @@ final class LifecycleReportTests: XCTestCase {
         """#)
         XCTAssertEqual(decoded.retention["execution"]?.expiredCount, 3)
         let line = LifecycleFormat.retentionLine(decoded.retention)
-        XCTAssertTrue(line.contains("Outside retention"))
+        XCTAssertTrue(line.contains("no longer kept"))
     }
 
     func testUsageConstructionPassesClient() {
@@ -109,5 +109,87 @@ final class LifecycleReportTests: XCTestCase {
 
     func testLiveCardJumpUsesExistingSheetSubject() {
         XCTAssertEqual(PhoneSheetKind.card.rawValue, "card")
+    }
+
+    // MARK: - all projects, in plain words
+
+    private func summaries(_ queue: Double, _ execution: Double, _ review: Double,
+                           _ rework: Double = 0) -> [String: LifecycleSummary] {
+        var out: [String: LifecycleSummary] = [:]
+        for (key, value) in [("queue", queue), ("execution", execution),
+                             ("review", review), ("rework", rework)] {
+            var summary = LifecycleSummary()
+            summary.observedSeconds = value
+            out[key] = summary
+        }
+        return out
+    }
+
+    func testTheSentenceForEachWinnerAndForNoData() {
+        XCTAssertEqual(LifecycleFormat.headline(summaries(9, 1, 1)),
+                       "Most time is spent waiting in line")
+        XCTAssertEqual(LifecycleFormat.headline(summaries(1, 9, 1)),
+                       "Most time is spent on the work itself")
+        XCTAssertEqual(LifecycleFormat.headline(summaries(1, 1, 9)),
+                       "Most time is spent waiting for you")
+        // Rework overlaps the other three, so it never wins.
+        XCTAssertEqual(LifecycleFormat.headline(summaries(1, 2, 1, 99)),
+                       "Most time is spent on the work itself")
+        XCTAssertEqual(LifecycleFormat.headline(summaries(0, 0, 0, 5)),
+                       "Nothing to time in this period")
+        XCTAssertEqual(LifecycleFormat.headline([:]), "Nothing to time in this period")
+    }
+
+    func testUnknownFiguresSaySoNeverZero() {
+        var summary = LifecycleSummary()
+        XCTAssertEqual(LifecycleFormat.usually(summary), "how long it usually takes is not known")
+        summary.p50 = 720
+        summary.max = 7200
+        XCTAssertEqual(LifecycleFormat.usually(summary), "usually 12 min, at worst 2 h")
+        XCTAssertEqual(LifecycleFormat.plain(nil), "not known")
+        XCTAssertEqual(LifecycleFormat.plain(40), "40 s")
+        XCTAssertEqual(LifecycleFormat.plain(0), "0 s")
+    }
+
+    func testAllProjectsAndTheMissingMarker() {
+        let roots = ["/a", "/b"]
+        XCTAssertEqual(LifecycleFormat.shownRoot(all: true, chosen: "", shared: "/b",
+                                                 roots: roots), "")
+        XCTAssertEqual(LifecycleFormat.shownRoot(all: true, chosen: "/b", shared: "",
+                                                 roots: roots), "/b")
+        XCTAssertEqual(LifecycleFormat.shownRoot(all: false, chosen: "", shared: "/b",
+                                                 roots: roots), "/b")
+        XCTAssertEqual(LifecycleFormat.shownRoot(all: false, chosen: "", shared: "",
+                                                 roots: roots), "/a")
+        XCTAssertEqual(LifecycleFormat.shownRoot(all: false, chosen: "", shared: "",
+                                                 roots: []), "")
+    }
+
+    func testTheAllProjectsMarkerDefaultsFalse() throws {
+        let old = try JSONDecoder().decode(Board.self, from: Data(#"{}"#.utf8))
+        XCTAssertFalse(old.lifecycleAllSupported)
+        let new = try JSONDecoder().decode(
+            Board.self, from: Data(#"{"lifecycle_all_supported": true}"#.utf8))
+        XCTAssertTrue(new.lifecycleAllSupported)
+    }
+
+    func testHelpersOrderedAndUnpricedNeverZero() throws {
+        let report = try JSONDecoder().decode(AgentReport.self, from: Data(#"""
+        {"agents": [{"name": "bc-planner", "cost_usd": 1.5, "dispatches": 9},
+                    {"name": "scout", "dispatches": 20},
+                    {"name": "bc-implementer", "cost_usd": 4, "dispatches": 2}]}
+        """#.utf8))
+        XCTAssertEqual(AgentReportFormat.ordered(report.agents, by: .cost).map(\.name),
+                       ["bc-implementer", "bc-planner", "scout"])
+        XCTAssertEqual(AgentReportFormat.ordered(report.agents, by: .runs).map(\.name),
+                       ["scout", "bc-planner", "bc-implementer"])
+        XCTAssertEqual(AgentReportFormat.plainName("bc-implementer"), "Writes the code")
+        XCTAssertEqual(AgentReportFormat.plainName("scout"), "scout")
+        XCTAssertNil(AgentReportFormat.share(report.agents[1], by: .cost, of: report.agents))
+        XCTAssertEqual(AgentReportFormat.share(report.agents[2], by: .cost,
+                                               of: report.agents), 1)
+        XCTAssertEqual(AgentReportFormat.total(report.agents, by: .cost),
+                       "$5.50, and 1 with no price")
+        XCTAssertEqual(AgentReportFormat.total([], by: .cost), "no price")
     }
 }

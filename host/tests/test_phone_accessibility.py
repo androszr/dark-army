@@ -69,7 +69,7 @@ REFLOW = (
     "Theme.swift",
     "LookCards.swift",
     "UsageView.swift",
-    "RecentlyView.swift",
+    "CatchUpView.swift",
     "LookBars.swift",
     "FleetView.swift",
     "AgentDetailView.swift",
@@ -404,7 +404,7 @@ IGNORE_SITES = {
             "with no press anywhere in it, spoken as one sentence "
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
     ("CatchUpView.swift", "CatchUpView"):
-        (1, "same — the decision row is a DecryptButton's label"),
+        (1, "same — a Catch up row is a DecryptButton's label, or no press"),
     ("AgentDetailView.swift", "AgentDetailView"):
         (2, "the Details status box and the `runs in the editor` "
             "band; both readings about the session, neither a control — the "
@@ -415,8 +415,9 @@ IGNORE_SITES = {
             "fragments; spoken as one element reading the non-blank rows off "
             "SwiftTerm's own buffer; the size buttons sit in the header, "
             "outside it and unmerged"),
-    ("RecentlyView.swift", "RecentlyRow"):
-        (1, "the diary line itself; the DecryptButton is around it"),
+    ("LifecycleReportView.swift", "PhoneLifecycleReport"):
+        (1, "one stage of the timing report — a DecryptButton's label, spoken "
+            "as its name, its time and its usual length"),
     ("AgentReportView.swift", "PhoneAgentReport"):
         (1, "one helper's line in the agent report; a reading, not a control — "
             "the name and its figures are one sentence, and the row itself "
@@ -505,7 +506,6 @@ def test_glyph_buttons_speak():
 # --- every row speaks as one sentence -------------------------------------------
 
 _ROWS = (
-    ("RecentlyView.swift", "RecentlyRow"),
     ("UsageView.swift", "UsageWindowRow"),
     ("ComposerView.swift", "ComposerUsageRow"),
 )

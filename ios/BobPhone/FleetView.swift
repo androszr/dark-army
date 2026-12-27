@@ -176,13 +176,16 @@ struct FleetView: View {
     var openLeads: (String) -> Void = { _ in }
     var openDelivery: () -> Void = {}
     var openBoard: () -> Void = {}
+    /// Whether Catch up is pushed here.
+    var catchUpOpen: Binding<Bool> = .constant(false)
     @ObservedObject private var presses = LookPresses.shared
     @ObservedObject private var agentPresses = AgentPresses.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var ask: LookAsk?
     @State private var startingTerminal = false
-    @State private var showingRecently = false
+    /// The Agents row's line; no number before the first read.
+    @State private var catchUpLine = AgentsFoot.unread
     /// Why a row is held in place (`menu`, `ask`, `undo`), and where.
     @State private var pins: [String: Pin] = [:]
 
@@ -210,19 +213,33 @@ struct FleetView: View {
         .safeAreaInset(edge: .bottom) { undoBar }
         .lookAsk($ask)
         .onChange(of: ask?.id) { _, id in if id == nil { pins["ask"] = nil } }
-        .onChange(of: presses.current?.id) { _, id in holdUndo(id) }
+        .onChange(of: presses.current?.id) { old, id in
+            holdUndo(id)
+            // "I am caught up" left the bar, written or taken back.
+            if old == CatchUpPress.id { Task { await countCatchUp() } }
+        }
         // Pushed, never a sheet: the phone keeps exactly one.
         .navigationDestination(isPresented: $startingTerminal) {
             NewTerminalSheet(client: client, sheets: sheets,
                              activeProject: activeProject)
                 .toolbar(.visible, for: .navigationBar)
         }
-        .navigationDestination(isPresented: $showingRecently) {
-            RecentlyPage(client: client)
+        .navigationDestination(isPresented: catchUpOpen) {
+            CatchUpView(client: client)
+                .toolbar(.hidden, for: .navigationBar)
+                .background(SwipeBackKeeper())
+                .onAppear { PhoneAnalytics.shared.pushOverlay("sheet_catch_up") }
+                .onDisappear { PhoneAnalytics.shared.popOverlay("sheet_catch_up") }
         }
         // The one write-back that forgets a project that has gone lives on
         // `PhoneProjectChoice.sync(board:)`, run once from `ContentView`.
-        .task { await client.fetchLog(force: true) }
+        .task {
+            await client.fetchLog(force: true)
+            await countCatchUp()
+        }
+        .onChange(of: catchUpOpen.wrappedValue) { _, open in
+            if !open { Task { await countCatchUp() } }
+        }
     }
 
     // MARK: - the list
@@ -256,8 +273,7 @@ struct FleetView: View {
                     }
                 }
             }
-            AgentsFoot(catchUp: { sheets.show(.catchUp()) },
-                       recently: { showingRecently = true })
+            AgentsFoot(line: catchUpLine, catchUp: { catchUpOpen.wrappedValue = true })
                 .agentsPageRow(top: 14, bottom: 8)
         }
         .listStyle(.plain)
@@ -268,7 +284,26 @@ struct FleetView: View {
         // A moved row slides; under Reduce Motion it is simply there.
         .animation(Motion.animation(.easeInOut(duration: 0.3), reduced: reduceMotion),
                    value: order(shown))
-        .refreshable { PhoneAnalytics.shared.pulled(); await client.refreshNow() }
+        .refreshable {
+            PhoneAnalytics.shared.pulled()
+            await client.refreshNow()
+            await client.fetchLog(force: true)
+            await countCatchUp()
+        }
+    }
+
+    /// What is new since the last "I am caught up", off the two reads the
+    /// page itself makes.
+    private func countCatchUp() async {
+        let marks = CatchUpMarks(defaults: .standard,
+                                 generation: PhoneRouter.shared.generation)
+        let mark = marks.mark
+        guard let page = await client.fetchCatchUp(query: "limit=100&cursor=\(mark.cursor)"),
+              page.available else { return }
+        let rows = CatchUpTimeline.rows(log: client.log, decisions: page.items, mark: mark)
+        catchUpLine = CatchUpTimeline.summary(
+            count: CatchUpTimeline.newCount(rows), more: page.nextCursor != nil, mark: mark,
+            now: Date(), calendar: .current)
     }
 
     private var header: some View {
@@ -284,7 +319,7 @@ struct FleetView: View {
                 terminalsOnly: terminalsOnly, offersTerminal: offersTerminal,
                 choose: chooseProject, toggleTerminals: toggleTerminals,
                 newTerminal: { startingTerminal = true },
-                catchUp: { sheets.show(.catchUp()) })
+                catchUp: { catchUpOpen.wrappedValue = true })
         }
     }
 

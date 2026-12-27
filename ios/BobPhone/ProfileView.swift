@@ -457,8 +457,8 @@ struct ProfileView: View {
             .profileRow()
     }
 
-    /// The queue under its own header, absent at zero (`RecentlyView`'s
-    /// rule: a section that is always there saying nothing is noise).
+    /// The queue under its own header, absent at zero: a section that is
+    /// always there saying nothing is noise.
     @ViewBuilder
     private var pendingSection: some View {
         let rows = receipts.queueRows
@@ -528,8 +528,8 @@ struct ProfileView: View {
 /// order the presses will go in can be read, plus a refusal the person
 /// read while it is fresh (`ReceiptLedger.queueRows`).
 ///
-/// Absent at zero, `RecentlyView`'s rule: a section that is always there
-/// saying nothing is noise. A `stuck` press **stays listed** — that is
+/// Absent at zero: a section that is always there saying nothing is noise.
+/// A `stuck` press **stays listed** — that is
 /// the whole point of the state, and the thing this section exists to
 /// stop being a control that quietly stopped looking busy.
 ///

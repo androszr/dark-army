@@ -552,6 +552,13 @@ final class PhoneAnalytics {
         track("phone_agents_filter_changed", ["kind": .word(kind), "on": .flag(on)])
     }
 
+    /// The "I am caught up" mark was written. It lands after the hold, which
+    /// may outlive the foreground.
+    func caughtUp(items: Int, loadedRest: Bool) {
+        track("phone_caught_up", ["items": .number(items),
+                                  "loaded_rest": .flag(loadedRest)])
+    }
+
     /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, `merge`,
     /// `hide`, `low_priority`, or a card's verb.
     func undoPressed(_ action: String) {

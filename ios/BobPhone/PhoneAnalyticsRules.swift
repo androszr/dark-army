@@ -43,6 +43,8 @@ enum PhoneScreen: String, CaseIterable {
     case libraryNotes = "library_notes"
     case quickDecisions = "quick_decisions"
     case manualCheck = "manual_check"
+    case reportAgents = "report_agents"
+    case reportTiming = "report_timing"
     case other
 }
 

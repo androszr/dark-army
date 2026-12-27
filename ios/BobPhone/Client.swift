@@ -593,14 +593,13 @@ final class PhoneClient: ObservableObject {
     /// not decorative: greying alone would be colour-alone, which this
     /// codebase refuses.
     static let cardLeavingLine = "Deleting…"
-    /// The phone's own words for a write that landed. Three sentences,
+    /// The phone's own words for a write that landed. Two sentences,
     /// spelled exactly once each, drawn in the quiet tone: the Mac's own
     /// refusals are shown verbatim in the warning tone and never mixed into
     /// this slot, which is what keeps a phone-authored line from ever
     /// reading as something the Mac said.
     static let cardMarkedDoneLine = "Marked done."
     static let cardSentBackLine = "Sent back."
-    static let catchUpMarkedLine = "Caught up to here."
     /// The preference half of the sentence above, for its reason: a switch
     /// frozen on a press the Mac never applied is worse than one that comes
     /// back and admits it does not know.
@@ -3815,10 +3814,12 @@ final class PhoneClient: ObservableObject {
     /// the page is merged by id, sorted newest first and pruned. Only a 403
     /// un-pairs, exactly as `pollUsage` does; every other failure keeps the
     /// last list. Never called from `backgroundRefresh`.
-    func fetchLog(force: Bool = false, host: String? = nil) async {
-        guard let record, !backgroundRun else { return }
+    /// False when the Mac did not answer with a diary.
+    @discardableResult
+    func fetchLog(force: Bool = false, host: String? = nil) async -> Bool {
+        guard let record, !backgroundRun else { return false }
         guard force || Date().timeIntervalSince(lastLogFetch) >= Self.logInterval
-        else { return }
+        else { return true }
         lastLogFetch = Date()
         let since = log.first?.ts ?? 0
         let body: [String: Any] = ["query": since > 0 ? "since=\(since)" : ""]
@@ -3831,18 +3832,19 @@ final class PhoneClient: ObservableObject {
                 kind: "log", body: body, host: host ?? record.host,
                 port: record.port, timeout: 8)
         } else {
-            return
+            return false
         }
-        guard record.token == self.record?.token else { return }
-        guard let answer else { return }
+        guard record.token == self.record?.token else { return false }
+        guard let answer else { return false }
         if answer.status == 403 {
             forgetPairing()
-            return
+            return false
         }
         guard answer.failure.isEmpty, answer.status == 200,
               let page = try? JSONDecoder().decode(LogPage.self, from: answer.body)
-        else { return }
+        else { return false }
         mergeLog(page.events)
+        return true
     }
 
     /// The agent screen saying which Dark Army-owned terminal it is showing, or
@@ -5547,12 +5549,15 @@ extension PhoneClient {
     /// Sealed `lifecycle` read: no lease, not on either action tuple.
     func lifecycleReport(root: String? = nil, cardId: String? = nil,
                          from: Double, to: Double, sort: String = "queue",
-                         offset: Int = 0, generation: String = "") async -> LifecycleReport? {
+                         offset: Int = 0, generation: String = "",
+                         allProjects: Bool = false) async -> LifecycleReport? {
         guard let record, !backgroundRun else { return nil }
         var parts = ["from=\(from)", "to=\(to)", "sort=\(sort)", "offset=\(offset)", "limit=25"]
         if let cardId, !cardId.isEmpty {
             let value = cardId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
             parts.append("card=\(value)")
+        } else if allProjects {
+            parts.append("all=1")
         } else if let root {
             let value = root.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
             parts.append("root=\(value)")

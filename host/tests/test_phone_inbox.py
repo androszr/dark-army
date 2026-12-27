@@ -847,7 +847,7 @@ def test_sheets_and_action_boundary():
     cards = (PHONE / "AskCards.swift").read_text()
     assert "PhoneInboxRoute.open" in needs
     assert "sheets.show(.catchUp())" not in needs
-    assert "sheets.show(.catchUp())" in (PHONE / "FleetView.swift").read_text()
+    assert "catchUpOpen.wrappedValue = true" in (PHONE / "FleetView.swift").read_text()
     for text in (needs, press, cards):
         assert "AnswerBox(" not in text
         assert "PhoneProcessRow" not in text

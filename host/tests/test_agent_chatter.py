@@ -281,8 +281,7 @@ def test_the_phone_draws_every_action_wait():
 
 def test_every_pull_to_refresh_talks_and_is_phosphor():
     """Every phone screen with a `.refreshable` tints the indicator and says
-    `.refreshing` while the pull is out. Catch up swaps the words on the line
-    it already draws while loading rather than adding a second one."""
+    `.refreshing` while the pull is out."""
     found = 0
     for path in _swift_sources(PHONE_DIR):
         text = _read(path)
@@ -295,7 +294,9 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                          "PlansView.swift", "ProjectGitView.swift",
                          "ProjectScreen.swift", "ScoutReportReaderView.swift",
                          "ScoutReportsView.swift", "ScoutingScreen.swift",
-                         "YourMacView.swift", "ManualChecksView.swift"):
+                         "YourMacView.swift", "ManualChecksView.swift",
+                         "CatchUpView.swift", "AgentReportView.swift",
+                         "LifecycleReportView.swift"):
             continue
         found += 1
         assert ".tint(Theme.phosphor)" in text, f"{path.name}: the pull indicator is not phosphor"
@@ -303,7 +304,8 @@ def test_every_pull_to_refresh_talks_and_is_phosphor():
                 or "refreshing ? .refreshing : .readingHistory" in text), (
             f"{path.name}: nothing says .refreshing while the pull is out")
     # 10 since 26 Dec 2026: Checks for you pulls with the system's spinner too.
-    assert found >= 10, f"only {found} refreshable screens found; the sweep is not looking"
+    # 6 since Catch up and both reports were redrawn (27 Dec 2026).
+    assert found >= 6, f"only {found} refreshable screens found; the sweep is not looking"
 
 
 def test_the_refresh_flag_is_published_and_write_refresh_never_raises_it():
@@ -326,7 +328,6 @@ def test_the_captions_that_are_facts_survive():
     assert '"refining — answer the interview in the terminal"' in _read(PANEL_DIR / "BoardModels.swift")
     # On the phone the two labels became the spoken sentence.
     catch_up = _read(PHONE_DIR / "CatchUpView.swift")
-    assert 'spoken: "Loading decisions"' in catch_up
     assert 'spoken: "Opening notification"' in catch_up
     # The phone's SENDING… swaps and the "Deleting…" word stay beside the
     # new lines; the chatter is added, never substituted.

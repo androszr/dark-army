@@ -20,8 +20,9 @@ enum PhoneLanding {
         var usage = false
         /// The new-card composer.
         var composer = false
-        /// What Agents opens with: `""`, `comm` (the leads' chat pushed) or
-        /// `terminals` (only the agents with a terminal).
+        /// What Agents opens with: `""`, `comm` (the leads' chat pushed),
+        /// `terminals` (only the agents with a terminal) or `catchup` (the
+        /// Catch up page pushed).
         var agents = ""
         /// The top bar's connection panel.
         var connection = false
@@ -58,6 +59,7 @@ enum PhoneLanding {
         case "menu": return Spot(tab: "dashboard", menu: true)
         // The leads are reached from Agents; `comm` still names them.
         case "comm": return Spot(tab: "fleet", agents: "comm")
+        case "catchup": return Spot(tab: "fleet", agents: "catchup")
         // The Terminals page is a filter on Agents.
         case "terminals": return Spot(tab: "fleet", agents: "terminals")
         // The buzz "Scout report ready": the reports, in the Library.
@@ -82,7 +84,8 @@ enum PhoneLanding {
         }
         switch tab {
         case "fleet":
-            return Spot(tab: tab, agents: section == "comm" ? "comm" : "")
+            let page = section == "comm" || section == "catchup" ? section : ""
+            return Spot(tab: tab, agents: page)
         case "dashboard", "chief", "board", "search": return Spot(tab: tab)
         case "needs", "review": return Spot(tab: "dashboard")
         case "worktrees": return Spot(tab: "board")
@@ -103,6 +106,11 @@ enum PhoneLanding {
             let open = sections.contains(section) && section != "usage" ? section : ""
             return Spot(tab: host, menu: true, section: open)
         }
+    }
+
+    /// Catch up was a sheet; a place saved with it opens the page instead.
+    static func isCatchUpSheet(kind: String, key: String) -> Bool {
+        kind == "catchUp" && key == "all"
     }
 
     /// The tab whose root reopens a draft stamped `word`. A draft stamped

@@ -78,6 +78,10 @@ async def test_loopback_home_away_identical_summaries(server, tmp_path, monkeypa
     "root=/project&from=4&to=3",
     "root=/project&limit=1&limit=2",
     "root=/project&card=abc",
+    "all=1&root=/project",
+    "all=1&card=abc",
+    "all=0",
+    "all=",
     "root=/project&from=0&to=" + str(400 * 86400),
     "",
 ])
@@ -112,6 +116,69 @@ async def test_page_size_invariance_and_generation(server, tmp_path):
     finally:
         store.close()
         daemon._board = None
+
+
+@pytest.mark.asyncio
+async def test_every_project_is_one_report(server, tmp_path, monkeypatch):
+    api, daemon, port = server
+    store = BoardStore(tmp_path / "life.db")
+    store.connect()
+    daemon._board = store
+    try:
+        _seed(store, 3)
+        for i in range(2):
+            other, err = store.create(dict(
+                title=f"Other {i}", root="/elsewhere", tool="claude",
+                intended_benefit="B", success_criterion="C"))
+            assert err == "created"
+            store.update(other["id"], {
+                "link_state": "dispatching", "dispatched_at": 1_100 + i,
+                "queue_state": ""}, bump=False)
+        now = time.time()
+        period = f"from={now - 60}&to={now + 60}"
+        reports = {}
+        for name, query in (("one", "root=/project"), ("two", "root=/elsewhere"),
+                            ("all", "all=1")):
+            status, _, body = await api._lifecycle_report_for(f"{query}&{period}")
+            assert status == 200
+            reports[name] = json.loads(body)
+        whole = reports["all"]
+        assert whole["root"] == ""
+        for category, summary in whole["summaries"].items():
+            for field in ("n", "N", "observed_seconds"):
+                assert summary[field] == pytest.approx(
+                    reports["one"]["summaries"][category][field]
+                    + reports["two"]["summaries"][category][field]), (category, field)
+        assert len(whole["cards"]) == 5
+        status, _, body = await api._lifecycle_report_for(f"all=1&{period}&limit=2&offset=4")
+        page = json.loads(body)
+        assert len(page["cards"]) == 1 and page["next_offset"] is None
+
+        status, local = await fetch(f"/api/lifecycle?all=1&{period}", port=api._port)
+        assert status == 200
+        phone = await pair_plain(port)
+        did = devices.device_for_home_channel(
+            relay.channel_id(phone["key"], ns=relay.HOME))
+        monkeypatch.setattr(relay, "lease_valid", lambda _: False)
+        status, sealed = await inner(
+            port, phone["key"], "lifecycle", {"query": f"all=1&{period}"}, 1)
+        assert status == 200
+        status, _, away = await api._remote_run(
+            "lifecycle", {"query": f"all=1&{period}"}, did)
+        assert status == 200
+        assert (json.loads(local)["summaries"] == json.loads(sealed)["summaries"]
+                == json.loads(away)["summaries"] == whole["summaries"])
+    finally:
+        store.close()
+        daemon._board = None
+
+
+def test_the_mac_says_it_answers_for_every_project():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1]
+              / "dark_army_daemon" / "daemon_board.py").read_text()
+    assert '"lifecycle_all_supported": True' in source
+    assert "all" not in {a for a in ApiServer.LAN_ACTIONS if a.startswith("lifecycle")}
 
 
 @pytest.mark.asyncio
