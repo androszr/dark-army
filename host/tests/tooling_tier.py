@@ -27,7 +27,8 @@ ALWAYS: tuple[str, ...] = (
     "host/pytest.ini", "host/conftest.py", "host/requirements",
     "host/tests/conftest.py", "host/tests/__init__.py",
     "host/tests/tooling_tier.py", "host/tests/state_fence.py",
-    "host/tests/balance.py", "host/tests/worker_share.py", "tools/run_tmp.py",
+    "host/tests/balance.py", "host/tests/gate_setup.py",
+    "host/tests/worker_share.py", "tools/run_tmp.py",
 )
 _GATE = (".claude/skills/buildidea/gate.sh",
          ".claude/skills/buildidea/low-priority.sh")
