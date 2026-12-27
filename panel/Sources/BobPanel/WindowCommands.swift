@@ -19,7 +19,7 @@ enum WindowCommand: Hashable {
     case closeTerminal
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
-    case refresh, mainPress, copyPath
+    case refresh, mainPress, copyPath, openWindow
     /// The form of the card whose window is in front, and its Save.
     case editCard, save
     /// The notes on changed lines of the card in front.
@@ -135,7 +135,7 @@ enum WindowCommands {
     /// Keys that a field or a hosted terminal keeps for itself, and that do
     /// nothing outside the page they act on.
     static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath,
-                                               .editCard, .save, .sendNotes]
+                                               .openWindow, .editCard, .save, .sendNotes]
     /// The commands a card's window performs, never the main window.
     static let cardKeys: Set<WindowCommand> = [.editCard, .save]
 
@@ -174,7 +174,7 @@ enum WindowCommands {
         Row(command: .go(.chief), title: "Chief Agent",
             keys: [.command("c", shift: true)], menu: .go, group: .agents,
             analytics: "go_chief"),
-        Row(command: .go(.delivery), title: "Delivery Lead",
+        Row(command: .go(.delivery), title: "Delivery Agent",
             keys: [.command("d", shift: true)], menu: .go, group: .agents,
             analytics: "go_delivery"),
         Row(command: .go(.leads), title: "Lead Agents",
@@ -183,7 +183,7 @@ enum WindowCommands {
         Row(command: .go(.support), title: "Support Agents",
             keys: [.command("u", shift: true)], menu: .go, group: .agents,
             analytics: "go_support"),
-        Row(command: .go(.scout), title: "Scout",
+        Row(command: .go(.scout), title: "Scout Agent",
             keys: [.command("s", shift: true)], menu: .go, group: .agents,
             analytics: "go_scout"),
     ]
@@ -207,6 +207,9 @@ enum WindowCommands {
             analytics: "main_press"),
         Row(command: .copyPath, title: "Copy Path",
             keys: [.command("c", option: true, code: 8)], menu: .none, group: .going,
+            analytics: "other"),
+        Row(command: .openWindow, title: "Open in New Window",
+            keys: [.command("o", option: true, code: 31)], menu: .file, group: .going,
             analytics: "other"),
     ]
 
@@ -301,11 +304,14 @@ struct WindowCommandState: Equatable {
     var canForward = false
     var projects: [String] = []
     var canNewTerminal = false
-    /// The place on show has a Refresh, a main button and a path (the Library).
+    /// The place on show has a Refresh and a main button (the Library,
+    /// History and Scouting).
     var pageKeys = false
     /// The Board is on show: its main button is the chosen card's, or the
     /// bar's (`BoardPickActions.mainPress`).
     var boardKeys = false
+    /// What it has chosen has no path to copy.
+    var pathless = false
     /// Something is drawn over the page, so its main button waits.
     var pageCovered = false
     /// The Terminals view shows a tab a close or a stop can be asked of.
@@ -319,7 +325,8 @@ struct WindowCommandState: Equatable {
         case .nextWaiting, .needsList: return needs > 0
         case .project(let n): return n <= projects.count
         case .newTerminal: return canNewTerminal
-        case .refresh, .copyPath: return pageKeys
+        case .refresh: return pageKeys
+        case .copyPath, .openWindow: return pageKeys && !pathless
         case .mainPress: return (pageKeys || boardKeys) && !pageCovered
         case .closeTerminal: return closableTab
         case .editCard, .save, .sendNotes: return false

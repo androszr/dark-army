@@ -12,6 +12,7 @@ final class AskPressesTests: XCTestCase {
         var tracked: [[String: Any]] = []
         var undone: [UndoAction] = []
         var now = 1_000.0
+        var returned: [String] = []
     }
 
     private var desk = Desk()
@@ -28,7 +29,8 @@ final class AskPressesTests: XCTestCase {
             },
             snapshot: { desk.picture }, now: { desk.now },
             track: { _, props in desk.tracked.append(props) },
-            countUndo: { desk.undone.append($0) })
+            countUndo: { desk.undone.append($0) },
+            giveBack: { desk.returned.append("\($0): \($1)") })
     }
 
     private var question: Ask {
@@ -262,6 +264,39 @@ final class AskPressesTests: XCTestCase {
         presses.putAway(ask.id)
         XCTAssertEqual(presses.state(ask.id), .open)
         XCTAssertEqual(desk.sent.count, 2)
+    }
+
+    /// Refused before or after its question left, or never sent at all: the
+    /// words go to the agent's chat once and the card says so.
+    func testTypedWordsOutliveTheirQuestion() async throws {
+        let left = try AskFixtures.snapshot {
+            AskFixtures.editAgent(&$0, "cipher-1") { $0["questions"] = []; $0["question"] = [:] }
+        }
+        let presses = try presses(seconds: 0.05)
+        let ask = question
+        XCTAssertNil(AskModel.current(ask.id, in: left))
+        desk.result = ActionResult(ok: false, detail: "Not now.")
+        presses.answer(ask, words: "Use the cheap one", from: .goal)
+        try await pass(0.3)
+        XCTAssertEqual(presses.state(ask.id), .refused("Not now."))
+        XCTAssertEqual(desk.returned, [], "the question still stands with its field")
+        desk.picture = left
+        presses.prune()
+        presses.prune()
+        XCTAssertEqual(desk.returned, ["cipher-1: Use the cheap one"])
+        XCTAssertEqual(presses.state(ask.id), .refused("Not now. " + AskPresses.wordsMoved))
+        XCTAssertEqual(presses.kept(besides: []).map(\.id), [ask.id])
+        presses.putAway(ask.id)
+        XCTAssertEqual(presses.state(ask.id), .open)
+
+        // Gone before it was sent, and the agent with it.
+        desk.picture = try AskFixtures.snapshot()
+        presses.answer(ask, words: "Second try", from: .goal)
+        desk.picture = Snapshot()
+        try await pass(0.3)
+        XCTAssertEqual(desk.returned.count, 1)
+        XCTAssertEqual(presses.state(ask.id), .refused(
+            AskRules.answeredAlready + " " + AskPresses.wordsKept("Second try")))
     }
 
     func testAQuestionWithoutAProofIsNeverHeld() throws {

@@ -119,6 +119,7 @@ HELP_SITES = {
 #: chat drew Lead Agents thinking under the replies (MissionChatPane,
 #: 5 Dec 2026); the cyber composer took it out the same day. +1 the session
 #: row's Delete card & close terminal `.closing` caret (RowBars, 17 Dec 2026).
+#: -1 History's typed line, which `FetchedPage` replaced (27 Dec 2026).
 #:
 #: phone — 4 non-action waits (BoardView `.clearingDone`, BrandBar
 #: `.connecting`, CatchUpView `.readingHistory` — the same call speaks
@@ -153,7 +154,7 @@ HELP_SITES = {
 #: system's spinner, as the other redesigned pages do.
 #: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
 #: Then to 17 (step 10c): History is one redesigned page, no typed line.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
+CHATTER_CALL_SITES = {"panel": 9, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

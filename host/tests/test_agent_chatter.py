@@ -225,10 +225,6 @@ def test_every_wait_is_drawn_by_the_chatter_view():
     )
     # The shared file declares the struct and never calls it.
     assert _read(PANEL_CHATTER).count("AgentChatterView(") == 0
-    # History's wait keeps its own caption beside the typed line; the generic
-    # filler it once drew is the one caption removed on purpose.
-    assert '"A wide range takes a few seconds."' in _read(PANEL_DIR / "HistoryView.swift")
-    assert '"Reading history…"' not in _read(PANEL_DIR / "HistoryView.swift")
 
 
 def test_every_call_site_pins_its_identity_to_the_wait():
@@ -251,6 +247,8 @@ def test_every_call_site_speaks():
                 continue
             text = _read(path)
             calls = text.count("AgentChatterView(")
+            if not calls:
+                continue
             spoken = len(re.findall(r'spoken: "[^"]+"', text))
             # A rail button's own `spoken:` is its accessibility label, not a
             # chatter sentence (`ScoutReportsRail.swift`, 25 Sep 2026); its label

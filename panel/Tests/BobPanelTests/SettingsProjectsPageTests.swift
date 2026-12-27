@@ -36,7 +36,7 @@ final class SettingsProjectsPageTests: XCTestCase {
             XCTAssertEqual(SettingsProjectsPage.root(page: page), root)
             XCTAssertEqual(SettingsProjectsPage.open(page: page, in: layout)?.root, root)
         }
-        for page in [nil, SettingsHomes.pilotLessonsRowId,
+        for page in [nil, SettingsHomes.designSystemRowId,
                      SettingsProjectsPage.page(root: "/gone")] {
             XCTAssertNil(SettingsProjectsPage.open(page: page, in: layout), page ?? "no page")
         }
@@ -128,5 +128,11 @@ final class SettingsProjectsPageTests: XCTestCase {
         }
         XCTAssertEqual(drawn.map(\.id).sorted(), expected.map(\.id).sorted())
         XCTAssertEqual(Set(drawn.map(\.id)).count, drawn.count)
+        XCTAssertEqual(parts.cards.flatMap(\.rows).map(\.id).sorted(),
+                       (parts.pack + parts.rest).map(\.id).sorted())
+        XCTAssertEqual(parts.cards.map(\.title),
+                       ["Readiness", "Repository and deploy", "Alerts and bug reports",
+                        "Knowledge, rules and checks"])
+        XCTAssertEqual(item.ready, "not measured yet")
     }
 }

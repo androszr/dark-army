@@ -185,29 +185,18 @@ the sidebar's **Lead Agents** row (below).
 Empty states are one `Blankslate`; the bar's prompt is the bare path
 `~/board/<scope>`; Increase Contrast swaps `line`/`muted` for
 `control`/`text` (`docs/panel-window-contract.md`, *One empty state*). The Library (`Tab.reports`, `RailLayout.LeftPane.reports`,
-`LibraryView`) is plans and scout reports in one page, the waiting plans on
+`LibraryView`) is plans, scout reports, notes, hard rules and Magpie links in one page, the waiting plans on
 top (`docs/panel-window-contract.md`, *The Library*;
 `docs/sealed-reads-contract.md` holds the report reads). History is the desk-only
-full-width page in the board's place (`RailLayout.LeftPane.history`), no page column. It opens on **insights the daemon composes**
-(`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`): a
-headline naming where cards lose time, three figures with their change on the
-previous range, a trend of waiting-for-you against agent-working
-with release lines and shaded rule spans, cards finished per day, **What to do
-next** (each line's one button: Review & merge all is held
-with Undo, its result above the board, Lead Agents opens the chat, the model router
-opens Settings → Models, *Show the cards* unfolds the line's cards), an average card's time and tokens
-per finished card (`HistoryInsightsViews.swift`; words verbatim, `Theme`
-colours only). Then the lower panels (By project, By model,
-Helpers, Skills, Rhythm, Limits: `DeskBreakdowns`, folded by `HistoryDesk.prepare`)
-and the acceptance and footnote lines. One filter bar: **7, 30 and 90 days**
-(a held `today` or `all` reads as 30 days), project and the two assistants;
-no person switch, per-day card list or per-card cost drill-in; Escape leaves
-History at once. Folds are cached on report and filters
-(`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`
-(the unfolded line, the once-per-visit count), never the client, and a held
+full-width page in the board's place (`RailLayout.LeftPane.history`), and it opens on **what to do next**: the
+daemon composes the insights (`insights.py`; loopback `GET /api/history-insights`, `Insights.Report`, drawn
+verbatim by `HistoryInsightsViews.swift`) and the page puts the headline and the findings above the figures and
+every chart (`docs/panel-window-contract.md`, *The History tab's layout*). The days and the two assistants are the
+window bar's, the project is the sidebar's; no person switch, per-day card list or per-card cost drill-in.
+Its two reads, `loadHistory` and `loadInsights`, are two `Fetched` and fail alone. Folds are cached on report and
+filters (`HistoryFoldCache`), the page observes `HistoryFeed` and `HistoryPageState`, never the client, and a held
 answer shows while re-read (`historyHeld` / `insightsHeld`, 10 min; daemon
-30 s); fetched on open and on a range or project change, never on SSE
-(`HistoryView` runs `loadHistory` and `loadInsights` together). `Insights` is byte-pinned to the phone's from `enum Insights {`
+30 s); fetched on open, on Refresh and on a change of days or project, never on SSE. `Insights` is byte-pinned to the phone's from `enum Insights {`
 down (`test_insights_pin.py`; models decode only through `c.value` / `c.maybe`); events `history_viewed`, `history_range_changed`,
 `history_finding_pressed`. `GET /api/lifecycle`
 stays, undrawn. The phone's History (week, limit pressure) folds by
@@ -223,10 +212,10 @@ question), `look` (a card whose assistant has gone, or a hand-check
 somebody asked for), `stopped` (an agent waiting on somebody).
 `InboxWireKind` (ten names, `permission` to `decision`; a proposed Settings switch routes to Settings, whose strip is in `docs/settings-window.md`, and `decision`, the last, is an Answer for a card parked on a one-way question that opens the card) is the name `inbox_ack` is keyed on and ranks inside a kind. **Nothing FYI is listed**: a ready plan
 is the Backlog tab's, a closed card awaiting review the Done column's, a
-burst of refused knocks the access-log window's. No tag, every edge red,
+burst of refused knocks Settings ▸ Security's. No tag, every edge red,
 and the count is the length of the list on every surface.
 
-**The Autopilot page** (13 Dec 2026, `plans/2026-12-13-autopilot-page.md`; Trouble's one **Fix with an agent** button posts `autopilot_fix` via `BoardClient.autopilotFix(goal:)`, draws the daemon's words, is disabled in flight and counts `autopilot_fix_pressed`) is a tucked page built like Reports: `RailLayout.LeftPane.autopilot`, `EscapeRung.leaveAutopilot` (`keys.autopilotOpen`), one full-width column (`pageWithStrip`): a sideways-scrolling strip of goals (`AutopilotRail`) over the chosen goal's page (`AutopilotPane`): header and progress bar, **Needs you** (each opens the card window, fetching an old Done card whole), **Cards** in filing order (headed **Route**, in route order with each step's next, after, held-by or replaced words, once a route is filed) with chip, review verdict, door, risk and recap, **Trouble** and the **Charter**; a standing loop's page adds a **Readings** section (number, limit, daily readings in line or over, open cards against the cap, week's end) and the **Keep going for a week** button (`BoardClient.renewLoop(goal:)`, `board_loop_renew`, loopback only; `docs/standing-loops.md`). Every word is the daemon's (`GET /api/autopilot`, `autopilot_view.py`); `AutopilotModels.swift` (copied to the phone) decodes tolerantly, and a chip's tone is the only client rule. It re-reads every 15 s while shown; only the rail and pane observe `AutopilotPageState`.
+**The Autopilot page** (`AutopilotPane`, `RailLayout.LeftPane.autopilot`) is a list of goals beside one goal: what needs you first and answered in place, its steps, trouble and charter, and *Lessons for every pilot* at the list's foot. Every word about a goal is the daemon's (`GET /api/autopilot`, `autopilot_view.py`; `AutopilotModels.swift`, byte-equal on the phone); who needs you is `NeedsYou` alone. In full: `docs/panel-window-contract.md`, *The Autopilot page*.
 
 **Which side decided each.** The daemon decides `endedWork` (`needs_you`) and
 `manualCheck` (`manual_check_due`) — both need hook-stream freshness that is
@@ -322,7 +311,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
 `didSet`, the covered edge after a grace; the panel draws *The strip's menu* too; `Placement.swift` keeps **a frame per screen** and clamps on every
-show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
+show; one Library window (`LibraryWindow.swift`, *Open in New Window*) shows one plan, report, note, project's hard rules or link; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
 *Stop everything* under **This Mac**; `docs/settings-window.md`) and a
 preference **key is never renamed**; the keyboard is one `NSEvent` monitor

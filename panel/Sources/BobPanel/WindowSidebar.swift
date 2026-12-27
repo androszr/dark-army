@@ -31,7 +31,6 @@ struct WindowSidebar: View {
 
     @State private var chiefOpening = false
     @State private var supportOpening = false
-    @State private var deliveryOpening = false
     /// Folded, the rows touch: at the window's floor every one of them fits
     /// without scrolling (`WindowFrameTests`).
     private var rowGap: CGFloat { folded ? 0 : 2 }
@@ -374,7 +373,6 @@ struct WindowSidebar: View {
     private func agentRow(_ target: WindowPlace) -> some View {
         let state = state(target)
         let opening = (target == .chief && chiefOpening) || (target == .support && supportOpening)
-            || (target == .delivery && deliveryOpening)
         let glyph = WindowCommands.glyph(.go(target))
         let note = notes[target] ?? ""
         var spoken = target.title
@@ -455,18 +453,9 @@ struct WindowSidebar: View {
             }
             open(.chief, flag: $chiefOpening,
                  refused: ChiefAgent.refusedNote) { await client.chiefOpen() }
-        case .scout:
-            // The place shows at once: his list needs no open conversation.
-            onPlace(.scout)
-        case .delivery:
-            notes[.delivery] = nil
-            if let tab = ProjectRailRules.deliveryTab(in: mission) {
-                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
-                onAgent(.delivery, tab.id)
-                return
-            }
-            open(.delivery, flag: $deliveryOpening,
-                 refused: DeliveryLead.refusedNote) { await client.deliveryOpen() }
+        case .scout, .delivery:
+            // The place shows at once, and says itself while the agent opens.
+            onPlace(target)
         default:
             notes[.support] = nil
             if let tab = ProjectRailRules.supportTab(in: mission) {
@@ -495,8 +484,6 @@ struct WindowSidebar: View {
             await client.awaitMissionTab(id)
             if target == .chief {
                 PanelAnalytics.track("chief_opened", ["surface": "rail"])
-            } else if target == .delivery {
-                PanelAnalytics.track("delivery_opened", ["surface": "rail"])
             }
             onAgent(target, id)
         }

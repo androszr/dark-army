@@ -264,7 +264,7 @@ time. Comm on the phone can send Lead Agents a photo or a screenshot.
 At home it talks to the Mac over your Wi-Fi
 (*Phone access*). Away from home it goes through a relay you deploy yourself
 (*Away access*; the mailbox in `relay/`, plus the optional live line in
-`relay-ws/` behind *Socket link*). Every frame is sealed with a key only your
+`relay-ws/` behind *Live link (trial)*). Every frame is sealed with a key only your
 two devices hold; the buzzes are not, and SECURITY.md says what they carry.
 
 The phone app is **not on the App Store**. Build `ios/` in Xcode with your own
@@ -299,9 +299,10 @@ Apple developer team; [ios/README.md](ios/README.md) has the build.
   start it. While a goal runs, Dark Army presses Review & merge on its
   finished cards itself; a STOP, a conflict or a failed check waits for you,
   and autopilot never pushes or answers a permission prompt. The
-  **Autopilot** page (the Mac's top bar, the phone's Menu) shows a goal's
+  **Autopilot** page (the Mac's sidebar, the phone's Menu) shows a goal's
   progress, what needs you, each card's review and where it had trouble,
-  with *Fix with an agent* beside the trouble.
+  with *Fix with an agent* beside the trouble. On the Mac you answer an
+  agent's question there, pause a goal, and edit the lessons every pilot reads.
 - **Usage analytics.** Dark Army counts which of its features are used and
   what fails, anonymously, through PostHog: never a title, a path or a word
   you typed. Nothing is sent until you put a project key in

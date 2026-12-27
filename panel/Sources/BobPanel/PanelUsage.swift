@@ -80,7 +80,8 @@ final class PanelUsage {
     private var dashboardOpen = false
     private var pane: RailLayout.LeftPane = .board
     private var detailTabShown: DetailTab = .details
-    private var libraryPlans = false
+    private var library: PanelScreen = .reports
+    private var lessons = false
     private var terminalsMission = false
     private var terminalsGit = false
     private var scout = false
@@ -108,18 +109,25 @@ final class PanelUsage {
         recompute()
     }
 
-    /// Which Library source is on show: the plans are their own screen.
-    func librarySource(plans: Bool) {
-        guard plans != libraryPlans else { return }
-        libraryPlans = plans
+    /// Which Library source is on show: each is its own screen.
+    func librarySource(_ screen: PanelScreen) {
+        guard screen != library else { return }
+        library = screen
         if pane == .reports { recompute() }
+    }
+
+    /// The Autopilot page shows the pilots' lessons, a screen of its own.
+    func autopilotLessons(_ shown: Bool) {
+        guard shown != lessons else { return }
+        lessons = shown
+        if pane == .autopilot { recompute() }
     }
 
     private func recompute() {
         show(screen: PanelUsageRules.screen(
                 dashboardOpen: dashboardOpen, pane: pane,
                 detailTab: detailTabShown, terminalsMission: terminalsMission,
-                terminalsGit: terminalsGit, libraryPlans: libraryPlans),
+                terminalsGit: terminalsGit, library: library, lessons: lessons),
              rail: PanelUsageRules.rail(tab: railTab, hidden: railHidden))
     }
 

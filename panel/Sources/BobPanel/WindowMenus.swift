@@ -76,6 +76,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             self.map { !$0.otherWindowIsKey && !$0.sheetUp } ?? false
         })
         add(.newTerminal, to: menu)
+        add(.openWindow, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
         add(.editCard, to: menu)

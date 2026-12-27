@@ -1,546 +1,469 @@
 import SwiftUI
 
-/// The Autopilot page's wide pane: the chosen goal's progress bar, what
-/// needs the person (each with a button that opens the card), the cards in
-/// the order they were filed, what went wrong and the charter's outcomes.
-/// Every word is the daemon's (`autopilot_view.py`); nothing is derived
-/// here beyond a tone for a chip and a bar's width.
-///
-/// Reads the list and the chosen goal's page when it appears, on Refresh
-/// (`loadKey`), when the choice changes and every `pollSeconds` while it
-/// is on screen, since a running goal moves while nobody watches.
-struct AutopilotPane: View {
+/// What the Autopilot page's and a goal card's buttons do, built from the
+/// state and the client at the press. The page draws these verbs and
+/// `PanelView.mainPress` performs the same ones.
+@MainActor
+struct AutopilotActions {
+    let page: AutopilotPageState
     let client: DaemonClient
-    @ObservedObject var page: AutopilotPageState
-    let loadKey: String
-    var onOpenCard: (String) -> Void = { _ in }
-    /// Fix with an agent: in flight, and the daemon's words after the press.
-    @State private var fixWorking = false
-    @State private var fixWords = ""
-    /// Keep going for a week: in flight, and the daemon's words after.
-    @State private var renewWorking = false
-    @State private var renewWords = ""
+    /// Every entry of Needs you.
+    var needs: [InboxItem] = []
+    var openCard: (String) -> Void = { _ in }
 
-    /// How often the page re-reads while shown.
-    static let pollSeconds: UInt64 = 15
+    private var cards: [BoardCard] { client.snapshot.board.cards }
 
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if page.selectedRow == nil {
-                    emptyPage
-                } else {
-                    header
-                    needsYou
-                    if page.detail.loop.isLoop {
-                        readings
-                    }
-                    cards
-                    trouble
-                    charter
-                }
+    /// The goals an entry of Needs you is about: the coral group.
+    func needing(_ goals: [AutopilotGoalRow]) -> Set<String> {
+        guard !needs.isEmpty else { return [] }
+        let cards = cards
+        return Set(goals.map(\.id).filter { id in
+            !AutopilotRules.entries(for: AutopilotRules.subjects(goal: id, board: cards),
+                                    in: needs).isEmpty
+        })
+    }
+
+    /// The list as drawn: what ↑ and ↓ walk.
+    var groups: [(group: AutopilotRules.Group, goals: [AutopilotGoalRow])] {
+        let goals = page.foundGoals
+        return AutopilotRules.groups(goals, needing: needing(goals))
+    }
+
+    func walk(step: Int) {
+        page.walk(step: step, order: groups.flatMap { $0.goals.map(\.id) })
+    }
+
+    /// The chosen goal's entries of Needs you.
+    var entries: [InboxItem] {
+        guard !page.selected.isEmpty else { return [] }
+        return AutopilotRules.entries(
+            for: AutopilotRules.subjects(goal: page.selected,
+                                         steps: page.detail.cards.map(\.cardId), board: cards),
+            in: needs)
+    }
+
+    /// Of the answers still said about questions that left, this goal's.
+    func left(_ asks: [Ask]) -> [Ask] {
+        let sessions = AutopilotRules.subjects(goal: page.selected,
+                                               steps: page.detail.cards.map(\.cardId),
+                                               board: cards).sessions
+        return asks.filter { !$0.session.isEmpty && sessions.contains($0.session) }
+    }
+
+    /// The daemon's needs those entries do not say already.
+    var rest: [AutopilotNeed] {
+        AutopilotRules.rest(page.detail.needsYou, entries: entries, board: cards)
+    }
+
+    // MARK: the verbs
+
+    func fixVerb(marked: Bool) -> LookVerb {
+        let goal = page.selected
+        let project = page.detail.header.project.isEmpty
+            ? page.selectedRow?.project ?? "" : page.detail.header.project
+        let working = page.busy(AutopilotPageState.fixID(goal))
+        let (page, client) = (page, client)
+        return LookVerb(id: "fix", title: working ? "Opening" : "Fix with an agent",
+                        symbol: "wand.and.stars", role: marked ? .main : .plain,
+                        spoken: "Fix with an agent. Opens an agent in the goal's project.",
+                        key: marked ? "⌘↩" : nil) {
+            page.askFix(goal: goal, project: project) {
+                let result = await client.autopilotFix(goal: goal)
+                if result.ok { Task { @MainActor in await client.refresh() } }
+                return result
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 6)
-            .padding(.bottom, 18)
-            // One column under the goal strip (`AutopilotRail`), across the
-            // pane's full width.
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Theme.bg)
-        .task(id: loadKey) { await keepReading() }
-        .onChange(of: page.selected) { _, _ in
-            Task { await readPage() }
         }
     }
 
-    // MARK: reading
+    func renewVerb(marked: Bool) -> LookVerb {
+        let goal = page.selected
+        let working = page.busy(AutopilotPageState.renewID(goal))
+        let (page, client) = (page, client)
+        return LookVerb(id: "renew", title: working ? "Keeping going" : "Keep going for a week",
+                        symbol: "arrow.triangle.2.circlepath", role: marked ? .main : .outlined,
+                        spoken: "Keep going for a week. Renews this loop to a week from today.",
+                        key: marked ? "⌘↩" : nil) {
+            page.renew(goal: goal) {
+                let result = await client.renewLoop(goal: goal)
+                Task { @MainActor in await client.refresh() }
+                return result
+            }
+        }
+    }
+
+    /// The daemon's word for where a goal stands.
+    private func state(_ goal: String) -> String {
+        page.goals.first { $0.id == goal }?.state
+            ?? (goal == page.selected ? page.detail.header.state : "")
+    }
+
+    /// *Start* on a goal that was never started: a button of its own, as no
+    /// need offers it.
+    func startVerb(_ goal: String) -> LookVerb? {
+        state(goal) == "idle" ? moveVerb(.start, goal: goal) : nil
+    }
+
+    /// Whether Start goes: *Go on* on a paused goal, *Start* where the board
+    /// offers it on one never started. A loop whose week ended is renewed.
+    private func starts(_ card: BoardCard) -> Bool {
+        switch state(card.id) {
+        case "paused": return true
+        case "idle":
+            return DashboardDense.canStart(
+                card, dispatchEnabled: client.snapshot.board.dispatchEnabled)
+        default: return false
+        }
+    }
+
+    /// Pause, Go on or Start, nil where the goal's card is not where it starts
+    /// from or the press is held already.
+    func moveVerb(_ move: AutopilotPageState.Move, goal: String, marked: Bool = false) -> LookVerb? {
+        guard let card = cards.first(where: { $0.id == goal }), card.column != "done",
+              move.stands(card), move == .pause || starts(card),
+              !page.busy(AutopilotPageState.moveID(goal, move)) else { return nil }
+        let (page, client) = (page, client)
+        return LookVerb(id: move.rawValue, title: move == .pause ? "Pause"
+                            : state(goal) == "idle" ? "Start" : "Go on",
+                        symbol: CardVerbWords.symbol(move.verb),
+                        role: marked ? .main : .outlined, key: marked ? "⌘↩" : nil) {
+            page.hold(move, goal: goal, card: {
+                client.snapshot.board.cards.first { $0.id == goal }
+            }, send: {
+                let result = move == .pause
+                    ? await client.boardReset(goal, fields: ["column_name": "backlog"])
+                    : await client.boardDispatch(goal)
+                Task { @MainActor in await client.refresh() }
+                return result
+            })
+        }
+    }
+
+    /// One need's first button, and the press its words stand under.
+    func verb(_ need: AutopilotNeed, marked: Bool) -> (verb: LookVerb?, press: String?) {
+        switch AutopilotRules.press(need.kind) {
+        case .fix: return (fixVerb(marked: marked), AutopilotPageState.fixID(page.selected))
+        case .renew: return (renewVerb(marked: marked), AutopilotPageState.renewID(page.selected))
+        case .goOn:
+            return (moveVerb(.start, goal: page.selected, marked: marked),
+                    AutopilotPageState.moveID(page.selected, .start))
+        case .openCard:
+            guard !need.cardId.isEmpty else { return (nil, nil) }
+            return (openVerb(need.buttonTitle, need.cardId, marked: marked), nil)
+        }
+    }
+
+    func openVerb(_ title: String, _ card: String, marked: Bool = false) -> LookVerb {
+        LookVerb(id: "open:\(card)", title: title, role: marked ? .main : .plain,
+                 key: marked ? "⌘↩" : nil) { openCard(card) }
+    }
+
+    /// The first need's button; a question's keys are its own.
+    var mainPress: LookVerb? {
+        guard !page.lessonsShown, page.ask == nil, page.goalRead.value != nil,
+              entries.isEmpty, let first = rest.first else { return nil }
+        return verb(first, marked: true).verb
+    }
+}
+
+/// The Autopilot page: the goals with what needs you on top, and the chosen
+/// goal's own page or *Lessons for every pilot* beside them
+/// (`docs/panel-window-contract.md`, *The Autopilot page*). Every word about
+/// a goal is the daemon's (`autopilot_view.py`).
+///
+/// Reads the list and the chosen goal when it appears, on Refresh, when the
+/// choice changes, after its own presses and every `pollSeconds` while the
+/// window is on screen: nothing pushes when a goal moves.
+struct AutopilotPane: View {
+    @ObservedObject var client: DaemonClient
+    @ObservedObject var page: AutopilotPageState
+    let needs: [InboxItem]
+    let scope: Set<String>
+    /// False draws what the state holds and reads nothing (a picture).
+    var reads = true
+    var onOpenCard: (String) -> Void = { _ in }
+    var onOpenItem: (InboxItem) -> Void = { _ in }
+    var onLeads: () -> Void = {}
+    /// A field took the caret, or gave it up.
+    var onEditing: (Bool) -> Void = { _ in }
+    /// A question's card holds the keyboard.
+    var onHold: (Bool) -> Void = { _ in }
+    var onSearchChange: () -> Void = {}
+
+    static let pollSeconds: UInt64 = 15
+
+    private var actions: AutopilotActions {
+        AutopilotActions(page: page, client: client, needs: needs, openCard: onOpenCard)
+    }
+
+    var body: some View {
+        PageSplit(id: "autopilot", sources: nil, list: 270) {
+            EmptyView()
+        } list: {
+            AutopilotGoalList(page: page, actions: actions, link: client.link,
+                              onLeads: onLeads)
+        } reader: {
+            reader
+        }
+        .background(Look.canvas)
+        .lookAsk($page.ask)
+        .task(id: "\(page.reload)\u{1}\(page.selected)\u{1}\(client.visible)") {
+            await keepReading()
+        }
+        .onChange(of: scope, initial: true) { _, chosen in page.setScope(chosen) }
+        .onChange(of: page.search.text) { _, _ in onSearchChange() }
+        .onChange(of: client.link) { old, new in
+            if old.isSilent, !new.isSilent { page.refresh() }
+        }
+        .onDisappear {
+            page.ask = nil
+            onHold(false)
+        }
+    }
+
+    @ViewBuilder
+    private var reader: some View {
+        if page.lessonsShown {
+            PilotLessonsEditor(state: page.lessons, client: client, link: client.link,
+                               reads: reads, onEditing: onEditing)
+        } else if page.selected.isEmpty {
+            Text("A goal's steps, its trouble and its charter stand here.")
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .frame(maxWidth: .infinity, minHeight: 220)
+        } else {
+            ScrollView {
+                FetchedPage(thing: "This goal", reading: "Reading the goal",
+                            state: page.goalRead, link: client.link,
+                            empty: LookEmptyPage(symbol: "scope", title: "Nothing here yet",
+                                                 detail: "This goal has no page yet."),
+                            retry: { page.retryGoal() }) { detail in
+                    AutopilotGoalPage(page: page, client: client, detail: detail,
+                                      actions: actions, onOpenItem: onOpenItem,
+                                      onEditing: onEditing, onHold: onHold)
+                }
+                .padding(Look.Size.edge)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .id(page.selected)
+        }
+    }
 
     private func keepReading() async {
+        guard reads, client.visible else { return }
+        defer { page.loading = false }
         while !Task.isCancelled {
-            await readList()
-            await readPage()
+            page.loading = true
+            let list = await client.autopilotList()
+            guard !Task.isCancelled else { return }
+            page.apply(list: list)
+            let goal = page.selected
+            if !goal.isEmpty {
+                let fetched = await client.autopilotPage(goal: goal)
+                guard !Task.isCancelled else { return }
+                page.apply(page: fetched, for: goal)
+            }
             try? await Task.sleep(nanoseconds: Self.pollSeconds * 1_000_000_000)
         }
     }
+}
 
-    private func readList() async {
-        page.loading = true
-        let fetched = await client.autopilotList()
-        guard !Task.isCancelled else { return }
-        page.loading = false
-        guard let fetched else { return }
-        page.readAt = Date()
-        page.apply(list: fetched)
-    }
+// MARK: - the list
 
-    private func readPage() async {
-        let goal = page.selected
-        guard !goal.isEmpty else { return }
-        let fetched = await client.autopilotPage(goal: goal)
-        guard !Task.isCancelled, let fetched else { return }
-        page.apply(page: fetched, for: goal)
-    }
+struct AutopilotGoalList: View {
+    @ObservedObject var page: AutopilotPageState
+    let actions: AutopilotActions
+    let link: WindowLink
+    let onLeads: () -> Void
 
-    // MARK: sections
-
-    private var emptyPage: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Autopilot")
-                .font(Theme.Text.heading.prose(.semibold))
-                .foregroundStyle(Theme.text)
-            Text(!page.listed ? "Reading the goals…"
-                 : page.goals.isEmpty
-                 ? "No goal has run yet. File a goal card, then press START: its progress, trouble and what needs you appear here."
-                 : "No goal has run for the project chosen on the left. File a goal card there and press START, or choose All to see every goal.")
-                .font(Theme.Text.body.prose())
-                .foregroundStyle(Theme.faint)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func heading(_ words: String, count: Int? = nil) -> some View {
-        HStack(spacing: 8) {
-            Text(words.uppercased())
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-            if let count, count > 0 {
-                Text("\(count)")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    FetchedPage(thing: "The goals", reading: "Reading the goals",
+                                state: page.goalsRead, link: link, empty: empty,
+                                retry: { page.retryList() }) { _ in goals }
+                        .padding(Look.Size.gap)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: page.selected) { _, id in
+                    if !id.isEmpty { proxy.scrollTo(id) }
+                }
             }
-            Rectangle().fill(Theme.rule).frame(height: 1)
+            Rectangle().fill(Look.line).frame(height: 1)
+            lessonsRow
         }
     }
 
-    private var header: some View {
-        let h = page.detail.header
-        let row = page.selectedRow
-        let title = h.title.isEmpty ? (row?.displayTitle ?? "") : h.title
-        let state = h.state.isEmpty ? (row?.state ?? "") : h.state
-        let stateWords = h.stateWords.isEmpty ? (row?.stateWords ?? "") : h.stateWords
-        let done = h.total > 0 || h.done > 0 ? h.done : (row?.done ?? 0)
-        let total = h.total > 0 ? h.total : (row?.total ?? 0)
-        let line = h.goalLine.isEmpty ? (row?.goalLine ?? "") : h.goalLine
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(Theme.Text.heading.prose(.semibold))
-                .foregroundStyle(Theme.text)
-                .fixedSize(horizontal: false, vertical: true)
+    private var empty: LookEmptyPage {
+        LookEmptyPage(symbol: "scope", title: "No goals yet",
+                      detail: "Write one with an assistant, then press Start on its card.",
+                      verb: LookVerb(id: "leads", title: "Open Lead Agents", role: .outlined,
+                                     action: onLeads))
+    }
+
+    @ViewBuilder
+    private var goals: some View {
+        let groups = actions.groups
+        if page.visibleGoals.isEmpty {
+            LookEmptyPage(symbol: "scope", title: "No goals here",
+                          detail: "The projects chosen in the sidebar have no goal. "
+                            + "Choose All projects to see every goal.")
+        } else if groups.isEmpty {
+            LookEmptyPage(symbol: "magnifyingglass",
+                          title: "Nothing called “\(page.search.text)”",
+                          detail: "Goals are found by their title and their project.",
+                          verb: LookVerb(id: "clear", title: "Clear search", role: .outlined) {
+                              page.search.text = ""
+                          })
+        } else {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                ForEach(groups, id: \.group) { group in
+                    head(group.group)
+                    ForEach(group.goals) { goal in
+                        AutopilotGoalButton(goal: goal, needsYou: group.group == .needsYou,
+                                            chosen: !page.lessonsShown && goal.id == page.selected) {
+                            page.choose(goal: goal.id)
+                        }
+                        .contextMenu { AutopilotGoalMenu(page: page, actions: actions, goal: goal.id) }
+                        .id(goal.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private func head(_ group: AutopilotRules.Group) -> some View {
+        HStack(spacing: 6) {
+            if group == .needsYou {
+                Image(systemName: "hand.raised.fill").accessibilityHidden(true)
+            }
+            Text(group.title)
+        }
+        .lookFont(.detail, .semibold)
+        .foregroundStyle(group == .needsYou ? Look.needsYou : Look.muted)
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var lessonsRow: some View {
+        Button { page.lessonsShown = true } label: {
             HStack(spacing: 8) {
-                AutopilotChip(words: stateWords, tone: AutopilotTone.state(state))
-                let project = h.project.isEmpty ? (row?.project ?? "") : h.project
-                if !project.isEmpty {
-                    Text(project)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-            }
-            if !h.goalFor.isEmpty {
-                Text(h.goalFor)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.dim)
+                Image(systemName: "book.closed.fill")
+                    .foregroundStyle(Look.accent)
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                Text("Lessons for every pilot")
+                    .foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                AutopilotLessonsVersion(state: page.lessons)
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(AutopilotProgress.words(done: done, total: total))
-                    .font(Theme.mono(13, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                if h.running > 0 {
-                    Text("\(h.running) building")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-                Spacer()
-                if total > 0 {
-                    Text("\(Int((AutopilotProgress.fraction(done: done, total: total) * 100).rounded()))%")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-            }
-            AutopilotBar(fraction: AutopilotProgress.fraction(done: done, total: total),
-                         tone: AutopilotTone.state(state), height: 9)
-            VStack(alignment: .leading, spacing: 3) {
-                ForEach([h.deadlineWords, h.daysWords, h.budgetWords]
-                    .filter { !$0.isEmpty }, id: \.self) { words in
-                    Text(words)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.faint)
-                }
-                if !line.isEmpty {
-                    Text(line)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !h.routeWords.isEmpty {
-                    Text(h.routeWords)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !page.note.isEmpty {
-                    Text(page.note)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.amber)
-                }
-            }
-            if !h.id.isEmpty {
-                cardLink("Open goal card", id: h.id)
-            }
+            .lookFont(.body)
+            .padding(.horizontal, 8)
+            .frame(minHeight: Look.Size.control)
+        }
+        .buttonStyle(LookBareStyle(shape: LibraryRowShape.shape))
+        .background(LibraryRowShape.shape.fill(page.lessonsShown ? Look.selected : Look.canvas))
+        .accessibilityAddTraits(page.lessonsShown ? .isSelected : [])
+        .padding(Look.Size.gap)
+    }
+}
+
+/// The lessons' version, once they were read.
+private struct AutopilotLessonsVersion: View {
+    @ObservedObject var state: PilotLessonsState
+
+    var body: some View {
+        if let report = state.report, report.version > 0 {
+            Text("v\(report.version)")
+                .lookFont(.detail)
+                .foregroundStyle(Look.muted)
+                .accessibilityLabel("Version \(report.version)")
         }
     }
+}
 
-    private var needsYou: some View {
-        let items = page.detail.needsYou
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Needs you", count: items.count)
-            if items.isEmpty {
-                Text("Nothing needs you.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Rectangle()
-                        .fill(AutopilotChip.color(AutopilotTone.need(item.kind)))
-                        .frame(width: 3)
-                    Text(item.words)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.text)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 8)
-                    if !item.cardId.isEmpty {
-                        cardLink(item.buttonTitle, id: item.cardId)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
+/// What a goal's right-click and its ⋯ offer.
+struct AutopilotGoalMenu: View {
+    @ObservedObject var page: AutopilotPageState
+    let actions: AutopilotActions
+    let goal: String
+
+    var body: some View {
+        LibraryMenuItem("Open Goal Card") { actions.openCard(goal) }
+        // The press chooses the goal, so its answer is on screen.
+        if let pause = actions.moveVerb(.pause, goal: goal) {
+            LibraryMenuItem("Pause") {
+                page.choose(goal: goal)
+                pause.action()
             }
         }
-    }
-
-    /// A standing loop's number, its limit, the last two weeks of daily
-    /// readings (newest first, each marked in line or over), the open cards
-    /// against its cap, when the week ends and the one button that renews
-    /// it. Every word is the daemon's (`autopilot_view._loop_block`).
-    private var readings: some View {
-        let loop = page.detail.loop
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Readings", count: loop.readings.count)
-            if !loop.numberWords.isEmpty {
-                Text("Keeps " + loop.numberWords)
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(loop.unitWords.isEmpty ? "Number" : loop.unitWords): \(loop.latestWords) · keep at most \(loop.bound)")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("\(loop.open) of \(loop.cap) cards open")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                if !loop.renewsWords.isEmpty {
-                    Text(loop.renewsWords)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(loop.lapsed ? Theme.amber : Theme.faint)
-                }
-            }
-            if loop.readings.isEmpty {
-                Text("No reading yet. Dark Army takes one with the daily analytics review.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(loop.readings.enumerated()), id: \.offset) { _, reading in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(reading.dayWords)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .frame(width: 60, alignment: .leading)
-                    Text("\(reading.value)")
-                        .font(Theme.mono(12, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(width: 36, alignment: .trailing)
-                    AutopilotChip(words: reading.inLine ? "in line" : "over",
-                                  tone: reading.inLine ? .good : .waiting)
-                    Spacer(minLength: 0)
-                }
-            }
-            if loop.renewOffered {
-                renewControl
+        if let goOn = actions.moveVerb(.start, goal: goal) {
+            LibraryMenuItem(goOn.title == "Start" ? "Start" : "Go On") {
+                page.choose(goal: goal)
+                goOn.action()
             }
         }
-    }
-
-    /// **Keep going for a week**: the person's own press, the one thing that
-    /// extends a loop. The panel sends the goal's id and draws the words the
-    /// daemon sends back, then re-reads the page.
-    private var renewControl: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button {
-                pressRenew()
-            } label: {
-                Text(renewWorking ? "Keeping going…" : "Keep going for a week")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clickable(!renewWorking)
-            .disabled(renewWorking)
-            .accessibilityLabel("Keep going for a week. Renews this loop to a week from today.")
-            if !renewWords.isEmpty {
-                Text(renewWords)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        if goal == page.selected, page.detail.loop.renewOffered {
+            LibraryMenuItem("Keep Going for a Week") { actions.renewVerb(marked: false).action() }
         }
     }
+}
 
-    private func pressRenew() {
-        let goal = page.selected
-        guard !goal.isEmpty, !renewWorking else { return }
-        renewWorking = true
-        renewWords = ""
-        Task { @MainActor in
-            let result = await client.renewLoop(goal: goal)
-            renewWorking = false
-            renewWords = result.detail
-            await client.refresh()
-            await readPage()
-        }
+/// One goal in the list: its title, how far it is, its project and a thin bar.
+struct AutopilotGoalButton: View {
+    let goal: AutopilotGoalRow
+    let needsYou: Bool
+    let chosen: Bool
+    let press: () -> Void
+
+    private var symbol: String {
+        if needsYou { return "hand.raised.fill" }
+        if goal.state == "finished" { return "checkmark.circle" }
+        if goal.state == "paused" { return "pause.circle" }
+        return goal.loop ? "arrow.triangle.2.circlepath" : "scope"
     }
 
-    private var cards: some View {
-        let rows = page.detail.cards
-        return VStack(alignment: .leading, spacing: 8) {
-            heading(page.detail.header.routeWords.isEmpty ? "Cards" : "Route",
-                    count: rows.filter { $0.chip != "replaced" }.count)
-            if rows.isEmpty {
-                Text("The pilot has not filed any cards yet.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(rows) { row in cardRow(row) }
-            if page.detail.cardsHidden > 0 {
-                Text("+\(page.detail.cardsHidden) more cards not shown")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-            }
-        }
-    }
-
-    private func cardRow(_ row: AutopilotCardRow) -> some View {
-        Button {
-            if !row.cardId.isEmpty { onOpenCard(row.cardId) }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(String(format: "%02d", row.number))
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.faint)
-                    Text(row.title)
-                        .font(Theme.Text.body.prose(.medium))
-                        .foregroundStyle(Theme.text)
+    var body: some View {
+        Button(action: press) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: symbol)
+                    .foregroundStyle(needsYou ? Look.needsYou
+                        : goal.state == "finished" ? Look.muted : Look.accent)
+                    .frame(width: 18)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(goal.displayTitle)
+                        .lookFont(.body, .semibold)
+                        .foregroundStyle(Look.text)
+                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                    Text(AutopilotRules.second(goal))
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 6)
-                    AutopilotChip(words: row.chipWords, tone: AutopilotTone.chip(row.chip))
-                }
-                if !row.routeWords.isEmpty {
-                    Text(row.routeWords)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(row.routeState == "held" ? Theme.amber : Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                let meta = [row.runHealth, row.figures].filter { !$0.isEmpty }
-                if !meta.isEmpty {
-                    Text(meta.joined(separator: " · "))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(row.attention ? Theme.amber : Theme.faint)
-                }
-                if !row.verdict.isEmpty || !row.door.isEmpty {
-                    HStack(spacing: 6) {
-                        if !row.verdict.isEmpty {
-                            AutopilotChip(words: "review " + row.verdict,
-                                          tone: row.verdict == "SHIP" ? .good : .bad)
-                        }
-                        if !row.door.isEmpty {
-                            AutopilotChip(words: row.door,
-                                          tone: row.door == "one-way" ? .waiting : .neutral)
-                        }
+                    if !goal.project.isEmpty {
+                        Text(goal.project)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.subtle)
+                            .lineLimit(1)
+                    }
+                    if goal.total > 0 {
+                        LookProgressBar(
+                            value: AutopilotProgress.fraction(done: goal.done, total: goal.total),
+                            spoken: AutopilotRules.steps(done: goal.done, total: goal.total))
+                            .padding(.top, 3)
                     }
                 }
-                if !row.risk.isEmpty {
-                    labelled("Risk", row.risk)
-                }
-                if !row.recap.isEmpty {
-                    labelled("What it did", row.recap)
-                }
-                if !row.note.isEmpty {
-                    labelled("Note", row.note)
-                }
+                Spacer(minLength: 0)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.card)
-            .overlay(Rectangle().strokeBorder(Theme.rule, lineWidth: 1))
-            .contentShape(Rectangle())
+            .padding(8)
         }
-        .buttonStyle(.plain)
-        .clickable(!row.cardId.isEmpty)
-        .accessibilityLabel("Card \(row.number), \(row.title), \(row.chipWords)"
-            + (row.routeWords.isEmpty ? "" : ", \(row.routeWords)") + ". Opens the card.")
-    }
-
-    private func labelled(_ label: String, _ words: String) -> some View {
-        (Text(label + "  ").font(Theme.mono(10, weight: .semibold)).foregroundColor(Theme.faint)
-            + Text(words).font(Theme.Text.meta.prose()).foregroundColor(Theme.dim))
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var trouble: some View {
-        let items = page.detail.trouble
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Trouble", count: items.filter { $0.severity != "note" }.count)
-            if !items.isEmpty {
-                fixControl
-            }
-            if items.isEmpty {
-                Text("No trouble so far.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            ForEach(items) { item in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(item.whenWords)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
-                        .frame(width: 92, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.words)
-                            .font(Theme.Text.body.prose())
-                            .foregroundStyle(item.severity == "note" ? Theme.dim : Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let held = item.heldMinutes, held > 0 {
-                            Text("held the goal up about \(held) min")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.amber)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    if !item.cardId.isEmpty {
-                        cardLink("Open card", id: item.cardId)
-                    }
-                }
-            }
-        }
-    }
-
-    /// One button that hands the goal's Trouble to an agent in the goal's own
-    /// project. The daemon composes the prompt and picks the folder; the
-    /// panel sends the goal's id and draws the words that come back.
-    private var fixControl: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button {
-                pressFix()
-            } label: {
-                Text(fixWorking ? "Opening…" : "Fix with an agent")
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clickable(!fixWorking)
-            .disabled(fixWorking)
-            .accessibilityLabel("Fix with an agent. Opens an assistant in the goal's project to work out why this went wrong.")
-            if !fixWords.isEmpty {
-                Text(fixWords)
-                    .font(Theme.Text.meta.prose())
-                    .foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func pressFix() {
-        let goal = page.selected
-        guard !goal.isEmpty, !fixWorking else { return }
-        fixWorking = true
-        fixWords = ""
-        Task { @MainActor in
-            let result = await client.autopilotFix(goal: goal)
-            fixWorking = false
-            PanelAnalytics.track("autopilot_fix_pressed", ["ok": result.ok])
-            fixWords = result.ok
-                ? "An agent is starting in the project."
-                : result.detail
-            if result.ok { await client.refresh() }
-        }
-    }
-
-    private var charter: some View {
-        let c = page.detail.charter
-        return VStack(alignment: .leading, spacing: 8) {
-            heading("Charter")
-            if c.outcomes.isEmpty && c.next.isEmpty {
-                Text("The charter could not be read.")
-                    .font(Theme.Text.body.prose())
-                    .foregroundStyle(Theme.faint)
-            }
-            if !c.outcomes.isEmpty {
-                Text("Done when")
-                    .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                ForEach(c.outcomes) { outcome in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(outcome.met == true ? "✓" : "○")
-                            .font(Theme.mono(12, weight: .semibold))
-                            .foregroundStyle(outcome.met == true ? Theme.phosphor : Theme.faint)
-                        Text(outcome.words)
-                            .font(Theme.Text.body.prose())
-                            .foregroundStyle(Theme.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            if !c.next.isEmpty {
-                Text("Next")
-                    .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(Theme.faint)
-                    .padding(.top, 4)
-                ForEach(Array(c.next.enumerated()), id: \.offset) { _, line in
-                    Text("· " + line)
-                        .font(Theme.Text.body.prose())
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func cardLink(_ title: String, id: String) -> some View {
-        Button { onOpenCard(id) } label: {
-            Text(title)
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Rectangle().strokeBorder(Theme.phosphor, lineWidth: 1))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel(title)
+        .buttonStyle(LookBareStyle(shape: LibraryRowShape.shape))
+        .background(LibraryRowShape.shape.fill(chosen ? Look.selected : Look.card))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }

@@ -534,10 +534,10 @@ they did not have:
   `CANCEL_CALL_TIMEOUT` (45 s) for the answer. Out of the queue or its agent
   stopped, back in Prep, nothing merged.
 
-- `dark_army_scout` — **Scout's one verb** (`scout_request`,
+- `dark_army_scout` — **the Scout Agent's one verb** (`scout_request`,
   `docs/scout-agent.md`). `action`: `brief`, `read`, `plan`, `sources`,
   `add_source` or `drop_source`, with `summary`, `read`, `url`, `title`,
-  `source` and `ideas` as each needs. Only Scout's session is answered, proved
+  `source` and `ideas` as each needs. Only the Scout Agent's session is answered, proved
   by the channel's secret; it lists on Claude only, last, and the channel waits
   `CANCEL_CALL_TIMEOUT` (45 s).
 
@@ -557,10 +557,10 @@ they did not have:
 Claude only and answers only a Lead Agents tab: one small change planned, made
 and committed on main in one run (`docs/fast-track.md`).
 
-## The Delivery Lead's repairs
+## The Delivery Agent's repairs
 
 `dark_army_factory_fix` lists on Claude only. `start` / `land` / `stop` /
-`take_back` answer the Delivery Lead's tab alone; `allow` / `refuse` /
+`take_back` answer the Delivery Agent's tab alone; `allow` / `refuse` /
 `resume` the Chief Agent alone (`docs/delivery-lead.md`).
 
 ## Two names, one script

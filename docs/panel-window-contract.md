@@ -264,7 +264,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
   All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief
-  Agent, the Delivery Lead, Support Agents and Scout by name, each opening
+  Agent, the Delivery Agent, Support Agents and the Scout Agent by name, each opening
   its own conversation (`Action.conversation`); every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
@@ -310,7 +310,7 @@ and **overrides a collapsed section**.
 ### A focused hosted terminal owns every key
 
 The monitor's terminal branch sits below the sheet, card-window,
-knowledge-window, pairing-window and settings-window guards and **above every triage rung**,
+Library-window, pairing-window and settings-window guards and **above every triage rung**,
 gated on `keys.terminalFocused` *or* `TerminalFocus.holdsCaret(window)` — the
 published flag rides a 0.15s poll and cannot be the only test, so AppKit's own
 answer at the instant of the press is the floor underneath it.
@@ -642,16 +642,16 @@ ordinary-width usability and native accessibility still require observation
 
 ## One scale grows the whole window
 
-`PanelScale` / `ScaleHostView` is the single seam: the AppKit host draws SwiftUI into a canvas `1 / factor` as many points across,
-so every `PanelMetrics` constant, every `Theme.mono` size, every literal frame and every padding grows together. Neither
-`PanelMetrics` nor `Theme.mono` is edited; they stay in logical points. The four named steps (100/125/150/175) are
-`PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through `PanelScale.resolved`), because
-the dial was otherwise unreachable — the key is never renamed and `set_panel_scale` still rides the stdin/stdout channel and no
-daemon action table. The pairing window and the settings window are deliberately unscaled. The knowledge window is scaled like the
-card window (eighty notes need room): one reused `NSWindow`, titled `Knowledge — <label>`, closable / resizable, `.normal`,
-`.darkAqua` asserted. `hide()` and `windowWillClose` `forceClose` it with card, settings and pairing. Occlusion ORs into
-`publishSeen()`. The key monitor's knowledge-window guard sits beside the card-window guard (`owns()` narrow, `isKey` total, below
-the sheet test).
+`PanelScale` / `ScaleHostView` is the single seam: the AppKit host draws SwiftUI into a canvas `1 / factor` as many points across, so every `PanelMetrics`
+constant, every `Theme.mono` size, every literal frame and every padding grows together. Neither `PanelMetrics` nor `Theme.mono` is edited; they stay in logical
+points. The four named steps (100/125/150/175) are `PanelScale.steps`; the settings window's **Window size** row is one pick per step (ticked through
+`PanelScale.resolved`), because the dial was otherwise unreachable — the key is never renamed and `set_panel_scale` still rides the stdin/stdout channel and no
+daemon action table. The pairing window and the settings window are deliberately unscaled. The pairing window never closes by itself: `PairingRule` says how a
+code ended. The Library's own window (`LibraryWindowController`) is scaled like the card window: one reused `NSWindow`, named after what it shows, closable /
+resizable, `.normal`, `.darkAqua` asserted. `hide()` and `windowWillClose` `forceClose` it with card, settings and pairing. Occlusion ORs into `publishSeen()`.
+The key monitor's guard for it sits beside the card-window guard (`owns()` narrow, `isKey` total, below the sheet test) and takes Escape alone: it leaves the
+note being edited, else closes the window.
+
 ## One empty state, a bare prompt, a contrast swap
 
 Since 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-mac-1; pinned by `host/tests/test_mac_rail_bar_and_empty_states.py` and `test_inbox_drawing.py`):
@@ -728,9 +728,23 @@ main, then as opened. Its **+** is a menu *New conversation on* where the Mac of
 | Terminal** is the toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an extra tab has a × and *Close terminal…*: `Close this Lead
 Agents terminal?` / *Its conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*,
 *Close terminal…*. End confirms inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id,
-session, alive and opened-at, never a handle; Send goes to the chosen tab. **The Delivery Lead** has one tab and its own row under Agents
-(`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its conversation stand the steps of the work (`DeliveryStrip`, the `factory` section), below
-it **Ask the Chief Agent** (`DeliveryFoot`). **A tab can be renamed on the Mac and the name shows on the phone**: right-click, *Rename…* turns it into a field
+session, alive and opened-at, never a handle; Send goes to the chosen tab.
+
+**The Delivery Agent** has one tab and its own row under Agents
+(`WindowPlace.delivery`, ⇧⌘D): no + and no ×.
+**The Delivery Agent and the Scout Agent have the Chief Agent's window**: the
+conversation in the middle, or one line and an Open button while the agent is
+not running (`StandingPlace`), and a side panel in the Chief column's slot
+(`AgentSidePanel.swift`): the steps of the work (`DeliveryStrip`, the `factory`
+section), or the Scouting page with its search, Refresh and freshness in the
+panel's header. The button, ⌥⌘0, the widths, the floating form and what is
+remembered (`chief_column_flips`) are the column's own; it is closed at first.
+A press that names Scouting opens it. ⌘⏎ presses the page's button only while
+the panel is open and neither the message field nor the terminal has the
+keyboard. Above the message field one quiet line says the Chief Agent is the
+better way, with **Ask the Chief Agent**; it stops nothing.
+
+**A tab can be renamed on the Mac and the name shows on the phone**: right-click, *Rename…* turns it into a field
 (Return or clicking away keeps, Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the name in the Lead Agents record
 (`rename_mission_tab`, the `mission_tab_rename` action — the panel's route, and a paired phone's on both sealed doors since 3 Dec 2026;
 `mission.clean_tab_name`, one line, at most 24 characters) and publishes it as `mission.tabs[].name` and `mission.main_name`, `""` for the default; a closed
@@ -792,17 +806,25 @@ row's bucket and draws `StateMarkView`.
 
 ## The History tab's layout
 
-(Rebuilt 20 Dec 2026; `plans/2026-12-20-history-insights.md`, the approved mock-up `plans/2026-12-20-history-insights-prototype.html`.) A **filter bar** on top
-of the pane (`LedgerPane`) holds the range (7, 30 or 90 days), the project and the two assistants (Codex is always on); none of those controls is drawn twice.
-Under the bar, in the mock-up's order: the headline sentence and its sub line, three large figures each with a line for the change against the previous range,
-the trend chart (waiting for you in amber, agent working in green, release lines dotted, shaded spans where a rule fired) with cards finished per day under it
-and its source line, **What to do next**, then *Where an average card's time goes* beside *Tokens per finished card* (stacked when narrow,
-`HistoryDeskLayout.wideThreshold`); then *By project* (pressing sets the project filter), *By model*, *Helpers* (the project's own list under a project, never
-the machine's), *Skills*, *Rhythm* and *Limits*, and the acceptance and footnote lines. Every word and number above the lower panels is the daemon's
-(`Insights.Report`), drawn verbatim. The per-day card list, its cost drill-in, the costliest-cards list, the person switch and the four chart modes are gone.
-The phone's History puts the same insights above the week (`docs/phone-contract.md`); the week keeps the same money (`LedgerWeek`) in a large title, a
-two-by-two tile grid, the chart with an axis and an average line, a bottom panel of a tapped day's cards (drawn in the view — `.sheet(` is capped at two in
-`test_phone_sheets.py`) and the costliest cards; its payload is sealed and carries no card title, so a card is named by its id.
+(In the new look since 27 Dec 2026.) The page draws no bar of its own: `PlaceBar` holds 7, 30 or 90 days (`segments`), Claude and Grok (`menu`; the last one
+cannot be turned off, Codex is always included) and how old the answer is. **The project is the sidebar's** (`ProjectRailRules.follow`): one chosen reads that
+one; several or none read all, and the line says "All projects".
+
+In order: the headline and its line; **What to do next**; the daemon's figures as cards; *Cards finished per day* (pointing at a day lights its bar and names
+it); the trend chart, 180 points high, with its release lines and shaded spans; *Where an average card's time goes* beside *Tokens per finished card*; *By
+project* (a click chooses it in the sidebar, a second shows all), *By model*, *Helpers* (the project's own list under a project, never the machine's), *Skills*,
+*Rhythm* and *Limits*; the acceptance and footnote lines. Two columns from 700 points, three for the panels from 1,000 (`HistoryDeskLayout`). Every word and
+number above the panels is the daemon's.
+
+**The findings.** Only the first button drawn is filled, whatever its verb, and ⌘⏎ presses it (`InsightsFindingRules`). The first finding shows up to three of
+its cards; a click opens any other, never the pointer, so a row does not grow under it. With no finding there is no box. *Review & merge all* opens the Board on
+Done with its bulk question up. Coral is "waiting for you" and nothing else; money is never a warning.
+
+**Reading.** The two reads are two `Fetched`: one that fails says so in its own place and the other half stays; no database yet is an empty page; leaving during
+a read is no failure; Refresh reads again inside the ten minutes. The phone's History puts the same insights above the week (`docs/phone-contract.md`); the week
+keeps the same money (`LedgerWeek`) in a large title, a two-by-two tile grid, the chart with an axis and an average line, a bottom panel of a tapped day's cards
+(drawn in the view — `.sheet(` is capped at two in `test_phone_sheets.py`) and the costliest cards; its payload is sealed and carries no card title, so a card
+is named by its id.
 
 ## The dashboard is live and follows the project rail
 
@@ -846,7 +868,7 @@ working cell counts the scoped rows and their helpers (Lead Agents' under All on
 **The limits are dials, and the top bar carries their rings (21 Dec 2026).** The dashboard's limits panel is `UsageDialRow(place: .dashboard)`: one dial per
 account, the reset line short ("resets 22 Dec", the time only today, `UsageDialRules.shortReset`) so nothing is cut off. The top bar carries one small ring per
 window (`UsageTopBarRings`, each account's five hours then seven days; a 14pt ring with its figure beside it, the elapsed time a dot on the ring; the row fits
-in 136pt for two two-digit accounts and is no taller than the status tally capsule) just left of Rebuild & Deploy on every view, at the default layout priority.
+in 136pt for two two-digit accounts and is no taller than the status tally capsule) just left of the bar's presses on every view, at the default layout priority.
 `ViewThatFits` tries all, the busiest four, the busiest two, the busiest one, then "+n" (`UsageDialRules.topBarCandidates`; the fullest windows, kept in account
 order). `UsageDialRules` is the only source of colour and thresholds, and both places open one `UsageDialDetails(focus:)` through `UsageDialButton`
 (`usage_dial_opened` carries `where`: `dashboard` or `top_bar`).
@@ -1050,10 +1072,11 @@ flushed by both hide paths and by Quit.
 ## The Library
 
 The sidebar's **Library** draws `LibraryView` in the wide pane: three `PageSplit` columns (sources, list, reader) over `LibraryState`, which `PanelView` holds
-unobserved; the page and the toolbar's line (`LibraryWatch`) observe it, so a keystroke or an arrow never redraws the panel.
+unobserved; the page and the toolbar's line (`PageWatch`) observe it, so a keystroke or an arrow never redraws the panel.
 
-- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**. A count shows only where it is known. Under 900 points of content the
-  sources move to the toolbar's menu; under 620 the list stands above the reader. The choice is remembered (`library_source`).
+- **Sources.** *Waiting for you* (**Plans to approve**), **Plans**, **Scout reports**, **Knowledge**, **Hard rules**, **Magpie links**. A count shows only where
+  it is known. Under 900 points of content the sources move to the toolbar's menu; under 620 the list stands above the reader. The choice is remembered
+  (`library_source`).
 - **Waiting first.** A plan waits by `LibraryRules.waits` (byte-pinned with the phone). *Plans* opens with the waiting group (three, then *Show all*), then one
   group per project (eight, then *Show all*); a waiting plan is never listed twice. A waiting card the list does not carry is built from the card, so it never
   vanishes. Scout reports carry one quiet row naming the waiting plans. The sidebar's project choice narrows everything.
@@ -1065,11 +1088,54 @@ unobserved; the page and the toolbar's line (`LibraryWatch`) observe it, so a ke
   on a second try) and Confidence over the full text.
 - **Reads** happen when a source is opened, on **Refresh** (⇧⌘R), after the page's own presses, when a card attaches a report and when a silent link comes back.
   No timer. Refresh, the link's return and a refused approval also re-read the chosen plan or report; the old text stays until the new one arrives.
+- **Knowledge** (`LibraryNotes.swift`) lists the notes of the projects on show, one group each, read one project after another; every read, choice, draft and
+  press is keyed on the project's root, and one failed read says so in its own group. **Confirm** (⌘↩) and **Mark as archived** are held with Undo and ask
+  `KnowledgeLoad.mayWrite` again when they leave. **Edit** is in place: ⌘S sends at once, a refusal keeps every word, Escape leaves the edit and nothing else,
+  and changed words are kept for that note until the app quits.
+- **Hard rules** lists the projects with the daemon's sentence; with one project there is no list and the page takes the width. *Only asked for* stands first,
+  *Left to judgement* and *Other* are folded with their count, the line about 400 rules is last. **Ask for a check** (⌘↩, held with Undo) files one Prep card
+  for the rules in words only, up to twenty named; its create token is made of the project and those rules, so a second press files nothing new.
+- **Magpie links** (`MagpieLinks.swift`) draws the daemon's `magpie` section and sends nothing: a failed link says "Send it again from your iPhone.". Only a web
+  address is opened, by `LibraryFiles.openInBrowser`. The project choice does not narrow it.
+- **From elsewhere.** Settings' two rows, a card's, the composer's and a goal's *Hard rules* bring the main window forward with the Library at that source
+  (`AppDelegate.openLibrary`); the project stands in the search field with a × and the sidebar's choice is left alone.
+- **A window of its own** (⌥⌘O, a row's right-click, the reader's ⋯) shows one item through the page's own reader, with its own `LibraryState`, the same press
+  ids and create tokens; a press that landed in one is read again in the other.
 - **Never blank.** A project with no plans or reports draws the page's empty page; narrowing chooses the first row again. A report that failed its shape check
   says *unchecked* on its row and reader head.
-- **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the path, Escape ends typing, then clears the search,
-  then goes back. ⌘↩ waits while the Needs you list, Find anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩ and ⌥⌘C stay with a text field and a
-  hosted terminal (`WindowCommands.pageKeys`).
+- **Keys.** ↑ ↓ choose in the list, Space scrolls the reader, ⌘↩ presses the filled button, ⌥⌘C copies the path, ⌥⌘O opens it in its own window, Escape ends
+  typing, then clears the search, then goes back. ⌘↩ waits while the Needs you list, Find anything or the floating column is drawn over the page. ⇧⌘R, ⌘↩, ⌥⌘C
+  and ⌥⌘O stay with a text field and a hosted terminal (`WindowCommands.pageKeys`).
+
+## The Autopilot page
+
+`AutopilotPane` is a `PageSplit` without sources: the goals, and the chosen goal or *Lessons for every pilot*.
+`AutopilotPageState` holds the list and the goal as two `Fetched`, so either may fail alone, and is observed by
+the page and the toolbar's line only.
+
+- **The list.** *Needs you*, *Running*, *Paused* (also a loop whose week ended and a goal not started) and
+  *Finished* (`AutopilotRules.groups`). A goal is under *Needs you* when `NeedsYou` holds an entry for its card,
+  one of its steps or a session on them; nothing else decides it and nothing here adds to the coral count. The
+  chosen goal stays chosen when the groups change. The sidebar's projects and the search narrow the list.
+- **What needs you.** The goal's entries of Needs you, drawn by `AskCard(from: .goal)`: a question and a
+  permission are answered in place through `AskPresses`, every other entry opens. Then the daemon's own needs
+  whose card has no such entry, so nothing is listed twice. One button is filled, the first need's, and ⌘↩ presses
+  it unless the first need is a question. **Fix with an agent** asks once and posts `autopilot_fix`; it stands
+  under *Trouble* when no need offers it. **Keep going for a week** posts `board_loop_renew`.
+  An answer that was not sent stays under *Needs you* after its question left (`AskPresses.kept`).
+- **Pause, Go on and Start** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need, *Start* also
+  beside the title of a goal never started, where the board would offer it) are the board's move back
+  to Backlog and Start. Both are held with Undo, under the board's press ids, and look the goal's card up again when
+  the wait ends: a goal that finished or moved sends nothing and says so. A refusal stands under its button.
+- **Steps** are `GoalMap`'s; a step's review, risk and recap unfold behind its chevron and the row opens the card,
+  an old Done card read whole.
+- **Reads** happen when the page opens, on Refresh, when the choice changes, after its own presses and every 15 s;
+  a goal's card reads every 20 s. Both stop while the window is hidden.
+- **Lessons for every pilot** (`PilotLessonsEditor`, `docs/pilot-lessons.md`) also opens from the Library's *Pilot
+  lessons* and from the old Settings words (`SettingsHomes.isPilotLessons`). An unsaved text outlives the page.
+- **A goal's card** (`GoalMissionBand`, in the card window and on the agent's page) draws the same read with a state
+  of its own: the numbered steps, the first need, *Now*, *Done*, *Ahead* and *Done when*. It answers its steps'
+  questions; the goal's own agent asks on the page it stands on.
 
 ## A fetched page loads and fails one way
 

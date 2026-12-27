@@ -39,7 +39,7 @@ where that is absent.
 
 ## Stored state
 
-Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'`, `'papercut'` or, on a plan Scout ordered, `'scout'`, which reads `workflow`; `docs/scout-agent.md`) and
+Schema v40 adds two `cards` columns, `filed_by` (`''`, `'analytics'`, `'papercut'` or, on a plan the Scout Agent ordered, `'scout'`, which reads `workflow`; `docs/scout-agent.md`) and
 `finding_key` (`<improve|rebuild|add|track>:<snake_case_event>`,
 `papercut:<kind>:<subject>` or `''`), both
 `TEXT NOT NULL DEFAULT ''` through the ADD COLUMN list. They are written by

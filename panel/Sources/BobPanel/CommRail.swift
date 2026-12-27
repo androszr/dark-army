@@ -261,7 +261,7 @@ struct MissionTerminalColumn: View {
     /// too: two panes would hold two drafts and two heartbeats. Leads' chats
     /// and every terminal stay mounted.
     var covered = false
-    /// The Delivery Lead's page sends the person to the Chief Agent.
+    /// The Delivery Agent's page sends the person to the Chief Agent.
     var onChief: () -> Void = {}
     var onRenaming: (Bool) -> Void = { _ in }
     var onKeyboard: (Bool) -> Void = { _ in }
@@ -432,7 +432,7 @@ struct MissionTerminalColumn: View {
     }
 
     /// The + at the end of the strip. It is gone for the Chief Agent's one
-    /// conversation, Scout's and once Support Agents has both of its tabs.
+    /// conversation, the Scout Agent's and once Support Agents has both of its tabs.
     private var newTab: TerminalTabNewTab? {
         guard !chiefShowing, !deliveryShowing, !scoutShowing,
               !supportShowing || supportCount < ProjectRailRules.maxSupportTabs else { return nil }
@@ -501,7 +501,7 @@ struct MissionTerminalColumn: View {
         ProjectRailRules.isSupport(tabChoice.selected, mission: mission)
     }
 
-    /// The Delivery Lead's tab is the one showing.
+    /// The Delivery Agent's tab is the one showing.
     private var deliveryShowing: Bool {
         ProjectRailRules.isDelivery(tabChoice.selected, mission: mission)
     }
@@ -511,7 +511,7 @@ struct MissionTerminalColumn: View {
         ProjectRailRules.isChief(tabChoice.selected, mission: mission)
     }
 
-    /// Scout's tab is the one showing.
+    /// The Scout Agent's tab is the one showing.
     private var scoutShowing: Bool {
         ProjectRailRules.isScout(tabChoice.selected, mission: mission)
     }
@@ -646,9 +646,6 @@ struct MissionTerminalColumn: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if deliveryShowing {
-                    DeliveryStrip(factory: client.snapshot.factory)
-                }
                 if activeAlive, !activeSession.isEmpty {
                     if showsChat, covered, extra?.chief == true {
                         Color.clear
@@ -663,10 +660,10 @@ struct MissionTerminalColumn: View {
                                         name: extra?.chief == true
                                             ? ChiefAgent.title
                                             : deliveryShowing ? DeliveryLead.title
-                                            : extra?.scout == true ? "Scout" : CommChat.title,
+                                            : extra?.scout == true ? "Scout Agent" : CommChat.title,
                                         chief: extra?.chief == true,
-                                        onAskChief: deliveryShowing ? onChief : nil,
-                                        answers: deliveryShowing ? nil : answers(activeSession))
+                                        askChief: deliveryShowing || scoutShowing ? onChief : nil,
+                                        answers: answers(activeSession))
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

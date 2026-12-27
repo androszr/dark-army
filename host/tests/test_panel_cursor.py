@@ -56,6 +56,21 @@ ALLOWED = {
     ("WindowSidebar.swift", 'Button("Open in Finder") {'),
     ("WindowSidebar.swift", 'Button("Copy Path") {'),
     ("WindowSidebar.swift", 'Button("Un-enrol…", role: .destructive) { askUnenrol(tile) }'),
+    # A project's menu in Settings, and a sheet's folder menu.
+    ("SettingsPages.swift", 'Button("Open Settings") { open(item) }'),
+    ("SettingsPages.swift",
+     'Button("Knowledge") { actions.handleCustom(.knowledge(root: item.root)) }'),
+    ("SettingsPages.swift",
+     'Button("Hard Rules") { actions.handleCustom(.hardRules(root: item.root)) }'),
+    ("SettingsPages.swift",
+     'Button("Manual Checks") { actions.handleCustom(.manualChecks(root: item.root)) }'),
+    ("SettingsPages.swift", 'Button("Show in Finder") {'),
+    ("SettingsPages.swift", 'Button("Un-enrol…", role: .destructive) {'),
+    ("PairingView.swift", 'Button("", action: onClose)'),
+    ("SettingsSecurityPage.swift", 'Button("Copy Row") { copy(picked) }'),
+    ("SettingsSecurityPage.swift", 'Button("Show Only This Device") { log.only = one.source }'),
+    ("SettingsSheets.swift", 'Button("Make a new folder for it") { form.folder = nil }'),
+    ("SettingsSheets.swift", 'Button("Use a folder I already have…") {'),
     # Find anything's dimmed backdrop: a click outside closes, not a control.
     ("PanelView.swift", '.onTapGesture { closeFind() }'),
     # The no-work Delete is drawn through `weighted`, whose two branches each

@@ -441,7 +441,8 @@ struct BoardSearchField: View {
             tokens: Binding(
                 get: {
                     all.map { LookSearchToken(id: $0.id, words: $0.words,
-                                              needsYou: $0.kind == .facet(.needsYou, "needs_you")) }
+                                              needsYou: $0.kind == .facet(.needsYou, "needs_you"),
+                                              removable: true) }
                 },
                 set: { left in
                     let removed = BoardSearchTokens.removed(all, left: Set(left.map(\.id)))

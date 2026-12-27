@@ -211,7 +211,7 @@ enum FleetMap {
     /// The session ids of a tier's open tabs, `""` for one that has not named
     /// its session yet. "Open" is the tab's `alive`, as everywhere else; an
     /// exited main tab keeps its session id, so it is judged by the section's
-    /// `alive` and `exited`, never by the id. Scout is an `.agent` (`role`),
+    /// `alive` and `exited`, never by the id. The Scout Agent is an `.agent` (`role`),
     /// so his tab is no tier's.
     static func openTabs(_ role: FleetRole, mission: MissionSection) -> [String] {
         switch role {
@@ -233,7 +233,7 @@ enum FleetMap {
 
     /// The rows a Map draws. **A Map calls this one, with every live bucket
     /// and `finished`**: a finished Chief, Lead, Support Agent or
-    /// Delivery Lead stays while its tab is open (and has no live row under
+    /// Delivery Agent stays while its tab is open (and has no live row under
     /// the same id), a finished card agent and an abandoned row never do, and
     /// the rest goes through the four-argument `mapRows`, order kept.
     static func mapRows<Row>(_ rows: [Row], sessionId: (Row) -> String,
@@ -259,7 +259,7 @@ enum FleetMap {
 
     /// The words under an empty tier. "Not open" and "none open" only when no
     /// tab of the tier is open; the Lead row of the chart holds Support and the
-    /// Delivery Lead too.
+    /// Delivery Agent too.
     static func emptyTierWords(_ role: FleetRole, mission: MissionSection) -> String {
         if role == .chief {
             return openTabs(.chief, mission: mission).isEmpty

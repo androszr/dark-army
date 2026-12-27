@@ -78,12 +78,9 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
     assert "AgentChatterView(.caret, wait: .opening, seed: text," in line
     assert ".id(text)" in line
     for name, words in (
-        ("PageColumnHeader.swift", "LoadingLine(text: PageFreshness.words("),
-        ("KnowledgeView.swift", 'LoadingLine(text: "loading…"'),
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
         ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
-        ("AccessLogWindow.swift", 'LoadingLine(text: "Loading…"'),
         ("BoardView.swift", 'LookLoading("Reading the board")'),
         ("BoardView.swift", "BoardDoneTail.readingWords(missing)"),
         ("CardWorkTab.swift", "LookLoading(CardWorkWords.reading)"),

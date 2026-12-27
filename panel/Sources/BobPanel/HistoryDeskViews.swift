@@ -2,118 +2,164 @@ import SwiftUI
 
 // The History page's lower panels: By project, By model, Helpers, Skills,
 // Rhythm and Limits. Every figure and word is `HistoryDesk`'s (and through it
-// `LedgerFold`'s); this only decides where it sits. Colours are the panel's
-// own tokens — Claude's green, Grok's dim, Codex's bright text; amber is
-// "your turn" and never money. The page's insights are `HistoryInsightsViews`.
+// `LedgerFold`'s); this only decides where it sits. The page's insights are
+// `HistoryInsightsViews`.
 
-/// A provider's ink on the chart and in the swatches.
-enum DeskInk {
-    static func color(provider: String) -> Color {
-        switch provider {
-        case "grok": return Theme.dim
-        case "codex": return Theme.phosphorBright
-        default: return Theme.phosphor
-        }
-    }
-
-    /// A phase dot. Never amber (your turn); the name sits beside the dot so
-    /// the ink is not the only signal.
-    static func color(phase: String) -> Color {
-        switch phase {
-        case "refinement": return Theme.dim
-        case "implementation": return Theme.phosphor
-        case "review": return Theme.phosphorBright
-        case "verification": return Theme.control
-        default: return Theme.faint
-        }
-    }
-}
-
-/// Where the page's two-column layouts begin.
+/// How many columns the page has room for.
 enum HistoryDeskLayout {
-    /// The width below which the panels stack in one column.
-    static let wideThreshold: CGFloat = 880
+    static let twoFrom: CGFloat = 700
+    static let threeFrom: CGFloat = 1_000
+
+    static func columns(_ width: CGFloat) -> Int {
+        if width >= threeFrom { return 3 }
+        return width >= twoFrom ? 2 : 1
+    }
 }
 
+/// Equal columns; every panel of a row is as tall as the tallest.
+struct DeskColumns: Layout {
+    let columns: Int
+    var gap: CGFloat = Look.Size.gap
+
+    private func width(_ proposal: ProposedViewSize) -> CGFloat {
+        let whole = proposal.width ?? 600
+        return max((whole - gap * CGFloat(columns - 1)) / CGFloat(columns), 1)
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(.init(width: width, height: nil)).height }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews,
+                      cache: inout ()) -> CGSize {
+        let width = width(proposal)
+        let rows = rows(subviews, width: width)
+        return CGSize(width: width * CGFloat(columns) + gap * CGFloat(columns - 1),
+                      height: rows.reduce(0, +) + gap * CGFloat(max(rows.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
+                       cache: inout ()) {
+        let width = width(.init(width: bounds.width, height: nil))
+        let rows = rows(subviews, width: width)
+        var y = bounds.minY
+        for (row, height) in rows.enumerated() {
+            for column in 0..<columns where row * columns + column < subviews.count {
+                subviews[row * columns + column].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (width + gap), y: y),
+                    proposal: .init(width: width, height: height))
+            }
+            y += height + gap
+        }
+    }
+}
+
+/// One card of the page: a title, what it is about, and its content.
 struct DeskPanel<Content: View>: View {
     let title: String
     var aside: String = ""
     @ViewBuilder var content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.phosphorBright)
+                    .lookFont(.strong)
+                    .foregroundStyle(Look.text)
                     .accessibilityAddTraits(.isHeader)
                 if !aside.isEmpty {
                     Text(aside)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.faint)
+                        .lookFont(.fine)
+                        .foregroundStyle(Look.muted)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
             content
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.bar))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius)
-            .strokeBorder(Theme.hair, lineWidth: 1))
+        .padding(.horizontal, Look.Size.edge)
+        .padding(.vertical, Look.Size.gap)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(shape.fill(Look.card))
+        .lookContrastEdge(shape)
     }
 }
 
-// MARK: - The panels below the grid
+// MARK: - The panels
 
-/// A bar list: By project (pressing one sets the project filter), By model.
+/// A bar list: By project (a click chooses it in the sidebar, a second shows
+/// all), Helpers and Skills.
 struct DeskBars: View {
     let rows: [DeskBar]
     var selected: String = ""
     var pressed: ((DeskBar) -> Void)?
+    var onBoard: ((DeskBar) -> Void)?
 
     var body: some View {
-        VStack(spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        VStack(spacing: 2) {
+            if rows.isEmpty {
+                Text("Nothing in these days.")
+                    .lookFont(.body)
+                    .foregroundStyle(Look.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             ForEach(rows) { row in
                 if let pressed {
-                    Button { pressed(row) } label: { content(row) }
-                        .buttonStyle(.plain)
-                        .clickable()
-                        .accessibilityLabel("\(row.name), \(row.value)")
-                        .accessibilityHint("Filters History to this project")
-                        .accessibilityAddTraits(selected == row.root ? .isSelected : [])
+                    let on = !selected.isEmpty && selected == row.root
+                    DecryptButton { pressed(row) } label: {
+                        content(row).background(shape.fill(on ? Look.selected : Look.card))
+                    }
+                    .buttonStyle(LookBareStyle(shape: shape))
+                    .contextMenu {
+                        DecryptButton { pressed(row) } label: {
+                            Text(on ? "Show All Projects" : "Show Only \(row.name)")
+                        }
+                        if let onBoard {
+                            DecryptButton { onBoard(row) } label: {
+                                Text("Show \(row.name) on the Board")
+                            }
+                        }
+                    }
+                    .accessibilityLabel("\(row.name), \(row.value)")
+                    .accessibilityHint(on ? "Shows every project" : "Shows only this project")
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 } else {
                     content(row)
                         .accessibilityElement(children: .combine)
                 }
             }
         }
+        // The rows' own inset keeps their words on the panel's edge.
+        .padding(.horizontal, -8)
     }
 
     private func content(_ row: DeskBar) -> some View {
-        let on = !selected.isEmpty && selected == row.root
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
                 Text(row.name)
-                    .font(.system(size: 12, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? Theme.phosphor : Theme.phosphorBright)
+                    .foregroundStyle(Look.text)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 if !row.detail.isEmpty {
-                    Text(row.detail).font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                    Text(row.detail).lookFont(.fine).foregroundStyle(Look.muted)
                 }
-                Text(row.value).font(Theme.mono(11)).foregroundStyle(Theme.dim)
+                Text(row.value).monospacedDigit().foregroundStyle(Look.text)
             }
-            Rectangle().fill(Theme.well).frame(height: 5)
+            .lookFont(.detail)
+            Capsule().fill(Look.track).frame(height: 5)
                 .overlay(alignment: .leading) {
                     GeometryReader { geo in
-                        Rectangle().fill(Theme.phosphor)
-                            .frame(width: geo.size.width * CGFloat(row.share))
+                        Capsule().fill(Look.accent)
+                            .frame(width: geo.size.width * CGFloat(min(max(row.share, 0), 1)))
                     }
                 }
         }
-        .padding(.vertical, 2)
-        .padding(.horizontal, 4)
-        .background(on ? Theme.phosphor.opacity(0.10) : Color.clear)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
     }
 }
 
@@ -130,29 +176,30 @@ struct DeskModelMix: View {
                         .frame(height: 12)
                 }
             }
+            .clipShape(Capsule())
             .accessibilityHidden(true)
             ForEach(rows) { row in
                 HStack(spacing: 8) {
-                    Rectangle().fill(tone(row)).frame(width: 8, height: 8)
-                    Text(row.name).font(.system(size: 12))
-                        .foregroundStyle(Theme.phosphorBright).lineLimit(1)
+                    Circle().fill(tone(row)).frame(width: 8, height: 8)
+                    Text(row.name).foregroundStyle(Look.text).lineLimit(1)
                     Spacer(minLength: 6)
-                    Text(row.value).font(Theme.mono(11)).foregroundStyle(Theme.dim)
-                    Text(row.detail).font(Theme.mono(10)).foregroundStyle(Theme.faint)
+                    Text(row.value).monospacedDigit().foregroundStyle(Look.text)
+                    Text(row.detail).lookFont(.fine).foregroundStyle(Look.muted)
                         .frame(width: 34, alignment: .trailing)
                 }
+                .lookFont(.detail)
                 .accessibilityElement(children: .combine)
             }
         }
     }
 
-    /// The mix is told apart by the name beside each swatch, so ink only has
-    /// to separate the providers.
-    private func tone(_ row: DeskBar) -> Color {
+    /// The name stands beside each dot, so colour only separates the
+    /// assistants: Claude green, Grok grey, Codex bright.
+    private func tone(_ row: DeskBar) -> LookColor {
         let lower = row.id.lowercased()
-        if lower.hasPrefix("grok") { return DeskInk.color(provider: "grok") }
-        if lower.hasPrefix("gpt") || lower.contains("codex") { return DeskInk.color(provider: "codex") }
-        return Theme.phosphor
+        if lower.hasPrefix("grok") { return Look.subtle }
+        if lower.hasPrefix("gpt") || lower.contains("codex") { return Look.text }
+        return Look.accent
     }
 }
 
@@ -164,25 +211,24 @@ struct DeskHeat: View {
         let top = max(hours.max() ?? 0, 1)
         VStack(alignment: .leading, spacing: 6) {
             Text(peak.map { "Most work lands at \(String(format: "%02d", $0)):00. Brighter means more turns." }
-                 ?? "No turns in this range.")
-                .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                 ?? "No turns in these days.")
+                .lookFont(.detail).foregroundStyle(Look.muted)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 3) {
                 ForEach(0..<24, id: \.self) { hour in
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(Theme.phosphor)
+                        .fill(Look.accent)
                         .opacity(hours[hour] > 0 ? 0.12 + 0.88 * Double(hours[hour]) / Double(top) : 0.05)
                         .aspectRatio(1 / 1.6, contentMode: .fit)
                         .frame(maxWidth: .infinity)
                 }
             }
-            .accessibilityHidden(true)
             HStack {
                 ForEach(["00", "06", "12", "18"], id: \.self) { label in
-                    Text(label).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+                    Text(label).lookFont(.fine).foregroundStyle(Look.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .accessibilityHidden(true)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(peak.map { "Turns by hour of day, busiest at \(String(format: "%02d", $0)) hundred" }
@@ -195,26 +241,25 @@ struct DeskLimitsBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 18) {
-                now(limits.fiveHour, "5-hour now")
-                now(limits.sevenDay, "7-day now")
+            HStack(alignment: .top, spacing: 16) {
+                now(limits.fiveHour, "5 hours now")
+                now(limits.sevenDay, "7 days now")
                 now(limits.burn, "burn rate")
-                now(String(limits.full), "times at 100%")
+                now(String(limits.full), "times full")
             }
             if let pressure = limits.pressure {
                 LimitPressureView(picture: pressure)
             } else {
-                Text("No limit readings in this range.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.faint)
+                Text("No limit readings in these days.")
+                    .lookFont(.detail).foregroundStyle(Look.muted)
             }
         }
     }
 
     private func now(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(.system(size: 16, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Theme.phosphorBright)
-            Text(label).font(Theme.mono(9)).foregroundStyle(Theme.faint)
+            Text(value).lookFont(.strong).monospacedDigit().foregroundStyle(Look.text)
+            Text(label).lookFont(.fine).foregroundStyle(Look.muted)
         }
         .accessibilityElement(children: .combine)
     }

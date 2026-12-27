@@ -43,7 +43,6 @@ enum WindowBannerRules {
         var buildStale = false
         var rebuilding = false
         var rebuildOutcome = ""
-        var rebuildLabel = ""
         var rebuildError = ""
         var phoneLine = ""
         var phoneSince = ""
@@ -63,7 +62,7 @@ enum WindowBannerRules {
                 && a.speedUpStopWritable == b.speedUpStopWritable
                 && a.canRebuild == b.canRebuild && a.buildStale == b.buildStale
                 && a.rebuilding == b.rebuilding && a.rebuildOutcome == b.rebuildOutcome
-                && a.rebuildLabel == b.rebuildLabel && a.rebuildError == b.rebuildError
+                && a.rebuildError == b.rebuildError
                 && a.phoneLine == b.phoneLine && a.signals == b.signals
                 && a.phoneSince == b.phoneSince && a.openRefusal == b.openRefusal
                 && a.reconcilerLine == b.reconcilerLine
@@ -112,23 +111,25 @@ enum WindowBannerRules {
         }
         if rebuildShown(canRebuild: facts.canRebuild, stale: facts.buildStale,
                         rebuilding: facts.rebuilding, outcome: facts.rebuildOutcome) {
-            let failed = facts.rebuildOutcome == "failed" && !facts.rebuilding
-            var buttons: [Button] = []
-            if !facts.rebuilding {
-                buttons.append(Button(title: "Rebuild", action: .rebuild, verb: "fix"))
-            }
-            if failed {
+            let now = RebuildControl.state(
+                stale: facts.buildStale, rebuilding: facts.rebuilding,
+                outcome: facts.rebuildOutcome, error: facts.rebuildError)
+            var title = RebuildControl.name
+            var buttons = [Button(title: RebuildControl.verb(now), action: .rebuild,
+                                  verb: "fix")]
+            switch now {
+            case .building:
+                title = RebuildControl.line(now)
+                buttons = []
+            case .failed:
+                title = RebuildControl.failedTitle
                 buttons.append(Button(title: LookWords.openLog, action: .openLog,
                                       verb: "open_log"))
+            case .current, .older: break
             }
             out.append(Banner(
                 id: "build", kind: "build", tone: .warning,
-                title: RebuildControl.title(label: facts.rebuildLabel,
-                                            rebuilding: facts.rebuilding,
-                                            outcome: facts.rebuildOutcome),
-                detail: failed && !facts.rebuildError.isEmpty
-                    ? facts.rebuildError
-                    : (facts.buildStale && !facts.rebuilding ? RebuildControl.staleNote : ""),
+                title: title, detail: now == .building ? "" : RebuildControl.line(now),
                 buttons: buttons, busy: facts.rebuilding))
         }
         if !facts.phoneLine.isEmpty {
@@ -222,7 +223,6 @@ struct WindowBanners: View {
         facts.buildStale = context.buildStale
         facts.rebuilding = context.settings.rebuilding
         facts.rebuildOutcome = context.rebuildOutcome
-        facts.rebuildLabel = context.rebuildLabel
         facts.rebuildError = context.rebuildError
         facts.phoneLine = snap.devices.awayOutage?.line ?? ""
         facts.phoneSince = AwayLinkBanner.sinceLine(since: snap.devices.awayOutage?.since ?? 0,

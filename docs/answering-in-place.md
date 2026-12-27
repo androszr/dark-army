@@ -30,7 +30,10 @@ draw each entry as an `AskCard`.
   answer was not sent."), which is no state of the new question and goes when
   put away or when that one is answered. A refusal is kept until answered again, put away or
   gone, with *Try again* only where `RefusalRecovery.move` offers it; a lost
-  answer is never resent. The quit half of this holds only while the daemon
+  answer is never resent. **Typed words outlive their question**: when an answer
+  that was not sent loses its question, they move into that agent's chat field
+  (`CommDrafts.restore`) and the card stays to say so until it is put away; an
+  agent with no row has no chat, so the card says the words. The quit half of this holds only while the daemon
   outlives the panel.
 - **Undo:** the card's button, ⌘Z (the newest of held answers and the
   window's held press, unless the person is typing), and the window's toast

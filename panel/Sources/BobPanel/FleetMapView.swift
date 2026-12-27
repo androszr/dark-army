@@ -905,7 +905,7 @@ struct FleetMapPane: View {
         case .chief: return "Chief Agent, "
         case .lead: return "Lead Agents, "
         case .support: return "Support Agents, "
-        case .delivery: return "Delivery Lead, "
+        case .delivery: return "Delivery Agent, "
         case .agent: return ""
         }
     }

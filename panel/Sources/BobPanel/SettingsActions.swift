@@ -24,10 +24,60 @@ final class SettingsWindowState: ObservableObject {
     /// page or search, by the window closing, and when what it names changed
     /// (`SettingsActions.reconcileAsk`).
     @Published var ask: SettingsAsk?
-    /// A page shown inside a section, by row id (one project, Pilot lessons,
-    /// the design system); nil is the section itself.
+    /// The sheet that takes typed words (`SettingsSheets.swift`). The page
+    /// under it rests.
+    @Published var sheet: SettingsSheet? {
+        didSet {
+            if sheet != nil {
+                ask = nil
+            } else if oldValue != nil {
+                returnRow = sheetRow
+                sheetRow = ""
+            }
+        }
+    }
+    /// The row whose press opened the sheet.
+    var sheetRow = ""
+    /// The row the keyboard goes back to when a sheet closed, until that row
+    /// takes it (`SettingsSheetReturn`); left, the row is gone and the search
+    /// box takes it.
+    @Published private(set) var returnRow: String?
+
+    func takeReturn(_ rowId: String) -> Bool {
+        guard !rowId.isEmpty, returnRow == rowId else { return false }
+        returnRow = nil
+        return true
+    }
+
+    /// The window goes with its sheet: nothing takes the keyboard back.
+    func dropSheet() {
+        sheet = nil
+        returnRow = nil
+    }
+
+    /// A turn after a sheet closed: no row took the keyboard.
+    func returnToSearch() {
+        guard returnRow != nil else { return }
+        returnRow = nil
+        requestFocus()
+    }
+    /// Why the last press on a Devices row was refused, by row.
+    @Published var refusals: [String: String] = [:]
+    /// A phone's Lock Screen switch while its request runs, by row: what was
+    /// asked for. Kept apart from `pendingToggles`, which every settings push
+    /// clears.
+    @Published var lockScreenAsked: [String: Bool] = [:]
+    /// Said over the project list: the open project was un-enrolled.
+    @Published var pageNote = ""
+    /// A page shown inside a section, by row id (one project, the
+    /// design system); nil is the section itself.
     @Published var page: String? {
-        didSet { if page != oldValue { ask = nil } }
+        didSet {
+            if page != oldValue {
+                ask = nil
+                pageNote = ""
+            }
+        }
     }
     /// The search result ↑ ↓ stand on.
     @Published var searchSelection = 0
@@ -51,14 +101,6 @@ final class SettingsWindowState: ObservableObject {
     @Published var scratchMeasuring = false
     @Published var scratchFreeing = false
     @Published var scratchFreeNote = ""
-    /// Pilot lessons: the last report, the editor's draft (the text a person is
-    /// typing), whether a read or a press is in flight, the daemon's words after
-    /// a press, and the version row opened to read.
-    @Published var pilotLessons: PilotLessonsReport?
-    @Published var pilotLessonsDraft = ""
-    @Published var pilotLessonsBusy = false
-    @Published var pilotLessonsLine = ""
-    @Published var pilotLessonsShown: Int?
     /// Foldable headings (`SettingsSearch.foldable`) a person has opened.
     /// Closed by default and not persisted: the window is reused for the
     /// life of the process and a fold is a reading position, not a setting.
@@ -73,6 +115,8 @@ final class SettingsWindowState: ObservableObject {
             if section != oldValue {
                 ask = nil
                 page = nil
+                pageNote = ""
+                refusals = [:]
             }
             reportSection()
         }
@@ -127,8 +171,12 @@ final class SettingsWindowState: ObservableObject {
         page = hit.projectRoot.map(SettingsProjectsPage.page(root:))
         query = ""
         let mark = hit.entry.id
+        openBlocks.formUnion(SettingsDeviceRules.folds(rowId: mark))
         if mark == SettingsMenuModel.deskTokenRowId || mark == SettingsHomes.designSystemRowId {
             openBlocks.insert(SettingsHomes.developerFold)
+        }
+        if mark == SettingsHomes.routerHowToRowId {
+            openBlocks.insert(SettingsHomes.routerFold)
         }
         highlightedRowId = mark
         jumpSerial += 1
@@ -153,6 +201,7 @@ final class SettingsWindowState: ObservableObject {
     var onCloseRequest: (() -> Void)?
 
     enum EscapeOutcome: Equatable {
+        case closedSheet
         case closedAsk
         case leftPage
         case clearedQuery
@@ -163,10 +212,14 @@ final class SettingsWindowState: ObservableObject {
     /// Escape ladder's first rung is counted like the button.
     var onKeepAsk: (() -> Void)?
 
-    /// The Escape ladder: the question, then the page, then the search, then
-    /// the window.
+    /// The Escape ladder: the sheet, the question, then the page, then the
+    /// search, then the window.
     @discardableResult
     func escape() -> EscapeOutcome {
+        if sheet != nil {
+            sheet = nil
+            return .closedSheet
+        }
         if ask != nil {
             if let onKeepAsk { onKeepAsk() } else { ask = nil }
             return .closedAsk
@@ -194,7 +247,7 @@ final class SettingsWindowState: ObservableObject {
 
 /// The custom-action half lifted out of the old `NSMenu` coordinator: the
 /// folder chooser, the shortcut recorder and its one-shot monitor, the pairing
-/// and relay window controllers, and the verbs that ask first. Everything
+/// window, and the verbs that ask first. Everything
 /// crossing to the menu-bar app is `Panel.send` on stdout; everything crossing
 /// to the daemon is `client`'s own loopback verbs. Nothing here writes a
 /// preference itself.
@@ -203,13 +256,23 @@ final class SettingsActions {
     let client: DaemonClient
     let state: SettingsWindowState
     private var pairingWindow: PairingWindowController?
-    private var relayWindow: RelaySheetController?
+    /// The refused tries, and the answers to their alerts.
+    let accessLog: SettingsAccessLog
     private var shortcutHolder: ShortcutMonitor?
     private var talkHolder: ShortcutMonitor?
 
     init(client: DaemonClient, state: SettingsWindowState) {
         self.client = client
         self.state = state
+        accessLog = SettingsAccessLog()
+        // A client that was never started asks nobody.
+        accessLog.fetch = { [client] in
+            client.isStarted
+                ? await client.accessLogReport(limit: SettingsAccessLog.limit) : nil
+        }
+        accessLog.ack = { [client] id in await client.accessAlertAck(id: id).plainly }
+        accessLog.refresh = { [client] in await client.refresh() }
+        accessLog.live = { [client] in client.snapshot.security }
         state.onKeepAsk = { [weak self] in self?.keepAsk() }
     }
 
@@ -222,17 +285,16 @@ final class SettingsActions {
     var onKnowledge: ((String) -> Void)?
 
     /// Presents the Hard rules window on one enrolled root
-    /// (`HardRulesWindow.swift`); owned by the app delegate for the same
+    /// (the Library, `LibraryNotes.swift`); owned by the app delegate for the same
     /// reason `onKnowledge` is.
     var onHardRules: ((String, String) -> Void)?
+
+    /// Shows the Library's *Magpie links* in the main window.
+    var onMagpieLinks: (() -> Void)?
 
     /// Presents the Checks window on one enrolled project's manual checks.
     /// Owned by the app delegate for the same reason `onKnowledge` is.
     var onManualChecks: ((String) -> Void)?
-
-    /// Presents the access-log window. Owned by the app delegate for the
-    /// same reason `onKnowledge` is.
-    var onAccessLog: (() -> Void)?
 
     /// Presents the New look window. Owned by the app delegate for the same
     /// reason `onKnowledge` is.
@@ -268,62 +330,6 @@ final class SettingsActions {
             missionLocal: client.snapshot.mission.localOffer,
             modelRouter: client.snapshot.modelRouter,
             localSplit: client.snapshot.localSplit)
-    }
-
-    // MARK: - Pilot lessons
-
-    /// Read the page. When `keepDraft` is false (the page appearing, or after
-    /// a landed Save or Restore) the draft takes the daemon's text.
-    func loadPilotLessons(keepDraft: Bool = false) {
-        guard !state.pilotLessonsBusy else { return }
-        state.pilotLessonsBusy = true
-        Task { @MainActor in
-            let report = await client.pilotLessons()
-            if let report {
-                state.pilotLessons = report
-                if !keepDraft { state.pilotLessonsDraft = report.text }
-            } else if state.pilotLessons == nil {
-                state.pilotLessonsLine = "Dark Army did not answer."
-            }
-            state.pilotLessonsBusy = false
-        }
-    }
-
-    func savePilotLessons() {
-        guard let loaded = state.pilotLessons, !state.pilotLessonsBusy,
-              PilotLessonsRules.canSave(draft: state.pilotLessonsDraft,
-                                        loaded: loaded.text, busy: false,
-                                        limit: loaded.limit)
-        else { return }
-        state.pilotLessonsBusy = true
-        let text = state.pilotLessonsDraft
-        Task { @MainActor in
-            let result = await client.savePilotLessons(text: text, basedOn: loaded.version)
-            finishPilotLessonsPress(result, saved: "Saved.")
-        }
-    }
-
-    func restorePilotLessons(version: Int) {
-        guard let loaded = state.pilotLessons, !state.pilotLessonsBusy else { return }
-        state.pilotLessonsBusy = true
-        Task { @MainActor in
-            let result = await client.restorePilotLessons(
-                version: version, basedOn: loaded.version)
-            finishPilotLessonsPress(
-                result, saved: "Restored version \(version) as a new version.")
-        }
-    }
-
-    private func finishPilotLessonsPress(_ result: PilotLessonsResult, saved: String) {
-        state.pilotLessonsLine = result.ok ? saved : result.detail
-        state.pilotLessonsBusy = false
-        // Re-read after every press; the draft takes the new text only when
-        // the press landed, so a refused Save never loses what was typed.
-        loadPilotLessons(keepDraft: !result.ok)
-    }
-
-    func togglePilotLessonsVersion(_ version: Int) {
-        state.pilotLessonsShown = state.pilotLessonsShown == version ? nil : version
     }
 
     // MARK: - Temporary folders
@@ -571,11 +577,13 @@ final class SettingsActions {
 
     /// Back to the list when the open project is no longer enrolled.
     func reconcilePage() {
-        guard SettingsProjectsPage.root(page: state.page) != nil else { return }
+        guard let root = SettingsProjectsPage.root(page: state.page) else { return }
         let layout = rows().first { $0.id == "submenu:projects" }
             .map(SettingsProjectsPage.build(projectsRow:))
         if layout.flatMap({ SettingsProjectsPage.open(page: state.page, in: $0) }) == nil {
             state.page = nil
+            state.pageNote = "\(URL(fileURLWithPath: root).lastPathComponent) is no longer "
+                + "enrolled."
         }
     }
 
@@ -661,29 +669,34 @@ final class SettingsActions {
             Task { _ = await client.unenrollProject(root) }
         case .pairDevice:
             presentPairing()
-        case .relayAddress:
-            presentRelaySheet()
+        case .relayAddress(let openLive):
+            open(.relay(openLive: openLive), from: action)
         case .unpair(let deviceId):
-            Task { _ = await client.unpairDevice(deviceId) }
+            say("custom:unpair:\(deviceId)") { [client] in await client.unpairDevice(deviceId) }
         case .awayDays(let deviceId, let days):
-            Task { _ = await client.setAwayDays(deviceId, days: days) }
+            say("custom:away-days:\(deviceId):\(days)") { [client] in
+                await client.setAwayDays(deviceId, days: days)
+            }
         case .lockScreenActions(let deviceId, let enabled):
-            Task { _ = await client.setLockScreenActions(deviceId, enabled: enabled) }
+            let row = "custom:lock-screen:\(deviceId)"
+            guard state.lockScreenAsked[row] == nil else { return }
+            state.lockScreenAsked[row] = enabled
+            say(row) { [client, state] in
+                let result = await client.setLockScreenActions(deviceId, enabled: enabled)
+                if result.ok { await client.refresh() }
+                state.lockScreenAsked[row] = nil
+                return result
+            }
         case .botAccess(let deviceId, let side, let mode):
             // First press, Off included: the person asked for Off to bite at
             // once, and on again is one press away.
-            Task {
-                let result = await client.setBotAccess(deviceId, side: side, mode: mode)
-                if let words = SettingsMenuModel.botAccessRefusal(result) {
-                    let alert = NSAlert()
-                    alert.messageText = "Could not change the bot's access"
-                    alert.informativeText = words
-                    alert.alertStyle = .warning
-                    alert.runModal()
-                }
+            say("custom:bot-access:\(deviceId):\(side):\(mode)") { [client] in
+                await client.setBotAccess(deviceId, side: side, mode: mode)
             }
         case .awayOff(let deviceId):
-            Task { _ = await client.setAwayDays(deviceId, days: 0) }
+            say("custom:away-off:\(deviceId)") { [client] in
+                await client.setAwayDays(deviceId, days: 0)
+            }
         case .installPack(let root, let profile):
             Panel.send(action: "install_agent_pack",
                        value: ["root": root, "profile": profile])
@@ -696,80 +709,20 @@ final class SettingsActions {
         case .manualChecks(let root):
             onManualChecks?(root)
         case .deployRemote(let root, let current):
-            let alert = NSAlert()
-            alert.messageText = "Deploy remote"
-            alert.informativeText = "A git remote name such as origin, or its URL. "
-                + "It must be one of this project's git remotes. Leave it empty "
-                + "to push to the branch's own upstream."
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            field.stringValue = current
-            field.placeholderString = "origin"
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                let typed = field.stringValue.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-                if let why = DeployRemoteSetting.problem(typed) {
-                    // Said here, not dropped in silence by the app.
-                    let refused = NSAlert()
-                    refused.messageText = "Deploy remote not saved"
-                    refused.informativeText = why
-                    refused.runModal()
-                    return
-                }
-                Panel.send(action: "set_deploy_remote_root",
-                           value: ["root": root, "remote": typed])
-            }
+            open(.deployRemote(root: root, current: current), from: action)
         case .routerModels(let current):
-            let alert = NSAlert()
-            alert.messageText = "Model names"
-            alert.informativeText = "Model names to offer when the router "
-                + "lists none, separated by commas or new lines, exactly as "
-                + "the router shows them."
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            field.stringValue = current
-            field.placeholderString = "provider/model"
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                Panel.send(action: "set_model_router_models",
-                           value: field.stringValue)
-            }
+            open(.routerModels(current: current), from: action)
         case .routerKey:
-            let alert = NSAlert()
-            alert.messageText = "Model router client key"
-            alert.informativeText = "Only if the router asks for one. It is "
-                + "kept in a file only you can read and handed to agents "
-                + "through that file; it is never shown again."
-            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Save")
-            alert.addButton(withTitle: "Cancel")
-            alert.window.initialFirstResponder = field
-            if alert.runModal() == .alertFirstButtonReturn {
-                let typed = field.stringValue.trimmingCharacters(
-                    in: .whitespacesAndNewlines)
-                if !typed.isEmpty {
-                    // The value rides the stdout pipe only; nothing logs or
-                    // tracks it.
-                    Panel.send(action: "set_model_router_key", value: typed)
-                }
-            }
+            open(.routerKey, from: action)
         case .accessLog:
-            onAccessLog?()
+            NotificationCenter.default.post(name: .panelOpenAccessLog, object: nil)
         case .newLook:
             PanelUsage.shared.settingChanged("open_new_look", control: .action)
             onNewLook?()
         case .designSystem:
             state.page = SettingsHomes.designSystemRowId
         case .addAccount:
-            if let request = Self.accountRequest() {
-                Panel.send(action: "add_launch_account", value: request)
-            }
+            open(.account, from: action)
         case .removeAccount(let id):
             Panel.send(action: "remove_launch_account", value: id)
         case .repairAccount(let id):
@@ -796,7 +749,7 @@ final class SettingsActions {
 
     // MARK: - Another Claude account
 
-    /// What the confirmation says before anything is written.
+    /// What the sheet says above **Set up**, before anything is written.
     static let accountConfirmation =
         "Dark Army will make a new folder for it in your home folder — or use "
         + "the one you chose — and write its live updates, status line and "
@@ -804,86 +757,61 @@ final class SettingsActions {
         + "anything already there. Then a Terminal window opens for you to "
         + "sign in. Dark Army never sees your sign-in."
 
-    /// The add dialog: a name and where the folder comes from, the folder
-    /// chooser when it is one the person has, then the confirmation. Nil on
-    /// any cancel — nothing is sent. `{label}` or `{label, folder}`.
-    static func accountRequest() -> [String: String]? {
-        let alert = NSAlert()
-        alert.messageText = "Add a Claude account"
-        alert.informativeText = "A short name for it, such as Work. Dark Army "
-            + "keeps a separate folder for each account; you sign in there yourself."
-        let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 340, height: 56))
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
-        field.placeholderString = "Work"
-        let where_ = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 24),
-                                   pullsDown: false)
-        where_.addItems(withTitles: ["Make a new folder for it",
-                                     "Use a folder I already have…"])
-        stack.addArrangedSubview(field)
-        stack.addArrangedSubview(where_)
-        field.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        alert.accessoryView = stack
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let label = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !label.isEmpty else { return nil }
-        var request = ["label": label]
-        if where_.indexOfSelectedItem == 1 {
-            let picker = NSOpenPanel()
-            picker.canChooseFiles = false
-            picker.canChooseDirectories = true
-            picker.allowsMultipleSelection = false
-            picker.showsHiddenFiles = true
-            picker.prompt = "Use"
-            picker.message = "Choose the folder this Claude account keeps its settings in."
-            guard picker.runModal() == .OK, let url = picker.url else { return nil }
-            request["folder"] = url.path
-        }
-        let confirm = NSAlert()
-        confirm.messageText = "Set up \(label)?"
-        confirm.informativeText = accountConfirmation
-        confirm.addButton(withTitle: "Set up")
-        confirm.addButton(withTitle: "Cancel")
-        guard confirm.runModal() == .alertFirstButtonReturn else { return nil }
-        return request
+    /// The folder of an account the person already has. A seam, so a test can
+    /// stand in a cancel.
+    static var accountFolderPicker: () -> URL? = {
+        let picker = NSOpenPanel()
+        picker.canChooseFiles = false
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = false
+        picker.showsHiddenFiles = true
+        picker.prompt = "Use"
+        picker.message = "Choose the folder this Claude account keeps its settings in."
+        return picker.runModal() == .OK ? picker.url : nil
+    }
+
+    /// One sheet at a time: a second row's press does nothing to the first.
+    private func open(_ sheet: SettingsSheet, from action: SettingsRow.CustomAction) {
+        guard state.sheet == nil else { return }
+        state.sheetRow = row(for: action)?.id ?? ""
+        state.sheet = sheet
     }
 
     // MARK: - Other windows
 
-    /// `allowTyped` arms the daemon's plain (typed-address) pair branch for
-    /// this one pairing; the window's tick restarts through here, and the
-    /// existing window-reuse path swaps in the fresh code either way.
-    func presentPairing(allowTyped: Bool = false) {
-        Task {
-            let result = await client.beginPairing(allowTyped: allowTyped)
-            if !result.ok {
-                let alert = NSAlert()
-                alert.messageText = "Could not start pairing"
-                alert.informativeText = result.detail.isEmpty
-                    ? "Phone access is not listening." : result.detail
-                alert.alertStyle = .warning
-                alert.runModal()
-                return
-            }
-            if pairingWindow == nil {
-                pairingWindow = PairingWindowController(client: client)
-            }
-            pairingWindow?.present(result, onRestart: { [weak self] on in
-                self?.presentPairing(allowTyped: on)
-            })
+    /// A press on a Devices row: what refused the last one goes, and a refusal
+    /// of this one stands at its row.
+    private func say(_ rowId: String, _ call: @escaping @MainActor () async -> ActionResult) {
+        state.refusals = [:]
+        Task { @MainActor [state] in
+            let result = await call().plainly
+            guard !result.ok else { return }
+            state.refusals[rowId] = SettingsMenuModel.deviceRefusal(result)
         }
     }
 
-    func presentRelaySheet() {
-        if relayWindow == nil {
-            relayWindow = RelaySheetController(client: client)
+    /// A first code; the window asks for the later ones. A refusal stands at
+    /// the button.
+    func presentPairing() {
+        state.refusals = [:]
+        Task { @MainActor in
+            let result = await client.beginPairing()
+            guard result.ok else {
+                state.refusals[SettingsDevicesPage.pairRowId] = result.detail.isEmpty
+                    ? "Phone access is not listening." : result.detail
+                return
+            }
+            let window = pairingWindow ?? PairingWindowController(client: client)
+            pairingWindow = window
+            window.present(result)
         }
-        relayWindow?.present()
+    }
+
+    func relayForm(openLive: Bool) -> RelayForm {
+        RelayForm(openLive: openLive, devices: client.snapshot.devices, state: state,
+                  calls: RelayForm.Calls(
+                    relay: { [client] in await client.setRelay($0, pushSecret: $1) },
+                    live: { [client] in await client.setRelayWS($0) }))
     }
 
     /// The directory chooser, modal so the key monitor's sheet guard sees it.

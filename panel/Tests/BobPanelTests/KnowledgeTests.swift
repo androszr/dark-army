@@ -34,26 +34,16 @@ final class KnowledgeTests: XCTestCase {
     }
 
     @MainActor
-    func testRetargetClearsEntriesBeforeTheNewFetch() {
-        let state = KnowledgeWindowState()
-        var held = KnowledgeReport()
-        var entry = KnowledgeEntry()
-        entry.key = "purpose"
-        entry.answer = "answer for A"
-        held.root = "/a"
-        held.available = true
-        held.entries = [entry]
-        state.root = "/a"
-        state.report = held
-        state.confirmArmed = "purpose"
-        state.retarget(root: "/b", label: "b")
-        XCTAssertEqual(state.root, "/b")
-        XCTAssertTrue(state.report.entries.isEmpty)
-        XCTAssertEqual(state.report.root, "")
-        XCTAssertNil(state.confirmArmed)
-        XCTAssertNil(state.editingKey)
-        XCTAssertFalse(KnowledgeLoad.mayWrite(
-            report: state.report, root: state.root, key: "purpose"))
+    func testOneProjectsNotesNeverStandInForAnothers() async {
+        let state = LibraryState(source: .knowledge, presses: LibraryFixtures.presses(),
+                                 isPage: false)
+        await state.loadNotes(["/a"]) { LibraryFixtures.notes($0, [("purpose", "answer for A")]) }
+        XCTAssertTrue(state.mayWrite(NoteID(root: "/a", key: "purpose")))
+        XCTAssertFalse(state.mayWrite(NoteID(root: "/b", key: "purpose")))
+        XCTAssertNil(state.entry(NoteID(root: "/b", key: "purpose")))
+        // An answer about another project is never written against.
+        await state.loadNotes(["/b"]) { _ in LibraryFixtures.notes("/a", [("purpose", "x")]) }
+        XCTAssertFalse(state.mayWrite(NoteID(root: "/b", key: "purpose")))
     }
 
     func testStaleReplyIsIgnored() {

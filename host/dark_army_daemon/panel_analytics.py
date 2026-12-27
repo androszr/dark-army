@@ -29,7 +29,8 @@ MAX_AGE_MS = 3_600_000
 PANEL_SCREENS = (
     "dashboard", "board", "detail_summary", "detail_card", "detail_terminal",
     "terminals", "terminals_git", "comm", "history", "reports", "library_plans",
-    "autopilot", "scouting", "agents", "other",
+    "library_knowledge", "library_rules", "library_magpie",
+    "autopilot", "autopilot_lessons", "scouting", "agents", "other",
 )
 RAILS = ("inbox", "agents", "map", "hidden")
 SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
@@ -99,7 +100,7 @@ SETTINGS_VIA = ("open", "sidebar", "key", "search", "palette")
 CONTROLS = ("toggle", "pick", "action")
 READ_KINDS = ("state", "events", "card", "reports", "plans", "autopilot",
               "history",
-              "project_git", "scouting")
+              "project_git", "scouting", "knowledge", "hard_rules")
 #: The phone's set, byte for byte (``phone_analytics._REASONS``).
 REASONS = ("refused", "conflict", "too_large", "rate", "server", "no_answer",
            "other")
@@ -131,13 +132,13 @@ COMM_COPIES = ("reply", "markdown", "code")
 CHARS_BUCKETS = ("lt_50", "lt_200", "lt_800", "gte_800")
 #: What a held press taken back was for (`UndoAction`).
 UNDO_ACTIONS = ("answer", "start", "done", "merge", "clear", "follow_up",
-                "plan", "move", "other")
+                "plan", "plan_ideas", "move", "pause", "other")
 COLUMNS = ("prep", "backlog", "queue", "in_progress", "done", "other")
 #: Who added a card (`card_source.SOURCES`, plus `unknown` for an older Mac).
 CARD_SOURCES = ("owner", "workflow", "analytics", "papercut", "unknown")
 #: Where the Hard rules window was opened from.
 HARD_RULES_VIA = ("settings", "goal_card", "card_window", "maintenance",
-                  "start_when_planned", "composer")
+                  "start_when_planned", "composer", "library")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
 FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear",
@@ -182,7 +183,8 @@ PANEL_EVENTS: dict = {
     # A held answer from a Needs you card ended (`docs/panel-window-contract.md`,
     # *Answering in place*).
     "ask_answered_in_place": {
-        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu")),
+        "where": _set(("band", "list", "map", "queue", "agent", "chat", "menu",
+                       "goal")),
         "kind": _set(("question", "permission", "choices", "queue")),
         "via": _set(("key", "click")),
         "outcome": _set(("sent", "refused", "gone"))},
@@ -240,6 +242,9 @@ PANEL_EVENTS: dict = {
     "settings_section_viewed": {"section": _set(SETTINGS_SECTIONS),
                                 "via": _set(SETTINGS_VIA),
                                 "duration_seconds": (0, 3600)},
+    "pairing_window_closed": {
+        "outcome": _set(("paired", "ran_out", "stopped", "closed")),
+        "typed": bool, "codes": (0, 20)},
     "setting_changed": {"setting": IDENTIFIER, "control": _set(CONTROLS),
                         "on": bool},
     "settings_question_answered": {"question": _set(SETTINGS_QUESTIONS),
@@ -264,8 +269,11 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
-    # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).
+    # The Delivery Agent's row pressed open (`docs/delivery-lead.md`).
     "delivery_opened": {"surface": _set(("rail", "palette"))},
+    "agent_side_panel_toggled": {
+        "agent": _set(("delivery", "scout")), "open": bool,
+        "surface": _set(("mac",))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
     # dashboard's Map from its expanded one

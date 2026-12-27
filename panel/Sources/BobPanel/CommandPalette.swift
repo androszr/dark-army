@@ -32,7 +32,7 @@ enum CommandPalette {
         case view(String)
         /// An agent's row, opened as a click on it opens it.
         case agent(String)
-        /// A Lead Agents, Chief, Delivery Lead, Support or Scout conversation,
+        /// A Lead Agents, Chief, Delivery Agent, Support or Scout Agent conversation,
         /// by its tab; `""` is the main one.
         case conversation(String)
         /// A card, opened in the card window as a double click opens it.

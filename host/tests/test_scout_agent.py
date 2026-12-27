@@ -230,11 +230,11 @@ def test_the_brief_is_in_the_repo_and_readable():
 
 def test_the_target_is_known_everywhere():
     assert scout_agent.TARGET in chief.DELEGATES
-    assert chief.who_of("scout", "x") == "Scout"
+    assert chief.who_of("scout", "x") == "the Scout Agent"
     enum = channel_server.DELEGATE_TOOL["inputSchema"]["properties"][
         "target"]["enum"]
     assert tuple(enum) == chief.DELEGATES
-    assert chief.delegation_text("scout", "hi").count("Scout")
+    assert chief.delegation_text("scout", "hi").count("the Scout Agent")
 
 
 # --- his rules ----------------------------------------------------------------------
@@ -293,7 +293,7 @@ def _idea(n, bar="nice", **over):
 
 def _findings(*ideas):
     return {"schema": 1, "source": {
-        "url": "https://a.example/1", "title": "Scout's day, 2026-12-27",
+        "url": "https://a.example/1", "title": "The Scout Agent's day, 2026-12-27",
         "fetched": "2026-12-27"},
         "inspiration": "The field is moving toward calmer agents that report "
                        "once a day and stay quiet otherwise.",
@@ -329,7 +329,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
     docs = os.path.join(str(checkout), "docs")
     os.makedirs(docs, exist_ok=True)
     with open(os.path.join(docs, "scout-agent-brief.md"), "w") as handle:
-        handle.write("You are Scout.\n")
+        handle.write("You are the Scout Agent.\n")
     opened: list = []
     _enrol(monkeypatch, checkout)
     _real_spawn(monkeypatch, d, opened)
@@ -341,7 +341,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
         assert "page-reader" in json.loads(argv[argv.index("--agents") + 1])
         assert (await d.scout_open())[1] == tab and len(opened) == 1
         snap = d.mission_snapshot()["tabs"]
-        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout")]
+        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout Agent")]
         sid = next(iter(d._scout_session_ids()))
         assert not d._is_mission_session(sid)
         assert not d._may_review_merge(sid)
@@ -379,7 +379,7 @@ def scout(setup, monkeypatch):  # noqa: F811
     monkeypatch.setattr(d, "_lead_line", line)
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     monkeypatch.setattr(d, "_delegate_pool", lambda target: [
-        {"tab": "t", "session_id": "scout-sid", "label": "Scout"}]
+        {"tab": "t", "session_id": "scout-sid", "label": "Scout Agent"}]
         if target == "scout" else [])
     monkeypatch.setattr(d, "_delegate_free", lambda *a, **k: True)
     monkeypatch.setattr(d, "_is_scout_session", lambda sid: sid == "scout-sid")
@@ -512,10 +512,20 @@ async def test_plans_from_his_chat_are_bounded_and_stamped(scout):
     folder = _file_day(d, root, _idea(1), _idea(2))
     got = await _ask(d, "plan", ideas=[folder + "/i2"])
     assert not got["ok"] and store.cards() == [], "nobody asked"
-    d._scout_turn = ("scout-sid", 1)
-    d._prompt_submits["scout-sid"] = 1
+    # Any prompt is not enough: Dark Army's own line, or the paired bot's.
+    d._prompt_submits["scout-sid"] = 5
+    d._fast_wrote("scout-sid")
+    d._fast_prompted("scout-sid", "person")
     assert not (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
-    d._prompt_submits["scout-sid"] = 2
+    handed = d._chief_state()["delegations"]
+    handed["scout-sid"] = {"kind": "handoff",
+                           "text": scout_agent.HEAD + ": today's reading."}
+    assert not d._scout_was_asked()
+    handed["scout-sid"] = {"kind": "handoff", "text": "Plan the second one."}
+    assert d._scout_was_asked(), "the Chief Agent asked"
+    handed.clear()
+    assert not d._scout_was_asked()
+    d._fast_prompted("scout-sid", "person")
     assert (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
     assert [c["filed_by"] for c in store.cards()] == ["scout"]
     d._scout_state()["ordered"].update(

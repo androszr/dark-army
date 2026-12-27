@@ -88,7 +88,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let win = ensureWindow()
         // A question a hand-off press left while nobody could see it must not
         // pop up, with Return on its act, at a later opening.
-        if !win.isVisible { state.ask = nil }
+        if !win.isVisible {
+            state.ask = nil
+            state.dropSheet()
+        }
         Self.style.place(win, on: screenHint?(), placed: placed)
         placed = true
         win.makeKeyAndOrderFront(nil)
@@ -160,6 +163,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         actions.cancelTalkShortcutRecording()
         if let window, placed { Self.style.remember(window) }
         state.ask = nil
+        state.dropSheet()
+        state.refusals = [:]
+        actions.accessLog.rest()
+        LookPresses.shared.toastHost = ""
         // A page belongs to this opening: the next one starts on the
         // settings themselves.
         state.page = nil
@@ -191,6 +198,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         _ = notification
         putAway()
         onOcclusionChange?()
+    }
+
+    /// A held press is drawn once: in the window that has the keyboard.
+    func windowDidBecomeKey(_ notification: System.Notification) {
+        _ = notification
+        LookPresses.shared.toastHost = LookPresses.settingsHost
+    }
+
+    func windowDidResignKey(_ notification: System.Notification) {
+        _ = notification
+        // A question's pop-up takes the keyboard and is still this window.
+        DispatchQueue.main.async { [weak self] in
+            if self?.isKey != true { LookPresses.shared.toastHost = "" }
+        }
     }
 
     func windowDidMove(_ notification: System.Notification) {

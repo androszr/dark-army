@@ -108,10 +108,10 @@ final class ProjectRailFollowTests: XCTestCase {
         XCTAssertEqual(f, .init(reportsProject: "", historyRoot: ""))
     }
 
-    func testSeveralLeaveEverythingBe() {
+    func testSeveralLeaveTerminalsBeAndHistoryReadsAll() {
         let f = ProjectRailRules.follow(selected: ["dark-army", "model-trains"], projects: projects,
                                         terminalProjects: ["dark-army"])
-        XCTAssertEqual(f, .init())
+        XCTAssertEqual(f, .init(historyRoot: ""))
     }
 
     // MARK: Lead Agents' tile and the scoped terminals (1 Dec 2026)

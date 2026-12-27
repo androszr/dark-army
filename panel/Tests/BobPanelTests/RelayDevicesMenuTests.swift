@@ -77,9 +77,9 @@ final class RelayDevicesMenuTests: XCTestCase {
     func testKeylessDeviceNamesRePairingOnlyWhileAwayIsOn() {
         let device = PairedDevice(id: "abc", name: "Kitchen")
         XCTAssertEqual(SettingsMenuModel.leaseLine(device, remoteEnabled: true),
-                       "no away access — re-pair at home to add it")
+                       "No away access: pair it again at home to add it")
         XCTAssertEqual(SettingsMenuModel.leaseLine(device, remoteEnabled: false),
-                       "no away access")
+                       "No away access")
     }
 
     // MARK: - The home line
@@ -89,7 +89,7 @@ final class RelayDevicesMenuTests: XCTestCase {
     func testKeylessDeviceOnANewDaemonSaysPairItAgain() {
         let device = PairedDevice(id: "abc", name: "Kitchen")
         XCTAssertEqual(SettingsMenuModel.homeLine(device, homeSealed: true),
-                       "paired before sealed home access — pair it again")
+                       "This phone was paired by an older Dark Army. Pair it again.")
     }
 
     func testKeyedDeviceDrawsNoHomeLine() {
@@ -141,14 +141,14 @@ final class RelayDevicesMenuTests: XCTestCase {
 
     func testPerDeviceLeaseLineStates() {
         var device = PairedDevice(id: "abc", name: "Kitchen")
-        XCTAssertEqual(SettingsMenuModel.leaseLine(device), "no away access")
+        XCTAssertEqual(SettingsMenuModel.leaseLine(device), "No away access")
         device.relay = true
         device.leaseExpiresAt = Date().timeIntervalSince1970 - 60
         XCTAssertEqual(SettingsMenuModel.leaseLine(device),
-                       "away access lapsed — reads continue")
+                       "Away access has run out; it can still read")
         device.leaseExpiresAt = Date().timeIntervalSince1970 + 3600
         XCTAssertTrue(SettingsMenuModel.leaseLine(device)
-            .hasPrefix("away access until "))
+            .hasPrefix("Away access until "))
     }
 
     func testDoneRemotelySubmenuOnlyWithActivity() {
@@ -222,14 +222,14 @@ final class RelayDevicesMenuTests: XCTestCase {
             device(lastFrameAt: now.timeIntervalSince1970 - 600),
             health: try health(#"{"state": "ok", "last_ok_at": 1700}"#),
             now: now)
-        XCTAssertEqual(line, "away link OK — last carried a message 10m ago")
+        XCTAssertEqual(line, "Away link: working, last carried a message 10m ago")
     }
 
     func testHealthLineSaysOkWithNothingCarriedYet() throws {
         let line = SettingsMenuModel.awayHealthLine(
             device(lastFrameAt: 0),
             health: try health(#"{"state": "ok", "last_ok_at": 1700}"#))
-        XCTAssertEqual(line, "away link OK — nothing carried yet")
+        XCTAssertEqual(line, "Away link: working, nothing carried yet")
     }
 
     func testHealthLineNamesTheFailureAndItsAge() throws {
@@ -237,7 +237,7 @@ final class RelayDevicesMenuTests: XCTestCase {
             device(lastFrameAt: 1),
             health: try health(
                 #"{"state": "failing", "status": 429, "failing_for": 3600}"#))
-        XCTAssertEqual(line, "away link failing (status 429) for 60m")
+        XCTAssertEqual(line, "Away link: not working for 60m (status 429)")
     }
 
     /// The pass standings (`relay_client.HEALTH_NO_PASS` /
@@ -246,36 +246,36 @@ final class RelayDevicesMenuTests: XCTestCase {
         let noPass = SettingsMenuModel.awayHealthLine(
             device(lastFrameAt: 1),
             health: try health(#"{"state": "no-pass", "status": 0, "failing_for": 30}"#))
-        XCTAssertEqual(noPass, "away link off: no push password stored — add it under Relay address…")
-        XCTAssertFalse(noPass?.contains("OK") ?? true)
+        XCTAssertEqual(noPass, "Away link: no relay password stored. Add it under Relay address…")
+        XCTAssertFalse(noPass?.contains("working") ?? true)
         let unconfigured = SettingsMenuModel.awayHealthLine(
             device(lastFrameAt: 1),
             health: try health(#"{"state": "unconfigured", "status": 0}"#))
-        XCTAssertEqual(unconfigured, "away link off: the relay has no push password (PUSH_SECRET) set")
+        XCTAssertEqual(unconfigured, "Away link: the relay has no password set")
         let refused = SettingsMenuModel.awayHealthLine(
             device(lastFrameAt: 1),
             health: try health(#"{"state": "failing", "status": 401, "failing_for": 5}"#))
-        XCTAssertEqual(refused, "away link refused: this Mac's push password does not match the relay's")
+        XCTAssertEqual(refused, "Away link: the relay said no to this Mac's password (status 401)")
     }
 
     func testABadAddressNeverReadsAwayLinkOK() throws {
         let line = SettingsMenuModel.awayHealthLine(
             device(lastFrameAt: 1),
             health: try health(#"{"state": "bad-address", "status": 0}"#))
-        XCTAssertEqual(line, "away link off: the saved relay address cannot work — fix it under Relay address…")
+        XCTAssertEqual(line, "Away link: the saved relay address cannot work. Fix it under Relay address…")
     }
 
     func testTheSocketLineNamesAMissingOrMismatchedPassword() throws {
         let phone = device()
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(#"{"state": "no-pass", "status": 0}"#)),
-            "socket link: no push password stored")
+            "Live link: no relay password stored")
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(#"{"state": "failing", "status": 401, "failing_for": 5}"#)),
-            "socket link refused (status 401): set the same PUSH_SECRET on the socket relay")
+            "Live link: its relay said no to this Mac's password (status 401)")
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(#"{"state": "failing", "status": 503, "failing_for": 5}"#)),
-            "socket link failing (status 503): the socket relay may have no PUSH_SECRET set")
+            "Live link: its relay may have no password set (status 503)")
     }
 
     func testAFailureWithNoAnswerAtAllSaysSo() throws {
@@ -283,7 +283,7 @@ final class RelayDevicesMenuTests: XCTestCase {
             device(),
             health: try health(
                 #"{"state": "failing", "status": 0, "failing_for": 30}"#))
-        XCTAssertEqual(line, "away link failing (no answer) for 30s")
+        XCTAssertEqual(line, "Away link: not working for 30s (no answer)")
     }
 
     func testTheHealthRowIsDrawnBesideTheLeaseRow() {
@@ -327,7 +327,7 @@ final class RelayDevicesMenuTests: XCTestCase {
         let now = Date()
         device.leaseExpiresAt = now.timeIntervalSince1970 + 3600
         let line = SettingsMenuModel.leaseLine(device, now: now)
-        XCTAssertTrue(line.hasPrefix("7 days granted — away access until "))
+        XCTAssertTrue(line.hasPrefix("Away access until "))
     }
 
     /// A grant may now be a fortnight out, so a bare time of day would name
@@ -366,9 +366,9 @@ final class RelayDevicesMenuTests: XCTestCase {
                              "custom:away-days:abc:7",
                              "custom:away-days:abc:14"])
         let first = flat.first { $0.id == "custom:away-days:abc:1" }
-        XCTAssertEqual(first?.title, "Grant 24 hours")
+        XCTAssertEqual(first?.title, "24 hours")
         XCTAssertEqual(flat.first { $0.id == "custom:away-days:abc:14" }?.title,
-                       "Grant 14 days")
+                       "14 days")
         if case .custom(let action)? = first?.kind {
             XCTAssertEqual(action, .awayDays(deviceId: "abc", days: 1))
         } else {
@@ -382,10 +382,10 @@ final class RelayDevicesMenuTests: XCTestCase {
     func testTheGrantInfoLineSaysWhichLengthIsInForce() {
         let flat = flatRows(devices: grantedDevices(3))
         XCTAssertEqual(flat.first { $0.id == "info:device-grant:abc" }?.title,
-                       "one check-in at home buys 3 days")
+                       "One check-in at home lasts 3 days")
         let off = flatRows(devices: grantedDevices(0))
         XCTAssertEqual(off.first { $0.id == "info:device-grant:abc" }?.title,
-                       "away access is off for this phone")
+                       "Away access is off for this phone")
     }
 
     /// Zero is "somebody ended it", and there is nothing left to end.
@@ -455,16 +455,16 @@ final class RelayDevicesMenuTests: XCTestCase {
         let flat = flatRows(settings: settings, devices: devices)
         let row = toggle(flat, "set_relay_ws")
         XCTAssertNotNil(row)
-        XCTAssertEqual(row?.title, "Socket link")
+        XCTAssertEqual(row?.title, "Live link (trial)")
         if case .toggle(_, let isOn)? = row?.kind { XCTAssertTrue(isOn) }
         XCTAssertTrue(flat.contains { $0.id == "custom:relaySocketAddress" })
         if case .custom(let action)? = flat.first(where: { $0.id == "custom:relaySocketAddress" })?.kind {
-            XCTAssertEqual(action, .relayAddress)
+            XCTAssertEqual(action, .relayAddress(openLive: true))
         } else {
             XCTFail("the socket address row does not open the relay sheet")
         }
         XCTAssertEqual(flat.first { $0.id == "info:device-socket:phone" }?.title,
-                       "socket armed")
+                       "Live link: on")
         // The toggle follows the preference, not the daemon's flag.
         settings.relayWS = false
         if case .toggle(_, let isOn)? = toggle(
@@ -478,18 +478,18 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertNil(SettingsMenuModel.socketLine(phone, health: RelayHealth()))
         phone.socket = "connecting"
         XCTAssertEqual(SettingsMenuModel.socketLine(phone, health: RelayHealth()),
-                       "socket connecting")
+                       "Live link: connecting")
         phone.socket = "open"
         XCTAssertEqual(SettingsMenuModel.socketLine(phone, health: RelayHealth()),
-                       "socket open — waiting for the phone")
+                       "Live link: open, waiting for the phone")
         phone.socket = "armed"
         XCTAssertEqual(SettingsMenuModel.socketLine(phone, health: RelayHealth()),
-                       "socket armed")
+                       "Live link: on")
         phone.socket = "off"
         XCTAssertNil(SettingsMenuModel.socketLine(phone, health: RelayHealth()))
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(#"{"state": "ok", "last_ok_at": 1700}"#)),
-            "socket off")
+            "Live link: off")
         phone.socket = "stranger"
         XCTAssertNil(SettingsMenuModel.socketLine(phone, health: RelayHealth()))
     }
@@ -503,20 +503,20 @@ final class RelayDevicesMenuTests: XCTestCase {
             #"{"state": "no-address", "status": 0, "failures": 0, "failing_for": 30}"#)
         XCTAssertFalse(unset.isFailing)
         XCTAssertEqual(SettingsMenuModel.socketLine(phone, health: unset),
-                       "socket link: no socket address set")
+                       "Live link: no address set")
         phone.socket = "off"
         XCTAssertEqual(SettingsMenuModel.socketLine(phone, health: unset),
-                       "socket link: no socket address set")
+                       "Live link: no address set")
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(#"{"state": "bad-address", "status": 0}"#)),
-            "socket link: the socket address must start with wss://")
+            "Live link: its address must start with wss://")
         var devices = statedDevices()
         devices.relayWSStated = true
         devices.devices = [phone]
         devices.relayWSHealth = unset
         XCTAssertEqual(flatRows(devices: devices)
             .first { $0.id == "info:device-socket:phone" }?.title,
-            "socket link: no socket address set")
+            "Live link: no address set")
     }
 
     func testAFailingSocketLaneDrawsTheFailingLine() throws {
@@ -525,11 +525,11 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(
                 #"{"state": "failing", "status": 502, "failing_for": 3600}"#)),
-            "socket link failing (status 502) for 60m")
+            "Live link: not working for 60m (status 502)")
         XCTAssertEqual(SettingsMenuModel.socketLine(
             phone, health: try health(
                 #"{"state": "failing", "status": 0, "failing_for": 30}"#)),
-            "socket link failing (no answer) for 30s")
+            "Live link: not working for 30s (no answer)")
         var devices = statedDevices()
         devices.relayWSStated = true
         devices.devices = [phone]
@@ -541,7 +541,7 @@ final class RelayDevicesMenuTests: XCTestCase {
         devices.relayWSHealth = failing
         XCTAssertEqual(flatRows(devices: devices)
             .first { $0.id == "info:device-socket:phone" }?.title,
-            "socket link failing (status 4001) for 2m")
+            "Live link: not working for 2m (status 4001)")
     }
 
     func testTheSocketFieldsDecodeTolerantly() throws {
@@ -626,9 +626,9 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertNotNil(writeInfo)
         XCTAssertLessThan(readInfo!, writeInfo!)
         XCTAssertEqual(flat.first { $0.id == "info:device-bot-read:bot" }?.title,
-                       "read access: on — no timer")
+                       "Read access: on, no timer")
         XCTAssertTrue(flat.first { $0.id == "info:device-bot-write:bot" }?.title
-            .hasPrefix("write access: on until ") ?? false)
+            .hasPrefix("Write access: on until ") ?? false)
         let checkedRead = flat.filter {
             $0.id.hasPrefix("custom:bot-access:bot:read:") && $0.checked
         }.map(\.id)
@@ -677,7 +677,7 @@ final class RelayDevicesMenuTests: XCTestCase {
             bySettingHour: 12, minute: 0, second: 0, of: Date())!
         let t = now.timeIntervalSince1970
         XCTAssertEqual(SettingsMenuModel.botGrantWords(
-            BotGrant(mode: "forever", until: 0), now: now), "on — no timer")
+            BotGrant(mode: "forever", until: 0), now: now), "on, no timer")
         XCTAssertEqual(SettingsMenuModel.botGrantWords(
             BotGrant(mode: "off", until: 0), now: now), "off")
         let later = now.addingTimeInterval(3600)
@@ -740,14 +740,103 @@ final class RelayDevicesMenuTests: XCTestCase {
         XCTAssertEqual(found.map(\.id), ["custom:bot-access:bot:write:6h"])
     }
 
-    /// A refused change says so in the daemon's own words; a landed one says
-    /// nothing.
-    func testARefusedBotAccessChangeIsNeverSilent() {
-        XCTAssertNil(SettingsMenuModel.botAccessRefusal(ActionResult(ok: true, detail: "")))
-        XCTAssertEqual(SettingsMenuModel.botAccessRefusal(
+    /// A refused press says so in the daemon's own words, or in plain ones.
+    func testARefusedPressIsNeverSilent() {
+        XCTAssertEqual(SettingsMenuModel.deviceRefusal(
             ActionResult(ok: false, detail: "that device is not Dark Army's bot")),
             "that device is not Dark Army's bot")
-        XCTAssertEqual(SettingsMenuModel.botAccessRefusal(ActionResult(ok: false, detail: "")),
-                       "Dark Army did not change the bot's access.")
+        XCTAssertEqual(SettingsMenuModel.deviceRefusal(ActionResult(ok: false, detail: "")),
+                       "Dark Army did not change this.")
+        XCTAssertEqual(ActionResult(ok: false, detail: "x").plainly.detail,
+                       "Dark Army did not answer.")
+    }
+
+    // MARK: - The page
+
+    /// Every fact and press of the old rows, where the new page draws it: a
+    /// phone's head, its own lines, its Lock Screen switch or its details.
+    func testNoFactOfAPhoneIsLost() throws {
+        var devices = try botDevices()
+        devices.homeSealed = true
+        devices.relayWSStated = true
+        for index in devices.devices.indices {
+            devices.devices[index].socket = "armed"
+            devices.devices[index].lockScreenActions = true
+        }
+        devices.relayHealth.stated = true
+        devices.relayHealth.state = "ok"
+        for device in devices.devices {
+            let head = try XCTUnwrap(flatRows(devices: devices)
+                .first { $0.id == "submenu:device:\(device.id)" })
+            guard case .submenu(_, let nested) = head.kind else { return XCTFail("no rows") }
+            let entries = nested.map { SettingsEntry(row: $0) }.filter { !$0.isDivider }
+            let lines = Set(SettingsDeviceRules.lines(entries).flatMap(\.entryIds))
+            for entry in entries {
+                let places = [
+                    lines.contains(entry.id), SettingsDeviceRules.isDetail(entry.id),
+                    SettingsDeviceRules.headPrefixes.contains(where: entry.id.hasPrefix),
+                    entry.id.hasPrefix(SettingsDeviceRules.lockPrefix)
+                        || entry.id.hasPrefix(SettingsDeviceRules.lockFactPrefix),
+                ]
+                XCTAssertEqual(places.filter { $0 }.count, 1, entry.id)
+                XCTAssertEqual(SettingsDeviceRules.phone(rowId: entry.id), device.id, entry.id)
+                XCTAssertTrue(SettingsDeviceRules.folds(rowId: entry.id)
+                    .contains(SettingsDeviceRules.fold(device.id)), entry.id)
+            }
+        }
+    }
+
+    func testAPhonesHeadSaysWhenItWasSeenAndHowLongItMayReachThisMac() throws {
+        let now = Date()
+        var devices = try botDevices()
+        var phone = devices.devices[1]
+        phone.lastSeen = now.timeIntervalSince1970 - 125
+        phone.lockScreenActions = true
+        let said = SettingsDeviceRules.facts(phone, devices: devices, remoteOn: true, now: now)
+        XCTAssertTrue(said.hasPrefix("Seen 2 min ago · Away access until "), said)
+        XCTAssertTrue(said.hasSuffix(" · answers from the Lock Screen"), said)
+        phone.lastSeen = 0
+        XCTAssertFalse(SettingsDeviceRules.facts(phone, devices: devices, remoteOn: true)
+            .contains("Seen"))
+        devices.remoteStated = false
+        phone.lockScreenActions = nil
+        XCTAssertEqual(SettingsDeviceRules.facts(phone, devices: devices, remoteOn: true), "")
+    }
+
+    func testEveryStateOfTheLinkHasPlainWords() throws {
+        var devices = statedDevices()
+        XCTAssertEqual(SettingsDeviceRules.awayLine(devices, remoteOn: false), "away access off")
+        XCTAssertEqual(SettingsDeviceRules.awayLine(devices, remoteOn: true),
+                       "away access on · no relay yet")
+        devices.relayURL = "https://relay.example"
+        XCTAssertNil(SettingsDeviceRules.awayProblem(devices, remoteOn: true))
+        for (state, status) in [("no-pass", 0), ("unconfigured", 503), ("bad-address", 0),
+                                ("failing", 401), ("failing", 429), ("failing", 0)] {
+            devices.relayHealth = try health(
+                #"{"state": "\#(state)", "status": \#(status), "failing_for": 600}"#)
+            let words = try XCTUnwrap(SettingsDeviceRules.awayProblem(devices, remoteOn: true))
+            for word in ["PUSH_SECRET", "Vercel", "Fly.io", "push", "socket", "40", "50"] {
+                XCTAssertFalse(words.contains(word), words)
+            }
+            XCTAssertNil(SettingsDeviceRules.awayProblem(devices, remoteOn: false))
+            XCTAssertEqual(SettingsDeviceRules.awayLine(devices, remoteOn: true),
+                           "away access on · relay set · not working")
+        }
+    }
+
+    func testPairingIsOfferedOnlyThroughAnOpenDoor() {
+        var devices = statedDevices()
+        XCTAssertFalse(flatRows(devices: devices).contains { $0.id == "custom:pairDevice" })
+        XCTAssertNotEqual(SettingsDeviceRules.pairingHint(lanAccess: true),
+                          SettingsDeviceRules.pairingHint(lanAccess: false))
+        devices.lanEnabled = true
+        let ids = flatRows(devices: devices).map(\.id)
+        XCTAssertTrue(ids.contains("custom:pairDevice"))
+        // What stays visible while the door is open stands under its switch.
+        XCTAssertEqual(ids.firstIndex(of: "info:lan-exposure"),
+                       ids.firstIndex(of: "toggle:set_lan_access").map { $0 + 1 })
+        XCTAssertEqual(SettingsDeviceRules.folds(rowId: "custom:relayAddress"),
+                       [SettingsDeviceRules.awayFold])
+        XCTAssertEqual(SettingsDeviceRules.folds(rowId: "toggle:set_lan_access"), [])
     }
 }

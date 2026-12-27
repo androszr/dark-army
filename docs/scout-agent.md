@@ -1,6 +1,6 @@
-# Scout
+# Scout Agent
 
-Scout is a standing agent beside the Chief Agent. Once a day Dark Army collects
+The Scout Agent is a standing agent beside the Chief Agent. Once a day Dark Army collects
 what is new on his sources, he reads the best of it, compares it with what Dark
 Army has and writes a short brief. Built 26 Dec 2026
 (`plans/2026-12-26-scout-agent.md`). Code: `scout_sources.py` (the list, the
@@ -16,8 +16,10 @@ is `docs/scout-agent-brief.md`. The list he fills is `docs/scouting.md`.
 hand-off and by a clear on old rules. `_is_mission_session` is false for him, so
 no verb that acts on the person's word is his. He wears an ordinary cast name.
 
-**The person talks to him directly**: his terminal and chat take typing like a
-Lead's. The Chief Agent reaches him with `dark_army_delegate`, `target:
+**The person may write to him** in his chat or his terminal; a quiet line in the
+window says the Chief Agent is the better way. The paired bot may not
+(`chief_owns`), and whose words they are is decided by the door
+(`docs/delivery-lead.md`, *Who talks to whom*). The Chief Agent reaches him with `dark_army_delegate`, `target:
 "scout"` (one tab, never cleared, no cards). His daily brief goes back to the
 Chief Agent as any delegate's answer, and a question he asks is the Chief
 Agent's to settle (`_question_owner`).
@@ -84,7 +86,7 @@ His alone, resolved from the channel port and its secret; one call at a time.
 |---|---|
 | `brief` | Checks the day's `findings.json` (`daily_problems`: up to six ideas, each with its link and a `path:line`, at most one must-steal with its five answers), records the day's line and orders a must-steal's plan when he may |
 | `read` | One link read in depth by its own scouting run (`scouting_add`); at most ten a day. He is told when it is finished |
-| `plan` | Plans for ideas the person asked for in his chat, refused in a turn Dark Army's own line opened; at most five a day |
+| `plan` | Plans for ideas asked for in his chat: only when the person wrote last or a hand-off of the Chief Agent's stands unanswered (`_scout_was_asked`), so never in a turn Dark Army's own line opened nor, until somebody writes again, after a restart; at most five a day |
 | `sources`, `add_source`, `drop_source` | His list. A pasted repository becomes its releases, a page the feed it names, else the page itself |
 
 **He orders a plan himself** only while the person's switch is on
@@ -100,11 +102,11 @@ first opens him, which turns the daily reading on), `orders`, `hour`, `sources`,
 
 ## Where he is seen
 
-The Mac's sidebar has **Scout** under Agents, after the Chief Agent. The place
+The Mac's sidebar has **Scout Agent** under Agents, after the Chief Agent. The place
 holds his conversation and, beside it, the Scouting list with his day, his
 switches and his sources above it. The old Scouting row under More is gone; its
 page is this one. `scout_open` and `scout_set` are desk only. On the phone his
-open tab stands with the other conversations, named Scout, and his ideas are in
+open tab stands with the other conversations, named Scout Agent, and his ideas are in
 **Ideas to borrow**.
 
 ## Counted

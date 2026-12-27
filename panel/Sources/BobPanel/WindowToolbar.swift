@@ -53,14 +53,14 @@ struct PlaceFreshness: View {
 }
 
 /// The page's search field; observes its text.
-private struct PageSearchField: View {
+struct PageSearchField: View {
     @ObservedObject var page: PageSearch
     let focusRequest: Int
     let onFocus: (Bool) -> Void
 
     var body: some View {
         LookSearchField(prompt: page.prompt, text: $page.text,
-                        tokens: .constant([]),
+                        tokens: $page.tokens,
                         key: WindowCommands.glyph(.searchView),
                         focusRequest: focusRequest, onFocus: onFocus)
     }

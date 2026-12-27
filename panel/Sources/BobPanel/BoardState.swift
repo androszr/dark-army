@@ -31,22 +31,21 @@ extension Foundation.Notification.Name {
     static let panelShowSession = Foundation.Notification.Name("bob.panelShowSession")
     /// A card detail asking the main panel to reveal an exact current card.
     static let panelShowCard = Foundation.Notification.Name("bob.panelShowCard")
-    /// The Inbox's Open log press asking for the access-log window
-    /// (`AccessLogWindow.swift`), `panelOpenSettings`'s copy and for its
-    /// reason: the window is this process's and a view has no handle on
-    /// `AppDelegate`.
+    /// Asks for the refused tries: Settings, Security.
     static let panelOpenAccessLog = Foundation.Notification.Name("bob.panelOpenAccessLog")
     /// The top bar's Flags press asking for the Flags window
     /// (`FlagsWindow.swift`), `panelOpenAccessLog`'s copy and for its reason:
     /// the window is this process's and a view has no handle on `AppDelegate`.
     static let panelOpenFlags = Foundation.Notification.Name("bob.panelOpenFlags")
-    /// Open the Hard rules window on one root (the notification's object),
+    /// Open the Library's hard rules at one root (the notification's object),
     /// with where the press came from in `userInfo["via"]`
     /// (`requestHardRules`); `panelOpenFlags`' copy and for its reason.
     static let panelOpenHardRules = Foundation.Notification.Name("bob.panelOpenHardRules")
+    /// Open the Autopilot page at one goal (its card's id as the object).
+    static let panelOpenAutopilot = Foundation.Notification.Name("bob.panelOpenAutopilot")
 }
 
-/// Ask the main panel to open the Hard rules window on `root`. `via` is one
+/// Ask the main panel to open the Library's hard rules at `root`. `via` is one
 /// of `settings`, `goal_card`, `card_window`, `maintenance`,
 /// `start_when_planned`, `composer` (`panel_analytics.HARD_RULES_VIA`).
 func requestHardRules(root: String, via: String) {

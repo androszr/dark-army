@@ -114,14 +114,17 @@ extension AppDelegate {
                 || self.cardWindows?.isKey == true {
                 return event
             }
-            // **And the knowledge window owns every key it is sent**, same
-            // two-test shape beside the card-window guard: an editor there
-            // without a caret guard eats triage keys. `owns` is the narrow
-            // one and `isKey` the total one, **below** the sheet test so a
-            // file chooser attached to it satisfies `isSheet` first.
-            if self.knowledgeWindow?.owns(event.window) == true
-                || self.knowledgeWindow?.isKey == true {
-                return event
+            // **And the Library's own window owns every key it is sent**,
+            // same two-test shape beside the card-window guard: a note is
+            // edited there, and a press there must never fire a triage key on
+            // the page behind it. Escape is its own (`take`): it leaves the
+            // note being edited, or closes the window.
+            if self.libraryWindow?.owns(event.window) == true
+                || self.libraryWindow?.isKey == true {
+                let modified = !event.modifierFlags
+                    .intersection([.command, .control, .option]).isEmpty
+                return self.libraryWindow?.take(keyCode: event.keyCode,
+                                                modified: modified) == true ? nil : event
             }
             // **And the Flags window**, same two-test shape: its key, version
             // and commit fields are editors with no caret guard of their own.
@@ -135,13 +138,6 @@ extension AppDelegate {
                 || self.newLookWindow?.isKey == true {
                 return event
             }
-            // **And the Hard rules window**, same two-test shape as the
-            // Checks window's: it is a read-only list, but a press there must
-            // never fire a triage key on the board behind it.
-            if self.hardRulesWindow?.owns(event.window) == true
-                || self.hardRulesWindow?.isKey == true {
-                return event
-            }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
             if self.manualChecksWindow?.owns(event.window) == true
@@ -153,12 +149,6 @@ extension AppDelegate {
             // rather than hiding the panel (`ProjectPicker.swift`).
             if ProjectPickerKeys.owns(event.window)
                 || (ProjectPickerKeys.isOpen && event.window !== self.panel) {
-                return event
-            }
-            // **And the access-log window**, same two-test shape and the
-            // same place in the ladder.
-            if self.accessLogWindow?.owns(event.window) == true
-                || self.accessLogWindow?.isKey == true {
                 return event
             }
             // **And the pairing QR owns every key it is sent**, same two-test

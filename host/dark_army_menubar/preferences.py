@@ -104,7 +104,7 @@ DEFAULTS = {
     # A Lead may plan, make and commit a small change on main in one run
     # (daemon_fast_track.py). Off by default: only the person turns it on.
     "fast_track": False,
-    # The Delivery Lead may put its own checked repairs on main
+    # The Delivery Agent may put its own checked repairs on main
     # (daemon_factory_fix.py). Off by default: only the person turns it on.
     "factory_fixes": False,
     # Learned command facts (repo_facts.py): a spelling that failed "not found"

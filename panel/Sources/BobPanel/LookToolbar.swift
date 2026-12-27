@@ -307,11 +307,14 @@ struct LookSearchToken: Identifiable, Equatable {
     let id: String
     var words: String
     var needsYou: Bool
+    /// Drawn with a × of its own.
+    var removable: Bool
 
-    init(id: String, words: String, needsYou: Bool = false) {
+    init(id: String, words: String, needsYou: Bool = false, removable: Bool = false) {
         self.id = id
         self.words = words
         self.needsYou = needsYou
+        self.removable = removable
     }
 }
 
@@ -438,20 +441,23 @@ struct LookSearchField: View {
             Text(Self.shortened(token.words))
                 .lookFont(.detail, .semibold)
                 .foregroundStyle(token.needsYou ? Look.needsYou : Look.text)
-            Button {
-                tokens.removeAll { $0.id == token.id }
-            } label: {
-                Image(systemName: "xmark")
-                    .lookFont(.fine, .bold)
-                    .foregroundStyle(token.needsYou ? Look.needsYou : Look.muted)
-                    .frame(width: 18, height: 22)
-                    .contentShape(Rectangle())
+            if token.removable {
+                Button {
+                    tokens.removeAll { $0.id == token.id }
+                } label: {
+                    Image(systemName: "xmark")
+                        .lookFont(.fine, .bold)
+                        .foregroundStyle(token.needsYou ? Look.needsYou : Look.muted)
+                        .frame(width: 18, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .clickable()
+                .accessibilityLabel("Remove \(token.words)")
             }
-            .buttonStyle(.plain)
-            .clickable()
-            .accessibilityLabel("Take away \(token.words)")
         }
         .padding(.leading, 7)
+        .padding(.trailing, token.removable ? 0 : 7)
         .frame(minHeight: 22)
         .background(shape.fill(token.needsYou ? Look.needsSoft : Look.selected))
         .fixedSize()
