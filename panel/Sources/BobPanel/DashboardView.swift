@@ -238,20 +238,20 @@ struct DashboardView: View {
 
     private func machine(_ f: Figures) -> some View {
         let snapshot = f.snapshot
-        return DashPanel(title: "machine · last hour", symbol: "waveform.path.ecg",
+        return DashPanel(title: "this Mac · last hour", symbol: "square.grid.3x3.fill",
                   ink: Theme.phosphor, tag: f.narrowed ? "all projects" : nil,
                   trailing: nil, onTrailing: nil) {
-            if MachineChartRules.collecting(history) {
+            if HeatHourRules.collecting(history) {
                 // A first launch, or an older daemon with no history: the
                 // current reading, and a sentence saying the chart is coming.
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(DashboardRules.gauges(vitals: snapshot.vitals,
                                                   power: snapshot.power),
                             id: \.label) { gauge in
-                        HStack(spacing: MachineRows.gap) {
-                            MachineRows.labelText(gauge.label)
+                        HStack(spacing: HeatHourView.gap) {
+                            HeatHourView.labelText(gauge.label)
                             Spacer(minLength: 0)
-                            MachineRows.valueText(gauge.value)
+                            HeatHourView.valueText(gauge.value)
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(gauge.label) \(gauge.value)")
@@ -260,9 +260,10 @@ struct DashboardView: View {
                         .font(Theme.mono(10)).foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, MachineRows.sidePadding).padding(.vertical, 8)
+                .padding(.horizontal, HeatHourView.sidePadding).padding(.vertical, 8)
             } else {
-                MachineRows(series: MachineChartRules.series(history))
+                HeatHourView(hour: HeatHourRules.hour(history),
+                             onFirstHover: { countPress("machine_hour", "hover") })
             }
         }
     }
@@ -964,141 +965,6 @@ struct IconBadge: View {
         .shadow(color: tone == .empty ? .clear : ink.opacity(0.15),
                 radius: size.diameter / 8)
         .accessibilityHidden(true)
-    }
-}
-
-/// The machine panel's readings, one line each: the name, the hour as a line
-/// and the newest figure. Two columns where each has `columnWidth`
-/// (`MachineChartRules.columns`), else one, the left rows first. The line
-/// gives way; the name and the figure are never cut.
-struct MachineRows: View {
-    static let sidePadding: CGFloat = 12
-    static let gap: CGFloat = 8
-    static let columnGap: CGFloat = 16
-    static let columnWidth: CGFloat = 220
-    static let rowSpacing: CGFloat = 3
-    /// The least a figure is given: "7826 rpm" is 55.
-    static let figureWidth: CGFloat = 56
-
-    let series: [MachineChartRules.Series]
-
-    static func labelText(_ text: String) -> some View {
-        Text(text).font(Theme.mono(10)).foregroundStyle(Theme.dim).fixedSize()
-    }
-
-    static func valueText(_ text: String) -> some View {
-        Text(text).font(Theme.mono(11, weight: .bold)).foregroundStyle(Theme.phosphorBright)
-            .monospacedDigit().fixedSize()
-    }
-
-    var body: some View {
-        let split = MachineChartRules.columns(series)
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Self.columnGap) {
-                column(split.left)
-                    .frame(minWidth: Self.columnWidth, idealWidth: Self.columnWidth,
-                           maxWidth: .infinity)
-                column(split.right)
-                    .frame(minWidth: Self.columnWidth, idealWidth: Self.columnWidth,
-                           maxWidth: .infinity)
-            }
-            column(split.left + split.right)
-        }
-        .padding(.horizontal, Self.sidePadding).padding(.vertical, 8)
-    }
-
-    private func column(_ rows: [MachineChartRules.Series]) -> some View {
-        VStack(spacing: Self.rowSpacing) {
-            ForEach(rows, id: \.label) { MachineChart(series: $0) }
-        }
-    }
-}
-
-/// One reading of the machine panel: its label, the hour as a line over a
-/// faint fill, a dashed 85% line where there is one with the part above it
-/// amber, offline stretches as amber gaps, and the newest figure. The peak
-/// note is spoken. Draws `MachineChartRules.Series` and decides nothing.
-struct MachineChart: View {
-    let series: MachineChartRules.Series
-
-    var body: some View {
-        HStack(spacing: MachineRows.gap) {
-            MachineRows.labelText(series.label)
-                .frame(minWidth: 88, alignment: .leading)
-            Canvas { context, size in draw(in: &context, size: size) }
-                .frame(height: 22)
-                .frame(minWidth: 0, maxWidth: .infinity)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(Theme.rule).frame(height: 1)
-                }
-            MachineRows.valueText(series.now)
-                .frame(minWidth: MachineRows.figureWidth, alignment: .trailing)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(series.spoken) over the last hour, now \(series.now), \(series.note)")
-    }
-
-    private func draw(in context: inout GraphicsContext, size: CGSize) {
-        let w = size.width
-        let h = size.height
-        let top = max(series.top, 1)
-        func point(_ p: MachineChartRules.Point) -> CGPoint {
-            let y = h - 2 - CGFloat(min(max(p.y, 0), top) / top) * (h - 6)
-            return CGPoint(x: CGFloat(p.x) * w, y: y)
-        }
-        func line(_ run: [MachineChartRules.Point]) -> Path {
-            var path = Path()
-            for (i, p) in run.enumerated() {
-                i == 0 ? path.move(to: point(p)) : path.addLine(to: point(p))
-            }
-            return path
-        }
-        func area(_ run: [MachineChartRules.Point], down to: CGFloat) -> Path {
-            var path = line(run)
-            if let first = run.first, let last = run.last {
-                path.addLine(to: CGPoint(x: point(last).x, y: to))
-                path.addLine(to: CGPoint(x: point(first).x, y: to))
-                path.closeSubpath()
-            }
-            return path
-        }
-        let stroke = StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round)
-        // Offline stretches first, under the line.
-        for gap in series.gaps {
-            let x0 = CGFloat(gap.lowerBound) * w
-            let x1 = CGFloat(gap.upperBound) * w
-            context.fill(Path(CGRect(x: x0, y: 0, width: max(1, x1 - x0), height: h)),
-                         with: .color(Theme.amber.opacity(0.10)))
-            var base = Path()
-            base.move(to: CGPoint(x: x0, y: h - 1))
-            base.addLine(to: CGPoint(x: x1, y: h - 1))
-            context.stroke(base, with: .color(Theme.amber),
-                           style: StrokeStyle(lineWidth: 1.5, dash: [2, 3]))
-        }
-        for run in series.runs {
-            if run.count == 1, let only = run.first {
-                let c = point(only)
-                context.fill(Path(ellipseIn: CGRect(x: c.x - 1.5, y: c.y - 1.5,
-                                                    width: 3, height: 3)),
-                             with: .color(Theme.phosphor))
-                continue
-            }
-            context.fill(area(run, down: h), with: .color(Theme.phosphor.opacity(0.12)))
-            context.stroke(line(run), with: .color(Theme.phosphor), style: stroke)
-        }
-        guard let threshold = series.threshold else { return }
-        let ty = point(MachineChartRules.Point(x: 0, y: threshold)).y
-        var dashed = Path()
-        dashed.move(to: CGPoint(x: 0, y: ty))
-        dashed.addLine(to: CGPoint(x: w, y: ty))
-        context.stroke(dashed, with: .color(Theme.dim.opacity(0.7)),
-                       style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        for run in series.runs {
-            for hot in MachineChartRules.above(run, threshold: threshold) {
-                context.fill(area(hot, down: ty), with: .color(Theme.amber.opacity(0.18)))
-                context.stroke(line(hot), with: .color(Theme.amber), style: stroke)
-            }
-        }
     }
 }
 
