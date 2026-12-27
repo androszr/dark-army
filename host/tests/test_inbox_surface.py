@@ -138,5 +138,5 @@ def test_a_waiting_decision_is_the_last_wire_and_an_answer():
     assert "card.decisionDue" in INBOX
     block = INBOX.split("enum InboxWireKind")[1].split("var name")[0]
     assert re.findall(r"case (\w+)", block)[-1] == "decision"
-    panel = (ROOT / "panel" / "Sources" / "BobPanel" / "PanelView.swift").read_text()
+    panel = (ROOT / "panel" / "Sources" / "BobPanel" / "NeedsYou.swift").read_text()
     assert "item.wire == .decision" in panel
