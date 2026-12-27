@@ -446,7 +446,8 @@ undoes only the delegation record that send made (an older one it replaced
 comes back with no permission, so a take-back in between stands), and a routed
 question
 climbs instead. **Nothing is ever typed again by itself**, and a reload retype
-takes the line over from the watch. A typed line is armed for that retype at
+takes the line over from the watch, still as its first sender's (the Chief
+Agent's hand-off is cleared and told to him if the retype sticks too). A typed line is armed for that retype at
 its first Enter, so a prompt hook during the look confirms it.
 
 *Across a restart.* `~/.dark-army/typed-lines.json` (0600, at most 64) holds a

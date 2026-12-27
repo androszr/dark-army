@@ -369,6 +369,27 @@ async def test_never_twice_a_reload_retypes_an_entered_line_once(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("box", ["", "do the thing"])
+async def test_a_retyped_hand_off_that_sticks_is_still_the_chiefs(
+        daemon, monkeypatch, box):
+    d, pty = _fake(daemon, monkeypatch)
+    monkeypatch.setattr(typed_line, "MAX_ENTERS", 1)
+    monkeypatch.setattr(typed_line, "STUCK_SECONDS", 2.0)
+    monkeypatch.setattr(dm, "TYPED_LINE_RETYPE_DELAY_SECONDS", 0.05)
+    assert (await d._delegate_send("bob", "l1", "mission", "do the thing",
+                                   "tab main", kind="handoff"))[0]
+    pty.boxes["l1"] = box                 # what the reload left there
+    pty._draw("l1")
+    d._typed_line_fate("session_start", "SessionStart", "l1",
+                       {"source": "resume"})
+    await _until(lambda: d.notes)
+    assert "did not get your hand-off" in d.notes[0]
+    assert "l1" not in d._chief_state()["delegations"]
+    assert pty.boxes["l1"] == "" and not d._typed_delegate
+    assert len([t for _, t in pty.writes if t == "do the thing"]) == 2
+
+
+@pytest.mark.asyncio
 async def test_never_twice_a_line_queued_into_a_turn_counts_as_taken(
         daemon, monkeypatch):
     d, pty = _fake(daemon, monkeypatch, deaf=0)

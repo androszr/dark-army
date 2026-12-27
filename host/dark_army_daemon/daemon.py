@@ -14695,13 +14695,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.debug("could not count an unsent line", exc_info=True)
 
     def _typed_lines_snapshot(self) -> tuple:
-        sequence = self.__dict__.get("_typed_saved", 0) + 1
-        self._typed_saved = sequence
-        # Across daemons in one process the order is by clock.
         rows = typed_line.saveable()
         # Rows read and not yet taken back are never written over.
         rows += [r for r in self.__dict__.get("_typed_unloaded") or []
                  if r.get("handle") not in typed_line.RECORDS]
+        # By clock, so the order holds across daemons in one process.
         return rows, time.monotonic_ns()
 
     def _save_typed_lines_soon(self):
@@ -15101,6 +15099,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 if session_id:
                     armed.append(True)
                     self._arm_typed_line(session_id, line, from_phone)
+                    if record is not None:
+                        self.__dict__.setdefault("_typed_sent", {})[
+                            session_id] = record
 
             steering.mark_touched()
             watch = self._line_watch(handle)
@@ -15122,6 +15123,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if armed and result in (typed_line.GONE, typed_line.BUSY):
             # Refused: the sender hears it did not go, so never retyped.
             self._typed_unconfirmed.pop(session_id, None)
+            self.__dict__.get("_typed_sent", {}).pop(session_id, None)
         if result == typed_line.ASKING:
             return False, TERMINAL_PROMPT_REFUSAL
         if result == typed_line.GONE:
@@ -15153,6 +15155,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         for sid, (_, at, _, _) in list(self._typed_unconfirmed.items()):
             if now - at > TYPED_LINE_RELOAD_WINDOW_SECONDS:
                 del self._typed_unconfirmed[sid]
+                self.__dict__.get("_typed_sent", {}).pop(sid, None)
         key = (session_id, line)
         retyped = key in self._typed_retyping
         self._typed_retyping.discard(key)
@@ -15171,12 +15174,15 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         pending = self._typed_unconfirmed.get(session_id)
         if pending is None:
             return
+        sent = self.__dict__.get("_typed_sent", {})
         if event == "dismiss" and hook == "UserPromptSubmit":
             del self._typed_unconfirmed[session_id]
+            sent.pop(session_id, None)
             return
         if event != "session_start" or msg.get("source") != "resume":
             return
         del self._typed_unconfirmed[session_id]
+        origin = sent.pop(session_id, None)
         line, at, from_phone, retyped = pending
         if msg.get("provider") in ("grok", "codex"):
             return
@@ -15199,10 +15205,36 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             else:
                 del typed_line.RECORDS[handle]
         asyncio.get_running_loop().create_task(
-            self._retype_after_reload(session_id, line, from_phone))
+            self._retype_after_reload(session_id, line, from_phone, origin))
+
+    async def _retype_as_sent(self, session_id: str, line: str,
+                              from_phone: bool, origin) -> tuple:
+        """The retype, still from whoever sent the first line (`origin`, its
+        record): the Chief Agent's own stays his, so one that sticks again is
+        cleared and told to him, not left as a person's."""
+        if origin is None or not origin.composed:
+            return await self.terminal_input(session_id, line,
+                                             from_phone=from_phone)
+        stamps = self.__dict__.setdefault("_typed_delegate", {})
+        carried = None
+        if origin.sender == "chief":
+            carried = {"token": origin.token, "kind": origin.delegate_kind,
+                       "route": origin.route, "text": input_draft.fold(line)}
+            stamps[session_id] = carried
+        detail = ""
+        try:
+            with steering.composing():
+                ok, detail = await self.terminal_input(
+                    session_id, line, from_phone=from_phone)
+            return ok, detail
+        finally:
+            # A line still queued in its lane is stamped when it is typed.
+            if (carried is not None and stamps.get(session_id) is carried
+                    and detail != steering.STEER_QUEUED_NOTE):
+                del stamps[session_id]
 
     async def _retype_after_reload(self, session_id: str, line: str,
-                                   from_phone: bool) -> None:
+                                   from_phone: bool, origin=None) -> None:
         """`_typed_line_fate`'s retype: a pause for the reloaded CLI to draw
         its input box, then the line through `terminal_input` with every
         refusal it has (a dialog up after the reload refuses it, never
@@ -15236,8 +15268,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 detail = TERMINAL_DRAFT_REFUSAL
                 continue
             try:
-                ok, detail = await self.terminal_input(
-                    session_id, line, from_phone=from_phone)
+                ok, detail = await self._retype_as_sent(
+                    session_id, line, from_phone, origin)
             except Exception:
                 logger.warning("retype into %s failed", session_id[:12],
                                exc_info=True)
