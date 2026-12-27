@@ -5677,11 +5677,14 @@ struct DoneArchivePage: Decodable {
     /// Cards the Mac's 300 KB budget did not reach. The page says so rather
     /// than pretending the column is shorter than it is.
     var more = false
+    /// Where the next page starts, when this one was cut.
+    var nextOffset: Int?
     var doneClearToken = ""
     var doneViewToken = ""
 
     enum CodingKeys: String, CodingKey {
         case available, cards, count, more
+        case nextOffset = "next_offset"
         case generatedAt = "generated_at"
         case doneClearToken = "done_clear_token"
         case doneViewToken = "done_view_token"
@@ -5695,6 +5698,7 @@ struct DoneArchivePage: Decodable {
         cards = c.value(.cards, [])
         count = c.value(.count, 0)
         more = c.value(.more, false)
+        nextOffset = c.maybe(.nextOffset)
         doneClearToken = c.value(.doneClearToken, "")
         doneViewToken = c.value(.doneViewToken, "")
     }

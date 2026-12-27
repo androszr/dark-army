@@ -226,6 +226,7 @@ SLOW_FIXTURES: frozenset[tuple[str, str]] = frozenset({
     ("test_phone_sheet_swipe.py", "rules_binary"),
     ("test_phone_terminal_pages.py", "rules_binary"),
     ("test_phone_sheets.py", "rules_binary"),
+    ("test_phone_history_magpie.py", "rules_binary"),
     ("test_phone_agents.py", "ran"),
     ("test_phone_tabs_and_search.py", "ran"),
     ("test_phone_widget_reload_budget.py", "budget_bin"),

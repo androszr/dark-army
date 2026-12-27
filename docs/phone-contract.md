@@ -1196,49 +1196,47 @@ and a failure is the Mac's own words. An agent whose row says
 two-press arm (`Arm.Slot.rebuild`). Pinned by `RebuildRulesTests.swift` and
 `test_phone_your_mac.py`.
 
-**The week's token cost opens from the Menu's History tile.** Against a Mac
-that publishes `history_week_supported` the tile is lit
+**History is one page under one choice of time.** Against a Mac that
+publishes `history_week_supported` the Menu's History tile is lit
 (`MenuSection.lit(…, historyWeek:)`) and pushes `HistoryWeekView`
-(`.navigationTitle("history")`); an older Mac hides the tile and keeps the
-page that says so. The screen draws four lines — the seven-day total (the token
-cost of Claude, Grok and Codex together, `.privacySensitive()`; "not
-priced", never $0.00, where no day had a price), `$X reported — not added
-in` beside it only where a provider reported one, `n not priced` where some
-work had no price, and the span — then seven columns, one per local day,
-each a bar stacked Claude / Grok / Codex (`Theme.phosphor`, `Theme.control`,
-`Theme.phosphorBright`; never amber or red) over the day's figure, its
-reported mark and its weekday, with a legend naming all three in words; at
-an accessibility size the columns become rows with a horizontal strip, and
-each day is one element spoken from what it draws. "some cards were left
-out" is drawn under the total when the Mac's page says `truncated`. The
-arithmetic is `LedgerWeek`, the fold the Mac's History calls, byte-pinned
-from `enum LedgerWeek {` down (`test_ledger_week.py`), so the numbers are
-the Mac's; the day keys are the phone's own local days, so a phone in
-another time zone can place a figure on a neighbouring day while the week's
-total is unchanged. The week is the sealed `history_week` read
-(`docs/sealed-reads-contract.md`), relay first when away, asked **on appear
-and on pull only** — never the poll, `backgroundRefresh` or the widget —
-and held for the life of the screen, never on disk; while it loads Dark
-Army talks (`AgentChatterView`), and a Mac out of reach is one sentence and
-a Retry. Under the legend sits Claude's limit chart where the Mac sent `limits`: one flexible column per two hours on a fixed 0–100% track, a five-hour bar, a seven-day tick and a hairline at each reset, folded by `LimitPressure` (byte-pinned from `enum LimitPressure {` down, `test_limit_pressure.py`); a stretch with no reading is empty, never 0%, a week with none draws no chart, and neither amber nor red is used. The group is one spoken element. Read-only. Pinned by `host/tests/test_phone_history_week.py`.
-
-**History opens on the insights, where the Mac sends them.** Against a Mac
-that publishes `history_insights_supported`, `HistoryWeekView` puts
-`HistoryInsightsSection` above the week: a 7 / 30 / 90 day switch
-(`DecryptButton`s, tracked as `phone_history_range_changed`), the headline
-sentence, the three figures stacked with their change line, the trend drawn
-in one spoken element (waiting for review in amber, agent working in green,
-releases dotted; tapping it does nothing), What to do next, and where an
-average card's time goes as one coloured bar. A to-do line has a button only
-where the phone can already do the thing: **Open the board** (the merge line),
-which brings the Board tab forward through `PhoneRouter` and merges nothing
-(`phone_history_finding_pressed`); every other line reads as text. The read is
-the sealed `history_insights` (`docs/sealed-reads-contract.md`), asked by the
-screen's own `load()` and pull and by a range change — never the poll, the
-background refresh or the widget — and held per range in the read memo. The
-models and the geometry are `Insights`, byte-pinned with the Mac from
-`enum Insights {` down (`test_insights_pin.py`); no card name, id or folder
-ever rides the read.
+(`.navigationTitle("history")`, its own top bar); an older Mac hides the tile
+and keeps the page that says so. Week / Month / 3 months (`Insights.ranges`,
+opening on Month, `phone_history_range_changed` on a change) sit on top, and
+the choice changes the whole page; a Mac without `history_insights_supported`
+gets the week alone, with no choice. **Week** draws one sentence
+(`.privacySensitive()`; "not priced", never $0.00, where no card had a price),
+the busiest day or days in words, the "some cards were left out" and
+partial-read cautions, seven bars (the busiest filled; rows at an
+accessibility size; each spoken in full), the busiest day's cards by name (the
+latest day with cards where no day had a price), the costliest cards, *How
+this is counted* (provider split, reported dollars beside and never added,
+unpriced, average and usual day) and Claude's limit chart where the Mac sent
+`limits` (`LimitPressure`, one spoken element). **Month** and **3 months**
+draw the Mac's headline, sub and daily trend. Every time then shows the Mac's
+three figures, the slowest part (the longest segment; no line where the Mac
+sent none, and it pushes Where time went where the Mac serves it), *Who did
+the work*, and What to do next, whose one button is **Open the board** (it
+merges nothing, `phone_history_finding_pressed`). A bar opens a half sheet of
+that day: total, then name, project and cost; a card pressed there closes the
+sheet and opens through the sheet router. A card's title is looked up by its
+exact id (`HistoryRules.names`) on the board the phone holds and, for one not
+there, in the whole finished column, which History reads for itself page by
+page through the same sealed `done` read (`PhoneClient.finishedCards`, never
+spliced into the board, never from the poll). "No longer on the board" is said
+only when every page was read; until then, or when a read failed, the row says
+"Name not on this phone yet". Either has its cost and no arrow. The two report
+rows stand while the figures load or after they fail. The arithmetic is `LedgerWeek` and the words are
+`Insights`, both byte-pinned with the Mac (`test_ledger_week.py`,
+`test_insights_pin.py`), and neither sealed read is widened
+(`docs/sealed-reads-contract.md`): `history_week` and `history_insights`,
+asked on appear, pull, re-read while shown and (insights) a change of time,
+never by the poll, the background refresh or the widget, held for the life of
+the screen. An answer for a time no longer chosen is dropped; a half that did
+not load says so and keeps the other, and only when neither loaded does the
+page read "History did not load". Read-only. Pinned by
+`test_phone_history_week.py`, `test_phone_history_magpie.py` and
+`HistoryRulesTests.swift`. The usage sheet keeps its two report rows, each
+also saying "Open in History".
 
 **Manual checks open from the Menu's Checks for you row.** Against a Mac
 that publishes `manual_checks_supported` the row is shown
@@ -1308,11 +1306,11 @@ are never replayed. The tick rule is byte-pinned with the Mac; the read is
 asked on appear, on pull and after its own writes, never on the poll:
 `docs/scouting.md`. An older Mac gets the Library's Reports instead.
 
-**Magpie is a Menu tile with two parts: Send a link and Ask** (`MagpieScreen`), lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. `magpie_ask` is never replayed (`Receipts.neverReplayed`); `magpie_add` follows the rule below. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
+**Magpie is a Menu page with one field** (`MagpieScreen`, `MagpieEntry`): a whole `http(s)` link is sent, one dotted word that is not a whole link is held back with the reason, anything else is a question, and the line above the field says which before Send (a question says it uses Claude; it is capped at 2,000 characters; *Paste link* appears only while the field is empty and the clipboard holds a link, reads it at the press and takes only a web link). Recent sits above the questions and answers, and a source opens only where exactly one recent link has its title. Counted as `menu_magpie`. It is lit by the daemon's `magpie.supported` and only usable while `magpie.enabled` and `magpie.installed` are both true; otherwise the screen says which is missing. `magpie_add {url}` and `magpie_ask {question}` are on `LAN_ACTIONS`, `REMOTE_ACTIONS` and `BOT_NEVER_ACTIONS`, and refuse with `{"ok":false,"error","detail"}`: `magpie_off` 409, `magpie_missing` 409, `bad_link` 400, `bad_question` 400, `ask_busy` 409, `too_many` 429 (more than 30 sends in 10 minutes, or more than 20 asks in an hour), `enqueue_failed` 502. `magpie_ask` is never replayed (`Receipts.neverReplayed`); `magpie_add` follows the rule below. Both verbs answer 200 with an id (a remote action that is not 200 reads as failed); an ask's answer arrives on the `magpie` section (`running`, then `answered` or `failed`), so the screen asks for a refresh every 3 seconds while one runs. A send's state is `waiting` (still in Magpie's inbox), `queued`, `running`, `filed`, `failed` or `refused`; a send nobody picked up within two minutes reads `failed`. The answer is rebuilt on the Mac from Magpie's paragraphs with `[n]` markers (Magpie's own markdown ends in absolute links and is never sent; links, URLs and paths are stripped), capped at 8,000 characters; only the newest five asks carry their full body, older ones a 200-character preview. Sources carry a number and a title, never a path. A switched-off section carries no sends or asks, and the paired bot is never sent the section. The Mac's switch is Settings, Devices, *Magpie on the phone*; the daemon side is `docs/context-host.md`, *Magpie on the phone*.
 
 **A link is queued at the tap and reaches Magpie once.** `magpie_add` takes an optional `send_id` (letters, digits, `-`, at most 64; anything else reads as absent) that the phone mints per tap. The Mac puts the row carrying it in its list before it runs Magpie, so a second copy of the same id is answered from the row and runs nothing (a failed row answers its failure again), counted by neither the rate limit nor `magpie_link_sent`. The section says `takes_send_id` and names `send_id` on each send. The phone queues the press like any other (`PhoneClient.enqueue`, scope `magpie:<send_id>`, so a second link goes at once; a declined Face ID keeps the field and says so), and where the section takes ids the record's effect is `.magpieSent`: landed when a row carries the id (a picture without the section, or switched off, proves nothing), and **only then may a lost reply be sent again**, still stopping at `replayWindow`. Against an older Mac it is never replayed.
 
-**Recent is one list from three sources** (`MagpieRecent.rows`): this phone's records, the live section and the phone's own copy (`MagpieRecentStore`, `magpie-recent.json`, written `[.atomic, .completeFileProtection]` on each change and before each lock, read behind Face ID, stamped with the pairing and dropped on a change or un-pair; a background refresh writes nothing). The Mac keeps its last twenty sends across a restart too (`magpie-sends.json`; the asks are not kept). Rows merge on the send id, never the address. A press the Mac has not listed is drawn above the rest as Sending, or Failed with its reason; the Mac's row wins once a live answer names it, and the saved row wins over a restored, older picture. **No answer removes a row** — only the cap of twenty does. An unfinished send that an answer taken more than two minutes after it (or after the Mac accepted it) no longer lists reads "No word from the Mac on this one. Look in Magpie before you try again." — the clock alone, a stale picture or a suspended app never says so. An accepted press with no id (an older Mac) stays Sent until a Mac row for the same address, listed since the tap, replaces it; DISCARD on a press the Mac never took removes its row too. A Failed row offers **Try again**, a new press under a new id, until the same link has been sent again. The same link already on its way is not sent twice. The screen asks for a refresh on appear, then every ten seconds while a send has no end; before the first answer of a launch an empty list reads "Checking with the Mac…". A link typed and not sent is `magpieLink` in the saved place (below).
+**Recent is one list from three sources** (`MagpieRecent.rows`): this phone's records, the live section and the phone's own copy (`MagpieRecentStore`, `magpie-recent.json`, written `[.atomic, .completeFileProtection]` on each change and before each lock, read behind Face ID, stamped with the pairing and dropped on a change or un-pair; a background refresh writes nothing). The Mac keeps its last twenty sends across a restart too (`magpie-sends.json`; the asks are not kept). Rows merge on the send id, never the address. A press the Mac has not listed is drawn above the rest as Sending, or Failed with its reason; the Mac's row wins once a live answer names it, and the saved row wins over a restored, older picture. **No answer removes a row** — only the cap of twenty does. An unfinished send that an answer taken more than two minutes after it (or after the Mac accepted it) no longer lists reads "No word from the Mac on this one. Look in Magpie before you try again." — the clock alone, a stale picture or a suspended app never says so. An accepted press with no id (an older Mac) stays Sent until a Mac row for the same address, listed since the tap, replaces it; DISCARD on a press the Mac never took removes its row too. A Failed row offers **Try again**, a new press under a new id, until the same link has been sent again. The same link already on its way is not sent twice. The screen asks for a refresh on appear, then every ten seconds while a send has no end; before the first answer of a launch an empty list reads "Checking with the Mac…". What is typed and not sent is `magpieLink` in the saved place (below).
 
 ## The Library
 
@@ -1988,8 +1986,8 @@ Every lock tears the hierarchy down, so the app keeps a small note of where
 the person was (26 Sep 2026): the tab, the Menu section and the tab the Menu stood on (`menuHost`, `""` in an
 older file; while the Menu is in front `tab` is `menu`, so an older build still
 restores it), the Settings push (`push: "profile"`),
-the sheet trail, the link typed on the Magpie screen and not yet sent
-(`magpieLink`, `""` in an older file) and, per rung, the agent page and the text typed into it —
+the sheet trail, what is typed in Magpie's field and not yet sent
+(`magpieLink`, a link or a half-typed question; `""` in an older file) and, per rung, the agent page and the text typed into it —
 an agent reply, a card's touched editors with the revision they were typed
 against (`draftTouched` stops the reseed and `editRevision` is what Save
 quotes, so a card changed since is refused with the Mac's copy, never

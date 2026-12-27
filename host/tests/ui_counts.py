@@ -136,7 +136,8 @@ HELP_SITES = {
 #: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
 #: system's spinner, as the other redesigned pages do.
 #: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 18}
+#: Then to 17 (step 10c): History is one redesigned page and does the same.
+CHATTER_CALL_SITES = {"panel": 10, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

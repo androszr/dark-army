@@ -63,9 +63,9 @@ def test_a_link_is_queued_and_the_screen_refreshes_on_appear():
     assert "post(action: PhoneActions.magpieAdd" not in screen
     assert "client.enqueue(action: PhoneActions.magpieAdd" in screen
     assert "client.magpieRecent" in screen
-    # On appear and on the ten-second loop, beside the ask's own two; never
-    # `refreshNow`, whose spinner belongs to a person's pull.
-    assert screen.count("client.refreshAfterWrite()") == 4
+    # On appear, on the ten-second loop, on Check again and beside the ask's
+    # own two; never `refreshNow`, whose spinner belongs to a person's pull.
+    assert screen.count("client.refreshAfterWrite()") == 5
     assert "refreshNow" not in screen
     assert "10_000_000_000" in screen
     assert "Checking with the Mac" in screen

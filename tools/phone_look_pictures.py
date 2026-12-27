@@ -343,8 +343,34 @@ AGENT_SHEET_DRAWINGS = {
     "away": ("agents-agent-question",),
 }
 
+#: The same for `HistoryMagpiePicturesTests`, step 10c's History and Magpie.
+HISTORY_MAGPIE_DRAWINGS = {
+    "history-week": ("menu-history-week",),
+    "history-week-only": ("menu-history-week",),
+    "history-empty": ("menu-history-week",),
+    "history-month": ("menu-history-insights",),
+    "history-quarter": ("menu-history-insights",),
+    "history-day": ("menu-history-day",),
+    "history-counted": (),
+    "history-failed": ("menu-history-failed",),
+    "history-held-failed": ("menu-history-failed",),
+    "history-older-mac": ("menu-not-yet",),
+    "magpie": ("menu-magpie-send",),
+    "magpie-link": ("menu-magpie-send",),
+    "magpie-nearly-link": ("menu-magpie-send",),
+    "magpie-away": ("menu-magpie-send",),
+    "magpie-empty": ("menu-magpie-send",),
+    "magpie-question": ("menu-magpie-ask",),
+    "magpie-answer": ("menu-magpie-ask",),
+    "magpie-refused": ("menu-magpie-ask",),
+    "magpie-off": ("menu-magpie-unavailable",),
+    "usage-rows": ("menu-usage",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
+    "HistoryMagpiePicturesTests": (HISTORY_MAGPIE_DRAWINGS,
+                                   "History in one page and one field for Magpie, 10c"),
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
                                 "step 4b. The menu is the system's and is not drawn; "
                                 "its rows are checked by test"),
