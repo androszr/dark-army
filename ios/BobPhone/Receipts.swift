@@ -1255,12 +1255,21 @@ final class ReceiptLedger: ObservableObject {
             if case .queueItem = receipt.effect { return false }
             return landed(receipt.effect, in: snapshot)
         }
+        // A review at work may be a plain one: only a place in the merge line,
+        // a running merge or a merged card is Review & merge.
+        if receipt.action == PhoneActions.boardReviewMerge,
+           case .cardReviewRunning(let id, _) = receipt.effect {
+            return snapshot.board.cards.contains {
+                $0.id == id && ($0.reviewMergePlace > 0 || $0.reviewMergeRunning
+                                    || $0.mergeState == "merged")
+            }
+        }
         return goalMet(receipt.effect, in: snapshot)
     }
 
     /// `holdsUnsentWords`, and a card's save, whose title or prompt is typed
     /// too and which the Mac never took.
-    private static func holdsWords(_ receipt: Receipt) -> Bool {
+    static func holdsWords(_ receipt: Receipt) -> Bool {
         if receipt.holdsUnsentWords { return true }
         guard receipt.acceptedAt == 0 else { return false }
         return ["title", "summary", "prompt", "text", "answer"].contains {
@@ -1276,8 +1285,9 @@ final class ReceiptLedger: ObservableObject {
         }
         switch effect {
         case .cardLinked(let id):
-            return landed(effect, in: snapshot)
-                || ["in_progress", "done"].contains(card(id)?.column ?? "")
+            // An ended session, or the column alone, may be older than the
+            // press: only one at work now, or a place in line, answers it.
+            return card(id)?.isInFlight == true || card(id)?.queueState == "queued"
         case .cardReviewRunning(let id, _):
             guard let card = card(id) else { return false }
             return card.reviewRunning || card.reviewMergePlace > 0

@@ -117,6 +117,13 @@ def test_what_does_not_fit_is_counted_and_handed_over(server):  # noqa: F811
     assert len(fetched) % phone_board.LEAVE_STEP == 0
     # Oldest Prep first; Backlog outlasts it.
     assert {c["column_name"] for c in fetched} == {"prep"}
+    # Put back at the places the Mac names, the board is in its own order.
+    order = [c["id"] for c in board["cards"]]
+    assert len(left["places"]) == len(fetched)
+    for card, place in reversed(list(zip(fetched, left["places"]))):
+        order.insert(place, card["id"])
+    assert [i for i in order if i in ids] == [
+        c["id"] for c in state["board"]["cards"] if c["column_name"] != "done"]
     # The token follows a left-out card and nothing else.
     gone = {c["id"] for c in fetched}
     for card in state["board"]["cards"]:
@@ -141,6 +148,30 @@ def test_the_reads_answer_on_the_sealed_doors(server):  # noqa: F811
     # The full card carries the board's own row, before any shortening.
     _status, _ctype, raw = asyncio.run(srv._card_report_for("card=" + row["id"]))
     assert json.loads(raw)["listed"]["dependents_line"] == row["dependents_line"]
+
+
+def test_a_short_row_names_what_it_waits_for_and_when_it_was_made():
+    line = "Waits for Build the shed"
+    for met, want in ((False, line), (True, None)):
+        row = phone_board.short(_card(
+            1, "prep", dependency_line=line, created_at=5.0,
+            dependencies=[{"id": "w", "title": "Build the shed", "met": met}]))
+        assert row.get("dependency_line") == want
+        # Search's "This week" reads it.
+        assert row["created_at"] == 5.0
+
+
+def test_the_paired_bot_is_told_which_rows_are_shortened(server):  # noqa: F811
+    srv, _daemon, _ports = server
+    srv.state = lambda **_kw: _state()
+    _status, _ctype, raw = srv._state_answer({}, headless=True)
+    board = json.loads(raw)["board"]
+    assert board["shortened_note"] == phone_board.SHORTENED_NOTE
+    for card in board["cards"]:
+        assert card.get("shortened", False) is ("prompt" not in card), card["id"]
+    assert _reply_plain(json.loads(raw)) < relay.RELAY_FRAME_MAX_BYTES
+    _status, _ctype, raw = srv._state_answer({})
+    assert b"shortened" not in raw
 
 
 def test_how_far_the_board_gave_way_is_counted_once_a_day(server):  # noqa: F811
