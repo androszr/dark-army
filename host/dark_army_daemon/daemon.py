@@ -4300,95 +4300,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             entry["state"] = "idle"
             self._turn_settled(session_id)
             self._drop_card(session_id, "finished")
-        elif self._lead_route_stop(session_id, msg):
-            pass
-        elif self._ends_on_your_turn(session_id, msg):
-            logger.info("No %s card for %s — the turn asked nothing "
-                        "(your turn)", hook, session_id[:12])
-            entry["state"] = "idle"
-            entry["your_turn_at"] = time.time()
-            self._persist_sessions()
-        else:
+        elif not self._lead_route_stop(session_id, msg):
             self._raise_card(session_id, msg)
         if self._observers:
             self._notify_observers("on_notification_change",
                                    self._notification_snapshot())
         await self._wake_surfaces()
-
-    def _ends_on_your_turn(self, session_id: str, msg: dict) -> bool:
-        """Whether this Stop surely asked nothing and stops nobody's work, so
-        the row says "your turn" and no card is raised. Doubt is False: the
-        card (`docs/session-state-contract.md`, *A turn that asked nothing is
-        your turn*)."""
-        state = self._session_states.get(session_id) or {}
-        providers = {str(msg.get("provider") or ""),
-                     str(state.get("provider") or "")}
-        return (msg.get("hook") == "Stop"
-                and msg.get("asks_nothing") is True
-                and not msg.get("climbed")
-                and not providers & {"grok", "codex"}
-                and session_id not in self._grok_records
-                and session_id not in self._prompts_by_session()
-                and not self._questions.get(session_id)
-                and not self._run_unfinished(session_id, msg))
-
-    def _run_unfinished(self, session_id: str, msg: dict) -> bool:
-        """Whether this session is a run that stopped before its work was
-        over: a card's own run or planning run, or a review, merge or chore
-        run. Somebody must look at one, whatever its last words were. True
-        when the board cannot say."""
-        shown = getattr(self, "_board_state", None)
-        cards = shown.get("cards") if isinstance(shown, dict) else None
-        if not isinstance(cards, list):
-            return True
-        state = self._session_states.get(session_id) or {}
-        stamp = origin.parse(str(state.get("origin") or msg.get("origin") or ""))
-        by = str(stamp.get("by") or "")
-        if by not in ("", "adhoc", "card-start"):
-            return True
-        own = str(stamp.get("card_id") or "") if by == "card-start" else ""
-        found = not own
-        for card in cards:
-            done = card.get("column_name") == "done"
-            if own and str(card.get("id") or "") == own:
-                if not done:
-                    return True
-                found = True
-            if done:
-                continue
-            if ((card.get("session_id") == session_id
-                 and card.get("link_state") in _ACTIVE_CARD_LINKS)
-                    or (card.get("refine_session_id") == session_id
-                        and card.get("refine_state") in board.LIVE_RUN_STATES)):
-                return True
-        return not found
-
-    def _your_turn(self, session_id: str) -> bool:
-        """The last turn asked nothing and nothing has happened since: every
-        other event moves the state, so an old stamp is never read."""
-        return self._reads_your_turn(self._session_states.get(session_id) or {})
-
-    @staticmethod
-    def _reads_your_turn(state: dict) -> bool:
-        return (type(state.get("your_turn_at")) in (int, float)
-                and state.get("state") == "idle")
-
-    def _end_your_turn(self, session_id: str, outcome: str) -> None:
-        state = self._session_states.get(session_id)
-        if state is None:
-            return
-        held = self._your_turn(session_id)
-        at = state.pop("your_turn_at", None)
-        if not held:
-            return
-        try:
-            self.analytics().track("your_turn_ended", {
-                "outcome": outcome,
-                "seconds": max(0, int(round(time.time() - at))),
-                "card_run": str(origin.parse(str(state.get("origin") or ""))
-                                .get("by") or "").startswith("card-")})
-        except Exception:  # counting must never cost a hook
-            logger.debug("your_turn_ended not counted", exc_info=True)
 
     def _raise_card(self, session_id: str, msg: dict) -> None:
         # Stop and then Claude Code's own idle Notification both say "waiting
@@ -4654,7 +4571,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             else:
                 outcome = "person"
             self._drop_card(session_id, outcome)
-            self._end_your_turn(session_id, outcome)
         elif event == "subagent_start":
             # Defensive against hook-delivery reordering: if a "Waiting for
             # input" Stop/Notification card is already showing for this session,
@@ -4895,9 +4811,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if hook not in PARKED_CARD_HOOKS:
             return "", False
         if hook == "Stop" and session_id in self._session_states:
-            # A turn that asked in plain words is not held past
-            # `PARK_MAX_SECONDS` for the test line (`_in_test_line`): a real
-            # wait outranks it.
+            # A turn that clearly asked: read by `_asked_person`,
+            # `_staff_asks` and `_still_released`.
             entry = self._session_states[session_id]
             if msg.get("asks_person") is True:
                 entry["turn_asked"] = True
@@ -4936,12 +4851,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # unless the turn also asks something the card does not say.
             or (self._verdict_given(session_id)
                 and not self._asked_person(session_id))
-            # The reminder a minute after a turn that asked nothing, or after
-            # a compaction of one that was settled. Never a Stop.
-            or (hook == "Notification" and (
-                self._your_turn(session_id)
-                or (self.__dict__.get("_settled_turns", {})
-                    .get(session_id) or {}).get("compacted") is True))
+            # The reminder after a compaction of a turn that was settled.
+            or (hook == "Notification"
+                and (self.__dict__.get("_settled_turns", {})
+                     .get(session_id) or {}).get("compacted") is True)
             # A turn whose closing words are a `## Work done` report with no
             # `bob-tldr` is finished, waiting on nobody.
             or self._finished_quietly(session_id, msg))
@@ -4987,8 +4900,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 out = subagent_watch.helpers_out(
                     sorted(state.get("subagents") or ()),
                     state.get("subagent_event_at"), transcript, spawns,
-                    catch_up=True, park_max=SUBAGENT_PARK_MAX_SECONDS,
-                    in_line=lambda: self._in_test_line(state))
+                    catch_up=True, park_max=SUBAGENT_PARK_MAX_SECONDS)
                 named = spawns.names(transcript)
             except Exception:  # a reader must never cost a card
                 logger.debug("helpers_out failed", exc_info=True)
@@ -5047,34 +4959,24 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         tail per pending task, once per Stop, and only when the first three
         rungs found nothing to park on.
 
-        Past `PARK_MAX_SECONDS` a task still holds its session, up
-        to `LINE_PARK_MAX_SECONDS`, only while the session's own run is in
-        the test line now (`_in_test_line`). `state` as in
-        `_async_subagent_reason`.
+        `state` as in `_async_subagent_reason`.
         """
         if state is None:
             state = self._session_states.get(session_id)
         if not state:
             return ""
-        path = state.get("transcript_path", "")
-        running = background_watch.running_tasks(path)
-        where = "running"
-        if not running and path and self._in_test_line(state):
-            running = background_watch.running_tasks(
-                path, ceiling=background_watch.LINE_PARK_MAX_SECONDS)
-            where = "in the test line"
+        running = background_watch.running_tasks(
+            state.get("transcript_path", ""))
         if not running:
             return ""
         state["async_park_at"] = time.monotonic()
-        return f"{len(running)} background task(s) still {where}"
+        return f"{len(running)} background task(s) still running"
 
     @staticmethod
     def _in_test_line(state: Optional[dict]) -> bool:
         """Whether a run this session's process started stands in the test
-        line, or runs from it (`suite_line.in_line`). No pid is no proof, and
-        a turn that ended on a question is never held by it."""
-        if (state or {}).get("turn_asked"):
-            return False
+        line, or runs from it (`suite_line.in_line`). No pid is no proof. Asked
+        only of a call still open (`_in_tool_call`), never of an ended turn."""
         try:
             return suite_line.in_line((state or {}).get("pid"))
         except Exception:  # a reader must never cost a card
@@ -5086,8 +4988,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """The closed word for what a parked reason was about."""
         if "subagent" in parked:
             return "helper"
-        if "test line" in parked:
-            return "line"
         return "task" if "background task" in parked else "other"
 
     def _keep_parked_turn(self, session_id: str, msg: dict,
@@ -5204,7 +5104,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             record["mark"], parked = await asyncio.get_running_loop(
                 ).run_in_executor(None, self._released_look, sid, look,
                                   record.get("mark"))
-            if self._held_on(parked) not in ("helper", "task", "line"):
+            if self._held_on(parked) not in ("helper", "task"):
                 continue
             if (released.get(sid) is not record
                     or not self._still_released(sid, record)):
@@ -5237,7 +5137,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 and self._active_notifications.get(sid) is record["msg"]
                 and state.get("state") == record["raised_state"]
                 and time.monotonic() - record["raised"]
-                <= background_watch.LINE_PARK_MAX_SECONDS)
+                <= background_watch.PARK_MAX_SECONDS)
 
     def _released_look(self, sid: str, state: dict,
                        before) -> "tuple[tuple, str]":
@@ -5247,8 +5147,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         a copy."""
         path = str(self._claude_transcript(sid) or "")
         helpers = ss._subagents_dir(path)
-        line = str(suite_line.lock_path())
-        files = [path, line, line + ".2", line + ".queue"]
+        files = [path]
         try:
             files += sorted(str(p) for p in helpers.glob("*.jsonl")) \
                 if helpers is not None else []
@@ -8707,8 +8606,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # non-parked stop takes it away.
         if not step.parked:
             self._drop_parked_turn(session_id)
-        if not (step.quiet and step.hook == "Notification"):
-            entry.pop("your_turn_at", None)
         if step.quiet:
             self._turn_settled(session_id)
         elif not step.parked and step.hook in ("Stop", "StopFailure"):
@@ -9740,8 +9637,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # person yet, so it is never evicted while routed.
         if state.get("with_who"):
             return True
-        # Your turn: a chat the person has not answered is not forgotten.
-        if self._reads_your_turn(state) or self._staff_asks(sid, state):
+        # A staff chat that asked in words is not forgotten.
+        if self._staff_asks(sid, state):
             return True
         if ((state.get("provider") == "grok" or sid in self._grok_records)
                 and self._questions.get(sid)):
@@ -11701,7 +11598,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 "current_tool": st.get("tool_name", ""),
                 "ask_note": st.get("ask_note", ""),
                 "with_who": str(st.get("with_who") or ""),
-                "your_turn": self._your_turn(sid),
                 "_staff_asks": self._staff_asks(sid, st),
                 "idle_seconds": max(0.0, now - st.get("last_event", now)),
                 "quiet_since": _quiet_stamp(st.get("last_event")),
@@ -12445,9 +12341,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                     (self._session_states.get(sid) or {}).get(
                         "subagent_event_at"),
                     str(transcript or ""), spawns,
-                    park_max=SUBAGENT_PARK_MAX_SECONDS,
-                    in_line=lambda sid=sid: self._in_test_line(
-                        self._session_states.get(sid)))
+                    park_max=SUBAGENT_PARK_MAX_SECONDS)
                 if ids != live:
                     stub = {**stub, "subagents": len(ids), "subagent_ids": ids}
                 parsed.append((stub, transcript, stats))
@@ -13030,10 +12924,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             if (with_who and sid not in open_prompt_sids
                     and stub["_category"] == "sleeping"):
                 entry["with_who"] = with_who
-            your_turn = entry.pop("your_turn", False)
-            if (your_turn and sid not in open_prompt_sids
-                    and stub["_category"] == "sleeping"):
-                entry["your_turn"] = True
             out[stub["_category"]].append(entry)
             names_shown[sid] = name
             if isinstance(entry.get("started_at"), (int, float)):
@@ -13093,7 +12983,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             and not e.get("goal_pilot")
             # Its question is with a Lead or the Chief Agent: not finished.
             and not e.get("with_who")
-            and not e.get("your_turn")
             and FINISHED_IDLE_GRACE_SECONDS < e.get("idle_seconds", 0) <= FINISHED_RETENTION_SECONDS
         ]
         if promoted:
@@ -16278,7 +16167,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         "session_id", "state", "subagents", "subagent_ids", "pid", "project",
         "cwd", "provider", "kind", "agent_activity", "cli_name",
         "ask_note", "tab_gone", "_category", "with_who",
-        "your_turn",
     )
 
     def _structural_key(self, stubs: list[dict]) -> tuple:

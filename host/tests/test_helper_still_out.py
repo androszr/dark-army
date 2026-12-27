@@ -628,20 +628,17 @@ def test_a_card_decision_reads_the_whole_parent(world, monkeypatch):
     assert spawns.running(str(world.parent), catch_up=True) == ["a1"]
 
 
-# --- the test line, and a card taken back -------------------------------------
+# --- the ceiling, and a card taken back -----------------------------------------
 
-HOUR = background_watch.PARK_MAX_SECONDS
-FOUR = background_watch.LINE_PARK_MAX_SECONDS
+CEILING = background_watch.PARK_MAX_SECONDS
 
 
-@pytest.mark.parametrize("age, in_line, raised", [
-    (HOUR + 600, True, False),
-    (HOUR + 600, False, True),      # hung, and not in the line
-    (FOUR + 60, True, True),        # the line's own end
-])
 @pytest.mark.parametrize("whose", ["own", "helper"])
-def test_line_a_run_past_the_hour_holds_only_while_it_is_there(
-        world, monkeypatch, whose, age, in_line, raised):
+def test_a_run_past_the_ceiling_never_holds_an_ended_turn(
+        world, monkeypatch, whose):
+    """Not even in the test line: a turn that failed or asked in another
+    language would wait there unseen."""
+    age = CEILING + 600
     at = time.time() - age
     launch = _bg("bg1", world.output(), at=at)
     if whose == "own":
@@ -651,17 +648,10 @@ def test_line_a_run_past_the_hour_holds_only_while_it_is_there(
         world.child(launch, ENDED, age=age)
         world.say(_note("a1", parked=True))
     monkeypatch.setattr(BobDaemon, "_in_test_line",
-                        staticmethod(lambda state: in_line))
+                        staticmethod(lambda state: True))
     d = _daemon(world, pid=500)
     _send(d, _msg())
-    assert _raised(d) is raised
-    if not raised:
-        # It leaves the line (a run that ended or hung): the wait is told.
-        monkeypatch.setattr(BobDaemon, "_in_test_line",
-                            staticmethod(lambda state: False))
-        _release_now(monkeypatch)
-        _recheck(d, 2)
-        assert _raised(d)
+    assert _raised(d)
 
 
 def _taken_back_world(world, monkeypatch, between=None, asks=False):
@@ -684,10 +674,6 @@ def test_withdrawn_never_when_the_turn_asked(world, monkeypatch):
     one that asked is not taken back."""
     d = _taken_back_world(world, monkeypatch, asks=True)
     assert _raised(d)
-    monkeypatch.setattr("dark_army_daemon.suite_line.in_line",
-                        lambda pid: True)
-    assert d._in_test_line({"pid": 5}) is True
-    assert d._in_test_line(d._session_states["s"]) is False
 
 
 def test_withdrawn_when_the_work_is_seen_again(world, monkeypatch):
@@ -752,18 +738,14 @@ def test_withdrawn_is_never_a_card_a_later_event_raised(world, monkeypatch,
     assert seen["card"] is not None or seen["state"] == "waiting"
 
 
-@pytest.mark.parametrize("whose", ["own", "helper", "line"])
+@pytest.mark.parametrize("whose", ["own", "helper"])
 def test_after_compact_a_held_turn_is_still_watched(world, monkeypatch, whose):
     """Held on a command or a helper, compacted, reminded: nothing is said
     while it runs, and its silent death is."""
-    line = {"in": whose == "line"}
-    monkeypatch.setattr(BobDaemon, "_in_test_line",
-                        staticmethod(lambda state: line["in"]))
     if whose == "helper":
         _parked_helper(world)
     else:
-        at = time.time() - (HOUR + 600 if whose == "line" else 0)
-        world.say(_bg("bg1", world.output(), at=at)
+        world.say(_bg("bg1", world.output(), at=time.time())
                   .replace('"isSidechain": true, ', ""))
     d = _daemon(world)
     d._analytics = tracker = _Tracker()
@@ -777,10 +759,9 @@ def test_after_compact_a_held_turn_is_still_watched(world, monkeypatch, whose):
     d._evict_stale_sessions()
     assert "s" in d._session_states
     _release_now(monkeypatch)
-    line["in"] = False
     if whose == "own":
         world.output(exited=True)
-    elif whose == "helper":
+    else:
         world.say(_note("a1", parked=False))
     _recheck(d, 3)
     assert _raised(d)

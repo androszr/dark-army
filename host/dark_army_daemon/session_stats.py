@@ -1485,8 +1485,8 @@ def quiet_report(text) -> bool:
     return True
 
 
-#: What a closing message says when it wants something of the person. The
-#: lists only ever add alarms: anything they cannot tell reads as asking.
+#: What a closing message says when it wants something of the person. It
+#: never makes a turn quiet: anything it cannot tell reads as not asking.
 _ASK_RE = re.compile(
     r"[?\uff1f]"
     r"|\b(?:shall|should|may|can|could) (?:i|we)\b|\b(?:do|would) you\b"
@@ -1524,58 +1524,6 @@ _ORDER_RE = re.compile(
     r"(?=`|(?:the|an?|it|this|that|these|those|them|your|one|each|both|me|us|on|off"
     r"|in|at|to|into|out|up|again|for|whether|if|how|which|what|with|yes|no|any"
     r"|all)\b))", re.I | re.M)
-#: Work that failed, was refused or stopped short: somebody must hear of it.
-_STOPPED_RE = re.compile(
-    r"\bcould(?:n['\u2019]t| not)\b|\b(?:un|not |n['\u2019]t )able to\b"
-    r"|\bi can(?:['\u2019]t|not| not)\b|\bstuck\b|\bblocked\b|\bgave up\b"
-    r"|\bcan(?:['\u2019]t|not| not) (?:continue|go on|proceed)\b"
-    r"|(?<!\b0 )(?<!\bno )(?<!\bnone )(?<!\bnothing )(?<!\bnever )(?<!\bthat )"
-    r"(?<!\bwhich )(?<!\bhad )(?<!\bif )\bfailed\b|\bstill fails?\b"
-    r"|\b(?:still|is|are|keeps?) (?:failing|broken|missing|red)\b"
-    r"|\b(?:was|were|been|is|are|got) (?:refused|denied|rejected|cut off)\b"
-    r"|\b(?:refused|denied|rejected) (?:to|the|it|my|me|this|access)\b"
-    r"|\b(?:permission|access) denied\b"
-    r"|(?<!\bno )(?<!\bnever )\b(?:crashed|aborted|timed out|ran out|unfinished"
-    r"|incomplete|unauthori[sz]ed)\b"
-    r"|\b(?:with|hit|got|threw|returned|gives|shows|are|is) "
-    r"(?:an? |some |[1-9]\d* )(?:\w+ )?(?:errors?|failures?)\b"
-    r"|(?:\bnot|n['\u2019]t)(?: yet| been){0,2} (?:fix|finish|complet|succeed|solv"
-    r"|resolv|work|pass|compil|done|ready)\w*"
-    r"|\bi(?:['\u2019]ve| have)? (?:stopped|paused)\b"
-    r"|\bstopped (?:there|here|short|before|because)\b"
-    r"|\b(?:remains?|left) (?:undone|unfixed|to do)\b", re.I)
-#: Words that mean the work is finished. The last sentence must hold one, or
-#: be a harmless remark: what follows a finished word is often the request.
-_DONE_RE = re.compile(
-    r"\b(?:done|finished|fixed|completed?|passe[sd]|pass|built|added|updated"
-    r"|changed|replaced|merged|committed|pushed|saved|written|wrote|created"
-    r"|removed|deleted|renamed|moved|installed|deployed|published|shipped"
-    r"|restarted|checked|tested|verified|corrected|works"
-    r"|(?:is|are) (?:now )?(?:open|live|in place))\b", re.I)
-#: Negatives that hide nothing, set aside before `_WARNING_RE` reads.
-_HARMLESS_RE = re.compile(
-    r"\bnothing else (?:was |is |has |needed )?(?:changed|touched|moved|to do)\b"
-    r"|\bi (?:did not|didn['\u2019]t|have not|haven['\u2019]t) (?:touch|change)\w*\b"
-    r"|\b(?:no|0|zero|without)(?: any)? (?:failures?|failed|errors?|warnings?"
-    r"|problems?|conflicts?|skipped)\b"
-    r"|\bno longer\b|\bnothing (?:is )?needed from you\b"
-    r"|\byou (?:do not|don['\u2019]t) need to do anything\b", re.I)
-#: In the last paragraph any of these makes it call, whatever stands around
-#: it: a limit, a negative, a condition, unfinished work, a choice, or the
-#: reader named. The closing words must be plain facts about finished work.
-_WARNING_RE = re.compile(
-    r"\b(?:but|however|except|although|though|unless|instead"
-    r"|needs?|needed|requires?|required|wait(?:s|ing)?|until|once|if|whether"
-    r"|options?|or|either|manual(?:ly)?|by hand|humans?|someone|somebody|person"
-    r"|remain(?:s|ing)?|left|pending|still|yet|so far|for now|later|tomorrow|next"
-    r"|half|part(?:ly|ially)?|first|second|some|most|almost|nearly|rest"
-    r"|not|cannot|no|none|nothing|never|neither|nor|without|unable|only"
-    r"|will|would|should|could|can|may|might|must|has to|have to|to be"
-    r"|being|running"
-    r"|you|your|yours)\b|n['\u2019]t\b|['\u2019]ll\b", re.I)
-_SENTENCE_RE = re.compile(r"(?<=[.!:;])[*_)]* +")
-#: A letter outside plain English: the phrases cannot read another language.
-_FOREIGN_RE = re.compile(r"(?![a-z])[^\W\d_]", re.I)
 #: A Lead's question to the Chief Agent (`chief.ASK_MARKER`) is not the person's.
 _FOR_CHIEF_RE = re.compile(
     r"^[ \t>*_#]{0,12}question for the chief agent\b", re.I | re.M)
@@ -1617,43 +1565,10 @@ def _wants(said) -> bool:
     return bool(_ASK_RE.search(" ".join(said.split())) or _ORDER_RE.search(said))
 
 
-def _ends_finished(said) -> bool:
-    """The last paragraph warns of nothing and its last sentence says the
-    work is finished."""
-    last = " ".join(said.rpartition("\n\n")[2].split())
-    if _WARNING_RE.search(_HARMLESS_RE.sub(" ", last)):
-        return False
-    line = said.rpartition("\n")[2]
-    end = _SENTENCE_RE.split(line)[-1]
-    return bool(_DONE_RE.search(end) or (_HARMLESS_RE.search(end)
-                                         and _DONE_RE.search(last)))
-
-
-def asks_nothing(text) -> bool:
-    """Whether a turn's last message reads as finished work that wants nothing
-    of the person, so the row says "your turn" and no card is raised.
-
-    Three parts, all needed: nothing in it asks, waits, needs, orders or
-    reports a failure; its last paragraph holds no warning word
-    (`_WARNING_RE`); and its last sentence itself says the work is finished
-    (`_ends_finished`). All other messages are False and call the person, most
-    explanations and progress lines too. It is a reading of words, not a
-    proof: a request worded as a finished fact still reads as quiet.
-    `NOTIFY_SCRIPT` holds a copy, pinned by the table in
-    `test_stop_quiet_verdict.py`."""
-    if (not isinstance(text, str) or _TLDR_RE.search(text)
-            or _ACTIONS_RE.search(text)):
-        return False
-    said = _plain_words(text)
-    return (_ends_finished(said) and not _wants(said)
-            and not _STOPPED_RE.search(" ".join(said.split()))
-            and not _FOREIGN_RE.search(said))
-
-
 def asks_person(text) -> bool:
     """Whether the message clearly asks the person: a marker, a question mark,
     an asking phrase or an order, and no question to the Chief Agent. Doubt is
-    False, the other way round from `asks_nothing`; same copy, same table."""
+    False. `NOTIFY_SCRIPT` holds a copy, pinned by `test_stop_quiet_verdict.py`."""
     if not isinstance(text, str) or _FOR_CHIEF_RE.search(text):
         return False
     return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)

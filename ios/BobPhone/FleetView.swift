@@ -455,8 +455,7 @@ struct FleetView: View {
             waited: AskRules.waited(since: member.waitingSince, now: now),
             left: AgentsRules.timeLeft(remainingSeconds: estimate?.remainingSeconds,
                                        over: estimate?.over ?? false),
-            running: AskRules.waited(since: agent.startedAt ?? 0, now: now),
-            yourTurn: agent.yourTurn)
+            running: AskRules.waited(since: agent.startedAt ?? 0, now: now))
         // Until the Mac confirms a press, the row wears the queue's word.
         if let mark = client.queueMark(for: agent.sessionId) {
             end = AgentsRules.EndWord(words: Receipt.spoken(mark: mark))
