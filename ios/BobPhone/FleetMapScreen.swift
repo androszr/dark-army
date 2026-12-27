@@ -414,7 +414,7 @@ struct FleetMapScreen: View {
                     Text(note.isEmpty ? " " : note)
                         .font(Theme.mono(11))
                         .foregroundStyle(key == "in_progress" && plan.laneNoteFull
-                                         ? Theme.attention : Theme.subtle)
+                                         ? Theme.attention : Theme.muted)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                 }
