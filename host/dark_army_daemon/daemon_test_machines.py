@@ -391,7 +391,7 @@ class MachineDesk:
                     "checks": self.checks.get(key, []) + list(
                         self.notes.get(key, {}).values()),
                     "job": {k: job[k] for k in ("kind", "percent", "words", "since")}
-                    if job and job["kind"] != "check" else None,
+                    if job else None,
                     "hour": list(watch.hour) if watch else []})
             return {"machines": machines, "leftovers": list(self.leftovers), "runs": [
                 {**r, "title": titles.get(r["card"], "")} for r in self.rows[-30:]]}

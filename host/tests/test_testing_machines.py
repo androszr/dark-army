@@ -14,6 +14,7 @@ import stat
 import subprocess
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -22,6 +23,7 @@ from dark_army_daemon import daemon_test_machines as dtm
 from dark_army_daemon import machine_link as link
 from dark_army_daemon.api_server import ApiServer, _Request
 
+REPO = Path(__file__).resolve().parents[2]
 REAL_KEY = dtm.make_key
 BLOB = b"\0\0\0\x0bssh-ed25519\0\0\0 " + bytes(range(32))
 KEY = base64.b64encode(BLOB).decode()
@@ -130,8 +132,11 @@ async def test_trust_every_step_from_the_address_to_the_first_run(desk):
     assert known.read_text() == "%s ssh-ed25519 %s\n" % (key, KEY)
     assert stat.S_IMODE(known.stat().st_mode) == 0o600
     assert not (await press("set", key, changes={"on": True}))[0]
-    for action, step in (("check", "prepare"), ("prepare", "trial"), ("trial", "done")):
-        assert (await press(action, key))[0]
+    assert (await desk.act("test_machine_check", {"id": key}))[0]
+    [going] = desk.page()["machines"]  # a window opened now can tell
+    assert (going["job"]["kind"], going["checks"]) == ("check", [])
+    for action, step in (("", "prepare"), ("prepare", "trial"), ("trial", "done")):
+        assert (await press(action, key))[0] or not action
         assert desk.machines[0]["step"] == step
     [row] = desk.page()["machines"]
     assert row["on"] and row["cores"] == 10 and row["runs_most"] == 2 and row["job"] is None
@@ -224,6 +229,14 @@ async def test_remove_takes_the_key_and_says_what_is_left_there(desk):
     assert (await desk.act("test_machine_check", {"id": key}))[1] == dtm.GONE
 
 
+def _shape(value, at: str) -> set:
+    """Every name in it, with where it is."""
+    if isinstance(value, list):
+        return {at}.union(*(_shape(row, at) for row in value))
+    return {at}.union(*(_shape(v, "%s.%s" % (at, k)) for k, v in value.items())) \
+        if isinstance(value, dict) else {at}
+
+
 @pytest.mark.asyncio
 async def test_section_a_run_there_and_nothing_private(desk):
     key = await _ready(desk)
@@ -235,6 +248,7 @@ async def test_section_a_run_there_and_nothing_private(desk):
     [row] = desk.section["machines"]
     assert row["state"] == "testing"
     assert (row["runs"][0]["title"], row["runs"][0]["percent"]) == ("A card", 40)
+    seen = _shape(desk.section, "section")
     os.close(fd)
     line = json.dumps({"pid": os.getpid(), "front": True, "since": 7})
     with open(desk.lock, "w+") as here:  # its line alone says nothing: the lock does
@@ -245,6 +259,7 @@ async def test_section_a_run_there_and_nothing_private(desk):
         fcntl.flock(here, fcntl.LOCK_EX)
         desk.refresh()
         assert [r["kind"] for r in desk.section["here"]["runs"]] == ["merges"]
+        seen |= _shape(desk.section, "section")
     before = desk.section["serial"]
     link.add_row(desk.folder, machine=key, kind="cards", card="0123abcd", result="passed",
                  seconds=130)
@@ -252,6 +267,15 @@ async def test_section_a_run_there_and_nothing_private(desk):
     [row] = desk.section["machines"]
     assert (row["state"], row["last"]["result"]) == ("unknown", "passed")
     assert desk.section["serial"] == before + 1
+    # What the panel's tests read is what is really sent, name for name.
+    # The page repeats a machine's row of the section, which nobody reads there.
+    desk._note(key, "trial", True, "Good")
+    page = desk.page()
+    page["machines"] = [{k: v for k, v in m.items() if k == "id" or k not in row}
+                        for m in page["machines"]]
+    seen |= _shape(desk.section, "section") | _shape(page, "page")
+    fixture = json.loads((REPO / "panel/Tests/Fixtures/test-machines.json").read_text())
+    assert seen == _shape(fixture["section"], "section") | _shape(fixture["page"], "page")
     told = json.dumps(desk.section) + json.dumps(desk.events)
     for private in ("air.local", KEY, SEEN, "PRIVATE", str(desk.folder), "known_hosts"):
         assert private not in told

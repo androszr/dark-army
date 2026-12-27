@@ -189,6 +189,7 @@
 "BobPanelTests.SettingsWindowTests/testAJumpClearsItsOwnMarkAndANewerJumpKeepsItsOwn": 0.2,
 "BobPanelTests.SettingsWindowTests/testAMovedWindowKeepsItsFrameAcrossACloseAndAPresent": 0.1,
 "BobPanelTests.SettingsWindowTests/testCommandZUndoesFromTheEmptySearchFieldAndNotFromTypedText": 2.5,
+"BobPanelTests.TestMachinesTests/testTheTileThePageAndTheSheetAreDrawnWhole": 15.9,
 "BobPanelTests.ThemeLightTests/testTheFullSizePictureInALightWindowIsDark": 0.8,
 "BobPanelTests.ThemeLightTests/testTheTerminalInALightWindowIsDark": 0.9,
 "BobPanelTests.WindowFixRuleTests/testAQuitWaitsForAHeldPressToGoAndNoLonger": 0.2,

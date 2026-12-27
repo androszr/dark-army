@@ -1305,6 +1305,11 @@ def swift_time(root, suite, lines, base):
     """The time rule on a green Swift run: `(red, lines)`."""
     if not (Path(root) / BUDGET).is_file():
         return False, []
+    try:
+        if not _at(root, base, BUDGET):  # the limits begin with this change
+            return False, []
+    except Unreadable:
+        return True, ["test budget: the change could not be read"]
     tests, classes, _ = swift_run(lines)
     before, after = {}, {}
     try:

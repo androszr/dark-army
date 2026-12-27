@@ -374,6 +374,8 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
     for took, red in (("0.300", False), ("2.000", True)):
         lines = ["panel class: K 1.000 1", "panel class: S %s 1" % took]
         assert sb.swift_time(repo, "panel", lines, "base")[0] is red
+    monkeypatch.delitem(BASE, "host/tests/budget/budget.json")  # the first one
+    assert sb.swift_time(repo, "panel", lines, "base") == (False, [])
 
 
 def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):

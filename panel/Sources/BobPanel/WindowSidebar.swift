@@ -20,7 +20,7 @@ struct WindowSidebar: View {
     /// The room left above the first row for the window's three buttons, in
     /// logical points.
     let topInset: CGFloat
-    /// Go to one of the seven views.
+    /// Go to one of the eight views.
     let onPlace: (WindowPlace) -> Void
     /// Show a Lead, Support or Chief conversation (a tab id, `""` main).
     let onAgent: (WindowPlace, String) -> Void
@@ -107,7 +107,7 @@ struct WindowSidebar: View {
             }
             VStack(alignment: .leading, spacing: rowGap) {
                 heading("More")
-                ForEach([WindowPlace.autopilot, .history], id: \.self) {
+                ForEach([WindowPlace.autopilot, .history, .testMachines], id: \.self) {
                     placeRow($0)
                 }
             }
