@@ -36,12 +36,15 @@ struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
 /// The ground every one-line row stands on: its height, its inset, its fill
 /// and the hairline under it.
 struct BoardLineGround<Fill: View>: ViewModifier {
+    /// A row of several lines is as tall as they are.
+    var tall = false
     @ViewBuilder var fill: Fill
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 6)
-            .frame(height: BoardCardView.lineHeight)
+            .frame(minHeight: BoardCardView.lineHeight,
+                   maxHeight: tall ? nil : BoardCardView.lineHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { fill }
             .overlay(alignment: .bottom) {

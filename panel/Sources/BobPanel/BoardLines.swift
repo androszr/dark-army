@@ -211,6 +211,7 @@ struct BoardProjectLine: View {
 
     private var folders: some View {
         Toggle("Separate folders", isOn: foldersOn)
+            .accessibilityLabel("Separate folders")
             .toggleStyle(.switch)
             .controlSize(.small)
             .tint(Look.accent)

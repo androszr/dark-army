@@ -575,7 +575,7 @@ struct DeployBranchLine: View {
             Group {
                 if stacked { tall } else { wide }
             }
-            .modifier(BoardLineGround { CardHoverFill(pointer: pointer, always: armed) })
+            .modifier(BoardLineGround(tall: stacked) { CardHoverFill(pointer: pointer, always: armed) })
             .onHover { pointer.note($0) }
             Group {
                 if offered && armed {

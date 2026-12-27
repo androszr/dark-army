@@ -240,9 +240,12 @@ struct WindowToolbar: View {
     }
 
     private var label: some View {
-        LookPillView(pill: LookPill(kind: Self.pill(link: client.link, needs: needs),
-                                    chevron: !client.link.isSilent && needs > 0,
-                                    action: onLabel))
+        let pill = LookPill(kind: Self.pill(link: client.link, needs: needs),
+                            chevron: !client.link.isSilent && needs > 0, action: onLabel)
+        return ViewThatFits(in: .horizontal) {
+            LookPillView(pill: pill)
+            if compact { LookPillView(pill: pill, short: true) }
+        }
             .popover(isPresented: $listShown, arrowEdge: .bottom) { list() }
     }
 

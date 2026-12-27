@@ -167,6 +167,13 @@ struct LookPill {
 
 struct LookPillView: View {
     let pill: LookPill
+    /// The count alone, where the words have no room; spoken in full.
+    var short = false
+
+    private var words: String {
+        if short, case .needsYou(let count) = pill.kind { return "\(count)" }
+        return pill.words
+    }
 
     var body: some View {
         let shape = Capsule(style: .continuous)
@@ -175,7 +182,7 @@ struct LookPillView: View {
                 Image(systemName: pill.symbol)
                     .foregroundStyle(pill.symbolInk)
                     .accessibilityHidden(true)
-                Text(pill.words)
+                Text(words)
                     .foregroundStyle(pill.tint == .needsYou ? Look.needsFillInk : Look.text)
                 if pill.chevron {
                     Image(systemName: "chevron.down")
