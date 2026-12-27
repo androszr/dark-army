@@ -6,18 +6,24 @@ struct OutcomeEditor: View {
     /// The draft, staged files and staging count (`CardEditorState`): a
     /// keystroke publishes this object, not `BoardState`.
     @ObservedObject var editor: CardEditorState
+    @ObservedObject var model: CardWindowModel
     let card: BoardCard
+    /// The objective's boxes stand in the form; what was recorded and the
+    /// decision stand on Summary.
+    enum Part { case objective, reading }
+    let part: Part
 
-    init(client: DaemonClient, state: BoardState, card: BoardCard) {
+    init(client: DaemonClient, state: BoardState, model: CardWindowModel,
+         card: BoardCard, part: Part) {
         _client = ObservedObject(wrappedValue: client)
         _state = ObservedObject(wrappedValue: state)
-        _editor = ObservedObject(wrappedValue: state.editor)
+        _editor = ObservedObject(wrappedValue: model.editor)
+        _model = ObservedObject(wrappedValue: model)
         self.card = card
+        self.part = part
     }
     @State private var requests = OutcomeRequestState()
     private var report: OutcomeReport? { requests.report }
-    @State private var evidence = ""
-    @State private var reason = ""
     @State private var note = ""
     @State private var key = UUID().uuidString
     @State private var lastFetch = Date.distantPast
@@ -26,7 +32,7 @@ struct OutcomeEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let report, report.available {
+            if let report, report.available, part == .objective {
                 labelled("Who benefits", "Who benefits", $editor.draft.outcome.beneficiary, lines: 1...4)
                 labelled("Intended benefit", "Intended benefit", $editor.draft.outcome.intendedBenefit, lines: 2...8)
                 labelled("Success criterion", "Success criterion", $editor.draft.outcome.successCriterion, lines: 2...8)
@@ -35,6 +41,7 @@ struct OutcomeEditor: View {
                     Toggle("Confirm objective change and remove current acceptance", isOn: $editor.draft.confirmOutcomeScopeChange)
                         .clickable()
                 }
+            } else if let report, report.available {
                 Text("Save the objective before recording a decision. Done and Reviewed do not accept an outcome.")
                     .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -51,14 +58,14 @@ struct OutcomeEditor: View {
                     }
                     .clickable()
                 }
-                labelled("Evidence of success", "Required to accept", $evidence, lines: 2...8)
+                labelled("Evidence of success", "Required to accept", $model.outcomeEvidence, lines: 2...8)
                 Button("Accept outcome") { Task { await decide(accept: true) } }
                     .clickable()
-                    .disabled(evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
-                labelled("Reason for revision", "Required to request a revision", $reason, lines: 2...8)
+                    .disabled(model.outcomeEvidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
+                labelled("Reason for revision", "Required to request a revision", $model.outcomeReason, lines: 2...8)
                 Button("Request revision") { Task { await decide(accept: false) } }
                     .clickable()
-                    .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
+                    .disabled(model.outcomeReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draftMatches || hasObjectiveEdits)
                 Text("These decisions change no column and start no work.")
                     .font(Theme.Text.meta.prose()).foregroundStyle(Theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -66,7 +73,7 @@ struct OutcomeEditor: View {
             if !note.isEmpty { Text(note).foregroundStyle(Theme.attention).fixedSize(horizontal: false, vertical: true) }
         }
         .font(Theme.Text.body.prose())
-        .disabled(state.outcomeSaving)
+        .disabled(model.saving)
         .task(id: "\(card.id)-\(card.outcomeRevision)") { await load() }
         .onChange(of: client.snapshot.generatedAt) { _, _ in
             if Date().timeIntervalSince(lastFetch) >= 30 { Task { await load() } }
@@ -94,35 +101,33 @@ struct OutcomeEditor: View {
         let wanted = card.id
         let request = requests.begin(cardId: wanted, revision: currentRevision, offset: offset)
         guard let fresh = await client.outcomeReport(cardId: wanted, offset: request.offset),
-              !Task.isCancelled, state.editing == wanted,
-              requests.apply(fresh, request: request, currentCardId: state.editing ?? "",
+              !Task.isCancelled,
+              requests.apply(fresh, request: request, currentCardId: wanted,
                              currentRevision: currentRevision) else { return }
-        state.applyOutcomeReport(fresh, cardId: wanted,
-                                 expectedRevision: max(request.revision, fresh.card?.revision ?? 0))
+        model.applyOutcomeReport(fresh, expectedRevision: max(request.revision, fresh.card?.revision ?? 0))
     }
 
     private func decide(accept: Bool) async {
-        guard !state.outcomeSaving, draftMatches, !hasObjectiveEdits else { return }
-        state.outcomeSaving = true
-        defer { state.outcomeSaving = false }
+        guard !model.saving, draftMatches, !hasObjectiveEdits else { return }
+        model.saving = true
+        defer { model.saving = false }
         let wanted = card.id
         let submittedRevision = editor.draft.outcomeRevision
         requests.invalidate(cardId: wanted, revision: submittedRevision)
         let reply = await client.outcomeWrite(
             action: accept ? "board_accept_outcome" : "board_request_revision", cardId: wanted,
             fields: ["expected_outcome_revision": String(submittedRevision),
-                     "request_key": key, "evidence": accept ? evidence : reason])
-        guard state.applyOutcomeDecision(reply, cardId: wanted, expectedRevision: submittedRevision) else { return }
+                     "request_key": key, "evidence": accept ? model.outcomeEvidence : model.outcomeReason])
+        guard model.applyOutcomeDecision(reply, state: state, expectedRevision: submittedRevision) else { return }
         requests.invalidate(cardId: wanted, revision: editor.draft.outcomeRevision)
         note = reply.detail
         if reply.ok, reply.revision != nil {
             key = UUID().uuidString
-            evidence = ""
-            reason = ""
+            model.outcomeEvidence = ""
+            model.outcomeReason = ""
         }
         await client.refresh()
         // A stale refusal retains both text drafts, including evidence.
-        guard state.editing == wanted else { return }
         await load()
     }
 }

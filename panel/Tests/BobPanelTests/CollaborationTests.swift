@@ -297,9 +297,9 @@ extension CollaborationTests {
         XCTAssertTrue(keys.detailOpen, "Precondition: a selected fleet agent covers the board")
         let target = client.snapshot.board.cards[0]
         board.editing = target.id
-        let sheet = BoardCardSheet(
-            client: client, state: board, card: target, isComposer: false,
-            feed: CardSheetFeed(client: client, state: board))
+        let sheet = CardWindowView(
+            client: client, state: board, card: target,
+            model: CardWindowModel(card: target))
         // Occlusion preserves the selected row but the next deliberate open aims again.
         window.orderOut(nil)
         client.visible = false

@@ -321,8 +321,6 @@ def test_both_composers_draw_the_grid():
     """The call sites, one per surface, in the same place on each."""
     panel = _read(PANEL_CARD_SHEET)
     assert "AreaGrid(selected: $editor.draft.area)" in panel
-    # Composer only: a face on a real card would read as a stage that ran.
-    assert "if isComposer {" in panel
     phone = composer_text()
     assert "AreaGrid(selected: $area)" in phone
 

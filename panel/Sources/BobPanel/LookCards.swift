@@ -588,10 +588,13 @@ struct LookFailed: View {
 struct LookRefused: View {
     private let words: String
     private let retry: (() -> Void)?
+    /// Puts the words away; nil draws no cross.
+    private let dismiss: (() -> Void)?
 
-    init(words: String, retry: (() -> Void)? = nil) {
+    init(words: String, retry: (() -> Void)? = nil, dismiss: (() -> Void)? = nil) {
         self.words = words
         self.retry = retry
+        self.dismiss = dismiss
     }
 
     var body: some View {
@@ -606,6 +609,17 @@ struct LookRefused: View {
             if let retry {
                 LookVerbButton(verb: LookVerb(id: "retry", title: LookWords.tryAgain,
                                               role: .plain, action: retry))
+            }
+            if let dismiss {
+                DecryptButton(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .accessibilityHidden(true)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                        .frame(width: Look.Size.small, height: Look.Size.small)
+                }
+                .buttonStyle(LookBareStyle(shape: Circle()))
+                .accessibilityLabel("Put away")
             }
         }
         .lookFont(.body)

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import mac_card_window
 from tests import card_screen
 
 from tests.swift_source import (
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PANEL / "CardSections.swift"
-PANEL_VIEW = PANEL / "BoardCardSheet.swift"
+PANEL_VIEW = mac_card_window.VIEW
 PHONE_VIEW = PHONE / "CardDetailView.swift"
 #: The phone draws three tabs of its own (`PhoneCardLayout`), the recorded
 #: exception; its bar and its state are these two Foundation rules.
@@ -101,26 +102,14 @@ def test_a_waiting_decision_leads_with_answer_in_both_copies():
         assert 'case answer = "Answer"' in block, path
         assert "var canAnswer = false }" in block, path
         assert block.count("if reach.canAnswer { return .answer }") == 5, path
-    mac = _code(_read(PANEL_VIEW))
-    assert "case .reply, .answer, .none: EmptyView()" in " ".join(mac.split())
-    assert "case .answer:" in mac
+    assert "CardToolbarRule.slot(" in _code(_read(PANEL_VIEW))
     assert "i.parkedAnswer = answerOffered" in _code(_read(PHONE_VIEW))
     assert "if i.parkedAnswer { return .parked }" in _code(_read(PHONE_BAR))
 
 
 def test_a_waiting_decision_keeps_refine_and_start_reachable_as_dim_words():
     """The outline moves to Answer in Prep and Backlog; Start and Refine stay
-    on both card screens under OTHER ACTIONS, drawn `.quiet`."""
-    sheet = " ".join(_code(_read(PANEL_VIEW)).split())
-    assert "func startButton(_ live: BoardCard, ownTerminal: Bool, primary: Bool = false)" in sheet
-    assert "func refineButton(_ live: BoardCard, primary: Bool = false)" in sheet
-    assert "startButton(live, ownTerminal: false, primary: true)" in sheet
-    assert "refineButton(live, primary: true)" in sheet
-    assert "canRefine(live), !live.noWorkDue, nextAction != .refine" in sheet
-    assert sheet.count("primary ? .primary : .quiet") >= 3
-    # A no-work Prep card keeps Delete as its one outline: Answer is not the next action.
-    assert "canAnswer: live.decisionDue && !live.noWorkDue" in sheet
-    # On the phone both stay in the card's menu.
+    in both cards' menus (the Mac's list is the tile's, `BoardCardMenu`)."""
     phone = " ".join(_code(_read(PHONE_VIEW)).split())
     assert "if canStart && !card.noWorkDue { add(.start) }" in phone
     assert "if canRefine && !card.noWorkDue { add(.refine) }" in phone
@@ -157,7 +146,8 @@ def test_both_views_hold_the_open_set_as_screen_state_only():
     nowhere else — not in the router's per-card draft, not on disk."""
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
-    assert panel.count("@State private var pickedTab: CardSections.Tab?") == 1
+    assert _read(PANEL / "CardWindowModel.swift").count(
+        "@Published var page: Page =") == 1
     assert phone.count("@State var tab: PhoneCardLayout.Tab") == 1
     for text in (panel, phone):
         assert "openedSections" not in text
@@ -169,12 +159,8 @@ def test_both_views_hold_the_open_set_as_screen_state_only():
         assert "PhoneCardLayout.Tab" not in text, path.name
 
 
-def test_both_views_reset_the_open_set_on_card_swap_and_stage_change():
-    panel = _code(_read(PANEL_VIEW))
+def test_the_phone_resets_its_tab_on_card_swap_and_stage_change():
     phone = _code(_read(PHONE_VIEW))
-    swap = _block(panel, '.onChange(of: live?.id ?? "")')
-    assert "pickedTab = nil" in swap
-    assert "pickedTab = nil" in _block(panel, ".onChange(of: stage)")
     assert "returnToSummary()" in _block(phone, ".onChange(of: seed.id)")
     assert ".onChange(of: stage) { _, _ in returnToSummary() }" in phone
     back = _block(phone, "private func returnToSummary() {")
@@ -190,7 +176,7 @@ def test_neither_view_re_derives_a_stage():
     phone_view = phone[: phone.index(ENUM)]
     assert 'linkState == "ended"' not in _block(phone_view, "var body: some View {")
     assert 'linkState == "ended"' not in _block(panel, "var body: some View {")
-    for text, head in ((panel, "private var stage: CardSections.Stage {"),
+    for text, head in ((panel, "var stage: CardSections.Stage {"),
                        (phone_view, "var stage: CardSections.Stage {")):
         stage = _block(text, head)
         assert "CardSections.stage(" in stage
@@ -198,12 +184,8 @@ def test_neither_view_re_derives_a_stage():
 
 
 def test_a_tab_says_whether_it_is_the_one_on_screen():
-    panel = _code(_block(_read(PANEL_VIEW), "private struct CardTabButton: View {"))
-    assert ".accessibilityLabel(label)" in panel
-    assert ".isSelected" in panel
-    assert ".buttonStyle(.plain)" in panel
-    assert ".clickable()" in panel
-    assert "chevron" not in panel
+    # Both screens' tabs are the shared segmented row.
+    assert "LookSegments(items: CardSections.tabs(for: stage)" in _read(PANEL_VIEW)
     # The phone's three tabs are the shared segmented row, at touch measure.
     segments = _code(_block(_read(PHONE / "LookControls.swift"),
                             "struct LookSegments: View {"))
@@ -231,7 +213,7 @@ def test_every_section_lives_in_one_tab():
     assert "static let summaryHead: [Section] = [.status, .verbs, .queue]" in rule
     assert 'case summary = "Summary"' in rule
     tab = _block(rule, "static func tab(for s: Section) -> Tab? {")
-    assert "case .more: return nil" in tab
+    assert "case .more, .thread, .editor, .danger: return nil" in tab
     assert "!summaryHead.contains($0)" in _block(
         rule, "static func sections(in tab: Tab, stage: Stage) -> [Section] {")
     cases = re.findall(r"case \.(\w+)", _block(rule, "enum Section: String, CaseIterable {"))
@@ -315,12 +297,12 @@ def test_the_stage_reads_run_active_from_both_views():
     panel = _code(_read(PANEL_VIEW))
     phone = _code(_read(PHONE_VIEW))
     for text, card, head in (
-            (panel, "live", "private var stage: CardSections.Stage {"),
+            (panel, "live", "var stage: CardSections.Stage {"),
             (phone, "card", "var stage: CardSections.Stage {")):
         stage = _block(text, head)
         assert (f"runActive: {card}.runActive || {card}.beingWorked == true"
                 in " ".join(stage.split())), card
-    status = _block(panel, "private var statusSection: some View {")
+    status = _block(panel, "var statusSection: some View {")
     assert "linked: !live.linkState.isEmpty" in status
     assert "working: live.beingWorked != false" in status
     # The phone's sentence says "stopped" off the Mac's own bit too.
@@ -348,20 +330,16 @@ def test_the_mac_lead_assistant_row_is_the_tiles_and_writes_at_once():
     and is gated on `canRetool` with an inert record once a session is
     bound. The composer's draft copy in `fields` is untouched."""
     panel = _code(_read(PANEL_VIEW))
-    identity = _block(panel, "private var identityLine: some View {")
-    lead = _block(identity, 'field("Assistant", "Who takes it when it starts.") {')
+    lead = _block(panel, "func assistantRow(_ live: BoardCard) -> some View {")
     assert "editor.draft.tool" not in lead
-    assert "if canRetool(live) {" in lead
+    assert "if canRetool(live)," in lead
     assert "pick: { pickAssistant(live, $0) }" in lead
-    assert "ProviderSwitch.recordMark(selected: live.tool)" in lead
     assert "interactive: false" in lead
-    assert "if canRetool(live) || !live.tool.isEmpty {" in identity
-    fields = _block(panel, "private var fields: some View {")
-    draft = _block(fields, 'field("Assistant", "Who takes it when it starts.") {')
+    draft = _block(panel, "private var assistantChoice: Binding<String> {")
     assert "editor.draft.tool = write.tool" in draft
-    retool = _block(panel, "private func canRetool(_ live: BoardCard) -> Bool {")
+    retool = _block(panel, "func canRetool(_ live: BoardCard) -> Bool {")
     assert "live.sessionId.isEmpty && !live.isDispatching" in retool
-    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
+    set_tool = _block(panel, 'func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert "state.disarm()" in set_tool
     # Save sends `draft.tool` at `draft.revision`; this write moved both.
     assert "editor.draft.tool = tool" in set_tool
@@ -378,39 +356,35 @@ def test_the_mac_lead_assistant_pick_is_guarded_and_adopts_the_replys_revision()
     daemon's guard on the next Save. The wire is `outcomeWrite`, the one
     seam that parses `revision`; `post()` / `boardUpdate` do not."""
     panel = _code(_read(PANEL_VIEW))
-    set_tool = _block(panel, 'private func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
+    set_tool = _block(panel, 'func setTool(_ live: BoardCard, _ tool: String, model: String = "") {')
     assert 'client.outcomeWrite(' in set_tool
     assert 'action: "board_update", cardId: live.id' in set_tool
     assert '"expected_revision": String(editor.draft.revision)' in set_tool
     assert "client.boardUpdate(" not in set_tool
     # The refusal arms Save anyway and touches no draft field.
     refused = _block(set_tool, "if result.isCardChangedRefusal {")
-    assert "cardChangedAt = result.currentRevision" in refused
+    assert "self.model.changedAt = result.currentRevision" in refused
     assert "editor.draft" not in refused
     assert "return" in refused
     # Success adopts the reply's number and clears the arm there only.
     assert "editor.draft.revision = revision" in set_tool
     assert "if let revision = result.cardRevision {" in set_tool
     assert "now.revision" not in set_tool
-    assert set_tool.count("cardChangedAt = nil") == 1
-    assert set_tool.index("guard result.ok else { return }") < set_tool.index("cardChangedAt = nil")
-    assert set_tool.index("editor.draft.tool = tool") < set_tool.index("cardChangedAt = nil")
+    assert set_tool.count("self.model.changedAt = nil") == 1
+    assert set_tool.index("guard result.ok else { return }") < set_tool.index("self.model.changedAt = nil")
+    assert set_tool.index("editor.draft.tool = tool") < set_tool.index("self.model.changedAt = nil")
     # `draft.tool` moves only off the reply, so a Save pressed during the
     # round-trip cannot re-send the old assistant as "Save anyway".
     assert set_tool.index("guard result.ok else { return }") < set_tool.index("editor.draft.tool = tool")
 
 
-def test_closing_the_card_window_disarms_the_tiles_slots():
-    """Start / Done armed in the window ride `state.armed` / `doneArmed`,
-    the slots the board tile reads; a close that left them standing would
-    leave the tile asking "Really start?" for a press nobody can see."""
+def test_closing_a_card_puts_its_question_away():
+    """The window's question is the window's: a close that left it standing
+    would leave a card asking a person who can no longer see it."""
     text = _code(_read(PANEL / "BoardState.swift"))
     close = _block(text, "func closeEditor() {")
     assert "disarm()" in close
     assert close.index("disarm()") < close.index("editing = nil")
-    disarm = _block(text, "func disarm() {")
-    for slot in ("armed = nil", "doneArmed = nil", "armedHere = nil"):
-        assert slot in disarm, slot
 
 
 # --- CHANGES (review and merge) is tabled in both copies ----------------------------

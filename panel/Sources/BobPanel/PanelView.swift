@@ -1482,6 +1482,9 @@ struct PanelView: View {
             mainPress(for: nav.spot.place)?.action()
         case .copyPath:
             copyChosenPath()
+        case .editCard, .save:
+            // A card's own window performs these.
+            break
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -3768,10 +3771,9 @@ struct PanelView: View {
             onAllWaiting: { needsShown = true })
     }
 
-    /// A card verb pressed on the dashboard: the card window opens with the
-    /// verb ready, armed where the board arms it. The confirmation, the
-    /// guards and the write are the card window's own. Arm after open:
-    /// `openEditor` disarms.
+    /// A card verb pressed on the dashboard: the card's window opens, with the
+    /// same verb in its top row. The press, its Undo and its question are the
+    /// window's own.
     private func dashboardCardVerb(_ card: BoardCard, _ verb: CardActionWeight.Verb) {
         guard let live = client.snapshot.board.cards
             .first(where: { $0.id == card.id && $0.root == card.root }) else {
@@ -3779,14 +3781,7 @@ struct PanelView: View {
             return
         }
         board.openEditor(live, client: client)
-        // A composer mid-save keeps the window, so nothing is armed on a card
-        // that did not open.
-        if board.editing == live.id {
-            let arms = CardVerbRoute.arms(verb, card: live)
-            board.dashboardOpened(live.id, pinDone: verb == .done && !arms)
-            if arms, verb == .reviewMerge { board.armReviewMerge(live.id) }
-            if arms, verb == .done { board.armDone(live.id) }
-        }
+        if verb == .answer { board.cardModel?.focusQuestion += 1 }
         PanelUsage.shared.stamp(.dashboard)
     }
 

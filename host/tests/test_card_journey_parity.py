@@ -5,7 +5,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests import mac_card_window
 from tests.test_card_timeline import _block, _read, _squashed
+
 
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "CardJourney.swift"
@@ -27,7 +29,7 @@ def test_a_doctored_copy_is_noticed():
 
 
 def test_the_card_window_draws_the_rail():
-    view = _read(ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift")
+    view = _read(mac_card_window.VIEW)
     assert "CardJourneyRail(" in view
 
 
@@ -58,7 +60,7 @@ def test_every_surface_draws_the_run_rails():
     mac = ROOT / "panel" / "Sources" / "BobPanel"
     assert "ForEach(CardJourney.runRails(" in _read(PANEL)
     assert "CardJourneyRail(client: client, card: live, held: timeline, fetches: false)" \
-        in _read(mac / "BoardCardSheet.swift")
+        in _read(mac_card_window.VIEW)
     pane = _read(mac / "AgentDetailPane.swift")
     assert "CardJourneyRail(client: client, card: card)" in pane
     assert "CardJourney.deployRail(runId: agent.originCard" in pane
@@ -114,7 +116,7 @@ def test_the_check_marks_ride_inside_the_pinned_rule_and_every_face_passes_them(
         text = _read(path)
         assert text.count("struct CheckMarksRow: View") == 1, path
         assert "struct CheckMarksRow" not in _block(text, START), path
-    sheet = _read(mac / "BoardCardSheet.swift")
+    sheet = _read(mac_card_window.VIEW)
     assert "timeline?.runPath?.line" in sheet
     assert "cardFull?.timeline?.runPath?.line" in _read(
         ROOT / "ios" / "BobPhone" / "CardDetailView.swift")

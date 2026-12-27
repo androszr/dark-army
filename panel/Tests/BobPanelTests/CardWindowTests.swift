@@ -63,19 +63,19 @@ final class CardWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testTheWindowHasTheSheetsOldFrameAsItsFloor() {
+    func testTheWindowHasAFloor() {
         let (controller, state, _) = makeController()
         state.editing = BoardState.newCard
         let win = try! XCTUnwrap(controller.windowForTesting)
         XCTAssertEqual(win.contentMinSize.width, CardWindowMetrics.minWidth)
         XCTAssertEqual(win.contentMinSize.height, CardWindowMetrics.minHeight)
-        XCTAssertEqual(CardWindowMetrics.minWidth, 620)
-        XCTAssertEqual(CardWindowMetrics.minHeight, 620)
+        XCTAssertEqual(CardWindowMetrics.minWidth, 700)
+        XCTAssertEqual(CardWindowMetrics.minHeight, 560)
     }
 
-    func testTheWindowOpensHalfAsLargeAgainAsItsFloor() {
-        XCTAssertEqual(CardWindowMetrics.defaultWidth, 930)
-        XCTAssertEqual(CardWindowMetrics.defaultHeight, 930)
+    func testTheWindowOpensWithRoomToRead() {
+        XCTAssertEqual(CardWindowMetrics.defaultWidth, 1080)
+        XCTAssertEqual(CardWindowMetrics.defaultHeight, 760)
     }
 
     @MainActor

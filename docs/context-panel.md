@@ -422,7 +422,7 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
 
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
-`BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is five
+`BoardDrop.swift` and `BoardCardView.swift`) is five
 stacked rows, **Prep → Backlog → Queue → In progress → Done**, each with
 a caption shown only while it is empty, whose cards wrap as tiles (`GridItem(.adaptive)`,
 `boardTileMin`..`boardColumn`) in **one vertical scroll**, drawn from
@@ -583,7 +583,8 @@ column, snapshot or banked draft. With fewer than two offerable roots the
 folder block is empty; the area section remains present.
 
 **`BoardCardSheet` is one surface for reading and editing, and a window, not
-a sheet** (`CardWindow.swift`; the old type name stays).
+a sheet**, for a new card; a saved card is `CardWindowView` (both in
+`CardWindow.swift`).
 `CardWindowController` owns **one** reused `NSWindow` (titled, closable,
 resizable, `.normal`, `.darkAqua` asserted) following the single
 `BoardState.editing` slot: another card swaps that window's content, never a
@@ -599,15 +600,13 @@ written `System.Notification`** in that delegate — this module has its own
 `Notification` model, so a callback declared against it compiles, warns and
 is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
-(bound, not running: `ended`), never the tool): **five tabs** —
-Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
-`tab(for:)`; the timeline is part of Work; the phone groups them in three, `PhoneCardLayout`) — in a bar **fixed under the
-header, never in the scroll**; Summary opens with the name, the assistant
-row and `summaryHead` (status, the message box, queued) in a raised panel,
-and a tab change starts at the top (`.id(shownTab)`); no chevrons. An empty tab is
-not drawn; the picked tab is `@State` cleared on card swap and stage change;
-the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
-tile's; `closeEditor()` disarms. Phone copy byte-equal. **A scout's report is its own `REPORT` section**
+(bound, not running: `ended`), never the tool): **three tabs**, always
+Summary, Work, Plan (`CardSections.tabs(for:)`), and two pages beside them,
+Messages and Edit (the phone: `PhoneCardLayout`). The top row holds the title, the tabs and one place at its
+end that is the main verb, its Undo or what is awaited (`CardToolbarRule`),
+in full: `docs/panel-window-contract.md`, *Card verbs and one confirmation
+rule*. Every typed word and the page live in `CardWindowModel`, never in a
+page. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
@@ -618,13 +617,12 @@ Settings → Projects), where Mark checked is hidden.
 `refiningLine`: the card window's refining line.
 
 The composer is the same view with `card == nil`, plus three things a card
-could never show. **The documents the card points at**: `BoardDocuments` pulls
+could never show (its own file since 27 Dec 2026). **The documents the card points at**: `BoardDocuments` pulls
 path-shaped tokens out of the prompt and resolves each **inside the card's
 own project root**, standardized, so neither an absolute path nor `../`
 escapes; the panel reads the file itself. **The session doing the card**, with
 a message box riding the panel's `reply` route (`kind="user"`), drawn only
-where `channel` is true. And **deletion**, armed then confirmed; `BoardState`
-keeps `armed` and `deleteArmed` as **separate** slots.
+where `channel` is true. And **Remove**, asked once in the window.
 
 **A half-typed composer survives its own close** (`Drafts.swift`,
 `DraftsSheet.swift`). `BoardState.bankComposerDraft()` writes a row to

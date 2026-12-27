@@ -30,8 +30,7 @@ struct DashboardView: View {
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
     /// A card verb on the strip or the stack: the panel opens the card
-    /// window and arms what the board would (`CardVerbRoute`). The dashboard
-    /// writes nothing itself.
+    /// window, whose row holds that verb. The dashboard writes nothing itself.
     var onCardVerb: (BoardCard, CardActionWeight.Verb) -> Void = { _, _ in }
     /// The Map (`FleetMapPane`), built by the panel because every press on
     /// it is the panel's own navigation. The flag says whether the Map is

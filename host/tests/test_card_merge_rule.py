@@ -24,13 +24,15 @@ from tests.swift_source import (
 from tests import swift_build
 from tests import card_screen
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PANEL / "CardMerge.swift"
 PHONE_RULE = PHONE / "CardMerge.swift"
 TILE = PANEL / "BoardCardView.swift"
-SHEET = PANEL / "BoardCardSheet.swift"
+SHEET = mac_card_window.VIEW
 PHONE_VIEW = PHONE / "CardDetailView.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "BoardMergeVerbTests.swift"
 
@@ -160,7 +162,7 @@ def test_the_swift_tests_table_it():
     for needle in ("CardMerge.offered(", "CardMerge.fixOffered(",
                    "CardMerge.reviewOffered(", "CardMerge.mergeLabel(",
                    "CardMerge.fixLabel(", "CardMerge.verdictLine(",
-                   "CardChangesReport", "mergeArmed"):
+                   "CardChangesReport"):
         assert needle in tests, needle
     assert tests.count("func test") >= 10
 
@@ -169,10 +171,10 @@ def test_the_swift_tests_table_it():
 
 
 def test_all_three_surfaces_read_the_rule():
-    """The board reads the offers in one place (`CardOffers`), the card
-    window and the phone on their own screens."""
+    """The board and the card window read the offers in one place
+    (`CardOffers`), the phone on its own screen."""
     board = PANEL / "BoardCardActions.swift"
-    for path in (board, SHEET, PHONE_VIEW):
+    for path in (board, PHONE_VIEW):
         text = _code(card_screen.source() if path == PHONE_VIEW else _read(path))
         assert "CardMerge.offered(" in text, path.name
         assert "CardMerge.fixOffered(" in text, path.name
@@ -188,18 +190,16 @@ def test_all_three_surfaces_read_the_rule():
         assert '"Review: ' not in text, path.name
 
 
-def test_the_board_sends_the_three_verbs_and_the_window_keeps_its_slots():
+def test_one_file_sends_the_three_verbs_for_the_board_and_the_window():
     board = _code(_read(PANEL / "BoardCardActions.swift"))
     assert "client.boardMerge(id)" in board
     assert "client.boardMergeFix(id)" in board
     assert "client.boardReviewRun(id)" in board
     # A merge nobody reviewed asks first.
     assert "if verb == .merge && card.reviewVerdict.isEmpty {" in board
-    state = _code(_read(PANEL / "BoardState.swift"))
-    assert "@Published var mergeArmed: String?" in state
-    assert "@Published var fixArmed: String?" in state
-    disarm = _block(state, "func disarm() {")
-    assert "mergeArmed = nil" in disarm and "fixArmed = nil" in disarm
+    sheet = _code(_read(SHEET))
+    for verb in ("client.boardMerge(", "client.boardMergeFix(", "client.boardReviewRun("):
+        assert verb not in sheet, verb
     client = _code(_read(PANEL / "BoardClient.swift"))
     for needle in ('"action": "board_merge"', '"action": "board_merge_fix"',
                    '"action": "board_review_run"', '"/api/card-changes?card='):

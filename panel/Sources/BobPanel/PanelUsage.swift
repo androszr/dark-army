@@ -240,7 +240,13 @@ final class PanelUsage {
         cardVerbs = 0
     }
 
-    func cardWindowClosed() {
+    /// One of the card window's own keys did something.
+    func shortcutUsed(_ name: String) {
+        track("panel_shortcut_used", ["shortcut": name])
+    }
+
+    /// `tabsSeen` is how many of the three tabs were shown.
+    func cardWindowClosed(tabsSeen: Int = 1) {
         guard let start = cardStart else { return }
         cardStart = nil
         track("card_window_closed", [
@@ -248,6 +254,7 @@ final class PanelUsage {
             "duration_seconds": PanelUsageRules.clampSeconds(
                 now.timeIntervalSince(start), max: 3600),
             "verbs": min(cardVerbs, 100),
+            "tabs_seen": min(max(tabsSeen, 1), 3),
         ])
     }
 

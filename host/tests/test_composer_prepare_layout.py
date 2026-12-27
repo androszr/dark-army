@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 
@@ -57,14 +59,14 @@ def test_the_prepare_notes_travel_with_the_button():
 
 
 def test_prepare_is_composer_only():
-    """An existing card has no idea box and no Prepare; the same `isComposer`
-    gate covers both."""
+    """An existing card's window has no idea box and no Prepare."""
     fields = _fields(_read(PANEL))
     idea = fields.index('field("Your idea"')
     title = fields.index("if phaseTwoVisible {")
     block = fields[idea:title]
-    assert "if isComposer {" in block
     assert "cardPrepare" not in block
+    window = mac_card_window.source()
+    assert "Your idea" not in window and "prepareRow" not in window
 
 
 # --- the objective, typed before the card exists ---
@@ -72,8 +74,8 @@ def test_prepare_is_composer_only():
 
 def test_the_three_objective_boxes_sit_under_instructions_composer_only():
     """Once each, after Instructions and before the composer's faces, on
-    the composer's own phase-two var — and nowhere on the saved card's
-    grouped editor, which edits the objective in `OutcomeEditor`."""
+    the composer's own phase-two var — and nowhere on the saved card's Edit
+    page, which edits the objective in `OutcomeEditor`."""
     text = _read(PANEL)
     start = text.index("private var composerPhaseTwo: some View {")
     fields = text[start:text.index("\n    private ", start + 1)]
@@ -87,10 +89,9 @@ def test_the_three_objective_boxes_sit_under_instructions_composer_only():
     criterion = fields.index('field("Success criterion"')
     specialists = fields.index("composerSpecialists")
     assert instructions < who < benefit < criterion < specialists
-    saved_start = text.index("private var savedCardEditor: some View {")
-    saved = text[saved_start:text.index("\n    private ", saved_start + 1)]
+    saved = _read(PANEL.parent / "CardEditMode.swift")
     assert "Who benefits" not in saved
-    assert 'field("Expected specialists"' in saved
+    assert 'LookField("Expected specialists"' in saved
     # The saved-card editor keeps its own three boxes, untouched (wrapping
     # `labelled` boxes since the objective wraps).
     editor = _read(PANEL.parent / "OutcomeEditor.swift")

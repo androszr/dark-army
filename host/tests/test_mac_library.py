@@ -70,7 +70,7 @@ def test_each_read_has_only_the_callers_named_here():
 
 def test_the_plan_is_hashed_from_the_text_that_is_drawn():
     state = _code(PANEL / "LibraryState.swift")
-    assert state.count("BoardCardSheet.digest(") == 1
+    assert state.count("CardWindowView.digest(") == 1
     assert "/api/plan?" not in "".join(_code(p) for p in PANEL.glob("*.swift"))
 
 

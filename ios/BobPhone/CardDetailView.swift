@@ -2744,6 +2744,8 @@ enum CardSections {
         /// How many sections the MORE row hides on this card, so the closed
         /// row reads `MORE · 9`. 0 draws the bare label.
         var hidden = 0
+        /// Notes on changed lines that are not sent yet.
+        var notes = 0
     }
 
     /// The closed-row tail, `""` where nothing cheap is known. The row draws
@@ -2782,54 +2784,38 @@ enum CardSections {
 
     // MARK: Tabs
 
-    /// The card screen's tabs (6 Dec 2026), which replace the MORE row and
-    /// its chevrons on both screens. The bar is fixed at the top of the
-    /// screen, never in the scroll; Summary opens with the card's name and
-    /// the raised panel of `summaryHead`, and every section lives in exactly
-    /// one tab, in the stage's own `order`. The raw value is the tab's label.
-    /// `pinned`, `leads`, `isOpen`, `shown` and `hidden` stay tabled for the
-    /// stage's emphasis; the screens draw through the tabs.
+    /// The card screen's three tabs, the same and in the same order on both
+    /// screens. Messages and the edit form are pages of their own, and the
+    /// raw value is the tab's label. `pinned`, `leads`, `isOpen`, `shown` and
+    /// `hidden` stay tabled for the stage's emphasis; the screens draw
+    /// through the tabs.
     enum Tab: String, CaseIterable {
         case summary = "Summary"
         case work = "Work"
         case plan = "Plan"
-        case messages = "Messages"
-        case edit = "Edit"
     }
 
     /// The raised panel at the top of Summary, under the card's name: where
     /// the card stands, the box of the one next action, and the queued line.
     static let summaryHead: [Section] = [.status, .verbs, .queue]
 
-    /// The one tab a section lives in; nil for MORE, which the tabs replace.
+    /// The one tab a section lives in; nil for what no tab holds: the
+    /// messages, the form, Delete and MORE.
     static func tab(for s: Section) -> Tab? {
         switch s {
-        case .more: return nil
+        case .more, .thread, .editor, .danger: return nil
         case .status, .decision, .verbs, .queue, .manualCheck, .closeSignature, .report,
              .objective, .dependencies, .otherVerbs:
             return .summary
         case .workRecord, .changes, .run, .session, .collaboration, .timeline:
             return .work
         case .plan, .decisions, .instructions, .crew, .documents, .attachments: return .plan
-        case .thread: return .messages
-        case .editor, .danger: return .edit
         }
     }
 
-    /// The tab bar's order at this stage: Summary first always, then what
-    /// the stage is about — the plan before a run, the work during and after.
-    /// Five tabs, no more: the timeline is part of Work, the edit form and
-    /// Delete share Edit.
-    static func tabs(for stage: Stage) -> [Tab] {
-        switch stage {
-        case .prep, .backlog:
-            return [.summary, .plan, .messages, .work, .edit]
-        case .running:
-            return [.summary, .work, .messages, .plan, .edit]
-        case .manualCheck, .ended, .done:
-            return [.summary, .work, .plan, .messages, .edit]
-        }
-    }
+    /// The tab bar's order, the same at every stage so a tab never moves
+    /// under the hand.
+    static func tabs(for stage: Stage) -> [Tab] { [.summary, .work, .plan] }
 
     /// One tab's sections under its head, in the stage's order: Summary's
     /// `summaryHead` is drawn in its own panel above them, never twice.
@@ -2845,15 +2831,14 @@ enum CardSections {
         return tabs(for: stage).first { available.contains($0) }
     }
 
-    /// The tab's label with a count where the card already knows one:
-    /// `"Messages · 3"`, `"Work · 4"`, or the bare label.
+    /// The tab's label: the bare word, but for the two facts a person would
+    /// otherwise miss, `"Work · 2 notes"` and `"Plan · missing"`.
     static func tabText(_ t: Tab, facts: Facts) -> String {
         var tail = ""
         switch t {
-        case .messages: tail = facts.messages > 0 ? "\(facts.messages)" : ""
-        case .work: tail = facts.filesTotal > 0 ? "\(facts.filesTotal)" : ""
-        case .plan: tail = facts.planMissing ? "missing" : (facts.planApproved ? "approved" : "")
-        default: tail = ""
+        case .work: tail = facts.notes > 0 ? "\(facts.notes) note" + (facts.notes == 1 ? "" : "s") : ""
+        case .plan: tail = facts.planMissing ? "missing" : ""
+        case .summary: break
         }
         return tail.isEmpty ? t.rawValue : t.rawValue + " · " + tail
     }

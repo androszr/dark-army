@@ -545,21 +545,19 @@ on the board tile, the card window and the phone alike.
   question or prompt, a usage limit it will continue); or it went quiet
   mid-turn; or it is a running goal whose pilot is heard. Before the first
   agents snapshot it answers `run_active`. While it is true `CardActionWeight`
-  outlines nothing there (Answer still leads a waiting decision): the tile
-  and line draw no button and Mark as done is in the list, the card window
-  keeps Done under its other actions. Once it
-  is false Done is primary again, and in the window it leads the header above
-  the message box, with the status line "The assistant has stopped — not
-  marked done yet". An absent field (an older Mac) never hides Done and never
+  outlines nothing there (Answer still leads a waiting decision): the tile,
+  the line and the card window draw no button and Mark as done is in the list.
+  Once it is false Done is primary again, with the status line "The assistant
+  has stopped — not marked done yet". An absent field (an older Mac) never hides Done and never
   adds one.
 - **A card waiting on a decision outlines Answer** (13 Dec 2026): in any
   column but Done with `decision_due` (Backlog and Prep since 13 Dec 2026,
   scouts included; Delete on a no-work Prep card still leads),
   `CardActionWeight` (`answerOffered`) outlines
-  Answer and `CardSections.nextAction` returns `.answer`, drawn like `.reply`
-  in the body's DECISION section, never in the header. The tile and line
-  Answer opens the card window and writes nothing (the window's `startButton`
-  / `refineButton` take `primary:`, `.quiet` under OTHER ACTIONS).
+  Answer. Pressed on the tile or line it opens the card window; there it shows
+  Summary with the question's field ready to type, and writes nothing. While
+  the page holds the question, its own Answer is the filled button and the
+  row's is outlined (`CardToolbarRule.filled`).
 - **One rule for confirming** (`CardVerbWords.confirm`): a press is **held**
   five seconds with Undo (`LookPresses`, one at a time, the card read again when
   the wait ends; another next step, a move or a remove drops the card's held
@@ -570,8 +568,9 @@ on the board tile, the card window and the phone alike.
   edge where no tile shows it; while it is up the key monitor hands it every
   key; Return acts once, Escape nothing. A refusal stays under the card, with
   Try again where `RefusalRecovery` offers it (never for a move), and ✕. **The
-  card window keeps its own inline pair** for its other verbs; its Done and
-  Reviewed are the tile's held press. Clear all done keeps its two confirmations
+  card window is the same**: `BoardCardActions` sends for both, its question
+  is `BoardState.windowAsk` (`cardAsk` stays the board's), and the toast with
+  Undo stands in the window in front. Clear all done keeps its two confirmations
   against the exact set, its final confirm one place further right. Off the
   card, Stop, Delete and Close terminal arm in place as `[Verb] [Cancel]`,
   Cancel on the arming spot (`RowBars.swift`); keys press twice. The phone's
@@ -584,16 +583,19 @@ on the board tile, the card window and the phone alike.
   what fills it — In progress: "Press Start, or drop a card here"; the
   phone copies the four verbatim except In progress, "Being worked on now"
   (`test_phone_theme_drift.py`).
-- **The card window** (B1): the header is the card's title (prose title
-  role), its column as a chip, the stage's one `CardSections.nextAction` as
-  a `.primary` button (the message box stays in the body) and a `⋯` for
-  Start in a new tab, Promote and Delete. Under it, outside the scroll, the
-  armed verb's inline pair and the last refusal as an amber banner
-  (`refusalNote`). At 900pt and wider (`CardWindowMetrics.sidebarFrom`) a
-  260pt properties sidebar: column, assistant, model, priority, area,
-  waits-on, cost and time. Section titles are one style, prose and sentence
-  case (`CardSectionTitle`), the shared `CardSections` words re-cased at the
-  draw.
+- **The card window's row** (`CardToolbarRule`, `CardWindowView`): the title
+  and its column, the three tabs, then one place that is the first of these to
+  hold: Cancel and Save while editing; the held verb, dim, with Undo in the
+  toast; Approve on the Plan page while the plan waits for it; the tile's own
+  main verb (`CardMainVerb`); a line for a place in the queue; a ring and
+  words while something runs; plain words for a finished card. Then Jump,
+  Messages and `⋯` (`BoardCardMenu` plus Edit, without what already stands in
+  the window). In a narrow window the title gives way first, then the words
+  shorten; tabs and verb are never cut. A refusal stands under the row, with
+  Try again where offered, until that verb is pressed again or it is put away.
+  Keys: ⌘⏎ the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Jump, ⌘⌫ Remove, Escape one
+  thing at a time (question, Edit, window). Edit's Cancel puts the card's
+  words back at once and Undo brings the typed ones again.
 
 ## A card says one state
 
@@ -674,10 +676,10 @@ it.
 
 ## A refining card's window says what its tile says
 
-`BoardCardSheet.statusSection` draws `BoardCard.refiningLine` (the tile's
+`CardWindowView.statusSection` draws `BoardCard.refiningLine` (the tile's
 words, one rule, off the daemon's `refine_state` alone, no optimistic press)
-with the refining caret, then `batchPlanningLine`; the unplanned note stays
-the footer's `dispatchError`, once. Pinned by
+with the refining caret, then `batchPlanningLine`; the unplanned note is
+the line under the top row, once. Pinned by
 `host/tests/test_card_window_refining_status.py`.
 
 ## The Agents page
@@ -895,11 +897,9 @@ Agents, the pipeline and the jumps stay gone. Under way lists the In-progress
 cards not queued, with the daemon's `run_estimate`, Recently landed at most
 four cards (finished ones awaiting review, then planned Backlog ones). The
 needs-you cell keeps its number, and its press is ⌘J's (`NeedsYou.next`). Every card verb
-opens the card window, armed where the board arms (`CardVerbRoute`,
-`PanelView.dashboardCardVerb`), and the dashboard's only writes are the band's
-answers, through `AskPresses` (its Dismiss is closures the panel hands in); a Done that
-arms nothing is drawn in that window's header, and a Delete armed there is
-dropped. Recently landed offers Start only where the tile would
+opens the card window and sends nothing
+(`PanelView.dashboardCardVerb`), and the dashboard's only writes are the band's
+answers, through `AskPresses` (its Dismiss is closures the panel hands in). Recently landed offers Start only where the tile would
 (`DashboardDense.canStart`). **A row's verb is an outlined icon** (22 Dec
 2026): a `DashboardDense.verbBox` (24pt) square, a 1pt border, no fill, the
 symbol from `CardActionWeight.icon`,

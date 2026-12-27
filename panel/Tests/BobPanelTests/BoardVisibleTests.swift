@@ -141,7 +141,7 @@ final class BoardVisibleTests: XCTestCase {
         slot.value = BoardVisible()                     // a sentinel
         state.enterRowSelection(.backlog)
         state.rowSelection = ["b1"]
-        state.armed = "b2"
+        state.epicStartArmed = "b2"
         slot.refresh(board: board, state: state)
         XCTAssertFalse(slot.value.anyVisible, "nothing the pass reads changed")
         state.query = "Wire"

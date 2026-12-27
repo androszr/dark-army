@@ -359,13 +359,17 @@ struct LookToolbar<Trailing: View>: View {
     private let detail: String?
     /// What follows the detail on its line.
     private let after: AnyView?
+    /// What stands between the title and the parts; it is never cut, so the
+    /// title gives way first.
+    private let centre: AnyView?
     private let trailing: Trailing
 
     init(title: String, detail: String? = nil, after: AnyView? = nil,
-         @ViewBuilder trailing: () -> Trailing) {
+         centre: AnyView? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.detail = detail
         self.after = after
+        self.centre = centre
         self.trailing = trailing()
     }
 
@@ -389,9 +393,16 @@ struct LookToolbar<Trailing: View>: View {
                 // Offered its room first, and cut only where everything
                 // after it is already as small as it goes.
                 .lineLimit(1)
-                .layoutPriority(1)
+                .layoutPriority(centre == nil ? 1 : 0)
+                .frame(minWidth: centre == nil ? nil : 72, alignment: .leading)
                 Spacer(minLength: 0)
-                trailing
+                if let centre {
+                    centre.fixedSize().layoutPriority(2)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) { trailing }.layoutPriority(1)
+                } else {
+                    trailing
+                }
             }
         }
         .padding(.leading, 12)

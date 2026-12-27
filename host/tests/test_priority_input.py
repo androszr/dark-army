@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "PriorityInput.swift"
 PHONE = ROOT / "ios" / "BobPhone" / "CardDetailView.swift"
@@ -37,7 +39,7 @@ def test_the_phone_carries_the_panels_rule_byte_for_byte():
 
 
 def test_both_editors_draw_the_problem_beside_the_box():
-    sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
+    sheet = mac_card_window.VIEW.read_text()
     assert "PriorityInput.problem(editor.draft.priority)" in sheet
     assert "PriorityInput.problem(priority.wrappedValue)" in (
         ROOT / "ios/BobPhone/LookForm.swift").read_text()
@@ -54,17 +56,12 @@ def test_every_editor_box_is_named_for_a_screen_reader():
     """Both editors route every box through a helper that puts the visible
     label and hint on the control itself (`accessibilityLabel(label)`), so
     no box is a bare "text field" to VoiceOver."""
-    sheet = (ROOT / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
+    sheet = (ROOT / "panel/Sources/BobPanel/LookForm.swift").read_text()
     phone = (ROOT / "ios/BobPhone/LookForm.swift").read_text()
-    for text, helper in ((sheet, "private func field<Content: View, Accessory: View>("),
+    for text, helper in ((sheet, "struct LookField: View {"),
                          (phone, "struct LookField: View {")):
         assert helper in text
         body = text[text.index(helper):]
         body = body[:body.index("\n}\n" if helper.startswith("struct") else "\n    }\n")]
         assert ".accessibilityLabel(label)" in body
         assert ".accessibilityHint(hint)" in body
-    # The Mac's four groups, each a VoiceOver heading. The phone's Edit page
-    # is short enough to have none.
-    for group in ("What it is", "Where it runs", "How important", "What to do"):
-        assert f'editorGroup("{group}")' in sheet, group
-    assert ".accessibilityAddTraits(.isHeader)" in sheet

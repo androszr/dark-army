@@ -1,6 +1,6 @@
 """The card composer has a second button: add the card and refine it in one press.
 
-Both composers — the panel's `BoardCardSheet` in composer mode and the phone's
+Both composers — the panel's `BoardCardSheet`  and the phone's
 `ComposerView` — draw it beside the plain save, gated on the daemon's
 `dispatch_enabled` (absent, not inert, like the board's own Refine), held by
 exactly the conditions that hold the plain button, and sharing that button's
@@ -23,8 +23,8 @@ PANEL = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 CLIENT = ROOT / "panel" / "Sources" / "BobPanel" / "BoardClient.swift"
 
 PANEL_BUTTON = 'Button("Add & Refine")'
-PANEL_GATE = "if isComposer, board.dispatchEnabled {"
-PANEL_SAVE = 'Button(isComposer ? "Add to Prep" : "Save")'
+PANEL_GATE = "if board.dispatchEnabled {"
+PANEL_SAVE = 'Button("Add to Prep")'
 PANEL_CLOSE = 'Button("Close") { state.closeEditor() }'
 
 # The phone's planning press is Plan it now (8a), offered by `IdeaRules`.

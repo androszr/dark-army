@@ -23,6 +23,8 @@ import pytest
 
 from tests import swift_build
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 RULE = PANEL / "CardActionWeight.swift"
@@ -198,9 +200,10 @@ def test_done_after_a_turn_by_running_the_rule(tmp_path):
 
 
 def test_both_leads_read_the_one_done_rule():
-    sheet = _code(_read(PANEL / "BoardCardSheet.swift"))
-    leads = _block(sheet, "private func doneLeads(_ live: BoardCard) -> Bool {")
-    assert "CardActionWeight.turnOver(beingWorked: live.beingWorked)" in leads
+    # The window's row reads the tile's own verb and weighs nothing itself.
+    sheet = _code(_read(mac_card_window.VIEW))
+    assert "CardMainVerb.of(" in sheet
+    assert "CardActionWeight." not in sheet
     phone = _code(_read(ROOT / "ios" / "BobPhone" / "CardDetailView.swift"))
     shows = _block(phone, "var showsDoneClose: Bool {")
     assert "CardActionWeight.turnOver(beingWorked: card.beingWorked)" in shows

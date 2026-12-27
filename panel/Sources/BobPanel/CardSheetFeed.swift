@@ -35,10 +35,11 @@ final class CardSheetFeed: ObservableObject {
     @Published private(set) var readiness = ReadinessTable()
     private var bag: Set<AnyCancellable> = []
 
-    init(client: DaemonClient, state: BoardState) {
+    /// `cardId` is the open card's; nil for the new-card form.
+    init(client: DaemonClient, cardId: String?) {
         dictation = Self.dictation(of: client.context.settings)
         hasCollaboration = client.snapshot.collaboration != nil
-        rows = Self.rows(client.snapshot, editing: state.editing)
+        rows = Self.rows(client.snapshot, cardId: cardId)
         readiness = client.snapshot.enrollment.readiness ?? ReadinessTable()
         // Each sink reads the publisher's output: `@Published` fires on
         // willSet, so the property still holds the old value in here.
@@ -60,8 +61,8 @@ final class CardSheetFeed: ObservableObject {
             .dropFirst()
             .sink { [weak self] in self?.readiness = $0 }
             .store(in: &bag)
-        Publishers.CombineLatest(client.$snapshot, state.$editing)
-            .map { Self.rows($0, editing: $1) }
+        client.$snapshot
+            .map { Self.rows($0, cardId: cardId) }
             .removeDuplicates()
             .dropFirst()
             .sink { [weak self] in self?.rows = $0 }
@@ -88,9 +89,9 @@ final class CardSheetFeed: ObservableObject {
 
     /// The rows `BoardCardSheet.agent(for:)` is asked about: the card's bound
     /// session, its author and its live refinement's session.
-    static func rows(_ snap: Snapshot, editing: String?) -> [String: FleetRow] {
-        guard let editing, editing != BoardState.newCard,
-              let card = snap.board.cards.first(where: { $0.id == editing })
+    static func rows(_ snap: Snapshot, cardId: String?) -> [String: FleetRow] {
+        guard let cardId,
+              let card = snap.board.cards.first(where: { $0.id == cardId })
         else { return [:] }
         var out: [String: FleetRow] = [:]
         var named = [card.sessionId, card.author, card.refineSessionId]

@@ -9,9 +9,11 @@ fold is view state that no store or snapshot carries.
 """
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL_HELPER = ROOT / "panel" / "Sources" / "BobPanel" / "PlanDiagram.swift"
-PANEL_VIEW = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
+PANEL_VIEW = mac_card_window.VIEW
 PHONE_VIEW = ROOT / "ios" / "BobPhone" / "CardDetailView.swift"
 TEMPLATE = ROOT / ".claude" / "skills" / "buildidea" / "templates" / "plan.md"
 
@@ -72,7 +74,7 @@ def test_the_marker_is_the_templates_heading():
 
 
 def test_both_plan_sections_fold():
-    section = _member(_read(PANEL_VIEW), "private var planSection")
+    section = _member(_read(PANEL_VIEW), "var planSection")
     assert "PlanSplit.split(" in section
     assert "planDetailOpen" in section
     assert '"TECHNICAL DETAIL"' in section

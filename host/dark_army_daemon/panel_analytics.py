@@ -74,6 +74,8 @@ SHORTCUTS = (
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press",
+    # The card window's own keys.
+    "card_main_verb", "card_edit", "card_save",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
@@ -211,7 +213,7 @@ PANEL_EVENTS: dict = {
     "panel_window_hidden": {"how": _set(WINDOW_HIDDEN_HOW),
                             "duration_seconds": (0, 86400)},
     "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),
-                           "verbs": (0, 100)},
+                           "verbs": (0, 100), "tabs_seen": (1, 3)},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
                           "column": _COLUMN,
                           "card_source": _set(CARD_SOURCES),

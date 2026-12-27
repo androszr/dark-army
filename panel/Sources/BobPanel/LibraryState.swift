@@ -76,7 +76,7 @@ struct PlanDocument: Equatable {
             title = String(lines[at].dropFirst(2)).trimmingCharacters(in: .whitespaces)
             lines.remove(at: at)
         }
-        return PlanDocument(path: path, digest: BoardCardSheet.digest(text),
+        return PlanDocument(path: path, digest: CardWindowView.digest(text),
                             title: title, body: lines.joined(separator: "\n"))
     }
 }

@@ -262,7 +262,7 @@ extension RowSelectionTests {
     }
 
     @MainActor
-    func testChangingTheSelectionOrArmingACardDisarmsTheBatch() {
+    func testChangingTheSelectionOrPressingAnythingElseDisarmsTheBatch() {
         let state = BoardState()
         state.enterRowSelection(.backlog)
         state.toggleRowSelection(planned("a"), chrome: dispatchOn())
@@ -270,10 +270,7 @@ extension RowSelectionTests {
         state.toggleRowSelection(planned("b"), chrome: dispatchOn())
         XCTAssertFalse(state.rowBatchArmed, "a changed selection is not the confirmed one")
         state.rowBatchArmed = true
-        state.arm("a")
-        XCTAssertFalse(state.rowBatchArmed, "one arm at a time")
-        state.rowBatchArmed = true
-        state.armHere("a")
-        XCTAssertFalse(state.rowBatchArmed)
+        state.disarm()
+        XCTAssertFalse(state.rowBatchArmed, "one question at a time")
     }
 }

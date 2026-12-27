@@ -43,20 +43,20 @@ final class BoardOutcomeTests: XCTestCase {
     }
     @MainActor func testPendingSaveHeldAndDraftRetainedOnStaleReply() throws {
         let state = BoardState()
-        state.editing = "a"
-        state.editor.draft.title = "Keep title"
-        state.editor.draft.outcome.successCriterion = "Keep criterion"
-        state.editor.draft.outcomeRevision = 4
-        state.outcomeSaving = true
-        XCTAssertTrue(state.saveHeld(preparing: false))
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.title = "Keep title"
+        model.editor.draft.outcome.successCriterion = "Keep criterion"
+        model.editor.draft.outcomeRevision = 4
+        model.saving = true
+        XCTAssertNotNil(model.saveHoldReason)
         let refusal = try decode(OutcomeActionReply.self, #"{"ok":false,"detail":"the outcome changed"}"#)
         XCTAssertFalse(refusal.ok)
         XCTAssertNil(refusal.revision)
-        XCTAssertTrue(state.applyOutcomeDecision(refusal, cardId: "a", expectedRevision: 4))
+        XCTAssertTrue(model.applyOutcomeDecision(refusal, state: state, expectedRevision: 4))
         XCTAssertEqual(state.refusals["a"], "the outcome changed")
         // The actual editor response handler grants no revision on refusal.
-        XCTAssertEqual(state.editor.draft.outcome.successCriterion, "Keep criterion")
-        XCTAssertEqual(state.editor.draft.outcomeRevision, 4)
+        XCTAssertEqual(model.editor.draft.outcome.successCriterion, "Keep criterion")
+        XCTAssertEqual(model.editor.draft.outcomeRevision, 4)
     }
     func testCoveredOutcomeDenominator() throws {
         let report = try decode(OutcomeReport.self, #"{"summary":{"accepted_outcomes":2,"cost_per_outcome":{"USD":{"per_accepted_outcome":4,"covered":1,"outcomes":2}},"rework_rate":null}}"#)
@@ -86,19 +86,19 @@ final class BoardOutcomeTests: XCTestCase {
     }
     @MainActor func testReportHandlerRejectsSwitchedCardAndPreservesEditedDraft() throws {
         let state = BoardState()
-        state.editing = "a"
+        let model = CardWindowModel(id: "a")
         let initial = try decode(OutcomeReport.self, #"{"available":true,"card":{"card_id":"a","revision":4,"objective":{"success_criterion":"Original"}}}"#)
-        XCTAssertTrue(state.applyOutcomeReport(initial, cardId: "a", expectedRevision: 4))
-        XCTAssertEqual(state.editor.draft.outcome.successCriterion, "Original")
-        state.editor.draft.outcome.successCriterion = "My unsaved criterion"
-        XCTAssertTrue(state.applyOutcomeReport(initial, cardId: "a", expectedRevision: 4))
-        XCTAssertEqual(state.editor.draft.outcome.successCriterion, "My unsaved criterion")
-        state.editing = "b"
-        state.editor.draft = BoardDraft()
-        state.editor.draft.outcome.successCriterion = "Other card draft"
-        XCTAssertFalse(state.applyOutcomeReport(initial, cardId: "a", expectedRevision: 4))
-        XCTAssertEqual(state.editor.draft.outcome.successCriterion, "Other card draft")
-        XCTAssertFalse(state.editor.draft.outcomeLoaded)
+        XCTAssertTrue(model.applyOutcomeReport(initial, expectedRevision: 4))
+        XCTAssertEqual(model.editor.draft.outcome.successCriterion, "Original")
+        model.editor.draft.outcome.successCriterion = "My unsaved criterion"
+        XCTAssertTrue(model.applyOutcomeReport(initial, expectedRevision: 4))
+        XCTAssertEqual(model.editor.draft.outcome.successCriterion, "My unsaved criterion")
+        // Another card is another model; a report of this one never lands there.
+        let other = CardWindowModel(id: "b")
+        other.editor.draft.outcome.successCriterion = "Other card draft"
+        XCTAssertFalse(other.applyOutcomeReport(initial, expectedRevision: 4))
+        XCTAssertEqual(other.editor.draft.outcome.successCriterion, "Other card draft")
+        XCTAssertFalse(other.editor.draft.outcomeLoaded)
     }
     /// A card saved with the "Benefit and success" fold closed — a model
     /// change, a retitle — never loaded its objective, and must send none:
@@ -117,35 +117,31 @@ final class BoardOutcomeTests: XCTestCase {
     }
     @MainActor func testDecisionHandlerOnlyAppliesMatchingReturnedRevision() throws {
         let state = BoardState()
-        state.editing = "a"
-        state.editor.draft.outcomeRevision = 4
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.outcomeRevision = 4
         let accepted = try decode(OutcomeActionReply.self, #"{"ok":true,"outcome_revision":5}"#)
-        XCTAssertFalse(state.applyOutcomeDecision(accepted, cardId: "a", expectedRevision: 3))
-        XCTAssertEqual(state.editor.draft.outcomeRevision, 4)
-        state.editing = "b"
-        XCTAssertFalse(state.applyOutcomeDecision(accepted, cardId: "a", expectedRevision: 4))
-        XCTAssertEqual(state.editor.draft.outcomeRevision, 4)
-        state.editing = "a"
-        XCTAssertTrue(state.applyOutcomeDecision(accepted, cardId: "a", expectedRevision: 4))
-        XCTAssertEqual(state.editor.draft.outcomeRevision, 5)
+        XCTAssertFalse(model.applyOutcomeDecision(accepted, state: state, expectedRevision: 3))
+        XCTAssertEqual(model.editor.draft.outcomeRevision, 4)
+        XCTAssertTrue(model.applyOutcomeDecision(accepted, state: state, expectedRevision: 4))
+        XCTAssertEqual(model.editor.draft.outcomeRevision, 5)
     }
 
     @MainActor func testOlderAsyncReportCannotReplaceAcceptedRevision() async throws {
         let state = BoardState()
-        state.editing = "a"
-        state.editor.draft.outcomeRevision = 4
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.outcomeRevision = 4
         let old = try decode(OutcomeReport.self, #"{"available":true,"card":{"card_id":"a","revision":4},"events":[{"evidence":"old"}]}"#)
         let fresh = try decode(OutcomeReport.self, #"{"available":true,"card":{"card_id":"a","revision":5,"accepted":true},"events":[{"evidence":"accepted proof"}]}"#)
         var requests = OutcomeRequestState()
         let oldRequest = requests.begin(cardId: "a", revision: 4)
         let inFlight = Task { await Task.yield(); return old }
         let reply = try decode(OutcomeActionReply.self, #"{"ok":true,"outcome_revision":5}"#)
-        XCTAssertTrue(state.applyOutcomeDecision(reply, cardId: "a", expectedRevision: 4))
+        XCTAssertTrue(model.applyOutcomeDecision(reply, state: state, expectedRevision: 4))
         requests.invalidate(cardId: "a", revision: 5)
         let afterWrite = requests.begin(cardId: "a", revision: 5)
         XCTAssertTrue(requests.apply(fresh, request: afterWrite, currentCardId: "a", currentRevision: 5))
         let late = await inFlight.value
-        XCTAssertFalse(state.applyOutcomeReport(late, cardId: "a", expectedRevision: 4))
+        XCTAssertFalse(model.applyOutcomeReport(late, expectedRevision: 4))
         XCTAssertFalse(requests.apply(late, request: oldRequest, currentCardId: "a", currentRevision: 5))
         XCTAssertEqual(requests.report?.events.first?.evidence, "accepted proof")
         XCTAssertEqual(requests.report?.card?.accepted, true)
@@ -172,20 +168,20 @@ final class BoardOutcomeTests: XCTestCase {
         let healthy = try decode(OutcomeReport.self, #"{"available":true,"card":{"card_id":"a","revision":4},"events":[{"evidence":"proof"}],"next_offset":1}"#)
         let outage = try decode(OutcomeReport.self, #"{"supported":true,"available":false}"#)
         let state = BoardState()
-        state.editing = "a"
-        state.editor.draft.outcomeRevision = 4
-        state.editor.draft.outcomeLoaded = true
-        state.editor.draft.outcome.successCriterion = "Keep my unsaved criterion"
+        let model = CardWindowModel(id: "a")
+        model.editor.draft.outcomeRevision = 4
+        model.editor.draft.outcomeLoaded = true
+        model.editor.draft.outcome.successCriterion = "Keep my unsaved criterion"
         for offset in [0, 1] {
             var requests = OutcomeRequestState()
             let first = requests.begin(cardId: "a", revision: 4)
             XCTAssertTrue(requests.apply(healthy, request: first, currentCardId: "a", currentRevision: 4))
             let request = requests.begin(cardId: "a", revision: 4, offset: offset)
             XCTAssertTrue(requests.apply(outage, request: request, currentCardId: "a", currentRevision: 4))
-            XCTAssertTrue(state.applyOutcomeReport(outage, cardId: "a", expectedRevision: 4))
+            XCTAssertTrue(model.applyOutcomeReport(outage, expectedRevision: 4))
             XCTAssertEqual(requests.report?.available, false)
             XCTAssertTrue(requests.report?.events.isEmpty == true)
-            XCTAssertEqual(state.editor.draft.outcome.successCriterion, "Keep my unsaved criterion")
+            XCTAssertEqual(model.editor.draft.outcome.successCriterion, "Keep my unsaved criterion")
             XCTAssertFalse(requests.apply(healthy, request: first, currentCardId: "a", currentRevision: 4))
         }
     }

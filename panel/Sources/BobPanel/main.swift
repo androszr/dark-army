@@ -1045,6 +1045,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menus = WindowMenus(nav: windowNav, keys: keys,
                                 window: { [weak self] in self?.panel },
                                 show: { [weak self] in self?.show(x: nil, y: nil) })
+        menus.frontCard = { [weak self] in self?.cardWindow?.frontCard }
         windowMenus = menus
 
         let appMenu = NSMenu()

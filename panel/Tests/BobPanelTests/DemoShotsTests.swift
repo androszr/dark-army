@@ -375,8 +375,8 @@ final class DemoShotsTests: XCTestCase {
         let cardState = BoardState()
         cardState.openEditor(widget, client: client)
         XCTAssertEqual(cardState.editing, widget.id)
-        XCTAssertEqual(cardState.editor.draft.title, widget.title)
-        XCTAssertNil(cardState.saveHoldReason(preparing: false),
+        XCTAssertEqual(cardState.cardModel?.editor.draft.title, widget.title)
+        XCTAssertNil(cardState.cardModel?.saveHoldReason,
                      "a saved, titled card holds nothing back from Save")
         let cardWindow = DemoWindow(size: NSSize(width: CardWindowMetrics.minWidth,
                                                  height: 700)) {
@@ -394,7 +394,7 @@ final class DemoShotsTests: XCTestCase {
         XCTAssertTrue(cardWindow.press(isPlanTab), "the Plan tab must be pressable by its label")
         cardWindow.settle(0.8)
         let shown = cardWindow.labels()
-        XCTAssertTrue(shown.contains("Approve this plan"), shown)
+        XCTAssertTrue(shown.contains("Approve the plan"), shown)
         try cardWindow.write(to: out.appendingPathComponent("card-window.png"))
         DemoWindow.stopAccessibility()
 

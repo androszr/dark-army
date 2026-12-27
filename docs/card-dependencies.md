@@ -211,7 +211,7 @@ A met flip is a column write or a `manual_check_due` flip, both already news
   beside QUEUED in every stage's order) lists each dependency with its word and
   a ✕, the Unblocks line and an **Add…** menu of the same project's other cards
   not in Done — writing the whole list through `board_update` at the draft's
-  revision (`BoardCardSheet.swift`, `setDependencies`). What Add… offers is
+  revision (`CardSummaryTab.swift`, `setDependencies`). What Add… offers is
   `BoardCard.dependencyChoices(for:in:)`, and every write sends `linkedIds` —
   the resolved dependencies — so a deleted card's leftover id neither counts
   against the eight nor survives the next edit.

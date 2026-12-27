@@ -851,7 +851,7 @@ ROOT = __import__("pathlib").Path(__file__).resolve().parents[2]
 
 @pytest.mark.parametrize("models, view", [
     ("panel/Sources/BobPanel/BoardModels.swift",
-     "panel/Sources/BobPanel/BoardCardSheet.swift"),
+     "panel/Sources/BobPanel/CardSummaryTab.swift"),
     ("ios/BobPhone/Models.swift", "ios/BobPhone/BoardView.swift"),
 ])
 def test_both_clients_decode_and_draw_the_goal_words(models, view):

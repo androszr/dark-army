@@ -54,7 +54,7 @@ final class CardWindowSpeedTests: XCTestCase {
         let state = BoardState()
         client.snapshot = snapshot(session: "s1",
                                    running: [try agent("s1"), try agent("other")])
-        let feed = CardSheetFeed(client: client, state: state)
+        let feed = CardSheetFeed(client: client, cardId: state.editing)
         XCTAssertTrue(feed.rows.isEmpty, "no card open, nothing held")
         state.editing = "c1"
         XCTAssertEqual(Set(feed.rows.keys), ["s1"])
@@ -69,7 +69,7 @@ final class CardWindowSpeedTests: XCTestCase {
         let state = BoardState()
         state.editing = "c1"
         client.snapshot = snapshot(session: "s1", running: [try agent("s1")])
-        let feed = CardSheetFeed(client: client, state: state)
+        let feed = CardSheetFeed(client: client, cardId: state.editing)
         var publishes = 0
         let bag = feed.objectWillChange.sink { _ in publishes += 1 }
         defer { bag.cancel() }
@@ -92,7 +92,7 @@ final class CardWindowSpeedTests: XCTestCase {
     func testTheFeedFollowsDictationAndCollaboration() {
         let client = DaemonClient()
         let state = BoardState()
-        let feed = CardSheetFeed(client: client, state: state)
+        let feed = CardSheetFeed(client: client, cardId: state.editing)
         XCTAssertFalse(feed.dictation.available)
         client.context.settings.macwhisperInstalled = true
         client.context.settings.accessibilityTrusted = true

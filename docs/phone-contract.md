@@ -299,8 +299,10 @@ draft; a card changed on the Mac too shows only the parts that differ, each as
 "On this phone" or "On your Mac". The priority slider moves in fives, never
 rewrites a number nobody moved, and No opinion is its own button.
 
-**The recorded exception:** the Mac keeps `CardSections.tabs(for:)` and its
-five tabs; the phone does not draw them. `CardSections` stays byte-equal, and
+**One set of tabs:** `CardSections.Tab` is Summary, Work and Plan on both, and
+`PhoneCardLayout.Tab` is that type; Messages and Edit are pages, not tabs. The
+Mac counts work and says a plan's state in its tab words (`tabText`); the
+phone shows the bare names. `CardSections` stays byte-equal, and
 `PhoneCardLayout.home(of:stage:)` gives every section of it a home on the
 phone, with no `default`, so a new section does not compile without one.
 
