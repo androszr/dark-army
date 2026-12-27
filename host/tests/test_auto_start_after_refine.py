@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 
 PHONE_MODELS = ROOT / "ios" / "BobPhone" / "Models.swift"
@@ -24,7 +26,8 @@ from tests.composer_source import composer_text
 PHONE_COMPOSER = ROOT / "ios" / "BobPhone" / "ComposerView.swift"
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 PANEL_CARD = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift"
-PANEL_SHEET = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
+PANEL_SHEET = mac_card_window.VIEW
+PANEL_COMPOSER = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
 PANEL_CLIENT = ROOT / "panel" / "Sources" / "BobPanel" / "BoardClient.swift"
 PANEL_STATE = ROOT / "panel" / "Sources" / "BobPanel" / "BoardState.swift"
 
@@ -104,9 +107,9 @@ def test_the_cards_list_draws_the_tick_beside_refine():
 
 
 def test_the_panel_sheet_draws_both_ticks():
-    text = _read(PANEL_SHEET)
-    # The saved card's immediate toggle.
-    assert "if let live, canRefine(live) {" in text
+    # The saved card's is in its list (above); the window has no copy.
+    assert "startWhenPlanned" not in _read(PANEL_SHEET)
+    text = _read(PANEL_COMPOSER)
     # The composer's draft tick, a real checkbox (UI audit F6).
     assert 'Toggle("Start when planned", isOn: $editor.draft.startWhenPlanned)' in text
 
@@ -145,7 +148,7 @@ def test_the_panel_create_carries_the_draft_tick():
     client = _read(PANEL_CLIENT)
     assert "startWhenPlanned: Bool = false" in client
     assert '"start_when_planned": startWhenPlanned ? "1" : ""' in client
-    assert "startWhenPlanned: draft.startWhenPlanned)" in _read(PANEL_SHEET)
+    assert "startWhenPlanned: draft.startWhenPlanned)" in _read(PANEL_COMPOSER)
     assert "var startWhenPlanned = false" in _read(PANEL_STATE)
 
 

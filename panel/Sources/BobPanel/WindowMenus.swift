@@ -78,6 +78,9 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         add(.newTerminal, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
+        add(.editCard, to: menu)
+        add(.save, to: menu)
+        menu.addItem(.separator())
         // Aimed here, not at the first responder: a hosted terminal's view
         // answers menu checks itself, and ⌘W there asks about its tab.
         let close = NSMenuItem(title: "Close", action: #selector(pressClose(_:)),
@@ -165,7 +168,18 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// menus act on.
     private var sheetUp: Bool { window()?.attachedSheet != nil }
 
+    /// The card whose window has the keys; its own two items act on it.
+    var frontCard: () -> CardWindowModel? = { nil }
+
     private func enabled(_ command: WindowCommand) -> Bool {
+        if WindowCommands.cardKeys.contains(command) {
+            guard let card = frontCard() else { return false }
+            return (card.page == .edit) == (command == .save)
+        }
+        return pageEnabled(command)
+    }
+
+    private func pageEnabled(_ command: WindowCommand) -> Bool {
         !otherWindowIsKey && !sheetUp && nav.commandState.enabled(command)
     }
 
@@ -175,7 +189,9 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             let terminalOwns = keys.terminalFocused
                 && (!(key.map(WindowCommands.passesTerminal) ?? true)
                     || WindowCommands.pageKeys.contains(command))
-            if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
+            if WindowCommands.cardKeys.contains(command) {
+                if enabled(command) { apply(key, to: item) } else { item.keyEquivalent = "" }
+            } else if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
                 item.keyEquivalent = ""
             } else {
                 apply(key, to: item)
@@ -222,6 +238,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         guard items.indices.contains(sender.tag) else { return }
         let command = items[sender.tag].command
         guard enabled(command) else { return }
+        if WindowCommands.cardKeys.contains(command) {
+            _ = frontCard()?.onKey?(command == .save ? .save : .edit)
+            return
+        }
         if window()?.isVisible != true { show() }
         nav.noteAsked()
         keys.send(.window(command), fromMenu: true)

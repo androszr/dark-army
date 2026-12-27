@@ -686,8 +686,8 @@ its submodules, and the session state model. `board.py`, `dispatch.py` and
   the collapse ladder (`STRIP_LADDER`, `STRIP_BUDGET_PT` = 310pt) is
   **measured**, its floor the live figures and their counts; colour is an
   exception signal alone, the percentages spoken on the tooltip and
-  accessibility label; **there is no dropdown** (both mouse buttons open the
-  panel, preferences are `self._settings` in `~/.dark-army/preferences.json`),
+  accessibility label; **there is no dropdown** (a click opens the
+  panel, a right-click its strip menu, whose held answers cross as `held_press` / `held_press_ended` / `undo_press`; preferences are `self._settings` in `~/.dark-army/preferences.json`),
   and `_install_emergency_menu_if_needed()` restores kill / log / restart /
   quit **when the panel cannot run or the self-restart cap is spent** — a dead
   daemon thread makes `_health_check` restart the app, 3 an hour in

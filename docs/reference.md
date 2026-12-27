@@ -117,7 +117,9 @@ sends.
 
 ## The menu-bar strip
 
-Both mouse buttons open the window; there is no dropdown. The strip shows a face
+A click shows or hides the window. A right-click opens a small menu under the
+strip: what needs you, answered there with five seconds to undo, who is
+working, your limits, and Settings, Quit and Stop everything. The strip shows a face
 and a count for the agents working (their helpers counted in), a red count
 for the agents waiting on you, then one usage ring with a lane each for
 Claude, Grok and Codex, amber past 75% and red past 90% — hover the strip to
@@ -210,10 +212,11 @@ confirmed) or a drag into In progress opens an agent in the project with the
 card's plan; a card with no plan asks *Start unplanned?* first. **HERE** starts
 it on a terminal Dark Army hosts. **Done** on a running card moves it to Done.
 
-Opening a card shows its name and status, its message box, then five tabs:
-**Summary**, **Work** (the session working it, what the run changed and
-cost, its timeline), **Plan** (stages and files, then the plan in full),
-**Messages** and **Edit**; Delete sits behind an arm. A running card carries
+Opening a card shows one row: its name, three tabs and the one next step.
+**Summary** says where it stands, **Work** what the run did, changed and cost,
+**Plan** the plan in full. The button beside them opens **Messages**; the ⋯
+list holds **Edit** and everything else, and Remove asks once. Most presses
+wait five seconds with **Undo**. A running card carries
 a progress ring estimated from similar finished cards.
 
 **Review & merge** on a Done card has a reviewer fill in a rubric (what the

@@ -43,6 +43,9 @@ final class AskPresses: ObservableObject {
 
     enum Place: String { case band, list, map, queue, agent, chat, menu }
 
+    /// How a held press was over, for whoever still shows it.
+    enum Ending: Equatable { case sent, undone, refused(String) }
+
     typealias Send = @MainActor (AskWire) async -> ActionResult
 
     static let noReason = "Dark Army said no and gave no reason."
@@ -73,6 +76,9 @@ final class AskPresses: ObservableObject {
     @Published private var slots: [Ask.Key: Slot] = [:]
     @Published private var visible: [Place: Int] = [:]
     private var stamp = 0
+
+    /// Told once for each press that is over, with its `Pressed.stamp`.
+    var onEnd: ((Ask.Key, Int, Ending) -> Void)?
 
     let seconds: Double
     private var send: Send?
@@ -107,6 +113,12 @@ final class AskPresses: ObservableObject {
             }
             return await Self.perform(wire, client: client, actions: actions)
         }
+    }
+
+    /// The strip's menu before the window was ever on screen: its own verbs,
+    /// until the window's arrive.
+    func attachIfNeeded(client: DaemonClient, actions: RowActions) {
+        if send == nil { attach(client: client, actions: actions) }
     }
 
     private static func perform(_ wire: AskWire, client: DaemonClient,
@@ -247,7 +259,11 @@ final class AskPresses: ObservableObject {
         presses.press(
             id: "ask", words: words, counts: .answer,
             expiresIn: ask.expiresAt > 0 ? ask.expiresAt - now() : nil,
-            onDrop: { [weak self] in self?.slots[key] = nil },
+            onDrop: { [weak self] in
+                guard let self, let slot = self.slots[key] else { return }
+                self.slots[key] = nil
+                self.onEnd?(key, slot.stamp, .undone)
+            },
             send: { [weak self] in self?.fire(key) })
         if let since = presses.current?.since {
             slots[key]?.state = .held(words: words, since: since)
@@ -263,6 +279,7 @@ final class AskPresses: ObservableObject {
             slots[key]?.replaced = current != nil
             slots[key]?.state = .refused(AskRules.answeredAlready)
             report(slot, outcome: "gone")
+            onEnd?(key, slot.stamp, .refused(AskRules.answeredAlready))
             return
         }
         slots[key]?.state = .sending
@@ -272,12 +289,15 @@ final class AskPresses: ObservableObject {
     private func deliver(_ key: Ask.Key, track report: Bool) {
         guard let slot = slots[key], let send else {
             slots[key]?.state = .refused(Self.noReason)
+            if let stamp = slots[key]?.stamp { onEnd?(key, stamp, .refused(Self.noReason)) }
             return
         }
         LastSends.run { [weak self] in
             let result = await send(slot.wire)
             guard let self else { return }
             if report { self.report(slot, outcome: result.ok ? "sent" : "refused") }
+            let why = result.detail.isEmpty ? Self.noReason : result.detail
+            self.onEnd?(key, slot.stamp, result.ok ? .sent : .refused(why))
             // Dropped or pressed again meanwhile: that press owns the card.
             guard self.slots[key]?.stamp == slot.stamp else { return }
             if result.ok {
@@ -285,8 +305,7 @@ final class AskPresses: ObservableObject {
                 self.expire(key, stamp: slot.stamp)
             } else {
                 self.slots[key]?.refusalCode = result.refusalCode
-                self.slots[key]?.state = .refused(
-                    result.detail.isEmpty ? Self.noReason : result.detail)
+                self.slots[key]?.state = .refused(why)
             }
         }
     }
@@ -337,6 +356,32 @@ final class AskPresses: ObservableObject {
         .map { (key: $0.1, words: $0.2, since: $0.3) }
     }
 
+    struct Pressed {
+        let ask: Ask
+        let words: String
+        let stamp: Int
+        let sending: Bool
+    }
+
+    /// What was pressed at `place` and is not over yet, newest last.
+    func pressed(from place: Place) -> [Pressed] {
+        slots.values.compactMap { slot -> Pressed? in
+            guard slot.from == place, !slot.confirmed else { return nil }
+            switch slot.state {
+            case .held:
+                return Pressed(ask: slot.ask, words: slot.words, stamp: slot.stamp,
+                               sending: false)
+            case .sending:
+                return Pressed(ask: slot.ask, words: slot.words, stamp: slot.stamp,
+                               sending: true)
+            case .open, .refused: return nil
+            }
+        }.sorted { $0.stamp < $1.stamp }
+    }
+
+    /// Where `key` was pressed.
+    func place(of key: Ask.Key) -> Place? { slots[key]?.from }
+
     /// Asks with something to show that `listed` no longer carries, oldest
     /// press first: a held or refused answer keeps its card.
     func kept(besides listed: Set<Ask.Key>) -> [Ask] {
@@ -383,6 +428,11 @@ final class AskPresses: ObservableObject {
             case .sending, .open: break
             }
         }
+    }
+
+    /// Stop everything: no held answer is sent.
+    func dropHeld() {
+        for entry in held { slots[entry.key]?.presses.discard() }
     }
 
     /// Sends each held answer now, checked: hide and quit call it.

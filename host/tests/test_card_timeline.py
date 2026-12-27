@@ -25,6 +25,7 @@ from dark_army_daemon.api_server import ApiServer
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_daemon.event_log import EventLog
+from tests import mac_card_window
 from tests.test_board_lifecycle import (  # noqa: F401
     Clock, _seeded_timeline, card, clock, observe, store,
 )
@@ -35,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PHONE = ROOT / "ios" / "BobPhone"
 RULE = PANEL / "CardTimeline.swift"
-PANEL_VIEW = PANEL / "BoardCardSheet.swift"
+PANEL_VIEW = mac_card_window.VIEW
 PHONE_VIEW = PHONE / "CardDetailView.swift"
 PHONE_MODELS = PHONE / "Models.swift"
 DAEMON = ROOT / "host" / "dark_army_daemon"
@@ -622,8 +623,8 @@ def test_both_views_draw_through_the_rule_once():
     assert '.task(id: timelineFetchKey) { await loadTimeline() }' in panel
     assert 'Task { await loadTimeline() }' not in panel
     assert '"\\(live?.id ?? "")-\\(stage)-\\(live?.runStepCount ?? 0)"' in _block(
-        panel, "private var timelineFetchKey: String {")
-    assert "TimelineView" not in _block(panel, "private var timelineSection: some View {")
+        panel, "var timelineFetchKey: String {")
+    assert "TimelineView" not in _block(panel, "var timelineSection: some View {")
     assert "now: report.generatedAt" in panel
     phone = _code(_read(PHONE_VIEW))
     assert "now: report.generatedAt" in phone

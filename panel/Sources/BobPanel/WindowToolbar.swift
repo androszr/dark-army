@@ -185,6 +185,11 @@ struct WindowToolbar: View {
         .onChange(of: searchRequest) { _, _ in
             if compact, searchesBoard { boardSearchShown = true }
         }
+        // The strip's menu, its rings pressed: a turn later, so the window it
+        // opens over is on screen.
+        .onReceive(NotificationCenter.default.publisher(for: .panelOpenLimits)) { _ in
+            DispatchQueue.main.async { openLimits() }
+        }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.size.width < WindowLayout.compactToolbarBelow
         } action: { narrow in

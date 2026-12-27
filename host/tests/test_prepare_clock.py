@@ -18,11 +18,13 @@ import pytest
 from tests import swift_build
 from tests.swift_source import block, read
 
+from tests import mac_card_window
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL_MODELS = REPO / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 PHONE_MODELS = REPO / "ios" / "BobPhone" / "Models.swift"
 PANEL_TILE = REPO / "panel" / "Sources" / "BobPanel" / "BoardCardView.swift"
-PANEL_SHEET = REPO / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
+PANEL_SHEET = mac_card_window.VIEW
 PHONE_CARD = REPO / "ios" / "BobPhone" / "CardDetailsPage.swift"
 PHONE_BOARD = REPO / "ios" / "BobPhone" / "BoardTiles.swift"
 MARKER = "enum PrepareClock {"

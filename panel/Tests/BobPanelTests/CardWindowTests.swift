@@ -2,10 +2,10 @@ import AppKit
 import XCTest
 @testable import BobPanel
 
-/// The card screen is its own ordinary window now, not a panel-attached sheet.
-/// What a test can see in-process: the window's own properties, that there is
-/// only ever **one** of it across retargets, the key-routing predicate the
-/// monitor asks, and that every close route lands in `BoardState.closeEditor()`
+/// The new-card form is its own ordinary window; an open card's are
+/// `CardWindowsTests`. What a test can see in-process: the window's own
+/// properties, that it is reused, the key-routing predicate the monitor
+/// asks, and that every close route lands in `BoardState.closeEditor()`
 /// — including the refusal while a create is on the wire. What it cannot see is
 /// minimise, the Dock tile and real window ordering; those are the manual
 /// checks on the card.
@@ -58,24 +58,24 @@ final class CardWindowTests: XCTestCase {
         let win = try! XCTUnwrap(controller.windowForTesting)
         XCTAssertEqual(win.level, .normal)
         XCTAssertFalse(win.isReleasedWhenClosed,
-                       "the object is reused for the next card")
+                       "the object is reused for the next form")
         XCTAssertEqual(win.appearance?.name, .darkAqua)
     }
 
     @MainActor
-    func testTheWindowHasTheSheetsOldFrameAsItsFloor() {
+    func testTheWindowHasAFloor() {
         let (controller, state, _) = makeController()
         state.editing = BoardState.newCard
         let win = try! XCTUnwrap(controller.windowForTesting)
         XCTAssertEqual(win.contentMinSize.width, CardWindowMetrics.minWidth)
         XCTAssertEqual(win.contentMinSize.height, CardWindowMetrics.minHeight)
-        XCTAssertEqual(CardWindowMetrics.minWidth, 620)
-        XCTAssertEqual(CardWindowMetrics.minHeight, 620)
+        XCTAssertEqual(CardWindowMetrics.minWidth, 700)
+        XCTAssertEqual(CardWindowMetrics.minHeight, 560)
     }
 
-    func testTheWindowOpensHalfAsLargeAgainAsItsFloor() {
-        XCTAssertEqual(CardWindowMetrics.defaultWidth, 930)
-        XCTAssertEqual(CardWindowMetrics.defaultHeight, 930)
+    func testTheWindowOpensWithRoomToRead() {
+        XCTAssertEqual(CardWindowMetrics.defaultWidth, 1080)
+        XCTAssertEqual(CardWindowMetrics.defaultHeight, 760)
     }
 
     @MainActor
@@ -87,23 +87,9 @@ final class CardWindowTests: XCTestCase {
                        "a test's card window must never reach the screen")
         XCTAssertFalse(controller.isVisiblyOnScreen)
         XCTAssertEqual(win.title, "New Card", "the presentation path still runs")
-        state.editing = "card-42"
-        XCTAssertFalse(win.isVisible)
-        XCTAssertEqual(win.title, "Card")
     }
 
     // MARK: - One window, reused
-
-    @MainActor
-    func testRetargetingReusesTheSameWindow() {
-        let (controller, state, _) = makeController()
-        state.editing = BoardState.newCard
-        let first = try! XCTUnwrap(controller.windowForTesting)
-        state.editing = "card-42"
-        let second = try! XCTUnwrap(controller.windowForTesting)
-        XCTAssertTrue(first === second,
-                      "opening a second card must swap the content of the one window")
-    }
 
     @MainActor
     func testClosingAndReopeningStillReusesTheSameWindow() {
@@ -111,7 +97,7 @@ final class CardWindowTests: XCTestCase {
         state.editing = BoardState.newCard
         let first = try! XCTUnwrap(controller.windowForTesting)
         state.closeEditor()
-        state.editing = "card-7"
+        state.editing = BoardState.newCard
         XCTAssertTrue(controller.windowForTesting === first)
     }
 
@@ -177,23 +163,5 @@ final class CardWindowTests: XCTestCase {
         XCTAssertNil(state.editing, "the close route lands in closeEditor()")
         XCTAssertTrue(state.editor.stagedAttachments.isEmpty)
         XCTAssertTrue(state.stagingId.isEmpty)
-    }
-
-    // MARK: - What the window draws
-
-    /// The first open builds the window inside `$editing`'s `willSet`, while
-    /// `state.editing` still reads nil: the root must be handed the emitted
-    /// card, or it draws a dark, empty window until a second open.
-    @MainActor
-    func testTheFirstOpenHandsTheRootTheEmittedCardNotTheOldNil() {
-        let (controller, state, _) = makeController()
-        XCTAssertNil(controller.windowForTesting, "no window before the first open")
-        state.editing = "card-a"
-        XCTAssertNotNil(controller.windowForTesting)
-        XCTAssertEqual(controller.shown.id, "card-a")
-        state.editing = "card-b"
-        XCTAssertEqual(controller.shown.id, "card-b", "a retarget follows")
-        state.editing = BoardState.newCard
-        XCTAssertEqual(controller.shown.id, BoardState.newCard)
     }
 }

@@ -52,7 +52,7 @@ The Kanban **board** is ordinary SwiftUI inside the `BobPanel` process
 `Lifecycle.swift`'s promise: one panel, one owner, no second pid file,
 orphan watchdog or SSE reader. **The panel owns
 every auxiliary window and its hide and close paths take them all down**: the
-card screen (`CardWindow.swift`), the settings window (`SettingsWindow.swift`),
+card windows (`CardWindows.swift`), the settings (`SettingsWindow.swift`),
 the pairing QR and the relay address — same process, same `DaemonClient`, no
 second SSE reader; `publishSeen()` ORs the first three into the SSE gate.
 
@@ -72,10 +72,9 @@ cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the cove
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
 ```
 
-Run a whole suite exactly as written, never in one process,
-in turn: they share a queue. Exit 75: the
-wait ran out; run it again. Exit 76: a stuck run was ended,
-neither pass nor failure; run it once more. A card folder without
+Run a whole suite exactly as written, never in one process: they share a
+queue. Exit 75: the wait ran out; run it again. Exit 76: a stuck run was
+ended, neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 Phone tests and look pictures, for an `ios/` change only, run through the same
@@ -133,8 +132,6 @@ clients draw them verbatim and never age them. In full:
 
 Each is stated in full where named. Standing no's: `docs/decisions/`.
 
-- **macOS only.** No `sys.platform` branches in `host/` without an explicit
-  decision.
 - **One source of truth for the buckets.** `BobDaemon._activity_counts()` /
   `session_stats.categorize()` sort sessions, `needs_you.py` counts what needs
   the person; no surface re-derives (`docs/context-host.md`, *Session
@@ -224,8 +221,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   `paths._PRIVATE_FILES` (`docs/context-host.md`, *paths.py*).
 - **Speed is held by tests**: `docs/machine-load.md`, *Rules that keep Dark Army quick*.
 - **The menu-bar strip measures itself** against `STRIP_BUDGET_PT` (310pt);
-  kerning after an attachment is discarded by AppKit, so a gap after an icon
-  is a real spacer character; only `work` animates
+  a gap after an icon is a real spacer character; only `work` animates
   (`docs/menubar-strip-contract.md`).
 - **Cast art is generated and the roster is one list**: twenty names in
   `identity.NAMES`, mirrored in order by `Cast.names` on the Mac and the
@@ -235,13 +231,11 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
 - **Shared rules are byte-pinned: both copies move together**: `BoardRowFold` (folds: `board_column_flips`),
   `BoardEpics`, `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `BoardQueueRules`, `MergeRunRule`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`; tests: `docs/context-panel.md`. `DetailTab`: Mac only.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
-  Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
-  until then no verb), Review & merge in Done where offered; every other verb is quiet or in its list, and an absent primary promotes
-  nothing — with one exception: a scout in Prep outlines Start,
-  having no plan to refine (`docs/context-panel.md`,
+  Answer while a decision waits outside Done, else Refine in Prep (a scout: Start), Start in Backlog, Done in In progress once nobody is working it (`being_worked`),
+  Review & merge in Done where offered; every other verb is in its list, and an absent primary promotes nothing (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly eight places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the
@@ -330,10 +324,8 @@ follow:
   links to it is in Done. Other runs leave the tab: bare, it prints `close-out: terminal left open; …`,
   filing the row under Idle, not *Needs you*. The person closes it in Dark
   Army (Close also finishes the card) or asks in words — only then
-  `--close`: the same identity checks (Grok by `GROK_SESSION_ID`, Codex by
-  exact `CODEX_THREAD_ID` / `CODEX_SESSION_ID` and Dark Army's receipt,
-  Claude by ancestry), one close request, never `/clear`; repeat a refusal,
-  never retry it. The installed helper wins once it carries both markers;
+  `--close`: the same identity checks (`docs/codex-ship.md`), one close
+  request, never `/clear`; repeat a refusal, never retry it. The installed helper wins once it carries both markers;
   until the app is rebuilt, the project's copy runs.
 
 **Both buildidea entries require a callable canonical roster, independent verification

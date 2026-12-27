@@ -36,7 +36,7 @@ SCREEN_VIA = ("click", "key", "palette", "dashboard", "inbox", "banner",
               "chip", "back", "return", "launch", "menu")
 SCREEN_ENDED = ("screen", "rail", "away")
 WINDOW_SHOWN_HOW = ("toggle", "banner", "dock", "board_request", "launch",
-                    "other")
+                    "strip_menu", "other")
 WINDOW_HIDDEN_HOW = ("escape", "close", "toggle", "jump", "quit", "other")
 CARD_VERBS = (
     "start", "start_here", "start_unplanned", "approve", "refine", "done", "reviewed",
@@ -75,6 +75,8 @@ SHORTCUTS = (
     "board_stage", "board_order", "board_delete", "board_look",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press",
+    # The card window's own keys.
+    "card_main_verb", "card_edit", "card_save",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
@@ -168,7 +170,7 @@ PANEL_EVENTS: dict = {
     "board_viewed": {"layout": _set(("columns", "stages", "lines"))},
     "composer_opened": {},
     "settings_opened": {},
-    "card_window_opened": {"column": _COLUMN},
+    "card_window_opened": {"column": _COLUMN, "open_windows": (1, 10)},
     "terminals_toggled": {"open": bool},
     "panel_banner_pressed": {"banner": _set(BANNERS),
                              "verb": _set(BANNER_VERBS)},
@@ -210,10 +212,13 @@ PANEL_EVENTS: dict = {
         "via": _set(SCREEN_VIA), "ended": _set(SCREEN_ENDED),
         "duration_seconds": (0, 3600), "arrow_moves": (0, 10000)},
     "panel_window_shown": {"how": _set(WINDOW_SHOWN_HOW), "cold": bool},
+    # The strip's right-click menu opened (`docs/menubar-strip-contract.md`).
+    "strip_menu_opened": {"count": (0, 20), "answerable": (0, 20)},
     "panel_window_hidden": {"how": _set(WINDOW_HIDDEN_HOW),
                             "duration_seconds": (0, 86400)},
     "card_window_closed": {"column": _COLUMN, "duration_seconds": (0, 3600),
-                           "verbs": (0, 100)},
+                           "verbs": (0, 100), "tabs_seen": (1, 3),
+                           "messages_shown": bool, "unsent_kept": bool},
     "card_verb_pressed": {"verb": _set(CARD_VERBS), "via": _set(CARD_VIA),
                           "column": _COLUMN,
                           "card_source": _set(CARD_SOURCES),

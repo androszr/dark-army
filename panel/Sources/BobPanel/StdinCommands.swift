@@ -59,6 +59,13 @@ extension AppDelegate {
                             self.show(x: obj["x"] as? Double, y: obj["y"] as? Double)
                             self.requestFocus(obj)
                         }
+                    case "strip_menu":
+                        // The strip's right click, and the next one.
+                        self.setAnchor(obj)
+                        self.toggleStripMenu()
+                    case "undo_press":
+                        // Undo on the notification of an answer held here.
+                        if let id = obj["id"] as? String { self.stripMenu?.undo(id: id) }
                     case "context":
                         // Facts only the menu bar has: build staleness, and the
                         // Grok window, which it fetches from another account.

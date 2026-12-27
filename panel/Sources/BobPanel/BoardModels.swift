@@ -439,6 +439,8 @@ struct WorkRecordDiff: Decodable {
     var truncated = false
     var reason = ""
 
+    init() {}
+
     enum CodingKeys: String, CodingKey {
         case available, path, text, truncated, reason
         case isNew = "new"

@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import mac_card_window
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
@@ -102,10 +104,10 @@ def test_the_phone_decodes_the_markers_and_the_path_false_and_empty():
 
 
 def test_the_mac_hides_mark_checked_where_a_file_settles_the_check():
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    assert "canMarkChecked: live.needsManualCheck" in sheet
-    assert "(live.manualCheckPath.isEmpty || manualCheckMissing)" in sheet
-    assert "client.boardManualOutcome(" in sheet
+    sheet = mac_card_window.VIEW.read_text()
+    assert "if let live, live.needsManualCheck {" in sheet
+    assert "if !live.manualCheckPath.isEmpty, !manualCheckMissing {" in sheet
+    assert "client.boardManualOutcome(" in (PANEL / "BoardCardActions.swift").read_text()
     client = (PANEL / "BoardClient.swift").read_text()
     assert '"action": "board_manual_outcome"' in client
     assert "Authorization" not in client.split("func boardManualOutcome", 1)[1][:600]
@@ -124,10 +126,10 @@ def test_mark_checked_comes_back_when_the_mac_refuses_the_file():
     assert "cardFull?.manualCheck?.available == false" in view
     assert "PhoneCardAck.showsManualClearOverRefusedFile(card: card, board: board)" in view
     assert "&& offersManualClear" in view
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    assert "(live.manualCheckPath.isEmpty || manualCheckMissing)" in sheet
+    sheet = mac_card_window.VIEW.read_text()
+    assert "if !live.manualCheckPath.isEmpty, !manualCheckMissing {" in sheet
     # The Mac reads the file through the daemon, never on the main thread.
-    load = sheet.split("private func loadManualCheck() async {", 1)[1]
+    load = sheet.split("func loadManualCheck() async {", 1)[1]
     load = load.split("\n    }\n", 1)[0]
     assert "client.manualCheckText(path: path)" in load
     assert "BoardDocuments.read" not in load
@@ -162,8 +164,8 @@ def test_the_phone_reader_shows_a_verdict_once_the_mac_has_it():
 def test_a_failed_mac_read_is_not_a_refused_file():
     """Only the daemon's `available: false` swaps Passed / Failed for Mark
     checked; a read that failed says so and keeps the two buttons."""
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    load = sheet.split("private func loadManualCheck() async {", 1)[1]
+    sheet = mac_card_window.VIEW.read_text()
+    load = sheet.split("func loadManualCheck() async {", 1)[1]
     load = load.split("\n    }\n", 1)[0]
     failed = load.split("guard let document else {", 1)[1].split("}", 1)[0]
     assert "manualCheckFetchFailed = true" in failed

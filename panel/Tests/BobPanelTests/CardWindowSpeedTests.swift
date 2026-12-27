@@ -51,25 +51,20 @@ final class CardWindowSpeedTests: XCTestCase {
 
     func testTheFeedHoldsOnlyTheOpenCardsSessions() throws {
         let client = DaemonClient()
-        let state = BoardState()
         client.snapshot = snapshot(session: "s1",
                                    running: [try agent("s1"), try agent("other")])
-        let feed = CardSheetFeed(client: client, state: state)
-        XCTAssertTrue(feed.rows.isEmpty, "no card open, nothing held")
-        state.editing = "c1"
+        XCTAssertTrue(CardSheetFeed(client: client, cardId: nil).rows.isEmpty,
+                      "no card, nothing held")
+        let feed = CardSheetFeed(client: client, cardId: "c1")
         XCTAssertEqual(Set(feed.rows.keys), ["s1"])
         XCTAssertEqual(feed.row(session: "s1")?.1, "running")
         XCTAssertNil(feed.row(session: "other"))
-        state.editing = BoardState.newCard
-        XCTAssertTrue(feed.rows.isEmpty)
     }
 
     func testAnUnrelatedFrameRepublishesNothingAndARelatedOneDoes() throws {
         let client = DaemonClient()
-        let state = BoardState()
-        state.editing = "c1"
         client.snapshot = snapshot(session: "s1", running: [try agent("s1")])
-        let feed = CardSheetFeed(client: client, state: state)
+        let feed = CardSheetFeed(client: client, cardId: "c1")
         var publishes = 0
         let bag = feed.objectWillChange.sink { _ in publishes += 1 }
         defer { bag.cancel() }
@@ -91,8 +86,7 @@ final class CardWindowSpeedTests: XCTestCase {
 
     func testTheFeedFollowsDictationAndCollaboration() {
         let client = DaemonClient()
-        let state = BoardState()
-        let feed = CardSheetFeed(client: client, state: state)
+        let feed = CardSheetFeed(client: client, cardId: nil)
         XCTAssertFalse(feed.dictation.available)
         client.context.settings.macwhisperInstalled = true
         client.context.settings.accessibilityTrusted = true

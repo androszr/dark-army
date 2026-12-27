@@ -21,6 +21,8 @@ from dark_army_daemon import (areas, card_source, daemon_repo_economy, identity,
 from tests import swift_build
 from tests.xcode_project import member_problems
 
+from tests import mac_card_window
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PANEL_FILE = PANEL / "BoardFacets.swift"
@@ -108,7 +110,7 @@ def test_the_card_window_states_who_added_it():
     line = (PANEL / "BoardCardView.swift").read_text()
     # The tile and line say one state; who added a card is the window's.
     assert "BoardFacets" not in line
-    assert "BoardFacets.addedLine(live.source)" in (PANEL / "BoardCardSheet.swift").read_text()
+    assert "BoardFacets.addedLine(live.source)" in mac_card_window.VIEW.read_text()
     usage = (PANEL / "PanelUsage.swift").read_text()
     assert '"card_source": BoardFacets.eventSource(source)' in usage
 
@@ -242,10 +244,8 @@ def test_swift_keeps_agrees_with_the_stated_rule(probe):
 
 
 def test_both_card_screens_say_when_the_card_was_added():
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    lead = sheet.split("private var identityLine: some View {", 1)[1]
-    assert "Text(BoardFacets.addedWhen(live.createdAt))" in lead.split(
-        'field("Assistant"', 1)[0]
+    sheet = mac_card_window.VIEW.read_text()
+    assert "BoardFacets.addedWhen(live.createdAt)" in sheet
     phone = _read("ios", "BobPhone", "CardDetailsPage.swift")
     origin = phone.split('group("Where it came from") {', 1)[1]
     assert "line(BoardFacets.addedWhen(card.createdAt), ink: Look.muted)" in origin
@@ -256,12 +256,12 @@ def test_both_card_screens_say_when_the_card_was_added():
 
 def test_the_author_face_is_asked_on_both_clients():
     view = (PANEL / "BoardCardView.swift").read_text()
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
+    sheet = mac_card_window.VIEW.read_text()
     assert "Cast.character(forAuthor:" not in view   # the window draws the author
     assert "Cast.character(forAuthor: live.author" in sheet
     assert "Cast.character(forNickname:" not in view
     # The card window's closed-by face keeps the nickname hash.
-    close = sheet.split("private var closeSignature: some View {", 1)[1][:600]
+    close = sheet.split("var closeSignature: some View {", 1)[1][:600]
     assert "Cast.character(forNickname: name)" in close
     assert "BoardFacets.authorFace(author)" in (PANEL / "Cast.swift").read_text()
     detail = _read("ios", "BobPhone", "CardDetailsPage.swift")

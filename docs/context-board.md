@@ -1268,9 +1268,9 @@ real columns and to what the prompt builders send.
   **not** `can_type`. **Codex is a silent rung**: it holds no pid anywhere `_roster_pid`
   reads — checked in `_wrap_up_for_done`, which has **no wrap-up
   fallback**: a refused close is one log line, never a `/clear`. The card's
-  **Done button arms** (`state.doneArmed`) wherever the press *could* reach
-  a live session, `dispatching` included; a Codex card never arms, and the
-  **drag** into Done still does not.
+  **Done press asks once** (`CardVerbWords.confirm`) while a session is still
+  at work, and is held with Undo otherwise; the **drag** into Done does the
+  same.
 
 - **`workspace.py`** — which project a session belongs to; the unit a
   person means by "project" is the **enrolled folder**. Six rungs: **the

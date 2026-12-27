@@ -576,15 +576,15 @@ _APPEARANCE_CACHE: dict = {}
 
 
 class _StatusClickHandler(NSObject):
-    """Intercepts clicks on the status item so both buttons open the panel.
+    """Intercepts clicks on the status item: the left button shows or hides
+    the panel, the right one opens the strip's menu.
 
     rumps hands the status item its `NSMenu`, and a status item with a menu never
     sends an action — the menu simply drops down. Taking the menu off the item is
     the only way to make a click *do* something, which is what "open the panel,
-    not a menu" requires. The right button used to get the dropdown; the dropdown
-    is gone, so it gets the panel too. It still routes through `_popup_menu`,
-    which pops the emergency menu when there is one and otherwise opens the panel
-    — the one case where a second button still has somewhere else to go.
+    not a menu" requires. The right button routes through `_popup_menu`, which
+    pops the emergency menu when there is one and otherwise asks the panel for
+    the strip's menu (`docs/decisions/0009-right-click-on-the-strip-answers.md`).
 
     It also fixes the panel's behaviour rather than working around it. The panel
     misbehaved in three ways — it opened *behind* the menu, a second click
@@ -616,6 +616,18 @@ class _StatusClickHandler(NSObject):
         else:
             self._app._on_open_panel(None)
 
+    @objc.typedSelector(b"Z@:@")
+    def showWhatNeedsYou_(self, _action):
+        """VoiceOver's press is a left click, so the right button's menu is a
+        custom action beside it."""
+        self._app._popup_menu()
+        return True
+
+
+#: VoiceOver's name for the right click on the strip.
+STRIP_MENU_ACTION = "Show what needs you"
+#: The Undo notification of an answer the panel holds, before its own id.
+PANEL_HELD_PREFIX = f"{notifier.CATEGORY_UNDO}:panel:"
 
 #: The distributed notification a panel posts when a pinned Dock icon was
 #: clicked with no panel running (`DockLaunch.showRequest` in Lifecycle.swift).
@@ -1223,7 +1235,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         #: Settings on an explicit denial and nothing else.
         self._notification_status = notifier.STATUS_UNKNOWN
 
-        # No menu at all, in the normal case — both mouse buttons open the panel.
+        # No menu at all, in the normal case — the panel draws both clicks' windows.
         # `_emergency_menu()` puts one back only if the panel cannot run, so
         # Restart and Quit can never become unreachable (which is exactly why the
         # dropdown was kept around the last time this was reduced).
@@ -1618,7 +1630,11 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # thread has gone (the row it draws is the last state we held).
             self._open_panel_on(session_id)
         elif action == notifier.ACTION_UNDO:
-            self._undo_answer(str(info.get("held") or ""))
+            held = str(info.get("held") or "")
+            if held.startswith(PANEL_HELD_PREFIX):
+                self._undo_panel_held(held, session_id)
+            else:
+                self._undo_answer(held)
         elif action == notifier.ACTION_MUTE:
             # Plain call, no loop hop: muting only writes to the policy's own
             # set, and it should take effect before the next snapshot rather
@@ -1691,6 +1707,75 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         self._notifier.remove(ident)
         self._answer_ended(answer, "undone", "")
         self._held_timer_sync()
+
+    # An answer given in the strip's menu is held by the panel, which sends it
+    # and compares it first. Here is only its notification: which ids have one,
+    # and whose they are. Main thread only.
+
+    def _on_held_press(self, value) -> None:
+        """The menu closed on an answer still held: offer its Undo."""
+        press = banner_answers.panel_held(value)
+        if press is None:
+            return
+        held = getattr(self, "_panel_held", None)
+        if held is None:
+            held = self._panel_held = {}
+        while len(held) >= banner_answers.PANEL_HELD_MAX:
+            self._notifier.remove(PANEL_HELD_PREFIX + next(iter(held)))
+            held.pop(next(iter(held)))
+        held[press.ident] = {"session_id": press.session_id, "undo": False}
+        # Already on its way: nothing to take back, but its refusal is said.
+        # A notification macOS would not show leaves the press held, and the
+        # window's Needs you has its Undo.
+        if not press.sending:
+            self._notifier.post_undo(PANEL_HELD_PREFIX + press.ident,
+                                     press.words, press.session_id)
+
+    def _on_held_press_ended(self, value) -> None:
+        """How that answer ended. An id nobody announced does nothing."""
+        ended = banner_answers.panel_held_ended(value)
+        held = getattr(self, "_panel_held", None) or {}
+        entry = held.pop(ended.ident, None) if ended else None
+        if entry is None:
+            return
+        self._notifier.remove(PANEL_HELD_PREFIX + ended.ident)
+        session_id = entry["session_id"]
+        if ended.outcome == "refused":
+            if ended.sentence == banner_answers.ALREADY_ANSWERED:
+                self._notifier.post_failed(session_id, "", title=ended.sentence)
+            else:
+                self._notifier.post_failed(
+                    session_id, ended.sentence or banner_answers.SEND_BROKE)
+        elif ended.outcome == "sent":
+            self._notifier.remove(notifier.failed_ident(session_id))
+            if entry["undo"]:
+                self._notifier.post_failed(session_id, "",
+                                           title=banner_answers.ALREADY_SENT)
+
+    def _undo_panel_held(self, ident: str, session_id: str) -> None:
+        self._notifier.remove(ident)
+        key = ident[len(PANEL_HELD_PREFIX):]
+        entry = (getattr(self, "_panel_held", None) or {}).get(key)
+        if entry is not None and self._panel.undo_press(key):
+            entry["undo"] = True
+            return
+        # Its ending has been heard, or there is no panel to ask.
+        self._notifier.post_failed(session_id, "",
+                                   title=banner_answers.ALREADY_SENT)
+
+    def _panel_held_lost(self) -> None:
+        """The panel went with answers still held: they were not sent."""
+        held = getattr(self, "_panel_held", None) or {}
+        self._panel_held = {}
+        for ident, entry in held.items():
+            self._notifier.remove(PANEL_HELD_PREFIX + ident)
+            self._notifier.post_failed(entry["session_id"],
+                                       banner_answers.PANEL_WENT)
+
+    def _drop_panel_held(self) -> None:
+        for ident in getattr(self, "_panel_held", None) or {}:
+            self._notifier.remove(PANEL_HELD_PREFIX + ident)
+        self._panel_held = {}
 
     def _held_tick(self) -> None:
         for ident, answer in self._answers().due():
@@ -1807,6 +1892,7 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         """Stop everything: that press means stop, so nothing is sent."""
         for ident in self._answers().drop_all():
             self._notifier.remove(ident)
+        self._drop_panel_held()
         for flight in self._flights():
             flight.ended = True
         self._flights().clear()
@@ -4326,14 +4412,26 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             button.setTarget_(self._click_handler)
             button.setAction_("statusItemClicked:")
             button.sendActionOn_(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown)
-            logger.info("Status-item click handler installed: both buttons open "
-                        "the panel")
+            self._add_strip_menu_action(button)
+            logger.info("Status-item click handler installed")
             return True
         except Exception:
             logger.warning("Could not install the status-item click handler; "
                            "clicking the strip will do nothing unless the "
                            "emergency menu is up", exc_info=True)
             return True    # do not retry forever on a broken AppKit
+
+    def _add_strip_menu_action(self, button) -> None:
+        """The right click by name, for VoiceOver. Cosmetic: a failure costs
+        the action, never the clicks."""
+        try:
+            from AppKit import NSAccessibilityCustomAction
+            action = NSAccessibilityCustomAction.alloc() \
+                .initWithName_target_selector_(
+                    STRIP_MENU_ACTION, self._click_handler, "showWhatNeedsYou:")
+            button.setAccessibilityCustomActions_([action])
+        except Exception:
+            logger.debug("No accessibility action on the strip", exc_info=True)
 
     # The verbs the panel may ask for. A value-taking handler gets the payload;
     # the rest ignore it. Kept as one table so the set of things the panel can do
@@ -4910,6 +5008,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         "restart":                    lambda app, _v: app._on_restart(None),
         "quit_app":                   lambda app, _v: app._on_quit(None),
         "kill_all":                   lambda app, _v: app._on_kill_switch(None),
+        # An answer the strip's menu still held when it closed, and how it
+        # ended: an id, words already on the screen, a session id.
+        "held_press":                 lambda app, v: app._on_held_press(v),
+        "held_press_ended":           lambda app, v: app._on_held_press_ended(v),
         "set_notification_sound":     lambda app, v: app._set_notification_sound(bool(v)),
         "set_notification_banners":   lambda app, v: app._set_banners(bool(v)),
         "set_channel":                lambda app, v: app._set_channel(bool(v)),
@@ -5028,6 +5130,10 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         if name == "panel_visibility":
             if self._daemon:
                 self._daemon.note_panel_visible(bool(value))
+            # False is the pipe's last word: the panel is gone, and with it
+            # any answer it still held.
+            if not value and getattr(self, "_panel_held", None):
+                callAfter(self._panel_held_lost)
             return
         if name == "panel_terminal":
             # Which session's Dark Army-owned terminal the panel is drawing right
@@ -5061,12 +5167,14 @@ class BobCompanionApp(rumps.App, DaemonObserver):
             # the push rather than assuming its own click succeeded. Hold
             # down/up change no settings, and EOF fires `dictate_up` after
             # the panel is already dead — a push would `_send` → `_spawn`.
+            # The held-press pair changes none too, and arrives as a panel quits.
             # `refresh_notification_status` changes nothing either: the
             # answer arrives through `_apply_notification_status`, which
             # pushes with `respawn=False` — a second push here would race a
             # panel that quit between sending the line and its delivery.
             if name not in ("dictate_down", "dictate_up", "quit_app", "restart",
                             "kill_all", "refresh_notification_status",
+                            "held_press", "held_press_ended",
                             "restore_preferences"):
                 self._push_panel_context()
 
@@ -5338,13 +5446,17 @@ class BobCompanionApp(rumps.App, DaemonObserver):
         ]
 
     def _popup_menu(self) -> None:
-        """Show the emergency menu by hand, since the item does not own it.
+        """The right click: the strip's menu, drawn by the panel.
 
-        No-op in the normal case: with the panel running there is no menu, and a
-        right-click gets the panel like a left-click does.
+        The emergency menu's rows win while it is up, shown by hand since the
+        item does not own them. A panel that cannot start falls through to the
+        left click's own words about it.
         """
         if not self.menu.keys():
-            self._on_open_panel(None)
+            self._refresh_notification_status()
+            self._push_panel_context()
+            if not self._panel.strip_menu(self._status_anchor()):
+                self._on_open_panel(None)
             return
         try:
             item = self._nsapp.nsstatusitem

@@ -1048,6 +1048,10 @@ struct PanelView: View {
             advanceChecklist()
         }
         .onReceive(navigationRequests, perform: receiveNavigation)
+        .modifier(NeedAskedSync(live: client.live, asked: { id in
+            needAsked = id
+            syncFocus()
+        }, sync: syncFocus))
         .onAppear { prepareNav() }
         .onChange(of: nav.spot) { old, now in placeChanged(from: old, to: now) }
         .modifier(TerminalTabSync(
@@ -1531,6 +1535,9 @@ struct PanelView: View {
             mainPress(for: nav.spot.place)?.action()
         case .copyPath:
             copyChosenPath()
+        case .editCard, .save, .sendNotes:
+            // A card's own window performs these.
+            break
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -2840,6 +2847,7 @@ struct PanelView: View {
     /// A request naming a session the snapshot does not carry is *kept*: the tap
     /// on a banner routinely beats the snapshot that would have listed the row.
     private func syncFocus() {
+        openNeedAsked()
         guard let request = focus.request, request.seq != appliedFocus else { return }
         guard client.visible else { return }
         guard let row = focusableRow(request.sessionId) else { return }
@@ -2847,6 +2855,20 @@ struct PanelView: View {
         pressMissionRow(row)
         // After the move, which stamps an Inbox press: this one is a banner's.
         PanelUsage.shared.stamp(.banner)
+    }
+
+    /// The entry the strip's menu or the Dock's asked for, on the first live
+    /// picture: an entry that has gone meanwhile is the list.
+    @State private var needAsked: String?
+    private func openNeedAsked() {
+        guard let id = needAsked, client.visible, client.live else { return }
+        needAsked = nil
+        guard let item = needs.items.first(where: { $0.id == id }) else {
+            if selected != nil { deselect() }
+            return nav.go(.dashboard, via: .menu)
+        }
+        PanelUsage.shared.stamp(.menu)
+        open(item: item)
     }
 
     /// Every row a request could name — live, finished or abandoned, and the
@@ -3883,10 +3905,9 @@ struct PanelView: View {
             onAllWaiting: { needsShown = true })
     }
 
-    /// A card verb pressed on the dashboard: the card window opens with the
-    /// verb ready, armed where the board arms it. The confirmation, the
-    /// guards and the write are the card window's own. Arm after open:
-    /// `openEditor` disarms.
+    /// A card verb pressed on the dashboard: the card's window opens, with the
+    /// same verb in its top row. The press, its Undo and its question are the
+    /// window's own.
     private func dashboardCardVerb(_ card: BoardCard, _ verb: CardActionWeight.Verb) {
         guard let live = client.snapshot.board.cards
             .first(where: { $0.id == card.id && $0.root == card.root }) else {
@@ -3894,14 +3915,7 @@ struct PanelView: View {
             return
         }
         board.openEditor(live, client: client)
-        // A composer mid-save keeps the window, so nothing is armed on a card
-        // that did not open.
-        if board.editing == live.id {
-            let arms = CardVerbRoute.arms(verb, card: live)
-            board.dashboardOpened(live.id, pinDone: verb == .done && !arms)
-            if arms, verb == .reviewMerge { board.armReviewMerge(live.id) }
-            if arms, verb == .done { board.armDone(live.id) }
-        }
+        if verb == .answer { board.cardModel(live.id)?.focusQuestion += 1 }
         PanelUsage.shared.stamp(.dashboard)
     }
 

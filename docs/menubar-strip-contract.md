@@ -106,7 +106,12 @@ it.
 
 ## There is no dropdown
 
-Both mouse buttons open the panel (`_StatusClickHandler`) and `self.menu` is
+The item owns no native menu. **A click shows or hides the window; a right- or
+⌃-click opens the strip's menu**, which the panel draws under the item
+(`_popup_menu` → `strip_menu` on its stdin; `docs/panel-window-contract.md`,
+*The strip's menu*; decision 0009). VoiceOver's press is the click, so the
+button carries the menu as a custom action, *Show what needs you*. A panel that
+cannot start answers a right-click as it does a click. `self.menu` is
 empty. Preferences live in the panel's settings window (⌘,) over the
 stdin/stdout channel (`PANEL_ACTIONS`, `_push_panel_context`);
 `_install_emergency_menu_if_needed()` puts three rows (Open Log / Restart /

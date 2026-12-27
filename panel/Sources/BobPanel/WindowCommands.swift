@@ -20,6 +20,10 @@ enum WindowCommand: Hashable {
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
     case refresh, mainPress, copyPath
+    /// The form of the card whose window is in front, and its Save.
+    case editCard, save
+    /// The notes on changed lines of the card in front.
+    case sendNotes
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -130,7 +134,10 @@ enum WindowCommands {
 
     /// Keys that a field or a hosted terminal keeps for itself, and that do
     /// nothing outside the page they act on.
-    static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
+    static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath,
+                                               .editCard, .save, .sendNotes]
+    /// The commands a card's window performs, never the main window.
+    static let cardKeys: Set<WindowCommand> = [.editCard, .save]
 
     static let table: [Row] = places + projects + agents + going + window
 
@@ -234,6 +241,13 @@ enum WindowCommands {
             menu: .file, group: .window, analytics: "new_card"),
         Row(command: .newTerminal, title: "New Terminal", keys: [.command("t")],
             menu: .file, group: .window, analytics: "new_terminal"),
+        Row(command: .editCard, title: "Edit Card", keys: [.command("e")],
+            menu: .file, group: .window, analytics: "card_edit"),
+        Row(command: .save, title: "Save", keys: [.command("s")],
+            menu: .file, group: .window, analytics: "card_save"),
+        Row(command: .sendNotes, title: "Send the Notes on a Card",
+            keys: [.command("\r", shift: true, code: 36)], menu: .none, group: .window,
+            analytics: "other"),
         Row(command: .closeTerminal, title: "Close Terminal\u{2026}",
             keys: [.command("w", shift: true)], menu: .file, group: .window,
             analytics: "wrap_up"),
@@ -308,6 +322,7 @@ struct WindowCommandState: Equatable {
         case .refresh, .copyPath: return pageKeys
         case .mainPress: return (pageKeys || boardKeys) && !pageCovered
         case .closeTerminal: return closableTab
+        case .editCard, .save, .sendNotes: return false
         default: return true
         }
     }

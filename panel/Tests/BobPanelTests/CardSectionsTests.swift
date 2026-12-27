@@ -480,36 +480,34 @@ final class CardSectionsTabTests: XCTestCase {
     /// Every section but MORE is in exactly one tab — Summary's head is
     /// Summary's — and every section of every order is reachable that way.
     func testEverySectionHasOneHome() {
-        for s in CardSections.Section.allCases where s != .more {
-            XCTAssertNotNil(CardSections.tab(for: s), s.rawValue)
+        for s in CardSections.Section.allCases {
+            // The row, the Messages page and the form hold these.
+            let outside: Set<CardSections.Section> = [.thread, .editor, .danger, .more]
+            XCTAssertEqual(CardSections.tab(for: s) == nil, outside.contains(s), s.rawValue)
         }
         for s in CardSections.summaryHead {
             XCTAssertEqual(CardSections.tab(for: s), .summary, s.rawValue)
             XCTAssertFalse(CardSections.sections(in: .summary, stage: .running).contains(s),
                            "the head is drawn once, in its panel")
         }
-        XCTAssertNil(CardSections.tab(for: .more))
         for stage in CardSections.Stage.allCases {
             let inTabs = CardSections.tabs(for: stage).flatMap {
                 CardSections.sections(in: $0, stage: stage)
             }
             let expected = CardSections.order(for: stage).filter {
-                $0 != .more && !CardSections.summaryHead.contains($0)
+                CardSections.tab(for: $0) != nil && !CardSections.summaryHead.contains($0)
             }
             XCTAssertEqual(Set(inTabs), Set(expected), stage.rawValue)
             XCTAssertEqual(inTabs.count, expected.count, stage.rawValue)
         }
     }
 
-    func testFiveTabsSummaryFirst() {
+    func testThreeTabsInOneFixedOrder() {
         for stage in CardSections.Stage.allCases {
-            let tabs = CardSections.tabs(for: stage)
-            XCTAssertEqual(tabs.first, .summary, stage.rawValue)
-            XCTAssertEqual(Set(tabs), Set(CardSections.Tab.allCases), stage.rawValue)
+            XCTAssertEqual(CardSections.tabs(for: stage), [.summary, .work, .plan],
+                           stage.rawValue)
         }
-        XCTAssertEqual(CardSections.Tab.allCases.count, 5)
-        XCTAssertEqual(CardSections.tabs(for: .running)[1], .work)
-        XCTAssertEqual(CardSections.tabs(for: .backlog)[1], .plan)
+        XCTAssertEqual(CardSections.Tab.allCases.count, 3)
     }
 
     /// DECISIONS (20 Dec 2026): appended after DECISION, in every stage's order
@@ -531,30 +529,29 @@ final class CardSectionsTabTests: XCTestCase {
     func testSectionsKeepTheStageOrder() {
         XCTAssertEqual(CardSections.sections(in: .work, stage: .done),
                        [.workRecord, .changes, .run, .session, .collaboration, .timeline])
-        XCTAssertEqual(CardSections.sections(in: .edit, stage: .prep), [.editor, .danger])
     }
 
     func testShownTabFallsBackToTheFirstWithContent() {
         XCTAssertEqual(CardSections.shownTab(picked: .plan, stage: .done,
                                              available: [.summary, .plan]), .plan)
-        XCTAssertEqual(CardSections.shownTab(picked: .messages, stage: .done,
-                                             available: [.work, .edit]), .work)
+        XCTAssertEqual(CardSections.shownTab(picked: .plan, stage: .done,
+                                             available: [.work]), .work)
         XCTAssertEqual(CardSections.shownTab(picked: nil, stage: .backlog,
-                                             available: [.summary, .edit]), .summary)
+                                             available: [.summary, .plan]), .summary)
         XCTAssertNil(CardSections.shownTab(picked: nil, stage: .done, available: []))
     }
 
     func testTabText() {
         var f = CardSections.Facts()
-        XCTAssertEqual(CardSections.tabText(.messages, facts: f), "Messages")
-        f.messages = 3
         f.filesTotal = 4
         f.planApproved = true
-        XCTAssertEqual(CardSections.tabText(.messages, facts: f), "Messages · 3")
-        XCTAssertEqual(CardSections.tabText(.work, facts: f), "Work · 4")
-        XCTAssertEqual(CardSections.tabText(.plan, facts: f), "Plan · approved")
+        XCTAssertEqual(CardSections.Tab.allCases.map { CardSections.tabText($0, facts: f) },
+                       ["Summary", "Work", "Plan"])
+        f.notes = 1
+        XCTAssertEqual(CardSections.tabText(.work, facts: f), "Work \u{00B7} 1 note")
+        f.notes = 2
         f.planMissing = true
-        XCTAssertEqual(CardSections.tabText(.plan, facts: f), "Plan · missing")
-        XCTAssertEqual(CardSections.tabText(.edit, facts: f), "Edit")
+        XCTAssertEqual(CardSections.tabText(.work, facts: f), "Work \u{00B7} 2 notes")
+        XCTAssertEqual(CardSections.tabText(.plan, facts: f), "Plan \u{00B7} missing")
     }
 }

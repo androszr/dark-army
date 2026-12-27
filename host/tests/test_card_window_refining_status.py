@@ -10,11 +10,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 MODELS = PANEL / "BoardModels.swift"
 TILE = PANEL / "BoardCardView.swift"
-SHEET = PANEL / "BoardCardSheet.swift"
+SHEET = mac_card_window.VIEW
 PHONE_VIEW = ROOT / "ios" / "BobPhone" / "CardDetailsPage.swift"
 SWIFT_TESTS = ROOT / "panel" / "Tests" / "BobPanelTests" / "BoardRefiningLineTests.swift"
 PANEL_DOC = ROOT / "docs" / "context-panel.md"
@@ -22,8 +24,7 @@ PANEL_DOC = ROOT / "docs" / "context-panel.md"
 INTERVIEW = '"refining — answer the interview in the terminal"'
 WAITING = '"refining — waiting for the session to appear"'
 RULE = "static func refiningLine(state: String) -> String {"
-STATUS = "private var statusSection: some View {"
-FOOTER = "private var footer: some View {"
+STATUS = "var statusSection: some View {"
 
 
 def _read(path: Path) -> str:
@@ -78,19 +79,17 @@ def test_the_window_reads_the_rule_and_the_batch_line():
     sheet = _read(SHEET)
     block = _block(sheet, STATUS)
     assert block.count("live.refiningLine") == 2
-    assert block.count("live.batchPlanningLine") == 3
+    assert block.count("live.batchPlanningLine") == 2
     assert block.count("AgentChatterView(.caret, wait: .refining, seed: live.id,") == 1
     assert block.count(".id(live.id)") == 1
-    assert sheet.count("CardSections.stateWords(") == 1
+    assert sheet.count("CardSections.stateWords(") == 0
 
 
 def test_the_unplanned_note_has_one_home_in_the_window():
     sheet = _read(SHEET)
-    # UI audit B1: refusals are the amber banner under the header.
-    banner = _block(sheet, "private var refusalNote: String? {")
-    assert sheet.count("live.dispatchError") == 2
-    assert banner.count("live.dispatchError") == 2
-    assert "live.dispatchError" not in _block(sheet, FOOTER)
+    # A refusal and the card's own error stand once, under the top row.
+    assert sheet.count("live.dispatchError") == 1
+    assert "live.dispatchError" in _block(sheet, "var refusal: String {")
     assert "live.dispatchError" not in _block(sheet, STATUS)
     assert "plan never arrived" not in sheet
     assert "plan never arrived" not in _read(TILE)

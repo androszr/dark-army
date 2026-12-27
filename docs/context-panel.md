@@ -321,7 +321,7 @@ watchdog's route and releases `PanelLock` by hand, and sheet-detaching is legal
 **only** on a path ending in process death; the window is `.regular`, titled and
 `.normal`-level, closing mirrors `hide()` and `windowDidChangeOcclusionState`
 writes the same `visible`/`boardOpen` gate stdin does, both idempotent through
-`didSet`, the covered edge after a grace; `Placement.swift` keeps **a frame per screen** and clamps on every
+`didSet`, the covered edge after a grace; the panel draws *The strip's menu* too; `Placement.swift` keeps **a frame per screen** and clamps on every
 show; the Hard rules window (`HardRulesWindow.swift`, opened by Settings rows and `requestHardRules`) is one more auxiliary window, `docs/goal-readiness.md`; `SettingsMenuModel.rows` is the settings window's only inventory,
 placed into nine sidebar sections by `SettingsHomes` (Restart, Quit and
 *Stop everything* under **This Mac**; `docs/settings-window.md`) and a
@@ -423,7 +423,7 @@ routinely beats the snapshot — and `focusedRow` exempts that row from
 `selectTopAttentionIfNeeded` until the selection moves on its own.
 
 **The board** (`BoardView.swift`, with `BoardState.swift`, `BoardLanes.swift`,
-`BoardDrop.swift`, `BoardCardView.swift` and `BoardCardSheet.swift`) is five
+`BoardDrop.swift` and `BoardCardView.swift`) is five
 columns, **In progress, Queue, Done, Backlog, Prep**, each scrolling by
 itself; the last become strips as room runs out, a narrow window shows one
 stage, and *Lines* is one list of the same five:
@@ -581,31 +581,31 @@ column, snapshot or banked draft. With fewer than two offerable roots the
 folder block is empty; the area section remains present.
 
 **`BoardCardSheet` is one surface for reading and editing, and a window, not
-a sheet** (`CardWindow.swift`; the old type name stays).
+a sheet**, for a new card; a saved card is `CardWindowView` (both in
+`CardWindow.swift`).
 `CardWindowController` owns **one** reused `NSWindow` (titled, closable,
 resizable, `.normal`, `.darkAqua` asserted) following the single
-`BoardState.editing` slot: another card swaps that window's content, never a
-second window or draft. `BoardState` is injected `@ObservedObject`,
+`BoardState.editing` slot, which holds the new-card form alone; each open card
+has a window and words of its own (`CardWindows`;
+`docs/panel-window-contract.md`, *A window for each card*). `BoardState` is injected `@ObservedObject`,
 constructed exactly once. `hide()` and the panel's `windowWillClose` close it
-through `closeEditor()` + `forceClose()`, in that order; `show()` re-presents
+through `closeEditor()` + `forceClose()`, then every card's; `show()` re-presents
 whatever `editing` still names; every close route lands in `closeEditor()`,
 and `windowShouldClose` is the `composerSaving` refusal. Two costs: the key
 monitor has a card-window guard beside the sheet guard (`owns()` narrow,
 `isKey` total, **below** the sheet test), and the SSE `visible`/`boardOpen`
-gate is the union of the two windows' occlusion. **`Notification` must be
+gate is the union of all their occlusion. **`Notification` must be
 written `System.Notification`** in that delegate — this module has its own
 `Notification` model, so a callback declared against it compiles, warns and
 is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
-(bound, not running: `ended`), never the tool): **five tabs** —
-Summary, Work, Plan, Messages, Edit (`CardSections.tabs(for:)`,
-`tab(for:)`; the timeline is part of Work; the phone groups them in three, `PhoneCardLayout`) — in a bar **fixed under the
-header, never in the scroll**; Summary opens with the name, the assistant
-row and `summaryHead` (status, the message box, queued) in a raised panel,
-and a tab change starts at the top (`.id(shownTab)`); no chevrons. An empty tab is
-not drawn; the picked tab is `@State` cleared on card swap and stage change;
-the header is the column chip, the one verb and `⋯`, each `fixedSize`; the lead's assistant row writes at once, like the
-tile's; `closeEditor()` disarms. Phone copy byte-equal. **A scout's report is its own `REPORT` section**
+(bound, not running: `ended`), never the tool): **three tabs**, always
+Summary, Work, Plan (`CardSections.tabs(for:)`), the form instead of them and
+the messages beside them (the phone: `PhoneCardLayout`). The top row holds the title, the tabs and one place at its
+end that is the main verb, its Undo or what is awaited (`CardToolbarRule`),
+in full: `docs/panel-window-contract.md`, *Card verbs and one confirmation
+rule*. Every typed word and the page live in `CardWindowModel`, never in a
+page. **A scout's report is its own `REPORT` section**
 (`reportSection`; `docs/context-board.md`). A card flagged with a check file
 draws the file in its manual-check section with **Passed** / **Failed** and
 **Open in Checks** (the Checks window, `ManualChecksWindow.swift`, from
@@ -616,13 +616,12 @@ Settings → Projects), where Mark checked is hidden.
 `refiningLine`: the card window's refining line.
 
 The composer is the same view with `card == nil`, plus three things a card
-could never show. **The documents the card points at**: `BoardDocuments` pulls
+could never show (its own file since 27 Dec 2026). **The documents the card points at**: `BoardDocuments` pulls
 path-shaped tokens out of the prompt and resolves each **inside the card's
 own project root**, standardized, so neither an absolute path nor `../`
 escapes; the panel reads the file itself. **The session doing the card**, with
 a message box riding the panel's `reply` route (`kind="user"`), drawn only
-where `channel` is true. And **deletion**, armed then confirmed; `BoardState`
-keeps `armed` and `deleteArmed` as **separate** slots.
+where `channel` is true. And **Remove**, asked once in the window.
 
 **A half-typed composer survives its own close** (`Drafts.swift`,
 `DraftsMenu.swift`). `BoardState.bankComposerDraft()` writes a row to
@@ -785,17 +784,16 @@ stay out of the chat (`CommChat.chatBubbles`).
 
 ## Card window: Plan, Messages and Work tabs
 
-The Plan tab draws the plan's markdown straight into the tab's own scroll:
-no inner `ScrollView`, no fixed height, no box. Messages draw each message as
-a quiet card (header: who, asked or replied, time; body: `CardText.parts`
-label/value rows plus the shared `MarkdownText`; a question stays plain
-text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
-its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
+Summary, Work and Plan: *A card's three pages* in
+`docs/panel-window-contract.md`. The messages stand in a
+column beside the page (`CardConversation.swift`; *A window for each card* in
+`docs/panel-window-contract.md`): who, when, `CardText.parts` label/value
+rows plus the shared `MarkdownText`; a question stays plain text. A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
+its author face (`LookFace`, `Cast.character(forNickname:)`), the name, the
 word "posted", the time, the text and the daemon's `delivery` words verbatim
 (`goalPostRow`, which asks `GoalThreadRule` what is a post and what name to show); `CardMessage.delivery` decodes with `c.value`, `""` on an
-older daemon. The Work tab runs the daemon's report through `CardText.separated`
-so each `**Label:**` line is its own block, and lists changed files with the
-whole path wrapped and the counts in one right-aligned column.
+older daemon. The Work page runs the daemon's report through `CardText.separated`
+so each `**Label:**` line is its own block.
 `CardText` (`CardText.swift`, `CardTextTests.swift`) is a pure helper before
 `Markdown`, not a change to it; the phone copy is `PhoneCardText` in
 `ios/BobPhone/WorkRecordView.swift` (the phone draws a goal card's thread through the pinned `GoalThreadRule`,

@@ -8,6 +8,7 @@ enum BoardCardMenu {
     enum Act: Equatable {
         case open
         case verb(CardVerb)
+        case edit
         case jump
         case showWaitedOn
         case assistant(String)
@@ -149,6 +150,7 @@ enum BoardCardMenu {
         for verb in verbs where verb != mainVerb && !facts.taken.contains(verb) {
             out.append(entry(verb))
         }
+        out.append(item("edit", "Edit", "pencil", .edit))
         if card.holdsBatchMark {
             out.append(item("leaveBatch", "Leave batch", "minus.circle", .leaveBatch))
         }

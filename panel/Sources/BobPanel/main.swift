@@ -134,8 +134,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window with them. `KeyRouter`/`FocusRouter` are the precedent.
     /// Exactly one, for the process's life — a second would be a second draft.
     let boardState = BoardState()
-    /// The one reused card window, following `boardState.editing`.
+    /// The new-card form's one window, following `boardState.editing`.
     var cardWindow: CardWindowController!
+    /// A window for each open card.
+    var cardWindows: CardWindows!
     /// The one reused settings window. Presented only by the ⋯ button, the
     /// app menu's Settings… item and ⌘, — never by `show`.
     var settingsWindow: SettingsWindowController!
@@ -162,6 +164,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The one reused New look window (`NewLookWindow.swift`), opened from
     /// Settings, General. It shows made-up data, so it joins no SSE gate.
     var newLookWindow: NewLookWindowController!
+    /// The menu a right-click on the strip opens (`StripMenuWindow.swift`). It
+    /// joins neither `publishSeen()` nor `client.visible`.
+    var stripMenu: StripMenuWindowController?
     /// The scaled AppKit host wrapping the SwiftUI tree. The window's
     /// `contentView`; its `factor` is the panel's size dial.
     private var scaleHost: ScaleHostView!
@@ -223,6 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // this process's, and the windows join neither `publishSeen()` nor
         // `client.visible`.
         TalkController.shared.attach(client: client)
+        stripMenu = StripMenuWindowController(client: client)
+        stripMenu?.onLeave = { [weak self] in self?.leaveStripMenu($0) }
         // `ui_look` rides the event, and Classic look arrives with the first
         // context push, so the one `panel_opened` of this launch waits for it
         // (the desk token lands in the same push) and is sent exactly once.
@@ -303,6 +310,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cardWindow = CardWindowController(client: client, state: boardState)
         cardWindow.screenHint = { [weak self] in self?.panel?.screen }
         cardWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        cardWindows = CardWindows(client: client, state: boardState)
+        cardWindows.screenHint = { [weak self] in self?.panel?.screen }
+        cardWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow = SettingsWindowController(client: client)
         settingsWindow.screenHint = { [weak self] in self?.panel?.screen }
         settingsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
@@ -368,6 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installFlagsObserver()
         installHardRulesObserver()
         installJumpObserver()
+        installNeedObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
         // thing you ask when two of them overlapped.
@@ -437,6 +448,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.show(x: nil, y: nil)
                 Trace.log("comm shown from the talk bubble")
             }
+        }
+    }
+
+    /// The strip's menu, and later the Dock's: the window on one Needs you
+    /// entry, or with the limits open. `PanelView` and the toolbar do the rest.
+    private func installNeedObserver() {
+        for name in [Foundation.Notification.Name.panelOpenNeed, .panelOpenLimits] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.show(x: nil, y: nil) }
+            }
+        }
+    }
+
+    func toggleStripMenu() {
+        stripMenu?.toggle(anchor: anchorRect == .zero ? client.context.statusAnchor
+                              : anchorRect)
+    }
+
+    private func leaveStripMenu(_ way: StripMenuModel.Way) {
+        PanelUsage.shared.stampShown(.stripMenu)
+        switch way {
+        case .window: show(x: nil, y: nil)
+        case .need(let id): NeedsYouDoor.open(id)
+        case .limits: NotificationCenter.default.post(name: .panelOpenLimits, object: nil)
+        case .settings:
+            activateForClick()
+            settingsWindow?.present()
+        case .quit: break
         }
     }
 
@@ -567,6 +608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// the first time); the user owns the frame from there.
     func show(x: Double?, y: Double?) {
         if Date() < suppressShowUntil { return }
+        stripMenu?.close()
         // An explicit open outranks a cover's pending close: the timer must
         // not fire under a panel stdin just showed.
         cancelGrace()
@@ -668,6 +710,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             saveFrameNow()
         }
         cardWindow?.applyScale(percent)
+        cardWindows?.applyScale(percent)
         knowledgeWindow?.applyScale(percent)
         flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
@@ -685,6 +728,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // A held press is sent, never dropped with the window.
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         // While `panel.screen` is still valid: a move followed within the
         // coalescing window by Escape would otherwise fire the save after
         // `orderOut`, find no screen, and silently lose the frame.
@@ -711,6 +755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // off screen and out of the Dock regardless, so nothing is stranded.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
@@ -774,6 +819,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         guard LastSends.count > 0 else { return .terminateNow }
         LastSends.settle { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
@@ -794,6 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windowNav.noteAway()
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         flushPendingFrameSave()   // drag-then-⌘W must not lose the frame
         Trace.log("closed")
         releaseSwitcherFocus(reason: "close")
@@ -803,6 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Same coupling, same order, as `hide()`.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
@@ -899,6 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func seenNow() -> Bool {
         (panel?.occlusionState.contains(.visible) ?? false)
             || (cardWindow?.isVisiblyOnScreen ?? false)
+            || (cardWindows?.isVisiblyOnScreen ?? false)
             || (settingsWindow?.isVisiblyOnScreen ?? false)
             || (knowledgeWindow?.isVisiblyOnScreen ?? false)
             || (flagsWindow?.isVisiblyOnScreen ?? false)
@@ -1032,6 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menus = WindowMenus(nav: windowNav, keys: keys,
                                 window: { [weak self] in self?.panel },
                                 show: { [weak self] in self?.show(x: nil, y: nil) })
+        menus.frontCard = { [weak self] in self?.cardWindows?.frontCard }
         windowMenus = menus
         let card = { [weak self] () -> (BoardCard, BoardCardActions)? in
             guard let self, RailLayout.boardOnShow(self.windowNav.spot),
@@ -1118,6 +1168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func quitFromMenu(_ sender: Any?) {
         LookPresses.shared.flush()
         AskPresses.shared.flush()
+        stripMenu?.close()
         PanelUsage.shared.windowHidden(how: .quit)
         PanelExit.requested("user quit")
     }

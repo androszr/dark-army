@@ -17,6 +17,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PANEL = ROOT / "panel" / "Sources" / "BobPanel"
 PANEL_VIEW = PANEL / "PanelView.swift"
@@ -256,8 +258,8 @@ def test_hosted_jump_opens_the_detail_and_does_not_yield_the_panel():
     assert "row.ownTerminal" in card_jump
     assert ".panelShowSession" in card_jump
     assert card_jump.index("ownTerminal") < card_jump.index("reveal_session")
-    sheet = _read(PANEL / "BoardCardSheet.swift")
-    sheet_jump = _block(sheet, "private func jump(_ row: Agent)")
+    sheet = _read(mac_card_window.VIEW)
+    sheet_jump = _block(sheet, "func jump(_ row: Agent)")
     assert "row.ownTerminal" in sheet_jump
     assert ".panelShowSession" in sheet_jump
     header = _read(DETAIL)
@@ -433,7 +435,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     # switches to Terminal on it. A plain selection carries no request.
     for name, sig in (("Triage.swift", "func jump(_ agent: Agent"),
                       ("BoardCardActions.swift", "func jump(_ card: BoardCard)"),
-                      ("BoardCardSheet.swift", "private func jump(_ row: Agent)")):
+                      ("CardWorkTab.swift", "func jump(_ row: Agent)")):
         hosted = _block(_read(PANEL / name), sig).split("act(\"reveal_session\"")[0]
         assert 'userInfo: ["terminal": true]' in hosted, name
     view = _read(PANEL_VIEW)

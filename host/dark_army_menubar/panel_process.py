@@ -417,6 +417,19 @@ class PanelProcess:
             payload["card"] = True
         return self._send(self._with_anchor(payload, anchor))
 
+    def strip_menu(self, anchor: Optional[tuple] = None) -> bool:
+        """Open the strip's menu under the status item, or put it away: the
+        right click. Drawn by the panel, which is started hidden if it is not
+        running. False where it cannot be."""
+        return self._send(self._with_anchor({"action": "strip_menu"}, anchor))
+
+    def undo_press(self, ident: str) -> bool:
+        """Take back an answer the panel holds. Never spawns: a fresh panel
+        holds nothing. False where there is no panel to ask."""
+        if not self.alive():
+            return False
+        return self._enqueue({"action": "undo_press", "id": str(ident)})
+
     def hide(self) -> bool:
         return self._send({"action": "hide"}) if self._alive() else True
 

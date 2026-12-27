@@ -11,6 +11,8 @@ struct LookBarButton: Identifiable {
     var label: String
     var isOn: Bool
     var waiting: Bool
+    /// Something new behind it; green, because coral is a person waiting.
+    var fresh: Bool
     var enabled: Bool
     /// How many it holds, drawn at its corner; 0 is none.
     var count: Int
@@ -21,7 +23,7 @@ struct LookBarButton: Identifiable {
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
-         waiting: Bool = false, enabled: Bool = true, count: Int = 0,
+         waiting: Bool = false, fresh: Bool = false, enabled: Bool = true, count: Int = 0,
          menu: (() -> AnyView)? = nil, menuWords: String = "",
          action: @escaping () -> Void) {
         self.id = id
@@ -29,6 +31,7 @@ struct LookBarButton: Identifiable {
         self.label = label
         self.isOn = isOn
         self.waiting = waiting
+        self.fresh = fresh
         self.enabled = enabled
         self.count = count
         self.menu = menu
@@ -77,8 +80,8 @@ struct LookBarGroup: View {
                             .fixedSize()
                             .offset(x: 2, y: -3)
                             .accessibilityHidden(true)
-                    } else if button.waiting {
-                        Circle().fill(Look.needsFill)
+                    } else if button.waiting || button.fresh {
+                        Circle().fill(button.waiting ? Look.needsFill : Look.accent)
                             .frame(width: 8, height: 8)
                             .padding(.top, 3)
                             .padding(.trailing, 5)
@@ -90,7 +93,7 @@ struct LookBarGroup: View {
         .opacity(button.enabled ? 1 : 0.4)
         .help(button.label)
         .accessibilityLabel(button.label)
-        .accessibilityValue(button.waiting ? "waiting for you" : (button.isOn ? "on" : ""))
+        .accessibilityValue(button.waiting ? "waiting for you" : button.fresh ? "something new" : (button.isOn ? "on" : ""))
     }
 
     private func arrow(_ button: LookBarButton, _ menu: () -> AnyView) -> some View {
@@ -476,13 +479,17 @@ struct LookToolbar<Trailing: View>: View {
     private let detail: String?
     /// What follows the detail on its line.
     private let after: AnyView?
+    /// What stands between the title and the parts; it is never cut, so the
+    /// title gives way first.
+    private let centre: AnyView?
     private let trailing: Trailing
 
     init(title: String, detail: String? = nil, after: AnyView? = nil,
-         @ViewBuilder trailing: () -> Trailing) {
+         centre: AnyView? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.detail = detail
         self.after = after
+        self.centre = centre
         self.trailing = trailing()
     }
 
@@ -506,9 +513,16 @@ struct LookToolbar<Trailing: View>: View {
                 // Offered its room first, and cut only where everything
                 // after it is already as small as it goes.
                 .lineLimit(1)
-                .layoutPriority(1)
+                .layoutPriority(centre == nil ? 1 : 0)
+                .frame(minWidth: centre == nil ? nil : 72, alignment: .leading)
                 Spacer(minLength: 0)
-                trailing
+                if let centre {
+                    centre.fixedSize().layoutPriority(2)
+                    Spacer(minLength: 0)
+                    HStack(spacing: 8) { trailing }.layoutPriority(1)
+                } else {
+                    trailing
+                }
             }
         }
         .padding(.leading, 12)

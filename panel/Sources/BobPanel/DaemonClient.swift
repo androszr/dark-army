@@ -196,7 +196,7 @@ final class DaemonClient: ObservableObject {
                 windowAsked()
                 if let held = pending { pending = nil; snapshot = held }
                 start()
-            } else if !boardOpen {
+            } else if !watched {
                 stop()
             }
         }
@@ -219,10 +219,40 @@ final class DaemonClient: ObservableObject {
             if boardOpen {
                 if let held = pending { pending = nil; snapshot = held }
                 start()
-            } else if !visible {
+            } else if !watched {
                 stop()
             }
         }
+    }
+
+    /// The **strip's menu is open** (`StripMenuWindowController`), a third
+    /// reader of the same picture. Never `visible`: no terminal counts as
+    /// watched and no notification is held back for a menu. A client nobody
+    /// started (a test's) opens nothing.
+    var stripMenuOpen = false {
+        didSet {
+            guard stripMenuOpen != oldValue else { return }
+            if stripMenuOpen {
+                if let held = pending { pending = nil; snapshot = held }
+                if started { start() }
+            } else if !watched {
+                stop()
+            }
+        }
+    }
+
+    /// Whether anything on screen reads the picture.
+    private var watched: Bool { visible || boardOpen || stripMenuOpen }
+
+    /// The stream has brought a picture since it was last opened. False while
+    /// it is shut, however fresh the last one looks.
+    @Published private(set) var live = false
+
+    /// The menu's Try again: a new connection now, not at the next turn.
+    func readAgain() {
+        guard started, watched, !live else { return }
+        stop()
+        start()
     }
 
     /// The newest frame that arrived while hidden — only ever one that raced the
@@ -292,7 +322,7 @@ final class DaemonClient: ObservableObject {
         snap.board.cards = DoneArchive.splice(snap.board.cards,
                                               archive: doneArchive.cards)
         lastApplied = snap
-        if visible || boardOpen {
+        if watched {
             snapshot = snap
         } else {
             pending = snap
@@ -335,7 +365,7 @@ final class DaemonClient: ObservableObject {
         started = true
         // Nothing to read for a window nobody is looking at — see `visible`,
         // which is what starts this again.
-        guard visible || boardOpen, task == nil else { return }
+        guard watched, task == nil else { return }
         task = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.readEvents()
@@ -367,6 +397,13 @@ final class DaemonClient: ObservableObject {
         task = nil
         usageTask?.cancel()
         usageTask = nil
+        if live { live = false }
+    }
+
+    /// The first picture of a connection, new or the one already held.
+    private func noteLive() {
+        // A stream closed meanwhile may still bring its last line.
+        if !live, task != nil, !Task.isCancelled { live = true }
     }
 
     /// One pass of the SSE stream, ending whenever the connection does.
@@ -443,6 +480,7 @@ final class DaemonClient: ObservableObject {
             Trace.log("sse dropped: \(error.localizedDescription)")
         }
         connected = false
+        if live, task == nil || !Task.isCancelled { live = false }
     }
 
     /// One payload, normalized and decoded, ready for `apply`.
@@ -570,15 +608,28 @@ final class DaemonClient: ObservableObject {
     /// never apply a stale frame twice.
     nonisolated private func consumeStream(_ bytes: URLSession.AsyncBytes) async throws {
         var lastNormalized = await MainActor.run { lastAppliedPayload }
+        var told = false
         for try await line in bytes.lines {
             // `: keep-alive` comment frames land here too, and are skipped.
             guard line.hasPrefix("data:") else { continue }
             let text = String(line.dropFirst(5).trimmingCharacters(in: .whitespaces))
             // Dedup before decoding — see `prepareFrame` for why that is safe.
             guard let prepared = await Self.prepareFrame(
-                text, lastApplied: lastNormalized, via: "sse") else { continue }
+                text, lastApplied: lastNormalized, via: "sse") else {
+                // The picture already held is today's too; one that would not
+                // decode is none.
+                if !told, Self.strippingGeneratedAt(text) == lastNormalized {
+                    told = true
+                    await noteLive()
+                }
+                continue
+            }
             lastNormalized = prepared.normalized
             await apply(prepared.snapshot, normalized: prepared.normalized, via: "sse")
+            if !told {
+                told = true
+                await noteLive()
+            }
         }
     }
 
@@ -673,14 +724,14 @@ final class DaemonClient: ObservableObject {
         // `boardOpen` counts as looking: the board is a window in this
         // process reading the same snapshot, and holding the frame back
         // freezes it (see `boardOpen`).
-        if visible || boardOpen {
+        if watched {
             snapshot = snap
         } else {
             pending = snap
         }
         if Trace.verbose {
             Trace.log("\(source) snapshot \(snap.digest)"
-                      + (visible || boardOpen ? "" : " (held: hidden)"))
+                      + (watched ? "" : " (held: hidden)"))
         }
     }
 

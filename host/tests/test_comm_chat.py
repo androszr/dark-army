@@ -20,6 +20,8 @@ from dark_army_daemon.daemon import PHONE_PREFERENCES
 from dark_army_menubar.preferences import DEFAULTS
 from tests import swift_build
 
+from tests import mac_card_window
+
 REPO = Path(__file__).resolve().parents[2]
 PANEL = REPO / "panel" / "Sources" / "BobPanel"
 PHONE = REPO / "ios" / "BobPhone"
@@ -792,8 +794,9 @@ def test_mac_documents_select_as_one_run():
     """The long-document readers draw through `DocumentProseView`, the chat's
     one selectable run (`plans/2026-12-21-doc-readers-select-across.md`); a
     card's short messages stay on `MarkdownText`."""
-    sheet = (PANEL / "BoardCardSheet.swift").read_text()
-    assert sheet.count("DocumentProseView(") == 6
+    sheet = mac_card_window.VIEW.read_text()
+    assert sheet.count("DocumentProseView(") == 1  # inside `LookProse`
+    assert sheet.count("LookProse(") == 6
     assert sheet.count("MarkdownText(") == 1
     for name in ("ScoutReportsPane.swift", "ManualChecksView.swift"):
         source = (PANEL / name).read_text()
