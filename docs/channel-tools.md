@@ -406,7 +406,8 @@ they did not have:
   `persons_word`, or `standing_decision` (boolean) for the Chief Agent's own
   decision (*He decides on Rebuild & restart*). `setting` presses a Settings
   row the person asked to have changed (`docs/chief-agent.md`, *A setting the
-  person asked for*).
+  person asked for*). `goal_limit` takes a goal's `card_id`, `card_limit`
+  (integer, 40 to 100) and `persons_word`: how many cards that goal may file.
   `message` takes `target` (`building`, the default, or `review`, the card's
   review or Review & merge session), and the Chief Agent may call `message`
   alone, with `persons_word` and never `question`. Each refusal says which reason it was
@@ -473,8 +474,8 @@ they did not have:
   (`_pilot_goal_card`); without the secret it is refused outright, since a
   route has no unplanned form. **All or nothing**: the handler checks the
   shape, every plan file (`_plan_path_refusal`), every reference, a loop
-  among the steps (`_route_cycle`), `goals.MAX_GOAL_CARDS` (replaced steps
-  count) and `keep`, all before the write; then `BoardStore.file_route` is
+  among the steps (`_route_cycle`), the goal's card limit (`goals.card_limit`:
+  40 unless the person raised it; replaced steps count) and `keep`, all before the write; then `BoardStore.file_route` is
   one `BEGIN IMMEDIATE` transaction made under `_dispatch_lock` — each step
   created in Prep, its plan attached through `_attach_plan_locked`
   (Backlog), `blocked_by` through `_blocked_by_refusal`, `route_step`
