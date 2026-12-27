@@ -105,11 +105,10 @@ def test_the_phone_pipeline_row_wears_the_cards_assistant():
 
 
 def test_the_phone_detail_spells_the_name_beside_the_mark():
-    detail = _read(PHONE_DETAIL)
-    identity = _block(detail, "private var identity: some View")
-    assert "PhoneProviderMark(provider: agent.provider" in identity
-    assert "PhoneProviderMark.label(for: agent.provider)" in identity
-
+    facts = (PHONE_DETAIL.parent / "AgentFactsView.swift").read_text()
+    row = facts.split("struct PhoneFactRow: View", 1)[1].split("\nextension View", 1)[0]
+    assert "PhoneProviderMark(provider: fact.value" in row
+    assert "PhoneProviderMark.label(for: fact.value)" in row
 
 def test_the_phone_mark_reads_empty_as_claude():
     """An `Agent.provider` arrives `""` for Claude's own rows; a mark that

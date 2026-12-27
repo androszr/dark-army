@@ -356,7 +356,7 @@ final class PhoneSheetEntryState {
     }
 }
 
-/// What a card's own top bar takes from the frame it stands in: Back where the
+/// What a card's or an agent's own top takes from the frame it stands in: Back where the
 /// sheet has a trail, Close, and the sideways swipe with its spoken names. Nil
 /// where a card is pushed without a frame; its bar then draws Back.
 struct PhoneSheetChrome {
@@ -364,6 +364,10 @@ struct PhoneSheetChrome {
     var close: () -> Void
     var labels: (next: String, previous: String)?
     var move: (AgentSheetSwipe.Direction) -> Void
+    /// The waiting agent's place in the line, nil for one waiter or none.
+    var position: AgentSheetSwipe.Position? = nil
+    /// Full height (`true`) or half, for a page inside the sheet.
+    var height: (Bool) -> Void = { _ in }
 }
 
 private struct PhoneSheetChromeKey: EnvironmentKey {
@@ -374,10 +378,10 @@ private struct PhoneSheetEntryKey: EnvironmentKey {
     static let defaultValue: PhoneSheetEntryState? = nil
 }
 
-/// The sheet's current height, for content that draws differently at half
-/// height (the agent sheet's compact lead). A `SheetDetent`, never a
-/// `PresentationDetent`, so the rule reading it stays Foundation-only
-/// (`AgentSheetLead.stillSize`). Nil outside a sheet.
+/// The sheet's current height, for content that draws differently at full
+/// height (the agent sheet's Close). A `SheetDetent`, never a
+/// `PresentationDetent`, so a rule reading it stays Foundation-only. Nil
+/// outside a sheet.
 private struct PhoneSheetDetentKey: EnvironmentKey {
     static let defaultValue: SheetDetent? = nil
 }
@@ -683,7 +687,8 @@ struct PhoneSheetFrame: View {
         Group {
             if let entry = router.top {
                 content(entry)
-                    .environment(\.phoneSheetChrome, kind == .card ? chrome : nil)
+                    .environment(\.phoneSheetChrome,
+                                 kind == .card || kind == .agent ? chrome : nil)
                     .environment(\.phoneSheetEntry, router.topState)
                     .environment(\.phoneSheetDetent, detent)
                     .environment(\.decryptCaptionHost, captionHost)
@@ -691,11 +696,13 @@ struct PhoneSheetFrame: View {
         }
         .id(router.topState?.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        // The card's and the agent's pages are drawn in the new look, which
+        // has a light side; `Theme` does not.
+        .background(kind == .card || kind == .agent ? Look.canvas.adaptive : Theme.bg)
         .safeAreaInset(edge: .top, spacing: 0) { frameHeader }
         .presentationDetents(offeredDetents, selection: presentationBinding)
         .presentationDragIndicator(.visible)
-        .modifier(CardSheetLook(card: kind == .card, full: detent == .large))
+        .modifier(CardSheetLook(card: kind == .card || kind == .agent, full: detent == .large))
         .overlay(ScanlineOverlay())
         .environment(\.decryptActive, true)
         .interactiveDismissDisabled(kind == .notification && resolvedNotification != router.topState?.id)
@@ -716,9 +723,9 @@ struct PhoneSheetFrame: View {
         }
     }
 
-    /// A card draws its own top bar.
+    /// A card and an agent draw their own top.
     @ViewBuilder private var frameHeader: some View {
-        if kind != .card { header }
+        if kind != .card && kind != .agent { header }
     }
 
     private var chrome: PhoneSheetChrome {
@@ -726,7 +733,15 @@ struct PhoneSheetFrame: View {
             back: router.stack.count > 1 ? { router.back() } : nil,
             close: { router.close() },
             labels: swipeLabels,
-            move: { move($0) })
+            move: { move($0) },
+            position: position,
+            height: { full in
+                guard !router.terminalPresented else { return }
+                let want: SheetDetent = full ? .large : .medium
+                // At the largest text there is no half height to return to.
+                guard offeredDetents.contains(want.presentation) else { return }
+                detent = want
+            })
     }
 
     private var header: some View {

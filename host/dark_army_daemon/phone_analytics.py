@@ -40,7 +40,8 @@ PHONE_SCREENS = (
     "menu_autopilot", "menu_map", "menu_your_mac", "usage", "profile", "needs_you",
     "chief_questions", "composer",
     "sheet_agent", "sheet_card", "sheet_catch_up", "sheet_decision",
-    "sheet_work_file", "sheet_notification", "new_look", "search", "ship",
+    "sheet_work_file", "sheet_notification", "agent_chat", "agent_details",
+    "agent_terminal", "new_terminal", "new_look", "search", "ship",
     "epic", "board_select", "project", "library_reports", "library_notes",
     "other",
 )
@@ -142,7 +143,7 @@ PHONE_EVENTS: dict = {
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch",
                        "start_batch", "plan_batch", "start_epic", "hide",
-                       "low_priority", "other"})},
+                       "low_priority", "new_terminal", "other"})},
     # A filter on the Agents list changed. Never a project's name.
     "phone_agents_filter_changed": {
         "kind": frozenset({"project", "terminal", "cleared"}), "on": bool},

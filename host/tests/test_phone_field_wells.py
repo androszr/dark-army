@@ -101,12 +101,13 @@ def test_the_well_added_no_colour_of_its_own():
 
 @pytest.mark.parametrize(
     "path,minimum",
-    [(ANSWER_BOX, 1), (PAIRING, 1)])
+    [(PAIRING, 1)])
 def test_every_typing_surface_uses_the_shared_well(path, minimum):
     """Pairing draws its
     three fields separately and must show three. The agent detail draws no
     well of its own any more: its terminal's send box became SwiftTerm's
-    own keyboard (`TerminalPane.swift`), and its reply box is `AnswerBox`'s."""
+    own keyboard (`TerminalPane.swift`), and the sheet's own-words box is the
+    look's shared `LookField`."""
     text = _read(path)
     assert text.count(".fieldWell(") >= minimum, (
         f"{path.name} uses the shared well fewer than {minimum} times")
@@ -120,7 +121,7 @@ def test_the_private_pairing_style_is_gone():
             f"TerminalField survives in {path.name}")
 
 
-@pytest.mark.parametrize("path", [COMPOSER, ANSWER_BOX])
+@pytest.mark.parametrize("path", [COMPOSER])
 def test_the_long_fields_open_with_room(path):
     text = _read(path)
     assert text.count("lineLimit(5...)") == 1, (
@@ -136,18 +137,14 @@ def test_the_composer_marks_only_its_long_fields_multiline():
 
 
 def test_the_reply_keeps_its_microphone_at_the_top_and_commits_with_send():
+    """The sheet's own-words box is the look's `LookField`, opened with room
+    for a long answer, its microphone in the label row above the field."""
     text = _read(ANSWER_BOX)
-    free = text.split("private var freeText", 1)[1]
-    assert len(free) >= 400, "parsed too little of freeText"
-    assert "HStack(alignment: .top" in free, (
-        "a centred mic drifts down the screen as the well grows")
-    assert "MicButton(id: micField" in free, "the reply lost its microphone"
-    # The commit button says Send — sentence case, like every verb (UI
-    # audit F6) — except while its own press is in play, when it wears the
-    # queue's mark (`mark`: QUEUED / SENDING… / SENT;
-    # test_phone_action_feedback.py pins that half). What this pin refuses
-    # is a second spelling of the verb.
-    assert text.count('Button(sending("send") ? mark : "Send")') == 1, (
-        "the reply's commit action is written like Save and Pair")
-    assert text.count('"Send"') == 1, "a second spelling of the verb survives"
+    box = text.split("private var ownWordsBox", 1)[1].split("private func sendOwnWords", 1)[0]
+    assert 'LookField("Your answer", text: $ownWords, many: true,' in box
+    assert 'mic: "answer:\\(agent.sessionId)"' in box
+    look = _read(PHONE / "LookForm.swift")
+    field = look.split("struct LookField: View", 1)[1].split("struct LookChoiceRow", 1)[0]
+    assert field.index("MicButton(id: mic") < field.index("TextField(")
+    assert text.count('DecryptButton("Send") { sendOwnWords() }') == 1
     assert '"SEND"' not in text, "the old all-caps label survives"

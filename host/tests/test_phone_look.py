@@ -131,3 +131,16 @@ def test_the_picture_index_keeps_its_own_copy_of_each_drawing(tmp_path):
     link = tool.keep_drawing(drawings / "a.webp", out)
     (drawings / "a.webp").unlink()
     assert link == "drawn/a.webp" and (out / link).read_bytes() == b"drawing"
+
+
+@pytest.mark.parametrize("variant", ["glass", "solid", "contrast", "text"])
+def test_a_set_that_sets_its_own_traits_never_asks_the_simulator(
+        monkeypatch, tmp_path, variant):
+    """`simctl ui increase_contrast` breaks CoreSimulator on some Macs."""
+    tool = _picture_tool()
+    built = []
+    monkeypatch.setattr(tool, "read", lambda *a: pytest.fail(f"asked {a}"))
+    monkeypatch.setattr(tool, "run", lambda *a, **k: pytest.fail(f"ran {a}"))
+    monkeypatch.setattr(tool, "xcodebuild", lambda *a, **k: built.append(k["env"]))
+    tool.take("udid", tmp_path, tmp_path, variant, "AgentSheetPicturesTests")
+    assert [env["TEST_RUNNER_DARK_ARMY_LOOK_VARIANT"] for env in built] == [variant]

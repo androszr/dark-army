@@ -133,7 +133,7 @@ HELP_SITES = {
 #: `FetchedPage`, which draws no typed line.
 #: Phone 25 to 22 (25 Dec 2026, step 10a): the Accounts, Rebuild and Flags
 #: pages became parts of Your Mac, which draws no typed line.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 22}
+CHATTER_CALL_SITES = {"panel": 10, "phone": 19}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -144,10 +144,9 @@ PHONE_LINE_LIMIT_CEILING = {
     "Theme.swift": 1,
     "BrandBar.swift": 2,
     "ComposerView.swift": 2,
-    "AnswerBox.swift": 1,
     "CommView.swift": 1,
     "ChatHeader.swift": 2,
-    "AgentDetailView.swift": 1,
+    "AgentFactsView.swift": 1,
     "Markdown.swift": 3,
     "FleetMapScreen.swift": 13,
 }
@@ -160,7 +159,8 @@ PHONE_FIXED_SIZE_FLOOR = {
     "UsageView.swift": 2,
     "ComposerView.swift": 2,
     "RecentlyView.swift": 2,
-    "AgentDetailView.swift": 5,
+    "AgentFactsView.swift": 5,
+    "AgentSheetViews.swift": 5,
 }
 
 #: Every `.navigationTitle` argument on the phone, as written

@@ -121,10 +121,10 @@ origin card as a **second** field (`card_title`, read as
 `SubagentRow.qualified`), never folded into `label`, which keys
 `liveStageNames`: folding it in stops a card highlighting its stage. **The detail has up to three tabs — Summary, Card where the session is on
 a board card, Terminal where Dark Army hosts it — and a row with only
-Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`, copied
-byte-equal into `ios/BobPhone/AgentDetailView.swift`) is five pure rules —
-`defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that both surfaces
-read and neither re-derives, tabled in `DetailTabTests.swift`. **Summary**
+Summary draws no tab bar**: `DetailTab` (`DetailTab.swift`) is five pure
+rules — `defaultTab`, `tabs`, `showsTabBar`, `pane`, `terminalAttached` — that
+the panel reads and never re-derives, tabled in `DetailTabTests.swift`. The
+phone draws no tabs (`docs/phone-contract.md`, *One sheet, two buttons*). **Summary**
 (the `details` case) is what a decision reads, most urgent first: header, the amber `NeedsYouBand` holding the asks (`StdoutPane` with its
 message hidden) when the session waits on a person, `AgentProgressBand` (the
 card's `run_estimate` ring and bar, the Now line, the journey rail), the last

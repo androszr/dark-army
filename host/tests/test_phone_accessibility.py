@@ -72,7 +72,8 @@ REFLOW = (
     "RecentlyView.swift",
     "LookBars.swift",
     "FleetView.swift",
-    "AgentDetailView.swift",
+    "AgentSheetViews.swift",
+    "AgentFactsView.swift",
     "PhoneSheetHost.swift",
 )
 
@@ -405,11 +406,10 @@ IGNORE_SITES = {
             "(`CardJourney.spoken(rail)`) rather than fifteen fragments"),
     ("CatchUpView.swift", "CatchUpView"):
         (1, "same — the decision row is a DecryptButton's label"),
-    ("AgentDetailView.swift", "AgentDetailView"):
-        (2, "the Details status box and the `runs in the editor` "
-            "band; both readings about the session, neither a control — the "
-            "band's three lines are one sentence and there is no jump on the "
-            "phone"),
+    ("AgentFactsView.swift", "AgentFactsView"):
+        (1, "the `runs in the editor` band on Details — a reading about the "
+            "session, not a control; its three lines are one sentence and "
+            "there is no jump on the phone to press"),
     ("TerminalPane.swift", "PhoneTerminalPane"):
         (1, "the emulator — a TUI a screen reader would read as hundreds of "
             "fragments; spoken as one element reading the non-blank rows off "

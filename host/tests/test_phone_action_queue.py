@@ -858,7 +858,9 @@ def test_the_agent_screens_two_note_readers_split_by_verb():
     assert "client.readQueueNote(for: agent.sessionId)" in take
     detail = _text("AgentDetailView.swift")
     take = _block(detail, "    private func takeNote(_ queued: QueueNote?)", 400)
-    assert "!queued.isAnswer else { return }" in take
+    assert "!queued.isAnswer" in take
+    # The menu's verbs are said by `AgentPresses`, on the line under the head.
+    assert "!AgentPresses.verbActions.contains(queued.action)" in take
 
 
 def test_the_card_message_line_is_read_off_the_receipt():
@@ -1155,10 +1157,13 @@ def test_the_macs_words_are_read_on_arrival_not_only_on_change():
     every screen that draws a queue note also reads it in `.onAppear`."""
     box = _text("AnswerBox.swift")
     appear = box[box.index(".onAppear {"):]
-    assert "client.queueNote(for: agent.sessionId)" in appear[:appear.index("}\n        }")]
+    assert "takeNote()" in appear[:appear.index("}\n        }")]
+    assert "client.queueNote(for: agent.sessionId)" in _block(
+        box, "    private func takeNote()", 400)
     detail = _text("AgentDetailView.swift")
-    appear = detail[detail.index("        .onAppear {\n            syncWatch()"):]
-    assert "client.queueNote(for: agent.sessionId)" in appear[:appear.index("        }")]
+    assert ".onAppear { arrive() }" in detail
+    arrive = _block(detail, "    private func arrive()", 900)
+    assert "takeNote(client.queueNote(for: agent.sessionId))" in arrive
     card = _text("CardDetailView.swift")
     assert ".onAppear { noteArrived(client.queueNote(for: card.id)) }" in card
 
@@ -1169,13 +1174,16 @@ def test_a_delete_pops_its_screen_when_the_row_goes_not_when_the_press_is_writte
     Mac's re-check needs a screen to land on — and pop when the row or
     card is gone from the snapshot, or the mark leaves with no note."""
     detail = _text("AgentDetailView.swift")
-    assert "if ok && pop { dismiss() }" not in detail
-    assert "if ok && pop { deleteQueued = true }" in detail
+    ask = _block(detail, "    private func askDelete()", 900)
+    assert ('if await send(PhoneActions.deleteAgent, ["session_id": session]) {\n'
+            '                    deleteQueued = true') in ask
+    assert "dismiss()" not in ask
     helper = _block(detail, "    private func leaveDeletedDetail()", 600)
     assert "if !rowPresent { dismiss(); return }" in helper
     assert "client.queueNote(for: agent.sessionId) == nil" in helper
     assert "deleteQueued = false" in helper
-    assert ".onChange(of: outAction) { _, _ in\n            leaveDeletedDetail()" in detail
+    assert "leaveDeletedDetail()" in detail.split(
+        ".onChange(of: outAction) { _, action in", 1)[1].split("}\n            .", 1)[0]
     card = _text("CardDetailView.swift")
     assert "if pop { dismiss() }" not in card
     assert "if pop { deleteQueued = true }" in card

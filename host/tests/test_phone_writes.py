@@ -26,10 +26,7 @@ ABSENT = (
 ARM_SLOTS = (
     "start",
     "startHere",
-    "stop",
     "deleteCard",
-    "deleteAgent",
-    "close",
     "permission",
     "done",
     "lowPriority",
@@ -52,9 +49,8 @@ ARM_SLOTS = (
     # Rebuild & restart (3 Oct 2026): its own slot, so nothing else armed can
     # confirm a restart of the Mac's Dark Army.
     "rebuild",
-    # The 3 Dec 2026 parity verbs: each its own slot.
-    "spawnTerminal",
-    "wrapUp",
+    # The 3 Dec 2026 parity verbs: each its own slot. An agent's own verbs
+    # are asked or held with Undo (`AgentPresses`), and keep none.
     "acceptOutcome",
     "requestRevision",
     "decisionAnswer",

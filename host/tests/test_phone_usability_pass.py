@@ -25,7 +25,7 @@ def _code(text):
 def test_no_declared_minimum_under_44_on_a_control():
     # The controls the plan names, each at the floor.
     for name, needle in (("FleetView.swift", ".frame(minHeight: 44)"),
-                         ("AgentDetailView.swift", ".frame(minHeight: 44)"),
+                         ("TerminalsView.swift", "minHeight: 44"),
                          ("PlansView.swift", "minHeight: Look.Size.row, alignment: .leading"),
                          ("ProjectChoice.swift", "minWidth: 44, minHeight: 44")):
         assert needle in _code(_read(name)), name
@@ -70,7 +70,8 @@ def test_haptics_come_from_the_central_places():
 def test_every_read_screen_pulls_and_every_failure_sentence_retries():
     for name in ("CommView", "AgentsListViews",
                  "ManualChecksView", "PlansView", "ScoutReportsView", "KnowledgeView",
-                 "YourMacView", "CardDetailView", "AgentDetailView", "ProjectScreen",
+                 "YourMacView", "CardDetailView", "AgentSheetViews", "AgentFactsView",
+                 "ProjectScreen",
                  "DashboardView"):
         assert ".refreshable {" in _read(name + ".swift"), name
     assert "RetryButton" in _read("ManualChecksView.swift")

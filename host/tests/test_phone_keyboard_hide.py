@@ -54,8 +54,10 @@ def _fields():
 
 def test_the_phone_still_has_its_fields():
     fields = _fields()
-    # composer ×2, reply, Comm, pairing ×3, board search, card ×5, key
-    assert len(fields) >= 14, f"parsed too few fields: {len(fields)}"
+    # composer ×2, Comm, pairing ×3, board search, card ×5, key, and the
+    # look's one `LookField`. The agent sheet's own words and New terminal's
+    # first message are written through that one.
+    assert len(fields) >= 12, f"parsed too few fields: {len(fields)}"
 
 
 def test_every_field_has_a_way_to_put_the_keyboard_away():
@@ -131,7 +133,7 @@ def test_typing_scrolls_the_answer_box_above_the_keyboard():
 
 
 def test_a_drag_down_the_scrolling_screens_puts_the_keyboard_away():
-    for name in ("CommChatView.swift", "AgentDetailView.swift",
+    for name in ("CommChatView.swift", "AgentSheetViews.swift", "AgentFactsView.swift",
                  "CardDetailView.swift", "CommView.swift"):
         assert ".scrollDismissesKeyboard(.interactively)" in _read(PHONE / name), (
             f"{name} lost its drag-to-dismiss")

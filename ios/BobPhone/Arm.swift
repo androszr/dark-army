@@ -18,10 +18,7 @@ final class Arm: ObservableObject {
     enum Slot: Equatable {
         case start
         case startHere
-        case stop
         case deleteCard
-        case deleteAgent
-        case close
         case permission
         case done
         case lowPriority
@@ -45,13 +42,6 @@ final class Arm: ObservableObject {
         /// Rebuild & restart, on the Menu screen and on an agent's screen. Its
         /// own slot, so nothing else armed can confirm a Mac restart.
         case rebuild
-        /// + Terminal on the Terminals screen: starts an assistant with no
-        /// card behind it. Its own slot, armed on the folder and assistant.
-        case spawnTerminal
-        /// Wrap up on an agent: closes the terminal and finishes its card.
-        /// Its own slot, armed on the session, so Close terminal armed beside
-        /// it can never confirm it.
-        case wrapUp
         /// Accept outcome and Ask for revision on the card screen. Each its
         /// own slot, armed on the card id, so one can never confirm the other.
         case acceptOutcome
@@ -67,10 +57,7 @@ final class Arm: ObservableObject {
 
     @Published private(set) var start: String?
     @Published private(set) var startHere: String?
-    @Published private(set) var stop: String?
     @Published private(set) var deleteCard: String?
-    @Published private(set) var deleteAgent: String?
-    @Published private(set) var close: String?
     @Published private(set) var permission: String?
     @Published private(set) var done: String?
     @Published private(set) var lowPriority: String?
@@ -83,8 +70,6 @@ final class Arm: ObservableObject {
     @Published private(set) var reviewMerge: String?
     @Published private(set) var missionEnd: String?
     @Published private(set) var rebuild: String?
-    @Published private(set) var spawnTerminal: String?
-    @Published private(set) var wrapUp: String?
     @Published private(set) var acceptOutcome: String?
     @Published private(set) var requestRevision: String?
     @Published private(set) var decisionAnswer: String?
@@ -101,10 +86,7 @@ final class Arm: ObservableObject {
         timeoutTask?.cancel()
         start = nil
         startHere = nil
-        stop = nil
         deleteCard = nil
-        deleteAgent = nil
-        close = nil
         permission = nil
         done = nil
         lowPriority = nil
@@ -117,8 +99,6 @@ final class Arm: ObservableObject {
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil
-        spawnTerminal = nil
-        wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil
@@ -126,10 +106,7 @@ final class Arm: ObservableObject {
         switch slot {
         case .start: start = id
         case .startHere: startHere = id
-        case .stop: stop = id
         case .deleteCard: deleteCard = id
-        case .deleteAgent: deleteAgent = id
-        case .close: close = id
         case .permission: permission = id
         case .done: done = id
         case .lowPriority: lowPriority = id
@@ -142,8 +119,6 @@ final class Arm: ObservableObject {
         case .reviewMerge: reviewMerge = id
         case .missionEnd: missionEnd = id
         case .rebuild: rebuild = id
-        case .spawnTerminal: spawnTerminal = id
-        case .wrapUp: wrapUp = id
         case .acceptOutcome: acceptOutcome = id
         case .requestRevision: requestRevision = id
         case .decisionAnswer: decisionAnswer = id
@@ -172,10 +147,7 @@ final class Arm: ObservableObject {
         switch slot {
         case .start: armed = start
         case .startHere: armed = startHere
-        case .stop: armed = stop
         case .deleteCard: armed = deleteCard
-        case .deleteAgent: armed = deleteAgent
-        case .close: armed = close
         case .permission: armed = permission
         case .done: armed = done
         case .lowPriority: armed = lowPriority
@@ -188,8 +160,6 @@ final class Arm: ObservableObject {
         case .reviewMerge: armed = reviewMerge
         case .missionEnd: armed = missionEnd
         case .rebuild: armed = rebuild
-        case .spawnTerminal: armed = spawnTerminal
-        case .wrapUp: armed = wrapUp
         case .acceptOutcome: armed = acceptOutcome
         case .requestRevision: armed = requestRevision
         case .decisionAnswer: armed = decisionAnswer
@@ -208,10 +178,7 @@ final class Arm: ObservableObject {
         timeoutTask = nil
         start = nil
         startHere = nil
-        stop = nil
         deleteCard = nil
-        deleteAgent = nil
-        close = nil
         permission = nil
         done = nil
         lowPriority = nil
@@ -224,8 +191,6 @@ final class Arm: ObservableObject {
         reviewMerge = nil
         missionEnd = nil
         rebuild = nil
-        spawnTerminal = nil
-        wrapUp = nil
         acceptOutcome = nil
         requestRevision = nil
         decisionAnswer = nil

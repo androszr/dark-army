@@ -611,6 +611,143 @@ caller's, with the same actions and fields; only the words moved. Dismiss
 also clears a finished Agents row (`dismiss_finished`). Pinned by
 `host/tests/test_verbs_shared.py`, which runs the table under `swiftc`.
 
+## One sheet, two buttons
+
+An agent opens as **one sheet at half height** (redesign 4b): the face, the
+name and one state line with the menu; what it asks and the answers, or the
+last thing it said; its card; and two buttons, **Chat** and **Details**, which
+open at full height with Back. The Mac's agent detail has tabs (`DetailTab`);
+the phone draws none and holds no copy of that rule. Its own is `AgentScreen`
+(`main`, `conversation`, `details`, `terminal`, the raw values a saved place
+holds). **This is a recorded exception to the two clients drawing alike**: on a
+phone the person came to answer, and an answer must not be a tab or a scroll
+away. Pinned by `test_phone_agent_sheet.py`, `test_detail_tabs.py`,
+`AgentSheetTests` and `AgentSheetPicturesTests`.
+
+**What the sheet says by state** (`AgentSheetLead.state`): *Asks a question*
+(the question, its options and *Something else…*), *Asks permission* (what it
+wants, the command in mono, Deny and Allow), *Waiting for you* (the last
+message), *Working* (the card's journey and what is happening now, helpers),
+and resting (the last message). One filled green button per state: the
+recommended option or Allow where it asks, else Review & merge where the card
+offers it, else Chat. A session that hit its usage limit is offered Low
+priority or Switch to local model there with the Mac's sentence, and an agent
+whose report says Dark Army needs a rebuild offers Rebuild & restart above the
+two buttons, asked once. Text is never cut; the page scrolls and the buttons
+rest at the bottom where everything fits.
+
+**An answer is held five seconds with Undo** (`AskPress`, `AnswerBox`), a
+permission verdict and a single option alike. Several questions, or one that
+takes several answers, are walked one at a time ("1 of 3", Back, Next) with
+one **Send answers**, held the same way and sent as one request. A question
+that changes under a held answer drops it. *Something else…* is the one place
+on the sheet words are typed; a message to the agent is typed in its chat.
+
+**The menu** (the "…"): *Copy its last answer* (stays on the phone), *Open its
+card*, *Show the terminal* on a hosted row; then the verbs in
+`InboxAgentVerb.menuOrder`, offered by the same rule as the Agents list and
+held or asked by `AgentPresses`; *Delete* for an abandoned agent, asked once
+and re-checked by the Mac. A held verb's Undo, the queue's word while the Mac
+has not yet complied and a refusal are drawn under the head on every page
+(`AgentVerbLines`).
+
+**Chat is `CommChatView` under the agent's name** (20 Dec 2026):
+`ConversationScreen` is a thin container — the chat's own header
+(`ChatHeader`: Back, face, name, state, the same menu), one
+`CommChatView(name: "nickname · provider", takenMark:…, asksInField: true)`
+that owns the one watch, catch-up and follow loop, and **one message field**
+(`MessageField`, without pictures) pinned under it as a stack sibling, never
+an overlay, drawn whether the agent is working or stopped. An open ask stands
+where the field is (`MessageAsk`); where `channel` is false one dim line says
+the message may be turned down. Words typed into the sheet's old reply box are
+moved into the chat's draft store, written to disk before the old box is
+emptied. Tool steps are not drawn (the working line names the step under way,
+each receipt counts them; the raw terminal has them all). Turns are
+oldest-first, newest at the bottom: a right-hand bubble for the person,
+`MarkdownText` for the agent under its name once per run (a new reply fades
+in whole, `CommPhoneArrival`); the helper conversation pane (Comm's helper
+tab) still draws one dim `⚙` line per tool run (tap for brief and a one-line
+result, never the bytes). Follows new turns only at the bottom; scrolled up, a
+`↓ n new` row above the message field goes to the foot, and never paints over
+the page. **The tab is live while it is watched (26 Sep 2026,
+`ConversationLive`):** a message sent from it is drawn at once under the
+turns as an echo marked `sending`, then "sent · not seen by the agent yet"
+once the Mac took it, read from the press's own receipt — **never
+"delivered"**: the Mac's 200 is a line written to a channel or terminal
+with no acknowledgement behind it, and a message pushed mid-turn was once
+marked delivered and never reached the agent (13 Oct 2026). The journal's
+person turn with the same words, written after the press, replaces it. A
+taken echo still unrecorded after three minutes stays for half an hour,
+orange, saying it was not received (and no longer holds the fast follow);
+one never taken is dropped then, and a refused or stuck one at once (the
+refusal comes back into the message field). While the agent is `running` or an echo waits, the page is
+followed quickly — at home one small conversation page about every second
+(`PhoneClient.followConversationOnce`, one ask at a time, `fetchConversation`
+unchanged); away, the Mac's own socket push asks for the page
+(`tookPush`), never a faster relay loop — and the check-in cadence below is
+untouched. The chat's working line says what the agent is doing, only while
+it is working.
+Answers arrive a whole message or tool call at a time: a journal is written
+per message, never per word.
+`ConversationCacheStore` is pairing-stamped, pruned at five days.
+Catch-up 40 hops at home, 3 away; never `backgroundRefresh`. When the
+hops left cannot reach the present (`ConversationCatchUp.jump`), the cursor
+jumps to the last page and lands it as a reset — the newest turns first,
+never minutes of paging from turn 0. Pages persist once per catch-up, in
+order. Absent
+`conversation_supported`, Conversation draws one sentence.
+
+**Details is one list** (`AgentFactsView`): the status, the **latest message**,
+then the groups **Run** (time, cost, context, tool, helpers), **Where**
+(project, branch, provider, model, command, where the terminal is) and
+**Origin** (origin, hand-off and area lines, the quote, still one line), the
+message queue, the goal's page or the card's journey, the run's rails and
+**Collaboration** (`AgentSheetLead.DetailsSection`, `PhoneDetailsSection`,
+`PhoneFactRow`). Each fact is a labelled row whose label stacks above its
+value at an accessibility text size. A **Chat** button stands under it.
+
+**The card's journey** (`CardJourney`, 26 Sep 2026; `JourneyRail` on Details,
+five dots on the sheet of a working agent): on a session working
+or planning a card, five stops — Idea, Plan, Build, Check, Done. The current
+stop comes from the board card alone (column, link, refinement, manual
+steps); a passed stop's time comes from the card's timeline, from its first
+moment to the earliest later moment of a stop after it, and reads blank
+where either end was never witnessed or no later moment follows it (an
+agent's own close writes `submitted` and `moved_done` at one instant, both
+Done). Under the rail, the Mac's own open line (`CardTimeline.openLine`),
+aged on the phone from the report's `generated_at`, drawn only while the
+report was read under the card's current `CardJourney.fetchKey` — every
+field `open_state` reads — so a caption from before a move or a review is
+never shown after it. The timeline is the card screen's own `card` read,
+asked only when that key has moved since the held report: never per minute
+and never on a mere return to the sheet; an overtaken read is dropped, and an
+older Mac gets the rail untimed. `CardJourneyTests`.
+
+**Each agent reopens on the page it was left on.** `AgentScreen` `main`,
+`conversation` and `details`; the raw screen is a full-screen cover reached
+from the menu (`AgentScreen.offersRaw`), and closing it returns to the page it
+was opened from. `AgentScreen.terminalAttached(hosted:screen:)` is true only
+there and is the one thing `syncWatch()`, the cover and its keyboard ask, so
+the phone asks for the terminal only while its screen is up and the Mac may
+take the pty's width back everywhere else. **The page is remembered per
+agent**: per session id, memory only for this app run (`AgentPageMemory` on
+`PhonePlaceStore.shared`, never a field of `place.json`), written whenever the
+page changes and consulted once, by a new agent rung
+(`PhoneSheetEntryState.opensFromMemory`, set by
+`PhoneSheetRouter.freshState(for:)`). The raw cover is remembered as the page
+under it (`PhonePlaceRules.restoredScreen`) because it is a live socket
+claiming the pty's width and must only open when asked; a remembered Details
+yields to the sheet while a permission ask, a question or a notification card
+is open (`PhonePlaceRules.rememberedLanding`), because Details draws no
+answer. A request for the terminal and a Back or restored rung's own page win
+over the memory; a Catch up decision or a notification's held page never
+consults it. Swiping the head to another waiting agent is a fresh rung and
+lands on that agent's remembered page. Entries are pruned against all five
+buckets on each live picture (`pruneAgentPages`, never on the empty
+placeholder) and dropped on un-pair and on a pairing change; an agent never
+opened lands on the sheet. The Mac's memory
+(`docs/panel-window-contract.md`) is separate and shares nothing.
+
 ## The terminal is a real emulator, and it is the one exception
 
 A Dark Army-hosted terminal on the agent screen is **the same emulator
@@ -631,8 +768,8 @@ Coming back out of the background attaches afresh with a fresh paint.
 **A stream that cannot open says so**: the reconnect doubles its wait to
 `maxReconnectDelay` (30 s), writes a note from the second close, stops
 after `maxAttempts` (6) and stops at once on a 409 — the Mac saying it
-does not host this session — and the header reads `offline`, not `live`,
-whenever there is no feed. Keys are
+does not host this session — and then the pane says *The connection to the
+terminal was lost* over the screen, with **Reconnect**. Keys are
 SwiftTerm's own keyboard and its Esc/Ctrl/arrow accessory bar, sent up
 the stream at home and as `terminal_input` `bytes` away (in order, one
 receipt behind the last, through `post`), with no phone-side rule about
@@ -656,198 +793,71 @@ does, so one agent's line is never typed into another; coming home sends them up
 the relay has answered, so nothing overtakes it; Done sends what is held in
 one last write. The unsent text is drawn under the grid as it is typed
 (`showPending`), with what it waits for. The pane fills its full-screen cover under one
-row holding Done and a **fold** (`TerminalStrip`): the strip of what still
-needs a press — the question, the permission buttons, the card verbs — is
-one line until a tap opens it, and opens by itself only when an ask
-arrives (`TerminalStrip.needsPress`); opened, it is bounded
-(`hostedStripMaxHeight`) and sits **outside** the outer `ScrollView`, so
-SwiftTerm's own scroll view owns the drag. Folded by default because with
-the emulator's keyboard up an always-open strip left the terminal a
-sliver. An older Mac
+slim bar (Close, face, name, state, menu); where the agent asks something one
+line more says so (`TerminalStrip.needsPress`) and its **Answer** closes the
+terminal onto the sheet. An older Mac
 (`terminal_stream_supported` absent) gets one sentence and no emulator.
 
 **Away, the terminal says only what has arrived.** `AwayTerminalFeed`
 (`AwayRules.swift`, pure) is the one source of the away state: *connecting*
-(the header word, with "Connecting to your Mac. Away from home this can take
+("Connecting to your Mac. Away from home this can take
 half a minute." under the grid) until the first frame, *live* only after one,
 and *lost* with a reason. Lost: at once when the Mac answers that there is
 nothing to show; after one failed read while nothing has arrived; after two in
 a row once live; after `AwayRules.terminalStall` (20 s) with nothing since the
 pane opened or `terminalLiveStall` (45 s, above one read's worst case) since
 the last frame, with the last reason or "Your Mac has not answered yet.". A
-lost pane with no words centres "The terminal did not load", why and **Try
-again** over the grid; with words on screen they stay and the reason and button
-go under them. The loop goes on by itself; Try again only asks now
+lost pane with no words centres *The connection to the terminal was lost*,
+why and **Reconnect** over the grid; with words on screen they stay and the
+notice goes under them. The loop goes on by itself; Reconnect only asks now
 (`Coordinator.askAgain()` claims the sink again and calls
 `PhoneClient.askTerminalAgain`, which also asks a Mac that once said 404
 again) and never resets the emulator. The read reports its failures on
 `onTerminalTrouble` under the same sink claim; a cut-short read says nothing.
-Redesign 4b draws these same states in its own bar. At home the stream's
+At home the stream's
 reconnect and its words are unchanged. Pinned by `test_phone_away_connect.py`,
 `test_phone_terminal.py` and `AwayTerminalStateTests`.
 
-**The raw terminal swipes between terminals.** Above the full-screen terminal
-the header band (`TerminalPagesHeader`, in `TerminalsView.swift`) draws the
-agent's face and name, then the shown terminal's state dot and name, then one
-dot per open terminal with the shown one bright; past `TerminalPages.dotCap`
-(5) the dots give way to "n of m", and with one terminal the band is the name
-alone. The order is `TerminalSwitcher.entries(client.snapshot)`. A tap on a dot, a sideways swipe on the band (leftward is next, no
-wrap; `AgentSheetSwipe.direction`'s threshold, a `.simultaneousGesture` on the
-band alone) and VoiceOver's step on the one "terminal <name>, n of m" heading
-all call `AgentDetailView.showTerminal`, which changes the terminal **in
-place**: the cover stays up, the emulator re-attaches to the other session on
-the one watched stream and no neighbour emulator is mounted. The terminal
-screen below is a sibling of the band, so its own scrolling and selection are
-untouched. Everything above the terminal follows the shown agent (`agent`,
-`rowPresent` and `liveCategory` read `shownSession`): the face, the fold, the
-permission buttons and verbs, with a half-pressed button put down and a
-waiting ask opening the fold on arrival. Paging is refused while a confirmed
-Stop, Close or Delete settles. When the cover comes down, Done on a terminal
+**The raw terminal swipes between terminals.** The bar above the full-screen
+terminal (`TerminalPagesHeader`, in `TerminalsView.swift`) holds Close, the
+shown agent's face, name and state with "n of m" where there are several, and
+a menu of the other terminals, the two text sizes and Reconnect. The order is
+`TerminalSwitcher.entries(client.snapshot)`. A sideways swipe on the bar
+(leftward is next, no wrap; `AgentSheetSwipe.direction`'s threshold, a
+`.simultaneousGesture` on the bar alone), the menu and VoiceOver's step on the
+one "terminal <name>, n of m" heading all call
+`AgentDetailView.showTerminal`, which changes the terminal **in place**: the
+cover stays up, the emulator re-attaches to the other session on the one
+watched stream and no neighbour emulator is mounted. The terminal screen below
+is a sibling of the bar, so its own scrolling and selection are untouched.
+Everything above the terminal follows the shown agent (`agent`, `rowPresent`
+and `liveCategory` read `shownSession`). Paging is refused while a confirmed
+Stop, Close or Delete settles. When the cover comes down, Close on a terminal
 swiped to lands on that agent's own rung (`TerminalPages.rungAfterCover`,
 swapped after the cover has gone, never while it is up). The rules are
 `TerminalPages` (`TerminalPagesTests`).
 
-**A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt on Main at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
+**A picture an agent names opens in a sheet.** `ImageLinks.paths` finds each picture path in an agent's message (a bare name right after a path takes that folder; web addresses and hidden folders never match; at most twelve) and `ConversationImageChips` draws them as chips under the message, outside its combined accessibility element. A tap opens **that one picture** in its own sheet (`PicturePopup`, `.picturePopup` on `ConversationScreen` and `HelperConversationPane`) presented over the conversation, never a rung on the sheet trail — a rung replaced the agent screen, which came back rebuilt at the top — so Close or a drag down returns to the same tab at the same scroll position; and only a tapped picture is ever asked of the Mac, which serves it only from Dark Army's own checkout or an onboarded project, never Documents, Desktop or elsewhere at home (the sealed `image` read, `docs/sealed-reads-contract.md`) — no prefetch, no neighbours, no filmstrip. The sheet draws it with pinch and double-tap zoom (`ZoomablePicture`, a `UIScrollView`, so a GIF still moves), the Mac's facts about the file and what was shrunk, and offers **no way to save it**: no Share, no Photos. The phone's only copy is `ImageMemo` — memory only, never disk, sixteen at most, each dropped a day after it arrived (pruned on every applied state) and all of them with the pairing.
 
 **A picture the person sent is drawn above their words** (22 Dec 2026).
 `SentPictures.split`, the Mac's rule byte for byte (`docs/comm-composer.md`),
 takes the paths out of the message; `ChatPersonMessage` and the agent's
-Conversation tab draw the pictures as 104 pt tiles above the bubble, and no
+chat draw the pictures as 104 pt tiles above the bubble, and no
 bubble when no words are left. A sent picture carries no path and no file
 name, seen or spoken: the tile, the full-screen sheet (`PicturePick.sent`) and
 VoiceOver say *a picture you sent*. A picture the Mac no longer holds reads
 *This picture is no longer on the Mac*. A picture an agent names keeps its
 name and the rule above. Pinned by `ChatPicturesTests`.
 
-**Main carries the card's journey** (`CardJourney`, `JourneyRail` in
-`AgentDetailView.swift`, 26 Sep 2026): under the lead, on a session working
-or planning a card, five stops — Idea, Plan, Build, Check, Done. The current
-stop comes from the board card alone (column, link, refinement, manual
-steps); a passed stop's time comes from the card's timeline, from its first
-moment to the earliest later moment of a stop after it, and reads blank
-where either end was never witnessed or no later moment follows it (an
-agent's own close writes `submitted` and `moved_done` at one instant, both
-Done). Under the rail, the Mac's own open line (`CardTimeline.openLine`),
-aged on the phone from the report's `generated_at`, drawn only while the
-report was read under the card's current `CardJourney.fetchKey` — every
-field `open_state` reads — so a caption from before a move or a review is
-never shown after it. The timeline is the card screen's own `card` read,
-asked only when that key has moved since the held report: never per minute
-and never on a mere return to Main; an overtaken read is dropped, and an
-older Mac gets the rail untimed. `CardJourneyTests`.
-
-**The tabs lead the agent sheet, and Main is the first.**
-An Agents row opens `AgentScreen` (Main, Chat, Details; 5 Dec 2026 the
-Conversation tab became the chat; 20 Dec 2026 its chip was renamed **Chat**
-and the page became the Comm tab's chat itself — the case keeps its stored
-word `Conversation` — with the raw emulator one *raw terminal* press inside
-it, permission asks answered in the chat, the Claude app's shapes)
-with `PhoneAgentScreenBar` at the top of the sheet. Main is the lead (still,
-name and status, card, every verb) as one scrolling page, drawing the row's `message_queue` between the journey rail and the verbs, verbatim and wrapped in full; every other tab
-keeps only the card's title under the bar (`AgentScreen.titleOnly`,
-`titleLine`) and scrolls the rest as one page — on Chat the turns, ask and
-answer buttons (`AnswerBox` `part: .choices`) included, opening at the foot.
-**The Chat page is `CommChatView` under the agent's name** (20 Dec 2026):
-`ConversationScreen` is a thin container — a slim bar (the phase pill from
-`CommChat.phase`, Close terminal, *raw terminal*), the sweep line, one
-`CommChatView(name: "nickname · provider", takenMark:…)` that owns the one
-watch, catch-up and follow loop, and the composer. The `ConversationLive`
-echoes map onto the chat's bubbles (`ConversationLive.Echo.chatEcho`):
-"sending…", then "sent · not seen by the agent yet", then the orange
-"not received" sentence — the same three marks, as the Comm chat draws them.
-Tool steps are not drawn (the working line names the step under way, each
-receipt counts them; the raw terminal has them all). **The conversation's message composer is pinned under that page**
-(`AnswerBox` `part: .composer`, 26 Sep 2026): a stack sibling, never an
-overlay, drawn whether the agent is working or stopped, so a person can
-always write to it; where `channel` is false one dim line says the message
-may be turned down, and the Mac's refusal is the note. The whole box on
-Main and Needs you keeps its stopped-and-channel gate. `DetailTab` still
-decides the stream. Turns are
-oldest-first, newest at the bottom: a right-hand bubble for the person,
-`MarkdownText` for the agent under its name once per run (a new reply fades
-in whole, `CommPhoneArrival`); the helper conversation pane (Comm's helper
-tab) still draws one dim `⚙` line per tool run (tap for brief and a one-line
-result, never the bytes). Follows new turns only at the bottom; scrolled up, a
-`↓ n new` row above the composer goes to the foot, and never paints over
-the page. **The tab is live while it is watched (26 Sep 2026,
-`ConversationLive`):** a message sent from it is drawn at once under the
-turns as an echo marked `sending`, then "sent · not seen by the agent yet"
-once the Mac took it, read from the press's own receipt — **never
-"delivered"**: the Mac's 200 is a line written to a channel or terminal
-with no acknowledgement behind it, and a message pushed mid-turn was once
-marked delivered and never reached the agent (13 Oct 2026). The journal's
-person turn with the same words, written after the press, replaces it. A
-taken echo still unrecorded after three minutes stays for half an hour,
-orange, saying it was not received (and no longer holds the fast follow);
-one never taken is dropped then, and a refused or stuck one at once (the
-refusal is the answer box's note). While the agent is `running` or an echo waits, the page is
-followed quickly — at home one small conversation page about every second
-(`PhoneClient.followConversationOnce`, one ask at a time, `fetchConversation`
-unchanged); away, the Mac's own socket push asks for the page
-(`tookPush`), never a faster relay loop — and the check-in cadence below is
-untouched. The chat's working line says what the agent is doing, only while
-it is working.
-Answers arrive a whole message or tool call at a time: a journal is written
-per message, never per word.
-`ConversationCacheStore` is pairing-stamped, pruned at five days.
-Catch-up 40 hops at home, 3 away; never `backgroundRefresh`. When the
-hops left cannot reach the present (`ConversationCatchUp.jump`), the cursor
-jumps to the last page and lands it as a reset — the newest turns first,
-never minutes of paging from turn 0. Pages persist once per catch-up, in
-order. Absent
-`conversation_supported`, Conversation draws one sentence.
-
-**The agent's Details page has an order** (20 Dec 2026). Top to bottom: the
-question and its reply box (`questionLead`, `actions`), a boxed status box
-(`statusSummary`: the state mark, the name, the state word and
-`PhoneAgentFacts.head`, which already says how long it has waited), the
-**LATEST MESSAGE** in readable prose, then boxed groups **RUN** (time, cost,
-context, tool, helpers), **WHERE** (project, branch, provider, model,
-command, where the terminal is), **ORIGIN** (origin, hand-off and area
-lines, the quote, still one line) and **COLLABORATION**
-(`AgentSheetLead.DetailsSection`, `PhoneDetailsSection`, `PhoneFactRow`;
-the card screen's raised-panel style). Each fact is a labelled row whose
-label stacks above its value at an accessibility text size
-(`test_phone_agent_chat.py`).
-
-**The agent sheet has three pages, and each agent reopens on the one it was
-left on.** `PhoneAgentScreenBar` draws **Main**, **Chat** (the chat,
-`AgentScreen.conversation`) and **Details** (`AgentScreen.chips`) on every
-row; on a hosted row the chat offers the raw emulator as a full-screen cover
-(`AgentScreen.offersRaw`). `DetailTab` — the Mac's copy, written byte-equal and
-pinned so (`host/tests/test_detail_tabs.py`) — still decides the stream, and
-only the cover is `.terminal` (`AgentScreen.detailTab`), so the phone asks for
-the terminal only while the cover is up (`syncWatch`, called from
-`.onAppear`, a changed `ownTerminal` and a changed tab); everywhere else it
-stops watching and the Mac may take the pty's width back. `AnswerBox`'s
-free-text reply yields to the emulator (`terminalWins`) only there; its
-buttons always stay. **The page is remembered per agent**: per session id,
-memory only for this app run (`AgentPageMemory` on `PhonePlaceStore.shared`,
-never a field of `place.json`), written whenever the page changes and
-consulted once, by a new agent rung (`PhoneSheetEntryState.opensFromMemory`,
-set by `PhoneSheetRouter.freshState(for:)`). The raw cover is remembered as
-the chat (`PhonePlaceRules.restoredScreen`) because it is a live socket
-claiming the pty's width and must only open when asked; a remembered Details
-yields to Main while a permission ask or notification card is open
-(`PhonePlaceRules.rememberedLanding`), because Details draws no Allow / Deny.
-A request for the terminal and a Back or restored rung's own page win over the
-memory; a Catch up decision or a notification's held page never consults it.
-Swiping to another agent in Needs you is a fresh rung and lands on that
-agent's remembered page. Entries are pruned against all five buckets on each
-live picture (`pruneAgentPages`, never on the empty placeholder) and dropped
-on un-pair and on a pairing change; an agent never opened lands on Main. The
-Mac's memory (`docs/panel-window-contract.md`) is separate and shares
-nothing.
-
 **And it is the one named exception to two rules above.** The terminal
 has its own text size — a grid of cells at the terminal's own size, not
-prose that reflows — set in points with a `+` / `−` in its header and
+prose that reflows — set in points from its bar's menu and
 remembered (`@AppStorage("terminalFontSize")`), so `TerminalPane.swift` is
 `TERMINAL_EXCEPTION` on `test_phone_accessibility.py`'s point-size sweep;
 it still carries no `.lineLimit(`. And it speaks as **one element**
 reading the emulator's non-blank rows off SwiftTerm's own buffer
 (`getLine(row:)`), because a screen reader would otherwise read a TUI as
-hundreds of fragments; the size buttons carry names of their own. **The
+hundreds of fragments; the two sizes are named entries of that menu. **The
 width has one owner at a time**: while the Mac's panel pane is showing
 that terminal the Mac decides and the phone's size frames are ignored;
 once it is not, the phone's screen decides (`terminal_phone_resize`,
@@ -978,7 +988,7 @@ read (`AskCards.swift`, `AskRules.swift`, `AskPress.swift`).
   questions** / **Choose answers**, which opens the agent, and a row on the
   Dashboard; free text is a row. Every other kind is a row.
 - **One sender.** `AskPress` is the only writer of an answer, a verdict or a
-  dismissal from these two pages; the agent screen's `AnswerBox` posts its
+  dismissal from these two pages; the agent sheet's `AnswerBox` posts its
   own. A press is held five seconds (`VerdictHold`, keyed by request id and
   shared with Comm, so a verdict pressed on any surface is one verdict) and
   only then written to the queue, synchronously, so leaving the app flushes
@@ -1395,8 +1405,7 @@ full height, ⤡, a pull down, a page change or the keyboard going brings it
 back. The first line shown is whole and the caret's line is inside, except
 after a finger's scroll, which rests on the nearest whole line until the next
 key or moved caret. It is the
-system face at 17 pt with the system's caret; the cyber effects stay on
-`AnswerBox`'s `.composer`. The count shows once the words need more lines than
+system face at 17 pt with the system's caret and no cyber effects. The count shows once the words need more lines than
 are shown, `n / 2,000` past 80 %.
 
 The **round button** is Talk when the field is empty and he is ready, Stop while
@@ -1455,7 +1464,7 @@ hold the Dashboard and Needs you use (so a hold made on one shows on the others,
 and a later answer elsewhere drops it; Face ID at the tap when away, the ask read
 again after it, the send synchronous) and **Say something else…**, which brings
 the field back.
-Several parts or choices are `AnswerBox(part: .choices)`; a permission is
+Several parts or choices are `AnswerBox(part: .sheet)`; a permission is
 today's card. An answer the Mac turned down says why under its question
 (`AskPress.answerNote`). The draft and pictures stay behind it.
 
@@ -1572,14 +1581,20 @@ pin them.
   and never replayed. The Mac opens a Claude terminal in the goal's project
   and answers `started` or a refusal in words, drawn verbatim. Counted as
   `phone_action_sent`.
-- **`spawn_terminal`** — **New terminal…** in Agents' Filter menu
-  (`NewTerminalSheet`): a project (the shared choice is the default), an
-  assistant (the Mac's `board.tools`, as the panel offers them), an optional
-  first prompt. Offered only where the launcher switch is on, enrolment is
-  stated and a folder and a tool exist (`PhoneAdhocTerminal.shouldOffer`).
-  Armed then confirmed in its own slot (`Arm.Slot.spawnTerminal`), sent by
-  `post`, never banked and never replayed after a restart
-  (`ReceiptLedger.neverReplayed`). The paired bot is refused it by identity.
+- **`spawn_terminal`** — **New terminal…** in Agents' Filter menu opens a
+  half sheet (`NewTerminalSheet`): an assistant (the Mac's `board.tools`, as
+  the panel offers them), a project (the shared choice is the default), the
+  local model where the Mac offers one and a first message if you like.
+  Offered only where the launcher switch is on, enrolment is stated and a
+  folder and a tool exist (`PhoneAdhocTerminal.shouldOffer`). **Start** asks
+  Face ID when away, then holds five seconds with Undo (`LookPresses`, id
+  `terminal:new`); closing the sheet or changing any choice drops it. The
+  write is then queued once (`enqueueHeld`), never replayed after a lost
+  reply (`ReceiptLedger.neverReplayed`), and the sheet says the queue's word
+  until the Mac answers. A refusal is the Mac's words and a lost reply claims
+  nothing (`PhoneAdhocTerminal.halt`). Once started, the phone looks for the
+  one new row that appeared after the press left, types the first message
+  into it and opens it. The paired bot is refused it by identity.
   The daemon's `open_adhoc_terminal` is the only guard
   and its refusals are drawn verbatim; the terminal handle never crosses the
   door (the reply's detail is the word `started`). On success the phone asks
@@ -1979,11 +1994,11 @@ nothing is fetched to resolve one. The rungs are rebuilt in one assignment
 (`PhoneSheetRouter.restore`), each with its own entry state. **A tap, a
 widget link or a banked composer draft wins** (`PhonePlaceRules.wins`): the
 place is set aside and only its typed text is kept, memory only, handed to
-the next fresh open of that same agent or card (`takeOrphanDraft`, on that agent's remembered page, else Main);
+the next fresh open of that same agent or card (`takeOrphanDraft`, on that agent's remembered page, else the sheet);
 a tap arriving after a restore still wins. **The raw terminal comes back
-as the chat**: the cover is a live socket claiming the pty's width and is
+as the page under it**: the cover is a live socket claiming the pty's width and is
 never re-attached by an unlock. A fresh open lands on the agent's remembered
-page, else Main (*The agent sheet has three pages*, above); the rung
+page, else the sheet (*One sheet, two buttons*, above); the rung
 remembers its own page for Back and for the place, and that wins. Neither
 is shared with the Mac's per-session tab memory. Scroll positions are not kept. The
 widget and `BackgroundRefresh` never name the store. Pinned by
@@ -3264,8 +3279,7 @@ Pinned by `test_cyber_field.py`, `test_phone_top_bar.py`,
 `test_phone_reconnect_display.py` and `test_theme_contrast.py` (6 Dec 2026):
 
 - **Comm's dock.** The chat's field is `MessageField` (*The leads' chat*,
-  above). `CyberTextField`'s font on `AnswerBox`'s composer is
-  `CyberTextField.scaledMono` — `UIFontMetrics`-scaled, no ceiling — with
+  above). `CyberTextField`'s font is `UIFontMetrics`-scaled, no ceiling, with
   `adjustsFontForContentSizeCategory` on the text view and placeholder; `apply` sets the font only when the caller
   hands in a new one, so UIKit's own rescale stands. The person's bubble is
   prose at the body role; Lead Agents' replies are prose too

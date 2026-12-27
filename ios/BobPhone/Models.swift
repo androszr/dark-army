@@ -2050,6 +2050,8 @@ struct Agent: Decodable, Identifiable {
     var canDismiss = false
     /// When a finished row finished (`finished_at`); 0 when the daemon did
     /// not send it, and the age then counts from `startedAt` as before.
+    /// A finished row whose session still runs says so; absent reads as not.
+    var alive = false
     var finishedAt: Double = 0
     /// The pilot of a running goal: it sleeps by design until Dark Army
     /// wakes it, so the daemon keeps it live and Fleet lists it under its
@@ -2136,6 +2138,7 @@ struct Agent: Decodable, Identifiable {
         case canHide = "can_hide"
         case canDismiss = "can_dismiss"
         case finishedAt = "finished_at"
+        case alive
         case goalPilot = "goal_pilot"
         case canStop = "can_stop"
         case canClose = "can_close"
@@ -2199,6 +2202,7 @@ struct Agent: Decodable, Identifiable {
         canType = c.value(.canType, false)
         canHide = c.value(.canHide, false)
         canDismiss = c.value(.canDismiss, false)
+        alive = c.value(.alive, false)
         finishedAt = c.value(.finishedAt, 0)
         goalPilot = c.value(.goalPilot, false)
         canStop = c.value(.canStop, false)

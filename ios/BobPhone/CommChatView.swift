@@ -1006,7 +1006,8 @@ struct CommChatView: View {
                 .foregroundStyle(ChatInk.attention)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if !ask.isEmpty {
+            // The box says its own question, one at a time.
+            if !ask.isEmpty, row?.0.question.options.isEmpty ?? true {
                 Text(ask)
                     .font(Theme.Text.body.prose(.medium))
                     .foregroundStyle(ChatInk.text)
@@ -1014,7 +1015,8 @@ struct CommChatView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let agent = row?.0 {
-                AnswerBox(agent: agent, stopped: stopped, client: client, part: .choices)
+                AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)
+                    .environment(\.colorScheme, .dark)
             }
         }
         .chatAskCard()

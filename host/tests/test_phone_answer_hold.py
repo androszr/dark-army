@@ -203,17 +203,16 @@ def test_the_false_sentence_is_gone():
 
 
 def test_nothing_in_the_box_dims_on_a_press_in_play():
-    """The four `.disabled(busy` sites — the numbered buttons, the whole
-    multi-question group, the reply buttons and the free-text SEND — are
-    gone (20 Sep 2026): the control is the person's again the moment the
-    press is written down, and the pressed one wears QUEUED / SENDING… /
-    SENT instead of going grey. The two disables left are about the picks
-    (`!complete`) and an empty reply, never about a write."""
+    """No `.disabled(busy` anywhere in the box (20 Sep 2026): the control is
+    the person's again the moment the press is written down. The disables
+    left are about the picks (`!complete`, `picked.isEmpty`) and empty words,
+    never about a write; a held or sent answer is drawn in the options'
+    place."""
     box = _read(BOX)
     assert box.count(".disabled(busy") == 0
     assert ".disabled(!complete)" in box
-    start = box.find("    private var multiQuestionGroups")
-    assert start >= 0, "no multiQuestionGroups"
-    end = box.find("\n    private var", start + 1)
-    assert end > start
-    assert ".disabled(busy)" not in box[start:end]
+    walk = box.split("private var walk: some View", 1)[1].split(
+        "static let multiSelectHint", 1)[0]
+    assert ".disabled(busy)" not in walk
+    assert "case .held(let words, let since):" in box
+    assert "case .sent(let words, let sentLine):" in box

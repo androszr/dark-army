@@ -26,12 +26,6 @@ final class AgentSheetLeadTests: XCTestCase {
 
     // MARK: - the lead
 
-    func testTheStillIsCompactOnlyAtHalfHeight() {
-        XCTAssertEqual(AgentSheetLead.stillSize(detent: .medium), 40)
-        XCTAssertEqual(AgentSheetLead.stillSize(detent: .large), 96)
-        XCTAssertEqual(AgentSheetLead.stillSize(detent: nil), 96)
-    }
-
     func testTheStatusLineJoinsWhatItHas() {
         XCTAssertEqual(AgentSheetLead.statusLine(head: "Working — running Bash",
                                                  age: "1h", ctx: "ctx 20%↑"),
@@ -125,7 +119,8 @@ final class AgentSheetLeadTests: XCTestCase {
 
     func testDetailsSectionsRunInOrder() {
         XCTAssertEqual(AgentSheetLead.DetailsSection.allCases.map(\.rawValue),
-                       ["status", "latest", "run", "place", "origin", "collaboration"])
+                       ["status", "latest", "run", "place", "origin", "queue", "rails",
+                        "collaboration"])
         XCTAssertEqual(AgentSheetLead.DetailsSection.status.title, "")
         XCTAssertEqual(AgentSheetLead.DetailsSection.run.title, "RUN")
     }
