@@ -355,7 +355,8 @@ The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on th
 - **Chat and Terminal** (`CardSessionDoors`): in the row on every page but Edit, and beside the agent's name in Summary's state block. Both open one agent: the
   first of the card's sessions with a reachable terminal (in Done the reviewer, then the merge's helper; the planner while it plans; else the card's own), or
   else the first still listed, with the first button alone. That one reads Open agent where the agent has no terminal of Dark Army's own, because its page has no
-  chat (`firstTitle`). The card's window stays; the main window comes in front of it on that agent (`userInfo["front"]`), on the tab the press named (`CardSessionDoors.tab`), or its
+  chat (`firstTitle`). The card's window stays; the main window comes in front of it on that agent (`userInfo["front"]`), on the tab the press named (`CardSessionDoors.tab`; over the Terminals view a
+  chat opens the agent's page beside the Board, `PanelView.placeForAgent`), or its
   editor's terminal does. A session that ended or is not listed is said in words there; a card no agent worked on shows neither.
 
 ## A window for each card
@@ -805,7 +806,8 @@ Every line is absent where it has nothing to say, and none repeats another.
   each; a search opens them. A close nobody read, or a card with a button left, stays on top. *Clear finished cards* asks once, naming the count.
 - **Ship** (`ShipPanel`) is the toolbar's box: a card for each project with something to send, the releases, then Live, beside the columns or over them; Escape or leaving
   the Board closes it. Ship, Ship all, End that run and Clear each ask once; the answer counts only while what was read still stands (`docs/deploy.md`).
-  What a press there came to (`ShipNote`) stays until its × or the next such press.
+  What a press there came to (`ShipNote`) stays until its × or the next such press, and holds the panel up when the last row has gone; with no row and no
+  note `shipOpen` is false. Its line is `ShipWords.rowDetail`, the phone's: only cards are called merged.
 - **An empty column** says one sentence and where its next card comes from, never under a search, before the first answer or while Dark Army is silent.
 
 ## Answering in place

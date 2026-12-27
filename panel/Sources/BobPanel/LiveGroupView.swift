@@ -24,10 +24,12 @@ struct LiveGroupView: View {
     }
 
     var body: some View {
-        if live.available && !shown.isEmpty {
+        // The note outlives the rows its press took away.
+        let rows = live.available && !shown.isEmpty
+        if rows || state.shipNotes[ShipNote.live] != nil {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
-                heading
-                if !folded {
+                if rows { heading }
+                if rows && !folded {
                     LookCard {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(shown) { card in row(card) }
@@ -123,11 +125,11 @@ struct LiveGroupView: View {
 
     private func hide(root: String?) {
         sending = true
-        state.shipNotes[ShipNote.live] = nil
+        state.shipNotes[ShipNote.live] = ""
         Task { @MainActor in
             let result = await client.clearLive(root: root)
             sending = false
-            state.shipNotes[ShipNote.live] = result.detail
+            state.shipNotes[ShipNote.live] = result.detail.isEmpty ? nil : result.detail
             await client.refresh()
         }
     }

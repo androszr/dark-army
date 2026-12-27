@@ -192,8 +192,8 @@ final class BoardLinesTests: XCTestCase {
         shown.deploy.available = true
         shown.deploy.projects = [project]
         XCTAssertEqual(BoardShip.branches(shown.deploy) { _ in true }, 3)
-        XCTAssertEqual(BoardShip.words(shown.deploy) { _ in true },
-                       "Nothing waits to go out \u{00B7} 3 branches with no card")
+        XCTAssertEqual(BoardShip.words(shown.deploy, live: shown.live) { _ in true },
+                       "Nothing waiting to go out \u{00B7} 3 branches with no card")
         XCTAssertEqual(BoardShip.branches(shown.deploy) { _ in false }, 0)
         for lines in [false, true] {
             let (window, _, state) = mount(shown, width: 1440) { $0.compactCards = lines }
@@ -226,7 +226,48 @@ final class BoardLinesTests: XCTestCase {
         XCTAssertFalse(BoardShip.over(1440))
         XCTAssertTrue(BoardShip.over(960))
         XCTAssertFalse(BoardShip.offered(deploy: DeployGroup(), live: LiveGroup()) { _ in true })
-        XCTAssertEqual(BoardShip.words(1), "1 merged change, not yet out")
+        // Only a card is called merged; files and other commits are not.
+        var project = DeployProject()
+        project.project = Self.project
+        project.changed = 4
+        var group = DeployGroup()
+        group.available = true
+        var live = LiveGroup()
+        live.available = true
+        live.cards = [LiveCard(id: "l", title: "Made-up live", project: Self.project, deployedAt: 1)]
+        func words(_ cards: Int, _ live: LiveGroup = LiveGroup()) -> String {
+            project.cards = (0..<cards).map { _ in DeployCard() }
+            group.projects = [project]
+            return BoardShip.words(group, live: live) { _ in true }
+        }
+        XCTAssertEqual(words(0), "Other changes, not yet out")
+        XCTAssertEqual(words(2), "2 merged, not yet out")
+        project.changed = 0
+        XCTAssertEqual(words(0, live), "Live this week")
+        XCTAssertEqual(words(0), "Nothing waiting to go out")
+
+        // Clearing the last row: its answer is read first, then Ship is
+        // closed, so no Escape is lost and it does not open by itself.
+        var shown = board([plain("one", "prep")])
+        shown.live = live
+        let (window, client, state) = mount(shown, width: 1440) { $0.shipOpen = true }
+        defer { window.close() }
+        state.shipNotes[ShipNote.live] = ""
+        client.snapshot.board.live.cards = []
+        window.settle(0.3)
+        XCTAssertTrue(state.shipOpen, "the answer is on its way")
+        state.shipNotes[ShipNote.live] = "1 card left Live."
+        window.settle(0.3)
+        XCTAssertTrue(window.words().contains("1 card left Live."))
+        XCTAssertTrue(window.press { $0 == "Put this away" })
+        XCTAssertTrue(PumpWait.until { !state.shipOpen })
+        client.snapshot.board.live.cards = live.cards
+        window.settle(0.3)
+        XCTAssertFalse(state.shipOpen)
+        state.shipOpen = true
+        window.settle(0.2)
+        client.snapshot.board.live.cards = []
+        XCTAssertTrue(PumpWait.until { !state.shipOpen }, "nothing to say: closed at once")
         XCTAssertEqual(BoardDraftWords.heading(3), "3 drafts \u{2014} closed without saving")
     }
 
