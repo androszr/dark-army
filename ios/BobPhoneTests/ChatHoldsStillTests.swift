@@ -618,6 +618,34 @@ final class ChatHoldsStillTests: XCTestCase {
         }
     }
 
+    /// The same on a phone that is slow to draw the button leaving: the chat
+    /// is back at a spot it was seen at before, and the place is read again.
+    func testNothingMovesUnderTheFingerAfterASlowTurn() throws {
+        let line = "The part under review is read again here, in plain words, so the row has height."
+        for text in ["M45. Done.",
+                     "M45. " + Array(repeating: line, count: 12).joined(separator: "\n\n")] {
+            let chat = try open()
+            scrollUp(chat, 150)
+            wait("no button to hide") { self.button(chat) != nil }
+            let keeper = try keeper(chat)
+            keeper.touchedInTest = true
+            chat.scroll.setContentOffset(
+                CGPoint(x: 0, y: chat.scroll.contentOffset.y + gap(chat.scroll) - 20),
+                animated: false)
+            for _ in 0..<4 {
+                chat.view.layoutIfNeeded()
+                Thread.sleep(forTimeInterval: 0.15)
+                turn(0.02)
+            }
+            wait("the button stayed") { self.button(chat) == nil }
+            assertHolds(chat, "\(text.count) characters after a slow turn") {
+                hold(chat.client, oneMore(text))
+            }
+            keeper.touchedInTest = false
+            atNewest(chat.scroll, "\(text.count) characters after a slow turn, the finger up")
+        }
+    }
+
     /// The chat is at its very end by then: the button's line has gone and
     /// given it the room. A message lands below and the oldest one drawn
     /// leaves above, and neither may move the words.
