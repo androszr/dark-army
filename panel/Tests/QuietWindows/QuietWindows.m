@@ -1,4 +1,8 @@
-// Keeps the test process's windows out of the way of whoever is at the Mac.
+// Keeps the test process's windows out of the way of whoever is at the Mac,
+// and makes redraw counts in it independent of how busy that Mac is.
+//
+// This module sets two things for the test process. The second is one
+// variable, AG_ASYNC_LAYOUTS, explained where it is set.
 //
 // The panel's tests open real windows, and until 26 Dec 2026 those stood on
 // the screen in front of the person's work. This is linked into the test
@@ -38,6 +42,12 @@ static void sinkAfter(SEL selector, id (^wrap)(IMP original)) {
 }
 
 __attribute__((constructor)) static void quietWindows(void) {
+    // SwiftUI builds each view type's comparison plan in the background and,
+    // until it is ready, redraws the view on every update without asking
+    // `==`; on a busy Mac it comes late and a redraw count fails for no fault
+    // of the view. 0 builds it at once. Last argument 0: a value set outside
+    // wins. Above the return below, so it holds while somebody watches.
+    setenv("AG_ASYNC_LAYOUTS", "0", 0);
     if (getenv("DARK_ARMY_SHOW_TEST_WINDOWS") != NULL) { return; }
     mainConnection = (MainConnection)dlsym(RTLD_DEFAULT, "CGSMainConnectionID");
     setLevel = (SetLevel)dlsym(RTLD_DEFAULT, "CGSSetWindowLevel");

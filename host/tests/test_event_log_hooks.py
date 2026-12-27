@@ -302,10 +302,11 @@ def test_channel_ask_then_channel_gone_logs_lapsed_with_why(tmp_path):
     d._session_states["s1"] = {"pid": 4242, "last_event": 0}
     d._handle_channel_message(
         {"type": "channel_attach", "port": 51000, "pid": 4242, "cwd": "/tmp",
-         "session_id": "s1", "is_channel": True, "secret": "",
-         "host": cs.HOST_CLAUDE})
+         "session_id": "s1", "is_channel": True, "secret": "s3cret",
+         "proves_asks": True, "host": cs.HOST_CLAUDE})
     d._handle_channel_message({
         "type": "channel_permission_request", "port": 51000, "pid": 4242,
+        "secret": "s3cret",
         "request_id": "abcde", "tool_name": "Bash",
         "description": "Delete the build directory",
         "input_preview": '{"command": "rm -rf .build"}'})

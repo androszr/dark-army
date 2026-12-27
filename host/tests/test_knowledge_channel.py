@@ -112,6 +112,8 @@ def test_claude_lists_exactly_these_tools_in_order():
         "dark_army_handoff_action",
         # A Lead Agents tab's fast track (`daemon_fast_track.py`).
         "dark_army_fast_track",
+        # The Delivery Lead's repairs (`daemon_factory_fix.py`).
+        "dark_army_factory_fix",
         # The Chief Agent's speed-up (`daemon_speed_up.py`).
         "dark_army_speed_up",
         # The Chief Agent's change of waits (`daemon_chief_waits.py`).
@@ -119,7 +121,9 @@ def test_claude_lists_exactly_these_tools_in_order():
         # The Chief Agent's cancel (`daemon_chief_cancel.py`).
         "dark_army_cancel_card",
         # The Chief Agent's /waiting (`daemon_chief_waiting.py`).
-        "dark_army_waiting"]
+        "dark_army_waiting",
+        # Scout's one verb (`daemon_scout.py`).
+        "dark_army_scout"]
 
 
 def test_codex_lists_the_board_verbs_and_the_lessons_pair():

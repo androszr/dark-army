@@ -483,6 +483,9 @@ async def send(daemon, answer: Answer) -> tuple:
             answer.session_id, answer.index, answer.choices, answer.offer)
         if not text:
             return False, refusal
+    refusal = daemon.delivery_reply_refusal(answer.session_id)
+    if refusal:
+        return False, refusal
     # A person's own door, as the panel's reply box is (`api_server._reply`):
     # unmarked, the words would be booked as a line Dark Army wrote itself.
     with steering.from_door():

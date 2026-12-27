@@ -22,7 +22,7 @@ import time
 from collections import deque
 from typing import NamedTuple, Optional
 
-from . import devices, session_io, steering
+from . import devices, lead_route, session_io, steering
 
 logger = logging.getLogger("dark-army.steering")
 
@@ -460,8 +460,14 @@ class SteeringMixin:
             if record.kind in _CARD_KINDS:
                 card = await self._board_call(
                     "get", str(payload.get("card_id") or ""))
-                if (not card
-                        or str(card.get("session_id") or "") != session_id):
+                lead = payload.get("lead")
+                if (card and isinstance(lead, dict)
+                        and lead.get("target") == lead_route.RUN_REVIEW):
+                    # A Lead's note to the review is that session's still.
+                    now = self._lead_review_session(str(card.get("id") or ""))
+                else:
+                    now = str((card or {}).get("session_id") or "")
+                if not card or now != session_id:
                     return False, steering.STEER_RESEND_MOVED
             with steering.calling(steering.Caller("mac", "", from_door=True)):
                 ok, detail = await self._steer(

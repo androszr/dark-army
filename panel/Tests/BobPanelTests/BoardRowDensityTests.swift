@@ -31,109 +31,41 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertFalse(BoardRowDensity.compact("bogus", enabled: true))
     }
 
-    /// A tile row draws tiles whatever is opened; a compact row draws a
-    /// line for every card but the one opened or revealed.
-    func testFaceIsALineUnlessOpenedOrRevealed() {
-        XCTAssertEqual(BoardRowDensity.face(compact: false, card: "a",
-                                            opened: "a", revealed: "a"), .tile)
-        XCTAssertEqual(BoardRowDensity.face(compact: true, card: "a",
-                                            opened: nil, revealed: nil), .line)
-        XCTAssertEqual(BoardRowDensity.face(compact: true, card: "a",
-                                            opened: "a", revealed: nil), .opened)
-        XCTAssertEqual(BoardRowDensity.face(compact: true, card: "a",
-                                            opened: "b", revealed: "a"), .opened)
-        XCTAssertEqual(BoardRowDensity.face(compact: true, card: "a",
-                                            opened: "b", revealed: nil), .line)
+    /// A tile row draws tiles and a compact row draws lines; there is no
+    /// third face.
+    func testACompactRowDrawsLines() {
+        XCTAssertEqual(BoardRowDensity.face(compact: false), .tile)
+        XCTAssertEqual(BoardRowDensity.face(compact: true), .line)
     }
 
-    /// One card open at a time: a second card replaces the first, and a
-    /// press on the open one closes it.
-    func testOneCardIsOpenAtATime() {
-        XCTAssertEqual(BoardRowDensity.toggledOpen("a", opened: nil), "a")
-        XCTAssertEqual(BoardRowDensity.toggledOpen("b", opened: "a"), "b")
-        XCTAssertNil(BoardRowDensity.toggledOpen("a", opened: "a"))
-    }
-
-    /// The marks a line carries, in the order they are drawn, and none on
-    /// a card with nothing in its way.
-    func testLineMarksCarryTheChangeRiskWordAfterReview() {
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false, review: true,
-                                               risk: "SENSITIVE"),
-                       ["REVIEW", "SENSITIVE"])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false, review: true,
-                                               risk: nil),
-                       ["REVIEW"])
-    }
-
-    func testLineMarksNameWhatStandsBeforeAStart() {
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false), [])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: true, starting: true,
-                                               queued: true, waits: true,
-                                               refused: true),
-                       ["MANUAL CHECK", "REFUSED", "STARTING", "QUEUED", "WAITS"])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: true, waits: true,
-                                               refused: false),
-                       ["QUEUED", "WAITS"])
-    }
-
-    /// The marks the other rows add: whose turn it is leads, then what
-    /// went wrong, then what is happening.
-    func testLineMarksSayWhatARunningOrFinishedCardIsDoing() {
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: true, starting: true,
-                                               queued: true, waits: true,
-                                               refused: true, review: true,
-                                               needsYou: true, ended: true,
-                                               refining: true, working: true,
-                                               attention: true),
-                       ["MANUAL CHECK", "REVIEW", "NEEDS YOU", "ENDED", "REFUSED",
-                        "ATTENTION", "STARTING", "REFINING", "WORKING", "QUEUED", "WAITS"])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false, needsYou: true),
-                       ["NEEDS YOU"])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false, attention: true),
-                       ["ATTENTION"])
-    }
-
-    /// A running goal whose pilot idles between wakes reads AUTOPILOT —
-    /// running, nobody's turn — after WORKING and before what it waits for.
-    func testLineMarksSayARunningGoalIsOnAutopilot() {
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: false,
-                                               refused: false, autopilot: true),
-                       ["AUTOPILOT"])
-        XCTAssertEqual(BoardCardView.lineMarks(manualCheck: false, starting: false,
-                                               queued: false, waits: true,
-                                               refused: false, working: true,
-                                               autopilot: true),
-                       ["WORKING", "AUTOPILOT", "WAITS"])
-    }
-
-    /// A line's jump chip reaches the refiner while the card is refining
-    /// and the bound session otherwise.
-    func testALinesJumpFollowsTheRefinerWhileRefining() {
-        XCTAssertTrue(BoardCardView.lineJumpsToRefiner(refining: true))
-        XCTAssertFalse(BoardCardView.lineJumpsToRefiner(refining: false))
-    }
-
-    /// FIXING… jumps to a session *fixing* the card; a review in flight
-    /// keeps its own words, as the reviewer's session is the one reached.
-    func testAFixHelpersJumpSaysFixing() {
-        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: false, fixing: true),
-                       "Jump to the session fixing this card")
-        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: true, fixing: true),
-                       "Jump to the session reviewing this card")
-        XCTAssertEqual(BoardCardView.helperJumpHelp(reviewing: true, fixing: false),
-                       "Jump to the session reviewing this card")
+    /// Every mark the old line carried is now the card's one state, or lives
+    /// somewhere named here: REVIEW is the list's "Mark as read", SENSITIVE
+    /// and AUTOPILOT are read in the card window, ATTENTION is the refusal
+    /// under the card.
+    func testEveryOldLineMarkIsAStateOfTheCard() {
+        func kind(_ column: String, facts: CardStateFacts = CardStateFacts(),
+                  _ change: (inout BoardCard) -> Void) -> CardStateKind {
+            var card = BoardCard()
+            card.column = column
+            change(&card)
+            return CardStateRule.read(card, facts: facts, now: 0).kind
+        }
+        var waiting = CardStateFacts()
+        waiting.bucket = "waiting"
+        XCTAssertEqual(kind("done") { $0.manualCheckDue = true }, .check)
+        XCTAssertEqual(kind("in_progress", facts: waiting) { _ in }, .needsAnswer)
+        XCTAssertEqual(kind("in_progress") { $0.sessionId = "s"; $0.beingWorked = false },
+                       .stopped)
+        XCTAssertEqual(kind("backlog") { $0.dispatchError = "no" }, .notStarted)
+        XCTAssertEqual(kind("backlog") { $0.linkState = "dispatching" }, .starting)
+        XCTAssertEqual(kind("prep") { $0.refineState = "live" }, .planning)
+        XCTAssertEqual(kind("in_progress") { $0.beingWorked = true }, .building)
+        XCTAssertEqual(kind("backlog") { $0.queueState = "queued" }, .inLine)
+        XCTAssertEqual(kind("backlog") {
+            var dependency = CardDependency()
+            dependency.met = false
+            $0.dependencies = [dependency]
+        }, .waitsForCard)
     }
 
     // MARK: - The state
@@ -145,7 +77,6 @@ final class BoardRowDensityTests: XCTestCase {
         for column in BoardColumn.allCases {
             XCTAssertTrue(state.rowCompact(column), column.rawValue)
         }
-        XCTAssertNil(state.openedLine)
         state.compactCards = false
         for column in BoardColumn.allCases {
             XCTAssertEqual(state.rowCompact(column), column == .queue,
@@ -163,19 +94,6 @@ final class BoardRowDensityTests: XCTestCase {
         XCTAssertFalse(off.boardCompact)
         // A push that leaves the key out keeps what is held.
         XCTAssertFalse(DaemonClient.Settings([:], base: off).boardCompact)
-    }
-
-    /// Opening a line disarms a waiting Start: moving on disarms.
-    func testOpeningALineDisarmsAndReplacesTheOpenCard() {
-        let state = BoardState()
-        state.arm("a")
-        state.toggleLine("a")
-        XCTAssertNil(state.armed)
-        XCTAssertEqual(state.openedLine, "a")
-        state.toggleLine("b")
-        XCTAssertEqual(state.openedLine, "b")
-        state.toggleLine("b")
-        XCTAssertNil(state.openedLine)
     }
 
     // MARK: - The board, hosted
@@ -238,12 +156,12 @@ final class BoardRowDensityTests: XCTestCase {
                       "the board never held still")
     }
 
-    /// Wait until the armed faces the test drew equal `expected`, then for
-    /// the board to hold still.
-    private func settle(_ host: NSView, armed expected: Set<String>) {
+    /// Wait until the card's button is drawn or gone, then for the board to
+    /// hold still.
+    private func settle(_ host: NSView, button id: String, drawn: Bool) {
         #if DEBUG
-        XCTAssertTrue(PumpWait.until { BoardCardView.armedDrawn == expected },
-                      "the armed face never drew")
+        XCTAssertTrue(PumpWait.until { BoardCardView.verbDrawn.contains(id) == drawn },
+                      "the line never redrew")
         #endif
         XCTAssertTrue(PumpWait.quiet(host: host) { Int(self.boardHeight(in: host)) },
                       "the board never held still")
@@ -260,35 +178,23 @@ final class BoardRowDensityTests: XCTestCase {
             .map { $0.documentView?.frame.height ?? 0 }.max() ?? 0
     }
 
-    /// The point of the change, measured on the hosted board: the same 24
-    /// cards take well under half the height as lines, and opening one
-    /// grows the row by one tile, not back to a wall.
-    func testLinesTakeFarLessHeightThanTilesAndOpeningOneAddsOneTile() {
+    /// Lines take less height than tiles, on the hosted board, with the
+    /// Settings choice arriving the way it does: on the client's context.
+    func testLinesTakeLessHeightThanTiles() {
         let (client, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
         settle(host, above: 24 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)
-
-        state.toggleLine(String(format: "%032x", 3))
-        settle(host, above: lines + 20)
-        let oneOpen = boardHeight(in: host)
-
-        // The Settings choice, the way it arrives: on the client's context.
-        state.openedLine = nil
         client.context.settings.boardCompact = false
-        settle(host, above: lines * 2)
+        settle(host, above: lines)
         XCTAssertFalse(state.compactCards, "the choice must reach the board")
-        let tiles = boardHeight(in: host)
-
         XCTAssertGreaterThan(lines, 24 * BoardCardView.lineHeight - 1)
-        XCTAssertLessThan(lines, tiles * 0.5,
-                          "lines \(lines)pt against tiles \(tiles)pt")
-        XCTAssertGreaterThan(oneOpen, lines + 20, "an opened line is a tile")
-        XCTAssertLessThan(oneOpen, lines + 320, "and only one tile")
+        XCTAssertLessThan(lines, boardHeight(in: host))
     }
 
     /// Every row draws lines, not only Backlog: the same cards spread over
-    /// all four rows are far shorter compact than standard.
+    /// all four rows are shorter compact than standard. A tile says one
+    /// state, so several across are no longer far taller than lines.
     func testEveryRowDrawsLines() {
         let (client, _, window, host) = hostedBoard(
             cards: 48, columns: ["prep", "backlog", "in_progress", "done"])
@@ -296,34 +202,24 @@ final class BoardRowDensityTests: XCTestCase {
         settle(host, above: 48 * BoardCardView.lineHeight - 1)
         let lines = boardHeight(in: host)
         client.context.settings.boardCompact = false
-        settle(host, above: lines / 0.6)
+        settle(host, above: lines)
         let tiles = boardHeight(in: host)
         XCTAssertGreaterThan(lines, 48 * BoardCardView.lineHeight - 1)
-        XCTAssertLessThan(lines, tiles * 0.6,
-                          "lines \(lines)pt against tiles \(tiles)pt")
+        XCTAssertLessThan(lines, tiles, "lines \(lines)pt against tiles \(tiles)pt")
     }
 
-    /// START on a line arms and disarms like START on a tile: the line
-    /// observes nothing, so the row has to hand it fresh facts
-    /// (`BoardScrollRedrawTests.testArmingStartRedrawsThatTile`, for lines).
-    func testArmingStartRedrawsThatLine() {
+    /// A press on a line redraws that line: it observes nothing, so the row
+    /// has to hand it fresh facts.
+    func testAPressRedrawsThatLine() {
         let (_, state, window, host) = hostedBoard(cards: 24)
         defer { window.close() }
         settle(host, above: 24 * BoardCardView.lineHeight - 1)
-        #if DEBUG
-        BoardCardView.armedDrawn = []
-        #endif
-        state.arm(String(format: "%032x", 1))
-        settle(host, armed: [String(format: "%032x", 1)])
-        #if DEBUG
-        XCTAssertEqual(BoardCardView.armedDrawn, [String(format: "%032x", 1)],
-                       "the armed line must draw its armed face")
-        #endif
-        state.disarm()
-        settle(host, armed: [])
-        #if DEBUG
-        XCTAssertEqual(BoardCardView.armedDrawn, [], "disarming must redraw the line")
-        #endif
+        let id = String(format: "%032x", 1)
+        settle(host, button: id, drawn: true)
+        state.starting.insert(id)
+        settle(host, button: id, drawn: false)
+        state.starting.remove(id)
+        settle(host, button: id, drawn: true)
     }
 
     /// A compact row draws every card: 120 lines are all laid out, where

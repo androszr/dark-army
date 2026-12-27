@@ -561,6 +561,9 @@ async def test_an_answer_without_a_verdict_is_blocked_once(daemon, repo,
     seen = _events(d, monkeypatch)
     await _press(d, card)
     await _reviewing(d, card)
+    for _ in range(merges.REVIEW_FORM_TRIES):
+        assert (await d.answer_card_by_session("rm-1", _NO_VERDICT))[1] \
+            == merges.REVIEW_NO_VERDICT_REFUSAL
     assert (await d.answer_card_by_session("rm-1", _NO_VERDICT))[1] \
         == "answered"
     await d.answer_card_by_session("rm-1", _NO_VERDICT)
@@ -587,7 +590,8 @@ async def test_an_answer_without_a_verdict_leaves_a_goals_card_to_it(
     seen = _events(d, monkeypatch)
     await _press(d, card)
     await _reviewing(d, card)
-    await d.answer_card_by_session("rm-1", _NO_VERDICT)
+    for _ in range(merges.REVIEW_FORM_TRIES + 1):
+        await d.answer_card_by_session("rm-1", _NO_VERDICT)
     assert not store.get(card["id"])["merge_state"]
     assert seen[-1][1]["outcome"] == "left_to_goal"
 

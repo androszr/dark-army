@@ -841,6 +841,19 @@ class PtyHost:
         if term is not None and term.session_id == session_id:
             term.session_id = ""
 
+    def rename_to(self, handle: str, session_id: str) -> bool:
+        """Name a **new** terminal after a session that is being continued in
+        it, taking the name off the exited terminal that still wears it
+        (`unbind` leaves that one alone). Refused while the name is on a
+        terminal that is still running."""
+        old = self._terms.get(self._by_session.get(session_id or "") or "")
+        if old is not None and old.handle != handle:
+            if not old.exited:
+                return False
+            old.session_id = ""
+            self._by_session.pop(session_id, None)
+        return self.bind(handle, session_id)
+
     def for_session(self, session_id: str) -> Optional[str]:
         handle = self._by_session.get(session_id or "")
         if handle is not None and handle not in self._terms:

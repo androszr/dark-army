@@ -40,8 +40,8 @@ MERGE_CHECK_SCRIPT = ".dark-army/merge-check.sh"
 #: The checks' whole budget (a project's test suite).
 MERGE_CHECK_TIMEOUT_SECONDS = 1800.0
 #: The limit on Dark Army's own landing check: a backstop above the two budgets
-#: `tools/landing_check.py` keeps itself (3600 s waiting in the test queue,
-#: 1800 s testing), with 600 s for git, picking a phone and ending runs.
+#: `tools/landing_check.py` keeps itself (3000 s waiting in the test queue,
+#: 2400 s testing), with 600 s for git, picking a phone and ending runs.
 LANDING_CHECK_TIMEOUT_SECONDS = 6000.0
 #: How much of the check script's output the log keeps.
 MAX_MERGE_LOG_BYTES = 256_000
@@ -316,7 +316,7 @@ CLOSING_FINISHED_TIMEOUT_NOTE = ("Stopped: the card's finished assistant did "
 CLOSING_FINISHED_REFUSED_NOTE = "Stopped: {0}"
 #: Review & merge pressed on several cards of one project: one review and
 #: merge runs per project at a time — the helper, its SHIP's merge and the
-#: merge itself — and the others wait in a first-come line with no time
+#: merge itself — and the others wait in a line (`merge_order`) with no time
 #: limit (`_queue_review_merge`). A person takes one out with `board_unqueue`.
 REVIEW_MERGE_QUEUED_NOTE = ("Queued — Review & merge runs one card at a "
                             "time in this project; this one follows.")
@@ -352,6 +352,35 @@ REVIEW_RESUMED_ORDERS = (
     "An earlier review of this card stopped on a usage limit before a "
     "verdict. Look at any uncommitted edits in this folder first, and keep "
     "and commit what is right.")
+
+
+#: What a Review & merge helper hears, in its own terminal, when its answer
+#: cannot be used as it stands; it answers again there.
+REVIEW_FORM_REFUSAL = (
+    "nothing was stored yet: your SHIP left out {0}. Answer again with the "
+    "whole form directly under the VERDICT line")
+REVIEW_NO_VERDICT_REFUSAL = (
+    "nothing was stored yet: the first line of your answer must be `VERDICT: "
+    "SHIP` or `VERDICT: STOP` and the reason. Answer again")
+#: How often one review is sent back for that; the next answer stands.
+REVIEW_FORM_TRIES = 2
+
+
+def answer_unusable(text) -> str:
+    """Why a Review & merge answer has to be given again, or `""`. Pure."""
+    verdict = parse_verdict(text)
+    if not verdict:
+        return REVIEW_NO_VERDICT_REFUSAL
+    missing = parse_rubric(text)[1] if verdict == "ship" else ()
+    return REVIEW_FORM_REFUSAL.format(", ".join(missing)) if missing else ""
+
+
+#: Added when the reviewer of the round before is opened again.
+REVIEW_CONTINUED_ORDERS = (
+    "This is your own review of this branch, continued: you gave it that SHIP "
+    "earlier in this conversation. Start from what you already know, and do "
+    "not repeat the parts of the review that still stand.")
+CHECKS_RED_NOTE = "the project's own checks failed on the merge commit. {0}"
 
 
 def unjudged_cause(note) -> str:
@@ -391,12 +420,39 @@ REVIEW_BESIDE_LINE = ('Reviewing beside "{0}": they change different parts '
                       'of the code.')
 REVIEW_WAITING_RELATED_LINE = ('Waiting for "{0}": both change the same part '
                                'of the code.')
+#: `.format(title, REVIEW_UNSURE_WORDS[why])`.
+REVIEW_WAITING_UNSURE_LINE = ('Waiting for "{0}": Dark Army could not compare '
+                              'the two cards ({1}).')
+#: Why a pair could not be compared (`merge_overlap`'s reasons).
+REVIEW_UNSURE_WORDS = {
+    "too_big": "too big to read",
+    "too_many": "too many changed parts",
+    "map_failed": "the comparison did not answer",
+    "no_map": "the comparison did not answer",
+    "unread": "one could not be read",
+}
+#: A relation not worked out yet: nothing failed.
+REVIEW_WAITING_UNCOMPARED_LINE = ('Waiting for "{0}": Dark Army has not '
+                                  'compared the two cards yet.')
 REVIEW_WAITING_PLACE_LINE = "Waiting for a free place: two reviews are running."
 #: `.format(ordinal(place))`; the landing under way counts as 1st.
 LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
+#: What the card says of a landing whose failed tests passed when run again.
+RERUN_NOTE = (
+    "The Mac was overloaded during the merge check. What failed passed three "
+    "times when run again alone, so the merge went on: {0}")
+RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
+RERUN_CARD_SUMMARY = (
+    "It failed three times in a week in merge checks on a busy Mac and passed "
+    "alone each time. It may be fragile, or it may show a real bug.")
+RERUN_CARD_PROMPT = (
+    "The test {0} failed in merge checks three times in a week while the Mac "
+    "was overloaded, and passed alone each time. Find out why before changing "
+    "it: a cold start or a slow Mac can show a real bug in the app. Fix the "
+    "bug, or make the test wait for what it needs instead of a fixed time.")
 LANDING_RED_NOTE = ("the tests failed on the merge commit ({0}); the log is "
                     "at {1}.")
 LANDING_BUSY_NOTE = ("Merge needs you: the test queue was busy three times, "
@@ -433,7 +489,8 @@ DECLARATION_XFUNCNAME = (
     r"^[ \t]*([A-Za-z@_]+[ \t]+)*"
     r"(def|func|function|class|struct|enum|extension|protocol)[ \t]+"
     r"[A-Za-z_].*$")
-_LANDED_SUBJECT = re.compile(r"^Merge card/[0-9a-f]{8}: (.+)$")
+# One card's merge, or a group's one merge (`batch_subject`).
+_LANDED_SUBJECT = re.compile(r"^Merge (?:card|batch)/[0-9a-f]{8}: (.+)$")
 
 
 def argv_changed_lines(root: str, base: str, tip: str) -> list:
@@ -1329,6 +1386,7 @@ def _scrub(value) -> tuple:
                 text)
         text = _PRIVATE_PATH.sub("<path>", text)
     text = text.replace("Merge card/", "merge of card/")
+    text = text.replace("Merge batch/", "merge of batch/")
     text = text.replace("Merge branch '", "merge of branch '")
     return text, tally
 
@@ -1646,3 +1704,163 @@ HELD_FOR_RESTART_NOTE = ("Dark Army is about to rebuild and restart; this "
 HELD_FOR_RESTART_LINE = "Waiting for Dark Army's restart"
 BATCH_HELD_REFUSAL = ("Dark Army is rebuilding and will restart; press Merge "
                       "again once it is back.")
+
+
+# --- several cards as one review and one landing -----------------------------
+#
+# `docs/card-worktrees.md`, *Several cards as one review*. The daemon half is
+# `daemon_review_batch`; everything here is pure.
+
+#: The most cards one group may hold: four review forms fit one answer (a
+#: thread message is at most 4,000 characters), five do not.
+MAX_BATCH_MERGE = 4
+BATCH_BRANCH_PREFIX = "review-batch/"
+#: The most of a Lead's reason a press keeps.
+BATCH_REASON_MAX = 300
+
+REVIEW_BATCH_OFF_REFUSAL = ("Joining cards into one review is switched off — "
+                            "press Review & merge one card at a time.")
+REVIEW_BATCH_SIZE_REFUSAL = ("Name two, three or four different cards to "
+                             "join.")
+REVIEW_BATCH_PROJECTS_REFUSAL = "These cards are of two projects."
+REVIEW_BATCH_NO_LANDING_REFUSAL = (
+    "Cards are joined only where Dark Army's own landing check is in place — "
+    "press Review & merge one card at a time.")
+REVIEW_BATCH_STOPPED_REFUSAL = ("its last review or merge stopped, which is "
+                                "yours to settle first.")
+REVIEW_BATCH_VERDICT_REFUSAL = ("a review said STOP for the version it is at "
+                                "now.")
+REVIEW_BATCH_DECISION_REFUSAL = "it has a decision waiting for you."
+REVIEW_BATCH_GOAL_REFUSAL = ("it belongs to a running goal, which merges its "
+                             "own cards.")
+REVIEW_BATCH_ONE_WAY_REFUSAL = ("it is already reviewed SHIP on a one-way "
+                                "change — press Review & merge on it alone.")
+REVIEW_BATCH_ELSEWHERE_REFUSAL = "it is already joined with other cards."
+REVIEW_BATCH_HELD_REFUSAL = ("somebody asked for its merge to be held "
+                             "first.")
+REVIEW_BATCH_WAITS_REFUSAL = ("it waits for a card that is neither merged nor "
+                              "joined with it.")
+REVIEW_BATCH_ALONE_REFUSAL = ("it is being reviewed on its own after a group "
+                              "it was in was taken apart.")
+REVIEW_BATCH_MEMBER_REFUSAL = ("This card is joined with others in one Review "
+                               "& merge — wait for that to end.")
+REVIEW_BATCH_STARTED_NOTE = ("Review & merge started on {0} cards together.")
+REVIEW_BATCH_QUEUED_NOTE = ("Queued — these {0} cards are reviewed together "
+                            "when their turn comes.")
+REVIEW_BATCH_JOIN_NOTE = ("Joined for one review and one merge with {0}. "
+                          "Chosen by {1}{2}.")
+REVIEW_BATCH_LINE_SUFFIX = " Reviewed together with {0}."
+REVIEW_BATCH_MERGED_SUFFIX = " Joined with {0}."
+REVIEW_BATCH_CLASH_NOTE = ("Not joined: its changes clash with {0} in {1}. It "
+                           "is reviewed on its own, in its place in the line.")
+REVIEW_BATCH_SPLIT_NOTE = ("The group was taken apart ({0}). This card is "
+                           "reviewed on its own, in its place in the line.")
+REVIEW_BATCH_LEFT_NOTE = "Taken out of its group: {0}"
+REVIEW_BATCH_AT_FAULT_NOTE = "Review & merge stopped: at fault in its group — {0}"
+REVIEW_BATCH_KEPT_BRANCH_NOTE = (" The reviewer's fixes are on the branch {0}, "
+                                 "which is kept.")
+
+_CARD_LINE = re.compile(r"^Card: ([0-9a-f]{32})$")
+_BATCH_CARD_HEAD = re.compile(r"^CARD\s+`?([0-9a-z]{1,8})`?(?![0-9a-z])",
+                              re.IGNORECASE)
+_AT_FAULT = re.compile(
+    r"^AT FAULT\s*:\s*`?([0-9a-z]{1,8})`?\s*(?:[\u2014\u2013:\-]\s*)?(.*)$",
+    re.IGNORECASE)
+_REPAIRS = re.compile(r"^Repairs:\s*`?([0-9a-z]{8})`?\s*$", re.MULTILINE)
+
+
+def batch_subject(token: str, count: int) -> str:
+    """`Merge batch/<token8>: <n> cards`, the group's one merge commit."""
+    return f"Merge batch/{str(token)[:8]}: {int(count)} cards"
+
+
+def batch_body(pairs) -> str:
+    """One `merge_body` per card, each clamped on its own. A reviewer's
+    paragraph that happens to read `Card: <id>` is left out, so only the
+    trailers name a card."""
+    bodies = []
+    for card, tip in pairs:
+        body = merge_body(card, tip)
+        head, sep, tail = body.rpartition("\n\n")
+        if sep:
+            head = "\n".join(line for line in head.split("\n")
+                             if not line.strip().startswith("Card:"))
+            body = f"{head}{sep}{tail}" if head.strip() else tail
+        bodies.append(body)
+    return "\n\n".join(bodies)
+
+
+def batch_cards_in(subject: str, body: str) -> list:
+    """The card ids a commit names, read **only** under a group's subject."""
+    if not re.match(r"Merge batch/[0-9a-f]{8}: ", str(subject or "")):
+        return []
+    found = []
+    for line in str(body or "").splitlines():
+        got = _CARD_LINE.match(line)
+        if got and got.group(1) not in found:
+            found.append(got.group(1))
+    return found
+
+
+def parse_batch_answer(text, ids) -> dict:
+    """A group review's answer, for the members' short ids `ids`:
+    `{verdict, reason, rubrics, missing, blocks, faults}`. Under `SHIP`, each
+    member's `CARD <id8>` block is read with `parse_rubric`; `missing` names
+    what a member's form lacks (`("form",)` when it has none at all). Under
+    `STOP`, `AT FAULT: <id8> — why` lines name members only."""
+    ids = [str(i) for i in ids]
+    lines = _text(text).splitlines()
+    out = {"verdict": parse_verdict(text), "reason": "", "rubrics": {},
+           "missing": {}, "blocks": {}, "faults": {}}
+    first = next((ln for ln in lines if ln.strip()), "")
+    if out["verdict"] == "stop":
+        tail = _VERDICT.sub("", first, count=1)
+        out["reason"] = tail.strip().lstrip("\u2014\u2013:- ").strip()
+        for line in lines:
+            got = _AT_FAULT.match(_rubric_shape(line.lstrip("# ")))
+            if got and got.group(1).lower() in ids:
+                out["faults"][got.group(1).lower()] = got.group(2).strip()
+        return out
+    if out["verdict"] != "ship":
+        return out
+    blocks: dict = {}
+    current = ""
+    for line in lines[lines.index(first) + 1:]:
+        head = _BATCH_CARD_HEAD.match(_rubric_shape(line.lstrip("# ")))
+        # Only a member's id opens a block: a wrapped line starting "card
+        # reader …" stays where it is.
+        if head and head.group(1).lower() in ids:
+            current = head.group(1).lower()
+            blocks.setdefault(current, [])
+        elif current:
+            blocks[current].append(line)
+    for short in ids:
+        if short not in blocks:
+            out["missing"][short] = ("form",)
+            continue
+        block = "\n".join(blocks[short]).strip()
+        rubric, missing = parse_rubric("VERDICT: SHIP\n" + block)
+        out["blocks"][short] = block
+        out["rubrics"][short] = rubric
+        out["missing"][short] = missing
+    return out
+
+
+def parse_repairs(log) -> set:
+    """The short card ids a branch's own commits say they repaired."""
+    text = log.decode("utf-8", "replace") if isinstance(log, bytes) \
+        else str(log or "")
+    return set(_REPAIRS.findall(text.replace("\x1e", "\n")))
+
+
+def argv_branch_create(root: str, branch: str, tip: str) -> list:
+    """A group's own branch, at the main line's tip."""
+    return work_record._git(root) + ["branch", str(branch), str(tip)]
+
+
+def argv_batch_own(root: str, base: str, branch: str, tips) -> list:
+    """The messages of the commits a group's branch holds that are no merge
+    and no member's: the reviewer's own."""
+    return work_record._git_read(root) + [
+        "log", "--no-merges", "--no-color", "--format=%B%x1e",
+        f"{base}..{branch}", "--not", *[str(t) for t in tips], "--"]

@@ -54,6 +54,17 @@ QUEUE_REASON = (
     "or press Start yourself.")
 
 
+#: More finished cards than this waiting to merge, and the project starts
+#: nothing by itself: another finished card would only join the line.
+WAITING_MOST = 4
+WAITING_REASON = (
+    "Queued — paused: {n} finished cards are waiting to merge. Dark Army "
+    "starts it when {most} or fewer wait, or press Start yourself.")
+LANDING_REASON = (
+    "Queued — paused for a few minutes: a finished card is being tested for "
+    "its merge. Dark Army starts it after that, or press Start yourself.")
+
+
 def _results(entry) -> list:
     rows = entry.get("results") if isinstance(entry, dict) else None
     return [dict(r) for r in rows if isinstance(r, dict)] \

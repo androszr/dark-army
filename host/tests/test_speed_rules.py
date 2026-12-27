@@ -67,6 +67,22 @@ def test_the_board_sleeps_out_of_sight():
     assert _code(PANEL / "BoardBeside.swift").count("func explicitAlignment(") == 2, RULES
 
 
+def test_the_maps_clock_draws_only_what_flies():
+    view = _code(PANEL / "FleetMapView.swift")
+    clock = view[view.index("TimelineView("):]
+    clock = clock[:clock.index(".frame(")]
+    assert "drawMoving(" in clock and "drawStill" not in clock and "drawStations" not in clock, RULES
+    for still in ("drawStill", "drawStations"):
+        assert re.search(rf"func {still}\(_ gc: inout GraphicsContext, plan: \w+\)", view), RULES
+
+
+def test_a_closed_settings_window_is_not_drawn():
+    assert "content: SettingsWindowDoor(" in _code(PANEL / "SettingsWindow.swift"), RULES
+    door = _code(PANEL / "SettingsView.swift")
+    door = door[door.index("struct SettingsWindowDoor"):door.index("struct SettingsWindowRoot")]
+    assert "if state.isOpen" in door and "@ObservedObject var client" not in door, RULES
+
+
 def test_the_panel_suite_stays_split_and_out_of_sight():
     for name in ("tools/suite_lock.py", "tools/deploy_suites.py", "tools/landing_check.py",
                  ".claude/skills/buildidea/gate.sh", "CLAUDE.md"):
@@ -75,6 +91,9 @@ def test_the_panel_suite_stays_split_and_out_of_sight():
         assert "swift test --skip-build" not in text, f"{name} ({RULES})"
     package = (REPO / "panel/Package.swift").read_text(encoding="utf-8")
     assert 'dependencies: ["BobPanel", "QuietWindows"]' in package, RULES
+    quiet = (REPO / "panel/Tests/QuietWindows/QuietWindows.m").read_text(encoding="utf-8")
+    # A card cut before this setting must not drop it in a clean merge.
+    assert 'setenv("AG_ASYNC_LAYOUTS", "0", 0)' in quiet, RULES
 
 
 def test_the_daemon_keeps_its_savings():

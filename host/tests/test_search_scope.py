@@ -45,20 +45,19 @@ def _roots(path) -> list:
 # ── the composition ───────────────────────────────────────────────────────────
 
 def test_compose_sorts_dedupes_and_drops_empty_strings():
-    data = search_scope.compose({"/b", "/a", ""}, "/a", "/state")
-    assert data == {"version": 1, "roots": ["/a", "/b", "/state"]}
+    data = search_scope.compose({"/b", "/a", ""}, "/a")
+    assert data == {"version": 1, "roots": ["/a", "/b"]}
     assert set(data) == {"version", "roots"}
 
 
-def test_compose_with_no_checkout_keeps_the_state_folder():
+def test_compose_with_no_checkout_lists_nothing():
     """A release install has no source tree: `self_root()` is ""."""
-    data = search_scope.compose(set(), "", "/state")
-    assert data["roots"] == ["/state"]
+    assert search_scope.compose(set(), "")["roots"] == []
 
 
 def test_compose_ignores_anything_but_folder_strings():
-    data = search_scope.compose(["/a", None, 7, "  "], "/a", "/s")
-    assert data["roots"] == ["/a", "/s"]
+    data = search_scope.compose(["/a", None, 7, "  "], "/a")
+    assert data["roots"] == ["/a"]
 
 
 # ── the writer ────────────────────────────────────────────────────────────────
@@ -66,8 +65,8 @@ def test_compose_ignores_anything_but_folder_strings():
 def test_refresh_writes_the_roots_privately(scope, tmp_path):
     assert search_scope.refresh() is True
     assert stat.S_IMODE(os.stat(scope).st_mode) == 0o600
-    assert _roots(scope) == sorted([str(tmp_path / "dark-army"),
-                                    str(paths.STATE_DIR)])
+    assert _roots(scope) == [str(tmp_path / "dark-army")]
+    assert str(paths.STATE_DIR) not in _roots(scope)
     assert search_scope.roots() == _roots(scope)
 
 
@@ -136,3 +135,22 @@ def test_the_rule_rides_all_four_carriers():
     own = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "## Where to search" in own
     assert "search-scope.json" in own
+
+
+def test_every_carrier_names_the_safe_form_for_the_state_folder():
+    """That folder holds key files: none of the four says to search it whole."""
+    from dark_army_menubar import pack_render
+    from dark_army_menubar.hooks import GROK_RULES_TEXT, NOTIFY_SCRIPT
+
+    namespace: dict = {"__name__": "notify"}
+    exec(compile(NOTIFY_SCRIPT, "notify", "exec"), namespace)
+    hint = namespace["SEARCH_SCOPE_HINT"]
+    fallback = namespace["SEARCH_SCOPE_FALLBACK"]
+    rendered = pack_render.render("web", "abc", "proj")["AGENTS.md"].decode()
+    own = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    for text in (GROK_RULES_TEXT, hint, rendered, own):
+        assert "--include='*.jsonl'" in text
+        assert "Dark Army's own folder ~/.dark-army," not in text
+        assert "Dark Army's own folder `~/.dark-army`," not in " ".join(text.split())
+    assert ".dark-army" not in fallback
+    assert "has not written its folder list yet" in fallback

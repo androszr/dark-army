@@ -150,6 +150,9 @@ waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 (`dark_army_handoff_action`): each is the press's own method, every guard
 re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
+A Lead may also join two to four finished cards into one review and one
+landing (`docs/card-worktrees.md`, *Several cards as one review*).
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
@@ -165,8 +168,9 @@ never an API field) and starts with `goals.child_preamble` above the implement h
 The reconcile's `_decide_goal_starts` (executor, after the queue's
 decision) names at most **one card per running goal** — goal card In
 progress, `board_dispatch` and `board_autostart` on, the charter fit
-(`_goal_allows`; an unfit one **fails closed**), deadline not passed, under
-`goals.MAX_GOAL_CARDS`, the five-hour window (`limits.pick_live` over
+(`_goal_allows`; an unfit one **fails closed**), deadline not passed, no more
+cards than its limit (`goals.card_limit`: 40, or up to 100 on the person's
+word), the five-hour window (`limits.pick_live` over
 Claude rows) under the charter's share with an unknown reading holding (a
 passed reset reads 0%), and no card of the goal In progress, preparing its
 worktree, queued, `run_active` or `goals.awaiting_merge` — the first
@@ -187,7 +191,7 @@ parked or person-held step holds only the steps that depend on it, and the
 pilot is woken once more when the route is exhausted. **A standing loop** (a goal whose charter
 has a `Keeps:` line, `loops.py`, `daemon_loops.py`) runs a week at a time
 under the same gates, judged by its week and its open-card cap in place of
-the deadline and the 40-card cap: `docs/standing-loops.md`. Pause is
+the deadline and the card limit: `docs/standing-loops.md`. Pause is
 dragging the goal card out of In progress; START resumes. **The pilot is not
 the goal** (12 Dec 2026): Close terminal on a running goal's pilot unlinks it
 in place (`_keep_goal_running_for_closed_pilot`, `reset_card` with no
@@ -247,7 +251,7 @@ every gate included; a SHIP merges, one-way or two-way — the Review & merge
 press is the go-ahead, whoever pressed it (13 Dec 2026, at the person's word:
 a one-way SHIP used to arm nothing and wait for a second MERGE press). A
 stored one-way SHIP left unmerged is merged at its reviewed tip, without a
-second review, by the next Review & merge press or by `merge_card` here. A STOP, conflict or failed check sets
+second review, by the next Review & merge press or by `merge_card` here. A STOP, or a conflict or failed check its rounds did not repair, sets
 the card's state and leaves it for the person's MERGE (`goal_line` says
 `N waiting for your MERGE`; an automatic one says `N merging`). The pilot
 session itself still never merges. A press that only waited on the card's
@@ -358,11 +362,14 @@ through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
 
 **Review & merge lines up per project**, two unrelated cards side by side in
-Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
+Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
+line's order is `merge_order.py`'s: what most cards wait for, then priority,
+then time, or a Lead's order by hand:
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until a
-person's Resume (`_auto_start_hold`, asked by every automatic start):
+person's Resume, nor while more than four of its cards wait to merge or a
+landing is being tested (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 
 **One press gets a whole project moving.** `board_start_project` →
@@ -644,6 +651,7 @@ real columns and to what the prompt builders send.
   | `evidence_path` | `declare_done` alone (v39) | a surface that could set it could attach proof nobody ran |
   | `manual_steps` | `flag_manual` alone (set) / `clear_manual` alone (empty) | a surface that could set it could hang a chore on a card nobody flagged |
   | `decision_question`, `decision_mark`, `decision_session_id` / `decision_answer`, `decision_answer_by` / `decision_delivery` | `flag_decision` (a session, own card) / `answer_decision` (a person, or a Lead: `docs/chief-agent.md`; it re-stamps `decision_session_id` to the card's holder) / `mark_decision_delivery` or `hand_over_run` | a surface could park a card unasked, decide for the person or claim delivery |
+  | `goal_card_limit` | `set_goal_card_limit` alone (the `goal_limit` hand-off action, on the person's word) | an agent could raise its own goal's limit |
   | `route_step` | `file_route` alone (a goal's route step: a place, or `replaced`) | a surface that could set it could number a card into a goal's route, or close a waiting step as replaced |
   | `no_work_note` | `flag_no_work` alone (a refinement, on its own Prep card); the store clears it on a Refine or a column write | a surface that could set it could put a card on Needs you with Delete as its primary, and make its delete skip the live-run refusal |
   | `manual_check_path` | `flag_manual` alone (v26) | a surface that could set it could point a card's check at a file nobody wrote |
@@ -1166,7 +1174,9 @@ real columns and to what the prompt builders send.
   **Fast track** (`fast_track.py`, `daemon_fast_track.py`): a Lead Agents tab
   may make one small change in a card's folder, which Dark Army checks and puts
   on main as one commit, never pushed, with no Review & merge:
-  `docs/fast-track.md`.
+  `docs/fast-track.md`. The Delivery Lead's repairs (`factory_fix.py`,
+  `daemon_factory_fix.py`) use the same gate with no card:
+  `docs/delivery-lead.md`.
   Notes left on a finished card's changed lines go to its agent or wait for its next Start: `docs/card-worktrees.md`, *Notes on changed lines*.
   A reopened card's asked-for change rides the next Start: *Reopening with what to change*, same file.
 

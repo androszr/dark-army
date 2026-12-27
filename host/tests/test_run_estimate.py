@@ -214,6 +214,9 @@ def test_both_rows_draw_the_ring_from_the_bound_card():
     panel = PANEL_ROW.read_text()
     for src in (phone, panel):
         assert "struct EstimateRing: View" in src
+    # Agents says "N min left"; the phone's ring is on the agent's own screen.
+    detail = (REPO / "ios" / "BobPhone" / "AgentDetailView.swift").read_text()
+    for src in (detail, panel):
         assert "RunEstimate.fraction(estimate)" in src
         assert "RunEstimate.spoken(estimate)" in src
     assert "runEstimate" in (REPO / "ios" / "BobPhone" / "FleetView.swift").read_text()

@@ -627,9 +627,23 @@ class CardSizeMixin:
                    for stage, path in zip(stages, paths)]
         return payload, "split", ""
 
+    def _goal_limit_refusal(self, goal: dict, extra: int, what: str) -> str:
+        """`""`, or why `extra` more cards would pass the goal's card limit.
+        A standing loop has its own caps and answers `""`. **Blocking.**"""
+        if self._board is None:
+            return ""
+        charter = goals.read_charter(str(goal.get("plan_path") or ""),
+                                     str(goal.get("root") or ""))
+        if loops.is_loop(charter):
+            return ""
+        kids = goals.goal_children(str(goal.get("id") or ""),
+                                   self._board.cards())
+        return goals.limit_refusal(len(kids), extra, what,
+                                   goals.card_limit(goal))
+
     def _split_cap_refusal(self, card: dict, extra: int) -> str:
         """`""`, or why `extra` more cards would pass a cap of the goal the
-        card belongs to: the lifetime cap, and for a standing loop its
+        card belongs to: the goal's card limit, and for a standing loop its
         open-card and weekly caps. **Blocking.**"""
         goal_id = str(card.get("goal_id") or "")
         goal = self._board.get(goal_id) if goal_id else None
@@ -639,10 +653,7 @@ class CardSizeMixin:
         charter = goals.read_charter(str(goal.get("plan_path") or ""),
                                      str(goal.get("root") or ""))
         if not loops.is_loop(charter):
-            if len(kids) + extra > goals.MAX_GOAL_CARDS:
-                return (f"this goal has {len(kids)} cards and the split adds "
-                        f"{extra}; one goal may file {goals.MAX_GOAL_CARDS}")
-            return ""
+            return self._goal_limit_refusal(goal, extra, "the split")
         held, cap = len(loops.open_cards(kids)), loops.open_limit(charter)
         if held + extra > cap:
             return (f"this loop has {held} of {cap} cards open and the split "

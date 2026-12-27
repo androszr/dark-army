@@ -30,6 +30,10 @@ AUTHOR_DARK_ARMY_NAME = "Dark Army"
 
 FILED_BY_PAPERCUT = "papercut"
 
+#: A plan Scout ordered from what he read (`docs/scout-agent.md`). It reads
+#: `workflow`, and only the person starts it (`scout_start_refusal`).
+FILED_BY_SCOUT = "scout"
+
 FINDING_KINDS = ("improve", "rebuild", "add", "track")
 
 FINDING_KEY_RE = r"^(improve|rebuild|add|track):[a-z0-9_]{1,64}$"
@@ -49,8 +53,8 @@ def finding_key(kind, event) -> str:
 
 
 def clean_filed_by(value) -> str:
-    """`''`, `'analytics'` or `'papercut'`; anything else is `''`."""
-    if value in (FILED_BY_ANALYTICS, FILED_BY_PAPERCUT):
+    """`''`, `'analytics'`, `'papercut'` or `'scout'`; else `''`."""
+    if value in (FILED_BY_ANALYTICS, FILED_BY_PAPERCUT, FILED_BY_SCOUT):
         return value
     return ""
 
@@ -70,6 +74,8 @@ def source_of(card) -> str:
         return "analytics"
     if card.get("filed_by") == FILED_BY_PAPERCUT:
         return "papercut"
+    if card.get("filed_by") == FILED_BY_SCOUT:
+        return "workflow"
     author = card.get("author")
     if isinstance(author, str) and author not in ("", "user"):
         return "workflow"

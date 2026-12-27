@@ -149,6 +149,13 @@ enum FleetMap {
             if mission.tabs.contains(where: { $0.support && $0.sessionId == sessionId }) {
                 return .support
             }
+            // Scout: an agent of his own, never one of Lead Agents.
+            if mission.tabs.contains(where: { $0.scout && $0.sessionId == sessionId }) {
+                return .agent
+            }
+            if mission.tabs.contains(where: { $0.delivery && $0.sessionId == sessionId }) {
+                return .delivery
+            }
         }
         if CommRules.isMissionRow(sessionId: sessionId, originBy: originBy,
                                   missionSessionId: mission.sessionId,
@@ -526,7 +533,7 @@ enum FleetMap {
     }
 }
 
-enum FleetRole: String, Equatable { case chief, lead, support, agent }
+enum FleetRole: String, Equatable { case chief, lead, support, delivery, agent }
 
 /// What a face's ring says: the one reading of the agent's state.
 enum FleetRingState: String, Equatable, CaseIterable { case working, waiting, failing, asleep }

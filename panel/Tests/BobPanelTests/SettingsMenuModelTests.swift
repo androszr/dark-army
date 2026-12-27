@@ -159,6 +159,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "The Chief Agent may rebuild and restart Dark Army",
             "Fast track: a Lead makes small changes on main",
+            "Delivery Lead: puts its own fixes on main",
             "Pipeline",
             "Model router",
             "Local model",
@@ -263,13 +264,30 @@ final class SettingsMenuModelTests: XCTestCase {
         })
         XCTAssertEqual(pickActions, ["set_board_parallel", "set_board_launcher",
                                       "set_board_load_ceiling", "set_default_tool",
-                                      "set_deploy_ci_reruns",
+                                      "set_deploy_ci_reruns", "set_suite_parallel",
                                       "set_launch_account_choice",
                                       "set_helper_account_choice",
                                       "set_account_thresholds",
                                       "set_maintenance_hour",
                                       "set_panel_scale", "set_battery_buzz_percent",
                                       "set_local_split_mode", "set_local_split_model"])
+    }
+
+    /// Two picks, the stored one ticked; 2 when the menu bar sends no key.
+    func testBigTestRunsAtOnceTicksTheStoredNumber() {
+        func picks(_ settings: DaemonClient.Settings) -> [(String, Bool)] {
+            SettingsMenuModel.flattened(rows(settings: settings)).compactMap { row in
+                if case .pick("set_suite_parallel", _, let on) = row.kind {
+                    return (row.title, on)
+                }
+                return nil
+            }
+        }
+        let absent = picks(DaemonClient.Settings())
+        XCTAssertEqual(absent.map(\.0), ["1 (one at a time)", "2"])
+        XCTAssertEqual(absent.map(\.1), [false, true])
+        let one = DaemonClient.Settings(["suite_parallel": 1], base: DaemonClient.Settings())
+        XCTAssertEqual(picks(one).map(\.1), [true, false])
     }
 
     /// Off is ticked by default; a chosen level ticks that one row alone.

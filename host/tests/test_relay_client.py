@@ -407,6 +407,64 @@ async def test_slow_action_does_not_block_polling(connector, monkeypatch):
     assert reply["body"]["status"] == 200
 
 
+def _hold_presses(srv, monkeypatch):
+    """`_lan_run` held on an event; the runs made and the copies arrived."""
+    release = asyncio.Event()
+    runs, arrived = [], []
+
+    async def held(action, payload, device_id=""):
+        runs.append(action)
+        await release.wait()
+        return 200, "application/json", json.dumps({"run": len(runs)}).encode()
+
+    real = srv._sealed_run
+
+    async def counting(*args, **kwargs):
+        arrived.append(1)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(srv, "_lan_run", held)
+    monkeypatch.setattr(srv, "_sealed_run", counting)
+    return release, runs, arrived
+
+
+_MARKED = {"action": "dismiss", "session_id": "s1",
+           "command_token": "press-0001"}
+
+
+@pytest.mark.asyncio
+async def test_the_same_press_sent_twice_from_away_runs_once(
+        connector, monkeypatch):
+    _conn, srv, key, url = connector
+    release, runs, arrived = _hold_presses(srv, monkeypatch)
+    await _phone_send(key, url, 1, "action", dict(_MARKED))
+    await _until(lambda: len(arrived) == 1)
+    await _phone_send(key, url, 2, "action", dict(_MARKED))
+    await _until(lambda: len(arrived) == 2)
+    release.set()
+    first = await _phone_receive(key, url, 0)
+    assert first is not None
+    second = await _phone_receive(key, url, first["ctr"])
+    assert second is not None
+    assert first["body"]["status"] == 200
+    assert first["body"]["body"] == second["body"]["body"]
+    assert runs == ["dismiss"]
+
+
+@pytest.mark.asyncio
+async def test_a_press_outlives_the_connector_that_carried_it(
+        connector, monkeypatch):
+    conn, srv, key, url = connector
+    release, runs, arrived = _hold_presses(srv, monkeypatch)
+    await _phone_send(key, url, 1, "action", dict(_MARKED))
+    await _until(lambda: len(runs) == 1)
+    await conn.stop()
+    release.set()
+    await _until(lambda: srv._receipts.look_up("dev-1", "press-0001")
+                 is not None, timeout=5.0)
+    assert runs == ["dismiss"]
+
+
 @pytest.mark.asyncio
 async def test_concurrent_answers_reach_the_mailbox_in_ctr_order(
         connector, monkeypatch):

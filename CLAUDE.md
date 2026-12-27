@@ -5,9 +5,8 @@ agent, on every run, and it stays under 30,000 UTF-8 bytes**
 (`host/tests/test_claude_md_size.py`). It states the universal rules, the
 architecture map and where each subject's full contract lives; the detail
 itself is in the subject documents under `docs/`, which `## What to read`
-below selects. Plans hold history; this file states the current contract;
-replace obsolete facts when adding, and put detail in the subject document,
-never here.
+below selects. Plans hold history; this file states the current contract:
+replace obsolete facts, and put no detail here.
 
 ## Project Overview
 
@@ -15,8 +14,7 @@ never here.
 ("Dark Army is not allowed to start sessions", never "the Dark Army"),
 possessive `Dark Army's`, **no short form** — never `DA`, `Army` or
 `Dark Army Companion`. It is the name in every word a person or a model
-reads — labels, docs, comments, docstrings, briefs, tool descriptions,
-hints, log lines — and in every folder and file (`host/dark_army_daemon`,
+reads — labels, docs, comments, briefs, tool descriptions, log lines — and in every folder and file (`host/dark_army_daemon`,
 `host/dark_army_menubar`, `/Applications/Dark Army.app`, `~/.dark-army`,
 the log, the LaunchAgent, the `dark-army-*` helpers). `bob` survives only on
 a **closed list** of identifiers that cannot move without breaking an
@@ -76,14 +74,14 @@ cd host && ./build.sh --allow-untagged --install        # build + bundle + insta
 ```
 
 Run a whole suite exactly as written, never in one process,
-one after another: they share a queue. Exit 75: the
-wait ran out, so run it again. Exit 76: the queue ended a
-stuck run, neither pass nor failure; run it once more. A card folder without
+in turn: they share a queue. Exit 75: the
+wait ran out; run it again. Exit 76: a stuck run was ended,
+neither pass nor failure; run it once more. A card folder without
 `host/.venv` uses the main checkout's `host/.venv/bin/pytest`; a new one is
 `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`.
 Phone tests and look pictures, for an `ios/` change only, run through the same
-queue and need no approval: the person settled that on 23 Dec 2026. Commands:
-`docs/machine-load.md`; a direct `xcodebuild test` is turned away.
+queue and need no approval. Commands:
+`docs/machine-load.md`; direct `xcodebuild test` is refused.
 
 `--allow-untagged` bypasses the version gate only; panel
 freshness stays strict, and `--dev` / `--install` are never a gate. Cast art
@@ -127,15 +125,14 @@ clients draw them verbatim and never age them. In full:
 
 | Subject | Document | Long-form contracts it points at |
 |---|---|---|
-| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/delivery-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md`, `docs/card-sources.md`, `docs/standing-loops.md`, `docs/local-model.md` |
+| The board: two write paths, `start_when_planned`, the parallel limit and the queue, claims, Done, `board.py`'s writer rings, `dispatch.py`'s six properties, `workspace.py` | `docs/context-board.md` | `docs/card-crew.md`, `docs/area-leads.md`, `docs/lifecycle-timing.md`, `docs/card-dependencies.md`, `docs/card-worktrees.md`, `docs/terminal-launchers.md`, `docs/epics.md`, `docs/launch-accounts.md`, `docs/card-sources.md`, `docs/standing-loops.md`, `docs/local-model.md` |
 | The Mac panel: workspace pane and rail, the process table, detail tabs and the hosted terminal, the inbox, the window, the board's drawing, the card window, drafts, markdown, areas, chatter, the API layer's three rules | `docs/context-panel.md` | `docs/panel-window-contract.md`, `docs/phone-contract.md`, `docs/agent-chatter.md`, `docs/fleet-map-contract.md` |
-| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/maintenance-runs.md`, `docs/chief-agent.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md`, `docs/scouting.md` |
+| The Python half: Codex observation, the hook handler, the daemon and its modules, the loopback API and the two sealed doors, enrolment, `paths.py`, titles, the menu-bar app, the session state model | `docs/context-host.md` | `docs/session-state-contract.md`, `docs/transport-contract.md`, `docs/codex-contract.md`, `docs/channel-tools.md`, `docs/knowledge-notes.md`, `docs/pty-broker-contract.md`, `docs/menubar-strip-contract.md`, `docs/kill-switch.md`, `docs/analytics.md`, `docs/agent-pack.md`, `docs/first-run-checklist.md`, `docs/review-runs.md`, `docs/maintenance-runs.md`, `docs/chief-agent.md`, `docs/delivery-lead.md`, `docs/action-journal.md`, `docs/steering-queue.md`, `docs/backups.md`, `docs/scouting.md` |
 | Building, testing, the asset pipelines, `/review` | `docs/context-development.md` | `docs/agents.md`, `docs/ship-efficiency.md`, `docs/codex-ship.md`, `docs/machine-load.md` |
 
 ## Universal invariants
 
-Rules every change keeps. Each is
-stated in full, with its reasons, in the subject document named. Standing no's: `docs/decisions/`.
+Each is stated in full where named. Standing no's: `docs/decisions/`.
 
 - **macOS only.** No `sys.platform` branches in `host/` without an explicit
   decision.
@@ -190,17 +187,19 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   **Keep going for a week** press opened) and five-hour budget and by its
   card cap (a loop's: its open-card cap, `docs/standing-loops.md`);
   Dark Army presses Review & merge on a running (or pilot-closed, finishing)
-  goal's finished cards itself (a STOP, conflict or failed check is the
+  goal's finished cards itself (a STOP or unrepaired conflict or check is the
   person's) and closes the waiting cards a merged goal card's plan
   `Supersedes:` or a route revision replaces; autopilot never
   pushes or answers a permission prompt (`docs/context-board.md`, *Goals
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
-  (`docs/maintenance-runs.md`). The Chief Agent is the person's standing
+  (`docs/maintenance-runs.md`). The Delivery Lead builds repairs with no card,
+  on main only behind a switch (`docs/delivery-lead.md`). Only a
+  person starts Scout's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
-  needs no word of the person's: he decides, a Lead presses, and a STOP, a
+  needs no word of theirs: he decides, a Lead presses, and a STOP, a
   conflict or failed check, or a card they asked to see first stays theirs);
   only Lead
   Agents shares one (Review & merge), plus, on cards he handed,
@@ -238,21 +237,21 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; pinning tests: `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
-  the board tile's rule, byte-equal on the phone's card screen):
+  byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
-  until then no verb), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes
-  nothing — with one kind-aware exception: a scout in Prep outlines Start,
-  because it has no plan to refine (`docs/context-panel.md`,
+  until then no verb), Review & merge in Done where offered; every other verb is quiet or in its list, and an absent primary promotes
+  nothing — with one exception: a scout in Prep outlines Start,
+  having no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
-- **The daemon acts on a session in exactly seven places** — `autocompact`
+- **The daemon acts on a session in exactly eight places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
-  goal's own card session) and the Chief Agent's briefing
-  (`daemon_chief.py`, Dark Army's lines into his and Lead tabs, a Lead's
-  fresh start and its close)
+  goal's own card session), Scout's lines and the Chief Agent's briefing
+  (`daemon_chief.py`, Dark Army's lines into his, Lead and Delivery Lead
+  tabs, a Lead's fresh start and its close)
   — each decided on the executor and performed on the loop, and every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
@@ -265,11 +264,11 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   unsaved edits on main also commits those edits on main, once, at the
   person's press; a hand-off's Deploy is the person's quoted word, its
   Rebuild & restart that or the Chief Agent's decision. Dark Army
-  commits a fast track. Never kill the pty broker (`docs/pty-broker-contract.md`).
+  commits fast tracks and Delivery Lead fixes. Never kill the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read
 
-**This file and `AGENTS.md` are always read completely.** Everything else is
+**This file and `AGENTS.md` are always read completely.** The rest is
 selected by `docs/agent-context.json`, a versioned map from a role, the plan's
 `Surfaces:` header and the changed paths to the subject documents above, and
 the rule it encodes is conservative:
@@ -284,8 +283,8 @@ the rule it encodes is conservative:
   a reviewer derives the union from the plan and the delta by itself, never
   from the implementer's selection. An unavailable graph result does not
   widen a reviewer that already holds the delta paths.
-- Selected subject documents are read **whole**; follow their long-form
-  links when the task reaches that contract, not every link transitively.
+- Selected subject documents are read **whole**; follow a
+  long-form link when the task reaches it.
   Complete instructions already in the current context count as read.
 - Role briefs (`.claude/agents/*.md`) are read whole by the role. They link to
   the subject documents rather than repeating them.
