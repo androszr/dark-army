@@ -22262,6 +22262,7 @@ class BoardVerbsMixin:
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
             resumed = bool(meta.get("resumed"))
+            waited = str(meta.get("waited_tip") or "")
             # A repair is the work of the reviewer that said SHIP.
             again_sid, again_account = "", None
             if round_ > 0 and not resumed:
@@ -22273,7 +22274,9 @@ class BoardVerbsMixin:
                 landing_runs_all=side, red_note=red_note,
                 resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed
                               else merges.REVIEW_CONTINUED_ORDERS
-                              if again_sid else ""))
+                              if again_sid else ""),
+                waited_note=(merges.REVIEW_WAITED_ORDERS.format(waited)
+                             if waited else ""))
             ok, spawn_detail = await self._launch_reviewer(
                 card, prompt=prompt, path=path, root=root, round_=round_,
                 tip=tip, plan_rubric=plan_rubric, roots=roots,
@@ -22293,6 +22296,8 @@ class BoardVerbsMixin:
                                  exc_info=True)
             if resumed:
                 self._lane_meta_set(cid, resumed=False)
+            if waited:
+                self._lane_meta_set(cid, waited_tip="")
             if side:
                 self._lane_suite_skipped_set(cid, True)
                 await self._save_review_merge_state()
@@ -22337,6 +22342,9 @@ class BoardVerbsMixin:
         self._drop_hold(card_id)
         if (entry or {}).get("batch"):
             await self._batch_from_answer(card_id, entry, text)
+            return
+        if merges.asked_to_wait(text):
+            await self._settle_waiting_review(card_id, entry or {})
             return
         verdict = merges.parse_verdict(text)
         if not verdict:
@@ -22385,6 +22393,7 @@ class BoardVerbsMixin:
         began = float((entry or {}).get("started") or time.time())
         self._lane_meta_set(
             card_id, rounds=int(meta.get("rounds") or 0) + 1,
+            slow_line=0,  # only waits in a row count
             review_seconds=float(meta.get("review_seconds") or 0.0)
             + max(0.0, time.time() - began))
         if verdict != "ship" or not tip:

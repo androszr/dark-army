@@ -1318,7 +1318,8 @@ rule** (22 Dec 2026): covering files only while fixing; then each suite the
 project's `CLAUDE.md` names for what changed runs whole, once, one after
 another, on the last commit, exactly as written there; a later commit makes
 that run stale; SHIP only for a commit whose own whole run passed; a wait that
-ran out is not a run, and the third is a STOP. The orders name no project's
+ran out is not a run and never a STOP (`docs/machine-load.md`, *A slow line is
+never a failure*). The orders name no project's
 command, so they hold for every project. A SHIP records the verdict
 at the tip read then, arms `_review_merge_pending[cid] = {tip, session_id,
 since}` (replaced, memory only) and closes the helper's terminal with
@@ -1364,13 +1365,32 @@ the card stops in words as any review does.
 *A reviewer repairs what it meets* (`dispatch.REVIEW_REPAIR_ORDERS`): a red test
 is its own to fix, one already red on the main line included, and STOP is for a
 person's choice or a fault three repairs did not cure. Where Dark Army's
-landing check runs what the change can affect, a test the queue or a used-up allowance kept from running is
-named in the answer and is no STOP.
+landing check runs what the change can affect, a test a used-up allowance, or
+a run the queue ended, kept from running is named in the answer and is no STOP;
+one still waiting for its turn follows the WAIT rule below.
 *An answer that cannot be used goes back to its reviewer*: no verdict line, or
 a SHIP with fields missing, is refused in its own terminal with what is missing
 (`merges.answer_unusable`), twice at most; the third stands as described below.
 A joined group (*Several cards as one review*) keeps its own rounds and its own
 one repeat, each with a new reviewer.
+
+**A review that waited too long says "wait", not "stop"** (26 Dec 2026). The
+test orders end with `dispatch.SLOW_LINE_ORDERS`: start a run that only waited
+again, and after three hours without a turn commit and answer
+`VERDICT: WAIT`. `merges.asked_to_wait` reads it off the first line;
+`parse_verdict` stays closed to SHIP and STOP, so nothing can merge on it and
+Run review, a fast track and a card ask read nothing new. No verdict is stored:
+`_settle_waiting_review` puts the card back at its old place in the merge line
+in the same round, keeps the branch tip as `waited_tip`, says so on the card and
+closes the reviewer's terminal by the identity-checked close, and the next
+review is told that only a test run was left
+(`merges.REVIEW_WAITED_ORDERS`). Twice in a row; on the third the card records
+`blocked` with `merges.REVIEW_SLOW_LINE_NOTE`, that nothing is wrong with the
+change (a running or finishing goal's card is left to its goal), and a press
+starts over. Any verdict resets the count. A joined group keeps its folder and
+its place under the same bound. The merge check is unchanged: a front run waits
+for the run in progress and at most one turn (63 of 63 got in on 26 Dec), and
+its three tries end in `merges.LANDING_BUSY_NOTE`, never a STOP.
 
 **A review never opens with no room, and one stopped by a limit keeps its
 place** (25 Dec 2026, `daemon_review_limits.py`). Before a review opens,
@@ -1392,7 +1412,8 @@ confirmed. The fourth limit stop after one press, or three refused closes,
 records `blocked` with `merges.REVIEW_LIMIT_STOPPED_NOTE`. A press that
 waited for room stops saying so as soon as an account has it, whatever the
 gate says next. A blocked card whose review ended with no verdict publishes
-`merge_unjudged` (`usage limit` or `no verdict`, never the note), which the
+`merge_unjudged` (`usage limit`, `no verdict` or `slow test line`, never the
+note), which the
 Chief Agent's briefing and the Lead's line name. An end with no
 limit on record, an answer with no `VERDICT:` line included, records
 `blocked` with `merges.REVIEW_UNJUDGED_NOTE` and is not repeated; the card of

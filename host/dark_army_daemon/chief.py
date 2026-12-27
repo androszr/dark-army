@@ -1002,7 +1002,9 @@ _MERGE_STOP_WORDS = {"conflict": "a conflict", "checks_failed": "a failed check"
 #: What a `blocked` merge says instead when the review ended with no verdict
 #: (`merges.unjudged_cause`).
 _UNJUDGED_STOP_WORDS = {"usage limit": "a usage limit",
-                        "no verdict": "a review with no verdict"}
+                        "no verdict": "a review with no verdict",
+                        "slow test line":
+                            "a slow test line, nothing wrong with the change"}
 
 
 def merge_stop_words(merge: str, cause: str = "") -> str:

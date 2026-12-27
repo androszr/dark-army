@@ -9,7 +9,8 @@
 
 Reads the line's record (`suite-runs.jsonl`, written by `tools/suite_lock.py`)
 and, read-only, the board's finished cards of one project. Prints one line a
-build, the medians, the longest hold, the ended runs and a verdict: `test line:
+build, the medians, the longest hold, the ended runs, how many waits ran out
+and how many runs came back to their place, and a verdict: `test line:
 MET` (exit 0), `NOT MET` (1) or `TOO FEW` (2). No title and no command is
 printed.
 
@@ -400,6 +401,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("longest hold: %.0f min  (ended or retried: %.0f min)" % (longest, long_ended))
     print("runs ended: %s; retries that passed: %d"
           % (", ".join("%s %d" % (k, ended[k]) for k in ENDED), passed))
+    print("waits that ran out: %d, back in their place: %d"
+          % (sum(r.get("ended") == "gave_up" for r in window),
+             sum(r.get("kept") is True for r in window)))
 
     if len(minutes) < wanted:
         verdict = "TOO FEW"

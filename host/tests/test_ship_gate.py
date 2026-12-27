@@ -282,6 +282,17 @@ def test_a_lock_timeout_is_not_an_attempt(run):
     assert green.returncode == 0 and "attempt 0" in green.stdout
 
 
+def test_a_still_waiting_run_is_said_as_such_and_is_no_attempt(run):
+    repo, scratch = run
+    done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c",
+                 "echo 'suite lock: STILL WAITING: 3h 2m since it joined and nothing ran.'; exit 75")
+    assert done.returncode == 75, done.stdout + done.stderr
+    assert "\nSTILL WAITING: " in done.stdout and "LOCK TIMEOUT" not in done.stdout
+    assert "a build stops and reports STATUS: partial" in done.stdout
+    assert "a review answers VERDICT: WAIT" in done.stdout
+    assert not (scratch / "ship-attempts.json").exists() or _ledger(scratch) == []
+
+
 def test_an_exit_75_with_no_ids_is_not_an_attempt_either(run):
     repo, scratch = run
     done = _gate(repo, scratch, "run", "swift", "1", "--", "sh", "-c", "exit 75")
