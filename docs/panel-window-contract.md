@@ -177,7 +177,7 @@ In full: `docs/settings-window.md`.
 ↑/↓ select, Enter jumps, Space unfolds the selected agent's last message in
 the pane (`toggleFullText`), D dismisses, S stops, R deletes, W closes the
 terminal, the window's chords (*The window's frame*), ⌃Tab / ⌃⇧Tab walk
-the six views, and
+the seven views, and
 Escape climbs `RailLayout.escapeRung` (*The window's frame* states the
 ladder).
 

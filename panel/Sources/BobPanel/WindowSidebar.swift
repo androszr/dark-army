@@ -20,7 +20,7 @@ struct WindowSidebar: View {
     /// The room left above the first row for the window's three buttons, in
     /// logical points.
     let topInset: CGFloat
-    /// Go to one of the eight views.
+    /// Go to one of the seven views.
     let onPlace: (WindowPlace) -> Void
     /// Show a Lead, Support or Chief conversation (a tab id, `""` main).
     let onAgent: (WindowPlace, String) -> Void

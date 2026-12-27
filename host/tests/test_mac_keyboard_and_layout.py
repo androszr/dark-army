@@ -154,7 +154,7 @@ def test_each_window_chord_resolves_to_its_command(probe):
     assert probe["CHORD_CMD_0"] == "actualSize"
     assert probe["CHORD_SIDEBAR"] == "sidebar"
     assert probe["CHORD_PLAIN_K"] == "none"
-    assert probe["PLACES"].count("go(") == 6
+    assert probe["PLACES"].count("go(") == 7
     assert probe["PROJECT_1"] == "project(1)"
     assert probe["TAB"] == "nextView,previousView"
 
@@ -213,7 +213,7 @@ def test_the_palette_lists_every_kind_with_the_verbs_own_shortcut(probe):
     assert any(e.startswith("Views|Dashboard|⌘1|") for e in entries)
     assert not any(e.startswith(("Views|Inbox|", "Views|Map|")) for e in entries)
     assert any(e.startswith("Views|Terminals|⌘3|") for e in entries)
-    assert any(e.startswith("Views|Agents|⌘8|") for e in entries)
+    assert any(e.startswith("Views|Agents|⌘7|") for e in entries)
     assert any(e.startswith("Window|Chief Agent Column|⌥⌘0|") for e in entries)
     assert any(e.startswith("Window|Keyboard Shortcuts|⌘/|") for e in entries)
     assert any(e.startswith("Projects|Show dark-army|⌃1|") for e in entries)
