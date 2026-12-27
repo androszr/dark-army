@@ -526,7 +526,7 @@ enum DeployRules {
     }
 
     static func mergeLabel(armed: Bool) -> String {
-        armed ? "Review, fix and merge?" : "REVIEW & MERGE"
+        armed ? "Review, fix and merge?" : "Review & merge"
     }
 
     /// REVIEW & MERGE ALL is offered beside the heading when a merge may be
@@ -550,14 +550,26 @@ enum DeployRules {
             + "each starting when the one before finishes — next \(project.mergeQueue[0])"
     }
 
-    /// `3 commits · in .worktrees/x` under a branch's name.
-    static func branchDetail(_ branch: DeployBranch) -> String {
-        var parts = ["\(branch.ahead) \(branch.ahead == 1 ? "commit" : "commits")"]
+    /// What leads a branch's line: its last commit's words, which say what
+    /// the work is, else its name.
+    static func branchTitle(_ branch: DeployBranch) -> String {
+        branch.subject.isEmpty ? branch.name : branch.subject
+    }
+
+    /// `idea/one · 3 commits`, quiet after the title.
+    static func branchQuiet(_ branch: DeployBranch) -> String {
+        let commits = "\(branch.ahead) \(branch.ahead == 1 ? "commit" : "commits")"
+        return branch.subject.isEmpty ? commits : branch.name + " · " + commits
+    }
+
+    /// The whole of it, for the hover text and VoiceOver: what the line may
+    /// cut, then the hash and the folder that has the branch checked out.
+    static func branchWhole(_ branch: DeployBranch) -> String {
+        var parts = [branchTitle(branch), branchQuiet(branch), String(branch.sha.prefix(7))]
         if !branch.worktree.isEmpty {
             parts.append("in " + (branch.worktree as NSString).lastPathComponent)
         }
-        if !branch.subject.isEmpty { parts.append(branch.subject) }
-        return parts.joined(separator: " · ")
+        return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// What the project's newest merge run says, on its branch's row; nil

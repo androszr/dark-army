@@ -209,6 +209,45 @@ final class BoardTilePicturesTests: XCTestCase {
         .padding(16)
     }
 
+    /// Twelve branches with no card, under ordinary card lines.
+    private func branches() -> AnyView {
+        let subjects = ["Count the demo marbles once", "Sort the pretend shelf by colour and then by the size of each made-up book",
+                        "Mend the toy fence", ""]
+        var project = DeployProject()
+        project.project = "garden-planner"
+        project.root = "/sample/garden"
+        project.trunk = "main"
+        project.mergeOffered = true
+        project.branches = (1...12).map { n in
+            var one = DeployBranch()
+            one.name = n % 3 == 0 ? "direct/a-very-long-made-up-branch-name-\(n)" : "idea/sample-\(n)"
+            one.sha = "abcdef0123\(n)"
+            one.subject = subjects[n % 4]
+            one.ahead = n
+            return one
+        }
+        var run = DeployRun()
+        run.id = "r"
+        run.state = "reviewing"
+        run.branch = "idea/sample-2"
+        project.mergeRun = run
+        let client = DaemonClient()
+        client.snapshot.board.deploy.available = true
+        client.snapshot.board.deploy.projects = [project]
+        client.boardFeed.take(client.snapshot)
+        let state = BoardState()
+        state.projectFilter = []
+        let asked = DeployBranchLine(branch: project.branches[0], offered: true, armed: true,
+                                     sending: false, run: nil, runInk: .red,
+                                     refusal: "No places are free. It starts when one is.",
+                                     arm: {}, merge: {}, cancel: {})
+        return AnyView(VStack(alignment: .leading, spacing: 0) {
+            column(Array(states()[11...15]))
+            DeployGroupView(client: client, feed: client.boardFeed, state: state)
+            asked.padding(.horizontal, 12)
+        })
+    }
+
     private func extras() -> [Shot] {
         let all = states()
         let lines = column(all)
@@ -221,6 +260,10 @@ final class BoardTilePicturesTests: XCTestCase {
                  drawing: "board-line", view: AnyView(lines)),
             Shot(name: "lines-floor", size: NSSize(width: 960, height: 600),
                  drawing: "board-line--narrow", view: AnyView(lines)),
+            Shot(name: "branches", size: NSSize(width: 1000, height: 780),
+                 drawing: "board-line", view: branches()),
+            Shot(name: "branches-narrow", size: NSSize(width: 420, height: 780),
+                 drawing: "board-line--narrow", view: branches()),
             Shot(name: "lines-long", size: NSSize(width: 1100, height: 700),
                  drawing: "board-line", view: AnyView(column(longNamed(all)))),
             Shot(name: "lines-long-narrow", size: NSSize(width: 452, height: 700),
