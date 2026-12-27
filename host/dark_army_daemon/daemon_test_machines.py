@@ -108,9 +108,9 @@ def known(raw: dict) -> dict:
     word. Everything else the other Mac said is dropped here."""
     out: dict = {}
     for key, most in (("cpu", 200), ("chip_c", 200), ("memory", 200), ("battery", 200),
-                      ("disk_gb", 10 ** 6), ("disk_total_gb", 10 ** 6),
-                      ("tests_gb", 10 ** 6), ("cleared_gb", 10 ** 6),
-                      ("cleared_at", 10 ** 11)):
+                      ("disk_gb", 10 ** 5), ("disk_total_gb", 10 ** 5),
+                      ("tests_gb", 10 ** 5), ("cleared_gb", 10 ** 5),
+                      ("cleared_at", time.time())):
         value = raw.get(key)
         out[key] = value if type(value) in (int, float) and 0 <= value <= most else None
     out["disk_gb"] = None if out["disk_gb"] is None else int(out["disk_gb"])

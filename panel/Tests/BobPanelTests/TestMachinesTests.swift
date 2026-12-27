@@ -362,7 +362,7 @@ final class TestMachinesTests: XCTestCase {
                     $0["runs"] = [["kind": "panel", "trial": true, "percent": 35,
                                    "since": Date().timeIntervalSince1970 - 400] as Wire]
                 }
-            }, kinds(trying: true)),
+            }, try kinds(trying: true)),
             // Free, while Mac app tests go and wait here: the reason is said.
             ("one-free", try section { wire in
                 Self.edit(&wire) {
@@ -376,7 +376,7 @@ final class TestMachinesTests: XCTestCase {
                                  ["kind": "phone", "why": "kind_off", "machine": "a1b2c3d4"],
                                  ["kind": "merges", "why": "decides", "machine": "a1b2c3d4"]]
                 wire["here"] = here
-            }, kinds(trying: false)),
+            }, try kinds(trying: false)),
             ("one-hot", try one {
                 $0["state"] = "not_ready"; $0["why"] = "hot"; $0["runs"] = [Wire]()
                 $0["reading"] = ["cpu": 95, "chip_c": 104, "memory": 85, "thermal": "hot",

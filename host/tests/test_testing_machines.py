@@ -416,7 +416,9 @@ async def test_hang_a_machine_that_floods_is_dropped_and_ends_at_once(desk, monk
     assert desk.section["machines"][0]["state"] == "offline" and not watch.task.done()
     await desk.stop()
     assert time.monotonic() - began < 4
-    assert dtm.known({"thermal": ["hot"], "cpu": float("nan"), "disk_gb": True, "screen": 1}) \
+    assert dtm.known({"thermal": ["hot"], "cpu": float("nan"), "disk_gb": True, "screen": 1,
+                      "disk_total_gb": 100001, "tests_gb": "14", "cleared_gb": -1,
+                      "cleared_at": time.time() + 3600}) \
         == dtm.known({})
 
 
