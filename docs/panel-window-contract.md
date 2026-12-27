@@ -585,7 +585,8 @@ The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on th
 - **Chat and Terminal** (`CardSessionDoors`): in the row on every page but Edit, and beside the agent's name in Summary's state
   block. Both open one agent: the first of the card's sessions with a reachable terminal (in Done the reviewer, then the merge's
   helper; the planner while it plans; else the card's own), or else the first still listed, with Chat alone. The card's window
-  stays; the main window comes in front of it on that agent (`userInfo["front"]`), or its editor's terminal does. A session that
+  stays; the main window comes in front of it on that agent (`userInfo["front"]`), on the view the press named whatever the chat
+  setting says (`wantsChat`), or its editor's terminal does. A session that
   ended or is not listed is said in words there; a card no agent worked on shows neither.
 
 ## A window for each card

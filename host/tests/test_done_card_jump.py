@@ -23,7 +23,11 @@ def test_an_agent_opened_from_a_card_window_is_not_left_behind_it():
                  "CardWindowView.swift", "BoardCardActions.swift"):
         text = (PANEL / name).read_text()
         for post in text.split(".panelShowSession")[1:]:
-            assert '"front": true' in post[:260], name
+            assert '"front": true' in post[:260] or (
+                "CardSessionDoors.userInfo(" in post[:260]), name
+    doors = (PANEL / "CardSessionDoors.swift").read_text()
+    body = doors[doors.index("func userInfo("):]
+    assert body[:body.index("\n    }\n")].count('"front": true') == 2
     assert 'note.userInfo?["front"] as? Bool == true' in (PANEL / "main.swift").read_text()
 
 

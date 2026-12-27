@@ -71,6 +71,21 @@ struct CardSessionDoors: Equatable {
     /// Where the press was made, for the count.
     enum Place: String { case topBar = "top_bar", summary, key }
 
+    /// What `.panelShowSession` is told: the view named, whatever the chat
+    /// setting says, with the main window in front.
+    static func userInfo(_ door: Door) -> [String: Bool] {
+        door == .chat ? ["chat": true, "front": true]
+            : ["terminal": true, "raw": true, "front": true]
+    }
+
+    /// The view such a note asks for: true the chat, false the raw screen,
+    /// nil whatever the agent showed last.
+    static func wantsChat(_ info: [AnyHashable: Any]?) -> Bool? {
+        if info?["chat"] as? Bool == true { return true }
+        if info?["raw"] as? Bool == true { return false }
+        return nil
+    }
+
     static let terminalKey = "\u{2325}\u{23CE}"
 }
 
@@ -167,7 +182,7 @@ extension CardWindowView {
             "door": door.rawValue, "from": place.rawValue, "column": live.column])
         switch door {
         case .chat: actions.openChat(live)
-        case .terminal: actions.jump(live)
+        case .terminal: actions.jump(live, raw: true)
         }
     }
 }

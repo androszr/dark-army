@@ -3502,9 +3502,17 @@ struct PanelView: View {
                 if note.userInfo?["terminal"] as? Bool == true {
                     MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
                         preference: client.context.settings.commChat)
+                } else if CardSessionDoors.wantsChat(note.userInfo) == true {
+                    MissionTabChoice.shared.flipped = ChiefPlacement.flippedForChat(
+                        preference: client.context.settings.commChat)
                 }
                 openMissionTab(tab)
             } else if let row = focusableRow(sid) {
+                let chat = CardSessionDoors.wantsChat(note.userInfo)
+                if let chat, row.agent.ownTerminal {
+                    detailMemory.showTerminalTab(chat: chat, for: sid)
+                    terminalsMemory.showTerminalTab(chat: chat, for: sid)
+                }
                 show(row)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
                     terminalRequest = TerminalRequest(

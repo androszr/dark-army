@@ -255,8 +255,27 @@ final class CardTopRowTests: XCTestCase {
         XCTAssertTrue(d.view.press(.jump))
         XCTAssertEqual(heard.map(\.0), ["s", "s"])
         XCTAssertEqual(heard.map(\.1), [["chat": true, "front": true],
-                                        ["terminal": true, "front": true]])
+                                        ["terminal": true, "raw": true, "front": true]])
         XCTAssertTrue(d.state.isOpen("c"), "the card's window stays")
+    }
+
+    /// Chat is the chat and Terminal the raw screen, whatever the setting.
+    func testTheViewNamedIsTheViewShown() {
+        XCTAssertEqual(CardSessionDoors.wantsChat(CardSessionDoors.userInfo(.chat)), true)
+        XCTAssertEqual(CardSessionDoors.wantsChat(CardSessionDoors.userInfo(.terminal)), false)
+        XCTAssertNil(CardSessionDoors.wantsChat(["terminal": true]), "another jump keeps the view")
+        XCTAssertNil(CardSessionDoors.wantsChat(nil))
+        for preference in [true, false] {
+            for chat in [true, false] {
+                let memory = DetailMemory()
+                memory.showTerminalTab(chat: chat, for: "s")
+                let place = memory.place(for: "s")
+                XCTAssertEqual(place.tab, .terminal)
+                XCTAssertEqual(CommChat.showsChat(
+                    preference: preference, phone: false,
+                    flipped: place.flipped(preference: preference)), chat)
+            }
+        }
     }
 
     /// The words outlive the title and the verb's words; icons come last.
