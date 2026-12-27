@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_setup import commit_all, copy_repo, quick_toolchain  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_GATE = ROOT / ".claude/skills/buildidea/gate.sh"
 KIT_GATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/gate.sh"
@@ -44,19 +46,16 @@ FORMATS = {
 }
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                   check=True, capture_output=True, text=True)
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("gate-names-template")
+    (repo / "a.txt").write_text("a\n")
+    return commit_all(repo)
 
 
 @pytest.fixture
-def gate(tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "a.txt").write_text("a\n")
-    _git(repo, "init", "-q")
-    _git(repo, "add", "-A")
-    _git(repo, "commit", "-qm", "base")
+def gate(tmp_path, _template_repo, quick_toolchain):  # noqa: F811
+    repo = copy_repo(_template_repo, tmp_path / "repo")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     count = [0]

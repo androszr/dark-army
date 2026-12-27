@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.gate_setup import commit_all, copy_repo
+
 ROOT = Path(__file__).resolve().parents[2]
 GATE = ROOT / "host/dark_army_menubar/agent_pack/template/.claude/skills/buildidea/gate.sh"
 
@@ -43,18 +45,21 @@ def _git(repo: Path, *args: str) -> str:
                           capture_output=True, text=True).stdout
 
 
-@pytest.fixture
-def run(tmp_path):
-    repo = tmp_path / "repo"
+@pytest.fixture(scope="module")
+def _template_repo(tmp_path_factory):
+    repo = tmp_path_factory.mktemp("pack-gate-template")
     (repo / "tests").mkdir(parents=True)
     (repo / "tests/runner.sh").write_text(RUNNER)
     (repo / "tests/runner.sh").chmod(0o755)
     (repo / "tests/thing.test").write_text("test_a\ntest_b\n")
     (repo / "src").mkdir()
     (repo / "src/other.js").write_text("x\n")
-    _git(repo, "init", "-q")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
-    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    return commit_all(repo)
+
+
+@pytest.fixture
+def run(tmp_path, _template_repo):
+    repo = copy_repo(_template_repo, tmp_path / "repo")
     scratch = tmp_path / "scratch"
     scratch.mkdir()
     (scratch / "pre-ship.patch").write_text("")
