@@ -256,7 +256,7 @@ final class DashboardRenderTests: XCTestCase {
                         open: { _ in }, count: { _, _ in }, onExpand: {},
                         team: AnyView(FleetMapPane(
                             agents: live, activity: picture.fleetActivity, board: picture.board,
-                            mission: picture.mission, project: nil, visible: true,
+                            mission: picture.mission, scope: [], visible: true,
                             reduceMotion: true, selected: nil, onSelect: { _ in }, compact: true)
                             .environment(\.fleetRailWidth, 924)
                             .frame(minWidth: 0, maxWidth: .infinity, alignment: .top)))

@@ -659,7 +659,8 @@ struct DashboardView: View {
             : (mapWidth > 0 ? mapWidth : 640)
         return DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
                   ink: Theme.phosphor,
-                  tag: f.narrowed ? "selected project" : nil,
+                  tag: f.narrowed ? DashboardRules.scopeLabel(
+                    selected: scope, allNames: projectNames) : nil,
                   trailing: mapExpanded ? "collapse" : "expand",
                   onTrailing: { mapExpanded.toggle() }) {
             orgChart(side)

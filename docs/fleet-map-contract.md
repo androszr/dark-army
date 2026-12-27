@@ -4,8 +4,10 @@ The panel's dashboard draws the factory, as its centre panel, as an org chart,
 top to bottom (it was the rail's **Map** tab until 21 Dec 2026):
 **You**, the **Chief Agent**, **Lead and Support Agents**, the **board strip**
 (Prep, Backlog, In progress, Done, counted), **card agents** grouped under their
-card titles, and the **six stations** along the bottom. Scope: the selected
-project tab's live agents (all with no tab) plus Lead Agents' own sessions.
+card titles, and the **six stations** along the bottom. Scope on the Mac: the
+live agents of the projects chosen on the rail (`DashboardRules.mapRows`;
+nothing chosen is every project), goal pilots included, plus Lead Agents' own
+sessions; the board strip counts the same projects. The phone draws every one.
 The panel's dashboard (`DashboardView.mapPanel`, with an **expand** that fills
 the wide pane) and the phone's Menu > Map draw it. Inspired by lot-map (MIT); no code or art copied.
 

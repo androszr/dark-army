@@ -93,7 +93,7 @@ final class DashboardDenseTests: XCTestCase {
         let pane = FleetMapPane(
             agents: rows,
             activity: FleetActivitySection(available: true, stations: stations),
-            board: board, mission: MissionSection(), project: nil,
+            board: board, mission: MissionSection(), scope: [],
             visible: false, reduceMotion: true, selected: nil, onSelect: { _ in },
             compact: true)
             .environment(\.fleetRailWidth, width + 24)
