@@ -23,7 +23,7 @@ import signal
 import pytest
 
 from tests.typing_seam import foreign_terminal
-from dark_army_daemon import daemon as dm
+from dark_army_daemon import daemon as dm, typed_line
 from dark_army_daemon import ptyhost, relay
 from dark_army_daemon.api_server import ApiServer
 
@@ -185,13 +185,18 @@ async def test_a_stale_revision_after_a_resize_overflows_into_a_full_frame(tmp_p
 # --- the write, through the daemon -------------------------------------------
 
 
+#: `cat` draws no input box, so a typed line cannot be seen to be taken
+#: (`typed_line.UNSEEN`).
+UNCONFIRMED = (True, typed_line.UNSEEN_NOTE)
+
+
 @pytest.mark.asyncio
 async def test_terminal_input_types_a_line_and_enter(tmp_path):
     d = dm.BobDaemon(headless=True)
     handle = await _cat_session(d, tmp_path)
     term = d._pty.get(handle)
     ok, detail = await d.terminal_input("s1", "hello there", from_phone=True)
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == UNCONFIRMED
     assert await _wait_for(lambda: b"hello there\r" in term.ring)
     await d._pty.close(handle)
 
@@ -209,7 +214,7 @@ async def test_a_message_with_line_breaks_goes_as_one_bracketed_paste(tmp_path):
     d._pty.screen(handle).feed(b"\x1b[?2004h")
     for phone in (False, True):
         ok, detail = await d.terminal_input("s1", f"first {phone}\r\nsecond", from_phone=phone)
-        assert (ok, detail) == (True, "")
+        assert (ok, detail) == UNCONFIRMED
         assert await _wait_for(lambda: f"first {phone}".encode() in term.ring
                                and b"second" in term.ring)
     # Claude Code wraps a fenced paste in `<pasted_content>` tags and reads a
@@ -218,7 +223,7 @@ async def test_a_message_with_line_breaks_goes_as_one_bracketed_paste(tmp_path):
     assert b"[200~" not in term.ring
     d._session_states["s1"]["provider"] = "codex"
     ok, detail = await d.terminal_input("s1", "third\nfourth")
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == (True, "")          # Codex: no box is read
     assert await _wait_for(lambda: b"[200~" in term.ring and b"[201~" in term.ring)
     d._session_states["s1"]["provider"] = "claude"
     assert await d.terminal_input("s1", "a\n\x1b[201~b") == (False, dm.TERMINAL_ONE_LINE_REFUSAL)
@@ -258,16 +263,16 @@ async def test_the_phone_types_a_slash_the_same_way_the_desk_does(tmp_path):
     handle = await _cat_session(d, tmp_path)
     term = d._pty.get(handle)
     ok, detail = await d.terminal_input("s1", "/low-priority", from_phone=True)
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == UNCONFIRMED
     assert await _wait_for(lambda: b"/low-priority\r" in term.ring)
     ok, detail = await d.terminal_input("s1", "/clear", from_phone=True)
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == UNCONFIRMED
     assert await _wait_for(lambda: b"/clear\r" in term.ring)
     ok, detail = await d.terminal_input("s1", "  /clear", from_phone=True)
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == UNCONFIRMED
     assert await _wait_for(lambda: b"  /clear\r" in term.ring)
     ok, detail = await d.terminal_input("s1", "/clear", from_phone=False)
-    assert (ok, detail) == (True, "")
+    assert (ok, detail) == UNCONFIRMED
     assert await _wait_for(lambda: term.ring.count(b"/clear\r") >= 2)
     await d._pty.close(handle)
 

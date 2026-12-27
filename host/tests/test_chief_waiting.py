@@ -1153,6 +1153,8 @@ def test_the_bots_stream_keys_never_reach_his_terminal(daemon, monkeypatch):
     monkeypatch.setattr(d, "terminal_stream_input",
                         lambda handle, blob: wrote.append(handle) or (True, ""))
     monkeypatch.setattr(api, "_bot_refusal", lambda device, side: "")
+    # Neither id is in a ledger here; the pairing check is not under test.
+    monkeypatch.setattr(devices, "is_paired", lambda device_id: True)
     assert api._lan_stream_input("bot", "h-chief")(b"1A\r") == (
         False, BOT_CHIEF_REFUSAL)
     assert wrote == []

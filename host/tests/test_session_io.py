@@ -389,7 +389,9 @@ async def test_a_long_message_to_a_full_pty_gets_no_enter(tmp_path, monkeypatch)
             got += os.read(r, 65536)
         except BlockingIOError:
             pass
-        assert bytes(got).endswith(b"x" * 1500)
+        # The first piece only: the line stops where the pty stopped taking.
+        assert bytes(got).endswith(b"x" * session_io.PTY_WRITE_CHUNK)
+        assert bytes(got).count(b"x") == session_io.PTY_WRITE_CHUNK
         assert b"\r" not in got
     finally:
         os.close(r)
@@ -514,3 +516,13 @@ def test_a_pty_row_keeps_its_jump(monkeypatch):
     out = daemon._enrich_agent_stubs([{**WAITING, "can_jump": True}])
     row = [r for b in out.values() for r in b if r["session_id"] == "s1"][0]
     assert row["can_jump"] is True
+
+
+def test_a_line_past_one_piece_goes_in_pieces_and_nothing_else_moves(
+        monkeypatch):
+    events, _ = _pty_events(monkeypatch)
+    line = "z" * 600
+    assert asyncio.run(session_io.send_text(42, "", line))["sent"] is True
+    writes = [e for e in events if e[0] in ("words", "enter")]
+    assert [e[0] for e in writes] == ["words"] * 3 + ["enter"]
+    assert "".join(e[1] for e in writes[:-1]) == line

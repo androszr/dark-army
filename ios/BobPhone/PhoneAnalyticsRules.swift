@@ -41,6 +41,8 @@ enum PhoneScreen: String, CaseIterable {
     case project
     case libraryReports = "library_reports"
     case libraryNotes = "library_notes"
+    case quickDecisions = "quick_decisions"
+    case manualCheck = "manual_check"
     case other
 }
 

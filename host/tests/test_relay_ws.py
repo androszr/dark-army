@@ -1354,3 +1354,34 @@ async def test_a_padded_peer_word_from_the_phone_side_never_arms(connector):
     finally:
         await phone.close()
         relay._peer_mem.pop("dev-1", None)
+
+
+@pytest.mark.asyncio
+async def test_a_removed_phone_socket_runs_nothing_and_is_pushed_nothing(
+        fake, monkeypatch):
+    monkeypatch.setattr(relay_ws, "WS_PUSH_MIN_INTERVAL", 0.05)
+    _token, device_id, detail = devices.redeem(devices.begin(), "iPhone")
+    assert device_id, detail
+    conn, srv, daemon, key = _build_connector(fake.url, device_id)
+    calls = []
+
+    async def fake_lan_run(action, payload, device_id=""):
+        calls.append(action)
+        return 200, "application/json", b'{"ok": true}'
+
+    monkeypatch.setattr(srv, "_lan_run", fake_lan_run)
+    conn.start()
+    try:
+        phone = await _armed_phone(conn, srv, key, fake, device_id=device_id,
+                                   take_owed_push=True)
+        ok, detail = daemon.unpair_device(device_id)
+        assert ok, detail
+        await phone.send("action", {"action": "dismiss", "session_id": "s1"})
+        monkeypatch.setattr(daemon, "detailed_snapshot",
+                            lambda: _picture(7), raising=False)
+        srv._broadcast()
+        assert await phone.receive(timeout=1.0) is None
+        assert calls == []
+        await phone.close()
+    finally:
+        await conn.stop()

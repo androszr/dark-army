@@ -674,8 +674,9 @@ printed hint) and `test_hooks_install.py` (the Grok rules).
   DerivedData, `--scratch-path` and project copies in a folder named `build`
   (`$SCRATCH`, Claude scratch, else git-ignored), never `/tmp`. The pack's
   `close-out.sh` empties `$SCRATCH/build` before the hand-off, only when the
-  scratch folder resolves inside `/private/tmp/claude-<uid>` and `build` is
-  no link, silently. Pinned by `host/tests/test_build_output_rule.py`.
+  scratch folder resolves inside `/private/tmp/claude-<uid>` (or the
+  `claude-<uid>` under `CLAUDE_CODE_TMPDIR`, when set), `build` is
+  no link and no git worktree sits inside, silently. Pinned by `host/tests/test_build_output_rule.py`.
 
 ## Native blocks
 

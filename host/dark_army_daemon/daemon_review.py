@@ -556,13 +556,30 @@ class ReviewVerbsMixin:
             # Typed by the handle it recorded, in that terminal's steering
             # lane and memory-only: a Continue is never replayed after a
             # restart (`docs/steering-queue.md`).
+            dropped: list = []
+
+            async def removed() -> None:
+                # The phone that pressed was removed while the line waited,
+                # perhaps after the press was answered "queued": nobody was
+                # told to fix anything, so the run goes back to its picks.
+                dropped.append(True)
+                if self._review_set(run_id, expect_state="fixing",
+                                    state="picks",
+                                    decided_at=rec.get("decided_at", 0.0),
+                                    picks=rec.get("picks", [])):
+                    await loop.run_in_executor(None, self._review_save)
+                    self._review_notify()
+
             with steering.composing():
                 ok, why = await self._steer(
                     "terminal_line", session_id, {}, key="pty:" + handle,
                     work=lambda: self._terminal_line_input(
-                        handle, line, session_id))
+                        handle, line, session_id),
+                    on_removed=removed)
             if not ok:
                 return False, why
+            if dropped:
+                return False, steering.STEER_REMOVED_REFUSAL
             if not self._review_set(run_id, expect_state="picks",
                                     state="fixing", decided_at=now, picks=fix):
                 # The run left `picks` while the line was typed (its

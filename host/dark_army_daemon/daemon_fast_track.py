@@ -173,6 +173,16 @@ class FastTrackMixin:
         name = "_fast_pushes" if pushed else "_fast_lines"
         self.__dict__.setdefault(name, set()).add(session_id)
 
+    def _fast_bot_keys(self, handle: str, session_id: str = "") -> None:
+        """The paired bot's raw keys are going into this terminal. One burst
+        can send several prompts, so the mark outlives a prompt and is spent
+        only by the person's own Enter (`_lead_person_words`)."""
+        term = self._pty.get(handle)
+        for sid in {session_id, str(getattr(term, "session_id", "") or "")}:
+            if sid:
+                self.__dict__.setdefault("_fast_person", set()).discard(sid)
+                self.__dict__.setdefault("_fast_bots", set()).add(sid)
+
     def _fast_marks(self, session_id: str) -> tuple:
         """What `_fast_wrote` is about to change, for `_fast_unwrote`."""
         return (session_id in (self.__dict__.get("_fast_lines") or ()),
@@ -190,7 +200,7 @@ class FastTrackMixin:
     def _fast_prompted(self, session_id: str, who: str) -> None:
         """A prompt nothing but a person or Dark Army sends (never a helper's
         hand-back) started a turn; `who` is `_lead_note_turn`'s reading."""
-        ours = False
+        ours = session_id in (self.__dict__.get("_fast_bots") or ())
         for name in ("_fast_lines", "_fast_pushes"):
             marks = self.__dict__.get(name) or set()
             ours = ours or session_id in marks

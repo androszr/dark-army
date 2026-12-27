@@ -22,7 +22,7 @@ import logging
 import time
 
 from . import (board_queue, chief, goals, lead_route as lr, limit_resume,
-               origin, route_push, session_stats)
+               origin, route_push, session_stats, steering)
 from .board import MAX_DECISION_CHARS
 from .session_stats import closing_words, standing_closing
 
@@ -625,6 +625,8 @@ class LeadRouteMixin:
         self._lead_acts.pop(session_id, None)
         self._lead_own_untyped(session_id)
         (self.__dict__.get("_fast_pushes") or set()).discard(session_id)
+        if not steering.CALLER.get().bot:
+            (self.__dict__.get("_fast_bots") or set()).discard(session_id)
 
     def _lead_person_entered(self, session_id: str, data,
                              handle: str = "") -> None:
@@ -634,7 +636,8 @@ class LeadRouteMixin:
         if b"\r" not in raw and b"\n" not in raw:
             return
         for sid in {*self._lead_acts, *self._lead_own_lines,
-                    *(self.__dict__.get("_fast_pushes") or ())}:
+                    *(self.__dict__.get("_fast_pushes") or ()),
+                    *(self.__dict__.get("_fast_bots") or ())}:
             if sid == session_id or (
                     handle and self._pty_handle_for(sid) == handle):
                 self._lead_person_words(sid)
