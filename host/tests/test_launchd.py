@@ -1,19 +1,16 @@
 # host/tests/test_launchd.py
 """Launch-at-login through a launchd user agent.
 
-The interesting property is not writing a plist — it is that `enable()` has to
-*take effect* when the label is already loaded. `launchctl bootstrap` refuses a
-loaded label, and the old code discarded that return code, so a stale agent
-kept launching the previous executable until the next login. Bootout first,
-then bootstrap, and say so in the log when bootstrap still fails.
+The two things that matter: the command in the plist starts the app (an
+installed bundle's own interpreter cannot import it), and writing it never
+loads it (a `RunAtLoad` job loaded now would start a second copy).
 """
 
-import logging
 import os
 import plistlib
-import subprocess
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -41,56 +38,61 @@ def _launchctl(calls):
     return [c for c in calls if c[0] == "launchctl"]
 
 
-def test_enable_writes_the_plist_for_the_current_executable(agent):
-    plist, _, _ = agent
-    launchd.enable()
-    assert plist.exists()
+def _bundle(monkeypatch, path):
+    """Run as the installed app at `path`."""
+    monkeypatch.setattr(launchd.dev_build, "is_frozen", lambda: True)
+    monkeypatch.setattr(launchd.dev_build, "bundle_path", lambda: Path(path))
+
+
+def test_enable_writes_the_source_run_and_loads_nothing(agent):
+    plist, calls, _ = agent
+    result = launchd.enable()
     data = plistlib.loads(plist.read_bytes())
     assert data["Label"] == launchd.PLIST_LABEL
-    assert data["ProgramArguments"][0] == sys.executable
-    assert launchd.is_enabled() is True
+    assert data["ProgramArguments"] == [sys.executable, "-m", "dark_army_menubar.app"]
+    assert (Path(data["WorkingDirectory"]) / "dark_army_menubar" / "app.py").is_file()
+    assert calls == []  # no bootstrap: that would start a second copy
+    assert result.written and "starts at your next login" in result.detail
+    assert launchd.is_enabled() is True and launchd.is_stale() is False
 
 
-def test_enable_boots_out_before_bootstrapping(agent):
-    """With the label already loaded, `bootstrap` refuses and launchd keeps
-    the old program path until next login. The bootout has to come first."""
+def test_an_installed_app_opens_its_bundle_and_repairs_the_old_item(agent, monkeypatch):
     plist, calls, _ = agent
-    launchd.enable()
-    verbs = [c[1] for c in _launchctl(calls) if str(plist) in c]
-    assert verbs == ["bootout", "bootstrap"]
+    _bundle(monkeypatch, "/Applications/Dark Army.app")
+    # What every installed Mac holds: the bundle's interpreter with `-m`.
+    plist.write_bytes(plistlib.dumps({
+        "Label": launchd.PLIST_LABEL,
+        "ProgramArguments": [sys.executable, "-m", "dark_army_menubar.app"],
+        "RunAtLoad": True, "KeepAlive": False}))
+    assert launchd.is_stale() is True
+    launchd.repair_stale_login_item()
+    data = plistlib.loads(plist.read_bytes())
+    assert data["ProgramArguments"] == [
+        "/usr/bin/open", "-g", "-a", "/Applications/Dark Army.app"]
+    assert "WorkingDirectory" not in data
+    assert "bootstrap" not in [c[1] for c in _launchctl(calls)]
+    assert launchd.is_stale() is False
 
 
-def test_a_failed_bootout_is_fine_and_bootstrap_still_runs(agent):
-    """Bootout of a label that is not loaded fails; that is the ordinary
-    fresh-install case and must not be treated as an error."""
-    plist, calls, returncodes = agent
-    returncodes["bootout"] = 113
-    launchd.enable()
-    verbs = [c[1] for c in _launchctl(calls) if str(plist) in c]
-    assert verbs == ["bootout", "bootstrap"]
-
-
-def test_a_failed_bootstrap_is_logged(agent, caplog):
-    """The return code was silently discarded — a launch agent that never
-    loaded looked exactly like one that did."""
-    _, _, returncodes = agent
-    returncodes["bootstrap"] = 5
-    with caplog.at_level(logging.WARNING, logger="dark-army.launchd"):
-        launchd.enable()
-    assert any("bootstrap" in r.message and "5" in r.message
-               for r in caplog.records)
-
-
-def test_a_clean_bootstrap_logs_nothing(agent, caplog):
-    with caplog.at_level(logging.WARNING, logger="dark-army.launchd"):
-        launchd.enable()
-    assert not caplog.records
+def test_a_translocated_copy_records_nothing_until_it_is_moved(agent, monkeypatch):
+    plist, calls, _ = agent
+    _bundle(monkeypatch, "/private/var/x/AppTranslocation/1/d/Dark Army.app")
+    result = launchd.enable()
+    assert not result.written and result.deferred and "Applications" in result.detail
+    assert not plist.exists() and launchd.is_pending()
+    _bundle(monkeypatch, "/Applications/Dark Army.app")
+    from dark_army_menubar import app
+    app._repair_login_item_if_stale()
+    assert plist.exists() and not launchd.is_pending()
+    # An item that is already right is left alone by a translocated copy.
+    _bundle(monkeypatch, "/private/var/x/AppTranslocation/1/d/Dark Army.app")
+    assert launchd.is_stale() is False
+    assert calls == []
 
 
 def test_disable_boots_out_and_removes_the_plist(agent):
     plist, calls, _ = agent
     launchd.enable()
-    calls.clear()
     launchd.disable()
     assert not plist.exists()
     assert launchd.is_enabled() is False
@@ -98,41 +100,11 @@ def test_disable_boots_out_and_removes_the_plist(agent):
     assert verbs == ["bootout"]
 
 
-def test_disable_without_a_plist_touches_nothing(agent):
+def test_without_a_plist_nothing_is_stale_or_touched(agent):
     _, calls, _ = agent
+    assert launchd.is_stale() is False
     launchd.disable()
     assert calls == []
-
-
-def test_is_stale_tracks_the_executable(agent):
-    plist, _, _ = agent
-    launchd.enable()
-    assert launchd.is_stale() is False
-    data = plistlib.loads(plist.read_bytes())
-    data["ProgramArguments"][0] = "/somewhere/else/python3"
-    plist.write_bytes(plistlib.dumps(data))
-    assert launchd.is_stale() is True
-
-
-def test_is_stale_tracks_the_module(agent):
-    """A plist naming another module under this very interpreter is stale,
-    so the first launch of this build rewrites it — and the rewrite names
-    this build's module."""
-    plist, _, _ = agent
-    plist.parent.mkdir(parents=True, exist_ok=True)
-    plist.write_bytes(plistlib.dumps({
-        "Label": launchd.PLIST_LABEL,
-        "ProgramArguments": [sys.executable, "-m", "other_package.app"],
-        "RunAtLoad": True, "KeepAlive": False}))
-    assert launchd.is_stale() is True
-    launchd.enable()
-    data = plistlib.loads(plist.read_bytes())
-    assert data["ProgramArguments"] == [sys.executable, "-m", "dark_army_menubar.app"]
-    assert launchd.is_stale() is False
-    # A plist with nothing after the interpreter is stale too: it starts no app.
-    data["ProgramArguments"] = [sys.executable]
-    plist.write_bytes(plistlib.dumps(data))
-    assert launchd.is_stale() is True
 
 
 def test_the_stale_plist_repair_never_bootstraps(agent):
@@ -153,7 +125,7 @@ def test_the_stale_plist_repair_never_bootstraps(agent):
     verbs = [c[1] for c in _launchctl(calls) if c[1] != "print"]
     assert "bootstrap" not in verbs
     assert verbs == ["bootout"]
-    assert (result.written, result.bootstrapped) == (True, False)
+    assert result.written
     assert "next login" in result.detail
     data = plistlib.loads(plist.read_bytes())
     assert data["ProgramArguments"] == [sys.executable, "-m", "dark_army_menubar.app"]
@@ -173,9 +145,5 @@ def test_the_repair_never_boots_out_its_own_job(agent, monkeypatch):
     calls.clear()
     result = launchd.repair_stale_login_item()
     assert _launchctl(calls) == []
-    assert result.written and not result.bootstrapped
-    assert launchd.is_stale() is False
-
-
-def test_is_stale_is_false_with_no_plist(agent):
+    assert result.written
     assert launchd.is_stale() is False

@@ -60,6 +60,48 @@ def test_an_unreadable_account_entry_means_no_shell(monkeypatch):
     assert subprocess_env.user_shell() == ""
 
 
+def test_claude_is_found_where_only_the_login_shell_finds_it(
+        monkeypatch, tmp_path, shell_on):
+    """A version manager's install: the answer is untrusted text, kept once,
+    read by every later lookup, and its folder joins PATH (`node` is there)."""
+    from dark_army_daemon import agents_poll
+    bin_dir = tmp_path / "nvm" / "bin"
+    bin_dir.mkdir(parents=True)
+    claude = bin_dir / "claude"
+    claude.write_text("#!/bin/sh\n")
+    claude.chmod(0o755)
+    answer = []
+
+    class Shell:
+        """What a login shell prints, a profile's own noise first."""
+
+        def __init__(self, argv, **kwargs):
+            assert argv[1:4] == ["-l", "-i", "-c"]
+            assert kwargs["start_new_session"] is True
+
+        def communicate(self, timeout=None):
+            return f"noise\n{answer[-1]}\n".encode(), None
+
+    monkeypatch.setattr(subprocess_env.subprocess, "Popen", Shell)
+    monkeypatch.setattr(subprocess_env, "user_shell", lambda: "/bin/zsh")
+
+    def said(text):
+        answer.append(f"dark-army-which:{text}")
+        return subprocess_env.login_shell_which("claude")
+
+    assert said("claude: aliased to x") == said("claude") == ""
+    assert said(tmp_path / "gone") == said(bin_dir) == ""
+    answer.append(f"dark-army-which:{claude}")
+    monkeypatch.setenv("PATH", "/nowhere")
+    monkeypatch.setattr(agents_poll, "CLAUDE_CANDIDATES", ())
+    monkeypatch.setattr(agents_poll, "_from_shell", "")
+    monkeypatch.setattr(agents_poll, "_shell_asked_at", None)
+    assert agents_poll.find_claude_binary() is None  # never asks by itself
+    real = os.path.realpath(claude)
+    assert agents_poll.ask_login_shell_for_claude() == real
+    assert os.environ["PATH"] == f"/nowhere:{os.path.dirname(real)}"
+
+
 @pytest.mark.slow
 @pytest.mark.skipif(not os.access("/bin/zsh", os.X_OK), reason="no zsh")
 def test_the_profile_export_reaches_the_agent_and_the_pid_is_kept(

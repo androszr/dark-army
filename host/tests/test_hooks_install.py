@@ -1171,3 +1171,81 @@ def test_the_app_installs_the_launch_helper_with_the_other_scripts():
     import inspect
     from dark_army_menubar import app
     assert "hooks.install_launch_script()" in inspect.getsource(app._write_hook_scripts)
+
+
+def test_a_settings_file_nobody_can_use_is_explained_and_costs_no_launch(
+        tmp_path, monkeypatch):
+    """Not UTF-8, commented, a folder that is read-only, `~/.claude` a file:
+    the launch goes on, the file is left alone and the line says why."""
+    from dark_army_menubar import app as A
+    from dark_army_menubar import launch_report as lr
+    folder = tmp_path / ".claude"
+    settings = folder / "settings.json"
+    for name, value in (("CLAUDE_SETTINGS_PATH", settings),
+                        ("GROK_HOOKS_DIR", tmp_path / "grok"),
+                        ("GROK_HOOKS_PATH", tmp_path / "grok" / "dark-army.json"),
+                        ("GROK_CONFIG_PATH", tmp_path / "grok.toml"),
+                        ("GROK_RULES_DIR", tmp_path / "rules"),
+                        ("GROK_RULES_PATH", tmp_path / "rules" / "dark-army.md"),
+                        ("CODEX_HOOKS_PATH", tmp_path / "codex" / "hooks.json"),
+                        ("CODEX_CONFIG_PATH", tmp_path / "codex.toml")):
+        monkeypatch.setattr(hooks, name, value)
+    monkeypatch.setattr(A, "_write_hook_scripts", lambda: None)
+    monkeypatch.setattr(hooks, "install_notify_script", lambda: None)
+    monkeypatch.setattr(hooks, "install_shunt_script", lambda: None)
+    monkeypatch.setattr(A.statusline, "install_statusline_script", lambda: None)
+
+    def launched():
+        monkeypatch.setattr(A, "LAUNCH_REPORT", lr.LaunchReport())
+        A._install_hooks_at_launch()
+        hooks.set_title_env()
+        row = A.LAUNCH_REPORT.to_dict()[lr.HOOKS]
+        assert row["status"] == "failed", row
+        return row["detail"]
+
+    folder.mkdir()
+    settings.write_bytes(b'{"note": "caf\xe9"}')
+    assert "not UTF-8" in launched()
+    assert settings.read_bytes() == b'{"note": "caf\xe9"}'
+    settings.write_text('{\n  // mine\n  "model": "x"\n}\n')
+    assert "has comments" in launched()
+    settings.write_text("{}")
+    folder.chmod(0o500)
+    try:
+        assert "read-only" in launched()
+    finally:
+        folder.chmod(0o700)
+    settings.unlink()
+    for extra in folder.glob("*"):
+        extra.unlink()
+    folder.rmdir()
+    folder.write_text("x")
+    assert "is a file" in launched()
+    assert hooks.install_hooks() is False
+
+
+def test_a_linked_settings_file_stays_a_link_with_one_copy_from_before(
+        tmp_path, monkeypatch):
+    target = tmp_path / "dotfiles" / "settings.json"
+    target.parent.mkdir()
+    target.write_text('{"model": "mine"}')
+    target.chmod(0o600)
+    link = tmp_path / ".claude" / "settings.json"
+    link.parent.mkdir()
+    link.symlink_to(target)
+    monkeypatch.setattr(hooks, "CLAUDE_SETTINGS_PATH", link)
+
+    assert hooks.install_claude_hooks() is True
+    copy_path = link.with_name("settings.json.before-dark-army")
+    assert link.is_symlink() and "dark-army-notify" in target.read_text()
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert copy_path.read_text() == '{"model": "mine"}'
+    hooks.write_claude_settings({"model": "other"})
+    assert copy_path.read_text() == '{"model": "mine"}'
+    # Another account's file linked to the main one is not written through.
+    theirs = tmp_path / "second" / "settings.json"
+    theirs.parent.mkdir()
+    theirs.symlink_to(link)
+    hooks.write_claude_settings({"model": "second"}, settings_path=theirs)
+    assert not theirs.is_symlink() and "other" in target.read_text()
+

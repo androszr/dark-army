@@ -410,52 +410,14 @@ def test_launch_report_bounds_and_flattens_the_detail():
 def test_login_outcome_table():
     from dark_army_menubar import launch_report as lr
     from dark_army_menubar.launchd import EnableResult
-    assert lr.login_outcome(EnableResult(True, True, "login item enabled")) == \
-        ("changed", "login item enabled")
-    # The case this whole module exists for: a plist on disk after a
-    # refused bootstrap is a failure, never "enabled".
-    status, detail = lr.login_outcome(EnableResult(True, False, "bootstrap exited 5"))
-    assert status == "failed" and "bootstrap" in detail
-    assert lr.login_outcome(EnableResult(False, False, ""))[0] == "failed"
+    assert lr.login_outcome(EnableResult(True, "starts at your next login")) == \
+        ("changed", "starts at your next login")
+    assert lr.login_outcome(EnableResult(False, ""))[0] == "failed"
+    assert lr.login_outcome(EnableResult(False, "move it", deferred=True)) == \
+        ("skipped", "move it")
     assert lr.login_outcome(None, already=True) == ("unchanged", "login item already set up")
     assert lr.login_outcome(None) == ("unknown", "login item result not reported")
     assert lr.login_outcome(None, error=OSError("x"))[0] == "failed"
-
-
-# ── launchd.enable() says what it did ────────────────────────────────────────
-
-@pytest.fixture
-def agent(tmp_path, monkeypatch):
-    from dark_army_menubar import launchd
-    plist = tmp_path / "com.dark-army.menubar.plist"
-    monkeypatch.setattr(launchd, "PLIST_PATH", plist)
-    calls = []
-    returncodes = {}
-
-    def fake_run(argv, **kwargs):
-        calls.append(list(argv))
-        rc = returncodes.get(argv[1], 0)
-        return types.SimpleNamespace(returncode=rc, stdout=b"", stderr=b"boom")
-
-    monkeypatch.setattr(launchd.subprocess, "run", fake_run)
-    return launchd, plist, calls, returncodes
-
-
-def test_enable_reports_a_registered_agent(agent):
-    launchd, plist, _, _ = agent
-    result = launchd.enable()
-    assert result.written and result.bootstrapped
-    assert plist.exists()
-
-
-def test_enable_reports_a_written_plist_launchd_refused(agent):
-    launchd, plist, _, returncodes = agent
-    returncodes["bootstrap"] = 5
-    result = launchd.enable()
-    assert plist.exists()
-    assert result.written is True and result.bootstrapped is False
-    assert "boom" not in result.detail       # stderr stays in the log
-    assert "5" in result.detail
 
 
 # ── first_run.apply_first_run ────────────────────────────────────────────────
@@ -465,27 +427,16 @@ def prefs_file(tmp_path):
     return tmp_path / "preferences.json"
 
 
-def test_first_run_reports_a_bootstrap_failure_as_failed(prefs_file, monkeypatch):
+def test_first_run_reports_a_written_item_as_changed(prefs_file, monkeypatch):
     from dark_army_menubar import first_run
     from dark_army_menubar.launchd import EnableResult
     monkeypatch.setattr(first_run.launchd, "is_enabled", lambda: False)
     monkeypatch.setattr(first_run.launchd, "enable",
-                        lambda: EnableResult(True, False, "bootstrap exited 5"))
-    report = first_run.apply_first_run(prefs_file)
-    assert report.applied is True
-    assert report.login_status == "failed"
-    # The marker is still down: the next launch is an ordinary one.
+                        lambda: EnableResult(True, "login item set up"))
+    assert first_run.apply_first_run(prefs_file).login_status == "changed"
+    # The marker is down: the next launch is an ordinary one.
     assert json.loads(prefs_file.read_text()) == {first_run.FIRST_RUN_KEY: True,
                                                   "channel_enabled": True}
-
-
-def test_first_run_reports_a_registered_agent_as_changed(prefs_file, monkeypatch):
-    from dark_army_menubar import first_run
-    from dark_army_menubar.launchd import EnableResult
-    monkeypatch.setattr(first_run.launchd, "is_enabled", lambda: False)
-    monkeypatch.setattr(first_run.launchd, "enable",
-                        lambda: EnableResult(True, True, "login item enabled"))
-    assert first_run.apply_first_run(prefs_file).login_status == "changed"
 
 
 def test_first_run_with_the_plist_already_there_is_unchanged(prefs_file, monkeypatch):
@@ -585,11 +536,11 @@ def test_a_login_item_repair_is_a_change_for_the_next_login(monkeypatch):
     from dark_army_menubar.launchd import EnableResult
     A, lr = _stale_login_item(
         monkeypatch,
-        lambda: EnableResult(True, False, "login item updated, effective at the next login"))
+        lambda: EnableResult(True, "login item updated, starts at your next login"))
     A._repair_login_item_if_stale()
     assert A.LAUNCH_REPORT.status(lr.LOGIN_ITEM) == "changed"
     assert A.LAUNCH_REPORT.to_dict()[lr.LOGIN_ITEM]["detail"] == \
-        "login item updated, effective at the next login"
+        "login item updated, starts at your next login"
 
 
 def test_a_current_login_item_is_left_alone(monkeypatch):
@@ -620,12 +571,62 @@ def test_hook_outcome_table(monkeypatch):
 def test_hooks_current_needs_both_the_script_and_the_config(monkeypatch):
     from dark_army_menubar import app as A
     monkeypatch.setattr(A.hooks, "script_current", lambda p, t: True)
-    monkeypatch.setattr(A.hooks, "are_hooks_installed", lambda: False)
+    monkeypatch.setattr(A.hooks, "are_claude_hooks_installed", lambda: False)
     assert A._hooks_current() is False
-    monkeypatch.setattr(A.hooks, "are_hooks_installed", lambda: True)
+    # Claude Code's alone: Grok's and Codex's files have no say.
+    monkeypatch.setattr(A.hooks, "are_grok_hooks_installed", lambda: False)
+    monkeypatch.setattr(A.hooks, "are_claude_hooks_installed", lambda: True)
     assert A._hooks_current() is True
     monkeypatch.setattr(A.hooks, "script_current", lambda p, t: False)
     assert A._hooks_current() is False
+
+
+# ── what this Mac still lacks ────────────────────────────────────────────────
+
+def test_the_stub_python_alone_is_a_row_until_apple_tools_arrive(monkeypatch):
+    from dark_army_menubar import setup_checks as sc
+    monkeypatch.setattr(sc.shutil, "which", lambda name: sc.APPLE_STUB)
+    monkeypatch.setattr(sc, "PYTHON_CANDIDATES", ())
+    asked = []
+
+    def xcode_select(argv, **_kwargs):
+        asked.append(argv)
+        return types.SimpleNamespace(returncode=2, stdout=b"")
+
+    monkeypatch.setattr(sc.subprocess, "run", xcode_select)
+    assert sc.apple_tools_missing() is True
+    assert asked == [[sc.XCODE_SELECT, "-p"]]  # and python3 itself never ran
+    monkeypatch.setattr(sc.subprocess, "run", lambda *a, **k: types.SimpleNamespace(
+        returncode=0, stdout=b"/\n"))
+    assert sc.apple_tools_missing() is False
+    # Run from outside Applications: told to move it.
+    away = sc.location_problem(sc.Path.home() / "Downloads" / "Dark Army.app")
+    assert away["state"] == "problem" and "Applications" in away["title"]
+    assert sc.location_problem(sc.Path("/Applications/Dark Army.app"))["state"] == "ok"
+
+
+def test_claude_code_arriving_later_clears_its_row_and_registers_once(
+        monkeypatch, tmp_path):
+    from dark_army_menubar import app as A
+    from dark_army_menubar import setup_checks as sc
+    there = []
+    monkeypatch.setattr(sc.agents_poll, "ask_login_shell_for_claude",
+                        lambda: "/x/claude" if there else None)
+    monkeypatch.setattr(sc, "apple_tools_missing", lambda: False)
+    monkeypatch.setattr(A.channel_install, "_marker_path",
+                        lambda: tmp_path / "marker")
+    started = []
+    monkeypatch.setattr(A.threading, "Thread", lambda **kw: types.SimpleNamespace(
+        start=lambda: started.append(kw["name"])))
+    app = object.__new__(A.BobCompanionApp)
+    app._settings = {"channel_enabled": True}
+    app._check_setup()
+    assert not sc.found(app._setup_rows, sc.CLAUDE_CODE) and started == []
+    there.append(True)
+    app._check_setup()
+    app._check_setup()
+    assert sc.found(app._setup_rows, sc.CLAUDE_CODE)
+    assert started == ["channel-install-found"]
 
 
 # ── the context push carries both facts ──────────────────────────────────────
