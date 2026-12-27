@@ -177,7 +177,7 @@ final class DemoWindow {
     /// Some SwiftUI nodes answer `accessibilityLabel` with an attributed
     /// string; bridging that through the `String?` the dynamic lookup
     /// promises throws, so the answer is read as a plain object first.
-    private static func label(_ element: AnyObject) -> String {
+    static func label(_ element: AnyObject) -> String {
         ["accessibilityLabel", "accessibilityTitle"].compactMap { name -> String? in
             let selector = NSSelectorFromString(name)
             guard element.responds(to: selector),
