@@ -396,6 +396,7 @@ def test_build_sh_greps():
 
 _SWIFT_STUB = r'''#!/bin/bash
 # Fake `swift build`: behaves like the real one for the freshness gate.
+if [ "${1:-}" = --version ]; then echo "Apple Swift version 6.4"; exit 0; fi
 if [ "${FAKE_SWIFT_FAIL:-0}" = 1 ]; then
     echo "error: compile failed (fake)" >&2
     exit 1
@@ -418,6 +419,8 @@ exit 0
 
 # Stands in for tools/semgrep_gate.py: a token, a headline, an exit code.
 _SCAN_STUB = b'''import os, sys
+if os.environ.get("FAKE_SCAN_EXIT") == "3":  # the real gate says it too
+    print("NOT SCANNED for security: from the gate", file=sys.stderr)
 print(os.environ.get("FAKE_SCAN_TOKEN", "clean"))
 print(os.environ.get("FAKE_SCAN_HEADLINE", "no new serious findings in 1 files"))
 sys.exit(int(os.environ.get("FAKE_SCAN_EXIT", "0")))
@@ -483,6 +486,7 @@ def fake_repo(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _stub(bin_dir / "swift", _SWIFT_STUB)
+    _stub(bin_dir / "xcodebuild", '#!/bin/bash\necho "Xcode ${FAKE_XCODE:-27.3}"\n')
     home = tmp_path / "home"
     home.mkdir()
     # macOS ships a `/usr/bin/swift` shim, so `/usr/bin` cannot be on PATH for
@@ -505,7 +509,7 @@ def _run(repo, *args, env=None, without=()):
     if without:
         bin_dir = repo["bin"].parent / ("bin-without-" + "-".join(without))
         bin_dir.mkdir(exist_ok=True)
-        for tool in ("swift",):
+        for tool in ("swift", "xcodebuild"):
             if tool not in without:
                 shutil.copy(repo["bin"] / tool, bin_dir / tool)
     full_env = {
@@ -646,7 +650,11 @@ def test_strict_refuses_without_swift(fake_repo):
     result = _run(fake_repo, "--check-only", without=("swift",))
     assert result.returncode == 1
     assert "REFUSED" in result.stderr and "Swift" in result.stderr
-    assert "--dev" in result.stderr
+    # A stranger gets the three real steps, never the developer's escape.
+    assert "xcode-select -s" in result.stderr and "--dev" not in result.stderr
+    old = _run(fake_repo, "--check-only", env={"FAKE_XCODE": "26.6"})
+    assert old.returncode == 1 and "version 26" in old.stderr
+    assert not (fake_repo["tree"] / "panel" / ".build").exists()
 
 
 def test_dev_warns_on_a_stale_panel_and_continues(fake_repo):
@@ -859,10 +867,10 @@ def test_a_venv_without_py2app_is_refused_before_the_panel_compile(fake_repo):
 def test_a_first_panel_build_says_how_long_it_takes(fake_repo):
     first = _run(fake_repo, "--check-only")
     assert first.returncode == 0, first.stderr
-    assert "10 to 20 minutes" in first.stdout
+    assert "up to 20 minutes" in first.stdout
     second = _run(fake_repo, "--check-only")
     assert second.returncode == 0, second.stderr
-    assert "10 to 20 minutes" not in second.stdout
+    assert "up to 20 minutes" not in second.stdout
 
 
 def test_strip_warnings_fold_into_one_line(capsys):
@@ -1004,13 +1012,13 @@ def test_not_scanned_refuses_a_strict_build(fake_repo, reason):
 
 
 @pytest.mark.parametrize("reason", _REASONS)
-def test_not_scanned_lets_a_local_build_through_and_says_so_twice(fake_repo, reason):
+def test_not_scanned_lets_a_local_build_through_and_says_so_once(fake_repo, reason):
     result = _run(fake_repo, *_LOCAL, env={"FAKE_SCAN_TOKEN": reason,
                                            "FAKE_SCAN_EXIT": "3",
                                            "FAKE_SCAN_HEADLINE": "why it did not run"})
     assert result.returncode == 0, result.stderr
     assert _swift_ran(fake_repo)
-    assert f"==> NOT SCANNED for security: {reason}" in result.stdout
+    assert (result.stdout + result.stderr).count("NOT SCANNED") == 1
     advised = "install" if reason in ("not_installed", "wrong_version") else "scan"
     assert "a release would refuse." in result.stdout
     assert f"semgrep_gate.py {advised}" in result.stdout

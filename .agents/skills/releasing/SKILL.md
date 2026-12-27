@@ -160,11 +160,24 @@ mkdir -p host/dist
 {
   echo "## Highlights"; echo
   echo "<replace: three to six sentences a person cares about, picked from the list below>"; echo
+  cat <<'INSTALL'
+## Install
+
+- A Mac with Apple silicon and macOS 26 or newer (used on macOS 27).
+- Claude Code installed and signed in: https://code.claude.com/docs/en/setup
+- Apple's command line tools: `xcode-select --install`.
+- Download `dark-army-macos-arm64.zip` below, unzip it and drag **Dark Army** into Applications.
+- First open: macOS refuses. Press **Done** (not *Move to Trash*), open **System Settings → Privacy & Security**, scroll down, press **Open Anyway** and confirm once more.
+
+INSTALL
   echo "## Every change"; echo
   git log --no-merges --format='- %s' ${prev:+"$prev"..}"$tag"
   if [ -n "$prev" ]; then echo; echo "Compare: https://github.com/androszr/dark-army/compare/$prev...$tag"; fi
 } > host/dist/release-notes.md
 ```
+
+The *Install* block is fixed: change it only when what a person needs has
+changed, together with the README's *Quick start*.
 
 Then open `host/dist/release-notes.md` and replace the Highlights placeholder
 by hand with the changes a person will notice, picked from the list under it.
