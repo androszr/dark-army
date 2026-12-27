@@ -68,6 +68,7 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(whole.here.stays.map(\.why), ["not_tried"])
         XCTAssertEqual(TestMachineWords.waiting(whole.here.line + ["panel"]),
                        "Waiting: Mac app tests (2), iPhone tests")
+        XCTAssertEqual(TestMachineWords.title("", kind: "phone", trial: false), "iPhone tests")
         let page = try answer()
         let detail = try XCTUnwrap(page.detail(air.id))
         XCTAssertEqual(detail.runsMost, 2)
@@ -328,18 +329,20 @@ final class TestMachinesTests: XCTestCase {
 
     private func pages() throws -> [(String, TestMachinesSection, TestMachinesAnswer?)] {
         let whole = try answer()
-        // One kind on trial, one proved and off. The others show what is missing.
-        let kinds = try answer { wire in
+        // One kind never tried or on trial, one proved and off.
+        func kinds(trying: Bool) throws -> TestMachinesAnswer { try answer { wire in
             let now = Date().timeIntervalSince1970
             Self.edit(&wire) {
                 var kinds = $0["kinds"] as? Wire ?? Wire()
                 kinds["phone"] = ["tried": true, "last": ["at": now - 4000, "result": "passed",
                                                           "seconds": 1500] as Wire] as Wire
+                kinds["panel"] = Wire()
                 $0["kinds"] = kinds
+                guard trying else { return }
                 $0["job"] = ["kind": "trial", "test": "panel", "percent": 35, "words": "Testing",
                              "since": now - 400] as Wire
             }
-        }
+        } }
         let all = try answer { wire in
             let first = (wire["machines"] as? [Wire] ?? [Wire()])[0]
             wire["machines"] = ["a1b2c3d4", "b2", "c3"].map { id in
@@ -355,7 +358,11 @@ final class TestMachinesTests: XCTestCase {
                 var here = wire["here"] as? Wire ?? Wire()
                 here["stays"] = [Wire]()
                 wire["here"] = here
-            }, whole),
+                Self.edit(&wire) {
+                    $0["runs"] = [["kind": "panel", "trial": true, "percent": 35,
+                                   "since": Date().timeIntervalSince1970 - 400] as Wire]
+                }
+            }, kinds(trying: true)),
             // Free, while Mac app tests go and wait here: the reason is said.
             ("one-free", try section { wire in
                 Self.edit(&wire) {
@@ -369,7 +376,7 @@ final class TestMachinesTests: XCTestCase {
                                  ["kind": "phone", "why": "kind_off", "machine": "a1b2c3d4"],
                                  ["kind": "merges", "why": "decides", "machine": "a1b2c3d4"]]
                 wire["here"] = here
-            }, kinds),
+            }, kinds(trying: false)),
             ("one-hot", try one {
                 $0["state"] = "not_ready"; $0["why"] = "hot"; $0["runs"] = [Wire]()
                 $0["reading"] = ["cpu": 95, "chip_c": 104, "memory": 85, "thermal": "hot",

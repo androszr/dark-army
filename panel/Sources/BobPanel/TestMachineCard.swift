@@ -349,7 +349,7 @@ struct TestMachineCard: View {
         }
         if let detail {
             rule
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 10) {
                 Text("Tests it runs").lookFont(.body, .semibold).foregroundStyle(Look.text)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(TestMachineWords.kinds, id: \.self) { kindRow($0, detail) }

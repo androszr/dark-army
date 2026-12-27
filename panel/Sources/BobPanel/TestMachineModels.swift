@@ -590,7 +590,7 @@ enum TestMachineWords {
     }
 
     static func capital(_ words: String) -> String {
-        words.prefix(1).uppercased() + words.dropFirst()
+        words.hasPrefix("iPhone") ? words : words.prefix(1).uppercased() + words.dropFirst()
     }
 
     /// What a run is for: its card, or else its kind.
