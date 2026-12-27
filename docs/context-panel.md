@@ -587,22 +587,23 @@ a sheet**, for a new card; a saved card is `CardWindowView` (both in
 `CardWindow.swift`).
 `CardWindowController` owns **one** reused `NSWindow` (titled, closable,
 resizable, `.normal`, `.darkAqua` asserted) following the single
-`BoardState.editing` slot: another card swaps that window's content, never a
-second window or draft. `BoardState` is injected `@ObservedObject`,
+`BoardState.editing` slot, which holds the new-card form alone; each open card
+has a window and words of its own (`CardWindows`;
+`docs/panel-window-contract.md`, *A window for each card*). `BoardState` is injected `@ObservedObject`,
 constructed exactly once. `hide()` and the panel's `windowWillClose` close it
-through `closeEditor()` + `forceClose()`, in that order; `show()` re-presents
+through `closeEditor()` + `forceClose()`, then every card's; `show()` re-presents
 whatever `editing` still names; every close route lands in `closeEditor()`,
 and `windowShouldClose` is the `composerSaving` refusal. Two costs: the key
 monitor has a card-window guard beside the sheet guard (`owns()` narrow,
 `isKey` total, **below** the sheet test), and the SSE `visible`/`boardOpen`
-gate is the union of the two windows' occlusion. **`Notification` must be
+gate is the union of all their occlusion. **`Notification` must be
 written `System.Notification`** in that delegate — this module has its own
 `Notification` model, so a callback declared against it compiles, warns and
 is never called. **A saved card's sections follow `CardSections`** (Foundation
 only; `stage` over `column`, `link_state`, `manual_check_due`, `run_active`
 (bound, not running: `ended`), never the tool): **three tabs**, always
-Summary, Work, Plan (`CardSections.tabs(for:)`), and two pages beside them,
-Messages and Edit (the phone: `PhoneCardLayout`). The top row holds the title, the tabs and one place at its
+Summary, Work, Plan (`CardSections.tabs(for:)`), the form instead of them and
+the messages beside them (the phone: `PhoneCardLayout`). The top row holds the title, the tabs and one place at its
 end that is the main verb, its Undo or what is awaited (`CardToolbarRule`),
 in full: `docs/panel-window-contract.md`, *Card verbs and one confirmation
 rule*. Every typed word and the page live in `CardWindowModel`, never in a
@@ -786,11 +787,11 @@ stay out of the chat (`CommChat.chatBubbles`).
 ## Card window: Plan, Messages and Work tabs
 
 The Plan tab draws the plan's markdown straight into the tab's own scroll:
-no inner `ScrollView`, no fixed height, no box. Messages draw each message as
-a quiet card (header: who, asked or replied, time; body: `CardText.parts`
-label/value rows plus the shared `MarkdownText`; a question stays plain
-text). A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
-its author face (`AvatarView`, `Cast.character(forNickname:)`), the name, the
+no inner `ScrollView`, no fixed height, no box. The messages stand in a
+column beside the page (`CardConversation.swift`; *A window for each card* in
+`docs/panel-window-contract.md`): who, when, `CardText.parts` label/value
+rows plus the shared `MarkdownText`; a question stays plain text. A goal's thread post (`via == "goal_thread"`, `kind != "note"`) draws
+its author face (`LookFace`, `Cast.character(forNickname:)`), the name, the
 word "posted", the time, the text and the daemon's `delivery` words verbatim
 (`goalPostRow`, which asks `GoalThreadRule` what is a post and what name to show); `CardMessage.delivery` decodes with `c.value`, `""` on an
 older daemon. The Work tab runs the daemon's report through `CardText.separated`

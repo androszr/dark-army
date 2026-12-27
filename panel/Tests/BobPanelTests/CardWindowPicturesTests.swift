@@ -25,13 +25,40 @@ final class CardWindowPicturesTests: XCTestCase {
         let presses: LookPresses
         let card: BoardCard
 
-        var view: CardWindowView {
+        /// Messages the window finds held for its card.
+        @MainActor func talk(_ rows: [[String: Any]]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: rows),
+                  let list = try? JSONDecoder().decode([CardMessage].self, from: data)
+            else { return }
+            client.cardHold.thread.store(list, for: card.id)
+        }
+
+        @MainActor var view: CardWindowView {
             CardWindowView(client: client, state: state, card: card, model: model,
                            presses: presses, transport: { _ in ActionResult(ok: true, detail: "") })
         }
     }
 
     private var root = ""
+
+    /// Nothing in a card's window is wider than the window, at its floor, at
+    /// 900 and at the size it opens at, in every text size.
+    func testNothingIsWiderThanTheWindow() {
+        let long = card("backlog", "Plan the toy railway timetable and then check every "
+                        + "made-up corner of the station twice over")
+        for text in [DynamicTypeSize.large, .xxxLarge, .accessibility2] {
+            for width in [CardWindowMetrics.minWidth, 900, CardWindowMetrics.defaultWidth] {
+                for page in [CardToolbarRule.Page.tab(.summary), .edit] {
+                    let made = make(long)
+                    made.model.page = page
+                    let host = NSHostingController(
+                        rootView: made.view.environment(\.dynamicTypeSize, text))
+                    let fits = host.sizeThatFits(in: CGSize(width: width, height: 700))
+                    XCTAssertLessThanOrEqual(fits.width, width + 0.5, "\(page) at \(width)")
+                }
+            }
+        }
+    }
 
     override func setUpWithError() throws {
         let folder = FileManager.default.temporaryDirectory
@@ -87,7 +114,7 @@ final class CardWindowPicturesTests: XCTestCase {
         let state = BoardState()
         state.openEditor(card, client: client)
         return Made(client: client, state: state,
-                    model: state.cardModel ?? CardWindowModel(card: card),
+                    model: state.cardModel(card.id) ?? CardWindowModel(card: card),
                     presses: LookPresses(seconds: 60, count: { _ in }), card: card)
     }
 
@@ -132,8 +159,21 @@ final class CardWindowPicturesTests: XCTestCase {
         ]
     }
 
+    /// A goal's post, the person's own words and an agent's answer.
+    private let goalTalk: [[String: Any]] = [
+        ["id": "1", "author": "wren", "author_name": "wren", "kind": "post",
+         "via": "goal_thread", "text": "The first shelf is counted: 40 marbles.",
+         "delivery": "Told magpie", "created_at": 1_766_000_000],
+        ["id": "2", "author": "user", "kind": "question", "via": "terminal",
+         "text": "Please count the blue ones apart.", "created_at": 1_766_000_600],
+        ["id": "3", "author": "magpie", "author_name": "magpie", "kind": "answer",
+         "text": "Done. 12 of the 40 are blue.", "created_at": 1_766_000_900],
+    ]
+
     private func windows() -> [Shot] {
         let size = NSSize(width: 1080, height: 760)
+        let narrow = NSSize(width: CardWindowMetrics.minWidth,
+                            height: CardWindowMetrics.minHeight)
         let building = card("in_progress", "Count the demo marbles", working)
         let planned = card("backlog", "Plan the toy railway timetable")
         return [
@@ -150,7 +190,30 @@ final class CardWindowPicturesTests: XCTestCase {
             Shot(name: "work", size: size, drawing: "board-card-work",
                  prepare: { $0.model.page = .tab(.work) }, card: building),
             Shot(name: "messages", size: size, drawing: "board-card-messages",
-                 prepare: { $0.model.page = .messages }, card: building),
+                 bothSchemes: true, prepare: { $0.talk(self.goalTalk) },
+                 card: card("in_progress", "Count the demo marbles") {
+                     self.working(&$0); $0.threadCount = 4 }),
+            Shot(name: "messages-empty", size: size, drawing: "board-card-messages",
+                 bothSchemes: true, card: planned),
+            Shot(name: "messages-over", size: narrow, drawing: "board-card-window--states",
+                 prepare: { $0.talk(self.goalTalk); $0.model.messagesOver = true },
+                 card: building),
+            Shot(name: "narrow-dot", size: NSSize(width: 900, height: 700),
+                 drawing: "board-card-window--narrow",
+                 prepare: { $0.model.messagesSeen = 1 },
+                 card: card("in_progress", "Count the demo marbles") {
+                     self.working(&$0); $0.threadCount = 3 }),
+            Shot(name: "edit-stale", size: size, drawing: "board-card-edit",
+                 prepare: {
+                     $0.model.page = .edit
+                     $0.model.editor.draft.title = "Plan the garden railway timetable"
+                     $0.state.refuse("p1", "This card changed since you opened it.")
+                     $0.model.changedAt = 3
+                     $0.model.theirs = ["title": "Plan the station timetable"]
+                     $0.model.showsChange = true
+                 }, card: planned),
+            Shot(name: "edit-one-column", size: narrow, drawing: "board-card-edit",
+                 bothSchemes: true, prepare: { $0.model.page = .edit }, card: planned),
             Shot(name: "edit", size: size, drawing: "board-card-edit", bothSchemes: true,
                  prepare: { $0.model.page = .edit }, card: planned),
             Shot(name: "narrow-long-name",
@@ -215,6 +278,6 @@ final class CardWindowPicturesTests: XCTestCase {
         \(rows.joined(separator: "\n"))
         """.write(to: out.appendingPathComponent("index.html"), atomically: true,
                   encoding: .utf8)
-        XCTAssertGreaterThanOrEqual(written, 60)
+        XCTAssertGreaterThanOrEqual(written, 80)
     }
 }

@@ -79,6 +79,12 @@ extension AppDelegate {
                 || self.cardWindow?.isKey == true {
                 return event
             }
+            // **And so does every card's own window**, with its pop-ups and
+            // its sheets.
+            if self.cardWindows?.owns(event.window) == true
+                || self.cardWindows?.isKey == true {
+                return event
+            }
             // **And the knowledge window owns every key it is sent**, same
             // two-test shape beside the card-window guard: an editor there
             // without a caret guard eats triage keys. `owns` is the narrow

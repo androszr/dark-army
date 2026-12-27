@@ -11,16 +11,20 @@ struct LookBarButton: Identifiable {
     var label: String
     var isOn: Bool
     var waiting: Bool
+    /// Something new behind it; green, because coral is a person waiting.
+    var fresh: Bool
     var enabled: Bool
     let action: () -> Void
 
     init(id: String, symbol: String, label: String, isOn: Bool = false,
-         waiting: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
+         waiting: Bool = false, fresh: Bool = false, enabled: Bool = true,
+         action: @escaping () -> Void) {
         self.id = id
         self.symbol = symbol
         self.label = label
         self.isOn = isOn
         self.waiting = waiting
+        self.fresh = fresh
         self.enabled = enabled
         self.action = action
     }
@@ -53,8 +57,8 @@ struct LookBarGroup: View {
                 .foregroundStyle(button.isOn ? Look.accent : Look.text)
                 .frame(width: 32, height: Look.Size.control)
                 .overlay(alignment: .topTrailing) {
-                    if button.waiting {
-                        Circle().fill(Look.needsFill)
+                    if button.waiting || button.fresh {
+                        Circle().fill(button.waiting ? Look.needsFill : Look.accent)
                             .frame(width: 8, height: 8)
                             .padding(.top, 3)
                             .padding(.trailing, 5)
@@ -66,7 +70,7 @@ struct LookBarGroup: View {
         .opacity(button.enabled ? 1 : 0.4)
         .help(button.label)
         .accessibilityLabel(button.label)
-        .accessibilityValue(button.waiting ? "waiting for you" : (button.isOn ? "on" : ""))
+        .accessibilityValue(button.waiting ? "waiting for you" : button.fresh ? "something new" : (button.isOn ? "on" : ""))
     }
 }
 

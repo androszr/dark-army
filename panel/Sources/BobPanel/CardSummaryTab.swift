@@ -705,68 +705,35 @@ extension CardWindowView {
             VStack(alignment: .leading, spacing: 6) {
                 Divider()
                 CardSectionTitle(CardSections.Section.dependencies.rawValue, tint: Theme.muted)
-                DependencyEditor(
-                    selected: Binding(
-                        get: { live.linkedIds.joined(separator: "\n") },
-                        set: { setDependencies(live, BoardCard.stages($0)) }),
-                    root: live.root, cards: board.cards, selfId: live.id,
-                    resolved: live.dependencies,
-                    canAdd: live.column != "done",
-                    onOpen: { id in
-                        guard let card = board.cards.first(where: { $0.id == id })
-                        else { return }
-                        state.openEditor(card, client: client)
-                    },
-                    canOpen: model.editedFields(live).isEmpty)
+                ForEach(live.dependencies) { dep in
+                    HStack(spacing: 8) {
+                        Text(dep.title.isEmpty ? "untitled" : dep.title)
+                            .font(.system(size: 11))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(DependencyEditor.word(dep))
+                            .font(.system(size: 10))
+                            .foregroundStyle(dep.met ? Theme.phosphor : Theme.dim)
+                        if board.cards.contains(where: { $0.id == dep.id }) {
+                            Button("Open \u{2197}") { openWaited(dep.id) }
+                                .buttonStyle(.link)
+                                .font(.system(size: 10))
+                                .accessibilityLabel("Open \(dep.title)")
+                                .clickable()
+                        }
+                    }
+                }
                 if !live.dependentsLine.isEmpty {
                     Text(live.dependentsLine)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if live.dependencies.isEmpty, live.dependents.isEmpty,
-                   live.column == "done" || dependencyChoices(live).isEmpty {
+                if live.dependencies.isEmpty, live.dependents.isEmpty {
                     Text("Waits on nothing.")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.muted)
                 }
             }
-        }
-    }
-
-    /// What **Add…** offers: this project's other cards, none in Done, none
-    /// already listed, and nothing once the list holds the store's eight.
-    func dependencyChoices(_ live: BoardCard) -> [BoardCard] {
-        BoardCard.dependencyChoices(for: live, in: board.cards)
-    }
-
-    /// Write this card's whole dependency list — `setTool`'s route exactly:
-    /// `board_update` through `outcomeWrite`, guarded at the draft's own
-    /// revision, the draft then brought up to date from the reply so the
-    /// next Save is not refused as somebody else's change. The ids ride as
-    /// one newline-joined string, the store's own shape.
-    func setDependencies(_ live: BoardCard, _ ids: [String]) {
-        state.disarm()
-        Task { @MainActor in
-            // `blocked_by` is not among the Mac's stated fields, so a
-            // refusal here can never merge (the editor was seeded with no
-            // copy of it). No `mergedResend` either: it would only count a
-            // `collided` merge that was never possible.
-            let result = await client.outcomeWrite(
-                action: "board_update", cardId: live.id,
-                fields: ["blocked_by": ids.joined(separator: "\n"),
-                         "expected_revision": String(editor.draft.revision)])
-            await client.refresh()
-            if result.ok { state.clearRefusal(live.id) } else { state.refuse(live.id, result.detail) }
-            if result.isCardChangedRefusal {
-                model.changedAt = result.currentRevision
-                return
-            }
-            guard result.ok else { return }
-            if let revision = result.cardRevision {
-                editor.draft.revision = revision
-            }
-            model.changedAt = nil
         }
     }
 

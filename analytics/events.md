@@ -115,7 +115,7 @@ anonymous `distinct_id`.
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `board_viewed` | the person switches the panel to the board | — | Is the board the panel's main page? | live |
-| `card_window_opened` | a card's window opens | `column` | Which columns do people read cards in? | live |
+| `card_window_opened` | a card's window opens | `column`, `open_windows` (1 to 10, this one included) | Which columns do people read cards in, and do they read cards side by side? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
 | `panel_banner_pressed` | a button on one of the window's banners is pressed | `banner`, `verb` | Do people act on a banner, and which fault do they meet? | live |
@@ -130,7 +130,7 @@ anonymous `distinct_id`.
 | `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? (`screen: library_plans` is the Library on its plans, `reports` on its scout reports; `agents` is the Agents page; `via: inbox` = the top bar's waiting tally, since 21 Dec 2026) | live |
 | `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
-| `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs`, `tabs_seen` (1 to 3) | How long are cards read, are verbs pressed from the window, and do people look past Summary? | live |
+| `card_window_closed` | a card's window closes | `column`, `duration_seconds`, `verbs`, `tabs_seen` (1 to 3), `messages_shown` (the messages stood beside the page), `unsent_kept` (words not sent were kept for the next open) | How long are cards read, are verbs pressed from the window, and do people look past Summary? | live |
 | `card_verb_pressed` | a card verb is sent (never an arm or a taken-back press) | `verb` (`move_prep`, `move_up`, `move_down`, `copy_title` among them), `via` (`context_menu` for the right-click list, `menu` for the three dots), `column`, `card_source`, `working` (bool, with `verb=done` only: the card was still being worked on) | Which card verbs are used, and from the tile, the card window, a menu, a drag or a row? Is the one button enough, or do people look in the list? Are plans approved from the Library (`verb` `approve`, `via` `library`)? Is the queue moved on the board (`verb` `queue_sooner`, `queue_later`, `queue_next` or `unqueue`, with `column` `queue`)? Is a card still finished by hand while its assistant works on it? | live |
 | `history_viewed` | the History page's insights answer first lands on a visit | `range`, `findings`, `headline` (`thin`, `wait`, `rework`, `steady`) | Is History opened now that it says what to do, and what does it lead with? | live |
 | `history_range_changed` | a range chip (7, 30 or 90 days) is pressed on History | `range` | Which ranges do people read? | live |

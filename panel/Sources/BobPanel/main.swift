@@ -147,8 +147,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// window with them. `KeyRouter`/`FocusRouter` are the precedent.
     /// Exactly one, for the process's life — a second would be a second draft.
     let boardState = BoardState()
-    /// The one reused card window, following `boardState.editing`.
+    /// The new-card form's one window, following `boardState.editing`.
     var cardWindow: CardWindowController!
+    /// A window for each open card.
+    var cardWindows: CardWindows!
     /// The one reused settings window. Presented only by the ⋯ button, the
     /// app menu's Settings… item and ⌘, — never by `show`.
     var settingsWindow: SettingsWindowController!
@@ -316,6 +318,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         cardWindow = CardWindowController(client: client, state: boardState)
         cardWindow.screenHint = { [weak self] in self?.panel?.screen }
         cardWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
+        cardWindows = CardWindows(client: client, state: boardState)
+        cardWindows.screenHint = { [weak self] in self?.panel?.screen }
+        cardWindows.onOcclusionChange = { [weak self] in self?.publishSeen() }
         settingsWindow = SettingsWindowController(client: client)
         settingsWindow.screenHint = { [weak self] in self?.panel?.screen }
         settingsWindow.onOcclusionChange = { [weak self] in self?.publishSeen() }
@@ -681,6 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             saveFrameNow()
         }
         cardWindow?.applyScale(percent)
+        cardWindows?.applyScale(percent)
         knowledgeWindow?.applyScale(percent)
         flagsWindow?.applyScale(percent)
         manualChecksWindow?.applyScale(percent)
@@ -724,6 +730,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // off screen and out of the Dock regardless, so nothing is stranded.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
@@ -816,6 +823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Same coupling, same order, as `hide()`.
         boardState.closeEditor()
         cardWindow?.forceClose()
+        cardWindows?.closeAll()
         settingsWindow?.forceClose()
         PairingWindowController.current?.forceClose()
         knowledgeWindow?.forceClose()
@@ -912,6 +920,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func seenNow() -> Bool {
         (panel?.occlusionState.contains(.visible) ?? false)
             || (cardWindow?.isVisiblyOnScreen ?? false)
+            || (cardWindows?.isVisiblyOnScreen ?? false)
             || (settingsWindow?.isVisiblyOnScreen ?? false)
             || (knowledgeWindow?.isVisiblyOnScreen ?? false)
             || (flagsWindow?.isVisiblyOnScreen ?? false)
@@ -1045,7 +1054,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menus = WindowMenus(nav: windowNav, keys: keys,
                                 window: { [weak self] in self?.panel },
                                 show: { [weak self] in self?.show(x: nil, y: nil) })
-        menus.frontCard = { [weak self] in self?.cardWindow?.frontCard }
+        menus.frontCard = { [weak self] in self?.cardWindows?.frontCard }
         windowMenus = menus
 
         let appMenu = NSMenu()

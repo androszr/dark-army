@@ -26,7 +26,7 @@ is ever started that nobody pressed Start on.
   and a card can only wait on a card in its own project — both roots through
   `dispatch.normalise_root`. An id that names no card is **not** refused: it can
   hold nothing, and a restore should still mean something.
-- **Writers.** A person on the Mac card window and the phone card screen
+- **Writers.** A person in the edit mode of the Mac card window and on the phone card screen
   (`board_update` with `expected_revision`, the stale-copy guard); a plan's
   `Depends on:` header at attach; `dark_army_add_card`'s `depends_on` for a card
   filed without a plan; the linker below; and the Chief Agent's

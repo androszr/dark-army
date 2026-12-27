@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 extension Foundation.Notification.Name {
@@ -537,14 +538,19 @@ final class BoardState: ObservableObject {
     /// that never fades is a selection, and this board has none: it says
     /// "here it is", once, and then gets out of the way.
     @Published var revealedCard: String?
-    /// The card open in the detail sheet, or `BoardState.newCard` for the
-    /// composer. One surface for both: "show me everything about this card" and
-    /// "let me change it" are the same screen, and splitting them meant a card
-    /// whose whole prompt was three clipped lines had no place that showed it.
+    /// `BoardState.newCard` while the new-card form is open, else nil. An open
+    /// card is in `openCards`.
     @Published var editing: String?
-    /// What the open card's window holds: its page, its draft and every word
-    /// typed for it. Set before `editing`, so the window reads the new one.
-    private(set) var cardModel: CardWindowModel?
+    /// The cards that have a window, in the order they were opened.
+    @Published private(set) var openCards: [String] = []
+    /// What each open card's window holds: its page, its draft and every word
+    /// typed for it. A closed card that `holdsUnsent` stays here, in memory
+    /// only, for the next time it is opened.
+    private var cardModels: [String: CardWindowModel] = [:]
+    /// Heard by `CardWindows`: a card's window is made or comes to the front,
+    /// and a closed card's window goes.
+    let cardFronted = PassthroughSubject<CardWindowModel, Never>()
+    let cardClosed = PassthroughSubject<String, Never>()
     /// The card whose window is asking what should change (`AnotherPass`).
     @Published var reopenAsk: String?
     /// What has been typed into that box, by card. **Not published**: a
@@ -1198,31 +1204,44 @@ final class BoardState: ObservableObject {
     /// composer's benefit; the composer has its own verb now, and this one
     /// cannot be called without the means to finish what it starts.
     func openEditor(_ card: BoardCard, client: DaemonClient,
-                    page: CardToolbarRule.Page = .tab(.summary)) {
-        // An in-flight create still names the current folder. Opening
-        // another card would skip keep on a successful create, then
-        // discard the copies the new card now owns.
-        if composerSaving { return }
-        // Opening another card takes the question with it.
+                    page: CardToolbarRule.Page? = nil) {
+        // Opening another card takes the board's question with it.
         if cardAsk?.cardId != card.id { cardAsk = nil }
-        windowAsk = nil
-        noteEditorLeaving()
-        // A composer displaced by an existing card used to leave its staging
-        // to die at the next close. It banks instead — the fork lives inside
-        // `bankComposerDraft()` so no route can pick wrong.
-        bankComposerDraft()
-        stopDraftAutosave()
         disarm()
-        prepareGeneration += 1
-        let model = CardWindowModel(card: card)
-        model.page = page
-        cardModel = model
-        editing = card.id
-        PanelAnalytics.track("card_window_opened", ["column": PanelUsageRules.column(card.column)])
-        PanelUsage.shared.cardWindowOpened(column: card.column)
+        if isOpen(card.id), let model = cardModels[card.id] {
+            if let page { model.page = page }
+            cardFronted.send(model)
+            return
+        }
+        let model: CardWindowModel
+        if let kept = cardModels[card.id] {
+            model = kept
+            model.reopen(card)
+        } else {
+            model = CardWindowModel(card: card)
+        }
+        if let page { model.page = page }
+        cardModels[card.id] = model
+        openCards.append(card.id)
+        PanelAnalytics.track("card_window_opened", [
+            "column": PanelUsageRules.column(card.column),
+            "open_windows": min(max(openCards.count, 1), 10),
+        ])
+        PanelUsage.shared.cardWindowOpened(card.id, column: card.column)
         if card.promptTruncated || card.summaryTruncated {
             model.fetchFullCard(client)
         }
+        cardFronted.send(model)
+    }
+
+    /// The model of an open card, for what is said to its window.
+    func cardModel(_ id: String) -> CardWindowModel? {
+        isOpen(id) ? cardModels[id] : nil
+    }
+
+    /// The words kept for a closed card, for tests.
+    func keptModel(_ id: String) -> CardWindowModel? {
+        isOpen(id) ? nil : cardModels[id]
     }
 
     /// Open the composer — the same sheet with no card behind it. Needs no
@@ -1259,14 +1278,11 @@ final class BoardState: ObservableObject {
 
     /// Product analytics (`PanelUsage`): the editor on screen is about to
     /// be left or replaced. Before `bankComposerDraft()`, which decides what
-    /// the composer's end was (kept or left). A card window's close, or a
-    /// composer's end; the composer's clock stops a save's own
+    /// its end was (kept or left); its clock stops a save's own
     /// `closeEditor()` from counting twice.
     private func noteEditorLeaving() {
         if editing == BoardState.newCard {
             PanelUsage.shared.composerClosed(kept: composerDraftRecord() != nil)
-        } else if editing != nil {
-            PanelUsage.shared.cardWindowClosed(tabsSeen: cardModel?.tabsSeen.count ?? 1)
         }
     }
 
@@ -1320,11 +1336,22 @@ final class BoardState: ObservableObject {
             .root ?? board.projects.first?.root ?? ""
     }
 
-    func isOpen(_ id: String) -> Bool { editing == id }
+    func isOpen(_ id: String) -> Bool { openCards.contains(id) }
 
-    /// Close one card's window, where it is open.
-    func closeCard(_ id: String) {
-        if editing == id { closeEditor() }
+    /// Close one card's window, where it is open. Asks nothing: words not
+    /// sent are kept until the card is opened again. `gone` is a card that
+    /// left the board, whose words go with it.
+    func closeCard(_ id: String, gone: Bool = false) {
+        guard isOpen(id) else { return }
+        openCards.removeAll { $0 == id }
+        if windowAsk?.cardId == id { windowAsk = nil }
+        let model = cardModels[id]
+        let keep = !gone && model?.holdsUnsent == true
+        PanelUsage.shared.cardWindowClosed(id, tabsSeen: model?.tabsSeen.count ?? 1,
+                                           messagesShown: model?.messagesSeenShown ?? false,
+                                           unsentKept: keep)
+        if !keep { cardModels[id] = nil }
+        cardClosed.send(id)
     }
 
     func closeEditor() {
@@ -1342,9 +1369,7 @@ final class BoardState: ObservableObject {
         noteEditorLeaving()
         bankComposerDraft()
         stopDraftAutosave()
-        windowAsk = nil
         editing = nil
-        cardModel = nil
     }
 
     /// Throw away copies the composer made if the card was never saved.

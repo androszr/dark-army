@@ -3781,7 +3781,7 @@ struct PanelView: View {
             return
         }
         board.openEditor(live, client: client)
-        if verb == .answer { board.cardModel?.focusQuestion += 1 }
+        if verb == .answer { board.cardModel(live.id)?.focusQuestion += 1 }
         PanelUsage.shared.stamp(.dashboard)
     }
 

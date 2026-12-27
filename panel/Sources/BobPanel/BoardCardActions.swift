@@ -220,8 +220,8 @@ struct BoardCardActions {
             // Sends nothing: the window shows the question and asks for the
             // keyboard.
             if !inWindow { state.openEditor(card, client: client) }
-            state.cardModel?.page = .tab(.summary)
-            state.cardModel?.focusQuestion += 1
+            state.cardModel(card.id)?.page = .tab(.summary)
+            state.cardModel(card.id)?.focusQuestion += 1
             return
         }
         if (verb == .start || verb == .startHere) && card.planPath.isEmpty && !card.isScout {
@@ -424,7 +424,7 @@ struct BoardCardActions {
                 state.deleting.remove(id)
                 state.noteRefusal(id, verb: "board_delete", result: result, press: .remove)
             } else if inWindow {
-                state.closeCard(id)
+                state.closeCard(id, gone: true)
             }
             await refresh()
         default:
@@ -766,7 +766,7 @@ struct BoardCardActions {
         case .edit:
             state.disarm()
             if inWindow {
-                state.cardModel?.page = .edit
+                state.cardModel(id)?.page = .edit
             } else {
                 state.openEditor(card, client: client, page: .edit)
             }
@@ -810,7 +810,7 @@ struct BoardCardActions {
             // Opens the card window on the question; the order matters, as
             // `openEditor` disarms.
             if inWindow {
-                state.cardModel?.page = .tab(.summary)
+                state.cardModel(id)?.page = .tab(.summary)
             } else {
                 state.openEditor(card, client: client)
             }

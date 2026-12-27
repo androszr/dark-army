@@ -41,7 +41,7 @@ final class CardTopRowTests: XCTestCase {
         client.boardFeed.take(client.snapshot)
         let state = BoardState()
         state.openEditor(card, client: client)
-        let model = state.cardModel ?? CardWindowModel(card: card)
+        let model = state.cardModel(card.id) ?? CardWindowModel(card: card)
         let presses = LookPresses(seconds: seconds, count: { _ in })
         let wire = Wire()
         let transport: @MainActor (CardSend) async -> ActionResult = { write in
@@ -125,13 +125,13 @@ final class CardTopRowTests: XCTestCase {
 
     func testCancelPutsTheWordsBackAndUndoBringsThemAgain() {
         let d = desk()
-        d.model.page = .messages
+        d.model.page = .tab(.plan)
         XCTAssertTrue(d.view.press(.edit))
         d.model.editor.draft.title = "Typed over"
         XCTAssertEqual(d.model.editedFields(d.view.card), ["Title"])
         d.view.cancelEdit()
         XCTAssertEqual(d.model.editor.draft.title, "Card c")
-        XCTAssertEqual(d.model.page, .messages, "back to the page before")
+        XCTAssertEqual(d.model.page, .tab(.plan), "back to the page before")
         d.presses.undo()
         XCTAssertEqual(d.model.editor.draft.title, "Typed over")
         XCTAssertEqual(d.model.page, .edit)

@@ -189,18 +189,20 @@ final class PanelUsageTests: XCTestCase {
 
     func testCardWindowVerbsAreCountedIntoItsClose() {
         let u = usage()
-        u.cardWindowOpened(column: "backlog")
+        u.cardWindowOpened("a", column: "backlog")
         u.cardVerb(.start, via: .cardWindow, column: "backlog")
         u.cardVerb(.start, via: .tile, column: "backlog")
         advance(12)
-        u.cardWindowClosed()
+        u.cardWindowClosed("a", messagesShown: true, unsentKept: true)
         XCTAssertEqual(sent.map(\.0), ["card_verb_pressed", "card_verb_pressed", "card_window_closed"])
         XCTAssertEqual(string(0, "via"), "card_window")
         XCTAssertEqual(string(1, "via"), "tile")
         XCTAssertEqual(int(2, "verbs"), 1)
         XCTAssertEqual(int(2, "duration_seconds"), 12)
         XCTAssertEqual(string(2, "column"), "backlog")
-        u.cardWindowClosed()
+        XCTAssertEqual(sent[2].1["messages_shown"] as? Bool, true)
+        XCTAssertEqual(sent[2].1["unsent_kept"] as? Bool, true)
+        u.cardWindowClosed("a")
         XCTAssertEqual(sent.count, 3)
     }
 

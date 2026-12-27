@@ -597,6 +597,40 @@ on the board tile, the card window and the phone alike.
   thing at a time (question, Edit, window). Edit's Cancel puts the card's
   words back at once and Undo brings the typed ones again.
 
+## A window for each card
+
+`CardWindows` holds a window and a `CardSheetFeed` for each id in
+`BoardState.openCards`; `BoardState` holds the models and says when a window
+is made, fronted or closed (`cardFronted`, `cardClosed`). The same card is one
+window. The new-card form keeps its own (`CardWindowController`,
+`BoardState.editing`), and neither closes or blocks the other.
+
+- **Size and place** (`CardWindowPlace`): 1080 x 760, floor 700 x 560, times
+  the panel scale; the next opens at the last one's size, 28 points right of
+  and below it, inside the screen.
+- **Closing asks nothing.** A model that `holdsUnsent` (a message, an answer,
+  a note, a changed box) stays in memory by card id for the next open;
+  nothing goes to disk. A card that left the board says "This card is gone"
+  and its words go with it. A form nobody typed in follows the card.
+- **Both ways the main window is put away** flush the held press, then close
+  every card window. `seenNow()` counts any that is visible. `KeyMonitor`
+  hands keys back for each, its pop-ups (`parent`) and its sheets.
+- **A window redraws for its own card only** (`CardSheetFeed.card`, `facts`),
+  and a covered or miniaturised one takes nothing in until it is seen.
+- **The messages** (`CardConversation`, `CardMessagesRule`) are a column at
+  the right from 1000 points of window width, 320 wide, dragged from 280 to
+  480 (`cardMessagesWidth`), folded by its button or a double click on its
+  edge; narrower, they lie over the page when asked for. A green dot on the
+  button is a message that was not on screen. The list follows only a reader
+  at its end. A line break is sent as a space; the field is emptied only by a
+  confirmed send, and a refusal stands under it.
+- **Escape** closes one thing at a time: a question or pop-up, the messages
+  over the page, the form, the window.
+- **The form** sends one guarded `board_update`, `blocked_by` only where it
+  changed. A save another change turned away keeps every word and offers
+  "Save anyway" and "Show the change", both versions of each field that
+  differs.
+
 ## A card says one state
 
 In `docs/context-panel.md`, the board's drawing.

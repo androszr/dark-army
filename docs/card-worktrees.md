@@ -1781,7 +1781,7 @@ changed line and leave a **note** on it. A note is `path`, `side` (`new` for an
 added or context line, `old` for a removed one), `line` (the number on that
 side, from the diff's own hunk headers, counted in `DiffNotes.lines`), `text`
 and the branch `tip` the line was read at. The panel holds the notes across
-opening and closing files until the window shows another card or a send lands,
+opening and closing files, kept for each card until a send lands,
 and one button sends them all: loopback `board_line_notes` (`card_id`, `tip`,
 `notes`), on the desk token, in `ApiServer.BOARD_ACTIONS` and on neither
 `LAN_ACTIONS`, `REMOTE_ACTIONS` nor `_LAN_BOARD`, so no phone or relay reaches

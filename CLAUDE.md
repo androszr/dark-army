@@ -53,7 +53,7 @@ The Kanban **board** is ordinary SwiftUI inside the `BobPanel` process
 `Lifecycle.swift`'s promise: one panel, one owner, no second pid file,
 orphan watchdog or SSE reader. **The panel owns
 every auxiliary window and its hide and close paths take them all down**: the
-card screen (`CardWindow.swift`), the settings window (`SettingsWindow.swift`),
+card windows (`CardWindows.swift`), the settings (`SettingsWindow.swift`),
 the pairing QR and the relay address — same process, same `DaemonClient`, no
 second SSE reader; `publishSeen()` ORs the first three into the SSE gate.
 
@@ -237,7 +237,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; pinning tests: `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `WorkRoad`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`, `HowSoonRule`; pinning tests: `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
   byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;

@@ -8,14 +8,27 @@ final class CardWindowModel: ObservableObject {
     typealias Page = CardToolbarRule.Page
 
     let id: String
+    /// The card as the board last had it, for the window's title and for what
+    /// is unsent. Set only when it differs.
+    @Published private(set) var card: BoardCard
+    /// The card left the board while its window stood.
+    var gone = false
+    /// Whether the messages stand beside the page, and over it where the
+    /// window is too narrow for both.
+    @Published var messagesShown = true
+    @Published var messagesOver = false
+    /// How many of them were on screen so far.
+    @Published var messagesSeen = 0
+    /// For `card_window_closed`: they stood on screen at some time.
+    var messagesSeenShown = false
     /// The form's draft and what it was opened with.
     let editor = CardEditorState()
     @Published var page: Page = .tab(.summary) {
         didSet {
             if case .tab(let tab) = page { tabsSeen.insert(tab.rawValue) }
-            if page == .edit, oldValue != .edit { before = oldValue }
-            if page == .messages, oldValue != .messages, oldValue != .edit {
-                beforeMessages = oldValue
+            if page == .edit, oldValue != .edit {
+                before = oldValue
+                messagesOver = false
             }
         }
     }
@@ -32,11 +45,17 @@ final class CardWindowModel: ObservableObject {
     /// A save or a decision of this card is on the wire.
     @Published var saving = false
     /// The revision a refused save reported; arms Save anyway.
-    @Published var changedAt: Int?
+    @Published var changedAt: Int? {
+        didSet { if changedAt == nil { theirs = [:]; showsChange = false } }
+    }
+    /// The card's stated fields as that refusal carried them.
+    @Published var theirs: [String: String] = [:]
+    /// Both versions of each field that differs are on screen.
+    @Published var showsChange = false
+    /// The cards it waited on when the form took them in.
+    var waitsAsOpened = ""
     /// The page to go back to when the form closes.
     private(set) var before: Page = .tab(.summary)
-    /// The page the Messages button goes back to.
-    private(set) var beforeMessages: Page = .tab(.summary)
     /// The tabs shown so far, for `card_window_closed`.
     private(set) var tabsSeen: Set<String> = [CardSections.Tab.summary.rawValue]
     /// What the window does with one of its keys; true where it was used.
@@ -44,11 +63,47 @@ final class CardWindowModel: ObservableObject {
 
     init(card: BoardCard) {
         id = card.id
+        self.card = card
+        messagesSeen = card.threadCount
         editor.draft = BoardDraft(card)
+        waitsAsOpened = card.linkedIds.joined(separator: "\n")
+        editor.draft.blockedBy = waitsAsOpened
         editor.seeded = Self.seedFields(editor.draft)
     }
 
-    init(id: String) { self.id = id }
+    init(id: String) {
+        self.id = id
+        var card = BoardCard()
+        card.id = id
+        self.card = card
+    }
+
+    /// The card changed on the board. A form nobody typed in follows it, so
+    /// an untouched one is never "unsaved" and never sends an old word back.
+    func take(_ card: BoardCard) {
+        guard card != self.card else { return }
+        let follows = !saving && !card.promptTruncated && !card.summaryTruncated
+            && editedFields(self.card).isEmpty
+        self.card = card
+        if follows { putBack(card) }
+    }
+
+    /// A closed card opened again with its kept words: a form nobody changed
+    /// reads the card anew.
+    func reopen(_ card: BoardCard) {
+        let untouched = editedFields(self.card).isEmpty
+        take(card)
+        if page == .edit, untouched { page = before }
+    }
+
+    /// Any word typed for this card that was not sent or saved.
+    var holdsUnsent: Bool {
+        guard !gone else { return false }
+        let typed = [message, answer, checkNote, outcomeEvidence, outcomeReason]
+        return typed.contains {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } || !lineNotes.isEmpty || !editedFields(card).isEmpty
+    }
 
     // MARK: - The draft
 
@@ -126,8 +181,28 @@ final class CardWindowModel: ObservableObject {
         if d.area != opened.area { out.append("Area") }
         if d.kind != opened.kind { out.append("Kind") }
         if d.workflow != opened.workflow { out.append("Expected specialists") }
+        if waitsChanged { out.append("Waits on") }
         if d.outcomeLoaded, d.outcome != d.outcomeAsLoaded { out.append("Benefit and success") }
         return out
+    }
+
+    /// Whether the form's list of cards it waits on is another than the one
+    /// it was opened with.
+    var waitsChanged: Bool { editor.draft.blockedBy != waitsAsOpened }
+
+    /// The fields that differ after a save the card's change turned away:
+    /// the name the form gives each, what was typed and what the card says.
+    static func differences(mine: [String: String], theirs: [String: String])
+        -> [(id: String, name: String, mine: String, theirs: String)] {
+        let names = [("title", "Title"), ("summary", "In plain words"),
+                     ("prompt", "Instructions for the agent"), ("project", "Project"),
+                     ("tool", "Assistant"), ("model", "Model"), ("effort", "Effort"),
+                     ("priority", "How soon"), ("area", "Area"), ("kind", "Kind"),
+                     ("workflow", "Expected specialists")]
+        return names.compactMap { key, name in
+            guard let theirs = theirs[key], let mine = mine[key], mine != theirs else { return nil }
+            return (key, name, mine, theirs)
+        }
     }
 
     /// The card's own words back into every box. The objective goes back to
@@ -135,6 +210,8 @@ final class CardWindowModel: ObservableObject {
     func putBack(_ live: BoardCard) {
         let was = editor.draft
         var draft = openedDraft(for: live)
+        waitsAsOpened = live.linkedIds.joined(separator: "\n")
+        draft.blockedBy = waitsAsOpened
         draft.outcomeRevision = was.outcomeRevision
         draft.outcomeLoaded = was.outcomeLoaded
         draft.outcomeAsLoaded = was.outcomeAsLoaded

@@ -4,14 +4,15 @@ import SwiftUI
 
 /// A saved card in its own window: the top row, the refusal under it and the
 /// page shown (`docs/panel-window-contract.md`, *The card window*). One page
-/// each stands in `CardSummaryTab`, `CardWorkTab`, `CardPlanTab`,
-/// `CardConversation` and `CardEditMode`.
+/// each stands in `CardSummaryTab`, `CardWorkTab`, `CardPlanTab` and
+/// `CardEditMode`; the messages beside them in `CardConversation`.
 struct CardWindowView: View {
     /// Not observed: every `client` read below is a call, never a drawn
     /// property. The board comes through `boardFeed`, the rest through `feed`.
     let client: DaemonClient
     let card: BoardCard
-    @ObservedObject var boardFeed: BoardFeed
+    /// Not observed: `feed.card` and `feed.facts` say when to draw again.
+    let boardFeed: BoardFeed
     @StateObject var feed: CardSheetFeed
     @ObservedObject var state: BoardState
     @ObservedObject var model: CardWindowModel
@@ -21,12 +22,13 @@ struct CardWindowView: View {
     let transport: (@MainActor (CardSend) async -> ActionResult)?
 
     init(client: DaemonClient, state: BoardState, card: BoardCard, model: CardWindowModel,
-         presses: LookPresses? = nil, transport: (@MainActor (CardSend) async -> ActionResult)? = nil) {
+         feed: CardSheetFeed? = nil, presses: LookPresses? = nil,
+         transport: (@MainActor (CardSend) async -> ActionResult)? = nil) {
         self.client = client
         self.card = card
         self.transport = transport
-        _boardFeed = ObservedObject(wrappedValue: client.boardFeed)
-        _feed = StateObject(wrappedValue: CardSheetFeed(client: client, cardId: card.id))
+        boardFeed = client.boardFeed
+        _feed = StateObject(wrappedValue: feed ?? CardSheetFeed(client: client, cardId: card.id))
         _state = ObservedObject(wrappedValue: state)
         _model = ObservedObject(wrappedValue: model)
         _editor = ObservedObject(wrappedValue: model.editor)
@@ -145,7 +147,19 @@ struct CardWindowView: View {
     /// What the daemon said to the last Open as GitHub issue press, in words.
     @State var issueNote = ""
 
-    @FocusState var messageFocused: Bool
+    /// How wide the window is, before the panel's own scale.
+    @State var windowWidth = CardWindowMetrics.defaultWidth
+
+    @State var messagesWidth = CardMessagesRule.stored(
+        UserDefaults.standard.object(forKey: CardMessagesRule.widthKey))
+
+    /// Where the reader of the messages is, and what holds them there.
+    @State var reader = CommReader()
+
+    @State var keeper = CommPlaceKeeper()
+
+    /// Where the window's own three buttons end; 0 where none are drawn.
+    @Environment(\.cardLightsRight) private var lightsRight
 
     @FocusState var answerFocused: Bool
 
@@ -168,7 +182,21 @@ struct CardWindowView: View {
         VStack(spacing: 0) {
             topRow
             underRow
-            page
+            HStack(spacing: 0) {
+                page
+                if messagesVisible, messagesBeside { messagesColumn }
+            }
+            .overlay(alignment: .trailing) {
+                if messagesVisible, !messagesBeside { messagesFloat }
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .onChange(of: messagesVisible, initial: true) { _, on in
+            if on { model.messagesSeenShown = true }
+            noteMessagesSeen()
+        }
+        .onReceive(reader.$atBottom) { bottom in
+            if bottom { DispatchQueue.main.async { noteMessagesSeen() } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
@@ -194,7 +222,6 @@ struct CardWindowView: View {
                 case .tab(.summary): summaryPage
                 case .tab(.work): sections(.work)
                 case .tab(.plan): sections(.plan)
-                case .messages: threadSection
                 case .edit: editPage
                 }
             }
@@ -209,7 +236,6 @@ struct CardWindowView: View {
     private var pageKey: String {
         switch model.page {
         case .tab(let tab): return tab.rawValue
-        case .messages: return "messages"
         case .edit: return "edit"
         }
     }
@@ -229,6 +255,8 @@ struct CardWindowView: View {
             slotView(narrow: narrow)
             more
         }
+        .padding(.leading, lightsRight)
+        .background(WindowDragArea())
     }
 
     private var placeLine: String {
@@ -259,8 +287,9 @@ struct CardWindowView: View {
             },
         ]) + [
             LookBarButton(id: "messages", symbol: "bubble.left.and.bubble.right",
-                          label: "Messages", isOn: model.page == .messages) {
-                model.page = model.page == .messages ? model.beforeMessages : .messages
+                          label: messagesVisible ? "Hide the messages" : "Show the messages",
+                          isOn: messagesVisible, fresh: messagesFresh) {
+                toggleMessages()
             },
         ])
     }
@@ -471,6 +500,8 @@ struct CardWindowView: View {
                 actions.cancelAsk(ask)
             } else if model.ask != nil {
                 model.ask = nil
+            } else if model.messagesOver, messagesVisible, !messagesBeside {
+                model.messagesOver = false
             } else if model.page == .edit {
                 cancelEdit()
             } else {
@@ -499,7 +530,7 @@ struct CardWindowView: View {
                    !prep.failed || !refusal.isEmpty {
                     PrepareStepLine(prep: prep, client: client, font: LookType.detail.font())
                 }
-                if !refusal.isEmpty {
+                if !refusal.isEmpty, model.changedAt == nil {
                     LookRefused(words: refusal, retry: retry(live), dismiss: dismiss(live))
                 }
                 if let at = model.changedAt { changedRow(at) }

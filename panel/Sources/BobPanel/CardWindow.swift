@@ -11,69 +11,25 @@ enum CardWindowMetrics {
     static let defaultHeight: CGFloat = 760
 }
 
-/// Which card the window draws, set by the controller from the value
-/// `$editing` emitted. Never `state.editing` itself: that publishes on
-/// `willSet`, and the first open builds the window *inside* that emission, so
-/// a root reading `state.editing` drew the old nil and missed the change —
-/// a dark window until it was closed and opened again.
-@MainActor
-final class CardWindowTarget: ObservableObject {
-    @Published var id: String?
-    init(_ id: String? = nil) { self.id = id }
-}
-
-/// The card screen's root view inside its own window.
-///
-/// It derives *everything* from what it is handed — `shown` says which card
-/// is open (or `BoardState.newCard` for the composer) and the snapshot says
-/// what that card currently holds — so retargeting the window at another
-/// card, and every live update inside it, is SwiftUI's job. The controller
-/// only ever orders the window around; it never re-hosts a view. Until the
-/// card is on the board it has a loading line, never a blank window.
+/// The new-card form inside its own window.
 struct CardWindowRoot: View {
-    /// The board through its own feed; this root never observes the client,
-    /// so an idle frame redraws neither it nor the page.
     let client: DaemonClient
-    @ObservedObject var boardFeed: BoardFeed
-    @ObservedObject var state: BoardState
-    @ObservedObject var shown: CardWindowTarget
+    let state: BoardState
     @StateObject private var feed: CardSheetFeed
 
-    init(client: DaemonClient, state: BoardState, shown: CardWindowTarget? = nil) {
+    init(client: DaemonClient, state: BoardState) {
         self.client = client
-        _boardFeed = ObservedObject(wrappedValue: client.boardFeed)
-        _state = ObservedObject(wrappedValue: state)
-        _shown = ObservedObject(wrappedValue: shown ?? CardWindowTarget(state.editing))
+        self.state = state
         _feed = StateObject(wrappedValue: CardSheetFeed(client: client, cardId: nil))
     }
 
-    static let loadingText = "Opening the card\u{2026}"
-
-    private var card: BoardCard? {
-        boardFeed.board.cards.first { $0.id == shown.id }
-    }
-
     var body: some View {
-        Group {
-            if shown.id == BoardState.newCard {
-                BoardCardSheet(client: client, state: state, feed: feed)
-            } else if let card, let model = state.cardModel, model.id == card.id {
-                CardWindowView(client: client, state: state, card: card, model: model)
-                    // Another card is another view: nothing of the last one's
-                    // pages stays.
-                    .id(ObjectIdentifier(model))
-            } else {
-                // Not on the board yet (the first read still landing), or the
-                // frame between closing and ordering out: say so, and move.
-                LoadingLine(text: Self.loadingText, font: Theme.mono(13))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
-        // A press held in this window shows its Undo here as well.
-        .overlay(alignment: .bottom) { WindowToast(card: shown.id) }
-        .preferredColorScheme(.dark)
+        BoardCardSheet(client: client, state: state, feed: feed)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bg)
+            // A press held here shows its Undo here as well.
+            .overlay(alignment: .bottom) { WindowToast(card: BoardState.newCard) }
+            .preferredColorScheme(.dark)
     }
 }
 
@@ -85,14 +41,11 @@ final class CardWindowFront: ObservableObject {
     @Published var id: String?
 }
 
-/// The one card window, and the only thing that opens or closes it.
+/// The new-card form's one window. An open card has a window of its own
+/// (`CardWindows`).
 ///
-/// **One window, reused.** `BoardState.editing` is the single "what is open"
-/// slot and this follows it: non-nil presents (creating the window the first
-/// time, retitling and bringing it forward after that), nil orders it out.
-/// Opening a second card while one is up therefore swaps the content of the
-/// same `NSWindow` — there is never a second one, and no per-window draft
-/// state to diverge.
+/// **One window, reused**, following `BoardState.editing`: set presents
+/// (creating the window the first time), nil orders it out.
 ///
 /// **Every close lands in `BoardState.closeEditor()`**, which is where the
 /// draft and the staged file copies are **banked or discarded** — a composer
@@ -119,10 +72,6 @@ final class CardWindowController: NSObject, NSWindowDelegate {
     /// The scaled host wrapping the card's SwiftUI tree. Nil until the
     /// window exists.
     private var scaleHost: ScaleHostView?
-    /// What the root draws, set from the emitted value before the window is
-    /// built or ordered (`CardWindowTarget`).
-    let shown = CardWindowTarget()
-
     /// Called when the card window's occlusion changes, so the delegate can
     /// recompute the panel-or-card `visible`/`boardOpen` gate.
     var onOcclusionChange: (() -> Void)?
@@ -161,32 +110,15 @@ final class CardWindowController: NSObject, NSWindowDelegate {
 
     private func apply(_ target: String?) {
         guard !isClosing else { return }
-        guard let target else {
-            close()
-            return
-        }
-        present(target)
+        if target == nil { close() } else { present() }
     }
 
-    private func present(_ target: String?) {
-        shown.id = target
+    private func present() {
         let win = ensureWindow()
-        win.title = title(for: target)
-        // A card's own row carries its name; the system's title stands only
-        // over the new-card form.
-        win.titleVisibility = target == BoardState.newCard ? .visible : .hidden
-        if win.isKeyWindow { CardWindowFront.shared.id = target }
         if win.isMiniaturized { win.deminiaturize(nil) }
         if !placed { placeCentred(win) } else { reclamp(win) }
         placed = true
         if ordersOnScreen { win.makeKeyAndOrderFront(nil) }
-    }
-
-    private func title(for target: String?) -> String {
-        guard let target, target != BoardState.newCard else { return "New Card" }
-        let live = client.snapshot.board.cards.first { $0.id == target }
-        let name = live?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "Card" : name
     }
 
     @discardableResult
@@ -199,14 +131,15 @@ final class CardWindowController: NSObject, NSWindowDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
         win.identifier = NSUserInterfaceItemIdentifier("bob-card")
+        win.title = "New Card"
         let hosting = NSHostingView(
-            rootView: CardWindowRoot(client: client, state: state, shown: shown).signalLook(client))
+            rootView: CardWindowRoot(client: client, state: state).signalLook(client))
         let host = ScaleHostView(hosting: hosting)
         scaleHost = host
         win.contentView = host
         win.delegate = self
         win.level = .normal
-        // The red button puts it away; the object is reused for the next card.
+        // The red button puts it away; the object is reused for the next form.
         win.isReleasedWhenClosed = false
         let factor = PanelScale.factor(client.context.settings.panelScale)
         host.factor = factor
@@ -283,9 +216,6 @@ final class CardWindowController: NSObject, NSWindowDelegate {
     /// The card window is the key window, so nothing typed anywhere is triage.
     var isKey: Bool { window?.isKeyWindow == true }
 
-    /// The card in front, for the File menu's Edit Card and Save.
-    var frontCard: CardWindowModel? { isKey ? state.cardModel : nil }
-
     /// Anyone able to see it — the second half of the SSE `visible` gate.
     var isVisiblyOnScreen: Bool {
         guard let window, window.isVisible else { return false }
@@ -343,7 +273,7 @@ final class CardWindowController: NSObject, NSWindowDelegate {
         let wasClosing = isClosing
         isClosing = true
         state.closeEditor()
-        CardWindowFront.shared.id = nil
+        if CardWindowFront.shared.id == BoardState.newCard { CardWindowFront.shared.id = nil }
         isClosing = wasClosing
         onOcclusionChange?()
     }
@@ -355,12 +285,12 @@ final class CardWindowController: NSObject, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: System.Notification) {
         _ = notification
-        CardWindowFront.shared.id = shown.id
+        CardWindowFront.shared.id = BoardState.newCard
     }
 
     func windowDidResignKey(_ notification: System.Notification) {
         _ = notification
-        CardWindowFront.shared.id = nil
+        if CardWindowFront.shared.id == BoardState.newCard { CardWindowFront.shared.id = nil }
     }
 
     func windowDidMiniaturize(_ notification: System.Notification) {

@@ -6,7 +6,7 @@ extension CardWindowView {
     var editPage: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 18) {
-                editWords.frame(minWidth: 420)
+                editWords.frame(minWidth: 462)
                 editChoices.frame(width: 340)
             }
             VStack(alignment: .leading, spacing: 18) {
@@ -45,19 +45,20 @@ extension CardWindowView {
                 .disabled(editor.draft.promptTruncated)
             if let live {
                 VStack(alignment: .leading, spacing: 5) {
+                    LookFormLabel("Waits on")
+                    DependencyEditor(
+                        selected: $editor.draft.blockedBy, root: live.root,
+                        cards: board.cards, selfId: live.id, resolved: live.dependencies,
+                        emptyNote: "Waits on nothing.",
+                        canAdd: live.column != BoardColumn.done.rawValue,
+                        onOpen: { openWaited($0) }, drafted: true)
+                }
+                VStack(alignment: .leading, spacing: 5) {
                     LookFormLabel("Benefit and success")
                     OutcomeEditor(client: client, state: state, model: model, card: live,
                                   part: .objective)
                 }
-                VStack(alignment: .leading, spacing: 5) {
-                    LookFormLabel("Waits on")
-                    dependenciesSection
-                }
             }
-            LookField("Expected specialists", text: $editor.draft.workflow,
-                      hint: "One per line, in the order this card can still run them. "
-                        + "This declares the plan; it does not claim anybody ran.",
-                      many: true, mono: true, dictates: dictates)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -99,6 +100,10 @@ extension CardWindowView {
                                      choice: $editor.draft.kind)
                     }
                 }
+                LookField("Expected specialists", text: $editor.draft.workflow,
+                          hint: "One per line, in the order this card can still run them. "
+                            + "This declares the plan; it does not claim anybody ran.",
+                          many: true, mono: true, dictates: dictates)
                 Text("Delete is in the \u{22EF} menu, and asks once.")
                     .lookFont(.fine)
                     .foregroundStyle(Look.muted)
@@ -259,6 +264,7 @@ extension CardWindowView {
             // The objective rides only once it is loaded: sending the draft's
             // empty defaults would wipe it.
             fields.merge(draft.objectiveFields()) { _, new in new }
+            if model.waitsChanged { fields["blocked_by"] = draft.blockedBy }
             fields["expected_revision"] = String(expecting ?? draft.revision)
             var result = await client.outcomeWrite(action: "board_update", cardId: id,
                                                    fields: fields)
@@ -272,12 +278,14 @@ extension CardWindowView {
             if result.isCardChangedRefusal {
                 state.refuse(id, result.detail)
                 model.changedAt = result.currentRevision
+                model.theirs = result.currentFields ?? [:]
             } else if result.ok, let revision = result.revision {
                 model.editor.draft.outcomeRevision = revision
                 model.editor.draft.outcomeAsLoaded = model.editor.draft.outcome
                 if let card = result.cardRevision { model.editor.draft.revision = card }
                 // What was sent is the new ground to compare with.
                 model.editor.seeded = CardWindowModel.seedFields(draft)
+                model.waitsAsOpened = draft.blockedBy
                 model.changedAt = nil
                 state.clearRefusal(id)
                 await client.refresh()
@@ -291,12 +299,59 @@ extension CardWindowView {
     }
 
     /// The way out of a refused Save, drawn only where the daemon raised it.
+    /// Every typed word stands; both versions are shown on asking.
+    @ViewBuilder
     func changedRow(_ at: Int) -> some View {
-        HStack(spacing: 8) {
-            LookVerbButton(verb: LookVerb(id: "saveAnyway", title: "Save anyway",
-                                          role: .outlined) { save(expecting: at) })
-            LookVerbButton(verb: LookVerb(id: "leaveIt", title: "Leave it",
-                                          role: .quiet) { model.changedAt = nil })
+        let differs = CardWindowModel.differences(
+            mine: CardWindowModel.seedFields(editor.draft), theirs: model.theirs)
+        VStack(alignment: .leading, spacing: 8) {
+            LookBanner(tone: .warning, title: "This card changed while you were editing",
+                       detail: refusal,
+                       verb: LookVerb(id: "saveAnyway", title: "Save anyway",
+                                      role: .outlined) { save(expecting: at) },
+                       second: differs.isEmpty
+                        ? LookVerb(id: "leaveIt", title: "Leave it", role: .quiet) {
+                            model.changedAt = nil
+                            state.clearRefusal(card.id)
+                        }
+                        : LookVerb(id: "showChange",
+                                   title: model.showsChange ? "Hide the change"
+                                    : "Show the change", role: .quiet) {
+                            model.showsChange.toggle()
+                        })
+            if model.showsChange {
+                LookCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(differs, id: \.id) { field in
+                            VStack(alignment: .leading, spacing: 4) {
+                                LookFormLabel(field.name)
+                                version("Yours", field.mine)
+                                version("The card", field.theirs)
+                            }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private func version(_ whose: String, _ words: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(whose)
+                .lookFont(.fine, .semibold)
+                .foregroundStyle(Look.muted)
+                .frame(width: 62, alignment: .leading)
+            Text(words.isEmpty ? "nothing" : words)
+                .lookFont(.detail)
+                .foregroundStyle(words.isEmpty ? Look.muted : Look.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    func openWaited(_ id: String) {
+        guard let other = board.cards.first(where: { $0.id == id }) else { return }
+        state.openEditor(other, client: client)
     }
 }

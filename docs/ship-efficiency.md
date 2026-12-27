@@ -716,6 +716,7 @@ against the tree on that date; the digests are the bound, the counts a reading.
 | `7e3c27c40067` | Phone sheets, detents, the terminal cover, the 4s/8s cadence | `docs/context-host.md` | 129 → 145 |
 | `3bc874381db8` | The LAN door and the relay are two sea | `docs/context-host.md` | 175 → 211 |
 | `64bda82b7bfb` | BoardCardSheet is one surface for re | `docs/context-panel.md` | 210 → 249 |
+| `3fc05a2f95b4` | The Kanban **board** is ordinary SwiftUI | `CLAUDE.md` | 81 → 80 |
 | `b79ba37518fe` | The composer is the same view with `card | `docs/context-panel.md` | 90 → 91 |
 | `dbcfa3643416` | **The return leg** — a card *arriving* i | `docs/context-board.md` | 116 → 114 |
 | `3a2cc71a589f` | Prepare writes a card's fields from plain words | `docs/context-panel.md` (the Codex helper model, 22 Sep 2026) | 554 → 554 |

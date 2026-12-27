@@ -286,7 +286,7 @@ extension CollaborationTests {
         // Quiet on what these checks read: the detail, the editor, the reveal.
         func settle() {
             XCTAssertTrue(PumpWait.quiet(host: host, hold: 0.05) {
-                ["\(keys.detailOpen)", board.editing ?? "", "\(board.revealRequest?.seq ?? -1)"]
+                ["\(keys.detailOpen)", "\(board.openCards)", "\(board.revealRequest?.seq ?? -1)"]
             }, "the panel never held still")
         }
         settle()
@@ -296,7 +296,7 @@ extension CollaborationTests {
         settle()
         XCTAssertTrue(keys.detailOpen, "Precondition: a selected fleet agent covers the board")
         let target = client.snapshot.board.cards[0]
-        board.editing = target.id
+        board.openEditor(target, client: client)
         let sheet = CardWindowView(
             client: client, state: board, card: target,
             model: CardWindowModel(card: target))
@@ -318,10 +318,10 @@ extension CollaborationTests {
         // Execute both production handlers: the map control and its saved-card callback,
         // delivered to the mounted PanelView's canonical showCard path.
         XCTAssertNil(CollaborationControls.openCard(link, client: client, onCard: sheet.showCollaborationCard))
-        XCTAssertTrue(PumpWait.until { fronts == 1 && !keys.detailOpen && board.editing == nil },
+        XCTAssertTrue(PumpWait.until { fronts == 1 && !keys.detailOpen && board.openCards.isEmpty },
                       "the destination board never opened")
         settle()
-        XCTAssertNil(board.editing)
+        XCTAssertTrue(board.openCards.isEmpty)
         XCTAssertEqual(board.revealRequest?.id, target.id)
         XCTAssertEqual(fronts, 1)
         XCTAssertTrue(window.isVisible)
@@ -331,18 +331,18 @@ extension CollaborationTests {
         XCTAssertFalse(keys.detailOpen, "The open's next snapshot must not re-aim over the card")
         // Neither a stale project root nor a removed destination can close the editor or front the panel.
         let sequence = board.revealRequest?.seq
-        board.editing = target.id
+        board.openEditor(target, client: client)
         client.snapshot.board.cards[0].root = "/other"
         sheet.showCollaborationCard(target)
         NotificationCenter.default.post(name: .panelShowCard, object: target)
         settle()
-        XCTAssertEqual(board.editing, target.id)
+        XCTAssertTrue(board.isOpen(target.id))
         XCTAssertEqual(board.revealRequest?.seq, sequence)
         XCTAssertEqual(fronts, 1)
         client.snapshot.board.cards = []
         sheet.showCollaborationCard(target)
         settle()
-        XCTAssertEqual(board.editing, target.id)
+        XCTAssertTrue(board.isOpen(target.id))
         XCTAssertEqual(fronts, 1)
         XCTAssertFalse(CollaborationRequestSpy.seen.contains { $0.hasPrefix("POST ") },
                        "Navigation through real detail surfaces must never send an action")

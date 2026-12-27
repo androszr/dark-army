@@ -115,8 +115,7 @@ def test_the_panel_sheet_forks_on_one_named_predicate():
 
 
 @pytest.mark.parametrize("words", [
-    "Send a message to the session working this card",
-    "Send a message",
+    "Say something to this assistant",
     "Typed straight onto that terminal's input line",
 ])
 def test_the_panels_message_box_names_what_it_does(words):
@@ -124,8 +123,7 @@ def test_the_panels_message_box_names_what_it_does(words):
 
 
 @pytest.mark.parametrize("words", [
-    "Ask about this card",
-    "Ask — starts a helper session",
+    "Ask a question about this card",
     "Answered by a helper session, not by whoever is ",
 ])
 def test_the_panels_ask_box_still_names_what_it_does(words):

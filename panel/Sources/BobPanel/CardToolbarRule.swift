@@ -8,7 +8,7 @@ import Foundation
 enum CardToolbarRule {
     /// What the window shows under its top row.
     enum Page: Equatable {
-        case tab(CardSections.Tab), messages, edit
+        case tab(CardSections.Tab), edit
     }
 
     /// The one place each section of a card is drawn.
