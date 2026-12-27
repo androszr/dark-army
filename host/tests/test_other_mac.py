@@ -53,7 +53,8 @@ swift_command = lambda kind, build, only, udid, real=swift_command: \\
 SWIFT = r"""echo "$*" >> "$HOME/swift-said"
 if [ -e "$HOME/pull" ]; then touch "$HOME/cable-out"; sleep 0.4; fi
 if [ "$1" = panel ]; then
-  [ ! -e "$HOME/broken" ] && [ ! -e "$4/spoilt" ]; exit; fi
+  [ ! -e "$HOME/broken" ] || echo "/x/A.swift:3:5: error: no such thing"
+  [ ! -e "$HOME/broken" ] && [ ! -e "$HOME/no-net" ] && [ ! -e "$4/spoilt" ]; exit; fi
 say() { echo "Test Case '-[BobPhoneTests.ArmTests $1]' started."
         [ "$2" != skipped ] || echo "x.swift:1: -[BobPhoneTests.ArmTests $1] : Test skipped - $3"
         echo "Test Case '-[BobPhoneTests.ArmTests $1]' $2 (0.1 seconds)."; }
@@ -255,7 +256,7 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
         kinds={"cards": True, "panel": True, "phone": True})]}))
     here = root / "bin"
     monkeypatch.setenv("PATH", "%s:%s" % (here, os.environ["PATH"]))
-    marks = [home / n for n in ("red", "blind", "broken", "pull", "flat", "cable-out")]
+    marks = [home / n for n in ("red", "blind", "broken", "no-net", "pull", "flat", "cable-out")]
 
     def run(kind="panel", swift_here="exit 1", there=()):
         for mark in marks:
@@ -284,6 +285,11 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     (repo / "info").mkdir(exist_ok=True)
     (repo / "info/attributes").write_text("* filter=x\n")
     _git(repo, "config", "filter.x.smudge", "sed s/a/b/")
+    # And a word that sends git to settings elsewhere, which start a program.
+    shutil.copytree(repo, home / "planted", dirs_exist_ok=True)
+    _git(home / "planted", "config", "core.fsmonitor", "touch %s; false" % (home / "ran"))
+    _git(home / "planted", "config", "filter.x.smudge", "touch %s; cat" % (home / "ran"))
+    (repo / "commondir").write_text(str(home / "planted"))
     same = (kept / "tools/panel_tests.py").stat().st_mtime_ns
     # The cable is pulled out meanwhile: the run goes on, and so does the machine.
     code, out, err = run("phone", there=["pull"])
@@ -302,23 +308,40 @@ def test_swift_a_run_goes_there_and_a_few_red_ones_run_again_in_this_line(
     assert code == 0 and "1 failed on the other Mac and 1 could" in err
     assert out[-2].startswith("suite lock: tested on the other Mac: commit ")
     assert out[-1].startswith("Executed 4 tests, with 1 tests skipped and 0 failures in ")
-    # A build folder an earlier run broke is made anew. Code that does not
-    # compile runs here, and the machine rests for nothing.
-    (kept.parent / "panel/spoilt").write_text("")
-    assert run()[0] == 0 and not (kept.parent / "panel/spoilt").exists()
+    # A build folder whose last build was cut off is made anew. Code that does
+    # not compile comes back at once: its folder stays, and nothing rests.
+    build = kept.parent / "panel"
+    assert not (home / "ran").exists() and not (build / machine_runner.BUILDING).exists()
+    for name in ("spoilt", machine_runner.BUILDING):
+        (build / name).write_text("")
+    assert run()[0] == 0 and not (build / "spoilt").exists()
+    (build / "good").write_text("")
     code, out, err = run(there=["broken"])
     state = om.link.read_state(folder)[ID]
     assert code and "did not compile there" in err
     assert (state["rest_until"], state["swift_rest"]) == (0, {})
+    assert (build / "good").exists() and not (build / machine_runner.BUILDING).exists()
+    # Any other end before a test began is that Mac's: this kind rests there.
+    code, out, err = run(there=["no-net"])
+    state = om.link.read_state(folder)[ID]
+    assert code and "did not start there" in err and list(state["swift_rest"]) == ["panel"]
+    om.link.change_state(folder, ID, lambda s: s.update(swift_rest={}))
     said({"ready": True, "have": ""}, _done(
         code=1, failed=1, passed=3, unrun=[], names=["BobPanelTests.BoardTests/testA"]))
     assert run()[0] == 1
     assert [(r["kind"], r["result"], r["why_here"]) for r in
             _rows(folder, "test-machine-runs.jsonl")] == [
         ("phone", "passed", ""), ("panel", "passed", ""), ("panel", "passed", ""),
-        ("panel", "nothing", "unclear"), ("panel", "failed", "unclear"), ("panel", "failed", "")]
+        *[("panel", "nothing", "unclear"), ("panel", "failed", "unclear")] * 2,
+        ("panel", "failed", "")]
     # The few count for the card as the whole run they stand for.
-    assert [r.get("suite") for r in _rows(folder, tool.RECORD_NAME)[-2:]] == ["panel"] * 2
+    last = _rows(folder, tool.RECORD_NAME)[-1]
+    assert (last["suite"], last["few"]) == ("panel", True)
+    held = [{}]
+    monkeypatch.setattr(tool, "going_places", lambda _: dict(enumerate(held)))
+    monkeypatch.setattr(tool, "holder_kind", lambda _: "phone")
+    assert [om.would_wait(tool, folder / "l", k) for k in ("cards", "panel", "phone")] \
+        == [False, True, True]
     om.link.rest(folder, ID, "unclear", "panel")
     state = om.link.read_state(folder)[ID]
     ready = om.link.read_list(folder)[0]
@@ -749,7 +772,12 @@ def test_prepare_and_the_trial_prove_a_new_machine(ground, away, tmp_path, monke
     assert om.link.read_slots(lock, ID) == [] and om.link.read_slots(lock, ID, True)
     for fd in held:
         os.close(fd)
-    assert om.prepare(folder, lock, ID, []) == 0
+    # What is left of a copy of the project is no copy: Prepare makes it anew.
+    broken = home / ".dark-army-tests.noindex/repo.git"
+    (broken / "refs").mkdir(parents=True)
+    (broken / "objects").symlink_to(mine)
+    assert om.prepare(folder, lock, ID, []) == 0 and not (broken / "objects").is_symlink()
+    assert list(mine.iterdir())
     assert json.loads(capfd.readouterr().out.splitlines()[-1]) == {"ok": True, "words": "Prepared"}
     assert os.readlink(home / ".dark-army-tests") == ".dark-army-tests.noindex"
     assert om.trial(folder, folder / "l", ID, []) == 0

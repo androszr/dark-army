@@ -461,7 +461,8 @@ def write_holder(fd: int, label: str, front: bool = False, short: bool = False,
                  kind: str = "") -> None:
     info = {"pid": os.getpid(), "label": label, "kind": kind,
             "since": int(time.time()), "began": time.time(), "cwd": os.getcwd(),
-            "slowable": True}  # this copy leaves slowed time out of its limits
+            "slowable": True,  # this copy leaves slowed time out of its limits
+            **SAYS}
     if front:
         info["front"] = True  # read by the next front waiter; absent is ordinary
     if short:
@@ -498,6 +499,10 @@ class _Left(Exception):
     """A waiter was told to stop waiting."""
 
 
+#: What this run's holder line and ticket also say: `use`, by `use_of`.
+SAYS: dict = {}
+
+
 class Ticket:
     """One waiter's place: a file it holds an exclusive flock on for as long
     as it waits. It is made under a dot name and renamed once locked, so
@@ -525,7 +530,7 @@ class Ticket:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX)
             os.write(fd, json.dumps(
-                {"kind": self.kind, "cwd": _cwd()}).encode("utf-8"))
+                {"kind": self.kind, "cwd": _cwd(), **SAYS}).encode("utf-8"))
             os.rename(str(hidden), str(self.folder / self.name))
         except OSError:
             os.close(fd)
@@ -1370,6 +1375,16 @@ def kind_of(command: "List[str]") -> str:
     return found[0] if len(found) == 1 else ""
 
 
+def use_of(command: "List[str]") -> str:
+    """`review`, `tests` or `build`: what a run is for, for the page that says
+    why it is here."""
+    text = " ".join(command)
+    if for_review():
+        return "review"
+    return "tests" if kind_of(command) == "host" or is_phone_test(command) \
+        or "panel_tests.py" in text or "swift test" in text else "build"
+
+
 def is_phone_test(command: "List[str]") -> bool:
     return bool(XCODEBUILD_TEST.search(" ".join(command)))
 
@@ -1964,10 +1979,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         return EXIT_REFUSED
     away = None if args.front else _elsewhere(command, label, args, path, at)
     asked = command  # what the card's allowance, its place and its row go by
+    SAYS["use"] = use_of(command)
+    few = {}
     if away is not None and away.code is not None:
         return away.code
     if away is not None and getattr(away, "instead", None):
-        command = away.instead
+        command, few = away.instead, {"few": True}  # no whole suite was timed here
     build, short = "", False
     if phone and only_builds(command):
         short = not overran(path)
@@ -1978,8 +1995,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_REFUSED
         folder = run_folder(command)
         try:
-            return take_turn(command, None, label, args, path, at, 0.0, False, build, folder,
-                             asked=asked)
+            code = take_turn(command, None, label, args, path, at, 0.0, False, build, folder,
+                             line=few, asked=asked)
+            return _ran_here(away, code, 0.0) if few else code
         finally:
             if folder is not None:
                 folder.remove()
@@ -1998,8 +2016,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         def line() -> dict:
             """What an ordinary run that joined the line writes on its row."""
             if not (key and mark):
-                return {}
-            found = {"key": key, "joined": mark["joined"]}
+                return dict(few)
+            found = {**few, "key": key, "joined": mark["joined"]}
             if away is not None:
                 found["elsewhere_why"] = away.why
             if back is not None:

@@ -127,7 +127,12 @@ WORDS = {
     "signed_out": "nobody is signed in on its screen", "busy": "it is busy",
     "secret_file": "a new file here looks like a key or a password",
     "lost": "the connection was lost",
-    "not_built": "the code did not compile there", "unclear": "its answer was not clear"}
+    "not_built": "the code did not compile there",
+    "not_started": "its tests did not start there", "unclear": "its answer was not clear"}
+
+
+#: Words of a Swift run only; on record and on the page both are `unclear`.
+SWIFT_ONLY = ("not_built", "not_started")
 
 
 class Nothing(Exception):
@@ -340,7 +345,7 @@ class Talk:
                 raise Nothing("lost")
             if "no" in got:
                 why = got["no"]
-                raise Nothing(why if why in link.WHY_HERE or why in ("tools", "not_built") else "unclear")
+                raise Nothing(why if why in (*link.WHY_HERE, *SWIFT_ONLY, "tools") else "unclear")
             return got
 
     def first(self, told=None, wait=None) -> dict:
@@ -497,12 +502,12 @@ def send(folder: Path, lock: Path, kind: str, copy_of, line: dict, asleep=(),
             # Code that does not compile says nothing about the machine.
             if why != "not_built" and (swift or why != "not_ready"
                                        or not _asks_other_tools(copy, state)):
-                link.rest(folder, machine["id"], why, kind)
+                link.rest(folder, machine["id"], "unclear" if why in SWIFT_ONLY else why, kind)
             if nothing.started:
                 link.add_row(folder, machine=machine["id"], kind=kind,
                              card=line.get("card", ""), commit=copy.commit,
                              seconds=int(time.time() - slot["since"]),
-                             why_here="unclear" if why == "not_built" else why)
+                             why_here="unclear" if why in SWIFT_ONLY else why)
                 raise
             continue
         finally:
@@ -658,10 +663,13 @@ def _runtime_here() -> str:
 
 
 def would_wait(tool, path: Path, kind: str = "cards") -> bool:
-    """Whether a run of this kind would stand in the line here now."""
+    """Whether a run of this kind would stand in the line here now. An iPhone run
+    never goes beside another."""
     mine = kind if kind in link.SWIFT_KINDS else "host"
     going = tool.going_places(path)
-    if len(going) > 1 or any(tool.holder_kind(i) in (mine, "") for i in going.values()):
+    if len(going) > 1 or going and kind == "phone" or any(
+            tool.holder_kind(i) in (mine, "", *(["phone"] if kind == "panel" else []))
+            for i in going.values()):
         return True
     try:
         return bool(os.listdir(str(path) + ".queue"))
@@ -704,6 +712,10 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
     kind, swift = run["kind"], None
     if kind in link.SWIFT_KINDS:  # nothing is asked of Xcode for a kind that is off
         if not any(m["on"] and m["kinds"][kind] for m in link.read_list(folder)):
+            return None
+        known = _known(root, kind)  # a misspelled class is told here, at once
+        if not all(known("*Tests." + o if kind == "panel" else o.replace("/", ".", 1).split("/")[0])
+                   for o in run["only"] if kind == "panel" or "/" in o):
             return None
         swift = _swift_head(run)
         if not swift["xcode"] or not all(swift.get("phone", ["-"])):
@@ -803,7 +815,7 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
             left()
             return went
         words = WORDS.get(str(nothing), str(nothing))
-        went.why = "unclear" if str(nothing) == "not_built" else str(nothing)
+        went.why = "unclear" if str(nothing) in SWIFT_ONLY else str(nothing)
         went.tried = nothing.started
         if "machine" in more:  # it answered, and its answer settled nothing
             link.add_row(folder, machine=more["machine"], kind=kind, card=card,

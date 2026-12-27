@@ -292,7 +292,7 @@ struct TestMachinesPage: View {
                 .lookFont(.detail, .semibold).foregroundStyle(Look.muted)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 Text("\(TestMachineWords.capital(TestMachineWords.kind(row.kind))): "
-                     + TestMachineWords.stays(row.why, name(row.machine)))
+                     + TestMachineWords.stays(row.why, name(row.machine), until: row.until))
                     .lookFont(.body).foregroundStyle(Look.text)
                     .fixedSize(horizontal: false, vertical: true)
             }

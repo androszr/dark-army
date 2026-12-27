@@ -50,8 +50,10 @@ run with limits of its own and every other command stay here.
    for the merge below. Nothing is written in the real repository.
 3. There the code is checked out anew, its ids are compared before and after,
    the tree's id is worked out from the files on the disk too, and the folder is
-   removed. Before each fetch the copy of the project gets our own git settings
-   again, without attributes, filters, hooks or replaced commits. Closing the connection ends everything there.
+   removed. Before the first git command, and again before the fetch, the copy of
+   the project gets our own settings and loses everything else git would read at
+   its top. A copy that has lost a part, or holds a link, takes no run; Prepare
+   always makes it anew. Closing the connection ends everything there.
    The code and its tests have the ordinary umask (022) inside a folder that is
    the login's alone (0700). Their environment is small and switches
    nothing off that a test looks at, analytics included: a test keeps its state in
@@ -102,9 +104,14 @@ names of classes; the words run there are the runner's own.
   as skipped.
 - A crash, a test that began and never ended, a test bundle or an asked class of
   which nothing began, or no clear total is no answer.
-- A build that fails with the kept folder is made once more from nothing. Failing
-  again it is the code's: the run happens here and the machine does not rest.
-  Any other Swift answer that proves nothing rests this kind alone.
+- While it is built a build folder holds a mark. Still there, that build was cut
+  off, and the folder is made anew before the next one.
+- Code that does not compile there runs here at once, and the machine does not
+  rest. Any other end before a test began (a package that did not load, a test
+  host that did not start), and any other answer that proves nothing, rests this
+  kind alone (`swift_rest`); the page says until when.
+- A run ends 30 minutes after its program began there, before this Mac stops
+  waiting. A class nobody has stays here and is told here.
 - Their times are kept apart (`swift_times`) and never reach the limit on tests.
 
 **The build folder is kept there**, one a kind (`swift/panel`, `swift/phone`), with
@@ -192,6 +199,11 @@ whether the Mac stays awake (`stays_awake`).
 Every figure in the section is rounded and stays until it has moved a whole
 step, and is shown at most every 30 s, so a quiet machine resends nothing. No age
 is in it; `old_since` appears once, after three missing readings.
+
+`here.stays` says why a run is on this Mac while another is free, in a closed word
+with an end time where there is one. Holder lines and tickets say what a run is for
+(`use`). When no reason is certain it says none. `here.line` names at most 20 runs;
+`waiting` counts them all.
 
 ## Prepare and a change of identity
 

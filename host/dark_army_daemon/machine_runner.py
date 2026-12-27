@@ -43,8 +43,11 @@ GIT = "/usr/bin/git"
 MOST_BYTES = 500 * 1024 * 1024
 #: Free gigabytes a run needs, and a preparation.
 RUN_GB, PREPARE_GB = 10, 20
-#: A Swift run compiles first, from nothing the first time.
-SWIFT_LIMIT = 1800
+#: A run ends this long after its program began here, tests, compiling and all:
+#: before the other side stops waiting (`other_mac.MOST`).
+RUN_MOST = 1800.0
+#: In a build folder while it is built. Still there, that build was cut off.
+BUILDING = "dark-army-building"
 KINDS = ("host", "panel", "phone")
 #: How long a run waits for a clearing that goes on.
 ROOM_WAIT = 10.0
@@ -78,6 +81,8 @@ _STRANGE = re.compile(r"^panel tests: (?:not in the list: |ran \d+ times: |the b
 #: One that died in the middle has its open tests named; any other has not.
 _DIED = re.compile(r"^panel tests: process \d+ ended with code (?!1$)(?!.* before its last test$)")
 _BEGAN = re.compile(r"^Test Case '-\[(\S+) (\S+)\]' (started|passed|failed|skipped)")
+_UNCOMPILED = re.compile(r"\.(?:swift|metal|m|mm|c|cpp|h):\d+:\d+: (?:fatal )?error: "
+                         r"|^Undefined symbols|: error: link command failed")
 _GOES = re.compile(r"^panel tests: \d+ tests in \d+ processes")
 _OF = re.compile(r"^panel tests: (\d+) of (\d+) after ")
 _EXECUTED = re.compile(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?")
@@ -165,26 +170,12 @@ def git(*args: str, **kwargs) -> str:
     return done.stdout.decode("utf-8", "replace").strip()
 
 
-#: All the settings the copy of the project has.
-CONFIG = """[core]
-\trepositoryformatversion = 0
-\tfilemode = true
-\tbare = true
-\tignorecase = true
-\tprecomposeunicode = true
-[gc]
-\tauto = 0
-"""
-
-
-def plain_repo() -> None:
-    """Our own settings again, and none of what else changes how git reads a
-    commit: an earlier run's tests could write there."""
-    base = home().resolve()
-    for parts in (("info",), ("hooks",), ("config.worktree",), ("refs", "replace"),
-                  ("objects", "info", "alternates")):
-        machine_watch.remove(base, "repo.git", *parts)
-    machine_watch.write_new(base / "repo.git", "config", CONFIG)
+def new_repo(base: Path) -> None:
+    machine_watch.remove(base, "repo.git")
+    subprocess.run([GIT, "init", "-q", "--bare", str(base / "repo.git")], check=True,
+                   env=git_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not machine_watch.plain_repo(base):
+        raise Stop("not_ready")
 
 
 def tree_of(folder: Path) -> str:
@@ -439,7 +430,8 @@ def swift_command(kind: str, build: Path, only: list, udid: str) -> str:
 def ready(head: dict) -> None:
     """Raise the word for why not, in the order that is cheapest to put right."""
     base = home()
-    if not (base / "repo.git").is_dir() or (base / "repo.git").is_symlink() or not os.access(str(base / ".venv/bin/pytest"), os.X_OK):
+    if not machine_watch.plain_repo(base.resolve()) \
+            or not os.access(str(base / ".venv/bin/pytest"), os.X_OK):
         raise Stop("not_ready")
     machine_watch.real_folder(base.resolve(), "runs")
     going = sweep()
@@ -483,7 +475,8 @@ def receive(ear: Ear, folder: Path, ref: str) -> None:
         raise Stop("unclear")
     path = folder / "in.bundle"
     ear.into(path, size)
-    plain_repo()
+    if not machine_watch.plain_repo(home().resolve()):
+        raise Stop("not_ready")
     git("fetch", "-q", "--no-tags", "--force", str(path), "refs/heads/run:" + ref,
         timeout=300)
     path.unlink()
@@ -515,10 +508,13 @@ def testing(tree: Path, folder: Path, head: dict) -> tuple:
         return (start + ["--", str(home() / ".venv/bin/pytest"), "-q", "-n",
                          str(head["workers"]), "-p", "no:cacheprovider"],
                 tree / "host", env)
+    if os.path.lexists(str(home().resolve() / "swift" / head["kind"] / BUILDING)):
+        machine_watch.remove(home().resolve(), "swift", head["kind"])
     build = shared(head["kind"])
+    machine_watch.write_new(build, BUILDING, "")
     os.utime(str(build))  # used now: the oldest goes first when room is short
     machine_watch.remove(build, "Logs")  # each run adds one
-    return (start + ["--run-limit", str(SWIFT_LIMIT), "--", "sh", "-c", swift_command(
+    return (start + ["--run-limit", str(int(RUN_MOST)), "--", "sh", "-c", swift_command(
         head["kind"], build, head["only"], head.get("udid", ""))],
         tree / "panel" if head["kind"] == "panel" else tree, env)
 
@@ -531,7 +527,7 @@ class Run:
         self.kind = head["kind"]
         self.percent, self.last, self.names, self.why = 0, "", [], ""
         self.red, self.unrun, self.top = 0, [], False
-        self.strange, self.open = False, 0
+        self.strange, self.open, self.uncompiled = False, 0, False
         self.ran: set = set()  # what began: an iPhone test, or the panel's tool
         self.proc = subprocess.Popen(argv, cwd=str(cwd), env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -562,6 +558,8 @@ class Run:
         red, skipped = _RED[phone].search(line), _SKIPPED.search(line)
         if _STRANGE.match(line) or _DIED.match(line):
             self.strange = True
+        if not self.ran and _UNCOMPILED.search(line):
+            self.uncompiled = True
         if _GOES.match(line) or line.startswith("panel tests: no such test class"):
             self.ran.add("panel")
         began = _BEGAN.match(line) if phone else None
@@ -614,14 +612,19 @@ class Run:
                 "skipped": number("skipped"), "other": number("xfailed|xpassed")}
 
 
-def follow(going: Run) -> None:
-    """Wait for the tests, saying a beat, and end them on a battery that is
-    nearly flat."""
+def follow(going: Run, until: float, built) -> None:
+    """Wait for the tests, saying a beat, and end them late or on a battery that
+    is nearly flat. `built` is told once they have begun."""
     looked = time.monotonic()
     while going.proc.poll() is None:
         say(beat=True, percent=going.percent)
         with contextlib.suppress(subprocess.TimeoutExpired):
             going.proc.wait(timeout=BEAT)
+        if going.ran and built is not None:
+            built()
+            built = None
+        if time.monotonic() > until:
+            going.end("unclear")
         if time.monotonic() - looked > POWER_EVERY:
             looked = time.monotonic()
             charging, percent = machine_watch.power()
@@ -665,7 +668,6 @@ def run(head: dict, ear: Ear) -> None:
         keep(head["commit"])
         began = time.monotonic()
         swift, base, cut = head["kind"] != "host", home().resolve(), []
-        kept = swift and (base / "swift" / head["kind"]).exists()
         if swift:
             mirror(tree, base, "swift", "tree")
 
@@ -674,20 +676,20 @@ def run(head: dict, ear: Ear) -> None:
             if going is not None:
                 going.end("lost")
         threading.Thread(target=ear.listen, args=(lost,), daemon=True).start()
-        for last in (not kept, True):
-            going = Run(shared("tree") if swift else tree, folder, head)
-            if cut:
-                going.end("lost")
-            follow(going)
-            code = going.proc.returncode
-            unbuilt = swift and code in (1, 65) and not going.ran
-            if last or not unbuilt:
-                break
-            # The build folder may be what is broken: once more from nothing.
-            end_strays(shared_mark())
-            machine_watch.remove(base, "swift", head["kind"])
-        if unbuilt:
-            raise Stop("not_built")
+        going = Run(shared("tree") if swift else tree, folder, head)
+        if cut:
+            going.end("lost")
+
+        def built() -> None:
+            if swift:
+                machine_watch.remove(base, "swift", head["kind"], BUILDING)
+        follow(going, head["until"], built)
+        code = going.proc.returncode
+        if swift and code and not going.ran:
+            if code in (1, 65):  # it ended by itself
+                built()
+            raise Stop("not_built" if going.uncompiled else "not_started")
+        built()
         if going.strange or going.open \
                 or head["kind"] == "phone" and not all_asked(going, tree, head) \
                 or swift and not (tree_of(tree) == head["tree"] and holds(tree, shared("tree"))):
@@ -756,14 +758,11 @@ def prepare(head: dict, ear: Ear) -> None:
         raise Stop("not_ready")
     base = make_home()
     repo = base / "repo.git"
-    if repo.is_symlink() or not repo.is_dir():
-        machine_watch.remove(base.resolve(), "repo.git")
-        subprocess.run([GIT, "init", "-q", "--bare", str(repo)], check=True,
-                       env=git_env(), stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL)
-        plain_repo()
+    if not machine_watch.plain_repo(base.resolve()):
+        new_repo(base.resolve())
     if sweep():
         raise Stop("busy")
+    new_repo(base.resolve())  # all of it is sent, so nothing damaged stays
     say(ready=True, have="")
     receive(ear, base, "refs/heads/main")
     say(beat=True, step="tools", percent=40)
@@ -843,11 +842,12 @@ def _valid_swift(head: dict) -> bool:
 def main() -> None:
     os.umask(0o077)
     signal.signal(signal.SIGHUP, signal.SIG_IGN)  # the input's end is what counts
-    ear = Ear()
+    ear, until = Ear(), time.monotonic() + RUN_MOST
     try:
         head = json.loads(ear.line())
         if not valid(head):
             raise Stop("unclear")
+        head["until"] = until
         if head["do"] == "check":
             say(facts=facts())
         else:

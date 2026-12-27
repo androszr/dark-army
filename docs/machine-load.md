@@ -194,7 +194,8 @@ A whole run also counts and times itself against the test budget
   run joins it.
 - **The lock file and its holder line.** Each place holds one JSON line
   (`pid`, `label`, `kind`, `since` in epoch seconds, `began` as a float,
-  `cwd`, `slowable`: this copy leaves slowed time out of its limits). A front
+  `cwd`, `use`: `review`, `tests` or `build`, for the page of testing Macs;
+  `slowable`: this copy leaves slowed time out of its limits). A front
   run's line also says `"front": true` and a short-lane build's `"short": true`.
   The line is never cleared, so it counts only while its `pid` lives. The path is
   `$DARK_ARMY_SUITE_LOCK` when set, else `~/.dark-army/heavy-suite.lock` (not

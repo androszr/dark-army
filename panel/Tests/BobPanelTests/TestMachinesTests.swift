@@ -66,6 +66,7 @@ final class TestMachinesTests: XCTestCase {
         XCTAssertEqual(air.trust.matching, 7)
         XCTAssertEqual(whole.here.waiting, 2)
         XCTAssertEqual(whole.here.stays.map(\.why), ["not_tried"])
+        XCTAssertEqual(air.rests.map(TestMachineWords.rest).count, 1)
         XCTAssertEqual(TestMachineWords.waiting(whole.here.line + ["panel"]),
                        "Waiting: Mac app tests (2), iPhone tests")
         XCTAssertEqual(TestMachineWords.title("", kind: "phone", trial: false), "iPhone tests")
@@ -139,8 +140,9 @@ final class TestMachinesTests: XCTestCase {
         }
         XCTAssertEqual(TestMachineWords.whyHere("") + TestMachineWords.whyNow(""), "")
         let stays = ["not_tried", "kind_off", "not_now", "decides", "no_suite", "no_folder",
-                     "earlier", "moon"].map { TestMachineWords.stays($0, "Air") }
-        XCTAssertEqual(Set(stays).count, 8)
+                     "resting", "review", "moon"].map { TestMachineWords.stays($0, "Air") }
+        XCTAssertEqual(Set(stays).count, 9)
+        XCTAssertTrue(TestMachineWords.stays("resting", "Air", until: 1).contains(", until "))
         XCTAssertFalse(stays.joined().contains("_"))
     }
 

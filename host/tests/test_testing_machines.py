@@ -295,20 +295,32 @@ async def test_section_a_run_there_and_nothing_private(desk):
         queue = Path("%s.queue" % desk.lock)
         queue.mkdir()
         card = "/x/.worktrees/card-0123abcd/host"
-        for at, (kind, cwd) in enumerate((("panel", card), ("phone", card), ("", card),
-                                          ("host", "/x/host"), ("host", card))):
+        for at, (kind, cwd, use) in enumerate((
+                ("panel", card, "tests"), ("phone", card, "tests"), ("panel", card, "build"),
+                ("host", "/x/host", "tests"), ("host", card, "tests"), ("host", card, "review"),
+                ("phone", card, ""))):
             (queue / ("%020d-%d" % (at, os.getpid()))).write_text(
-                json.dumps({"kind": kind, "cwd": cwd}))
-        link.change_state(desk.folder, key, lambda s: s.update(proved=["phone"]))
+                json.dumps({"kind": kind, "cwd": cwd, "use": use}))
+        rest = int(time.time()) + 600
+        link.change_state(desk.folder, key, lambda s: s.update(
+            proved=["phone"], swift_rest={"phone": rest}))
         desk.watches[key] = watch = dtm.Watch()
         watch.hear({"cpu": 5}, time.time())
         desk.refresh()
         here = desk.section["here"]
         assert (here["line"], here["waiting"]) == (
-            ["panel", "phone", "other", "cards", "cards"], 5)
+            ["panel", "phone", "panel", "cards", "cards", "cards", "phone"], 7)
         assert [(s["kind"], s["why"]) for s in here["stays"]] == [
-            ("panel", "not_tried"), ("phone", "kind_off"), ("other", "no_suite"),
-            ("cards", "no_folder"), ("cards", "earlier"), ("merges", "decides")]
+            ("panel", "not_tried"), ("phone", "kind_off"), ("panel", "no_suite"),
+            ("cards", "no_folder"), ("cards", "review"), ("merges", "decides")]
+        desk.machines[0]["kinds"]["phone"] = True
+        desk.compose(time.time())
+        here, [row] = desk.section["here"], desk.section["machines"]
+        assert here["stays"][1] == {"kind": "phone", "machine": key, "why": "resting",
+                                    "until": rest}
+        assert row["rests"] == [{"kind": "phone", "until": rest}]
+        desk.compose(rest + 1)
+        assert desk.section["machines"][0]["rests"] == []
         assert "/x/" not in json.dumps(here) and "front" not in here["runs"][0]
         seen |= _shape(desk.section, "section")
     del desk.watches[key]

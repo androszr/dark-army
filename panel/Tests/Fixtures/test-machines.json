@@ -47,7 +47,13 @@
      "matching": 7,
      "needed": 10,
      "alone": false
-    }
+    },
+    "rests": [
+     {
+      "kind": "panel",
+      "until": 1766844000
+     }
+    ]
    }
   ],
   "here": {
@@ -87,7 +93,8 @@
     {
      "kind": "panel",
      "why": "not_tried",
-     "machine": "a1b2c3d4"
+     "machine": "a1b2c3d4",
+     "until": null
     }
    ]
   }

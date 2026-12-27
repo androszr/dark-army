@@ -314,6 +314,10 @@ struct TestMachineCard: View {
                 .foregroundStyle(machine.state == .notReady ? Look.warning : Look.text)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        ForEach(Array(machine.rests.enumerated()), id: \.offset) { _, rest in
+            Text(TestMachineWords.rest(rest)).lookFont(.body).foregroundStyle(Look.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         VStack(alignment: .leading, spacing: 8) {
             if machine.reading.isEmpty {
                 Text(machine.reading.oldSince.map {

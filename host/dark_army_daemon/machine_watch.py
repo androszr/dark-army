@@ -238,11 +238,56 @@ def real_folder(base: Path, *parts: str) -> Path:
 
 
 def write_new(base: Path, name: str, text: str) -> None:
-    """Write `base/name` as a new file: what stood there goes first, itself."""
-    remove(base, name)
-    fd = os.open(str(base / name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    """Put a new file at `base/name`, in one step: two runs may do it at once. A
+    link that stood there is replaced itself."""
+    spare = base / ("%s.%s.lock" % (name, os.urandom(8).hex()))
+    fd = os.open(str(spare), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         out.write(text)
+    if (base / name).is_dir() and not (base / name).is_symlink():
+        remove(base, name)
+    os.replace(str(spare), str(base / name))
+
+
+#: All the settings the copy of the project has.
+CONFIG = """[core]
+\trepositoryformatversion = 0
+\tfilemode = true
+\tbare = true
+\tignorecase = true
+\tprecomposeunicode = true
+[gc]
+\tauto = 0
+"""
+#: All that may stand at the top of it. Git reads other names there too, one of
+#: which (`commondir`) sends it to settings anywhere else.
+REPO = {"HEAD", "config", "objects", "refs", "packed-refs", "worktrees"}
+
+
+def plain_repo(base: Path) -> bool:
+    """Before any git command there: our own settings again, and nothing else that
+    changes how git reads the copy, for a run's tests could write there. False
+    when it is no copy any more: a part is missing, or is a link."""
+    repo = base / "repo.git"
+    try:
+        if not all(stat.S_ISDIR(os.lstat(str(p)).st_mode)
+                   for p in (repo, repo / "objects", repo / "refs")):
+            return False
+        for part in ("objects", "refs"):
+            for where, folders, _files in os.walk(str(repo / part)):
+                if any(os.path.islink(os.path.join(where, f)) for f in folders):
+                    return False
+        for name in _names(repo):
+            # A lock may be another run's, at this moment.
+            if name not in REPO and not (name.endswith(".lock") and _age(repo / name) < 600):
+                remove(base, "repo.git", name)
+        remove(base, "repo.git", "refs", "replace")
+        remove(base, "repo.git", "objects", "info", "alternates")
+        write_new(repo, "config", CONFIG)
+        write_new(repo, "HEAD", "ref: refs/heads/main\n")
+    except OSError:
+        return False
+    return True
 
 
 def hold_room(base: Path, how: int, wait: float = 0.0) -> "int | None":
@@ -317,7 +362,11 @@ def notes(base: Path) -> dict:
 
 def _old_commits(base: Path) -> None:
     """Let go of what only old runs needed; the last few make the next copy small."""
-    git = ("/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-C", str(base / "repo.git"))
+    remove(base, "repo.git", "worktrees")  # no run is there
+    if not plain_repo(base):
+        return
+    git = ("/usr/bin/env", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+           "/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-C", str(base / "repo.git"))
     refs = said(*git, "for-each-ref", "--format=%(refname)", "refs/kept", "refs/runs").split()
     kept = [r for r in refs if r.startswith("refs/kept/")]
     for ref in refs:
@@ -325,7 +374,6 @@ def _old_commits(base: Path) -> None:
         if ref.startswith("refs/runs/") or ref not in kept[-3:] and stamp.isdigit() \
                 and time.time() - int(stamp) / 1e9 > UNUSED:
             said(*git, "update-ref", "-d", ref)
-    said(*git, "worktree", "prune")
     said(*git, "gc", "-q", "--prune=now", wait=600)
 
 
@@ -371,8 +419,7 @@ def clear_up(whole: bool) -> bool:
         after, now = size_gb(base), round(time.time())
         freed = round(max(0.0, (before or 0) - (after or 0)), 1)
         said_so = {**notes(base), "at": now, "freed_gb": freed, **({"whole_at": now} if whole else {})}
-        write_new(base, "room.json.new", json.dumps(said_so))
-        os.replace(str(base / "room.json.new"), str(base / "room.json"))
+        write_new(base, "room.json", json.dumps(said_so))
         return True
     finally:
         os.close(lock)

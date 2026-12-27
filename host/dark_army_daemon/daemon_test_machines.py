@@ -58,6 +58,8 @@ DISK_LOW = 20
 #: and when leftovers were last cleared and how much that freed. In GB.
 DISK = ("disk_total_gb", "tests_gb", "cleared_at", "cleared_gb")
 CHECKOUT_EVERY = 600.0
+#: The most runs in line the page names; `waiting` counts them all.
+MOST_LINE = 20
 NOT_TRIED = "not tried on that Mac yet"
 #: What a trial may be of, and the kind its row is kept under. Setting a Mac up
 #: ends with the first; the others are tried from its card.
@@ -331,10 +333,18 @@ class MachineDesk:
         word, why = self._state(machine, state, watch, reading, runs, now)
         last = next((r for r in reversed(self.rows) if r["machine"] == key), None)
         return {"id": key, "name": machine["name"], "on": machine["on"],
-                "state": word, "why": why, "reading": reading, "runs": runs,
+                "state": word, "why": why, "rests": self._rests(state, now), "reading": reading, "runs": runs,
                 "last": {k: last[k] for k in ("at", "result", "seconds")} if last else None,
                 "trust": {"matching": state["trust"], "needed": link.NEEDED,
                           "alone": False}}
+
+    @staticmethod
+    def _rests(state: dict, now: float) -> list:
+        """Until when it is left alone after a run that proved nothing: for every
+        kind of tests (`""`), or for one."""
+        found = [("", state["rest_until"]), *sorted(state["swift_rest"].items())]
+        return [{"kind": k, "until": int(until)} for k, until in found
+                if now < until <= now + max(link.REST.values())]
 
     @staticmethod
     def _state(machine: dict, state: dict, watch, reading: dict, runs: list,
@@ -362,31 +372,40 @@ class MachineDesk:
         free = next((r["id"] for r in rows if r["state"] == "free"), "")
         stays: list = []
         for run, waits in [(r, True) for r in line] + [(r, False) for r in going]:
-            why = {"kind": run["kind"], "machine": free,
-                   "why": self._stays(run, free, waits, now)} if free else None
-            if why and why not in stays:
-                stays.append(why)
+            why = self._stays(run, free, waits, now) if free else ""
+            rests = self._rests(self.states.get(free) or link.state_of({}, free), now)
+            row = {"kind": run["kind"], "machine": free, "why": why, "until": next(
+                (r["until"] for r in rests if r["kind"] == run["kind"]), None)
+                if why == "resting" else None}
+            if why and row not in stays:
+                stays.append(row)
         return {"reading": {**(self.here.shown or BLANK), "old_since": None},
-                "waiting": len(line), "line": [r["kind"] for r in line], "stays": stays,
-                "runs": [{**{k: v for k, v in r.items() if k not in ("front", "folder")},
+                "waiting": len(line), "line": [r["kind"] for r in line[:MOST_LINE]], "stays": stays,
+                "runs": [{**{k: v for k, v in r.items() if k not in ("front", "folder", "use")},
                           "title": titles.get(r["card"], "")} for r in going]}
 
     def _stays(self, run: dict, key: str, waits: bool, now: float) -> str:
         """Why a run is on this Mac while the machine `key` is free, in a closed
-        word: the first of `tools/other_mac.py`'s own rules that keeps it."""
+        word: the first of `tools/other_mac.py`'s own rules that keeps it. "" when
+        none is certain: a line of an older copy does not say what its run is for."""
         machine = next(m for m in self.machines if m["id"] == key)
         state = self.states.get(key) or link.state_of({}, key)
-        if run["kind"] == "other":
-            return "no_suite"
         if run["front"]:
             return "decides"
+        if run["use"] == "review":
+            return "review"
+        if run["kind"] == "other" or run["use"] == "build":
+            return "no_suite"
+        if not run["use"]:
+            return ""
         if run["kind"] not in self._proved(machine, state):
             return "not_tried"
         if not machine["kinds"][run["kind"]]:
             return "kind_off"
-        if link.not_now(machine, state, run["kind"], now, waits) == "not_now":
-            return "not_now"
-        return "earlier" if run["folder"] else "no_folder"
+        no = link.not_now(machine, state, run["kind"], now, waits)
+        if no in ("not_now", "resting"):
+            return no
+        return "" if run["folder"] else "no_folder"
 
     @staticmethod
     def _run_here(line: dict, front: bool) -> dict:
@@ -395,7 +414,8 @@ class MachineDesk:
         kind, cwd = line.get("kind", "host"), str(line.get("cwd") or "")
         kind = kind if kind in ("panel", "phone") else "other" if kind != "host" \
             else "merges" if front else "cards"
-        return {"kind": kind, "front": front, "folder": "/.worktrees/" in cwd}
+        use = line.get("use") if line.get("use") in ("review", "tests", "build") else ""
+        return {"kind": kind, "front": front, "folder": "/.worktrees/" in cwd, "use": use}
 
     def _line(self) -> list:
         """The runs that wait in this Mac's line, the first one first."""

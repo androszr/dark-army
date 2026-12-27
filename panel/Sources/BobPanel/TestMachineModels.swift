@@ -145,22 +145,38 @@ struct TestMachine: Decodable, Equatable, Identifiable {
         }
     }
 
+    /// Until when it is left alone, for one kind of tests or, with "", for all.
+    struct Rest: Decodable, Equatable {
+        var kind = ""
+        var until = 0.0
+
+        enum CodingKeys: String, CodingKey { case kind, until }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = c.value(.kind, "")
+            until = c.value(.until, 0)
+        }
+    }
+
     var id = ""
     var name = "Mac"
     var on = false
     var state: State = .unknown
     var why = ""
+    var rests: [Rest] = []
     var reading = TestMachineReading()
     var runs: [TestMachineRun] = []
     var last: Last?
     var trust = Trust()
 
     enum CodingKeys: String, CodingKey {
-        case id, name, on, state, why, reading, runs, last, trust
+        case id, name, on, state, why, rests, reading, runs, last, trust
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        rests = c.rows(.rests)
         id = c.value(.id, "")
         name = c.value(.name, "Mac")
         if name.isEmpty { name = "Mac" }
@@ -195,14 +211,17 @@ struct TestMachinesHere: Decodable, Equatable {
         var kind = ""
         var why = ""
         var machine = ""
+        /// When that reason ends, where it is known.
+        var until: Double?
 
-        enum CodingKeys: String, CodingKey { case kind, why, machine }
+        enum CodingKeys: String, CodingKey { case kind, why, machine, until }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kind = c.value(.kind, "")
             why = c.value(.why, "")
             machine = c.value(.machine, "")
+            until = c.maybe(.until)
         }
     }
 
@@ -664,17 +683,24 @@ enum TestMachineWords {
     }
 
     /// Why a run is on this Mac although the Mac `name` is free.
-    static func stays(_ why: String, _ name: String) -> String {
+    static func stays(_ why: String, _ name: String, until: Double? = nil) -> String {
         switch why {
         case "not_tried": return "never tried on \(name). Press Try on its card."
         case "kind_off": return "switched off for \(name), on its card."
         case "not_now": return "you chose when \(name) gets tests, and it is not now."
         case "decides": return "a check before a merge always runs here too, because this Mac decides."
-        case "no_suite": return "only whole test runs go to \(name), not builds or pictures."
+        case "resting": return "resting after a failed run" + (until.map { ", until \(time($0))" } ?? "") + "."
+        case "review": return "reviews are tested here."
+        case "no_suite": return "not a test run."
         case "no_folder": return "only a run from a card's own folder goes to \(name)."
-        case "earlier": return "a run can only go to \(name) as it starts. It was not free then, or this one is not a whole test run."
         default: return "it stays on this Mac."
         }
+    }
+
+    /// On a Mac's card: how long it is left alone, and by which tests.
+    static func rest(_ rest: TestMachine.Rest) -> String {
+        (rest.kind.isEmpty ? "Resting after a failed run" : "\(capital(kind(rest.kind))): resting after a failed run")
+            + ", until \(time(rest.until))."
     }
 
     /// Under a kind of tests on a Mac's card: how its last trial went, or that
