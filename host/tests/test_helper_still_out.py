@@ -521,7 +521,7 @@ def test_each_settled_turn_is_counted_once(world, monkeypatch, report,
     seconds = settled[0].pop("seconds")
     assert type(seconds) is int and 0 <= seconds < 60
     assert settled == [{"outcome": outcome, "held_on": "helper",
-                        "card_run": True}]
+                        "card_run": True, "compacted": False}]
 
 
 def test_a_held_session_is_not_evicted(world):
@@ -703,3 +703,33 @@ def test_withdrawn_is_never_a_card_a_later_event_raised(world, monkeypatch,
     assert d._active_notifications.get("s") is seen["card"]
     assert d._session_states["s"]["state"] == seen["state"]
     assert seen["card"] is not None or seen["state"] == "waiting"
+
+
+@pytest.mark.parametrize("whose", ["own", "helper"])
+def test_after_compact_a_held_turn_is_still_watched(world, monkeypatch, whose):
+    """Held on a command or a helper, compacted, reminded: nothing is said
+    while it runs, and its silent death is."""
+    if whose == "own":
+        world.say(_bg("bg1", world.output()).replace('"isSidechain": true, ', ""))
+    else:
+        _parked_helper(world)
+    d = _daemon(world)
+    d._analytics = tracker = _Tracker()
+    _send(d, _msg(), _msg("compact", "PreCompact"),
+          _msg("session_start", "SessionStart", source="compact"),
+          _msg("add", "Notification"))
+    assert not _raised(d) and d._session_states["s"]["state"] == "working"
+    assert d._parked_turns["s"]["held_on"] == ("task" if whose == "own"
+                                               else "helper")
+    d._session_states["s"]["last_event_monotonic"] = time.monotonic() - 10_000
+    d._evict_stale_sessions()
+    assert "s" in d._session_states
+    _release_now(monkeypatch)
+    if whose == "own":
+        world.output(exited=True)
+    else:
+        world.say(_note("a1", parked=False))
+    _recheck(d, 3)
+    assert _raised(d)
+    assert [p["compacted"] for e, p in tracker.sent
+            if e == "parked_turn_settled"] == [True]

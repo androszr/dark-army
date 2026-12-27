@@ -157,6 +157,7 @@ def test_the_event_carries_only_an_enum_a_number_and_a_bool():
     {"event": "subagent_stop", "hook": "SubagentStop", "agent_id": "x",
      "subagent_type": "x"},
     {"event": "compact", "hook": "PreCompact"},
+    {"event": "session_start", "hook": "SessionStart", "source": "compact"},
     {"event": "tool_done", "hook": "PostToolUse", "tool_name": "Bash"},
 ])
 def test_an_event_that_proves_nothing_does_not_cancel_the_card(late):

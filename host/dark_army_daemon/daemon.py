@@ -4181,6 +4181,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.info("No %s card for %s — the turn ended on a work report "
                         "(re-check)", hook, session_id[:12])
             entry["state"] = "idle"
+            self._turn_settled(session_id)
             self._drop_card(session_id, "finished")
         elif self._lead_route_stop(session_id, msg):
             pass
@@ -4277,6 +4278,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # for input": the second refreshes the card already showing and does
         # not chime again. Only a card that is new arms the chime.
         fresh = session_id not in self._active_notifications
+        self._settled_turn_ends(session_id)
         # A card is the person's: nobody else has the question any more. A
         # refresh keeps the mark that it climbed to them.
         state = self._session_states.get(session_id)
@@ -4819,8 +4821,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             or self._goal_pilot_idle(session_id)
             # A reviewer that has given its verdict: the card says it now.
             or self._verdict_given(session_id)
-            # The reminder a minute after a turn that asked nothing.
-            or (hook == "Notification" and self._your_turn(session_id))
+            # The reminder a minute after a turn that asked nothing, or after
+            # a compaction of one that was settled. Never a Stop.
+            or (hook == "Notification" and (
+                self._your_turn(session_id)
+                or (self.__dict__.get("_settled_turns", {})
+                    .get(session_id) or {}).get("compacted") is True))
             # A turn whose closing words are a `## Work done` report with no
             # `bob-tldr` is finished, waiting on nobody.
             or self._finished_quietly(session_id, msg))
@@ -4975,7 +4981,8 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return
         turns[session_id] = {
             "msg": msg, "clear_since": None, "held_on": self._held_on(parked),
-            "at": prior.get("at") or time.monotonic()}
+            "at": prior.get("at") or time.monotonic(),
+            "compacted": bool(prior.get("compacted"))}
 
     def _drop_parked_turn(self, session_id: str) -> None:
         self.__dict__.get("_parked_turns", {}).pop(session_id, None)
@@ -5089,10 +5096,12 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             state.update(record["was"])
             state["turn_parked_at"] = time.time()
             self._keep_parked_turn(sid, msg, parked)
-            self._parked_turns[sid]["at"] = record["at"]
+            self._parked_turns[sid].update(at=record["at"],
+                                           compacted=record["compacted"])
             self._record_transition(sid, before, "add", hook, "")
             self._count_settled_turn(state, msg, "withdrawn",
-                                     self._held_on(parked), record["at"])
+                                     self._held_on(parked), record["at"],
+                                     record["compacted"])
             withdrawn = True
         return withdrawn
 
@@ -5121,6 +5130,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             logger.info("No %s card for %s — the turn ended on a work report "
                         "or Lead Agents replied (held turn)",
                         hook, session_id[:12])
+            self._turn_settled(session_id)
             self._drop_card(session_id, "finished")
         else:
             logger.info("Raising the held %s card for %s", hook,
@@ -5129,19 +5139,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                 self._raise_card(session_id, msg)
                 self.__dict__.setdefault("_released_cards", {})[session_id] = {
                     "msg": msg, "was": was, "raised_state": state["state"],
-                    "at": record["at"], "raised": time.monotonic()}
+                    "at": record["at"], "raised": time.monotonic(),
+                    "compacted": bool(record.get("compacted"))}
         self._record_transition(session_id, before, "add", hook, "")
         self._count_settled_turn(state, msg,
                                  "finished" if quiet else "raised",
-                                 record["held_on"], record["at"])
+                                 record["held_on"], record["at"],
+                                 bool(record.get("compacted")))
 
     def _count_settled_turn(self, state: dict, msg: dict, outcome: str,
-                            held_on: str, at: float) -> None:
+                            held_on: str, at: float,
+                            compacted: bool = False) -> None:
         stamp = str(state.get("origin") or msg.get("origin") or "")
         try:
             self.analytics().track("parked_turn_settled", {
                 "outcome": outcome,
                 "held_on": held_on,
+                "compacted": compacted,
                 "seconds": max(0, int(round(time.monotonic() - at))),
                 "card_run": str(origin.parse(stamp).get("by") or "")
                 .startswith("card-"),
@@ -5227,7 +5241,9 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._turn_failed().discard(session_id)
         if session_id not in self._active_notifications:
             return
-        self._active_notifications.pop(session_id, None)
+        dropped = self._active_notifications.pop(session_id, None) or {}
+        if dropped.get("hook") in PARKED_CARD_HOOKS:
+            self._turn_settled(session_id)
         self._end_needs_you(session_id, "dismissed")
         self._lead_route_dismissed(session_id)
         if (self._session_states.get(session_id) or {}).get("turn_parked_at"):
@@ -8307,6 +8323,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         if was == "waiting" and now == "waiting":
             return not (event == "tool_use"
                         and is_ask_user_question(step.tool_name))
+        if (event == "compact"
+                or (event == "session_start" and step.source == "compact")):
+            return was == now and (was == "error"
+                                   or session_id in self._active_notifications)
         return (event == "add" and step.hook == "Notification"
                 and not step.parked and was in ("idle", "confused", "error")
                 and session_id in self._active_notifications)
@@ -8359,15 +8379,20 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # The origin survives the replacement, so a second SessionStart
         # cannot re-attribute a session that already said where it is from.
         fresh = {"state": "registered", "last_event": step.now, "prompted": False}
-        # A reload is not a new turn: `registered` after a resume, or after
-        # compacting a session whose turn was over, must not read as open
-        # (`being_worked`). Compaction in mid-turn stays open.
+        if getattr(step, "source", "") == "compact":
+            entry = self._session_states.get(session_id)
+            if entry is not None:
+                return self._keep_compacted(session_id, entry, step.now)
+            # Not held here (evicted, or Dark Army was down), but a chat that
+            # was compacted has been written in: it reads as asked.
+            del fresh["prompted"]
+        self._settled_turn_ends(session_id)
+        # A reload is not a new turn: `registered` after a resume must not
+        # read as open (`being_worked`). A compaction keeps its state.
         source = getattr(step, "source", "")
         reopened = session_id in self._reopened
         self._reopened.discard(session_id)
-        if source == "resume" or reopened or (
-                source == "compact"
-                and board_queue.turn_closed(self._session_states.get(session_id))):
+        if source == "resume" or reopened:
             fresh["turn_closed"] = True
         kept = (self._session_states.get(session_id) or {}).get("origin")
         if kept:
@@ -8378,6 +8403,31 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             fresh["launch_plan"] = kept_plan
         self._session_states[session_id] = fresh
         self._drop_parked_turn(session_id)
+
+    def _keep_compacted(self, session_id: str, entry: dict,
+                        now: float) -> None:
+        """A compaction is not a new session: everything known about it, its
+        held turn and its settled one included, stays. Only a dialog the
+        client has just closed is gone (it compacts with none up)."""
+        entry["last_event"] = now
+        self._reopened.discard(session_id)
+        if entry.get("state") == "waiting":
+            entry["state"] = "registered"
+        for held in ((self.__dict__.get("_parked_turns") or {}),
+                     (self.__dict__.get("_settled_turns") or {})):
+            if session_id in held:
+                held[session_id]["compacted"] = True
+
+    def _turn_settled(self, session_id: str) -> None:
+        """This turn is known to need nobody (it ended quietly, or the person
+        dismissed its card), so the idle reminder that follows a compaction
+        does not bring it back (`_card_verdict`). Memory only: after a
+        restart the transcript answers, else the person is called."""
+        self.__dict__.setdefault("_settled_turns", {}).setdefault(
+            session_id, {"compacted": False})
+
+    def _settled_turn_ends(self, session_id: str) -> None:
+        self.__dict__.get("_settled_turns", {}).pop(session_id, None)
 
     def _step_tool_use(self, session_id: str, step) -> None:
         # A question to the person is a wait, anything else is work. A tool
@@ -8411,6 +8461,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             # The session's own tool call: it is working again.
             self._session_states[session_id].pop("turn_parked_at", None)
             self._drop_parked_turn(session_id)
+            self._settled_turn_ends(session_id)
 
     def _fresh_hook_ask(self, session_id: str, now: float) -> bool:
         """Is a hook-brokered ask for this session open and younger than
@@ -8476,6 +8527,10 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             self._drop_parked_turn(session_id)
         if not (step.quiet and step.hook == "Notification"):
             entry.pop("your_turn_at", None)
+        if step.quiet:
+            self._turn_settled(session_id)
+        elif not step.parked and step.hook in ("Stop", "StopFailure"):
+            self._settled_turn_ends(session_id)
         if step.hook == "Stop":
             # A later turn ended properly, parked or not.
             self._turn_failed().discard(session_id)
@@ -8551,6 +8606,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         entry.pop("turn_parked_at", None)
         entry.pop("turn_asked", None)
         getattr(self, "_parked_turns", {}).pop(session_id, None)
+        self._settled_turn_ends(session_id)
         # A new turn, whoever started it, takes the card and the failure.
         getattr(self, "_turn_failed_sessions", set()).discard(session_id)
         if machine:
@@ -18146,6 +18202,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._cancel_card_grace(sid)
         self._drop_parked_turn(sid)
         self.__dict__.get("_released_cards", {}).pop(sid, None)
+        self._settled_turn_ends(sid)
         self._active_notifications.pop(sid, None)
         self._end_needs_you(sid, "ended")
         self._low_priority_sent.pop(sid, None)
