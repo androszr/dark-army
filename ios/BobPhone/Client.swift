@@ -542,9 +542,19 @@ final class PhoneClient: ObservableObject {
     }
 
     /// The rows of the not-sent list that stopped: what Discard all takes.
-    /// A press still on its way is never one of them.
+    /// A press still on its way is never one of them, and neither is one that
+    /// holds words the person typed: this list is their only copy.
     var stoppedPresses: [Receipt] {
-        receipts.queueRows.filter { Receipt.stoppedStates.contains($0.state) }
+        receipts.queueRows.filter {
+            Receipt.stoppedStates.contains($0.state) && !ReceiptLedger.holdsWords($0)
+        }
+    }
+
+    /// Whether a stopped press with typed words stays behind.
+    var stoppedWordsStay: Bool {
+        receipts.queueRows.contains {
+            Receipt.stoppedStates.contains($0.state) && ReceiptLedger.holdsWords($0)
+        }
     }
 
     /// Discard all: the phone's own list alone. Nothing is sent, undone or
@@ -3220,11 +3230,17 @@ final class PhoneClient: ObservableObject {
     /// for one gesture is what this trailing floor exists to prevent.
     static let doneArchiveCoalesce: TimeInterval = 2
     static let pagedRetryFloor: TimeInterval = 20
+    /// How many pages the last read of Done took, and whether the Mac left
+    /// older cards out at its end.
+    private var doneArchivePages = 0
+    private var doneArchiveShort = false
 
     /// The open cards a check-in had no room for, fetched and held the same
     /// way (`ShortRow.swift`). Memory only.
     private var heldLeftOut: [BoardCard] = []
     private var heldLeftOutToken = ""
+    /// Where each of them stands, from the last board that said so.
+    private var leftOutPlaces: [String: Int] = [:]
     @Published private(set) var leftOutState: DoneArchiveState = .loading
     private var leftOutInFlight = false
     private var leftOutAskedAt: Date?
@@ -3268,6 +3284,7 @@ final class PhoneClient: ObservableObject {
     @discardableResult
     private func mergeDoneArchive(into board: inout Board) -> Bool {
         let before = board.cards.count
+        defer { board.doneReadEnded = doneReadEnded(for: board) }
         board.cards = Self.spliceDone(board.cards, archive: heldDoneArchive)
         // Whether the assignment is worth making. On the `unchanged` branch
         // the board on screen already holds the spliced cards, so re-assigning
@@ -3280,6 +3297,11 @@ final class PhoneClient: ObservableObject {
                                heldView: doneArchiveViewStamp) {
         case .keep:
             return changed
+        case .dropAndRefresh where doneArchivePages > 1
+            && board.doneCount >= heldDoneArchive.count:
+            // Cards came and none went: a long column stays on screen until
+            // it has been read again.
+            askForDoneArchive()
         case .dropAndRefresh:
             heldDoneArchive = []
             doneArchiveClearStamp = ""
@@ -3299,8 +3321,10 @@ final class PhoneClient: ObservableObject {
         // thirty-eight fetches; making the first fill wait two seconds would
         // leave the page saying it is reading when it could already have read.
         let cold = heldDoneArchive.isEmpty && doneArchiveClearStamp.isEmpty
-        // A read that stopped half way is a poor link: it is given time.
-        let floor = doneArchiveState == .failed
+        // A read that stopped half way is a poor link, and a long column is
+        // many pages: both are given time. The stamps still differ, so a
+        // later check-in asks and the last change is read.
+        let floor = doneArchiveState == .failed || doneArchivePages > 1
             ? Self.pagedRetryFloor : Self.doneArchiveCoalesce
         if !cold, let asked = doneArchiveAskedAt,
            Date().timeIntervalSince(asked) < floor { return }
@@ -3327,6 +3351,7 @@ final class PhoneClient: ObservableObject {
         var clear = ""
         var view = ""
         var end = End.stopped
+        var pages = 0
         /// `short`: the Mac left cards out and names no way on. `stopped`: a
         /// page was refused, never came, or nobody is waiting any more.
         enum End { case whole, short, stopped }
@@ -3348,6 +3373,7 @@ final class PhoneClient: ObservableObject {
             }
             read.cards += page.cards
             pages += 1
+            read.pages = pages
             if pages == 1 {
                 read.clear = page.doneClearToken
                 read.view = page.doneViewToken
@@ -3417,6 +3443,8 @@ final class PhoneClient: ObservableObject {
             heldDoneArchive = read.cards
             doneArchiveClearStamp = read.clear
             doneArchiveViewStamp = read.view
+            doneArchivePages = read.pages
+            doneArchiveShort = read.end == .short
             doneArchiveState = .ready
         }
         showDoneArchive()
@@ -3425,7 +3453,16 @@ final class PhoneClient: ObservableObject {
     private func showDoneArchive() {
         var board = snapshot.board
         board.cards = Self.spliceDone(board.cards, archive: heldDoneArchive)
+        board.doneReadEnded = doneReadEnded(for: board)
         snapshot.board = board
+    }
+
+    /// Whether a finished card still missing is one that will not come: the
+    /// Mac left older ones out, or the read is of this very column.
+    private func doneReadEnded(for board: Board) -> Bool {
+        doneArchiveState == .ready && (doneArchiveShort
+            || (board.doneClearToken == doneArchiveClearStamp
+                && board.doneViewToken == doneArchiveViewStamp))
     }
 
     /// Ask again after a failed fetch — the Retry button's whole action.
@@ -3444,14 +3481,20 @@ final class PhoneClient: ObservableObject {
         guard !board.leftOut.token.isEmpty else {
             heldLeftOut = []
             heldLeftOutToken = ""
+            leftOutPlaces = [:]
             return false
         }
-        if board.leftOut.token != heldLeftOutToken { askForLeftOut() }
+        if board.leftOut.token != heldLeftOutToken {
+            askForLeftOut()
+        } else if board.leftOut.places.count == heldLeftOut.count {
+            leftOutPlaces = Dictionary(zip(heldLeftOut.map(\.id), board.leftOut.places),
+                                       uniquingKeysWith: { first, _ in first })
+        }
         guard board.leftOutHere.isEmpty, !heldLeftOut.isEmpty else { return false }
         let carried = Set(board.cards.map(\.id))
         let rows = heldLeftOut.filter { !carried.contains($0.id) }
         board.leftOutHere = CardsLeftOut.tally(rows)
-        board.cards += rows
+        board.cards = CardsLeftOut.placed(rows, among: board.cards, places: leftOutPlaces)
         return !rows.isEmpty
     }
 
@@ -4957,6 +5000,9 @@ final class PhoneClient: ObservableObject {
         heldPicture.forget()
         heldLeftOut = []
         heldLeftOutToken = ""
+        leftOutPlaces = [:]
+        doneArchivePages = 0
+        doneArchiveShort = false
         // The finished cards too, stamped or half read.
         heldDoneArchive = []
         doneArchiveClearStamp = ""

@@ -57,7 +57,7 @@ SHORT_DROPS = frozenset({
     "prompt", "summary", "summary_truncated", "workflow", "agent_trail",
     "crew", "dependents", "dependents_line", "dependency_line", "blocked_by",
     "issue", "run_figures", "run_health", "work_record", "account_line",
-    "refine_session_id", "run_active", "work_active", "author", "created_at",
+    "refine_session_id", "run_active", "work_active", "author",
 })
 
 # Any of these on an open card means somebody or something is on it.
@@ -98,6 +98,11 @@ def short(card: dict, shared_limit=None) -> dict:
     `shared_limit` is the board's own agent limit: a card with the same one
     need not repeat it."""
     out = {k: v for k, v in lean(card).items() if k not in SHORT_DROPS}
+    # What it waits for is named on the list itself.
+    if card.get("dependency_line") and any(
+            isinstance(d, dict) and not d.get("met")
+            for d in card.get("dependencies") or ()):
+        out["dependency_line"] = card["dependency_line"]
     if out.get("parallel_limit") == shared_limit:
         out.pop("parallel_limit", None)
     out["prompt_truncated"] = True
@@ -179,11 +184,45 @@ def fit(picture: dict, limit: int, measure) -> tuple[dict, list[dict], int]:
     return rebuilt(gone), left_out, len(gone)
 
 
+def _is_short(card) -> bool:
+    return isinstance(card, dict) and bool(card.get("prompt_truncated")) \
+        and not card.get("prompt")
+
+
 def step(cards) -> str:
     """How far a fitted board had to give way: `short` once any row is one."""
-    return "short" if any(
-        isinstance(c, dict) and c.get("prompt_truncated") and not c.get("prompt")
-        for c in cards or ()) else "whole"
+    return "short" if any(map(_is_short, cards or ())) else "whole"
+
+
+def places(cards, sent, left_out) -> list[int]:
+    """For each left-out row, how many of the `sent` cards stand before it in
+    `cards`, the board's own order: where the phone puts it back."""
+    here = {c.get("id") for c in sent if isinstance(c, dict)}
+    gone = {row.get("id") for row in left_out}
+    out, before = [], 0
+    for card in cards:
+        cid = card.get("id") if isinstance(card, dict) else None
+        if cid in gone:
+            out.append(before)
+        elif cid in here:
+            before += 1
+    return out
+
+
+# What a reader that has no way to ask for the rest is told.
+SHORTENED_NOTE = ("Cards marked \"shortened\" have their prompt, summary and "
+                  "some details left out to fit. They are not empty: the "
+                  "whole card is on the Mac.")
+
+
+def say_shortened(board: dict) -> dict:
+    """`board` with its short rows marked in words a model reads, for the
+    paired bot. The phone knows them by shape and is sent no mark."""
+    cards = board.get("cards")
+    if not isinstance(cards, list) or step(cards) != "short":
+        return board
+    return dict(board, shortened_note=SHORTENED_NOTE, cards=[
+        dict(c, shortened=True) if _is_short(c) else c for c in cards])
 
 
 def tally(rows: list[dict]) -> dict[str, dict[str, int]]:

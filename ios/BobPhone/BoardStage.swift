@@ -369,7 +369,11 @@ enum BoardStageRule {
 
     // MARK: - Empty
 
-    enum DoneState: Equatable { case loading, ready, failed }
+    /// `onMac`: read to the end, and older finished cards stay on the Mac.
+    enum DoneState: Equatable { case loading, ready, failed, onMac }
+
+    /// Done past the Mac's limit: read to the end, and older ones remain.
+    static let olderDone = "Older finished cards are on your Mac."
 
     enum EmptyAction: Equatable {
         case newIdea, open(BoardStage), allProjects, retryDone, retryMissing, refresh, none
@@ -406,6 +410,10 @@ enum BoardStageRule {
             return Empty(symbol: "exclamationmark.triangle",
                          title: "Your finished cards did not load",
                          button: "Try again", action: .retryDone)
+        }
+        if stage == .done && done == .onMac {
+            return Empty(symbol: "desktopcomputer", title: olderDone,
+                         button: "", action: .none)
         }
         if elsewhere {
             return Empty(symbol: "folder", title: "Nothing here for this project",

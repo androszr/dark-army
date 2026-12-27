@@ -311,13 +311,21 @@ Prep and Backlog, oldest first, `LEAVE_STEP` at a time so the set does not
 churn. A card somebody waits on, works, queues or was refused stays whole
 (`stays_whole`), whatever its column. The board then carries
 `cards_withheld` (how many are missing in all) and, where open cards are,
-`cards_left_out`: `{token, counts: {project: {column: n}}}`, present keys taken before either digest. The
+`cards_left_out`: `{token, counts: {project: {column: n}}, places: [n]}`, present keys taken before either digest
+(`places`: for each left-out card, in `open_cards` order, how many sent cards
+stand before it, which is where the phone puts it back). A short row that waits
+on an unmet card keeps its `dependency_line`. The paired bot has the same frame
+limit and no second read, so its short rows say `shortened: true` and its board
+`shortened_note` (`phone_board.say_shortened`). The
 phone fetches those rows with the sealed `open_cards` read, counts what is
 still missing in every number and says it in words; it never draws a zero
 for cards the Mac holds. The full card (`card` kind) carries `listed`, the
 board's own row, which completes a short one. An older phone ignores the new
 keys and draws the short rows; an older Mac sends neither, and a project's number is
-then said as "N+". `phone_board_fitted` counts how often each step is
+then said as "N+". Finished cards past the Mac's limit
+(`done_archive_cards`) never come: once Done is read to its end the phone says
+"Older finished cards are on your Mac." A Done of more than one page is read
+again at most every 20 s. `phone_board_fitted` counts how often each step is
 reached. `relay.seal_frame` refuses a frame
 whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by

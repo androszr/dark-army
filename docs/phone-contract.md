@@ -1100,7 +1100,8 @@ seconds.
   too but are said not to be sent again; emptied while open, it says *Nothing
   left to send*. **Discard** on a press asks nothing. **Discard all** stands
   below the list while more than one press has stopped, takes those and leaves
-  presses still on their way. **Undo**, in the same place, puts the last
+  presses still on their way and any that holds typed words
+  (`ReceiptLedger.holdsWords`): *Messages you typed stay.* **Undo**, in the same place, puts the last
   discard back as it was until the sheet closes. All three touch the phone's
   own list only; an idea's Discard still asks, because it holds words. A press
   that went out and was never answered reads *NO ANSWER*, never *SENT*.
@@ -2565,7 +2566,9 @@ before; a refusal the person read stays listed for `refusedShown` (600 s).
 **A stopped press closes by itself** once the board shows what it was for, or
 its card is gone from a board that has all arrived
 (`ReceiptLedger.stopIsOver`): a refusal in the Mac's words only after those
-600 s, and never a press that holds typed words. **A press put in line has
+600 s, and never a press that holds typed words. For a press the Mac never
+took the evidence is narrow: a Start closes on a session at work now or a place
+in line, not on an ended one, and Review & merge not on a plain review. **A press put in line has
 worked**: a queued Start's 409 carries `queued: true` (`board_queue.InLine`)
 and closes done, and a place in the merge line (`review_merge_place`) counts
 as Review & merge at work; from an older Mac the card's own `queue_state` says it.

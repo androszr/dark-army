@@ -48,7 +48,8 @@ enum ShortRow {
         out.crew = listed.crew
         out.dependents = listed.dependents
         out.dependentsLine = listed.dependentsLine
-        out.dependencyLine = listed.dependencyLine
+        // A row that waits carries its own, newer line.
+        if row.dependencyLine.isEmpty { out.dependencyLine = listed.dependencyLine }
         out.blockedBy = listed.blockedBy
         out.issue = listed.issue
         out.runFigures = listed.runFigures
@@ -59,7 +60,6 @@ enum ShortRow {
         out.runActive = listed.runActive
         out.workActive = listed.workActive
         out.author = listed.author
-        out.createdAt = listed.createdAt
         return out
     }
 

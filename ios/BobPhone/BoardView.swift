@@ -1358,12 +1358,14 @@ struct BoardView: View {
     private func missingLine(_ stage: BoardStage, project: String) -> some View {
         let line = ShortRow.line(stage.title, board.missing(in: stage.column, project: project))
         if !line.isEmpty {
-            let failed = missingState(stage) == .failed
+            let state = missingState(stage)
+            let failed = state == .failed
             let older = stage != .done && board.leftOut.token.isEmpty
             LookCard {
-                LookRow(symbol: failed ? "exclamationmark.triangle" : "hourglass",
-                        title: line,
-                        detail: older ? "Update Dark Army on your Mac to see them"
+                LookRow(symbol: failed ? "exclamationmark.triangle"
+                            : state == .onMac ? "desktopcomputer" : "hourglass",
+                        title: state == .onMac ? BoardStageRule.olderDone : line,
+                        detail: state == .onMac ? "" : older ? "Update Dark Army on your Mac to see them"
                             : failed ? "Try again" : "Reading them from your Mac",
                         opens: failed && !older
                             ? { follow(stage == .done ? .retryDone : .retryMissing) } : nil,
@@ -1374,7 +1376,10 @@ struct BoardView: View {
     }
 
     private func missingState(_ stage: BoardStage) -> BoardStageRule.DoneState {
-        if stage == .done { return client.doneArchiveState == .failed ? .failed : .loading }
+        if stage == .done {
+            return client.doneArchiveState == .failed ? .failed
+                : board.doneReadEnded ? .onMac : .loading
+        }
         // An older Mac cannot hand them over at all.
         return board.leftOut.token.isEmpty || client.leftOutState == .failed
             ? .failed : .loading

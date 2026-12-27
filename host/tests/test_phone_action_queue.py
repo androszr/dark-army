@@ -652,7 +652,12 @@ def test_a_review_waiting_in_the_merge_line_has_worked(queue_bin):
 
 def test_a_stopped_press_closes_once_its_goal_shows_or_its_card_is_gone(queue_bin):
     stop = [{"op": "open", "as": "a", "starts": "c"}, {"op": "gaveUp", "ref": "a"}]
-    started = _board({"id": "c", "title": "c", "column_name": "in_progress"})
+    started = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                      "session_id": "s", "link_state": "live"})
+    ended = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                    "session_id": "s", "link_state": "ended"})
+    # A session that ended may be older than the press: the row stays.
+    assert _settle(queue_bin, ended, *stop)["a"]["state"] == "stuck"
     waiting = _board({"id": "c", "title": "c", "column_name": "backlog"})
     assert _settle(queue_bin, started, *stop)["a"]["state"] == "done"
     assert _settle(queue_bin, _board(), *stop)["a"]["state"] == "done"
@@ -662,8 +667,26 @@ def test_a_stopped_press_closes_once_its_goal_shows_or_its_card_is_gone(queue_bi
     assert _settle(queue_bin, part, *stop)["a"]["state"] == "stuck"
 
 
+@pytest.mark.parametrize("card,state", [
+    ({"review_running": True}, "stuck"),
+    ({"review_merge_place": 1}, "done"),
+    ({"review_merge_running": True, "review_running": True}, "done"),
+    ({"merge_state": "merged"}, "done"),
+])
+def test_a_plain_review_does_not_close_an_unsent_review_and_merge(
+        queue_bin, card, state):
+    board = _board({"id": "c", "title": "c", "column_name": "done", **card},
+                   counts={"done": 1})
+    rows = _settle(queue_bin, board,
+                   {"op": "open", "as": "a", "reviews": "c",
+                    "action": "board_review_merge"},
+                   {"op": "gaveUp", "ref": "a"})
+    assert rows["a"]["state"] == state
+
+
 def test_a_true_refusal_stays_to_be_read_before_it_closes(queue_bin):
-    started = _board({"id": "c", "title": "c", "column_name": "in_progress"})
+    started = _board({"id": "c", "title": "c", "column_name": "in_progress",
+                      "session_id": "s", "link_state": "live"})
     steps = [{"op": "open", "as": "a", "starts": "c"},
              {"op": "refuse", "ref": "a", "detail": "the terminal is not open"}]
     assert _settle(queue_bin, started, *steps)["a"]["state"] == "stuck"

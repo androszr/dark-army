@@ -537,6 +537,12 @@ struct UnsentSheet: View {
                     .buttonStyle(.look(.plain, wide: true))
                     .accessibilityLabel("Discard all \(stopped) stopped presses")
                 }
+                if client.stoppedWordsStay, stopped > 1 || taken.count > 1 {
+                    Text("Messages you typed stay.")
+                        .lookFont(.detail)
+                        .foregroundStyle(Look.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(Look.Size.edge)
             .lookProbe("discard-bar")
@@ -544,7 +550,8 @@ struct UnsentSheet: View {
     }
 
     private var list: some View {
-        let rows = PhoneTopBar.unsent(receipts: client.receipts.pillRows,
+        // Counted off the rows drawn below, old refused messages included.
+        let rows = PhoneTopBar.unsent(receipts: client.receipts.queueRows,
                                       entries: outbox.entries)
         let stopped = rows.filter(\.refused).count
         let waiting = rows.count - stopped

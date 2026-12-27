@@ -263,7 +263,7 @@ final class CardCacheStore: ObservableObject {
         let listed = Set(board.cards.map(\.id))
         var dropped = false
         // A card that has not reached the phone yet is not a card that is gone.
-        let whole = !board.isMissingCards
+        let whole = !board.isStillArriving
         for id in cards.keys where whole && !listed.contains(id) {
             cards[id] = nil
             dropped = true

@@ -670,7 +670,11 @@ def test_refused_words_are_never_out_of_reach():
     assert resend.index("await enqueue(") < resend.index("discardPress(id)")
     ledger = _code("Receipts.swift")
     assert "Self.listRows(in: receipts" in ledger
-    assert "client.receipts.queueRows" not in _code("PhoneTopBar.swift")
+    # The label counts the last ten minutes alone; the sheet's heading counts
+    # the rows it draws, which hold older refused words too.
+    label, sheet = _code("PhoneTopBar.swift").split("struct UnsentSheet", 1)
+    assert "client.receipts.queueRows" not in label
+    assert "receipts: client.receipts.queueRows" in sheet
 
 
 def test_say_something_else_gives_the_field_the_caret():

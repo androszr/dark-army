@@ -406,8 +406,8 @@ PHONE_PICTURE_MAX_BYTES = 780_000
 # rule).
 CARDS_WITHHELD_KEY = "cards_withheld"
 # Beside it when *open* cards were left out: `{"token", "counts": {project:
-# {column: n}}}`, so the phone counts them, says so and asks for them
-# (`open_cards`).
+# {column: n}}, "places": [n]}`, so the phone counts them, says so, asks for
+# them (`open_cards`) and puts each back where the Mac has it.
 CARDS_LEFT_OUT_KEY = "cards_left_out"
 
 
@@ -435,7 +435,9 @@ def _phone_fit(state: dict) -> tuple[dict, list[dict]]:
         if left_out:
             board[CARDS_LEFT_OUT_KEY] = {
                 "token": _left_out_token(left_out),
-                "counts": phone_board.tally(left_out)}
+                "counts": phone_board.tally(left_out),
+                "places": phone_board.places(
+                    picture["board"]["cards"], board["cards"], left_out)}
         fitted = dict(fitted, board=board)
     return fitted, left_out
 
@@ -6269,6 +6271,10 @@ class ApiServer:
                 # The paired bot never sees the Magpie section: what the
                 # person asks their notes is not an agent's to read.
                 state = {k: v for k, v in state.items() if k != "magpie"}
+                # Its socket has the phone's own frame limit and it has no
+                # second read, so what was left out is said on the row.
+                if isinstance(state.get("board"), dict):
+                    state["board"] = phone_board.say_shortened(state["board"])
             digest, section_digests = _state_digests(state)
         if _valid_state_digest(payload.get("digest")) == digest:
             return 200, "application/json", _phone_json({
