@@ -754,6 +754,10 @@ BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's, the "
                      "Delivery Agent's or the Scout Agent's session")
+BOT_STANDING_CLOSE_REFUSAL = ("the bot may not close the Chief Agent's, the "
+                              "Delivery Agent's or the Scout Agent's tab")
+#: A phone's answer when the Scout Agent did not open; why is in the Mac's log.
+SCOUT_NOT_OPENED = "The Scout Agent did not open. Look at Dark Army on your Mac."
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -5730,6 +5734,9 @@ class ApiServer:
             elif (action in self.BOT_NEVER_INTO_CHIEF
                     and self._daemon.chief_input_target(payload)):
                 refused = BOT_CHIEF_REFUSAL
+            elif (action == "mission_tab_close"
+                    and self._daemon.standing_tab(payload.get("tab"))):
+                refused = BOT_STANDING_CLOSE_REFUSAL
             elif "change_request" in payload:
                 # The next run is told these are the person's words and that
                 # they outrank the plan. Refused, never dropped.
@@ -6054,6 +6061,10 @@ class ApiServer:
                 # Never `scout_open()`: the first visit at the desk turns the
                 # daily reading on, and a phone does not.
                 ok, detail = await self._daemon.open_mission_tab(scout=True)
+                if not ok:
+                    logger.warning("a phone could not open the Scout Agent: "
+                                   "%s", detail)
+                    detail = SCOUT_NOT_OPENED
                 return (200 if ok else 409), "application/json", json.dumps(
                     {"ok": ok, "detail": detail or ""}).encode()
             if action == "delivery_open":

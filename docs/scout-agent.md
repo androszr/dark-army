@@ -50,6 +50,10 @@ Agent's to settle (`_question_owner`).
   lost record holds the card, and a card filed by a reading or planning run he
   caused carries it too (`scout_stamp_for`). The stages of a card split after
   a Start are new plans, so each waits for its own press.
+- **No name a run chose reaches his terminal unless it is plain**: a report's
+  path is typed only when its folder is letters, digits, `-`, `_` and `.`
+  (`PLAIN_FOLDER_RE`), else its date alone, and every line loses its control
+  characters (`typed_line`).
 - **His words reach the Chief Agent marked** as from the web (`FROM_THE_WEB`),
   and a question of his that names spending, deleting or publishing is the
   person's (`chief.names_risk`).

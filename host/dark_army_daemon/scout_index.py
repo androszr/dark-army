@@ -46,6 +46,8 @@ from .manual_check import fold
 
 #: A dated report folder: `YYYY-MM-DD-<slug>`.
 FOLDER_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-[^/\n]+\Z")
+#: A folder name plain enough to be typed into a terminal: a run chose it.
+PLAIN_FOLDER_RE = re.compile(r"[A-Za-z0-9._-]+\Z")
 #: At most this many enrolled roots are scanned.
 MAX_ROOTS = 64
 #: At most this many dated folders per root, the newest by folder name.

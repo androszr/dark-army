@@ -125,6 +125,12 @@ def row_name(request: str) -> str:
 HEAD = "SCOUT from Dark Army"
 
 
+def typed_line(text) -> str:
+    """`text` as it may be typed into his terminal: one line, with a space
+    for every control or invisible character."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
 def daily_text(folder: str, new: int, looked: int, orders: bool) -> str:
     act = ("A must-steal is ordered as a plan when you file the brief."
            if orders else "Mark a must-steal; ordering plans is off.")
@@ -203,7 +209,7 @@ def read_state(raw) -> dict:
         "ordered": _dicts(raw.get("ordered")),
         "reads": _dicts(raw.get("reads")),
         # Lines waiting to be typed to him, kept over a restart.
-        "lines": [str(x) for x in raw.get("lines") or [] if x][-8:]
+        "lines": [typed_line(x) for x in raw.get("lines") or [] if x][-8:]
         if isinstance(raw.get("lines"), list) else [],
     })
     return out

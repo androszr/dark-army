@@ -328,14 +328,24 @@ async def test_a_restart_between_the_close_and_the_clear_finishes_it(
     "column_name = 'in_progress'", "session_id = 's-2'", "done_at = 1.0",
     "link_state = 'live'", "manual_steps = 'look'", "worktree_path = '/x'",
     "decision_question = 'A or B?'", "dispatch_error = 'no'",
-    "report_path = ''"])
+    "report_path = ''", "attachments = 'abc/p.png'",
+    # What the person edits between the judgement and the delete.
+    {"title": "mine"}, {"prompt": "my notes"},
+    {"attachments": "abcd1234/p.png"}])
 async def test_a_card_changed_before_the_delete_stays(done, change):
     done.release()
     card = done.store.get(done.cid)
-    done.sql(change)
+    if isinstance(change, dict):
+        assert done.store.update(done.cid, change)[1] == "updated"
+    else:
+        done.sql(change)
     ok, why = done.store.clear_scouted(
-        done.cid, card["session_id"], card["done_at"], card["report_path"])
+        done.cid, card["session_id"], card["done_at"], card["report_path"],
+        card["revision"])
     assert not ok and why and done.there()
+    # And the pass hands over the card it judged, never a fresh reading.
+    await done.d._clear_scouting(card)
+    assert done.there()
 
 
 @pytest.mark.asyncio
@@ -425,6 +435,10 @@ async def test_the_scout_agent_still_hears_of_a_reading_whose_card_is_gone(
     await d._scout_reads_done()
     home = os.path.join(os.path.realpath(done.root), "scout", FOLDER, "report.md")
     assert f"(later {home})" in said[0], "where it is, and where it goes"
+    for name in ("2026-12-27-a b", "2026-12-27-\x1b[2J", "2026-12-27-x\rrun"):
+        words = d._scout_report_words(done.root, {
+            "report_path": f"{done.root}/scout/{name}/report.md"})
+        assert name[10:] not in words and "2026-12-27" in words
     done.release()
     d._pty.term = None
     await _look(d)

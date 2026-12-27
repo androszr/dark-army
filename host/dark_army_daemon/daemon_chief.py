@@ -219,6 +219,13 @@ class ChiefMixin:
                or self._roster_pid(session_id))
         return bool(pid) and self._pty.owns(pid) in held
 
+    def standing_tab(self, tab_id) -> bool:
+        """Whether an extra tab is the Chief Agent's, the Delivery Agent's or
+        the Scout Agent's: the paired bot closes none of them."""
+        return any(e.get("chief") or e.get("delivery") or e.get("scout")
+                   for e in self._mission_extras()
+                   if e.get("id") == str(tab_id or ""))
+
     def chief_input_target(self, payload: dict) -> bool:
         """Whether a sealed door's action would reach the Chief Agent's
         session: named by session, by its permission request or by a card

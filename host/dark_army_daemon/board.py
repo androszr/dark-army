@@ -5242,12 +5242,14 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
             return self._person_words_locked(card_id)
 
     def clear_scouted(self, card_id: str, session_id: str, done_at,
-                      report_path: str) -> tuple:
+                      report_path: str, revision) -> tuple:
         """Delete one finished scouting. `(ok, why not)`. Everything the
         caller judged is read again in the deleting transaction: a card that
-        was reopened, started or written on a moment earlier stays
-        (`scouting_tidy.decide`; the report on disk is the caller's to
-        check, under the locks it holds)."""
+        was reopened, started, edited or written on a moment earlier stays.
+        `revision` is the one the caller judged: it steps on every edit of
+        the title, the notes and the pictures (`REVISED_COLUMNS`). The rules
+        are `scouting_tidy.decide`; the report on disk is the caller's to
+        check, under the locks it holds."""
         with self._lock:
             try:
                 self._conn.execute("BEGIN IMMEDIATE")
@@ -5257,9 +5259,10 @@ class BoardStore(KnowledgeStoreMixin, LifecycleStoreMixin, OutcomeStoreMixin,
                     " AND report_path = ? AND report_path != ''"
                     " AND worktree_path = '' AND manual_steps = ''"
                     " AND dispatch_error = ''"
+                    " AND revision = ? AND attachments = ''"
                     " AND (decision_question = '' OR decision_answer != '')",
                     (str(card_id), str(session_id), done_at,
-                     str(report_path))).fetchone()
+                     str(report_path), revision)).fetchone()
                 why = ""
                 if row is None:
                     why = "the card changed"

@@ -27,7 +27,7 @@ import time
 from . import card_source, chief, dispatch, paths
 from . import scout_agent as sa
 from . import scout_sources as src
-from . import scouting, scouting_findings
+from . import scout_index, scouting, scouting_findings
 
 logger = logging.getLogger("dark-army.scout")
 
@@ -227,6 +227,7 @@ class ScoutAgentMixin:
     # --- saying something to him ----------------------------------------------------
 
     def _scout_say(self, text: str) -> None:
+        text = sa.typed_line(text)
         lines = self._scout_state()["lines"]
         if text not in lines:
             lines.append(text)
@@ -323,11 +324,15 @@ class ScoutAgentMixin:
     @staticmethod
     def _scout_report_words(root: str, hit: dict) -> str:
         """The report's path; for one still in its card's own folder also the
-        place it moves to when that folder is put away."""
+        place it moves to when that folder is put away. A run chose the
+        folder's name, so one that is not plain is never repeated."""
         path = str(hit["report_path"] or "")
+        name = os.path.basename(os.path.dirname(path))
+        if path and not scout_index.PLAIN_FOLDER_RE.match(name):
+            return (f"report.md in the scout folder dated {name[:10]} (its "
+                    "name has unusual characters and is left out here)")
         home = os.path.join(os.path.realpath(root), "scout",
-                            os.path.basename(os.path.dirname(path)),
-                            "report.md")
+                            name, "report.md")
         return path if not path or path == home \
             else f"{path} (later {home})"
 

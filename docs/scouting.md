@@ -240,7 +240,9 @@ does the same at startup for older ones). Then a pass on every board look
    touched, and the diary says *Cleared the finished scouting …*.
 
 It looks at cards of any age, so an older one goes too. **In doubt the card stays**,
-and the log says why once: no report, an incomplete idea list, a manual check, an
+also when its title, notes or pictures change between the look and the delete
+(`clear_scouted` asks for the judged `revision` in its own transaction), and the
+log says why once: no report, an incomplete idea list, a manual check, an
 open question or an error on it, anything the person wrote on it or attached to
 it, a card that waits on it, a Lead that looks after it. The terminal stays, and
 the card with it, while it works or asks, while somebody looks at it, while an idea

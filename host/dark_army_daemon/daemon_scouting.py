@@ -430,7 +430,8 @@ class ScoutingVerbsMixin:
         async with self._board_write_lock:
             ok, why = await self._board_call(
                 "clear_scouted", cid, str(card.get("session_id") or ""),
-                card.get("done_at"), str(card.get("report_path") or ""))
+                card.get("done_at"), str(card.get("report_path") or ""),
+                card.get("revision"))
         if not ok:
             logger.info("finished scouting %s stays: %s", cid[:8], why)
             return

@@ -661,7 +661,7 @@ def test_his_settings_are_the_desks_alone():
 
 @pytest.mark.asyncio
 async def test_a_phone_opens_him_and_starts_no_daily_reading(
-        scout, monkeypatch):
+        scout, monkeypatch, caplog):
     api, d, *_ = scout
     for door in (ApiServer.LAN_ACTIONS, ApiServer.REMOTE_ACTIONS,
                  ApiServer.BOT_NEVER_ACTIONS, ApiServer.MISSION_ACTIONS):
@@ -680,6 +680,32 @@ async def test_a_phone_opens_him_and_starts_no_daily_reading(
     monkeypatch.setattr(devices, "is_bot", lambda _id: True)
     status, _, _ = await api._lan_run("scout_open", {}, device_id="bot")
     assert status == 403 and len(asked) == 1
+    # Nor does the bot close a standing agent's tab; any other as before.
+    closed: list = []
+
+    async def close(tab):
+        closed.append(tab)
+        return True, "closed"
+    monkeypatch.setattr(d, "close_mission_tab", close)
+    monkeypatch.setattr(d, "_mission_extras", lambda: [
+        {"id": "c", "chief": True}, {"id": "s", "scout": True},
+        {"id": "d", "delivery": True}, {"id": "lead"}])
+    got = {tab: (await api._lan_run("mission_tab_close", {"tab": tab},
+                                    device_id="bot"))[0] for tab in "csd"}
+    assert got == {"c": 403, "s": 403, "d": 403} and closed == []
+    assert (await api._lan_run("mission_tab_close", {"tab": "lead"},
+                               device_id="bot"))[0] == 200
+    monkeypatch.setattr(devices, "is_bot", lambda _id: False)
+    assert (await api._lan_run("mission_tab_close", {"tab": "s"},
+                               device_id="p"))[0] == 200
+    assert closed == ["lead", "s"]
+
+    async def failed(**_kw):
+        return False, "OSError: /Users/x/secret"
+    monkeypatch.setattr(d, "open_mission_tab", failed)
+    status, _, body = await api._lan_run("scout_open", {}, device_id="p")
+    assert status == 409 and b"secret" not in body and b"did not open" in body
+    assert "OSError: /Users/x/secret" in caplog.text
 
 
 def test_his_line_on_a_phone_never_says_opening_him_there_starts_the_day():
@@ -822,6 +848,8 @@ async def test_an_answer_nobody_waits_for_never_keeps_him_busy(
     held["scout-sid"] = {"target": "scout"}
     monkeypatch.setattr(d, "_delegate_free",
                         lambda e, **k: e["session_id"] not in held)
-    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900))
+    d._scout_say(scout_agent.read_empty_text("https://a.example/" + "x" * 1900)
+                 + "\r\x1b[2J\x9b")
+    assert d._scout_state()["lines"][-1].isprintable()
     await d._scout_flush()
     assert len(said) == 1 and len(said[0]) < 700

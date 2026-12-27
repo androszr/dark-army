@@ -55,7 +55,8 @@ struct DeployRemoteSetting: Equatable {
 
     private static let userInfo = #"^((?i:https?)://)[^/?#]*@"#
     /// Any other address with a password; `ssh://git@host` has none.
-    private static let password = #"^((?i:ssh|git|file)://[^/?#:@]*):[^/?#]*@"#
+    /// The name before the colon may itself hold an `@`.
+    private static let password = #"^((?i:ssh|git|file)://[^/?#:]*):[^/?#]*@"#
 
     /// A web address with a name, a password or a token in it, or any other
     /// address with a password. The same rule as
