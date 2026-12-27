@@ -93,7 +93,7 @@ final class DashboardDenseTests: XCTestCase {
         let pane = FleetMapPane(
             agents: rows,
             activity: FleetActivitySection(available: true, stations: stations),
-            board: board, mission: MissionSection(), project: nil,
+            board: board, mission: MissionSection(), scope: [],
             visible: false, reduceMotion: true, selected: nil, onSelect: { _ in },
             compact: true)
             .environment(\.fleetRailWidth, width + 24)
@@ -559,28 +559,6 @@ final class DashboardDenseTests: XCTestCase {
         XCTAssertEqual(DashboardDense.verb(for: planned("3")), .start)
         XCTAssertEqual(DashboardDense.verb(for: offered("4")), .reviewMerge)
         XCTAssertNil(DashboardDense.verb(for: card("5", "done")))
-    }
-
-    func testCardVerbRouteArms() {
-        var live = card("1", "in_progress")
-        live.tool = "claude"
-        live.linkState = "live"
-        live.sessionId = "s"
-        var codex = live
-        codex.tool = "codex"
-        var ended = live
-        ended.linkState = "ended"
-        var dispatching = card("2", "in_progress")
-        dispatching.linkState = "dispatching"
-        for c in [live, codex, ended, dispatching] {
-            XCTAssertTrue(CardVerbRoute.arms(.reviewMerge, card: c))
-            XCTAssertFalse(CardVerbRoute.arms(.start, card: c))
-            XCTAssertFalse(CardVerbRoute.arms(.answer, card: c))
-        }
-        XCTAssertTrue(CardVerbRoute.arms(.done, card: live))
-        XCTAssertTrue(CardVerbRoute.arms(.done, card: dispatching))
-        XCTAssertFalse(CardVerbRoute.arms(.done, card: codex))
-        XCTAssertFalse(CardVerbRoute.arms(.done, card: ended))
     }
 
     func testDoneClearsIsTheTilesRule() {

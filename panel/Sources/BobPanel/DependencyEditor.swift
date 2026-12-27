@@ -27,6 +27,9 @@ struct DependencyEditor: View {
     /// False while the open card holds unsaved edits: the link is dimmed,
     /// because opening another card replaces the draft.
     var canOpen = true
+    /// The list is a draft: the rows are the ids picked, and `resolved` only
+    /// lends the words of those the card already waited on.
+    var drafted = false
 
     /// The ids the rows show, in stored order: the daemon's resolved rows
     /// when given, else the draft's ids that still name a card on the board.
@@ -67,7 +70,11 @@ struct DependencyEditor: View {
     }
 
     private var ids: [String] {
-        Self.rowIds(selected: selected, cards: cards, resolved: resolved)
+        guard drafted else {
+            return Self.rowIds(selected: selected, cards: cards, resolved: resolved)
+        }
+        let known = Set(cards.map(\.id)).union(resolved.map(\.id))
+        return BoardCard.stages(selected).filter { known.contains($0) }
     }
 
     private func write(_ list: [String]) {

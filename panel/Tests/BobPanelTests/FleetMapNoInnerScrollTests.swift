@@ -17,7 +17,7 @@ final class FleetMapNoInnerScrollTests: XCTestCase {
             agents: [],
             activity: FleetActivitySection(available: available,
                                            stations: available ? Self.stations : []),
-            board: Board(), mission: MissionSection(), project: nil,
+            board: Board(), mission: MissionSection(), scope: [],
             visible: false, reduceMotion: true, selected: nil, onSelect: { _ in })
             .environment(\.fleetRailWidth, 664)
         let host = NSHostingView(rootView: AnyView(pane))

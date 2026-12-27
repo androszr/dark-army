@@ -30,8 +30,7 @@ struct DashboardView: View {
     var onTerminals: () -> Void
     var onPage: (PanelView.Tab) -> Void
     /// A card verb on the strip or the stack: the panel opens the card
-    /// window and arms what the board would (`CardVerbRoute`). The dashboard
-    /// writes nothing itself.
+    /// window, whose row holds that verb. The dashboard writes nothing itself.
     var onCardVerb: (BoardCard, CardActionWeight.Verb) -> Void = { _, _ in }
     /// The Map (`FleetMapPane`), built by the panel because every press on
     /// it is the panel's own navigation. The flag says whether the Map is
@@ -660,7 +659,8 @@ struct DashboardView: View {
             : (mapWidth > 0 ? mapWidth : 640)
         return DashPanel(title: "map", symbol: "point.3.connected.trianglepath.dotted",
                   ink: Theme.phosphor,
-                  tag: f.narrowed ? "selected project" : nil,
+                  tag: f.narrowed ? DashboardRules.scopeLabel(
+                    selected: scope, allNames: projectNames) : nil,
                   trailing: mapExpanded ? "collapse" : "expand",
                   onTrailing: { mapExpanded.toggle() }) {
             orgChart(side)

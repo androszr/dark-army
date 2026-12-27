@@ -12,9 +12,94 @@ extension AppDelegate {
         askUp && (boardOnShow || inPopover)
     }
 
+    /// What has the keyboard, as the board's keys ask it. A sheet, another
+    /// window and a focused terminal were all handed their key above.
+    func boardContext(_ event: NSEvent) -> BoardKeys.Context {
+        let window = event.window ?? NSApp.keyWindow
+        return BoardKeys.Context(
+            boardShown: windowNav.spot.place == .board,
+            agentOpen: windowNav.spot.agent != nil,
+            field: keys.editing || DictationFocus.isEditing(window),
+            terminal: keys.terminalFocused || TerminalFocus.holdsCaret(window),
+            sheet: panel?.attachedSheet != nil,
+            question: boardState.cardAsk != nil,
+            popup: keys.listOpen || windowNav.commandState.pageCovered
+                || BoardMenuWatch.shared.open,
+            otherWindow: window != nil && window !== panel)
+    }
+
+    /// ⌘↩ on the Board is a key of the board: once a press, and only while
+    /// it has a button to press.
+    private func boardLets(_ command: WindowCommand, _ event: NSEvent) -> Bool {
+        guard command == .mainPress, RailLayout.boardOnShow(windowNav.spot) else { return true }
+        return !event.isARepeat && BoardKeys.takes(boardContext(event))
+            && BoardPickActions(state: boardState, client: client).mainPress != nil
+    }
+
+    /// A key for the hosted terminal that has the caret in `window`; `triage`
+    /// hears the window's own keys. Nil: taken.
+    private func terminalKey(_ event: NSEvent, in window: NSWindow?,
+                             triage: (TriageIntent) -> Void) -> NSEvent? {
+        if TerminalFocus.stillHandedOver(keyCode: event.keyCode, isRepeat: event.isARepeat),
+           TerminalFocus.holdsCaret(window) { return nil }
+        switch TerminalKeys.verdict(
+            keyCode: event.keyCode,
+            flags: event.modifierFlags,
+            characters: event.charactersIgnoringModifiers) {
+        case .type(let bytes):
+            return TerminalFocus.send(bytes, to: window)
+                ? nil : event
+        case .triage(let intent):
+            // ⌥⌘1 to ⌥⌘4: the page's tabs. Consumed even where no
+            // tabs are on show (Lead Agents' column), so the
+            // press never reaches SwiftTerm's unhandled-selector
+            // print; the view does nothing with it there.
+            triage(intent)
+            return nil
+        case .app(let action):
+            guard let view = TerminalFocus.terminal(in: window) else {
+                return event
+            }
+            switch action {
+            case .copy:
+                // **Validated, as the Edit menu validates it.**
+                // `validateUserInterfaceItem` gates `copy:` on
+                // `selection.active`, but calling the method straight
+                // bypasses that — and SwiftTerm's `copy(_:)` is
+                // unconditional: with no selection it does
+                // `clearContents()` and writes an empty string, so
+                // ⌘C on an unselected screen would **wipe the system
+                // clipboard**. With no selection this does nothing,
+                // exactly as VS Code.
+                guard view.selection?.active == true else { return nil }
+                view.copy(self)
+            case .paste: view.paste(self)
+            case .selectAll: view.selectAll(self)
+            }
+            return nil
+        case .nobody:
+            // Only where a terminal really holds the caret. This
+            // branch is entered on the 0.15s poll *or* `holdsCaret`,
+            // so for up to 150 ms after the caret leaves the pane the
+            // flag is still true — and swallowing ⌘X / ⌘Z there would
+            // take them away from the board's search field, which had
+            // them before this table existed.
+            return TerminalFocus.terminal(in: window) != nil
+                ? nil : event
+        case .swiftTerm:
+            return event
+        }
+    }
+
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
+            if HeldReturn.swallows(code: event.keyCode, repeats: event.isARepeat) { return nil }
+            // **The strip's menu owns every key it is sent**, before anything
+            // of the window behind it: Escape there closes the menu alone.
+            if self.stripMenu?.owns(event.window) == true || self.stripMenu?.isKey == true {
+                return event
+            }
             // **A sheet owns every key it is sent.** The card sheet is a form of
             // text fields, and none of them publish to `KeyRouter` — only the
             // panel's filter, the reply strip and the board search do — so
@@ -41,6 +126,12 @@ extension AppDelegate {
                self.panel?.attachedSheet == nil, CommandPaletteKeys.owns(event.window),
                let key = CommandPalette.key(for: event.keyCode) {
                 CommandPaletteKeys.perform(key)
+                return nil
+            }
+            // **Escape ends a hold of a chat's microphone first of all**, and
+            // sends nothing.
+            if event.keyCode == 53, let cancel = TalkMic.cancelHold {
+                cancel()
                 return nil
             }
             if event.window?.isSheet == true || self.panel?.attachedSheet != nil {
@@ -79,6 +170,12 @@ extension AppDelegate {
                 || self.cardWindow?.isKey == true {
                 return event
             }
+            // **And so does every card's own window**, with its pop-ups and
+            // its sheets.
+            if self.cardWindows?.owns(event.window) == true
+                || self.cardWindows?.isKey == true {
+                return event
+            }
             // **And the Library's own window owns every key it is sent**,
             // same two-test shape beside the card-window guard: a note is
             // edited there, and a press there must never fire a triage key on
@@ -102,6 +199,12 @@ extension AppDelegate {
             if self.newLookWindow?.owns(event.window) == true
                 || self.newLookWindow?.isKey == true {
                 return event
+            }
+            // **And a terminal in its own window**: its terminal types as the
+            // main window's does, ⇧⌘W asks there, and nothing pressed in it
+            // reaches the agents behind.
+            if let own = TerminalWindows.shared.owner(of: event.window ?? NSApp.keyWindow) {
+                return own.key(event) { self.terminalKey($0, in: $1) { _ in } }
             }
             // **And the Checks window**, same two-test shape: its search and
             // note fields are editors with no caret guard of their own.
@@ -164,53 +267,7 @@ extension AppDelegate {
                 // ⇧⏎ arrives with its modifiers already discarded. One pure
                 // table decides for every combination — `TerminalKeys` —
                 // and this is the only place its verdicts are performed.
-                switch TerminalKeys.verdict(
-                    keyCode: event.keyCode,
-                    flags: event.modifierFlags,
-                    characters: event.charactersIgnoringModifiers) {
-                case .type(let bytes):
-                    return TerminalFocus.send(bytes, to: terminalWindow)
-                        ? nil : event
-                case .triage(let intent):
-                    // ⌥⌘1 / ⌥⌘2: the detail's tabs. Consumed even where no
-                    // tabs are on show (Lead Agents' column), so the
-                    // press never reaches SwiftTerm's unhandled-selector
-                    // print; the view does nothing with it there.
-                    self.keys.send(intent)
-                    return nil
-                case .app(let action):
-                    guard let view = TerminalFocus.terminal(in: terminalWindow) else {
-                        return event
-                    }
-                    switch action {
-                    case .copy:
-                        // **Validated, as the Edit menu validates it.**
-                        // `validateUserInterfaceItem` gates `copy:` on
-                        // `selection.active`, but calling the method straight
-                        // bypasses that — and SwiftTerm's `copy(_:)` is
-                        // unconditional: with no selection it does
-                        // `clearContents()` and writes an empty string, so
-                        // ⌘C on an unselected screen would **wipe the system
-                        // clipboard**. With no selection this does nothing,
-                        // exactly as VS Code.
-                        guard view.selection?.active == true else { return nil }
-                        view.copy(self)
-                    case .paste: view.paste(self)
-                    case .selectAll: view.selectAll(self)
-                    }
-                    return nil
-                case .nobody:
-                    // Only where a terminal really holds the caret. This
-                    // branch is entered on the 0.15s poll *or* `holdsCaret`,
-                    // so for up to 150 ms after the caret leaves the pane the
-                    // flag is still true — and swallowing ⌘X / ⌘Z there would
-                    // take them away from the board's search field, which had
-                    // them before this table existed.
-                    return TerminalFocus.terminal(in: terminalWindow) != nil
-                        ? nil : event
-                case .swiftTerm:
-                    return event
-                }
+                return self.terminalKey(event, in: terminalWindow) { self.keys.send($0) }
             }
             // **The window's own keys** (`WindowCommands`, the one table).
             // Below the terminal branch, which takes only the ⌘ rows; above
@@ -225,10 +282,18 @@ extension AppDelegate {
                 shift: chordFlags.contains(.shift)) {
                 // A page's keys stay with a field that has the caret, and
                 // with whoever owns them where the page has none.
-                if !WindowCommands.pageKeys.contains(command)
+                let field = WindowCommands.fieldKeys.contains(command)
+                if field {
+                    if self.windowNav.commandState.enabled(command),
+                       self.panel?.attachedSheet == nil {
+                        self.keys.send(.window(command))
+                        return nil
+                    }
+                } else if !WindowCommands.pageKeys.contains(command)
                     || (!self.keys.editing
                         && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
-                        && self.windowNav.commandState.enabled(command)) {
+                        && self.windowNav.commandState.enabled(command)
+                        && self.boardLets(command, event)) {
                     self.keys.send(.window(command))
                     return nil
                 }
@@ -244,18 +309,25 @@ extension AppDelegate {
             if self.keys.tabRowFocused, event.keyCode == 123 || event.keyCode == 124 {
                 return event
             }
-            // **⌥⌘1 / ⌥⌘2 show the agent detail's Summary and Terminal
-            // tabs**, while a detail with tabs is on show. Above the
+            // The keys of a question on the open agent's page.
+            if self.keys.askHeld,
+               event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               TriageKeys.askOwns(keyCode: event.keyCode, characters: event.characters) {
+                return event
+            }
+            // **⌥⌘1 to ⌥⌘4 show the open agent's tabs**, each only while its
+            // tab is on offer. Above the
             // modifier and caret guards on purpose: the chord types nothing,
             // so it works with the caret in a reply box or the chat
             // composer. Any other press falls through unchanged.
-            if self.keys.detailTabsShown {
+            if !self.keys.detailTabsShown.isEmpty {
                 let flags = event.modifierFlags
                 if let intent = TriageKeys.detailChord(keyCode: event.keyCode,
                                                        command: flags.contains(.command),
                                                        option: flags.contains(.option),
                                                        control: flags.contains(.control),
-                                                       shift: flags.contains(.shift)) {
+                                                       shift: flags.contains(.shift)),
+                   self.keys.detailTabsShown.contains(intent) {
                     self.keys.send(intent)
                     return nil
                 }
@@ -299,26 +371,38 @@ extension AppDelegate {
                 // text box is given up first, then the list under the coral
                 // label, the floating Chief column, an open report, the open
                 // agent and the drill; then Back. It never hides the window.
+                let onBoard = RailLayout.boardOnShow(self.windowNav.spot)
                 switch RailLayout.escapeRung(editing: self.keys.editing,
-                                             filterActive: self.keys.filterActive
-                                                 || RailLayout.boardSearchOnShow(
-                                                    spot: self.windowNav.spot,
-                                                    query: self.boardState.query),
+                                             filterActive: self.keys.filterActive,
                                              listOpen: self.keys.listOpen,
                                              columnOpen: self.windowNav.column.overlayOpen,
+                                             boardLook: onBoard && self.boardState.look != nil,
+                                             boardShip: onBoard && self.boardState.shipOpen,
+                                             boardSearching: onBoard && self.boardState.searching,
+                                             boardPicked: onBoard && !self.boardState.pick.isEmpty,
                                              detailOpen: self.keys.detailOpen,
                                              drilledIn: self.keys.drilledIn) {
                 case .endEditing:
                     // Ends typing, or clears the search that is left: a
                     // filter is a thing you back out of even when the field
                     // no longer has focus. A focused reply field's caret
-                    // lives inside `ReplyBar`, so it is resigned here too.
+                    // lives inside its own view, so it is resigned here too.
+                    if onBoard, self.boardState.searchFocused { self.boardState.clearWords() }
                     self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
                 case .closeList:
                     self.keys.send(.closeList)
                 case .closeColumn:
                     self.windowNav.column.overlayOpen = false
+                case .closeLook:
+                    self.boardState.look = nil
+                case .closeShip:
+                    self.boardState.shipOpen = false
+                case .clearSearch:
+                    self.boardState.clearSearch()
+                case .clearChoice:
+                    self.boardState.pick.clear()
+                    self.boardState.pickRefusal = ""
                 case .deselect:
                     self.keys.send(.deselect)
                 case .popDrill:
@@ -328,12 +412,34 @@ extension AppDelegate {
                 }
                 return nil
             }
+            // **The board's own keys** (`BoardKeys`, the one table), before
+            // the agents' arrows and letters. A control Tabbed onto keeps
+            // Return and Space, as below.
+            let flags = event.modifierFlags
+            if let action = BoardKeys.action(
+                keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                command: flags.contains(.command), option: flags.contains(.option),
+                control: flags.contains(.control), shift: flags.contains(.shift),
+                repeats: event.isARepeat),
+               BoardKeys.takes(self.boardContext(event)),
+               modified || !TriageKeys.handsToControl(
+                keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                controlFocused: FocusedControls.shared.holdsFocus) {
+                // The choice and the keyboard focus are never two cards.
+                if TriageKeys.endsControlFocus(keyCode: event.keyCode) {
+                    FocusedControls.shared.clear()
+                    self.panel?.makeFirstResponder(nil)
+                }
+                PanelUsage.shared.boardKey(action)
+                self.boardState.keyPresses.send(action)
+                return nil
+            }
             // **Tab is AppKit's**: a plain Tab or ⇧Tab walks the keyboard
             // focus between the drawn buttons (Full Keyboard Access), so it
             // is never consumed here.
             guard !modified else { return event }
 
-            // A focused ReplyBar or filter keeps the caret. Arrows and
+            // A focused message field or filter keeps the caret. Arrows and
             // Enter used to sit above this guard and retarget the waiter
             // (destroying the draft) while Space was already gated.
             guard !self.keys.editing else { return event }

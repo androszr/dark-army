@@ -54,21 +54,20 @@ def test_the_rail_draws_no_state_mark_of_its_own():
 # --- Q9: one empty state, a mark beside every loading sentence ---------------
 
 
-def test_one_blankslate_is_drawn_by_terminals_and_board():
+def test_one_blankslate_is_drawn_by_the_flags():
     slate = _code(_read("Blankslate.swift"))
     assert "struct Blankslate<Caption: View>: View {" in slate
     assert "case portrait(String)" in slate and "case symbol(String)" in slate
     assert ".buttonStyle(AlarmOutline(variant: .primary))" in slate
-    for name in ("TerminalsPane.swift", "BoardView.swift"):
-        assert "Blankslate(" in _code(_read(name)), name
+    assert "Blankslate(" in _code(_read("FlagsView.swift"))
+    assert "LookEmptyPage(" in _code(_read("TerminalsPane.swift"))
 
 
 def test_the_empty_states_say_the_plan_s_words():
-    slate = _read("Blankslate.swift")
-    assert 'static let boardUnavailableAction = "Open log"' in slate
     board = _code(_read("BoardView.swift"))
-    unavailable = _between(board, "private var unavailable: some View {", "private var empty")
-    assert "BlankslateCopy.boardUnavailableAction" in unavailable
+    unavailable = _between(board, "private var unavailable: some View {", "private func saysEmpty")
+    assert "LookFailed(" in unavailable
+    assert "BlankslateCopy.boardUnavailableLine" in unavailable
     assert 'Panel.send(action: "open_log")' in unavailable
 
 
@@ -81,20 +80,19 @@ def test_every_loading_sentence_wears_the_mark_and_nothing_spins():
     assert ".id(text)" in line
     for name, words in (
         ("ManualChecksView.swift", 'LoadingLine(text: "loading…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the project\'s git…"'),
-        ("ProjectGitPane.swift", 'LoadingLine(text: "Reading the diff…"'),
-        ("BoardView.swift", 'LoadingLine(text: "Reading the \\(doneCount) finished items…"'),
-        ("BoardCardSheet.swift", 'LoadingLine(text: "Reading the branch…"'),
-        ("BoardCardSheet.swift", 'LoadingLine(text: "Dark Army is fetching what it wrote down…"'),
-        ("BoardCardSheet.swift", "LoadingLine(text: line, font: .system(size: 12), color: Theme.muted)"),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the project\'s git")'),
+        ("ProjectGitPane.swift", 'LookLoading("Reading the changes")'),
+        ("BoardView.swift", 'LookLoading("Reading the board")'),
+        ("BoardView.swift", "BoardDoneTail.readingWords(missing)"),
+        ("CardWorkTab.swift", "LookLoading(CardWorkWords.reading)"),
+        ("CardWorkTab.swift", 'LookLoading("Dark Army is fetching what it wrote down\\u{2026}")'),
+        ("CardWorkTab.swift", "LookLoading(line)"),
     ):
         assert words in _code(_read(name)), (name, words)
     # The card sheet's two file reads, and its run record while it loads
     # (`SessionRecordFormat.absenceLine`'s "Loading this run's record…").
-    sheet = _code(_read("BoardCardSheet.swift"))
-    assert sheet.count('LoadingLine(text: "Reading that file…"') == 2
-    assert 'Text("Reading the branch…")' not in sheet
-    assert 'Text("Reading that file…")' not in sheet
+    sheet = _code(_read("CardWorkTab.swift"))
+    assert sheet.count("LookLoading(CardWorkWords.readingFile)") == 2
     assert "if runReport == nil && !runFetchFailed {" in sheet
     for path in sorted(PANEL.glob("*.swift")):
         assert "ProgressView" not in path.read_text(encoding="utf-8"), path.name

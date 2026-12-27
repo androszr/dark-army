@@ -19378,8 +19378,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     _BACKGROUND_TASKS = ("_staleness_task", "_liveness_task", "_refresh_task",
                          "_prune_task", "_scan_task", "_scratch_task",
                          "_maintenance_task", "_factory_task", "_scout_task",
-                         "_standing_open_task",
-                         "_recheck_task", "_backup_task",
+                         "_recheck_task", "_standing_open_task", "_backup_task",
                          "_offsite_task",
                          "_analytics_review_task")
 

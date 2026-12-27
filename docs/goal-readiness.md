@@ -89,7 +89,7 @@ address can carry a credential, so only the bool "origin exists" leaves
 - A goal card in Prep or Backlog carries `readiness` (absent in In progress
   and Done, and on every other card): the Mac tile draws the line under the
   goal line; the Mac card window draws the seven rows under its header
-  (`BoardCardSheet.readinessBlock`, not a `CardSections` section); the
+  (`CardWindowView.readinessBlock`, not a `CardSections` section); the
   phone draws the line on the board row and the rows above its START bar.
 - `enrollment.readiness` (`{available, roots: [...]}`, filtered to enrolled
   roots, rides the phone's sealed picture too) feeds Settings, then

@@ -56,15 +56,32 @@ FOLDERS = {
 #: says what a press opens (`ChiefBanner`). 39 since 21 Dec 2026: the
 #: Mac's inbox list is gone (`InboxView`, two hover helps).
 HELP_SITES = {
-    "AgentDetailPane.swift": 1,
+    # The row on top of an agent's half cuts a long title; hover has it whole.
+    "AgentPaneBar.swift": 1,
     # The answer card's one icon button, "Open this agent".
     "AskCards.swift": 1,
     # A card's title, which its row may cut, whole on hover (27 Dec 2026).
     "BoardCardView.swift": 1,
-    "BoardProjectControls.swift": 2,
+    # The project line's folders switch: what it changes, in one sentence. A
+    # finished card's title, which its line may cut.
+    "BoardLines.swift": 2,
     # The queued line's three icon buttons share one builder: the verb and
     # the card's title, spoken the same way. The title itself is the second.
     "BoardQueueRow.swift": 2,
+    # The card window (27 Dec 2026): what typing straight into a terminal
+    # does and how the answer box widens; what a picker's words mean and why
+    # Save waits; the key beside the footer's one verb; a changed file's and a
+    # drawing's whole path, which their rows cut; and the Terminal button's key.
+    "CardConversation.swift": 2,
+    "CardEditMode.swift": 5,
+    "CardSessionDoors.swift": 1,
+    "CardWindowView.swift": 1,
+    "CardWorkTab.swift": 1,
+    "PlanDiagram.swift": 1,
+    # A chat card's quiet `{}` shows what was received, and the button to the
+    # newest message names its key (27 Dec 2026).
+    "ChatCardView.swift": 1,
+    "ChatNewest.swift": 1,
     "ChiefBanner.swift": 1,
     # One tooltip on the dashboard rows' icon buttons: the action and the
     # card, which an icon cannot say (the person asked for it, 22 Dec 2026).
@@ -74,14 +91,15 @@ HELP_SITES = {
     # A branch's line in the Deploy group: what it cuts, the hash and the
     # folder (27 Dec 2026).
     "DeployGroupView.swift": 1,
-    "DraftsSheet.swift": 2,
     # One tooltip per fleet tile beside the Chief Agent: the full title and
     # line, the project, the provider and the quiet time the tile cuts.
     "FleetTileView.swift": 1,
-    "ProcessTable.swift": 4,
+    "ProcessTable.swift": 3,
     "ProviderSwitch.swift": 2,
-    "RowBars.swift": 5,
+    "RowBars.swift": 4,
     "SettingsRows.swift": 4,
+    # The slim line over a terminal: its size and title, never drawn (27 Dec 2026).
+    "TerminalFrame.swift": 1,
     # A terminal tab's whole name on hover, and its × says which terminal it
     # closes (25 Dec 2026: these two moved from `TerminalsPane` and
     # `CommRail`).
@@ -92,6 +110,8 @@ HELP_SITES = {
     # 2026-12-23 the new look's quiet icon buttons say what they do.
     # The "+" among the usage rings says "+ Terminal".
     "LookToolbar.swift": 2,
+    # One hover text on a segmented choice: an agent's tab and its key.
+    "LookControls.swift": 1,
     # Needs you's Dismiss (an x, which an icon cannot say) and Dismiss all,
     # which says on hover what it hides and what it leaves (card c00a7fec).
     "NeedsYouDismiss.swift": 2,
@@ -103,7 +123,7 @@ HELP_SITES = {
 #: `AgentChatterView(` call sites outside the shared file, per app
 #: (`test_agent_chatter.py`, `docs/agent-chatter.md`).
 #:
-#: panel — 8, plus the card window's refining caret (3 Oct 2026), plus
+#: panel — 7 (Comm's rail left with its view, 27 Dec 2026), plus the card window's refining caret (3 Oct 2026), plus
 #: `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026). Comm's
 #: chat drew Lead Agents thinking under the replies (MissionChatPane,
 #: 5 Dec 2026); the cyber composer took it out the same day. +1 the session
@@ -143,7 +163,8 @@ HELP_SITES = {
 #: system's spinner, as the other redesigned pages do.
 #: Then to 18 (27 Dec 2026, step 4b): the agent's pages do the same.
 #: Then to 17 (step 10c): History is one redesigned page, no typed line.
-CHATTER_CALL_SITES = {"panel": 9, "phone": 17}
+#: Panel 9 to 8: an agent's page and the card window joined (27 Dec 2026).
+CHATTER_CALL_SITES = {"panel": 8, "phone": 17}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file
@@ -191,21 +212,20 @@ EXACT_COUNTS = (
     ("panel", "KeyMonitor.swift", None, "TriageKeys.intent(", 1, True),
     # Also `test_detail_tabs.py`'s one chord rung.
     ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
-    ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),
+    ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 2, True),
     ("panel", "Triage.swift", None, "case toggleKeys", 1, True),
-    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "StopBar(", 1, True),
-    ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "DeleteBar(", 1, True),
+    ("panel", "AgentVerbBars.swift", None, "StopBar(", 1, True),
+    ("panel", "AgentVerbBars.swift", None, "DeleteBar(", 1, True),
     # Two notes, one claim: focus gained and focus lost (a block count).
     ("panel", "KeyboardFocus.swift", "struct ClaimsKeyboardFocus: ViewModifier {",
      "FocusedControls.shared.note(", 2, True),
     # The agent detail pane (`test_detail_tabs.py`).
-    ("panel", "AgentDetailPane.swift", None, "StdoutPane(", 1, False),
     ("panel", "AgentDetailPane.swift", None, "TerminalPane(", 1, False),
     ("panel", "AgentDetailPane.swift", None, "GeometryReader", 1, True),
-    # The one capped text is the card brief's summary and instructions; the
-    # pane's own lines (title, stream, bands) stay uncapped.
-    ("panel", "AgentDetailPane.swift", None, ".lineLimit(", 1, False),
-    ("panel", "AgentDetailPane.swift", "struct CardBriefBand", ".lineLimit(", 1, False),
+    # An agent's words are never capped.
+    ("panel", "AgentDetailPane.swift", None, ".lineLimit(", 0, False),
+    ("panel", "AgentSummary.swift", None, ".lineLimit(", 0, False),
+    ("panel", "AgentCardTab.swift", None, ".lineLimit(", 0, False),
 )
 
 HELP = ".help("

@@ -1,65 +1,57 @@
 import XCTest
 @testable import BobPanel
 
-/// A chat card's buttons are the queue item's options, and a press waits with
-/// Undo before anything is sent (`ChatAnswerHold`).
+/// A chat card's buttons are the queue item's options, it remembers what was
+/// answered from it, and a report on one card offers that card's own
+/// Review & merge.
 @MainActor
 final class ChatCardTests: XCTestCase {
-    private var sends: [String] = []
-    private var live = ["a"]
-
-    private func press(_ holds: ChatAnswerHold, key: String = "k", refusal: String = "") {
-        holds.press(key, itemId: "a", option: 2, label: "Push",
-                    live: { self.live },
-                    send: { id, option in
-                        self.sends.append("\(id):\(option)")
-                        return refusal
-                    })
+    func testTheCardKeepsWhatWasAnsweredAndNotWhatWasTakenBack() {
+        typealias State = AskPresses.State
+        let held = State.held(words: "You answered: Push", since: Date())
+        XCTAssertEqual(ChatGiven.keep(.open, held, queued: true, had: nil), "You answered: Push")
+        XCTAssertNil(ChatGiven.keep(held, .sending, queued: true, had: "x"))
+        XCTAssertEqual(ChatGiven.keep(held, .open, queued: true, had: "x"), "", "Undo")
+        XCTAssertNil(ChatGiven.keep(.sending, .open, queued: false, had: "x"),
+                     "answered: it left the queue")
+        XCTAssertEqual(ChatGiven.keep(.sending, .refused("no"), queued: true, had: "x"), "")
     }
 
-    private func wait(_ seconds: Double = 0.4) async {
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    func testReviewAndMergeIsOfferedOnlyForOneCardThatOffersIt() {
+        var board = Board()
+        board.dispatchEnabled = true
+        var card = BoardTileTests.card("a", "done") { _ in }
+        card.worktreeBranch = "card/a"
+        card.reviewMergeOffered = true
+        board.cards = [card]
+        var one = CommChat.ShapeCard(), other = CommChat.ShapeCard()
+        one.id = "a"
+        other.id = "b"
+        XCTAssertEqual(ChatMerge.offered([one], on: board), "a")
+        XCTAssertNil(ChatMerge.offered([one, other], on: board), "two cards: open them instead")
+        XCTAssertNil(ChatMerge.offered([other], on: board), "not on the board")
+        board.dispatchEnabled = false
+        XCTAssertNil(ChatMerge.offered([one], on: board), "the card itself offers nothing")
     }
 
-    /// Waits for the hold to get there, however slow the machine; the
-    /// assertion after it says what is wrong when it never does.
-    private func until(_ reached: () -> Bool) async {
-        for _ in 0..<500 where !reached() { await wait(0.02) }
+    func testTheRowsOfARightClick() {
+        XCTAssertEqual(ChatMenuRow.rows(quotes: true, received: false).map(\.title),
+                       ["Copy", "Copy as Markdown", "Quote in reply", "Show what was received"])
+        XCTAssertEqual(ChatMenuRow.rows(quotes: false, received: true).map(\.title),
+                       ["Copy", "Copy as Markdown", "Hide what was received"])
     }
 
-    func testAPressSendsNothingBeforeTheHoldEnds() async {
-        let holds = ChatAnswerHold(delay: 0.2)
-        press(holds)
-        XCTAssertTrue(sends.isEmpty)
-        await until { if case .sent = holds.state("k") { return true } else { return false } }
-        XCTAssertEqual(sends, ["a:2"])
-        guard case .sent = holds.state("k") else { return XCTFail("not sent") }
-    }
-
-    func testUndoSendsNothing() async {
-        let holds = ChatAnswerHold(delay: 0.2)
-        press(holds)
-        holds.undo("k")
-        await wait()
-        XCTAssertTrue(sends.isEmpty)
-        XCTAssertNil(holds.state("k"))
-    }
-
-    func testAnItemThatIsGoneSendsNothing() async {
-        let holds = ChatAnswerHold(delay: 0.1)
-        press(holds)
-        live = []
-        await until { holds.state("k") == nil }
-        XCTAssertTrue(sends.isEmpty)
-        XCTAssertNil(holds.state("k"))
-    }
-
-    func testARefusalIsShown() async {
-        let holds = ChatAnswerHold(delay: 0.05)
-        press(holds, refusal: "that question is no longer waiting")
-        let refused = CommChat.AnswerHold.State.refused("that question is no longer waiting")
-        await until { holds.state("k") == refused }
-        XCTAssertEqual(holds.state("k"), .refused("that question is no longer waiting"))
+    /// The question view draws plain words: the cards they name stay a press.
+    func testTheCardsAQuestionNamesAreEachOfferedOnce() {
+        var env = ChatCardEnv(session: "s", speaker: "Chief", entries: [],
+                              selection: CommTranscriptSelection(), openCard: { _ in },
+                              ask: { _ in nil })
+        env.names = [CommChat.NameRef(code: "0c76cd92", id: "one", name: "Weather"),
+                     CommChat.NameRef(code: "1b7c43a9", id: "two", name: "Trail")]
+        env.titles = ["one": "Weather on the home page"]
+        XCTAssertEqual(env.cardsNamed(in: "Merge 0c76cd92 now? 0c76cd92 is built.").map(\.id), ["one"])
+        XCTAssertEqual(env.cardsNamed(in: "Merge 0c76cd92 now?").first?.title, "Weather on the home page")
+        XCTAssertTrue(env.cardsNamed(in: "Push now?").isEmpty)
     }
 
     func testTheButtonsAreTheQueueItemsOptions() throws {

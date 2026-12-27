@@ -135,9 +135,9 @@ def test_a_notice_that_could_not_be_cleared_is_not_said(tmp_path, monkeypatch):
     assert self_restart.take_pending_notice(path) == ""
 
 
-def test_the_give_up_wording_names_the_right_click():
-    """A left click opens the panel; only a right click reaches those rows."""
-    assert "Right-click the menu bar icon" in self_restart.GAVE_UP_BODY
+def test_the_give_up_wording_names_the_click():
+    """Either button reaches those rows once it has given up."""
+    assert "Click the menu bar icon" in self_restart.GAVE_UP_BODY
 
 
 def test_take_pending_notice_is_read_once(tmp_path):
@@ -295,8 +295,9 @@ def test_a_stamp_that_will_not_write_is_a_spent_allowance(monkeypatch, _ledger):
     # and no menu row was greyed on the way past.
     assert app._restarting is False
     assert [k for k in app.menu.keys() if k] == [
-        app_module.KILL_SWITCH_TITLE,
-        "Open Log", "Restart Dark Army", "Quit Dark Army"]
+        "Dark Army could not stay running", "It restarted itself 3 times this hour.",
+        "Open the Log", "Restart Dark Army", "Quit Dark Army",
+        app_module.KILL_SWITCH_TITLE]
 
 
 def test_a_teardown_already_in_flight_is_left_alone(_ledger):
@@ -330,8 +331,9 @@ def test_a_spent_allowance_gives_up_and_says_so_once(_ledger):
         (self_restart.GAVE_UP_IDENT, self_restart.GAVE_UP_TITLE,
          self_restart.GAVE_UP_BODY)]
     assert [k for k in app.menu.keys() if k] == [
-        app_module.KILL_SWITCH_TITLE,
-        "Open Log", "Restart Dark Army", "Quit Dark Army"]
+        "Dark Army could not stay running", "It restarted itself 3 times this hour.",
+        "Open the Log", "Restart Dark Army", "Quit Dark Army",
+        app_module.KILL_SWITCH_TITLE]
     _tick(app)
     assert len(app._notifier.notices) == 1
     assert app.restarts == []
@@ -382,8 +384,9 @@ def test_the_emergency_menu_is_built_when_the_cap_is_spent_and_only_once():
     BobCompanionApp._install_emergency_menu_if_needed(app)
     first = list(app.menu.keys())
     assert [k for k in first if k] == [
-        app_module.KILL_SWITCH_TITLE,
-        "Open Log", "Restart Dark Army", "Quit Dark Army"]
+        "Dark Army could not stay running", "It restarted itself 3 times this hour.",
+        "Open the Log", "Restart Dark Army", "Quit Dark Army",
+        app_module.KILL_SWITCH_TITLE]
     rows = [app.menu[k] for k in first if k]
     BobCompanionApp._install_emergency_menu_if_needed(app)
     assert [app.menu[k] for k in app.menu.keys() if k] == rows

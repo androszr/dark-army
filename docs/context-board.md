@@ -462,9 +462,8 @@ older daemon. **The limit is published resolved, per card**: `parallel_limit`
 `work_active` / `run_active` — plus the board's scalar `parallel_limit` (the
 *clamped* machine default, never `preferences.json`) and `parallel_overrides`,
 for the picker's tick-state alone and **never a denominator**. The board's
-In progress heading draws a `RUN 2/3` picker (`RunLimitPicker`,
-`BoardProjectControls.swift`), floored at 1, only while the project picker
-names one project with something running or queued — **absent, not empty**
+Queue draws *Agents at once* in each project's group (`BoardAgentsAtOnce`,
+`BoardQueueRow.swift`), or in the line above the columns with one project chosen
 — and derives nothing: `BoardProjectControls.resolvedLimit` is the first
 card whose figure is non-zero, the scalar only where every card reads 0.
 Choosing a rung sends `set_board_parallel_root`
@@ -1271,9 +1270,9 @@ real columns and to what the prompt builders send.
   **not** `can_type`. **Codex is a silent rung**: it holds no pid anywhere `_roster_pid`
   reads — checked in `_wrap_up_for_done`, which has **no wrap-up
   fallback**: a refused close is one log line, never a `/clear`. The card's
-  **Done button arms** (`state.doneArmed`) wherever the press *could* reach
-  a live session, `dispatching` included; a Codex card never arms, and the
-  **drag** into Done still does not.
+  **Done press asks once** (`CardVerbWords.confirm`) while a session is still
+  at work, and is held with Undo otherwise; the **drag** into Done does the
+  same.
 
 - **`workspace.py`** — which project a session belongs to; the unit a
   person means by "project" is the **enrolled folder**. Six rungs: **the

@@ -373,6 +373,7 @@ enum SettingsMenuModel {
     static let toggleActions: [String] = [
         "set_notification_sound",
         "set_notification_banners",
+        "pause_notifications",
         "set_channel",
         "set_auto_compact",
         "set_limit_resume",
@@ -459,14 +460,21 @@ enum SettingsMenuModel {
             danger: true))
         out.append(divider("after-kill"))
 
-        out.append(submenu("Notifications", id: "submenu:notifications", rows: [
+        var alerts = [
             toggle("Sound", action: "set_notification_sound", isOn: s.notificationSound,
                    tooltip: "A sound when a session needs you."),
             toggle("Banners", action: "set_notification_banners", isOn: s.notificationBanners,
                    tooltip: "A notification on screen when a session needs you."),
-            divider("notifications-end"),
-            send("Open System Settings…", action: "open_notification_settings"),
-        ]))
+        ]
+        if !s.notificationButtons {
+            alerts.append(info(noButtonsNote, id: "info:notification-buttons"))
+        }
+        alerts.append(toggle("Pause for an hour", action: "pause_notifications",
+                             isOn: s.notificationsPausedUntil > 0,
+                             tooltip: pauseHint(until: s.notificationsPausedUntil)))
+        alerts.append(divider("notifications-end"))
+        alerts.append(send("Open System Settings…", action: "open_notification_settings"))
+        out.append(submenu("Notifications", id: "submenu:notifications", rows: alerts))
 
         out.append(divider("after-notifications"))
 
@@ -709,15 +717,15 @@ enum SettingsMenuModel {
                 + "(a Terminal window with more than one tab, or an assistant "
                 + "it has no handle on), the tab is left alone."))
 
-        // Compact or standard cards, one choice for the whole board
+        // Lines or cards, one choice for the whole board
         // (13 Nov 2026, `BoardRowDensity`). The key is never renamed; the
         // action rides the stdin/stdout channel, no daemon table.
         out.append(toggle(
-            "Compact cards",
+            "Show the board as lines",
             action: "set_board_compact", isOn: s.boardCompact,
             tooltip: "On, every card on the board is one line: its title, "
                 + "project, state and one button. Click a line to open the "
-                + "card's window. Off is the standard tiles."))
+                + "card's window. Off, the board is columns of cards."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.
@@ -762,7 +770,7 @@ enum SettingsMenuModel {
                            + "glyph rain on Enter, a sweep when the answer lands. "
                            + "Off is the plain cursor."),
                 toggle(CommChat.preferenceTitle, action: CommChat.preferenceAction,
-                       isOn: s.commChat, tooltip: CommChat.preferenceTooltip),
+                       isOn: s.commChat, tooltip: "Lead Agents and the Chief Agent show as a chat. Off is the raw terminal."),
             ]))
 
         // Product analytics (`docs/analytics.md`). Sends nothing until a key
@@ -1078,6 +1086,19 @@ enum SettingsMenuModel {
     //
     // Module-internal rather than private: `SettingsProjectRows.swift` and
     // `SettingsDeviceRows.swift` build their rows with the same seven.
+
+    static let noButtonsNote =
+        "This build cannot show buttons on notifications. Click one to open the question."
+
+    /// Under the pause's switch: until when, or what it does.
+    static func pauseHint(until: Double) -> String {
+        guard until > 0 else {
+            return "No sound and no notification from agents on this Mac. What waits "
+                + "is still listed, and security messages still come."
+        }
+        return "Until \(WindowLinkRule.stamp(Date(timeIntervalSince1970: until))). "
+            + "What waits is still listed."
+    }
 
     static func toggle(_ title: String, action: String, isOn: Bool,
                                tooltip: String = "") -> SettingsRow {

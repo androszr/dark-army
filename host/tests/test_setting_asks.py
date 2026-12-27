@@ -86,7 +86,7 @@ async def test_compact_cards_one_proposal_under_needs_you(monkeypatch):
     proposals = state["setting_asks"]["proposals"]
     assert len(proposals) == 1
     one = proposals[0]
-    assert one["sentence"] == "Turn Compact cards on?"
+    assert one["sentence"] == "Turn showing the board as lines on?"
     assert one["row_id"] == "toggle:set_board_compact"
     assert one["action"] == "set_board_compact"
     first_id = one["id"]
@@ -487,7 +487,7 @@ def test_the_swift_twin_pins_the_list_byte_for_byte():
     pairs = re.findall(r'Entry\(id: "(\w+)", action: "(\w+)"\)', text)
     assert pairs == [(p.id, p.action) for p in setting_asks.PROPOSABLE]
     sentence = setting_asks.sentence(setting_asks.PROPOSABLE[0], True)
-    assert sentence == "Turn Compact cards on?"
+    assert sentence == "Turn showing the board as lines on?"
 
 
 def test_nothing_in_the_ios_tree_knows_the_verbs():
@@ -507,8 +507,9 @@ def test_comm_states_mission_control_while_it_draws_as_a_chat():
     chat = chat[:chat.index("} else {")]
     assert "MissionFocusHeartbeat(session: activeSession" in chat
     beat = (ROOT / "panel/Sources/BobPanel/MissionFocusHeartbeat.swift").read_text()
-    assert 'Panel.send(action: "panel_terminal", value: session)' in beat
-    assert 'Panel.send(action: "panel_terminal", value: "")' in beat
+    assert "TellsTerminalBeat(session: session, kind: .chat" in beat
+    voice = (ROOT / "panel/Sources/BobPanel/TerminalBeat.swift").read_text()
+    assert 'Panel.send(action: "panel_terminal", value: $0)' in voice
 
 
 def test_the_brief_keeps_the_settings_section_whole():

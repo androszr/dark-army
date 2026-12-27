@@ -15,8 +15,9 @@ struct CardEvidenceView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Checked by the assistant")
-                .font(.system(size: 11, weight: .semibold))
-            MarkdownText(source: evidence.text, base: 11)
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.text)
+            MarkdownText(source: evidence.text, base: Look.TypeSize.detail)
                 .equatable()
                 .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(evidence.pictures, id: \.path) { file in
@@ -42,16 +43,16 @@ struct CardEvidencePicture: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityLabel("Screenshot \(file.name)")
                 Text(file.name)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
             } else if failed {
                 Text("\(file.name) could not be opened")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
             } else {
                 Text(file.name)
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.subtle)
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.muted)
             }
         }
         .task(id: file.path) {

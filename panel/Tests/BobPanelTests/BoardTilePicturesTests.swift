@@ -238,8 +238,8 @@ final class BoardTilePicturesTests: XCTestCase {
         let state = BoardState()
         state.projectFilter = []
         let asked = DeployBranchLine(branch: project.branches[0], offered: true, armed: true,
-                                     sending: false, run: nil, runInk: .red,
-                                     refusal: "No places are free. It starts when one is.",
+                                     sending: false, run: nil, runInk: Look.warning,
+                                     notes: .constant(["k": "No places are free. It starts when one is."]), noteKey: "k",
                                      arm: {}, merge: {}, cancel: {})
         return AnyView(VStack(alignment: .leading, spacing: 0) {
             column(Array(states()[11...15]))

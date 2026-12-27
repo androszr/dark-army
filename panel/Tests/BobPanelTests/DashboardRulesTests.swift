@@ -36,13 +36,41 @@ final class DashboardRulesTests: XCTestCase {
         let c = try mapRow("c", started: 3), k = try mapRow("k", started: 4)
         let gone = try mapRow("gone", started: 0)
         let row = { SectionRow(agent: $0, category: BobPanel.Category.running) }
-        let before = DashboardRules.mapRows(project: [], missions: [a, b, c].map(row),
+        let before = DashboardRules.mapRows(live: [], missions: [a, b, c].map(row), selected: [],
                                             finished: [], mission: mission)
-        let after = DashboardRules.mapRows(project: [], missions: [a, c].map(row),
+        let after = DashboardRules.mapRows(live: [], missions: [a, c].map(row), selected: ["p"],
                                            finished: [gone, b, k], mission: mission)
         XCTAssertEqual(before.map(\.agent.sessionId), ["a", "b", "c"])
         XCTAssertEqual(after.map(\.agent.sessionId), ["a", "b", "c", "k"])
         XCTAssertEqual(after.map(\.category), [.running, .finished, .running, .finished])
+    }
+
+    func testTheMapFollowsTheRailsChoice() throws {
+        func live(_ id: String, _ project: String, _ started: Double,
+                  pilot: Bool = false) throws -> SectionRow {
+            SectionRow(agent: try JSONDecoder().decode(Agent.self, from: Data(
+                #"{"session_id":"\#(id)","project":"\#(project)","started_at":\#(started),"goal_pilot":\#(pilot)}"#
+                    .utf8)), category: .running)
+        }
+        let fleet = [try live("vex", "bob-2", 3), try live("pilot", "dark-army", 2, pilot: true),
+                     try live("mira", "magpie", 1), try live("nameless", "", 4)]
+        let lead = SectionRow(agent: try mapRow("lead", started: 9), category: .running)
+        func drawn(_ chosen: Set<String>, missions: [SectionRow]? = nil) -> [String] {
+            DashboardRules.mapRows(live: fleet, missions: missions ?? [lead], selected: chosen,
+                                   finished: [], mission: MissionSection()).map(\.agent.sessionId)
+        }
+        XCTAssertEqual(drawn([]), ["mira", "pilot", "vex", "nameless", "lead"])
+        XCTAssertEqual(drawn(["dark-army"]), ["pilot", "lead"])
+        XCTAssertEqual(drawn(["bob-2", "magpie"]), ["mira", "vex", "lead"])
+        XCTAssertEqual(drawn(["bob-2"], missions: [fleet[0], lead]), ["vex", "lead"],
+                       "a session on both lists is drawn once")
+        let cards = ["magpie", "bob-2", "", "bob-2"].map { name -> BoardCard in
+            var card = BoardCard()
+            card.project = name
+            return card
+        }
+        XCTAssertEqual(DashboardRules.mapProjects(cards, selected: []), ["bob-2", "magpie"])
+        XCTAssertEqual(DashboardRules.mapProjects(cards, selected: ["trains"]), ["trains"])
     }
 
     func testAnOlderDaemonDrawsNoGauges() {

@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import BobPanel
 
-/// The Queue row in a real window: the next card lowest and right above In
-/// progress, the drop table, and the pictures (`DARK_ARMY_QUEUE_OUT`).
+/// The Queue row in a real window: the next card lowest, how
+/// full each project is, the drop table, and the pictures (`DARK_ARMY_QUEUE_OUT`).
 final class BoardQueueRowTests: XCTestCase {
     private static let reason = "Queued — Dark Army will start it when a place frees up"
     private static let titles = [
@@ -64,7 +64,7 @@ final class BoardQueueRowTests: XCTestCase {
         let client = DaemonClient()
         client.snapshot.board = board
         let state = BoardState()
-        state.rowFlips = []
+        state.columnFlips = []
         state.compactCards = compact
         state.projectFilter = project.map { [$0] } ?? []
         let frames = Frames()
@@ -90,17 +90,17 @@ final class BoardQueueRowTests: XCTestCase {
         }
     }
 
-    private let inProgress = "row:in_progress"
+    private let after = "row:done"
 
     @MainActor
-    func testTheNextLineIsTheLowestAndDirectlyAboveInProgress() throws {
+    func testTheNextLineIsTheLowestOfTheQueue() throws {
         let cards = queue(3)
         let (window, _, frames, _, _) = mount(board(cards))
         defer { window.close() }
         let next = try XCTUnwrap(frames.values[cards[0].id])
         let second = try XCTUnwrap(frames.values[cards[1].id])
         let third = try XCTUnwrap(frames.values[cards[2].id])
-        let heading = try XCTUnwrap(frames.values[inProgress])
+        let heading = try XCTUnwrap(frames.values[after])
         XCTAssertGreaterThan(next.minY, second.minY)
         XCTAssertGreaterThan(second.minY, third.minY)
         XCTAssertLessThanOrEqual(next.maxY, heading.minY + 0.5)
@@ -110,26 +110,39 @@ final class BoardQueueRowTests: XCTestCase {
         XCTAssertTrue(second.contains(score), "the score stands on its own card's line")
     }
 
+    /// Three cards start under their group; forty open at the foot, where the
+    /// next one stands, and a card that joins above moves nothing.
     @MainActor
-    func testTwentyCardsOpenWithTheNextOneInView() throws {
-        let cards = queue(20)
-        let (window, _, frames, _, _) = mount(board(cards))
-        defer { window.close() }
-        let next = try XCTUnwrap(frames.values[cards[0].id])
+    func testAShortQueueStartsAtTheTopAndALongOneOpensAtItsFoot() throws {
+        let few = queue(3)
+        let (short, _, near, _, _) = mount(board(few), compact: false, width: 1300)
+        defer { short.close() }
+        let group = try XCTUnwrap(near.values["group:alpha"])
+        XCTAssertLessThan(try XCTUnwrap(near.values[few[2].id]).minY - group.maxY, 12)
+
+        let many = queue(40)
+        let (long, host, far, client, _) = mount(board(many), compact: false, width: 1300)
+        defer { long.close() }
+        let next = try XCTUnwrap(far.values[many[0].id])
         XCTAssertLessThanOrEqual(next.maxY, 650)
-        XCTAssertNotNil(frames.values[cards[5].id])
-        XCTAssertNil(frames.values[cards[6].id], "held back behind Show 14 more")
+        XCTAssertGreaterThan(next.minY, 100)
+        client.snapshot.board = board(queue(41))
+        settle(host)
+        XCTAssertEqual(try XCTUnwrap(far.values[many[0].id]).minY, next.minY, accuracy: 1)
     }
 
     @MainActor
-    func testAThirteenthCardDoesNotMoveTheList() throws {
-        let (window, host, frames, client, _) = mount(board(queue(12)))
-        defer { window.close() }
-        let before = try XCTUnwrap(frames.values[inProgress])
-        client.snapshot.board = board(queue(13))
-        settle(host)
-        XCTAssertEqual(try XCTUnwrap(frames.values[inProgress]).minY, before.minY,
-                       accuracy: 0.5)
+    func testAGroupSaysHowFullItIsAndAHeldDropKeepsItsPlaces() {
+        let figures = QueueLine(project: "alpha", queued: 3, queueLimit: 7, taken: 2, places: 4)
+        XCTAssertEqual(BoardQueueRow.queuedWords(figures), "3 of 7 queued")
+        XCTAssertEqual(BoardQueueRow.placeWords(figures), "2 working \u{00B7} 4 places")
+        XCTAssertEqual(BoardQueueRow.groups([]), [])
+        XCTAssertEqual(BoardQueueRow.groups(queue(2)).count, 1)
+        let cards = Array(queue(3).reversed())
+        let order = [cards[2].id, cards[0].id, cards[1].id]
+        let drawn = BoardQueueRow.drawn(cards, held: .init(order: order, since: Date()))
+        XCTAssertEqual(drawn.map(\.card.id), order)
+        XCTAssertEqual(drawn.map(\.place), [3, 2, 1])
     }
 
     @MainActor

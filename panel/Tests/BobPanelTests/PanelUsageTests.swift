@@ -24,20 +24,21 @@ final class PanelUsageTests: XCTestCase {
     // MARK: screens
 
     func testScreenForEveryPane() {
-        func screen(_ pane: RailLayout.LeftPane, dash: Bool = false, tab: DetailTab = .details,
+        func screen(_ pane: RailLayout.LeftPane, dash: Bool = false, tab: DetailTab = .summary,
                     mission: Bool = false, git: Bool = false) -> PanelScreen {
             PanelUsageRules.screen(dashboardOpen: dash, pane: pane, detailTab: tab,
                                    terminalsMission: mission, terminalsGit: git)
         }
         XCTAssertEqual(screen(.board), .board)
-        XCTAssertEqual(screen(.detail("s"), tab: .details), .detailSummary)
+        XCTAssertEqual(screen(.detail("s"), tab: .summary), .detailSummary)
+        XCTAssertEqual(screen(.detail("s"), tab: .chat), .detailChat)
         XCTAssertEqual(screen(.detail("s"), tab: .card), .detailCard)
         XCTAssertEqual(screen(.detail("s"), tab: .terminal), .detailTerminal)
         XCTAssertEqual(screen(.history), .history)
         XCTAssertEqual(screen(.reports), .reports)
         XCTAssertEqual(screen(.autopilot), .autopilot)
         XCTAssertEqual(PanelUsageRules.screen(
-            dashboardOpen: false, pane: .autopilot, detailTab: .details, terminalsMission: false,
+            dashboardOpen: false, pane: .autopilot, detailTab: .summary, terminalsMission: false,
             terminalsGit: false, lessons: true), .autopilotLessons)
         XCTAssertEqual(screen(.terminals), .terminals)
         XCTAssertEqual(screen(.terminals, mission: true), .comm)
@@ -192,18 +193,20 @@ final class PanelUsageTests: XCTestCase {
 
     func testCardWindowVerbsAreCountedIntoItsClose() {
         let u = usage()
-        u.cardWindowOpened(column: "backlog")
+        u.cardWindowOpened("a", column: "backlog")
         u.cardVerb(.start, via: .cardWindow, column: "backlog")
         u.cardVerb(.start, via: .tile, column: "backlog")
         advance(12)
-        u.cardWindowClosed()
+        u.cardWindowClosed("a", messagesShown: true, unsentKept: true)
         XCTAssertEqual(sent.map(\.0), ["card_verb_pressed", "card_verb_pressed", "card_window_closed"])
         XCTAssertEqual(string(0, "via"), "card_window")
         XCTAssertEqual(string(1, "via"), "tile")
         XCTAssertEqual(int(2, "verbs"), 1)
         XCTAssertEqual(int(2, "duration_seconds"), 12)
         XCTAssertEqual(string(2, "column"), "backlog")
-        u.cardWindowClosed()
+        XCTAssertEqual(sent[2].1["messages_shown"] as? Bool, true)
+        XCTAssertEqual(sent[2].1["unsent_kept"] as? Bool, true)
+        u.cardWindowClosed("a")
         XCTAssertEqual(sent.count, 3)
     }
 

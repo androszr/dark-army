@@ -1,0 +1,326 @@
+import Foundation
+
+/// The messages a chat could not hand over yet (`docs/comm-composer.md`,
+/// *Messages not sent*): on their way, waiting for a conversation that is
+/// opening, and refused. A message is written to disk here before its field is
+/// emptied, and goes only once Dark Army took it, the journal shows it or the
+/// person removes it. Nothing is ever sent again by itself.
+@MainActor
+final class ChatUnsent: ObservableObject {
+    static let shared = ChatUnsent()
+
+    nonisolated static let key = "comm.unsent"
+    nonisolated static let mostChats = 40
+    nonisolated static let mostPerChat = 10
+
+    /// The chat of a conversation that has no session yet.
+    nonisolated static let chief = "chief"
+    nonisolated static func lead(_ tab: String) -> String { "lead:" + tab }
+
+    enum State: String { case sending, waiting, unsent }
+    /// Why it was not sent; `rawValue` is the analytics `reason`.
+    enum Cause: String { case refused, unreachable, starting }
+
+    struct Record: Codable, Equatable, Identifiable {
+        var id = UUID().uuidString
+        /// As it goes out: pictures as their paths, never `[image-N]`.
+        var text = ""
+        /// Those paths as they stand in `text`.
+        var pictures: [String] = []
+        /// When it last went out, or was written.
+        var at: Double = 0
+        /// The question it answered or stood under, "" for none.
+        var question = ""
+        /// It answers that question in the person's own words.
+        var answers = false
+        /// A pressed phrase, which never answers a question.
+        var phrase = false
+        var reason = ""
+        var cause = Cause.refused
+        var state = State.unsent
+
+        init(text: String, pictures: [String] = [], question: String = "",
+             answers: Bool = false, phrase: Bool = false, state: State = .sending,
+             at: Double = Date().timeIntervalSince1970) {
+            self.text = text
+            self.pictures = pictures
+            self.question = question
+            self.answers = answers
+            self.phrase = phrase
+            self.state = state
+            self.at = at
+        }
+
+        private enum Keys: String, CodingKey {
+            case id, text, pictures, at, question, answers, phrase, reason, cause, state
+        }
+
+        /// A key an older or newer build did not write reads as its default.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            func read<T: Decodable>(_ key: Keys, _ none: T) -> T {
+                ((try? c.decodeIfPresent(T.self, forKey: key)) ?? nil) ?? none
+            }
+            id = read(.id, UUID().uuidString)
+            text = read(.text, "")
+            pictures = read(.pictures, [])
+            at = read(.at, 0)
+            question = read(.question, "")
+            answers = read(.answers, false)
+            phrase = read(.phrase, false)
+            reason = read(.reason, "")
+            cause = Cause(rawValue: read(.cause, "")) ?? .refused
+            state = State(rawValue: read(.state, "")) ?? .unsent
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: Keys.self)
+            try c.encode(id, forKey: .id)
+            try c.encode(text, forKey: .text)
+            try c.encode(pictures, forKey: .pictures)
+            try c.encode(at, forKey: .at)
+            try c.encode(question, forKey: .question)
+            try c.encode(answers, forKey: .answers)
+            try c.encode(phrase, forKey: .phrase)
+            try c.encode(reason, forKey: .reason)
+            try c.encode(cause.rawValue, forKey: .cause)
+            try c.encode(state.rawValue, forKey: .state)
+        }
+    }
+
+    @Published private(set) var chats: [String: [Record]]
+    /// Tried again from the strip, where its row says "Sending…"; a first
+    /// send is its bubble in the chat instead, so no message stands twice.
+    @Published private(set) var retrying: Set<String> = []
+    private let given: UserDefaults?
+    /// The drafts' own store, so a test's suite serves both.
+    private var defaults: UserDefaults { given ?? CommDrafts.defaults }
+
+    nonisolated static let closedReason = "Dark Army closed before this was confirmed."
+    nonisolated static let noReason = "Dark Army did not take it and gave no reason."
+    nonisolated static let mayHaveArrived = "Dark Army did not answer. It may still have arrived."
+
+    init(defaults: UserDefaults? = nil) {
+        given = defaults
+        chats = Self.read(defaults ?? CommDrafts.defaults)
+    }
+
+    /// What the last run left. What was on its way or waiting then is not
+    /// known to have arrived, and does not go by itself now.
+    private static func read(_ defaults: UserDefaults) -> [String: [Record]] {
+        struct Loose: Decodable {
+            let record: Record?
+            init(from decoder: Decoder) throws { record = try? Record(from: decoder) }
+        }
+        let held = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([String: [Loose]].self, from: $0) } ?? [:]
+        return held.mapValues { list in
+            list.compactMap(\.record).filter { !$0.text.isEmpty }.map { record in
+                guard record.state != .unsent else { return record }
+                var record = record
+                record.cause = record.state == .waiting ? .starting : .unreachable
+                record.state = .unsent
+                record.reason = closedReason
+                return record
+            }
+        }.filter { !$0.value.isEmpty }
+    }
+
+    private func write(_ next: [String: [Record]]) {
+        guard next != chats else { return }
+        chats = next
+        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.key) }
+    }
+
+    /// Tests: what a fresh start would read.
+    func reload() {
+        retrying = []
+        chats = Self.read(defaults)
+    }
+
+    func records(_ chat: String) -> [Record] { chats[chat] ?? [] }
+
+    /// What the strip above that chat's field shows, oldest first.
+    func shown(_ chat: String, hidden: String?) -> [Record] {
+        records(chat).filter {
+            $0.id != hidden && ($0.state != .sending || retrying.contains($0.id))
+        }
+    }
+
+    func find(_ id: String) -> (chat: String, record: Record)? {
+        for (chat, list) in chats {
+            if let record = list.first(where: { $0.id == id }) { return (chat, record) }
+        }
+        return nil
+    }
+
+    // MARK: writing one down
+
+    func add(_ record: Record, chat: String) {
+        guard !chat.isEmpty, !record.text.isEmpty else { return }
+        var next = chats
+        next[chat] = Self.trimmed((next[chat] ?? []) + [record], keeping: record.id)
+        while next.count > Self.mostChats {
+            // The chat left alone longest, never one with a message on its way.
+            guard let oldest = next.filter({ $0.key != chat && $0.value.allSatisfy { $0.state == .unsent } })
+                .min(by: { ($0.value.last?.at ?? 0) < ($1.value.last?.at ?? 0) })?.key else { break }
+            next[oldest] = nil
+        }
+        write(next)
+    }
+
+    /// The oldest refused one goes over the limit, never one that waits.
+    private static func trimmed(_ list: [Record], keeping id: String) -> [Record] {
+        var list = list
+        while list.count > mostPerChat,
+              let at = list.firstIndex(where: { $0.state == .unsent && $0.id != id }) {
+            list.remove(at: at)
+        }
+        return list
+    }
+
+    private func change(_ id: String, _ edit: (inout Record) -> Void) {
+        guard let (chat, _) = find(id), var list = chats[chat],
+              let at = list.firstIndex(where: { $0.id == id }) else { return }
+        edit(&list[at])
+        var next = chats
+        next[chat] = list
+        write(next)
+    }
+
+    /// Takes a message to send it: nil when it is gone or already on its way,
+    /// so two quick presses send once.
+    func claim(_ id: String, again: Bool = true) -> Record? {
+        guard let record = find(id)?.record, record.state != .sending else { return nil }
+        if again { retrying.insert(id) }
+        change(id) {
+            // One that may have arrived is still looked for from its first try.
+            if $0.cause != .unreachable { $0.at = Date().timeIntervalSince1970 }
+            $0.state = .sending
+        }
+        return find(id)?.record
+    }
+
+    /// A refused one waits again for its conversation to be ready.
+    func wait(_ id: String) {
+        change(id) {
+            $0.state = .waiting
+            $0.reason = ""
+        }
+    }
+
+    /// Words added to the message that waits, on a line of their own.
+    func join(_ id: String, _ text: String, pictures: [String]) {
+        change(id) {
+            $0.text += "\n" + text
+            $0.pictures += pictures
+        }
+    }
+
+    func refuse(_ id: String, reason: String, cause: Cause) {
+        retrying.remove(id)
+        change(id) {
+            $0.state = .unsent
+            $0.reason = reason.isEmpty ? Self.noReason : reason
+            $0.cause = cause
+        }
+    }
+
+    /// Dark Army's answer to a send. No answer at all may mean it arrived.
+    func settle(_ id: String, _ result: ActionResult) {
+        guard !result.ok else { return remove(id) }
+        let silent = Self.silent(result)
+        refuse(id, reason: silent ? Self.mayHaveArrived : result.detail,
+               cause: silent ? .unreachable : .refused)
+    }
+
+    nonisolated static func silent(_ result: ActionResult) -> Bool {
+        !result.ok && result.detail.hasSuffix("did not answer.")
+    }
+
+    func remove(_ id: String) {
+        retrying.remove(id)
+        guard let (chat, _) = find(id) else { return }
+        var next = chats
+        next[chat] = next[chat]?.filter { $0.id != id }
+        if next[chat]?.isEmpty == true { next[chat] = nil }
+        write(next)
+    }
+
+    /// One nobody confirmed that stands in the journal after all, written
+    /// when it was sent and not before (`CommChat.landed`).
+    func landed(_ chat: String, turns: [CommChat.Turn]) {
+        for record in records(chat) where record.state == .unsent && record.cause == .unreachable {
+            let echo = CommChat.Echo(id: record.id, text: record.text, sentAt: record.at)
+            if CommChat.landed(echo, turns: turns.filter { $0.ts >= record.at - 1 }) { remove(record.id) }
+        }
+    }
+
+    // MARK: a session appears
+
+    /// What was written while the conversation had no session goes to it, the
+    /// new copy first.
+    func move(from old: String, to new: String) {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        if let list = chats[old] {
+            var next = chats
+            next[new] = Self.trimmed((next[new] ?? []) + list, keeping: list.last?.id ?? "")
+            next[old] = nil
+            write(next)
+        }
+        let draft = CommDrafts.text(old)
+        guard !draft.isEmpty else { return }
+        let words = CommImageRefs.moved(draft, from: old, to: new)
+        CommDrafts.append(new, words)
+        CommDrafts.set(old, "")
+        CommDrafts.flush()
+        // A field still open on the old place lets go of them too.
+        NotificationCenter.default.post(name: CommDrafts.restored, object: old)
+        CommImageRefs.forget(old)
+    }
+
+    // MARK: rescued
+
+    enum Rescue: String { case retry, edit, remove, sentWhenReady = "sent_when_ready" }
+
+    static func track(_ action: Rescue, _ record: Record) {
+        PanelAnalytics.track("comm_message_rescued", [
+            "action": action.rawValue,
+            "reason": action == .sentWhenReady || record.state == .waiting
+                ? Cause.starting.rawValue : record.cause.rawValue,
+        ])
+    }
+}
+
+extension CommDrafts {
+    /// Words put after what is typed, on a line of their own, and on disk at
+    /// once. A field on screen takes them over.
+    static func append(_ session: String, _ words: String) {
+        let now = text(session)
+        set(session, now.isEmpty ? words : now + "\n" + words)
+        flush()
+        NotificationCenter.default.post(name: restored, object: session)
+    }
+}
+
+extension CommImageRefs {
+    /// `text` with each of `paths` as a picture of `scope`'s own field again.
+    static func attached(_ text: String, paths: [String], scope: String) -> String {
+        var out = text
+        for path in paths {
+            guard let at = out.range(of: path) else { continue }
+            out.replaceSubrange(at, with: token(for: path, scope: scope))
+        }
+        return out
+    }
+
+    /// The paths of the pictures in `text`, as a send writes them.
+    static func paths(in text: String, scope: String) -> [String] {
+        CommThumbs.numbers(in: text).compactMap { typed($0, scope: scope) }
+    }
+
+    /// A draft's words and pictures in another chat's field.
+    static func moved(_ text: String, from old: String, to new: String) -> String {
+        attached(expand(text, scope: old), paths: paths(in: text, scope: old), scope: new)
+    }
+}

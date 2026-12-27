@@ -16,7 +16,7 @@ final class SettingProposalTests: XCTestCase {
 
     private func compact(on: Bool = true) -> SettingProposal {
         SettingProposal(id: "p1", setting: "board_compact", on: on,
-                        sentence: "Turn Compact cards \(on ? "on" : "off")?",
+                        sentence: "Turn showing the board as lines \(on ? "on" : "off")?",
                         rowId: "toggle:set_board_compact",
                         action: "set_board_compact", askedAt: 100)
     }
@@ -33,7 +33,7 @@ final class SettingProposalTests: XCTestCase {
         let entry = out[0]
         XCTAssertEqual(entry.wire, .settingProposed)
         XCTAssertEqual(entry.kind, .answer)
-        XCTAssertEqual(entry.title, "Turn Compact cards on?")
+        XCTAssertEqual(entry.title, "Turn showing the board as lines on?")
         XCTAssertEqual(entry.target.key, "g:board_compact")
         XCTAssertEqual(entry.detail, Inbox.settingProposedDetail)
         XCTAssertEqual(entry.since, 100)
@@ -47,7 +47,7 @@ final class SettingProposalTests: XCTestCase {
         let row = try XCTUnwrap(SettingProposalRules.flatten(tree)
             .first { $0.id == "toggle:set_board_compact" })
         guard case .toggle(let action, _) = row.kind else {
-            return XCTFail("the Compact cards row is a toggle")
+            return XCTFail("the lines row is a toggle")
         }
         XCTAssertEqual(command.action, action)
         XCTAssertEqual(command.wanted, true)
@@ -179,7 +179,7 @@ final class SettingProposalTests: XCTestCase {
         {"available": true, "inventory_digest": "d",
          "open": {"row_id": "toggle:x", "serial": 2, "at": 5},
          "proposals": [{"id": "p1", "setting": "board_compact", "on": true,
-                        "sentence": "Turn Compact cards on?",
+                        "sentence": "Turn showing the board as lines on?",
                         "row_id": "toggle:set_board_compact",
                         "action": "set_board_compact", "asked_at": 9},
                        "junk", {"id": 7}]}
@@ -187,7 +187,7 @@ final class SettingProposalTests: XCTestCase {
         let section = try JSONDecoder().decode(SettingAsksSection.self,
                                                from: Data(json.utf8))
         XCTAssertTrue(section.available)
-        XCTAssertEqual(section.proposals.first?.sentence, "Turn Compact cards on?")
+        XCTAssertEqual(section.proposals.first?.sentence, "Turn showing the board as lines on?")
         XCTAssertEqual(section.open.serial, 2)
         XCTAssertEqual(section.inventoryDigest, "d")
         XCTAssertNotNil(section.proposal(setting: "board_compact"))

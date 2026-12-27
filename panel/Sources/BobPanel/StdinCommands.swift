@@ -59,6 +59,13 @@ extension AppDelegate {
                             self.show(x: obj["x"] as? Double, y: obj["y"] as? Double)
                             self.requestFocus(obj)
                         }
+                    case "strip_menu":
+                        // The strip's right click, and the next one.
+                        self.setAnchor(obj)
+                        self.toggleStripMenu()
+                    case "undo_press":
+                        // Undo on the notification of an answer held here.
+                        if let id = obj["id"] as? String { self.stripMenu?.undo(id: id) }
                     case "context":
                         // Facts only the menu bar has: build staleness, and the
                         // Grok window, which it fetches from another account.
@@ -115,13 +122,13 @@ extension AppDelegate {
                         // The Dock badge rides the context push too, so a
                         // freshly spawned panel shows the number at once.
                         if let count = DockBadge.count(from: obj["dock_badge"]) {
-                            DockBadge.apply(count)
+                            if DockBadge.apply(count) { self.client.readOnce() }
                         }
                     case "badge":
                         // How many agents need you, the strip's own figure,
                         // pushed whenever it changes — window shown or not.
                         if let count = DockBadge.count(from: obj["count"]) {
-                            DockBadge.apply(count)
+                            if DockBadge.apply(count) { self.client.readOnce() }
                         }
                     case "quit":
                         PanelExit.requested("quit on stdin")

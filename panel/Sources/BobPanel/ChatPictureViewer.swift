@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The large picture: one layer over the whole panel, dark behind it, for a
-/// picture pressed in a chat. Escape or a press beside it closes it, and that
+/// picture pressed in a chat. Escape, Space or a press beside it closes it, and that
 /// Escape reaches nothing else; the arrows walk the pictures of the same
 /// message; hiding the panel closes it.
 @MainActor
@@ -67,7 +67,7 @@ final class ChatPictureViewer: ObservableObject {
         guard shown != nil,
               modifiers.intersection([.command, .control]).isEmpty else { return false }
         switch keyCode {
-        case 53: close()
+        case 53, 49: close()
         case 123: step(-1)
         case 124: step(1)
         default: break
@@ -75,11 +75,19 @@ final class ChatPictureViewer: ObservableObject {
         return true
     }
 
+    /// The picture's file, where it may be opened.
+    var file: String? {
+        shown.flatMap { CommSentPicture.admissible($0.current, guarded: $0.guarded.contains($0.current)) }
+    }
+
+    func copy() {
+        guard let file, let image = NSImage(contentsOfFile: file) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([image, URL(fileURLWithPath: file) as NSURL])
+    }
+
     func openInPreview() {
-        guard let shown,
-              let file = CommSentPicture.admissible(shown.current,
-                                                    guarded: shown.guarded.contains(shown.current))
-        else { return }
+        guard let file else { return }
         count("preview")
         let url = URL(fileURLWithPath: file)
         if let preview = NSWorkspace.shared.urlForApplication(
@@ -153,12 +161,16 @@ private struct ChatPictureStage: View {
             }
             .padding(.top, 48)
             HStack(spacing: 10) {
+                if image != nil, let file = ChatPictureViewer.shared.file {
+                    ShareLink(item: URL(fileURLWithPath: file)) { word("Share") }
+                        .buttonStyle(.plain)
+                        .clickable()
+                    Button { ChatPictureViewer.shared.copy() } label: { word("Copy") }
+                        .buttonStyle(.plain)
+                        .clickable()
+                }
                 Button { ChatPictureViewer.shared.openInPreview() } label: {
-                    Text("Open in Preview")
-                        .font(Theme.prose(12, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                    word("Open in Preview")
                 }
                 .buttonStyle(.plain)
                 .clickable(image != nil)
@@ -182,6 +194,14 @@ private struct ChatPictureStage: View {
         .task { await load() }
         // A full-size picture stays on a dark ground.
         .environment(\.colorScheme, .dark)
+    }
+
+    private func word(_ words: String) -> some View {
+        Text(words)
+            .font(Theme.prose(12, weight: .medium))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(Color.white.opacity(0.16)))
     }
 
     @ViewBuilder

@@ -38,220 +38,14 @@ final class MissionTabChoice: ObservableObject {
     }
 }
 
-struct CommRail: View {
-    @ObservedObject var client: DaemonClient
-    /// `PanelView.setStripEditing`: the key monitor stands aside while the
-    /// composer holds the caret, or every letter typed is a triage verb.
-    var onEditing: (Bool) -> Void = { _ in }
-
-    @State private var draft = ""
-    @State private var note = ""
-    /// A verb is in flight — Send, Open or End — and the buttons wait.
-    @State private var working = false
-    /// Open alone is in flight: the only verb that rewrites the status
-    /// word to "starting" (the phone's `opening` rule). Send and End keep
-    /// the snapshot's word.
-    @State private var opening = false
-    @State private var endArmed = false
-    @FocusState private var composerFocused: Bool
-    @ObservedObject private var tabChoice = MissionTabChoice.shared
-
-    private var mission: MissionSection { client.snapshot.mission }
-
-    private var status: String {
-        CommRules.status(
-            available: mission.available, alive: mission.alive,
-            exited: mission.exited, sessionId: mission.sessionId,
-            rowState: client.snapshot.agents.row(session: mission.sessionId)?.1 ?? "")
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("# darkarmy · lead agents")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.faint)
-                Text("Lead Agents · \(opening ? "starting" : status)")
-                    .font(Theme.mono(12, weight: .medium))
-                    .foregroundStyle(Theme.phosphorBright)
-                    .accessibilityLabel("Lead Agents status: \(opening ? "starting" : status)")
-                if !mission.available {
-                    Text("This Mac's Dark Army is too old for Lead Agents.")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    chips
-                    composer
-                    controls
-                    if endArmed, CommRules.showsEnd(status: status) {
-                        endConfirm
-                    }
-                }
-                if !note.isEmpty {
-                    Text(note)
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.attention)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Dark Army says: \(note)")
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .onChange(of: composerFocused) { _, focused in onEditing(focused) }
-        .onDisappear {
-            endArmed = false
-            onEditing(false)
-        }
-    }
-
-    private var chips: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(CommRules.chips.enumerated()), id: \.offset) { _, chip in
-                Button { press(chip.question) } label: {
-                    Text(chip.label.uppercased())
-                        .font(Theme.mono(10, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(Theme.phosphor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .overlay(Rectangle().stroke(Theme.control, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .disabled(!CommRules.canAsk(status: status)
-                          || (working && !CommRules.isKey(chip.question)))
-                .accessibilityLabel(CommRules.isKey(chip.question) ? chip.label : chip.question)
-                .clickable()
-            }
-        }
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text("Ask")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                Spacer(minLength: 0)
-                if DictateButton.available(client.context.settings) {
-                    DictateButton(focus: { composerFocused = true })
-                }
-            }
-            TextEditor(text: $draft)
-                .font(.system(size: 12))
-                .frame(minHeight: 60)
-                .focused($composerFocused)
-                .accessibilityLabel("Question for Lead Agents")
-        }
-    }
-
-    private var controls: some View {
-        HStack(spacing: 8) {
-            Button("Send") { send(draft) }
-                .clickable()
-                .disabled(CommRules.line(from: draft).isEmpty
-                          || !CommRules.canAsk(status: status) || working)
-                .accessibilityLabel("Send the question to Lead Agents")
-            if CommRules.showsOpen(status: status) {
-                Button("Open Lead Agents") { open() }
-                    .disabled(working)
-                    .clickable()
-            }
-            Spacer(minLength: 0)
-            if CommRules.showsEnd(status: status) {
-                // End arms only; the confirm is `endConfirm`'s pair on its
-                // own line below (UI audit B2). Armed, this button rests
-                // inert, so a double click lands on nothing.
-                Button(CommRules.endVerb) { endArmed = true }
-                    .disabled(working || endArmed)
-                    .accessibilityLabel("End Lead Agents")
-            }
-        }
-        .controlSize(.small)
-        .buttonStyle(.bordered)
-    }
-
-    /// End's inline confirmation (UI audit B2): the question, then
-    /// `[Cancel] [End]` at the leading edge on its own line, away from the
-    /// trailing spot that armed it — `StopBar`'s `ArmedVerbStrip`.
-    private var endConfirm: some View {
-        ArmedVerbStrip(prompt: CommRules.endQuestion, armed: true, inset: 0,
-                       cancel: { endArmed = false }) {
-            Button(CommRules.endVerb) { end() }
-                .buttonStyle(AlarmOutline(variant: .danger, size: 10))
-                .disabled(working)
-                .clickable(!working)
-                .accessibilityLabel("Confirm end Lead Agents")
-        }
-    }
-
-    /// Type one line into the mission session; the daemon's refusal is
-    /// drawn verbatim under the composer.
-    /// A chip: Stop is the Escape key, every other chip a line.
-    private func press(_ question: String) {
-        guard CommRules.isKey(question) else { send(question); return }
-        let sid = tabChoice.session(in: mission)
-        guard !sid.isEmpty else { return }
-        Task { @MainActor in
-            let result = await client.terminalBytes(session: sid, data: Data(question.utf8))
-            if !result.ok { note = result.detail }
-        }
-    }
-
-    private func send(_ text: String) {
-        let line = CommRules.line(from: text)
-        // The tab Comm's column is showing: main, or an extra terminal.
-        let sid = tabChoice.session(in: mission)
-        guard !line.isEmpty, !sid.isEmpty, !working else { return }
-        working = true
-        note = ""
-        Task { @MainActor in
-            let result = await client.terminalInput(session: sid, text: line)
-            working = false
-            if result.ok {
-                if text == draft { draft = "" }
-            } else {
-                note = result.detail
-            }
-        }
-    }
-
-    private func open() {
-        guard !working else { return }
-        working = true
-        opening = true
-        note = ""
-        Task { @MainActor in
-            let result = await client.missionOpen()
-            working = false
-            opening = false
-            if !result.ok { note = result.detail }
-            await client.refresh()
-        }
-    }
-
-    /// The pair's End: the one press that ends Lead Agents.
-    private func end() {
-        guard !working, endArmed else { return }
-        endArmed = false
-        working = true
-        note = ""
-        Task { @MainActor in
-            let result = await client.missionEnd()
-            working = false
-            if !result.ok { note = result.detail }
-            await client.refresh()
-        }
-    }
-}
-
 /// The wide pane's trailing column on the Comm tab: Lead Agents' live
 /// terminal beside the board, or the status sentence and an Open button.
 struct MissionTerminalColumn: View {
     @ObservedObject var client: DaemonClient
     var onInputFocus: (Bool) -> Void = { _ in }
     var onTerminalFocus: (Bool) -> Void = { _ in }
+    /// A question above the message field has the keyboard.
+    var onAskHold: (Bool) -> Void = { _ in }
     /// What a session's answer bars (permission, questions, reply) are built
     /// from, handed in by the panel that owns `RowActions`; nil draws the
     /// chat's own card.
@@ -663,43 +457,27 @@ struct MissionTerminalColumn: View {
                                             : extra?.scout == true ? "Scout Agent" : CommChat.title,
                                         chief: extra?.chief == true,
                                         askChief: deliveryShowing || scoutShowing ? onChief : nil,
-                                        answers: answers(activeSession))
+                                        answers: answers(activeSession),
+                                        onAskHold: onAskHold)
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .modifier(MissionFocusHeartbeat(session: activeSession,
                                                             client: client))
                     } else {
-                        TerminalPane(agent: missionAgent, client: client,
+                        TerminalPane(agent: missionAgent, client: client, asks: true,
                                      onInputFocus: onInputFocus,
-                                     onTerminalFocus: onTerminalFocus)
+                                     onTerminalFocus: onTerminalFocus,
+                                     onAskHold: onAskHold)
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(mission.available
-                             ? "Lead Agents is \(opening ? "starting" : status). Open it to ask what the agents are doing."
-                             : "This Mac's Dark Army is too old for Lead Agents.")
-                            .font(Theme.mono(11))
-                            .foregroundStyle(Theme.dim)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if mission.available, CommRules.showsOpen(status: status) || mission.sessionId.isEmpty {
-                            Button("Open Lead Agents") { open() }
-                                .clickable()
-                                .controlSize(.small)
-                                .buttonStyle(.bordered)
-                                .disabled(opening || mission.alive)
-                        }
-                        if !note.isEmpty {
-                            Text(note)
-                                .font(Theme.mono(11))
-                                .foregroundStyle(Theme.attention)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    ClosedChatPage(page: closedPage, client: client,
+                                   refused: chiefShowing ? note : "",
+                                   onInputFocus: onInputFocus,
+                                   open: { chiefShowing ? onChief() : self.open() })
+                        .id(tabChoice.selected)
                 }
             }
         }
@@ -708,6 +486,23 @@ struct MissionTerminalColumn: View {
             armClose(MissionTabRules.selection(tabChoice.selected, tabs: mission.tabs),
                      byKey: true)
         }
+    }
+
+    /// The page of a tab without a session to show.
+    private var closedPage: ClosedChat {
+        let loaded = client.snapshot.generatedAt > 0
+        guard loaded, mission.available, let extra else {
+            return .lead(loaded: loaded, available: mission.available,
+                         starting: opening || mission.alive, refused: note)
+        }
+        guard extra.alive else {
+            return extra.chief ? .chief : .lead(loaded: true, available: true, starting: opening,
+                                                refused: note)
+        }
+        // Up, and its session not on the snapshot yet.
+        if extra.chief { return .starting(name: ChatOpener.Target.chief.name, target: .chief) }
+        return .starting(name: extra.delivery ? DeliveryLead.title : tabLabel(extra.id),
+                         target: extra.delivery ? nil : .lead(extra.id))
     }
 
     private func open() {

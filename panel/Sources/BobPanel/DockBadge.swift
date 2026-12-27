@@ -30,11 +30,12 @@ enum DockBadge {
         return nil
     }
 
-    /// Put the count on the Dock tile, clearing it at zero.
-    @MainActor
-    static func apply(_ count: Int) {
+    /// Put the count on the Dock tile, clearing it at zero. True when it moved.
+    @MainActor @discardableResult
+    static func apply(_ count: Int) -> Bool {
         let label = label(count)
-        guard NSApp.dockTile.badgeLabel != label else { return }
+        guard NSApp.dockTile.badgeLabel != label else { return false }
         NSApp.dockTile.badgeLabel = label
+        return true
     }
 }

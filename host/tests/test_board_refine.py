@@ -22,6 +22,8 @@ from dark_army_daemon import daemon_board
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
+from tests import mac_card_window
+
 
 @pytest.fixture
 def daemon(tmp_path):
@@ -844,15 +846,15 @@ def test_every_flagless_route_answers_the_gate_with_the_confirmation():
     """Source-level lint (`test_panel_cursor.py`'s pattern): each panel route
     that can send an In-progress move with no `skipPlanGate` flag must route
     `isPlanConfirmable` into the card's question rather than drawing it as
-    words. `BoardCardActions.swift` has the board's two such sends (a start,
-    and a plain move) and `BoardState.swift` one (`startCard`, the card
-    window's Start)."""
+    words. `BoardCardActions.swift` has the two such sends (a start, from the
+    tile or the card window, and a plain move) and `BoardState.swift` one
+    (`startCard`, the Chief Agent's team page)."""
     actions = (PANEL / "BoardCardActions.swift").read_text()
     state = (PANEL / "BoardState.swift").read_text()
     assert actions.count("isPlanConfirmable") >= 2
     assert state.count("isPlanConfirmable") >= 1
     assert "actions.press(" in (PANEL / "BoardCardView.swift").read_text()
-    assert "state.startCard(" in (PANEL / "BoardCardSheet.swift").read_text()
+    assert "actions.press(" in mac_card_window.VIEW.read_text()
     for src, name, raises in ((actions, "BoardCardActions.swift", "ask("),
                               (state, "BoardState.swift", "askCard(")):
         lines = src.splitlines()

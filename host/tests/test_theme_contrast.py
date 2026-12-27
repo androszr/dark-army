@@ -152,28 +152,11 @@ def test_the_macs_irreversible_buttons_are_red():
     for good names `Theme.danger` itself (review, 25 Sep 2026)."""
     panel = ROOT / "panel/Sources/BobPanel"
     board = (panel / "BoardView.swift").read_text()
-    # UI audit B6: the first press is the heading's `⋯` ▸ Clear done…, a
-    # menu item, which carries no style; both confirms stay red.
-    assert 'Button("Clear done in every project…")' in board
-    assert 'Menu("Clear done in one project")' in board
-    for words in ('Button(scope.confirmWord)',
-                  'Button(scope.finalWord)'):
-        after = board.split(words)[1]
-        style = after[after.index(".buttonStyle("):].split("\n")[0]
-        assert "AlarmOutline(color: Theme.danger)" in style, words
-    drafts = (panel / "DraftsSheet.swift").read_text()
-    # UI audit B2: the arming buttons stay red, and the inline pair's
-    # confirming verb wears the danger variant.
-    for words in ('Text("Clear all")', 'Text("Delete")'):
-        after = drafts.split(words)[1]
-        style = after[after.index(".buttonStyle("):].split("\n")[0]
-        assert "AlarmOutline(color: Theme.danger)" in style, words
-    pair = drafts.split("private func confirmPair(", 1)[1]
-    after = pair.split("Button(verb, action: act)")[1]
-    style = after[after.index(".buttonStyle("):].split("\n")[0]
-    assert "AlarmOutline(variant: .danger" in style
-    for gone in ('"Sure?"', 'drafts?"'):
-        assert gone not in drafts, gone
+    # Clearing finished cards asks through the shared question, whose
+    # deleting verb is red; the drafts are held with Undo instead.
+    assert "act: scope.finalWord" in board
+    ask = (panel / "LookPress.swift").read_text().split('id: "act"', 1)[1]
+    assert "role: .destructive" in ask.split("{ act() }")[0]
 
 
 @pytest.mark.parametrize("side", ("panel/Sources/BobPanel", "ios/BobPhone"))

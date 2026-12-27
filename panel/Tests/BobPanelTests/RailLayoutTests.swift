@@ -258,9 +258,24 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(RailLayout.steppedFraction(start: 0.25, up: false), 0.2)
     }
 
-    func testTheBoardSearchHoldsEscapeOnlyWhereItIsDrawn() {
-        XCTAssertTrue(RailLayout.boardSearchOnShow(spot: WindowSpot(.board), query: "a"))
-        XCTAssertFalse(RailLayout.boardSearchOnShow(spot: WindowSpot(.board), query: ""))
-        XCTAssertFalse(RailLayout.boardSearchOnShow(spot: WindowSpot(.library), query: "a"))
+    func testTheBoardsEscapeRungsGoFieldLookSearchChoice() {
+        XCTAssertTrue(RailLayout.boardOnShow(WindowSpot(.board)))
+        XCTAssertFalse(RailLayout.boardOnShow(WindowSpot(.library)))
+        func rung(_ editing: Bool, _ look: Bool, _ search: Bool, _ pick: Bool)
+        -> RailLayout.EscapeRung {
+            RailLayout.escapeRung(editing: editing, filterActive: false,
+                                  boardLook: look, boardSearching: search, boardPicked: pick)
+        }
+        XCTAssertEqual(rung(true, true, true, true), .endEditing)
+        XCTAssertEqual(rung(false, true, true, true), .closeLook)
+        XCTAssertEqual(rung(false, false, true, true), .clearSearch)
+        XCTAssertEqual(rung(false, false, false, true), .clearChoice)
+        // Ship closes after the quick look, and once.
+        func ship(look: Bool) -> RailLayout.EscapeRung {
+            RailLayout.escapeRung(editing: false, filterActive: false, boardLook: look,
+                                  boardShip: true, boardSearching: true)
+        }
+        XCTAssertEqual(ship(look: true), .closeLook)
+        XCTAssertEqual(ship(look: false), .closeShip)
     }
 }

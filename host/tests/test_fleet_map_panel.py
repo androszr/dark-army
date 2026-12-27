@@ -108,6 +108,16 @@ def test_mission_control_is_drawn_on_every_map():
     assert "CommRules.isMissionRow(" in mission
 
 
+def test_the_map_reads_the_rails_choice():
+    view = _read("PanelView.swift")
+    for start, end in (("private var mapRows", "/// The Map, embedded"),
+                       ("private func dashboardMap", "private func isMission")):
+        body = view[view.index(start):]
+        body = body[:body.index(end)]
+        assert "boardMirror.projectFilter" in body, start
+        assert "tabSlices" not in body and "resolvedTab" not in body, start
+
+
 def test_the_org_chart_is_handed_the_mission_and_the_ring_is_gone():
     view = _read("PanelView.swift")
     pane = view[view.index("private func dashboardMap"):][:900]

@@ -69,9 +69,9 @@ enum RailLayout {
                  terminals: spot.place.isTerminalPlace)
     }
 
-    /// The board's search holds text and the board is what is drawn.
-    static func boardSearchOnShow(spot: WindowSpot, query: String) -> Bool {
-        spot.place == .board && spot.agent == nil && !query.isEmpty
+    /// The board is what is drawn: no other place, no agent over it.
+    static func boardOnShow(_ spot: WindowSpot) -> Bool {
+        spot.place == .board && spot.agent == nil
     }
 
     /// Escape's ladder, innermost first. It never hides the window.
@@ -82,6 +82,14 @@ enum RailLayout {
         case closeList
         /// Close the Chief Agent's column floating over a narrow window.
         case closeColumn
+        /// Close the board's quick look.
+        case closeLook
+        /// Close the Ship panel beside the board.
+        case closeShip
+        /// Clear the board's search and filters.
+        case clearSearch
+        /// Let go of the chosen card and the picked ones.
+        case clearChoice
         /// Close the open agent.
         case deselect
         /// Leave a project drill-in.
@@ -92,11 +100,18 @@ enum RailLayout {
 
     static func escapeRung(editing: Bool, filterActive: Bool,
                            listOpen: Bool = false, columnOpen: Bool = false,
+                           boardLook: Bool = false, boardShip: Bool = false,
+                           boardSearching: Bool = false,
+                           boardPicked: Bool = false,
                            detailOpen: Bool = false,
                            drilledIn: Bool = false) -> EscapeRung {
         if editing || filterActive { return .endEditing }
         if listOpen { return .closeList }
         if columnOpen { return .closeColumn }
+        if boardLook { return .closeLook }
+        if boardShip { return .closeShip }
+        if boardSearching { return .clearSearch }
+        if boardPicked { return .clearChoice }
         if detailOpen { return .deselect }
         if drilledIn { return .popDrill }
         return .back

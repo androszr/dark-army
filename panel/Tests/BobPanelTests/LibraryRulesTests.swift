@@ -125,7 +125,7 @@ final class LibraryRulesTests: XCTestCase {
         let document = PlanDocument.make(path: "/w/a.md", text: text)
         XCTAssertEqual(document.title, "Title line")
         XCTAssertEqual(document.body, "\nBody.\n")
-        XCTAssertEqual(document.digest, BoardCardSheet.digest(text))
+        XCTAssertEqual(document.digest, CardWindowView.digest(text))
     }
 
     func testAMissingOrTooLargePlanIsRefusedWithItsPath() throws {

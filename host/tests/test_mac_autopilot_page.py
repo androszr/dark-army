@@ -36,7 +36,7 @@ def test_each_read_and_each_timer_has_only_the_callers_named_here():
     sources = {p.name: p.read_text(encoding="utf-8") for p in MAC.glob("*.swift")}
     for call, callers in {
         ".autopilotList(": {"AutopilotPane.swift"},
-        ".autopilotPage(": {"AutopilotPane.swift", "GoalMission.swift"},
+        ".autopilotPage(": {"AutopilotPane.swift", "GoalMission.swift", "BoardLines.swift"},
         ".pilotLessons(": {"PilotLessonsEditor.swift"},
         ".autopilotFix(": {"AutopilotPane.swift"},
         ".renewLoop(": {"AutopilotPane.swift"},

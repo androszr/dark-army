@@ -73,10 +73,8 @@ def test_the_plan_gate_replay_keeps_the_here_press():
     assert "ownTerminal: ownTerminal" in actions
 
 
-def test_here_has_its_own_arm_slot():
-    state = _read(PANEL / "BoardState.swift")
-    assert "armedHere" in state
-    assert "func armHere(" in state
+def test_start_in_a_new_tab_is_a_verb_of_its_own():
+    assert ".startHere" in _read(PANEL / "BoardCardActions.swift")
     arm = _read(PHONE / "Arm.swift")
     assert "case startHere" in arm
     assert "startHere = id" in arm

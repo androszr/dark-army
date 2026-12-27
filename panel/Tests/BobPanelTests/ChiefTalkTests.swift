@@ -245,9 +245,9 @@ final class ChiefTalkTests: XCTestCase {
     }
 
     func testTheSpokenWordsAreAppendedToTheTypedDraft() {
-        XCTAssertEqual(ChiefTalkButton.joined("fix the", "login bug"), "fix the login bug")
-        XCTAssertEqual(ChiefTalkButton.joined("", " hello "), "hello")
-        XCTAssertEqual(ChiefTalkButton.joined("typed", ""), "typed")
+        XCTAssertEqual(MessageMicModel.joined("fix the", "login bug"), "fix the login bug")
+        XCTAssertEqual(MessageMicModel.joined("", " hello "), "hello")
+        XCTAssertEqual(MessageMicModel.joined("typed", ""), "typed")
     }
 
     func testDockRules() {

@@ -12,7 +12,7 @@ struct SettingProposal: Decodable, Equatable, Identifiable, Hashable {
     /// The preference key (`board_compact`).
     var setting = ""
     var on = false
-    /// "Turn Compact cards on?"
+    /// "Turn showing the board as lines on?"
     var sentence = ""
     /// The Settings row it is about (`toggle:set_board_compact`).
     var rowId = ""

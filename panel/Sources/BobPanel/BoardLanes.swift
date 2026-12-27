@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The board's rows, in the order they are read.
+/// The board's columns, in the order work moves through them; on screen
+/// they stand in `BoardColumnsRule.order`.
 ///
 /// **Queue is a view, not a stored column**: it draws the cards whose
 /// `queue_state` is queued (`holding`), whatever column the daemon stores
@@ -39,17 +40,24 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The one line under an **empty** row's heading (UI audit B6, 6 Dec
-    /// 2026): what fills the row, in the words of the button that does it.
-    /// An occupied row explains itself and draws no caption. The phone copies
-    /// these verbatim except In progress (`test_phone_theme_drift.py`).
+    /// What an **empty** column says: one sentence, the iPhone's own words
+    /// (`test_phone_theme_drift.py`). An occupied one explains itself.
     var caption: String {
         switch self {
-        case .prep: return "Nothing to refine yet — new cards land here"
-        case .backlog: return "Nothing planned yet — a refined card lands here"
-        case .queue: return "Nothing is waiting — a card you start when every place is taken waits here"
-        case .inProgress: return "Press Start, or drop a card here"
+        case .prep: return "No ideas waiting"
+        case .backlog: return "Nothing planned yet"
+        case .queue: return "Nothing is waiting"
+        case .inProgress: return "Nobody is working"
         case .done: return "Nothing finished yet"
+        }
+    }
+
+    /// The column an empty one offers to open: where its next card comes from.
+    var feeder: BoardColumn? {
+        switch self {
+        case .prep, .done: return nil
+        case .backlog: return .prep
+        case .queue, .inProgress: return .backlog
         }
     }
 
@@ -75,31 +83,15 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         return BoardColumn(rawValue: card.column) ?? .backlog
     }
 
-    /// The rows a board draws: no Queue row from a daemon that publishes no
+    /// The columns as they stand on screen (`BoardColumnsRule.order`).
+    static func displayed(for board: Board) -> [BoardColumn] {
+        BoardColumnsRule.order.compactMap(BoardColumn.init(rawValue:))
+            .filter { board.queueColumnSupported || $0 != .queue }
+    }
+
+    /// The rows a board has: no Queue row from a daemon that publishes no
     /// places, whose queued cards stay in Backlog and Prep.
     static func shown(for board: Board) -> [BoardColumn] {
         board.queueColumnSupported ? allCases : allCases.filter { $0 != .queue }
     }
-}
-
-/// What the board's search bar draws right now. Pure so the test target can
-/// pin it without a view: the clear chip belongs to the text you typed and
-/// to nothing else.
-enum BoardSearchBar {
-    struct Chrome: Equatable {
-        var showClear: Bool
-    }
-
-    static func chrome(queryEmpty: Bool) -> Chrome {
-        Chrome(showClear: !queryEmpty)
-    }
-
-    /// The chip's words. Bright and bordered, because the faint glyph it
-    /// replaced was easy to miss.
-    static let clearLabel = "× CLEAR"
-
-    /// The cap that keeps the chip against the search box. A `TextField` in
-    /// an `HStack` is width-greedy: uncapped, it carries the chip all the way
-    /// to the divider and recreates the adjacency this bar exists to remove.
-    static let fieldMaxWidth: CGFloat = 420
 }

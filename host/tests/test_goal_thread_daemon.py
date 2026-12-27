@@ -20,6 +20,8 @@ from dark_army_daemon import worktrees
 from dark_army_daemon.board import BoardStore
 from dark_army_daemon.daemon import BobDaemon
 
+from tests import mac_card_window
+
 LANDED = {"matched": True, "sent": True, "terminalName": "zsh"}
 PIDS = {"S-pilot": 100, "S-a": 101, "S-r": 102, "S-b": 103}
 
@@ -383,7 +385,7 @@ def test_the_two_new_diary_events_are_mapped():
 
 def test_the_sheet_draws_a_goal_post_from_its_delivery_words():
     root = Path(__file__).resolve().parent.parent.parent
-    source = (root / "panel/Sources/BobPanel/BoardCardSheet.swift").read_text()
+    source = mac_card_window.VIEW.read_text()
     # The rule that names a post moved to `GoalThreadRule` (the phone draws
     # the same posts); the sheet still draws the `delivery` words verbatim.
     rule = (root / "panel/Sources/BobPanel/GoalThreadRule.swift").read_text()

@@ -241,6 +241,23 @@ final class FleetMapRulesTests: XCTestCase {
         XCTAssertEqual(groups[2].sessionIds, ["z"])
     }
 
+    func testADoneCardStillOpenSaysSoAndStandsAfterTheOnesUnderWay() throws {
+        var board = Board()
+        board.cards = [("old", "done", "a"), ("new", "in_progress", "b")].map { id, column, session in
+            var card = BoardCard()
+            card.id = id
+            card.title = "Scout the shop"
+            card.column = column
+            card.sessionId = session
+            return card
+        }
+        let groups = FleetMap.groups(rows: [try agent("a"), try agent("b"), try agent("z")],
+                                     board: board)
+        XCTAssertEqual(groups.map(\.key), ["new", "old", ""])
+        XCTAssertEqual(groups.map(\.title), ["Scout the shop", "Done · Scout the shop", "no card"])
+        XCTAssertEqual(groups[1].sessionIds, ["a"])
+    }
+
     func testTiersStackTopToBottom() {
         let l = FleetMap.layout(width: 336, leads: 2, groupSizes: [3, 2], stations: 6)
         XCTAssertLessThan(l.you.y, l.chief.y)

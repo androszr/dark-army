@@ -62,28 +62,38 @@ struct BoardFrameReport: ViewModifier {
     }
 }
 
-/// The Queue row's cards: each project's line, one card per line whatever
-/// *Compact cards* says, the next card at the bottom. The order, the places
-/// and the words are the daemon's and `BoardQueueLine`'s; this view works
-/// out neither.
+/// The Queue's cards: each project's group with how full it is and how many
+/// agents may work there, then its cards, the next one lowest. The order, the
+/// places and the words are the daemon's, `BoardQueueLine`'s and
+/// `BoardQueueRules`'; this view works out none of them.
+///
+/// Two faces: blocks in a column or a stage, one line each in the lines view.
 struct BoardQueueRow: View {
     let board: Board
     /// The visible queued cards, top to bottom (`BoardVisible.queueOrder`).
     let cards: [BoardCard]
-    /// A search, which holds nothing back.
-    let searching: Bool
-    let openedProjects: Set<String>
-    /// One project is chosen, so its name is not repeated.
-    let singleProject: Bool
+    /// One line each, or a block each.
+    let lines: Bool
+    /// The one project chosen: its figures and its counter stand in the line
+    /// above the columns, so its group has no heading here.
+    let singleProject: String?
     let revealed: String?
     let refusals: [String: String]
     /// The ids of the cards whose agent needs the person.
     let needsYou: Set<String>
-    let showAll: (String) -> Void
+    /// The order a drop left, by project (`BoardState.queueHeld`).
+    var held: [String: BoardQueueRules.Held] = [:]
+    /// The keyboard's card and the picked ones.
+    var pick = BoardPick()
+    /// Marks where a card stands.
+    var spot: (BoardCard) -> AnyView = { _ in AnyView(EmptyView()) }
     let open: (BoardCard) -> Void
     let actions: BoardCardActions
     /// The question a queued card is asking, drawn at its line.
     var asking: BoardCardAsk? = nil
+    /// `(root, number)`; nil where the number cannot be set from here.
+    var setLimit: ((String, Int) -> Void)? = nil
+    let carry: (String) -> String
     let move: (BoardCard, BoardQueueMove, CardVia) -> Void
     let takeOut: (BoardCard, CardVia) -> Void
     let drop: ([String], BoardCard) -> Void
@@ -103,60 +113,202 @@ struct BoardQueueRow: View {
         }
     }
 
-    private var projects: [String] {
+    /// The projects with a card here, top to bottom.
+    static func groups(_ cards: [BoardCard]) -> [String] {
         var out: [String] = []
         for card in cards where !out.contains(card.project) { out.append(card.project) }
         return out
     }
 
+    /// "3 of 20 queued", the limit being the daemon's own.
+    static func queuedWords(_ figures: QueueLine) -> String {
+        "\(figures.queued) of \(figures.queueLimit) queued"
+    }
+
+    /// "2 working \u{00B7} 4 places".
+    static func placeWords(_ figures: QueueLine) -> String {
+        "\(figures.taken) working \u{00B7} \(figures.places) "
+            + (figures.places == 1 ? "place" : "places")
+    }
+
+    /// One project's cards as drawn, top to bottom, each with the place it
+    /// shows: the daemon's, or while a drop is held the place it stands on.
+    static func drawn(_ cards: [BoardCard], held: BoardQueueRules.Held?)
+    -> [(card: BoardCard, place: Int)] {
+        let ids = cards.map(\.id)
+        let order = BoardQueueRules.drawn(ids, held: held)
+        guard order != ids else { return cards.map { ($0, $0.queuePlace ?? 0) } }
+        let places = cards.map { $0.queuePlace ?? 0 }.sorted(by: >)
+        return zip(BoardVisible.arranged(cards, order), places).map { ($0, $1) }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(projects, id: \.self) { project in
-                section(project)
+        VStack(alignment: .leading, spacing: lines ? 0 : 6) {
+            ForEach(Self.groups(cards), id: \.self) {
+                section($0)
             }
         }
     }
 
     @ViewBuilder
     private func section(_ project: String) -> some View {
-        let mine = cards.filter { $0.project == project }
-        let byId = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let whole = Self.line(project, in: board)
-        // The visible ones, by the daemon's places; a filter renumbers nothing.
-        let visible = whole.filter { byId[$0.id] != nil }
-        let drawn = BoardQueueLine.drawn(
-            visible, shown: searching || openedProjects.contains(project))
-        HStack(spacing: 8) {
-            if !singleProject {
-                Text(project.isEmpty ? "no project" : project)
-                    .font(Theme.Text.meta.prose(.semibold))
-                    .foregroundStyle(Theme.text)
+        if project != singleProject { groupHeading(project) }
+        ForEach(Self.drawn(cards.filter { $0.project == project }, held: held[project]),
+                id: \.card.id) { one in
+            row(one.card, place: one.place, in: whole)
+        }
+    }
+
+    /// Name and how full; working and places; agents at once. One row in the
+    /// lines view, three in a column.
+    @ViewBuilder
+    private func groupHeading(_ project: String) -> some View {
+        let figures = board.queueLines.first { $0.project == project }
+        let name = HStack(spacing: 6) {
+            Text(ProjectRailRules.monogram(project.isEmpty ? "?" : project))
+                .lookFont(.fine, .bold)
+                .foregroundStyle(Look.text)
+                .frame(width: 22, height: 18)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Look.track))
+                .accessibilityHidden(true)
+            Text(project.isEmpty ? "no project" : project)
+                .lookFont(.body, .semibold)
+                .foregroundStyle(Look.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        let queued = Text(figures.map(Self.queuedWords) ?? "")
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .monospacedDigit()
+        let working = Text(figures.map(Self.placeWords) ?? "")
+            .lookFont(.detail)
+            .foregroundStyle(Look.muted)
+            .monospacedDigit()
+        if lines {
+            HStack(spacing: 10) {
+                name
+                working.fixedSize()
+                queued.fixedSize()
+                Spacer(minLength: 8)
+                counter(project, figures)
             }
-            if let figures = board.queueLines.first(where: { $0.project == project }) {
-                Text(BoardQueueLine.headline(
-                    queued: figures.queued, limit: figures.queueLimit,
-                    taken: figures.taken, places: figures.places))
-                    .font(Theme.Text.meta.mono(.medium))
-                    .foregroundStyle(Theme.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    name
+                    Spacer(minLength: 6)
+                    queued.fixedSize()
+                }
+                working
+                counter(project, figures)
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+            .modifier(BoardFrameReport(key: "group:\(project)"))
+        }
+    }
+
+    @ViewBuilder
+    private func counter(_ project: String, _ figures: QueueLine?) -> some View {
+        if let setLimit, let figures, !figures.root.isEmpty {
+            BoardAgentsAtOnce(
+                project: project,
+                limit: BoardProjectControls.resolvedLimit(
+                    cards: board.cards.filter { $0.project == project },
+                    fallback: board.parallelLimit),
+                choices: board.parallelChoices,
+                fill: !lines,
+                set: { setLimit(figures.root, $0) })
+                .id(figures.root)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ card: BoardCard, place: Int,
+                     in whole: [BoardQueueLine.Member]) -> some View {
+        let refusal = refusals[card.id] ?? ""
+        let mark = Self.waiting(card, refused: !refusal.isEmpty,
+                                needsYou: needsYou.contains(card.id))
+        let ready = card.queueReady != false
+        let face = Group {
+            if lines {
+                line(card, place: place, in: whole, mark: mark)
+            } else {
+                BoardQueueBlock(
+                    card: card, place: place, mark: mark,
+                    under: Self.under(card, place: place), refusal: refusal,
+                    spoken: spoken(card, place: place, mark: mark, refusal: refusal),
+                    moves: moves(card, in: whole), actions: actions,
+                    asking: asking?.cardId == card.id ? asking : nil,
+                    glows: revealed == card.id,
+                    open: { open(card) },
+                    move: { move(card, $0, .row) }, takeOut: { takeOut(card, .row) })
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        if drawn.held > 0 {
-            Button { showAll(project) } label: {
-                Text(BoardQueueLine.moreLine(drawn.held))
-                    .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(Theme.phosphor)
-                    .padding(.vertical, 5)
-                    .contentShape(Rectangle())
+        .background { probe(card) }
+        .background { spot(card) }
+        .overlay { ring(card) }
+        .overlay(alignment: .topLeading) {
+            if pick.column == BoardColumn.queue.rawValue || pick.ticked.contains(card.id) {
+                BoardTickBox(ticked: pick.ticked.contains(card.id)) { open(card) }
+                    .padding(3)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Look.card))
+                    .offset(x: -6, y: -6)
             }
-            .buttonStyle(.plain)
-            .clickable()
         }
-        ForEach(drawn.ids, id: \.self) { id in
-            if let card = byId[id] { line(card, in: whole) }
+        .modifier(BoardFrameReport(key: card.id))
+        .contentShape(Rectangle())
+        .dropDestination(for: String.self) { ids, _ in
+            drop(ids, card)
+            return true
+        } isTargeted: { hovering in
+            hover(card, hovering)
         }
+        .contextMenu {
+            BoardCardMenuItems(card: card, actions: actions, via: .contextMenu)
+        }
+        // A card that waits for another has no place to trade.
+        if ready {
+            face.draggable(carry(card.id))
+        } else {
+            face
+        }
+    }
+
+    @ViewBuilder
+    private func ring(_ card: BoardCard) -> some View {
+        if pick.chosen == card.id || pick.ticked.contains(card.id) {
+            RoundedRectangle(cornerRadius: lines ? 0 : Look.Radius.card, style: .continuous)
+                .strokeBorder(Look.accent, lineWidth: 2)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func moves(_ card: BoardCard, in whole: [BoardQueueLine.Member]) -> [BoardQueueMove] {
+        BoardQueueMove.allCases.filter { $0 != .next && $0.beforeId(card.id, in: whole) != nil }
+    }
+
+    /// "Ready", what it waits on, or for the next card why it is held.
+    static func under(_ card: BoardCard, place: Int) -> String {
+        if card.queueReady == false { return card.queueWait }
+        return place == 1 && !card.queueReason.isEmpty ? card.queueReason : "Ready"
+    }
+
+    private func spoken(_ card: BoardCard, place: Int, mark: String, refusal: String) -> String {
+        let ready = card.queueReady != false
+        var spoken = BoardQueueLine.spoken(place: place, ready: ready,
+                                           title: card.title, wait: card.queueWait)
+        if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
+        if !mark.isEmpty { spoken += ", " + mark.lowercased() }
+        if ready && place == 1 && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
+        if !refusal.isEmpty { spoken += ", " + refusal }
+        return spoken
     }
 
     /// What the person is wanted for on a queued card; "" for nothing.
@@ -168,25 +320,11 @@ struct BoardQueueRow: View {
         return ""
     }
 
-    private func line(_ card: BoardCard, in whole: [BoardQueueLine.Member]) -> some View {
+    private func line(_ card: BoardCard, place: Int, in whole: [BoardQueueLine.Member],
+                      mark: String) -> some View {
         let ready = card.queueReady != false
-        let place = card.queuePlace ?? 0
         let isNext = ready && place == 1
         let refusal = refusals[card.id] ?? ""
-        let mark = Self.waiting(card, refused: !refusal.isEmpty,
-                                needsYou: needsYou.contains(card.id))
-        let moves = BoardQueueMove.allCases.filter {
-            $0.beforeId(card.id, in: whole) != nil
-        }
-        // "Ready", what it waits on, or why it is held.
-        let under = !ready ? card.queueWait
-            : (isNext && !card.queueReason.isEmpty ? card.queueReason : "Ready")
-        var spoken = BoardQueueLine.spoken(place: place, ready: ready,
-                                           title: card.title, wait: card.queueWait)
-        if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
-        if !mark.isEmpty { spoken += ", " + mark.lowercased() }
-        if isNext && !card.queueReason.isEmpty { spoken += ", " + card.queueReason }
-        if !refusal.isEmpty { spoken += ", " + refusal }
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 8) {
                 Button { open(card) } label: {
@@ -232,7 +370,7 @@ struct BoardQueueRow: View {
                                     .padding(.trailing, 8)
                             }
                         } state: {
-                            Text(under)
+                            Text(Self.under(card, place: place))
                                 .lookFont(.detail)
                                 .foregroundStyle(Look.muted)
                                 .lineLimit(1)
@@ -245,12 +383,12 @@ struct BoardQueueRow: View {
                 .buttonStyle(.plain)
                 .clickable()
                 .focusable(!keyboardSuppressed, interactions: .activate)
-                .accessibilityLabel(spoken)
+                .accessibilityLabel(spoken(card, place: place, mark: mark, refusal: refusal))
                 .accessibilityActions {
-                    BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                    BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
                 }
                 // A button that cannot act is absent.
-                ForEach(moves.filter { $0 != .next }, id: \.self) { one in
+                ForEach(moves(card, in: whole), id: \.self) { one in
                     button(one.label,
                            symbol: one == .later ? "arrow.up" : "arrow.down",
                            card: card) { move(card, one, .row) }
@@ -275,57 +413,299 @@ struct BoardQueueRow: View {
             }
             .frame(minHeight: BoardCardView.lineHeight)
             if !refusal.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(refusal)
-                        .lookFont(.detail)
-                        .foregroundStyle(Look.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button { actions.putAway(card.id) } label: {
-                        Image(systemName: "xmark")
-                            .lookFont(.fine, .bold)
-                            .frame(width: 18, height: 18)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Look.muted)
-                    .clickable()
-                    .accessibilityLabel("Put the reason away")
-                }
+                BoardQueueRefusal(words: refusal) { actions.putAway(card.id) }
                 .padding(.leading, 42)
                 .padding(.bottom, 3)
             }
         }
-        .background(revealed == card.id ? Theme.phosphor.opacity(0.14) : Color.clear)
-        .background { probe(card) }
-        .modifier(BoardFrameReport(key: card.id))
-        .contentShape(Rectangle())
-        .draggable(card.id)
-        .dropDestination(for: String.self) { ids, _ in
-            drop(ids, card)
-            return true
-        } isTargeted: { hovering in
-            hover(card, hovering)
-        }
-        .contextMenu {
-            BoardCardMenuItems(card: card, actions: actions, via: .contextMenu)
-        }
+        .background { if revealed == card.id { Rectangle().fill(Look.accentSoft) } }
+        .overlay(alignment: .bottom) { Rectangle().fill(Look.line).frame(height: 1) }
     }
 
     private func button(_ name: String, symbol: String, card: BoardCard,
                         press: @escaping () -> Void) -> some View {
         Button(action: press) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
+                .lookFont(.fine, .semibold)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Theme.phosphor)
+        .foregroundStyle(Look.accent)
         .quietHover()
         .clickable()
         .focusable(!keyboardSuppressed, interactions: .activate)
         .help("\(name): \(card.title)")
         .accessibilityLabel("\(name): \(card.title)")
+    }
+}
+
+/// Why a queued card's press was turned down, with the way to put it away.
+private struct BoardQueueRefusal: View {
+    let words: String
+    let putAway: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(words)
+                .lookFont(.detail)
+                .foregroundStyle(Look.warning)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: putAway) {
+                Image(systemName: "xmark")
+                    .lookFont(.fine, .bold)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Look.muted)
+            .clickable()
+            .accessibilityLabel("Put the reason away")
+        }
+    }
+}
+
+/// One queued card in the Queue column: its number or Next, its title, and
+/// what it waits for with its score. The presses stand over the score under
+/// the pointer or the keyboard, so they take no room from the words.
+private struct BoardQueueBlock: View {
+    let card: BoardCard
+    let place: Int
+    let mark: String
+    let under: String
+    let refusal: String
+    let spoken: String
+    let moves: [BoardQueueMove]
+    let actions: BoardCardActions
+    let asking: BoardCardAsk?
+    let glows: Bool
+    let open: () -> Void
+    let move: (BoardQueueMove) -> Void
+    let takeOut: () -> Void
+
+    @State private var pointed = false
+    @FocusState private var focused: Bool
+    @Environment(\.keyboardClaimsSuppressed) private var keyboardSuppressed
+
+    var body: some View {
+        let ready = card.queueReady != false
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        VStack(alignment: .leading, spacing: 5) {
+            Button(action: open) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if !mark.isEmpty {
+                        Label(mark, systemImage: "hand.raised.fill")
+                            .lookFont(.detail, .semibold)
+                            .foregroundStyle(Look.needsYou)
+                            .lineLimit(1)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(BoardQueueLine.placeWord(place, ready: ready))
+                            .lookFont(.fine, .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(ready ? Look.accent : Look.muted)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(Capsule().fill(ready ? Look.accentSoft : Look.track))
+                            .fixedSize()
+                        Text(card.title.isEmpty ? "untitled" : card.title)
+                            .lookFont(.body, .semibold)
+                            .foregroundStyle(ready ? Look.text : Look.muted)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .modifier(BoardFrameReport(key: "title:\(card.id)"))
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: ready ? "clock" : "hourglass")
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                        Text(under)
+                            .lookFont(.detail)
+                            .foregroundStyle(Look.muted)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !card.scoreWords.isEmpty {
+                            Text(card.scoreWords)
+                                .lookFont(.fine)
+                                .monospacedDigit()
+                                .foregroundStyle(Look.muted)
+                                .fixedSize()
+                        }
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickable()
+            .focusable(!keyboardSuppressed, interactions: .activate)
+            .accessibilityLabel(spoken)
+            .accessibilityActions {
+                BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
+            }
+            if !refusal.isEmpty {
+                BoardQueueRefusal(words: refusal) { actions.putAway(card.id) }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background { shape.fill(Look.card) }
+        .overlay(alignment: .topTrailing) {
+            presses
+                .padding(4)
+                .opacity(pointed || focused ? 1 : 0)
+                .allowsHitTesting(pointed || focused)
+        }
+        .overlay {
+            if glows {
+                shape.strokeBorder(Look.accent, lineWidth: 2).allowsHitTesting(false)
+            }
+        }
+        .lookContrastEdge(shape)
+        .onHover { pointed = $0 }
+        .modifier(CardAskPopover(question: asking, actions: actions))
+    }
+
+    private var presses: some View {
+        HStack(spacing: 0) {
+            ForEach(moves, id: \.self) { one in
+                press(one.label, one == .later ? "arrow.up" : "arrow.down") { move(one) }
+            }
+            press("Take out", "xmark", takeOut)
+            Menu {
+                BoardCardMenuItems(card: card, actions: actions, via: .menu)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .lookFont(.detail, .semibold)
+                    .frame(width: 22, height: 22)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .clickable()
+            .focused($focused)
+            .accessibilityLabel("More card actions")
+        }
+        .padding(.horizontal, 2)
+        .background(Capsule().fill(Look.raised))
+        .overlay(Capsule().strokeBorder(Look.line, lineWidth: 1))
+    }
+
+    private func press(_ name: String, _ symbol: String,
+                       _ act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .lookFont(.fine, .semibold)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Look.accent)
+        .clickable()
+        .focused($focused)
+        .focusable(!keyboardSuppressed, interactions: .activate)
+        .accessibilityLabel("\(name): \(card.title)")
+    }
+}
+
+/// How many agents may work at once in one project: minus, the number, plus,
+/// along the Mac's own list (`BoardQueueRules.step`). Presses within a second
+/// go as one.
+struct BoardAgentsAtOnce: View {
+    let project: String
+    let limit: Int
+    let choices: [Int]
+    /// The words take the free width, the counter the right edge.
+    let fill: Bool
+    let set: (Int) -> Void
+
+    @State private var burst: BoardQueueRules.Burst?
+    /// The number sent and not yet reported.
+    @State private var settling: String?
+    @State private var refused = false
+
+    private var shown: Int {
+        BoardQueueRules.shown(burst, settling: settling, limit: limit, shared: limit)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Text("Agents at once")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                if fill { Spacer(minLength: 4) }
+                HStack(spacing: 0) {
+                    step("minus", by: -1)
+                    Text("\(shown)")
+                        .lookFont(.detail, .semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(Look.text)
+                        .frame(minWidth: 24)
+                    step("plus", by: 1)
+                }
+                .background(Capsule().fill(Look.track))
+                .fixedSize()
+            }
+            if refused {
+                Text("The number was not taken. Press again.")
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Agents at once in \(project)")
+        .accessibilityValue("\(shown)")
+        .accessibilityAdjustableAction { direction in
+            press(direction == .increment ? 1 : -1)
+        }
+        .task(id: burst) {
+            guard let now = burst else { return }
+            try? await Task.sleep(for: .seconds(BoardQueueRules.settleSeconds))
+            guard !Task.isCancelled else { return }
+            burst = nil
+            guard now.value != limit else { return }
+            settling = String(now.value)
+            set(now.value)
+        }
+        .task(id: settling) {
+            guard settling != nil else { return }
+            // The number goes through the menu bar, which answers with the
+            // board's own number or not at all.
+            try? await Task.sleep(for: .seconds(BoardQueueRules.holdSeconds))
+            guard !Task.isCancelled else { return }
+            settling = nil
+            refused = true
+        }
+        .onChange(of: limit) { _, _ in
+            settling = nil
+            refused = false
+        }
+        .onDisappear {
+            // A column that folds within the second still means the press.
+            if let burst, burst.value != limit { set(burst.value) }
+        }
+    }
+
+    private func press(_ by: Int) {
+        guard let next = BoardQueueRules.step(shown, by: by, choices: choices) else { return }
+        refused = false
+        burst = BoardQueueRules.Burst(value: next, at: Date())
+    }
+
+    private func step(_ symbol: String, by: Int) -> some View {
+        let can = BoardQueueRules.step(shown, by: by, choices: choices) != nil
+        return Button { press(by) } label: {
+            Image(systemName: symbol)
+                .lookFont(.fine, .bold)
+                .foregroundStyle(Look.text)
+                .frame(width: 26, height: Look.Size.small)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(LookBareStyle(shape: Capsule()))
+        .disabled(!can)
     }
 }

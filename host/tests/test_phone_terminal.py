@@ -568,7 +568,7 @@ def test_the_panel_decodes_the_same_two_flags_false_by_default():
 def test_the_panel_pane_is_untouched():
     pane = _read(PANEL / "TerminalPane.swift")
     assert "GeometryReader" not in _code(pane)
-    assert 'Panel.send(action: "panel_terminal"' in pane
+    assert "TellsTerminalBeat(" in pane
     assert "ptySize.cols" in pane
     fetch = _read(PANEL / "Fetchers.swift")
     assert 'request("/api/terminal?session=' in fetch

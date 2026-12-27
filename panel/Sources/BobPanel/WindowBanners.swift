@@ -11,7 +11,8 @@ enum WindowBannerRules {
 
     enum Action: Equatable {
         case restart, openLog, turnOnStarting, stopSpeedUp(root: String)
-        case rebuild, relayAddress, enrol(root: String)
+        case rebuild, relayAddress, enrol(root: String), notificationSettings
+        case resume(root: String), showPaused
     }
 
     struct Button: Equatable {
@@ -49,6 +50,11 @@ enum WindowBannerRules {
         var signals: [String] = []
         var reconcilerLine = ""
         var pendingFolders: [(label: String, root: String)] = []
+        /// The shown projects whose automatic starts are paused, on the Board.
+        var paused: [MergeTrip] = []
+        var pausedOpen = false
+        /// macOS itself refuses them; "not known yet" is not a refusal.
+        var notificationsDenied = false
 
         static func == (a: Facts, b: Facts) -> Bool {
             a.silentSince == b.silentSince && a.startingOff == b.startingOff
@@ -61,6 +67,8 @@ enum WindowBannerRules {
                 && a.phoneSince == b.phoneSince && a.openRefusal == b.openRefusal
                 && a.reconcilerLine == b.reconcilerLine
                 && a.pendingFolders.map(\.root) == b.pendingFolders.map(\.root)
+                && a.paused == b.paused && a.pausedOpen == b.pausedOpen
+                && a.notificationsDenied == b.notificationsDenied
         }
     }
 
@@ -131,6 +139,14 @@ enum WindowBannerRules {
                 buttons: [Button(title: AwayLinkBanner.button, action: .relayAddress,
                                  verb: "fix")]))
         }
+        if facts.notificationsDenied {
+            out.append(Banner(
+                id: "notifications_off", kind: "notifications_off", tone: .warning,
+                title: "Notifications are off for Dark Army",
+                detail: "You will not hear when an agent asks.",
+                buttons: [Button(title: "Turn on…", action: .notificationSettings,
+                                 verb: "fix")]))
+        }
         for (index, signal) in facts.signals.enumerated() {
             out.append(Banner(id: "signal:\(index)", kind: "", tone: .plain, title: signal))
         }
@@ -138,6 +154,7 @@ enum WindowBannerRules {
             out.append(Banner(id: "reconciler", kind: "", tone: .warning,
                               title: facts.reconcilerLine))
         }
+        out += paused(facts)
         if let first = facts.pendingFolders.first {
             let count = facts.pendingFolders.count
             out.append(Banner(
@@ -150,6 +167,23 @@ enum WindowBannerRules {
                     : []))
         }
         return out
+    }
+
+    /// One line for each paused project, or one for them all where there are
+    /// more than two. After every failure, so none is hidden by it.
+    private static func paused(_ facts: Facts) -> [Banner] {
+        if facts.paused.count > 2 && !facts.pausedOpen {
+            return [Banner(id: "paused", kind: "", tone: .warning,
+                           title: "\(facts.paused.count) projects are paused",
+                           buttons: [Button(title: "Show", action: .showPaused, verb: "")])]
+        }
+        return facts.paused.map { trip in
+            Banner(id: "paused:\(trip.root)", kind: "", tone: .warning,
+                   title: trip.project.isEmpty ? "Automatic starts are paused"
+                       : "Automatic starts are paused in \(trip.project)",
+                   detail: trip.line,
+                   buttons: [Button(title: "Resume", action: .resume(root: trip.root), verb: "")])
+        }
     }
 
     /// The first three, and how many more there are.
@@ -166,8 +200,11 @@ struct WindowBanners: View {
     @ObservedObject var client: DaemonClient
     /// A refused open the folded sidebar has no room to say.
     var openRefusal = ""
+    /// The shown projects that are paused, while the Board is on screen.
+    var paused: [MergeTrip] = []
 
     @State private var expanded = false
+    @State private var pausedOpen = false
     @State private var busy: Set<String> = []
     @State private var refusals: [String: String] = [:]
 
@@ -191,7 +228,11 @@ struct WindowBanners: View {
         facts.phoneSince = AwayLinkBanner.sinceLine(since: snap.devices.awayOutage?.since ?? 0,
                                                     now: snap.generatedAt)
         facts.openRefusal = openRefusal
+        facts.notificationsDenied = FirstRunChecklist.notificationsDenied(
+            context.settings.notificationStatus)
         facts.signals = snap.signals.map(\.text)
+        facts.paused = paused
+        facts.pausedOpen = pausedOpen
         if snap.reconcilerAvailable == false {
             facts.reconcilerLine = snap.reconcilerError.isEmpty
                 ? "Background agents unavailable — `claude agents` is not answering."
@@ -245,6 +286,7 @@ struct WindowBanners: View {
         case .openLog: Panel.send(action: "open_log")
         case .turnOnStarting: Panel.send(action: "set_board_dispatch", value: true)
         case .rebuild: Panel.send(action: "rebuild")
+        case .notificationSettings: Panel.send(action: "open_notification_settings")
         case .relayAddress:
             NotificationCenter.default.post(name: .panelOpenSettingsRow,
                                             object: AwayLinkBanner.settingsRow)
@@ -252,6 +294,11 @@ struct WindowBanners: View {
             run(banner.id) { await client.stopSpeedUp(root: root) }
         case .enrol(let root):
             run(banner.id) { await client.enrollProject(root) }
+        case .resume(let root):
+            run(banner.id) { await client.boardMergeTripResume(root: root) }
+        case .showPaused:
+            pausedOpen = true
+            expanded = true
         }
     }
 

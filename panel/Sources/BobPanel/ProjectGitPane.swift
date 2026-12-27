@@ -1,15 +1,18 @@
 import SwiftUI
 
-/// One project's own git state, beside its terminals: the Terminals view's
-/// **git** switch draws this in the session strip's place. A headline (the
-/// branch, how far from its upstream, an operation in progress, the stash),
-/// the changed files with their counts on the left, the chosen file's diff
-/// against `HEAD` on the right, the last commits under the files. Read on
-/// demand — when it appears, on Refresh and when the project changes —
-/// never on a poll (`GET /api/project-git`).
+/// One project's own git state, under the terminals' tabs: the toolbar's Git
+/// button draws it in the terminal's place. One slim line (the branch, how far
+/// from its upstream, an operation in progress, the stash), the changed files
+/// with their counts on the left, the chosen file's diff against `HEAD` on the
+/// right, the last commits under the files. Read on demand — when it appears,
+/// on Refresh and when the project changes — never on a poll
+/// (`GET /api/project-git`).
 struct ProjectGitPane: View {
     @ObservedObject var client: DaemonClient
     let root: String
+    var project = ""
+    /// A page to draw without asking the daemon (the pictures).
+    var still: ProjectGitPage?
 
     @State private var page: ProjectGitPage?
     @State private var loading = false
@@ -17,63 +20,79 @@ struct ProjectGitPane: View {
     @State private var diff: ProjectGitDiff?
     @State private var diffLoading = false
 
+    /// Nothing usable came: the title and the reason, or nil.
+    static func failure(_ page: ProjectGitPage?, project: String)
+        -> (title: String, detail: String)? {
+        guard let page, !page.available else { return nil }
+        return (project.isEmpty ? "Could not read this project's files"
+                    : "Could not read \(project)'s files",
+                page.reason.isEmpty ? "Dark Army gave no reason." : page.reason)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Rectangle().fill(Theme.hair).frame(height: 1)
             if let page, page.available {
                 HStack(spacing: 0) {
                     fileColumn(page)
                         .frame(width: 340)
-                    Rectangle().fill(Theme.hair).frame(width: 1)
+                    Rectangle().fill(Look.line).frame(width: 1)
                     diffColumn
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-            } else if page?.reason.isEmpty == false {
-                Text(page?.reason ?? "")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if loading {
-                LoadingLine(text: "Reading the project's git…", font: Theme.mono(11),
-                            color: Theme.dim)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if let failed = Self.failure(page, project: project) {
+                LookFailed(title: failed.title, detail: failed.detail, retry: {
+                    // Back to loading at once, so the press is seen.
+                    page = nil
+                    Task { await load(resetChoice: true) }
+                })
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text("Nothing to show yet.")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.dim)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                LookLoading("Reading the project's git")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Theme.bg)
-        .task(id: root) { await load(resetChoice: true) }
+        .background(Look.canvas)
+        .task(id: root) {
+            if let still { page = still } else { await load(resetChoice: true) }
+        }
+    }
+
+    private var headline: String {
+        guard let page, page.available else { return "" }
+        return ProjectGitRules.headline(branch: page.branch, detached: page.detached,
+                                        upstream: page.upstream, ahead: page.ahead,
+                                        behind: page.behind, operation: page.operation,
+                                        stash: page.stash)
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Text(page.map {
-                ProjectGitRules.headline(branch: $0.branch, detached: $0.detached,
-                                         upstream: $0.upstream, ahead: $0.ahead,
-                                         behind: $0.behind, operation: $0.operation,
-                                         stash: $0.stash)
-            } ?? " ")
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(page?.operation.isEmpty == false ? Theme.amber : Theme.phosphor)
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.triangle.branch")
+                .accessibilityHidden(true)
+                .foregroundStyle(Look.muted)
+            Text("Git")
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(Look.text)
+            Text([project, headline].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
+                .foregroundStyle(page?.operation.isEmpty == false ? Look.warning : Look.muted)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
             Spacer(minLength: 8)
-            Button(loading ? "reading…" : "refresh") { Task { await load(resetChoice: false) } }
-                .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
+            LookVerbButton(verb: LookVerb(id: "git_refresh",
+                                          title: loading ? "Reading…" : "Refresh",
+                                          role: .quiet,
+                                          spoken: "Read the project's git again",
+                                          action: { Task { await load(resetChoice: false) } }),
+                           size: .small)
                 .disabled(loading)
-                .clickable(!loading)
-                .accessibilityLabel("Read the project's git again")
         }
-        .padding(.horizontal, 12)
-        .frame(height: 32)
+        .lookFont(.detail)
+        .padding(.leading, 12)
+        .padding(.trailing, 4)
+        .frame(height: TerminalFrameView<EmptyView>.line)
+        .background(Look.raised)
     }
 
     private func fileColumn(_ page: ProjectGitPage) -> some View {
@@ -82,8 +101,8 @@ struct ProjectGitPane: View {
                 Text(ProjectGitRules.filesLine(total: page.filesTotal,
                                                truncated: page.truncated,
                                                shown: page.files.count))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
+                    .lookFont(.detail).monospaced()
+                    .foregroundStyle(Look.muted)
                     .padding(.bottom, 4)
                 ForEach(page.files) { file in
                     fileRow(file)
@@ -93,17 +112,17 @@ struct ProjectGitPane: View {
                 ForEach(groups, id: \.title) { group in
                     let local = group.commits.first?.pushed == false
                     Text(group.title)
-                        .font(Theme.mono(10, weight: .semibold))
-                        .foregroundStyle(local ? Theme.amber : Theme.faint)
+                        .lookFont(.detail, .semibold).monospaced()
+                        .foregroundStyle(local ? Look.warning : Look.muted)
                         .padding(.top, 12)
                     ForEach(group.commits) { commit in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(commit.sha)
-                                .font(Theme.mono(10))
-                                .foregroundStyle(local ? Theme.amber : Theme.faint)
+                                .lookFont(.detail).monospaced()
+                                .foregroundStyle(local ? Look.warning : Look.muted)
                             Text(commit.subject)
-                                .font(Theme.mono(10))
-                                .foregroundStyle(local ? Theme.phosphor : Theme.dim)
+                                .lookFont(.detail).monospaced()
+                                .foregroundStyle(local ? Look.text : Look.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .textSelection(.enabled)
@@ -123,22 +142,22 @@ struct ProjectGitPane: View {
         } label: {
             HStack(spacing: 6) {
                 Text((file.x.isEmpty ? " " : file.x) + (file.y.isEmpty ? " " : file.y))
-                    .font(Theme.mono(10, weight: .semibold))
+                    .lookFont(.detail, .semibold).monospaced()
                     .foregroundStyle(Self.colour(file.word))
                     .frame(width: 18, alignment: .leading)
                 Text(file.path)
-                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? Theme.phosphorBright : Theme.phosphor)
+                    .lookFont(.detail, on ? .semibold : .regular).monospaced()
+                    .foregroundStyle(Look.text)
                     .lineLimit(1)
                     .truncationMode(.head)
                 Spacer(minLength: 4)
                 Text(ProjectGitRules.counts(added: file.added, removed: file.removed))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
+                    .lookFont(.detail).monospaced()
+                    .foregroundStyle(Look.muted)
             }
             .padding(.vertical, 3)
             .padding(.horizontal, 4)
-            .background(on ? Color.primary.opacity(0.08) : .clear)
+            .background(Rectangle().fill(Look.selected).opacity(on ? 1 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -152,21 +171,21 @@ struct ProjectGitPane: View {
             ScrollView([.vertical, .horizontal]) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(diff.path)
-                        .font(Theme.mono(11, weight: .semibold))
-                        .foregroundStyle(Theme.phosphorBright)
+                        .lookFont(.detail, .semibold).monospaced()
+                        .foregroundStyle(Look.text)
                         .padding(.bottom, 6)
                     ForEach(Array(diff.text.split(separator: "\n",
                                                   omittingEmptySubsequences: false)
                                   .enumerated()), id: \.offset) { _, line in
                         Text(line.isEmpty ? " " : String(line))
-                            .font(Theme.mono(11))
+                            .lookFont(.detail).monospaced()
                             .foregroundStyle(Self.lineColour(ProjectGitRules.kind(of: line)))
                             .fixedSize()
                     }
                     if diff.truncated {
                         Text("— the rest of this file's changes is not shown —")
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.faint)
+                            .lookFont(.detail).monospaced()
+                            .foregroundStyle(Look.muted)
                             .padding(.top, 6)
                     }
                 }
@@ -174,14 +193,14 @@ struct ProjectGitPane: View {
                 .textSelection(.enabled)
             }
         } else if diffLoading {
-            LoadingLine(text: "Reading the diff…", font: Theme.mono(11), color: Theme.dim)
+            LookLoading("Reading the changes")
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             Text(diff?.reason.isEmpty == false ? diff!.reason
                  : "Pick a file to see what changed.")
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.dim)
+                .lookFont(.detail).monospaced()
+                .foregroundStyle(Look.muted)
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -193,7 +212,7 @@ struct ProjectGitPane: View {
         loading = false
         page = next ?? {
             var p = ProjectGitPage()
-            p.reason = "Dark Army did not answer — press refresh."
+            p.reason = "Dark Army did not answer."
             return p
         }()
         if resetChoice {
@@ -217,22 +236,22 @@ struct ProjectGitPane: View {
         diff = next
     }
 
-    static func colour(_ word: String) -> Color {
+    static func colour(_ word: String) -> LookColor {
         switch word {
-        case "conflict": return Theme.danger
-        case "untracked", "added": return Theme.phosphor
-        case "deleted": return Theme.attention
-        default: return Theme.amber
+        case "conflict": return Look.danger
+        case "untracked", "added": return Look.accent
+        case "deleted": return Look.danger
+        default: return Look.warning
         }
     }
 
-    static func lineColour(_ kind: ProjectGitRules.LineKind) -> Color {
+    static func lineColour(_ kind: ProjectGitRules.LineKind) -> LookColor {
         switch kind {
-        case .added: return Theme.phosphor
-        case .removed: return Theme.attention
-        case .hunk: return Theme.amber
-        case .meta: return Theme.faint
-        case .plain: return Theme.dim
+        case .added: return Look.accent
+        case .removed: return Look.danger
+        case .hunk: return Look.warning
+        case .meta: return Look.muted
+        case .plain: return Look.text
         }
     }
 }

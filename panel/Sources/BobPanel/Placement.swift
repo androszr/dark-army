@@ -71,34 +71,25 @@ enum PanelPlacement {
         writeBody(body)
     }
 
-    /// The board rows a person has flipped away from their default fold
-    /// (`BoardRowFold`), or nil when none were ever saved. A wrong shape
-    /// decodes as absent — the defaults — never as a fold.
-    ///
-    /// A **new** key, not the retired one the swimlane folders' folds used:
-    /// a preference key is never renamed or repurposed, and that one is left
-    /// in the file untouched for any older build that still reads it
-    /// (`BoardFoldTests` pins that every writer here leaves it alone).
-    static func boardRowFlips() -> [String]? {
-        readBody()["board_row_flips"] as? [String]
+    /// The board columns whose fold differs from `BoardRowFold`'s default, or
+    /// nil when none was ever saved. A key of its own: `board_row_flips`
+    /// (an older build's rows) stays in the file
+    /// unread and unwritten. A wrong shape decodes as absent.
+    static func boardColumnFlips() -> [String]? {
+        readBody()["board_column_flips"] as? [String]
     }
 
-    /// Merge the flipped rows in, removing the key when empty — the empty
-    /// set is the defaults and needs no record, `saveBoardProjects`' rule.
-    /// Every other key, the frames and the ticks included, survives.
-    static func saveBoardRowFlips(_ ids: [String]) {
+    /// Always written, the empty list too: it says Done is folded, where no
+    /// key at all says every column stands open (`BoardState.columnFlips`).
+    static func saveBoardColumnFlips(_ ids: [String]) {
         var body = readBody()
-        if ids.isEmpty {
-            body.removeValue(forKey: "board_row_flips")
-        } else {
-            body["board_row_flips"] = ids
-        }
+        body["board_column_flips"] = ids
         writeBody(body)
     }
 
     /// The epics a person folded on the board (`BoardEpics`), at most
     /// `BoardEpics.foldCap` ids, or nil when none were ever saved. A new key,
-    /// never a reuse of `board_row_flips`. A wrong shape decodes as absent.
+    /// never a reuse of another's. A wrong shape decodes as absent.
     static func boardEpicFolds() -> [String]? {
         (readBody()["board_epic_folds"] as? [String]).map {
             Array($0.prefix(BoardEpics.foldCap))
@@ -128,7 +119,7 @@ enum PanelPlacement {
     }
 
     /// Merge the names in, removing the key when empty — the numbered
-    /// defaults need no record, `saveBoardRowFlips`' rule. Every other key
+    /// defaults need no record, `saveBoardProjects`' rule. Every other key
     /// survives.
     static func saveMissionTabNames(_ names: [String: String]) {
         var body = readBody()

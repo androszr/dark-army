@@ -1,37 +1,24 @@
 import SwiftUI
 
-/// Every terminal Dark Army hosts, in the board's place: project tabs on top,
-/// one tab per session under them (`TerminalTabRow`), and the chosen session's own pane —
-/// `AgentDetailPane` opened on its Terminal tab, handed in by `PanelView` —
-/// filling the rest. The rail stays beside it, so Inbox and Agents remain one
-/// click away (`RailLayout.LeftPane.terminals`).
+/// Every terminal Dark Army hosts: one row of tabs, and right under it the
+/// chosen session's terminal (`TerminalPane`, handed in by `PanelView`).
+/// The toolbar's Git button shows that tab's project's file changes instead
+/// (`ProjectGitPane`), under the same tabs. The sidebar's project choice
+/// scopes `entries`, so nothing here chooses a project.
 ///
-/// **Lead Agents is not a project tab** (1 Dec 2026): its door is the
-/// tile at the foot of the project rail (`ProjectRail`). Opened from there,
-/// this pane draws Lead Agents' own terminal and tabs
-/// (`MissionTerminalColumn`, handed in by `PanelView` as `mission`) under a
-/// strip naming it, with no project tabs. This is the only place it is
-/// drawn, so the pty keeps one width owner. The project tabs list only the
-/// projects the rail has chosen (`ProjectRailRules.terminalsInScope`).
+/// **Lead Agents is not a tab here** (1 Dec 2026): the agent places are drawn
+/// on this frame, whole, by `mission`. This is the only place they are drawn,
+/// so the pty keeps one width owner.
 ///
-/// **No project tabs over the terminals** (19 Dec 2026): the rail's
-/// project choice scopes `entries`, and every terminal in scope is one
-/// session tab. Project tabs show only with git on, which needs one folder.
-///
-/// The rules — who is listed, the order, which project and tab are chosen —
-/// are `TerminalTabs`, shared byte-equal with the phone. This view only draws
-/// them and writes the two choices back.
+/// Who is listed and which tab is chosen are `TerminalTabs`' rules, shared
+/// byte-equal with the phone. This view draws them and writes the choice back.
 struct TerminalsPane<Content: View, Mission: View>: View {
     let entries: [TerminalTabs.Entry]
-    @Binding var project: String?
     @Binding var session: String?
-    /// The **git** switch: the chosen project's own git state and diffs
-    /// (`ProjectGitPane`) in the session strip's place.
     @Binding var showGit: Bool
-    /// Lead Agents' terminals fill the pane (the rail's tile).
-    @Binding var missionShown: Bool
-    /// The rail's chosen projects; empty is all. Only words for the empty
-    /// state — `entries` and `gitRoots` arrive already scoped.
+    /// One of the agent places fills the pane.
+    let missionShown: Bool
+    /// The sidebar's chosen projects; empty is all.
     var scope: Set<String> = []
     /// What the tab row holds between presses, and how each tab is drawn;
     /// the presses themselves are `PanelView`'s.
@@ -45,83 +32,43 @@ struct TerminalsPane<Content: View, Mission: View>: View {
     var onTabRetry: (String) -> Void = { _ in }
     var onTabRenaming: (Bool) -> Void = { _ in }
     var onTabKeyboard: (Bool) -> Void = { _ in }
-    /// Every open project's folder, by name — the git switch lists them
-    /// all, terminals or not.
+    /// A terminal asked for from here whose row has not come yet.
+    @Binding var arrival: AdhocArrival?
+    /// Every open project's folder in scope, by name.
     let gitRoots: [String: String]
     let client: DaemonClient
-    var onClose: () -> Void
-    /// Comm: Lead Agents' composer beside its terminal.
+    /// Terminals in scope that stand in windows of their own.
+    var windowed = 0
+    var onShowProject: () -> Void = {}
     @ViewBuilder var mission: () -> Mission
     @ViewBuilder var content: (String) -> Content
 
-    /// The project tabs: projects with a hosted terminal; with git showing,
-    /// every open project too (counted 0 where none runs).
-    private var projectTabs: [TerminalTabs.Project] {
-        let hosted = TerminalTabs.projects(entries)
-        guard showGit else { return hosted }
-        let names = Set(hosted.map(\.name)).union(gitRoots.keys)
-        return names.sorted(by: TerminalTabs.projectOrder).map { name in
-            hosted.first { $0.name == name }
-                ?? TerminalTabs.Project(name: name, count: 0, waiting: 0)
-        }
-    }
-
-    private var shownProject: String? {
-        if showGit {
-            let tabs = projectTabs
-            if let project, tabs.contains(where: { $0.name == project }) { return project }
-            return TerminalTabs.project(selected: project, in: entries) ?? tabs.first?.name
-        }
-        return TerminalTabs.project(selected: project, in: entries)
-    }
-
-    /// With git off there are no project tabs: the rail's choice is the
-    /// project filter, and every terminal in scope is one session tab.
     private var shownSession: String? {
         TerminalsScope.session(selected: session, in: entries)
     }
 
+    private var page: TerminalsPage {
+        TerminalsPage.of(shown: entries.first { $0.sessionId == shownSession }?.project,
+                         session: shownSession, git: showGit, scope: scope, roots: gitRoots,
+                         heard: client.snapshot.generatedAt != 0, windowed: windowed)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            projectStrip
-            Rectangle().fill(Theme.hair).frame(height: 1)
             if missionShown {
                 mission()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if showGit {
-                if let name = shownProject, let root = gitRoots[name] {
-                    ProjectGitPane(client: client, root: root)
-                        .id(root)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    Text("This project's folder is not known to Dark Army here.")
-                        .font(Theme.mono(11))
-                        .foregroundStyle(Theme.dim)
-                        .padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-            } else if entries.isEmpty {
-                // The one empty state (Q9).
-                Blankslate(mark: .symbol("terminal"),
-                           heading: scope.isEmpty
-                               ? "No terminals Dark Army hosts are open"
-                               : "No terminals Dark Army hosts are open in "
-                                 + scope.sorted().joined(separator: ", "),
-                           line: BlankslateCopy.terminalsLine)
             } else {
-                tabRow
-                Rectangle().fill(Theme.hair).frame(height: 1)
-                if let sid = shownSession {
-                    content(sid)
-                        .id(sid)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+                if !entries.isEmpty { tabRow }
+                shown
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .background(Look.canvas)
         .onChange(of: entries.map(\.sessionId), initial: true) { old, new in
             followLost(old, new)
+            land()
             if !missionShown, !showGit { pin() }
         }
         .onChange(of: session) { _, now in
@@ -129,113 +76,34 @@ struct TerminalsPane<Content: View, Mission: View>: View {
         }
     }
 
-    // MARK: the strips
-
-    private var projectStrip: some View {
-        HStack(spacing: 6) {
-            Text(missionShown ? "LEAD AGENTS" : "TERMINALS")
-                .font(Theme.mono(11, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.trailing, 6)
-            // Project tabs only for git, which shows one project's folder:
-            // the terminals follow the rail's project choice and draw no
-            // second chooser of their own (19 Dec 2026).
-            if !missionShown && showGit {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 4) {
-                        ForEach(projectTabs) { item in
-                            projectTab(item)
-                        }
-                    }
-                }
-            }
-            Spacer(minLength: 8)
-            // Terminals or the project's files and git: a two-way switch
-            // with the side that is on lit, never a button naming the other.
-            // Lead Agents has no project, so no git.
-            if !missionShown { modeSwitch }
-            // Leaves the pane for the board. It reads as the way back, never
-            // "close": the tab row under Lead Agents has its own per-tab
-            // ×, and two "close" buttons stacked read as the same verb.
-            Button("\u{2039} board", action: onClose)
-                .buttonStyle(AlarmOutline(color: Theme.dim, size: 10))
-                .clickable()
-                .accessibilityLabel("Close the terminals and show the board")
+    @ViewBuilder
+    private var shown: some View {
+        switch page {
+        case .terminal(let sid):
+            content(sid).id(sid)
+        case .git(let name, let root):
+            ProjectGitPane(client: client, root: root, project: name).id(root)
+        case .connecting:
+            LookLoading("Reading the terminals")
+        case .empty(let title, let detail):
+            LookEmptyPage(symbol: "terminal", title: title, detail: detail,
+                          verb: onNewTerminal.map {
+                              LookVerb(id: "new_terminal", title: "New terminal",
+                                       role: .main, key: WindowCommands.glyph(.newTerminal),
+                                       action: $0)
+                          })
+                .stalePicture(client.link)
+        case .folder(let name):
+            LookEmptyPage(symbol: "questionmark.folder",
+                          title: "Dark Army doesn't know where \(name) lives on this Mac",
+                          detail: "Its terminals can't open until the project has a folder here.",
+                          verb: LookVerb(id: "show_project", title: "Show the project",
+                                         role: .outlined, action: onShowProject))
+                .stalePicture(client.link)
+        case .choose:
+            LookEmptyPage(symbol: "arrow.triangle.branch", title: "No project chosen",
+                          detail: "Choose one project in the sidebar to see its files.")
         }
-        .padding(.horizontal, 12)
-        .frame(height: 34)
-    }
-
-    /// The **terminals | git** switch: both sides always drawn, the one on
-    /// filled and bright, so what the pane shows is never a guess.
-    private var modeSwitch: some View {
-        HStack(spacing: 0) {
-            modeSegment("terminals", on: !showGit,
-                        voiceOver: "Terminals") { showGit = false }
-            Rectangle().fill(Theme.rule).frame(width: 1, height: 16)
-                .accessibilityHidden(true)
-            modeSegment("git", on: showGit,
-                        voiceOver: "The project's files and git") { showGit = true }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(Theme.phosphor.opacity(0.5), lineWidth: 1))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show terminals or git")
-    }
-
-    private func modeSegment(_ word: String, on: Bool, voiceOver: String,
-                             pick: @escaping () -> Void) -> some View {
-        Button {
-            missionShown = false
-            pick()
-        } label: {
-            Text(word)
-                .font(Theme.mono(10, weight: on ? .semibold : .regular))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(on ? Theme.phosphor.opacity(0.22) : .clear)
-                .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .reportsKeyboardFocus()
-        .accessibilityLabel(voiceOver)
-        .accessibilityValue(on ? "shown" : "hidden")
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private func projectTab(_ item: TerminalTabs.Project) -> some View {
-        let on = item.name == shownProject && !missionShown
-        return Button {
-            missionShown = false
-            project = item.name
-            session = nil
-        } label: {
-            HStack(spacing: 5) {
-                if item.waiting > 0 {
-                    StateMarkView(mark: .waiting, size: 10)
-                }
-                Text(TerminalTabs.label(item.name))
-                    .font(Theme.mono(11, weight: on ? .semibold : .regular))
-                Text("\(item.count)")
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.faint)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(on ? Color.primary.opacity(0.10) : .clear))
-            .foregroundStyle(on ? Theme.phosphorBright : Theme.dim)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .clickable()
-        .accessibilityLabel("\(TerminalTabs.label(item.name)), \(item.count) terminals"
-                            + (item.waiting > 0 ? ", \(item.waiting) need you" : ""))
     }
 
     /// The waiting tabs first (`TerminalsScope.ordered`); the row holds the
@@ -250,9 +118,9 @@ struct TerminalsPane<Content: View, Mission: View>: View {
                 .button(label: "New terminal", busy: false, press: $0)
             },
             onSelect: { sid in
-                guard let entry = entries.first(where: { $0.sessionId == sid }) else { return }
-                missionShown = false
-                project = entry.project
+                guard entries.contains(where: { $0.sessionId == sid }) else { return }
+                arrival = nil
+                showGit = false
                 session = sid
             },
             onAction: onTabAction,
@@ -261,6 +129,14 @@ struct TerminalsPane<Content: View, Mission: View>: View {
             onRetry: onTabRetry,
             onRenaming: onTabRenaming,
             onKeyboard: onTabKeyboard)
+    }
+
+    /// A terminal started from here is shown when its row comes.
+    private func land() {
+        guard let asked = arrival, let sid = asked.arrived(in: entries) else { return }
+        arrival = nil
+        showGit = false
+        session = sid
     }
 
     /// The shown terminal is written down as soon as it is drawn, so an agent
@@ -282,6 +158,55 @@ struct TerminalsPane<Content: View, Mission: View>: View {
 
     static func colour(_ state: TerminalTabs.State) -> Color {
         StateMarkView.colour(state.mark)
+    }
+}
+
+/// What the Terminals view shows under its tabs: one of six, each with its own
+/// words, so "not heard yet" never reads as "there are none".
+enum TerminalsPage: Equatable {
+    case terminal(String)
+    case git(project: String, root: String)
+    case connecting
+    case empty(title: String, detail: String)
+    /// A project whose folder is not known on this Mac.
+    case folder(String)
+    case choose
+
+    static let start =
+        "Start a card, or open a terminal in a project. It shows up here as a tab."
+
+    static func of(shown project: String?, session: String?, git: Bool, scope: Set<String>,
+                   roots: [String: String], heard: Bool, windowed: Int) -> TerminalsPage {
+        let one = scope.count == 1 ? scope.first : nil
+        if git {
+            guard let name = [project, one].compactMap({ $0 }).first(where: { !$0.isEmpty })
+            else { return heard ? .choose : .connecting }
+            guard let root = roots[name] else { return heard ? .folder(name) : .connecting }
+            return .git(project: name, root: root)
+        }
+        if let session { return .terminal(session) }
+        guard heard else { return .connecting }
+        if windowed > 0 {
+            return .empty(title: "Every open terminal is in its own window",
+                          detail: "Close a window to bring its tab back here.")
+        }
+        if let one, roots[one] == nil { return .folder(one) }
+        return .empty(title: scope.isEmpty ? "No terminals open"
+                          : "No terminals open in " + scope.sorted().joined(separator: ", "),
+                      detail: start)
+    }
+
+    /// The toolbar's line: "6 open · 2 wait for you" after what is chosen.
+    static func detail(_ entries: [TerminalTabs.Entry], windowed: Int, place: String,
+                       heard: Bool) -> String {
+        guard heard else { return place }
+        // The counts say it is live; an old picture still says since when.
+        let place = place.hasSuffix(" \u{00B7} live") ? String(place.dropLast(7)) : place
+        let waiting = entries.filter { $0.state == .waiting }.count
+        let open = "\(entries.count) open"
+        return [place, open, windowed > 0 ? "\(windowed) in a window of its own" : "",
+                waiting == 0 ? "" : waiting == 1 ? "1 waits for you" : "\(waiting) wait for you"]
+            .filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 }
 

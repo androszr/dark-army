@@ -85,7 +85,7 @@ struct HardRulesAsk: Equatable {
         if count > Self.listed { lines += ["", "\(count - Self.listed) more left out."] }
         if report.truncated { lines += ["", "\(HardRulesReport.truncatedLine)."] }
         notes = lines.joined(separator: "\n")
-        token = String(BoardCardSheet.digest(
+        token = String(CardWindowView.digest(
             (["hard rules", project.root] + words.map(\.id)).joined(separator: "\u{1}"))
             .prefix(32))
     }

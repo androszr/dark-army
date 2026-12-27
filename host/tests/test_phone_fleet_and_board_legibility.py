@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 DAEMON = ROOT / "host" / "dark_army_daemon"
@@ -72,7 +74,6 @@ DAEMON_PIN_FILES = (
     DAEMON / "session_stats.py",
 )
 
-BADGE = "MANUAL CHECK NEEDED"
 
 
 def _read(path: Path) -> str:
@@ -142,9 +143,9 @@ def test_the_command_line_prefers_the_card_title():
 def test_a_due_manual_check_is_named_on_both():
     # The card window keeps the heading; tiles and phone say it in
     # `CardStateRule`'s words.
-    sheet = _read(PANEL_CARD.parent / "BoardCardSheet.swift")
-    assert f'CardSectionTitle("{BADGE}"' in sheet, (
-        f"panel card window no longer carries {BADGE!r}")
+    sheet = _read(mac_card_window.VIEW)
+    assert '"A check for you"' in sheet
+    assert "case .check: manualCheckSection" in sheet
     for folder in (PANEL_CARD.parent, BOARD.parent):
         rule = _read(folder / "CardStateRule.swift")
         assert 'say(.check, headline, "Your check"' in rule

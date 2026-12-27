@@ -62,7 +62,8 @@ REQUEST_KINDS = (
 
 #: The board filter's facets and values: the panel's set, byte for byte
 #: (`panel_analytics.FILTER_FACETS`, `FILTER_VALUES`).
-FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear",
+                 "project", "goal")
 FILTER_VALUES = (
     "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",

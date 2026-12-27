@@ -10,9 +10,11 @@ import SwiftUI
 struct CommCompletionItem: Equatable, Identifiable {
     let name: String
     let detail: String
-    /// The Chief Agent's phrase this row sends (`CommRules.chiefChips` key);
-    /// empty for a command or a file, which are inserted.
+    /// The phrase this row stands for (`MessageFieldDesk.Phrase.key`); empty
+    /// for a command or a file, which are inserted.
     var phrase = ""
+    /// A phrase that is put in the field to finish, not sent.
+    var fills = false
     var id: String { name }
 }
 
@@ -90,7 +92,22 @@ enum CommComplete {
     /// Whether `key` takes the selected row: Return takes any, Tab never a
     /// phrase, which would be sent rather than inserted.
     static func accepts(_ key: CyberKey, _ item: CommCompletionItem?) -> Bool {
-        key == .enter || (key == .tab && item?.phrase.isEmpty != false)
+        key == .enter || (key == .tab && (item?.phrase.isEmpty != false || item?.fills == true))
+    }
+
+    /// The heading above row `index`, where a new kind of row begins.
+    static func heading(_ items: [CommCompletionItem], at index: Int, kind: Kind) -> String? {
+        func name(_ item: CommCompletionItem) -> String {
+            kind == .file ? "Files" : item.phrase.isEmpty ? "Commands" : "Phrases"
+        }
+        let own = name(items[index])
+        return index > 0 && name(items[index - 1]) == own ? nil : own
+    }
+
+    static let filesHint = "Files — type @"
+
+    static func noMatch(_ trigger: Trigger) -> String {
+        "No phrase, command or file matches “\(trigger.kind == .slash ? "/" : "@")\(trigger.query)”"
     }
 
     /// The selected row after a ↑ (−1) or ↓ (+1), wrapping.
@@ -141,6 +158,10 @@ final class CommCompletionModel: ObservableObject {
     private var offered: [CommCompletionItem] = []
 
     var isOpen: Bool { trigger != nil && !items.isEmpty }
+    /// The read for the standing word came back with nothing.
+    @Published private(set) var found = true
+    /// A word was typed that nothing matches: said, never silent.
+    var isEmptyHanded: Bool { !found && trigger?.query.isEmpty == false }
 
     /// `phrases` join a `/` word's rows; a file word ignores them.
     func update(text: String, caret: Int, phrases: [CommCompletionItem] = [],
@@ -155,6 +176,7 @@ final class CommCompletionModel: ObservableObject {
         // A new word never shows the old word's rows: Tab or Return in the
         // 70 ms before the read lands would insert a stale one.
         if !items.isEmpty { items = [] }
+        if !found { found = true }
         selected = 0
         guard let next, next.key != dismissed else {
             trigger = nil
@@ -164,13 +186,14 @@ final class CommCompletionModel: ObservableObject {
         task = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled else { return }
-            let found = await fetch(next.kind.rawValue, next.query)
+            let read = await fetch(next.kind.rawValue, next.query)
             guard !Task.isCancelled, let self, self.trigger?.key == next.key else { return }
             // One publish: a list that reordered under Return could send
             // the wrong line.
             self.items = next.kind == .slash
-                ? CommComplete.merged(phrases: phrases, commands: found, query: next.query)
-                : found
+                ? CommComplete.merged(phrases: phrases, commands: read, query: next.query)
+                : read
+            self.found = !self.items.isEmpty
             self.selected = 0
         }
     }
@@ -195,60 +218,116 @@ final class CommCompletionModel: ObservableObject {
         task?.cancel()
         trigger = nil
         if !items.isEmpty { items = [] }
+        if !found { found = true }
     }
 }
 
-/// Raised, radius 10, hairline; mono name left, muted description right;
-/// the selected row mint at 14%; a mono footer.
+/// The list over the field: phrases, commands and files under their own
+/// headings, the row Return takes marked, and the keys at the foot. Solid
+/// inside, since it is words to read.
 struct CommCompletionPopover: View {
     let items: [CommCompletionItem]
     let selected: Int
+    var kind: CommComplete.Kind = .slash
     let choose: (Int) -> Void
 
-    /// What Return does to the selected row: a phrase goes, the rest is
-    /// put in the box.
-    static func footer(for item: CommCompletionItem?) -> String {
-        item?.phrase.isEmpty == false ? "↑↓ choose · ⏎ send · esc"
-                                      : "↑↓ choose · ⏎ insert · esc"
+    /// What Return does to the selected row.
+    static func verb(for item: CommCompletionItem?) -> String {
+        item?.phrase.isEmpty == false && item?.fills != true ? "send" : "insert"
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.prefix(8).enumerated()), id: \.element.id) { index, item in
-                HStack(spacing: 12) {
-                    Text(item.name)
-                        .font(Theme.mono(12))
-                        .foregroundStyle(Theme.text)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(item.detail)
-                        .font(Theme.prose(11))
-                        .foregroundStyle(Theme.muted)
-                        .lineLimit(1)
+                if let heading = CommComplete.heading(items, at: index, kind: kind) {
+                    title(heading)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(index == selected ? Theme.accent.opacity(0.14) : Color.clear)
-                .contentShape(Rectangle())
-                .onTapGesture { choose(index) }
-                .clickable()
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(index == selected ? .isSelected : [])
+                row(item, index)
             }
-            Text(Self.footer(for: items.indices.contains(selected) ? items[selected] : nil))
-                .font(Theme.mono(9))
-                .foregroundStyle(Theme.subtle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+            if kind == .slash { title(CommComplete.filesHint) }
+            Rectangle().fill(Look.line).frame(height: 1).padding(.top, 6)
+            HStack(spacing: 6) {
+                LookKeys("↑", "↓")
+                Text("choose")
+                LookKeys("⏎")
+                Text(Self.verb(for: items.indices.contains(selected) ? items[selected] : nil))
+                LookKeys("esc")
+                Text("close")
+            }
+            .lookFont(.fine)
+            .foregroundStyle(Look.muted)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .accessibilityHidden(true)
         }
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.raised))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .stroke(Theme.hair, lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .frame(maxWidth: 520)
+        .padding(.top, 4)
+        .modifier(FieldListGround(radius: Look.Radius.card))
+    }
+
+    private func title(_ words: String) -> some View {
+        Text(words)
+            .lookFont(.fine, .semibold)
+            .foregroundStyle(Look.muted)
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ item: CommCompletionItem, _ index: Int) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Look.Radius.field, style: .continuous)
+        let on = index == selected
+        return Button { choose(index) } label: {
+            HStack(spacing: 8) {
+                Text(item.name)
+                    .font(item.phrase.isEmpty ? Theme.mono(12) : LookType.body.font(.semibold))
+                    .foregroundStyle(Look.text)
+                    .truncationMode(.middle)
+                    .layoutPriority(1)
+                Text(item.detail)
+                    .lookFont(.detail)
+                    .foregroundStyle(Look.muted)
+                Spacer(minLength: 4)
+                if on { LookKeys("⏎") }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: Look.Size.row, alignment: .leading)
+            .background { if on { shape.fill(Look.selected) } }
+        }
+        .buttonStyle(LookBareStyle(shape: shape))
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// "No phrase, command or file matches …", in the list's place.
+struct CommCompletionNone: View {
+    let words: String
+
+    var body: some View {
+        Label(words, systemImage: "magnifyingglass")
+            .lookFont(.body)
+            .foregroundStyle(Look.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(FieldListGround(radius: 20))
+    }
+}
+
+private struct FieldListGround: ViewModifier {
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(shape.fill(Look.card))
+            .overlay(shape.strokeBorder(Look.line, lineWidth: 1))
+            .clipShape(shape)
+            .frame(maxWidth: 560)
     }
 }
 

@@ -83,11 +83,11 @@ final class MissionTabNamesTests: XCTestCase {
         PanelPlacement.root = dir
         defer { PanelPlacement.root = saved; try? FileManager.default.removeItem(at: dir) }
         XCTAssertNil(PanelPlacement.missionTabNames())
-        PanelPlacement.saveBoardRowFlips(["done"])
+        PanelPlacement.saveBoardColumnFlips(["done"])
         PanelPlacement.saveMissionTabNames(["main": "chief"])
         XCTAssertEqual(PanelPlacement.missionTabNames(), ["main": "chief"])
         PanelPlacement.saveMissionTabNames([:])
         XCTAssertNil(PanelPlacement.missionTabNames())
-        XCTAssertEqual(PanelPlacement.boardRowFlips(), ["done"])
+        XCTAssertEqual(PanelPlacement.boardColumnFlips(), ["done"])
     }
 }

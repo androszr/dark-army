@@ -19,6 +19,8 @@ from pathlib import Path
 
 from dark_army_daemon import work_record
 
+from tests import mac_card_window
+
 ROOT = Path(__file__).resolve().parents[2]
 PHONE = ROOT / "ios" / "BobPhone"
 MODELS = PHONE / "Models.swift"
@@ -28,7 +30,7 @@ VIEW = PHONE / "WorkRecordView.swift"
 REFRESH = PHONE / "BackgroundRefresh.swift"
 PUSH = PHONE / "Push.swift"
 WIDGET_DIR = ROOT / "ios" / "BobPhoneWidget"
-PANEL_SHEET = ROOT / "panel" / "Sources" / "BobPanel" / "BoardCardSheet.swift"
+PANEL_SHEET = mac_card_window.VIEW
 PANEL_MODELS = ROOT / "panel" / "Sources" / "BobPanel" / "BoardModels.swift"
 
 

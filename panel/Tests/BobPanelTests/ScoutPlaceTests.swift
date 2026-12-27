@@ -58,7 +58,7 @@ final class ScoutPlaceTests: XCTestCase {
 
     func testScoutingIsTheScreenOnlyWhileItIsShown() {
         func screen(_ shown: Bool) -> PanelScreen {
-            PanelUsageRules.screen(dashboardOpen: false, pane: .terminals, detailTab: .details,
+            PanelUsageRules.screen(dashboardOpen: false, pane: .terminals, detailTab: .summary,
                                    terminalsMission: true, terminalsGit: false, scout: shown)
         }
         XCTAssertEqual(screen(true), .scouting)

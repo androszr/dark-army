@@ -405,6 +405,39 @@ final class DraftTests: XCTestCase {
         XCTAssertEqual(state.editor.stagedAttachments, [alive])
     }
 
+    // MARK: - The menu beside New card
+
+    @MainActor
+    func testADraftIsDeletedAfterItsWaitAndUndoKeepsIt() {
+        for id in ["a", "b", "open"] { CardDrafts.upsert(draft(id)) }
+        let state = BoardState()
+        state.reloadDrafts()
+        state.stagingId = "open"
+        let presses = LookPresses()
+        func stored() -> Set<String> { Set(CardDrafts.all().map(\.id)) }
+        func drop(_ id: String) {
+            if let draft = state.drafts.first(where: { $0.id == id }) {
+                state.dropDraft(draft, presses: presses)
+            }
+        }
+        drop("a")
+        XCTAssertEqual(Set(state.shownDrafts(held: presses.current?.id).map(\.id)), ["b", "open"])
+        presses.undo()
+        XCTAssertEqual(stored(), ["a", "b", "open"])
+        drop("open")
+        XCTAssertNil(presses.current, "the one on the form is never deleted")
+        drop("a")
+        presses.flush()
+        XCTAssertEqual(stored(), ["b", "open"])
+
+        // A list that changed during the wait deletes nothing and says so.
+        state.dropAllDrafts(presses: presses)
+        CardDrafts.remove("b")
+        presses.flush()
+        XCTAssertEqual(stored(), ["open"])
+        XCTAssertEqual(state.draftNotice, BoardDraftWords.changed)
+    }
+
     // MARK: - Clear all
 
     func testClearAllDeletesOnTheRightCountAndReturnsTheIds() {

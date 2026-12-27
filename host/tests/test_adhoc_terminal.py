@@ -525,7 +525,9 @@ def test_the_menu_bar_app_knows_nothing_about_this():
     from pathlib import Path
     pkg = Path(__file__).resolve().parents[1] / "dark_army_menubar"
     for path in pkg.glob("*.py"):
-        assert "adhoc" not in path.read_text(), path.name
+        # `Signature=adhoc` is codesign's own word, read by the notifier.
+        text = path.read_text().replace("Signature=adhoc", "")
+        assert "adhoc" not in text, path.name
 
 
 # --- Fix with an agent: the same terminal with a prompt ---------------------

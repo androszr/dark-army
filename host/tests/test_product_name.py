@@ -618,6 +618,8 @@ _SCOUT_WORK = re.compile(
 _SCOUT_KIND_FILES = {
     "panel/Sources/BobPanel/BoardCardSheet.swift",
     "panel/Sources/BobPanel/BoardFacets.swift",
+    "panel/Sources/BobPanel/CardEditMode.swift",
+    "panel/Sources/BobPanel/CardSummaryTab.swift",
     "ios/BobPhone/BoardFacets.swift", "ios/BobPhone/CardDetailsPage.swift",
     "ios/BobPhone/IdeaPages.swift"}
 _LEGACY_FILES = {"host/dark_army_daemon/delivery.py",

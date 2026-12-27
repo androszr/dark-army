@@ -211,18 +211,33 @@ struct LookKeys: View {
 struct LookSegments: View {
     let items: [(id: String, title: String)]
     @Binding var choice: String
+    /// How many under a choice wait for the person, drawn coral; 0 is none.
+    var waiting: [String: Int] = [:]
+    /// What each choice is wrapped in, where it does more than be pressed.
+    var wrap: ((String, AnyView) -> AnyView)?
+    /// What the pointer reads over an item, by its id: a tab's name and key.
+    let hints: [String: String]
     @Environment(\.colorScheme) private var scheme
 
-    init(items: [(id: String, title: String)], choice: Binding<String>) {
+    init(items: [(id: String, title: String)], choice: Binding<String>,
+         waiting: [String: Int] = [:], hints: [String: String] = [:],
+         wrap: ((String, AnyView) -> AnyView)? = nil) {
+        self.hints = hints
         self.items = items
         self._choice = choice
+        self.waiting = waiting
+        self.wrap = wrap
     }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Size.control / 2, style: .continuous)
         HStack(spacing: 2) {
             ForEach(items, id: \.id) { item in
-                segment(item.id, item.title)
+                if let wrap {
+                    wrap(item.id, AnyView(segment(item.id, item.title)))
+                } else {
+                    segment(item.id, item.title)
+                }
             }
         }
         .padding(2)
@@ -237,18 +252,48 @@ struct LookSegments: View {
         return DecryptButton {
             choice = id
         } label: {
-            Text(title)
-                .lookFont(.detail, .semibold)
-                .foregroundStyle(on ? Look.text : Look.muted)
-                .padding(.horizontal, 12)
-                .frame(minHeight: Look.Size.small)
-                .background {
-                    // Light: a white chip. Dark: a lighter wash.
-                    if on { shape.fill(scheme == .light ? Look.card : Look.selected) }
+            HStack(spacing: 6) {
+                Text(title)
+                    .lookFont(.detail, .semibold)
+                    .foregroundStyle(on ? Look.text : Look.muted)
+                if let count = waiting[id], count > 0 {
+                    LookWaitingCount(count: count, hand: false)
                 }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: Look.Size.small)
+            .background {
+                // Light: a white chip. Dark: a lighter wash.
+                if on { shape.fill(scheme == .light ? Look.card : Look.selected) }
+            }
         }
         .buttonStyle(LookBareStyle(shape: shape))
+        .help(hints[id] ?? "")
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// How many things here wait for the person: a number on coral.
+struct LookWaitingCount: View {
+    let count: Int
+    var hand = true
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if hand {
+                Image(systemName: "hand.raised.fill")
+            }
+            Text("\(count)")
+                .monospacedDigit()
+        }
+        .lookFont(.fine, .bold)
+        .foregroundStyle(Look.needsFillInk)
+        .padding(.horizontal, 6)
+        .frame(minWidth: 18, minHeight: 18)
+        .background(Capsule().fill(Look.needsFill))
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(count) waiting for you")
     }
 }
 

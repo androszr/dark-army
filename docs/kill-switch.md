@@ -96,7 +96,7 @@ the victims, `_kill_now` writes the stop's `kill_switch` entry
 (`docs/pty-broker-contract.md`, *When it stops*), so it is never read as
 something that happened to the person.
 
-## The two surfaces, both confirmed
+## The three surfaces, each confirmed
 
 - **Settings ▸ This Mac ▸ Stop everything…** (`SettingsMenuModel.killRowId`,
   first in the inventory, drawn as red words). The press asks *Stop everything
@@ -105,8 +105,14 @@ something that happened to the person.
   and never fires by itself. The confirmed press sends `kill_all` on the panel's stdout channel — the
   menu-bar app owns every process here, this one included. Nothing is sent
   back: the surface a reply would land on is one of the things being stopped.
-- **The emergency menu's leading row** — it leads because that menu exists for
-  exactly the state this button is for. A menu item has no second surface to
+- **The strip's menu**, last and in red words after a line
+  (`docs/panel-window-contract.md`, *The strip's menu*). The first press
+  retitles the row, the second within `KILL_SWITCH_ARM_SECONDS` sends the same
+  `kill_all`. A second press within a second is the same double-click and does
+  nothing. Here and in Settings every held press in the window is dropped
+  unsent (`AskPresses.dropEverythingHeld`).
+- **The last of the native rows** a click opens while the window cannot
+  (`_menu_reason`), after a line. A menu item has no second surface to
   arm on, so the first click retitles the row and the second one goes;
   `KILL_SWITCH_ARM_SECONDS` later it disarms itself, because an armed row left
   armed for ever is a trap. rumps keys an item by the title it was *built*

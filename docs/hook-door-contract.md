@@ -103,8 +103,8 @@ handler's `ps` listing is read with the bad bytes replaced.
 > end of the message into **`last_report`**, kept beside `last_text`,
 > carried across every later message and cleared by the person's next
 > prompt. Grok lifts the same heading from `chat_history.jsonl`. The panel
-> draws it under the latest words as `# work done`
-> (`StdoutPane.reportToShow`), never twice. Contract tests pin
+> draws it under the latest words as *Work done*
+> (`AgentSaid.reportToShow`), never twice. Contract tests pin
 > the marker at both ends and forbid a literal `bob-tldr`/`bob-actions`
 > comment inside the report text.
 >

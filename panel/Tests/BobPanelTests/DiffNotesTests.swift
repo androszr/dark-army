@@ -99,7 +99,7 @@ final class DiffNotesTests: XCTestCase {
     }
 
     func testButtonTitleSingularAndPlural() {
-        XCTAssertEqual(DiffNotes.buttonTitle(count: 1), "SEND 1 NOTE")
-        XCTAssertEqual(DiffNotes.buttonTitle(count: 3), "SEND 3 NOTES")
+        XCTAssertEqual(DiffNotes.buttonTitle(count: 1), "Send 1 note")
+        XCTAssertEqual(DiffNotes.buttonTitle(count: 3), "Send 3 notes")
     }
 }

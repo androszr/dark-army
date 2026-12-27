@@ -30,10 +30,7 @@ def test_the_two_copies_are_byte_equal():
 
 
 def test_both_surfaces_draw_through_the_rule():
-    mac = PANEL_VIEW.read_text(encoding="utf-8")
-    for needle in ("ReviewMergeAll.ids(", "ReviewMergeAll.progress(",
-                   "ReviewMergeAll.progressLine(", "ReviewMergeAll.label("):
-        assert needle in mac, needle
+    assert "ReviewMergeAll.ids(" in PANEL_VIEW.read_text(encoding="utf-8")
     # The phone takes the reach from the rule; what came of the press is
     # `MergeRunRule`'s card, which stays until it is closed.
     assert "ReviewMergeAll.ids(" in PHONE_VIEW.read_text(encoding="utf-8")
@@ -60,23 +57,10 @@ def test_the_mac_keeps_the_press_on_the_board_state_not_the_view():
     `@State` never dimmed the button nor drew the "x of y" line (28 Nov 2026)."""
     view = PANEL_VIEW.read_text(encoding="utf-8")
     assert "@State private var reviewMergeAll" not in view
+    assert "@State private var mergeRun" not in view
     state = (ROOT / "panel" / "Sources" / "BobPanel" / "BoardState.swift").read_text()
-    for name in ("reviewMergeAllArmed", "reviewMergeAllSending",
-                 "reviewMergeAllBatch", "reviewMergeAllSeenBusy",
-                 "reviewMergeAllRefusedIds", "reviewMergeAllRefusals"):
-        assert f"@Published var {name}" in state, name
-        assert f"state.{name}" in view, name
+    assert "@Published var mergeRun: BoardMergeRun?" in state
 
 
-def test_refusal_lines_fade_on_their_own():
-    """The lines a press was turned away with are news, not a standing state:
-    they stayed under the Done row until the next press (29 Nov 2026). The
-    Mac clears them after the rule's hold; the phone's result card stays
-    until its own close button (the Board redesign's signed-off drawing)."""
-    assert "static let refusalsHoldSeconds: UInt64 = 12" in _from_enum(PANEL_RULE)
-    code = PANEL_VIEW.read_text(encoding="utf-8")
-    assert "ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000" in code
-    assert "if state.reviewMergeAllRefusals == refused {" in code
-    assert "state.reviewMergeAllRefusals = []\n            }" in code
-    phone = PHONE_VIEW.read_text(encoding="utf-8")
-    assert 'mergeRun = ""' in phone
+def test_the_phones_result_stays_until_it_is_closed():
+    assert 'mergeRun = ""' in PHONE_VIEW.read_text(encoding="utf-8")

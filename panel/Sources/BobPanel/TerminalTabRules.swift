@@ -19,6 +19,8 @@ enum TerminalCloseRule {
         case stop(Words)
         /// Neither can be done; the words say why.
         case refuse(String)
+        /// It has ended and no card waits for it: closed without a question.
+        case now
     }
 
     static let keep = "Keep it"
@@ -31,9 +33,11 @@ enum TerminalCloseRule {
 
     /// One rule for every way in. `permissionOpen` is the daemon's: an open
     /// tool-approval prompt on this session.
+    /// `ended` is the terminal's own word that its session is over.
     static func ask(agent: Agent, card: BoardCard?, permissionOpen: Bool,
-                    name: String) -> Ask {
+                    name: String, ended: Bool = false) -> Ask {
         if agent.canClose {
+            if ended, card == nil { return .now }
             let detail: String
             if let card, card.column == "in_progress" {
                 detail = card.isGoal
@@ -63,7 +67,9 @@ enum TerminalCloseRule {
 /// A tab's right-click menu: one list that the menu, VoiceOver and the tests
 /// read.
 enum TerminalTabMenu {
-    enum Action: Equatable { case openAgent, openCard, rename, resetName, chat, terminal, close }
+    enum Action: Equatable {
+        case openAgent, openCard, rename, resetName, newWindow, chat, terminal, close
+    }
 
     /// A nil action is a dividing line.
     struct Item: Equatable {
@@ -81,7 +87,8 @@ enum TerminalTabMenu {
         if hasCard { out.append(Item(action: .openCard, title: "Open card")) }
         out.append(rename)
         if renamed { out.append(reset) }
-        return out + [line, Item(action: .close, title: closeTitle)]
+        return out + [line, Item(action: .newWindow, title: "Move to a new window"),
+                      line, Item(action: .close, title: closeTitle)]
     }
 
     /// Lead Agents' tabs. `closable` is an extra tab: main and the Chief

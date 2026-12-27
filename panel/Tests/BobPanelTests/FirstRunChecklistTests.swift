@@ -397,7 +397,7 @@ final class FirstRunChecklistTests: XCTestCase {
     func testOtherWritersKeepTheCompletionKey() throws {
         PanelPlacement.saveChecklistCompleted(true)
         PanelPlacement.saveBoardProjects(["p"])
-        PanelPlacement.saveBoardRowFlips(["done"])
+        PanelPlacement.saveBoardColumnFlips(["done"])
         PanelPlacement.saveFrame(NSRect(x: 0, y: 0, width: 500, height: 500), for: 7)
         XCTAssertTrue(PanelPlacement.checklistCompleted())
     }

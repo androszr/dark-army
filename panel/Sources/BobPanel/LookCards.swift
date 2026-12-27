@@ -144,11 +144,21 @@ struct LookOptionButton: View {
     }
 }
 
+private struct LookKeysLeftKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
 private struct LookKeysSinceKey: EnvironmentKey {
     static let defaultValue = Date.distantPast
 }
 
 extension EnvironmentValues {
+    /// Told when Escape lets go of a card's keyboard: a terminal under the
+    /// card takes the caret back.
+    var lookKeysLeft: (() -> Void)? {
+        get { self[LookKeysLeftKey.self] }
+        set { self[LookKeysLeftKey.self] = newValue }
+    }
     /// A card that stayed mounted while the window was away starts its guard
     /// again from here.
     var lookKeysSince: Date {
@@ -172,33 +182,35 @@ struct LookCardKeys: ViewModifier {
     @FocusState private var holdsKeys: Bool
     @State private var shownAt = Date()
     @Environment(\.lookKeysSince) private var keysSince
+    @Environment(\.lookKeysLeft) private var keysLeft
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
-        if keyboard {
-            content
-                // The card's own keyboard stop sits behind it, not round it:
-                // round it, every button inside would read as focused.
-                .background {
+        // One shape with and without the keyboard: a field inside keeps its
+        // caret when the keyboard comes or goes.
+        content
+            // The card's own keyboard stop sits behind it, not round it:
+            // round it, every button inside would read as focused.
+            .background {
+                if keyboard {
                     Color.clear
                         .focusable()
                         .focused($holdsKeys)
                         .focusEffectDisabled()
                         .onKeyPress(phases: .down) { key($0) }
                         .accessibilityHidden(true)
+                        .onAppear {
+                            shownAt = Date()
+                            if wantsKeys { holdsKeys = true }
+                        }
                 }
-                .lookFocusRing(shape, on: holdsKeys)
-                .simultaneousGesture(TapGesture().onEnded { holdsKeys = true })
-                .onAppear {
-                    shownAt = Date()
-                    if wantsKeys { holdsKeys = true }
-                }
-                .onChange(of: wantsKeys) { _, now in if now { holdsKeys = true } }
-                .onChange(of: holdsKeys) { _, now in onHold?(now) }
-                .onDisappear { if holdsKeys { onHold?(false) } }
-        } else {
-            content
-        }
+            }
+            .lookFocusRing(shape, on: keyboard && holdsKeys)
+            .simultaneousGesture(TapGesture().onEnded { holdsKeys = true },
+                                 including: keyboard ? .all : .subviews)
+            .onChange(of: wantsKeys) { _, now in if now, keyboard { holdsKeys = true } }
+            .onChange(of: holdsKeys) { _, now in onHold?(now) }
+            .onDisappear { if holdsKeys { onHold?(false) } }
     }
 
     private func key(_ pressed: KeyPress) -> KeyPress.Result {
@@ -210,6 +222,7 @@ struct LookCardKeys: ViewModifier {
         // for it.
         if result == .ignored && pressed.key == .escape {
             holdsKeys = false
+            keysLeft?()
             return .handled
         }
         return result
@@ -588,10 +601,13 @@ struct LookFailed: View {
 struct LookRefused: View {
     private let words: String
     private let retry: (() -> Void)?
+    /// Puts the words away; nil draws no cross.
+    private let dismiss: (() -> Void)?
 
-    init(words: String, retry: (() -> Void)? = nil) {
+    init(words: String, retry: (() -> Void)? = nil, dismiss: (() -> Void)? = nil) {
         self.words = words
         self.retry = retry
+        self.dismiss = dismiss
     }
 
     var body: some View {
@@ -606,6 +622,17 @@ struct LookRefused: View {
             if let retry {
                 LookVerbButton(verb: LookVerb(id: "retry", title: LookWords.tryAgain,
                                               role: .plain, action: retry))
+            }
+            if let dismiss {
+                DecryptButton(action: dismiss) {
+                    Image(systemName: "xmark")
+                        .accessibilityHidden(true)
+                        .lookFont(.detail, .semibold)
+                        .foregroundStyle(Look.muted)
+                        .frame(width: Look.Size.small, height: Look.Size.small)
+                }
+                .buttonStyle(LookBareStyle(shape: Circle()))
+                .accessibilityLabel("Put away")
             }
         }
         .lookFont(.body)
