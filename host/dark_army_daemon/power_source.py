@@ -4,7 +4,7 @@ Read from `/usr/bin/pmset -g batt`, the same reading the person's own menu
 bar shows, parsed by a pure function (`parse`) and run by `read` on the
 snapshot executor, never on the loop (`BobDaemon._power_source_snapshot`).
 Published as the omittable `power` section of `ApiServer.state()` for the
-phone's Fleet tab (`docs/phone-contract.md`, *The Fleet tab names the Mac's
+phone's Your Mac (`docs/phone-contract.md`, *Your Mac names the Mac's
 battery*).
 
 **Why not `psutil.sensors_battery()`.** psutil is already a dependency and

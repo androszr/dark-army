@@ -1,18 +1,21 @@
 """The command-token ledger: the one place a replayed press returns its
-original answer.
+original answer, and the one place a press still running is found.
 
 A phone writes a press down before it sends it and carries a one-time mark
 (`command_token`) with it, so a reply lost on a flaky connection can be
 replayed as *the same press* rather than as a second one. This module is the
 Mac's half: a bounded, TTL'd map from `(device, token)` to the answer this
-same daemon already produced.
+same daemon already produced, and beside it the runs still in progress under
+the same key, so a second copy that arrives mid-run waits for the first
+instead of starting another. A run's entry leaves when the run ends, however
+it ends; the cap and the TTL are the answers' alone, never a running press's.
 
 **Where it sits, and it is the whole safety case.** It is consulted inside
 `ApiServer._sealed_run`'s `action` branch, *below* the action allow-list and
 *below* the away lease check, and it answers only with a status this daemon
-itself produced a moment ago. A lookup placed above either check would let a
-token minted at home replay from a lapsed away window, which is why the
-ordering is stated here as well as there.
+itself produced a moment ago (or is producing now). A lookup placed above
+either check would let a token minted at home replay from a lapsed away
+window, which is why the ordering is stated here as well as there.
 
 **Threading.** Plain in-memory state, touched only from the asyncio loop
 inside `_sealed_run`. No lock is needed and none is taken; asserting that here
@@ -54,7 +57,9 @@ class CommandReceipts:
 
     `look_up` returns the recorded answer or `None`; `record` files one.
     Both prune, so an idle ledger still lets go of what has expired the next
-    time anybody touches it.
+    time anybody touches it. `begin` / `running` / `in_progress` hold the
+    presses being worked on: the asyncio task of each, removed by its own
+    done-callback.
     """
 
     def __init__(self, *, max_receipts: int = MAX_RECEIPTS,
@@ -62,6 +67,8 @@ class CommandReceipts:
         self._max = int(max_receipts)
         self._ttl = float(ttl)
         self._items: "OrderedDict[tuple, tuple]" = OrderedDict()
+        #: `(device_id, token) -> task`, the presses being worked on.
+        self._running: dict[tuple, object] = {}
 
     @staticmethod
     def usable(token) -> str:
@@ -105,6 +112,39 @@ class CommandReceipts:
         self._items.pop(key, None)
         self._items[key] = (now, answer)
         self._prune(now)
+
+    def running(self, device_id: str, token: str):
+        """The unfinished run of this press, or `None`. A finished task whose
+        callback has not fired yet is never handed out."""
+        mark = self.usable(token)
+        if not mark:
+            return None
+        task = self._running.get((str(device_id or ""), mark))
+        if task is None or task.done():
+            return None
+        return task
+
+    def begin(self, device_id: str, token: str, task) -> None:
+        """Note that `task` is working on this press until it is done."""
+        mark = self.usable(token)
+        if not mark:
+            return
+        key = (str(device_id or ""), mark)
+        self._running[key] = task
+
+        def finished(done) -> None:
+            # Only its own entry: a resend may already have begun a newer run.
+            if self._running.get(key) is done:
+                del self._running[key]
+            # Read so an error nobody awaited is not reported as unretrieved.
+            if not done.cancelled():
+                done.exception()
+
+        task.add_done_callback(finished)
+
+    def in_progress(self) -> list:
+        """The unfinished runs, as a copy."""
+        return [task for task in self._running.values() if not task.done()]
 
     def __len__(self) -> int:
         return len(self._items)

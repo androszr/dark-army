@@ -57,9 +57,11 @@ enum SettingsHomes {
             "toggle:set_channel", "toggle:set_auto_compact", "toggle:set_limit_resume",
             "toggle:set_repo_facts_enabled", "toggle:set_stuck_turn_enabled",
             "toggle:set_stuck_nudge_enabled", "toggle:set_tool_suggestions_enabled",
+            "submenu:suite-parallel", "pick:set_suite_parallel:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "Finishing", patterns: [
             "toggle:set_board_close_terminal", "toggle:set_fast_track",
+            "toggle:set_factory_fixes",
             "submenu:deploy-ci-reruns", "pick:set_deploy_ci_reruns:",
         ], ordered: true),
         SettingsHome(section: .board, heading: "How the board looks", patterns: [

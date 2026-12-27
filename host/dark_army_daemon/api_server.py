@@ -380,7 +380,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie", "model_router", "local_split",
+    "magpie", "model_router", "local_split", "factory", "work_road",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -569,6 +569,12 @@ def _valid_section_quotes(value) -> dict[str, str]:
         if digest:
             quotes[name] = digest
     return quotes
+
+
+#: How long quitting waits for a phone press still running, before and again
+#: after cancelling it (`ApiServer.finish_presses`). The menu bar's whole
+#: wait for shutdown is 8 s.
+PRESS_SHUTDOWN_GRACE_SECONDS = 1.0
 
 
 class _Frame:
@@ -767,7 +773,8 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
-BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
+                     "Delivery Lead's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -839,6 +846,14 @@ class ApiServer:
         # the oldest. A list rather than a scalar so the bound is the
         # constant's to state and not the code's to imply.
         self._lan_streams: dict[str, list] = {}
+        # The phone door's uploads whose body is still being read or acted
+        # on, per device id, so a removal can hang up on them
+        # (`hang_up_device`).
+        self._lan_uploads: dict[str, set] = {}
+        # Streams a device's newer stream replaced and that have not ended:
+        # `close()` waits for the write buffer, so a stalled one goes on
+        # receiving and a removal must still reach it (`hang_up_device`).
+        self._lan_replaced: dict[str, set] = {}
         # The one timer at the earliest running bot grant's end
         # (`_arm_bot_expiry`), and the moment it is set for.
         self._bot_expiry_handle = None
@@ -1169,6 +1184,11 @@ class ApiServer:
             # stated, never inferred; no handle, path or run id rides here.
             "maintenance": self._daemon.maintenance_snapshot()
             if hasattr(self._daemon, "maintenance_snapshot") else {},
+            # How work flows and the Delivery Lead's fixes
+            # (docs/delivery-lead.md): words and counts, no clock, path,
+            # commit or session id.
+            "factory": self._daemon.factory_snapshot()
+            if hasattr(self._daemon, "factory_snapshot") else {},
             # Magpie on the phone: the switch, whether Magpie was found, the
             # last sends and asks. No path of any kind rides here
             # (docs/phone-contract.md, Magpie).
@@ -1179,6 +1199,11 @@ class ApiServer:
             # phone's two picture sites go through `phone_picture`.
             "fleet_activity": self._daemon.fleet_activity_snapshot()
             if hasattr(self._daemon, "fleet_activity_snapshot") else {},
+            # Where each project's work waits, stage by stage: counts, card
+            # ids and titles, when each began to wait and the words both
+            # apps draw (`work_road.py`). No path or command rides here.
+            "work_road": self._daemon.work_road_snapshot()
+            if hasattr(self._daemon, "work_road_snapshot") else {},
             # Today's spend at API prices for the panel's dashboard
             # (`spend_today.py`), composed on the executor and memoised.
             # `available` is stated; loopback-only, like `fleet_activity`.
@@ -1211,12 +1236,12 @@ class ApiServer:
             # `available` is stated; no secret and no moving clock ride here.
             "flags": self._daemon.flags_snapshot()
             if hasattr(self._daemon, "flags_snapshot") else {},
-            # The host Mac's power source for the phone's Fleet tab.
+            # The host Mac's power source for the phone's Your Mac.
             # `available` is stated; no clock and no secret ride here.
             "power": self._daemon.power_snapshot()
             if hasattr(self._daemon, "power_snapshot") else {},
             # The host Mac's CPU, memory and internet round trip, for the
-            # panel's dashboard and the phone's Fleet tab. Quantised; no
+            # panel's dashboard and the phone's Your Mac. Quantised; no
             # clock, no address and no process name ride here.
             "vitals": self._daemon.vitals_snapshot()
             if hasattr(self._daemon, "vitals_snapshot") else {},
@@ -2528,6 +2553,20 @@ class ApiServer:
         except Exception:  # noqa: BLE001 - analytics never breaks a press
             logger.debug("phone action not tracked", exc_info=True)
 
+    def _track_joined_press(self, action: str, actions: tuple) -> None:
+        """Count one second copy that joined a press still running: the verb
+        and the door, never a second press. Never raises."""
+        # Named `track`: `analytics_check.py` reads literal `track("…")` calls.
+        track = getattr(self._daemon, "track_event", None)
+        if track is None:
+            return
+        source = "phone_home" if actions is self.LAN_ACTIONS else "phone_away"
+        try:
+            track("phone_press_joined", {"action": str(action)},
+                  source=source)
+        except Exception:  # noqa: BLE001 - analytics never breaks a press
+            logger.debug("joined press not tracked", exc_info=True)
+
     def _action(self, payload: dict):
         action = payload.get("action", "")
         session_id = payload.get("session_id", "")
@@ -3043,7 +3082,7 @@ class ApiServer:
         reason: a verb, not a board write. It is deliberately **not** in
         `BOARD_ACTIONS` (that list is writes to `board.db`, and this writes
         none). Since 3 Dec 2026 it is on both phone tuples — the phone's
-        Terminals screen has a + Terminal, armed then confirmed — and
+        Agents list has a New terminal…, armed then confirmed — and
         `_lan_run` hands it the same `open_adhoc_terminal`. Behind the existing `_authorised` — `X-Bob-Token` **and** the
         Origin allowlist, neither re-implemented here. Returning None sends
         the request back down `_route`, which is what answers 403/405/400.
@@ -3175,6 +3214,10 @@ class ApiServer:
                       "scouting here", "sources": [], "pending": []}
         else:
             report = await handler()
+            scout = getattr(self._daemon, "scout_view", None)
+            if scout is not None:
+                # Scout's day beside the list (`docs/scout-agent.md`).
+                report = dict(report, scout=scout())
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
 
@@ -3182,6 +3225,7 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
+                       "scout_open", "scout_set", "delivery_open",
                        "chief_ask_dismiss", "chief_queue_answer",
                        "chief_queue_snooze")
 
@@ -3307,6 +3351,19 @@ class ApiServer:
             # The rail's Chief Agent tile and the phone's Chief Agent tab: no
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
+        elif action == "scout_open":
+            # The Scout row: found alive or opened, no field read. Desk only.
+            ok, detail = await self._daemon.scout_open()
+        elif action == "scout_set":
+            # The person's three settings for him, from his page. Desk only.
+            payload = request.json() if request is not None else {}
+            payload = payload if isinstance(payload, dict) else {}
+            ok, detail = await self._daemon.scout_set(
+                payload.get("field"), payload.get("value"))
+        elif action == "delivery_open":
+            # The Delivery Lead's row on the Mac and the phone: no payload
+            # field is read; at most one, found alive or opened.
+            ok, detail = await self._daemon.open_mission_tab(delivery=True)
         elif action == "chief_ask_dismiss":
             # The Chief Agent's Actions tab: Dismiss, or an answer the panel
             # typed itself. Loopback desk token only (not on LAN_ACTIONS or
@@ -4073,6 +4130,17 @@ class ApiServer:
         # Admitted: count it. Exactly one increment per decrement below.
         self._lan_open_total += 1
         self._lan_open[peer] = self._lan_open.get(peer, 0) + 1
+        uploading = ""
+
+        def body_rule(method: str, path: str, headers: dict):
+            nonlocal uploading
+            cap, timeout, verified = self._lan_body_rule_with_frame(
+                method, path, headers)
+            if verified is not None:
+                uploading = verified[0]
+                self._lan_uploads.setdefault(uploading, set()).add(writer)
+            return cap, timeout, verified
+
         try:
             local = str((writer.get_extra_info("sockname") or ("",))[0])
             if self._arrived_on_tunnel(local):
@@ -4080,7 +4148,7 @@ class ApiServer:
                 # Nothing written: the `finally` closes the socket unread.
                 return
             request = await self._read_request(
-                reader, self._lan_body_rule_with_frame,
+                reader, body_rule,
                 on_oversize=lambda path, device_id: self._record_access(
                     self._door_for(path), peer, "oversize",
                     device_id=device_id))
@@ -4181,6 +4249,12 @@ class ApiServer:
                 self._lan_open[peer] = left
             else:
                 self._lan_open.pop(peer, None)
+            if uploading:
+                writers = self._lan_uploads.get(uploading)
+                if writers is not None:
+                    writers.discard(writer)
+                    if not writers:
+                        del self._lan_uploads[uploading]
             try:
                 writer.close()
                 await writer.wait_closed()
@@ -5077,6 +5151,9 @@ class ApiServer:
         # read, at most one alive, found alive or opened. The phone's Chief Agent tab
         # opens him. No parenthesis in this block.
         "chief_open",
+        # The Delivery Lead's row: chief_open's reach, no field read, at most
+        # one alive. What it says is read there, never answered there.
+        "delivery_open",
         # Answering a queued question from the paired phone: an option, a
         # typed line or a whole group answered with its recommended choice.
         # A person's decision, on the lease like every write and absent from
@@ -5406,6 +5483,9 @@ class ApiServer:
         # to from the train. mission_tab_open's reach, no field read, at most
         # one alive. No parenthesis in this block.
         "chief_open",
+        # Away as well as at home, and its own decision: the Delivery Lead's
+        # row opens the one conversation the person only reads.
+        "delivery_open",
         # Away as well as at home, and its own decision: the answer to a
         # queued question is the one an agent waits on, and the person who
         # answers it on the train expects it to land. One answer by id, the
@@ -5560,6 +5640,8 @@ class ApiServer:
         "autopilot_fix",
         # Opening the Chief Agent, who starts cards, is the person's call.
         "chief_open",
+        # So is opening the Delivery Lead, who changes Dark Army itself.
+        "delivery_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
         # So is putting a blocking question out of sight.
@@ -5671,7 +5753,9 @@ class ApiServer:
             # Claude, judged by the verified sender and never a payload name.
             payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
-            return await self._board_action(action, payload, by="phone")
+            bot = bool(device_id) and devices.is_bot(device_id)
+            return await self._board_action(
+                action, payload, by="bot" if bot else "phone")
         if action == "hide_session":
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id.strip():
@@ -5967,9 +6051,12 @@ class ApiServer:
         if action == "chief_queue_snooze":
             return self._chief_queue_snooze_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename", "chief_open"):
+                      "mission_tab_rename", "chief_open", "delivery_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
+            if action == "delivery_open":
+                self._daemon.track_event("delivery_opened",
+                                         {"surface": "phone"})
             return await self._mission(action, _PayloadOnly(payload))
         if action == "spawn_terminal":
             root = payload.get("root")
@@ -6580,41 +6667,96 @@ class ApiServer:
             # never replay out of a lapsed away window, and an unchosen verb
             # must 404 before anything is looked up. An absent or malformed
             # token means no dedupe and today's behaviour exactly, which is
-            # what keeps a phone older than the ledger working.
+            # what keeps a phone older than the ledger working. Nothing is
+            # awaited between `look_up`, `running` and `begin`, so two copies
+            # cannot both start a run.
             token = self._receipts.usable(payload.get("command_token"))
-            if token:
-                replayed = self._receipts.look_up(device_id, token)
-                if replayed is not None:
-                    logger.info("replayed action %s from device %s",
-                                action, device_id)
-                    return replayed
-            # Tagged for the steering queue: a press from a sealed door is
-            # the phone's, and its one-time mark outlives a restart there as
-            # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
-            with steering.calling(steering.Caller(
-                    source="phone",
-                    dedupe=steering.dedupe_digest(device_id, token),
-                    bot=headless)):
+
+            def run():
+                return self._run_press(
+                    action, payload, device_id, token, actions=actions,
+                    record=record, headless=headless)
+
+            if not token:
+                return await run()
+            replayed = self._receipts.look_up(device_id, token)
+            if replayed is not None:
+                logger.info("replayed action %s from device %s",
+                            action, device_id)
+                return replayed
+            task = self._receipts.running(device_id, token)
+            if task is not None:
+                logger.info("joined a running action %s from device %s",
+                            action, device_id)
+                self._track_joined_press(action, actions)
+            else:
+                # Its own task, so the run does not end with the connection
+                # that brought it (a relay connector being stopped).
+                task = asyncio.ensure_future(run())
+                self._receipts.begin(device_id, token, task)
+            # `shield` for the copy that started it too: cancelling any one
+            # waiter must not cancel the run the others are waiting on.
+            return await asyncio.shield(task)
+        return 404, "application/json", b'{"error":"not found"}'
+
+    async def _run_press(self, action: str, payload: dict, device_id: str,
+                         token: str, *, actions: tuple, record: bool,
+                         headless: bool):
+        """One run of one admitted press: the verb, its count, its receipt
+        and its remote record. `_sealed_run` has already made every check;
+        nothing here may be reached without it."""
+        # Tagged for the steering queue: a press from a sealed door is
+        # the phone's, and its one-time mark outlives a restart there as
+        # a digest (`docs/steering-queue.md`). The Mac door sets nothing.
+        with steering.calling(steering.Caller(
+                source="phone",
+                dedupe=steering.dedupe_digest(device_id, token),
+                bot=headless, device=device_id)):
+            try:
                 status, ctype, body = await self._lan_run(
                     action, self._door_payload(action, payload, actions),
                     device_id=device_id)
-            body = self._with_refusal_code(status, ctype, body)
-            self._track_phone_action(action, status, actions, payload, body)
-            if token and status in (200, 409):
-                # Both are final answers about this press; a person's RETRY
-                # mints a new token, so recording a refusal freezes nobody
-                # out. Anything else (a transport-shaped failure, a 403) is
-                # deliberately not recorded — it is not an answer yet.
-                self._receipts.record(device_id, token, (status, ctype, body))
-            if record:
-                ok = status == 200
-                recorder = getattr(self._daemon, "record_remote_action", None)
-                if recorder is not None:
-                    recorder(device_id, action, ok)
-                logger.info("remote action %s from device %s -> %d",
-                            action, device_id, status)
-            return status, ctype, body
-        return 404, "application/json", b'{"error":"not found"}'
+            except Exception:
+                # Said here: every waiter may be gone by now (a stopped
+                # relay connector), and the ledger's done-callback only
+                # retrieves the error.
+                logger.warning("action %s from device %s raised",
+                               action, device_id, exc_info=True)
+                raise
+        body = self._with_refusal_code(status, ctype, body)
+        self._track_phone_action(action, status, actions, payload, body)
+        if token and status in (200, 409):
+            # Both are final answers about this press; a person's RETRY
+            # mints a new token, so recording a refusal freezes nobody
+            # out. Anything else (a transport-shaped failure, a 403) is
+            # deliberately not recorded — it is not an answer yet.
+            self._receipts.record(device_id, token, (status, ctype, body))
+        if record:
+            ok = status == 200
+            recorder = getattr(self._daemon, "record_remote_action", None)
+            if recorder is not None:
+                recorder(device_id, action, ok)
+            logger.info("remote action %s from device %s -> %d",
+                        action, device_id, status)
+        return status, ctype, body
+
+    async def finish_presses(self) -> None:
+        """Shutdown's step for the presses still running: a short grace for
+        them to finish and be filed, then cancelled. It covers only the
+        presses running when it is called: the listeners close later, so a
+        press admitted after this is not covered. Returns at once when
+        nothing runs."""
+        tasks = self._receipts.in_progress()
+        if not tasks:
+            return
+        _done, pending = await asyncio.wait(
+            tasks, timeout=PRESS_SHUTDOWN_GRACE_SECONDS)
+        for task in pending:
+            task.cancel()
+        if pending:
+            logger.info("stopped %d press(es) still running at shutdown",
+                        len(pending))
+            await asyncio.wait(pending, timeout=PRESS_SHUTDOWN_GRACE_SECONDS)
 
     @staticmethod
     def _bot_refusal(device_id: str, side: str) -> str:
@@ -6646,6 +6788,26 @@ class ApiServer:
                 writer.close()
             except OSError:
                 pass
+
+    def hang_up_device(self, device_id: str) -> tuple[int, int]:
+        """Cut what a removed device holds open on the phone door:
+        `(terminal streams, uploads)`.
+
+        `transport.abort()`, never `close()`: `close()` first waits for the
+        write buffer, so a phone that stopped reading outlasts it. Each
+        stream's own `finally` does the unsubscribing. Ends connections
+        only, never a session or a terminal. One bad writer never spares
+        the next."""
+        streams = [*self._lan_streams.get(device_id, []),
+                   *self._lan_replaced.get(device_id, ())]
+        uploads = list(self._lan_uploads.get(device_id, ()))
+        for writer in streams + uploads:
+            try:
+                writer.transport.abort()
+            except (AttributeError, OSError, RuntimeError):
+                logger.debug("could not abort a removed device's connection",
+                             exc_info=True)
+        return len(streams), len(uploads)
 
     def _bot_grants_moved(self, device_id: str) -> None:
         """After a grant changed: close what it now forbids and redraw."""
@@ -8019,6 +8181,16 @@ class ApiServer:
         """
         return {k: str(payload.get(k) or "") for k in keys if k in payload}
 
+    async def _person_starts(self, by: str, start, card_ids=(),
+                             epic_id: str = "", root: str = "") -> tuple:
+        """The person's own Start: `start()` run as their press, so a card
+        Scout ordered may go (`docs/scout-agent.md`). The paired bot's press
+        is not theirs."""
+        press = getattr(self._daemon, "scout_person_start", None)
+        if press is None or by == "bot":
+            return await start()
+        return await press(start, card_ids, epic_id=epic_id, root=root)
+
     async def _board_action(self, action: str, payload: dict,
                             by: str = "mac"):
         """Run one board write and answer with its outcome. `by` is which
@@ -8104,7 +8276,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.start_project(root)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_project(root), root=root)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_trip_resume":
@@ -8125,7 +8298,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.speed_up_stop(root, by=by)
+            ok, detail = await self._daemon.speed_up_stop(
+                root, by="phone" if by == "bot" else by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
@@ -8188,7 +8362,8 @@ class ApiServer:
             ids = self._card_ids(payload)
             if ids is None:
                 return 400, "application/json", b'{"error":"no card_ids"}'
-            ok, detail = await self._daemon.start_cards(ids)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_cards(ids), ids)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("board_epic_create", "board_epic_rename",
@@ -8225,7 +8400,9 @@ class ApiServer:
                 elif action == "board_epic_delete":
                     ok, detail = await self._daemon.epic_delete(epic_id)
                 else:
-                    ok, detail = await self._daemon.start_epic(epic_id)
+                    ok, detail = await self._person_starts(
+                        by, lambda: self._daemon.start_epic(epic_id),
+                        epic_id=epic_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_batch":
@@ -8355,9 +8532,10 @@ class ApiServer:
             body = json.dumps({"ok": card is not None, "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body
         if action == "board_dispatch":
-            ok, detail = await self._daemon.dispatch_card(
-                card_id, allow_unplanned=skip_plan_gate,
-                own_terminal=own_terminal)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.dispatch_card(
+                    card_id, allow_unplanned=skip_plan_gate,
+                    own_terminal=own_terminal), [card_id])
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_refine":
@@ -8479,6 +8657,9 @@ class ApiServer:
             card, detail = await self._daemon.approve_card_plan(
                 card_id, str(payload.get("plan_path") or ""),
                 str(payload.get("plan_digest") or ""))
+            approved = getattr(self._daemon, "scout_plan_approved", None)
+            if approved is not None and by != "bot":
+                await approved(card)
             body = json.dumps({"ok": card is not None,
                                "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body
@@ -9161,6 +9342,7 @@ class ApiServer:
                         if w is not writer]
         while len(open_streams) >= self.MAX_LAN_STREAMS_PER_DEVICE:
             oldest = open_streams.pop(0)
+            self._lan_replaced.setdefault(device_id, set()).add(oldest)
             try:
                 oldest.close()
             except OSError:
@@ -9194,8 +9376,7 @@ class ApiServer:
             await terminal_stream.serve(
                 daemon._pty, handle, paint, exited, reader, writer,
                 on_input=self._lan_stream_input(device_id, handle),
-                on_size=lambda c, r: daemon.terminal_phone_resize(
-                    handle, session_id, c, r),
+                on_size=self._lan_stream_size(device_id, handle, session_id),
                 codec=terminal_stream.SealedCodec(key, stream_id),
                 up_frames_per_minute=(
                     terminal_stream.STREAM_MAX_UP_FRAMES_PER_MINUTE))
@@ -9209,21 +9390,40 @@ class ApiServer:
                 self._lan_streams[device_id] = rest
             else:
                 self._lan_streams.pop(device_id, None)
+            replaced = self._lan_replaced.get(device_id)
+            if replaced is not None:
+                replaced.discard(writer)
+                if not replaced:
+                    del self._lan_replaced[device_id]
 
     def _lan_stream_input(self, device_id: str, handle: str):
         """The home stream's `I` frame handler for one device: every
-        keystroke is a write, so the bot's Write grant is re-read per frame
-        and a refusal goes back as the stream's own `E` frame. A phone
-        types under the desk's rules exactly as before."""
+        keystroke is a write, so the pairing and the bot's Write grant are
+        re-read per frame and a refusal goes back as the stream's own `E`
+        frame. A paired phone types under the desk's rules; the keys carry
+        its id, so any still queued at its removal are dropped."""
         def on_input(blob: bytes):
+            if not devices.is_paired(device_id):
+                return False, "that phone is not paired"
             refusal = self._bot_refusal(device_id, "write")
             if refusal:
                 return False, refusal
             if devices.is_bot(device_id) and self._daemon.chief_owns(
                     handle=handle):
                 return False, BOT_CHIEF_REFUSAL
-            return self._daemon.terminal_stream_input(handle, blob)
+            with steering.calling(steering.Caller(
+                    source="phone", device=device_id)):
+                return self._daemon.terminal_stream_input(handle, blob)
         return on_input
+
+    def _lan_stream_size(self, device_id: str, handle: str, session_id: str):
+        """The home stream's `S` frame handler: a removed device's size is
+        dropped."""
+        def on_size(cols, rows):
+            if devices.is_paired(device_id):
+                self._daemon.terminal_phone_resize(
+                    handle, session_id, cols, rows)
+        return on_size
 
     def _terminal_report_for(self, query: str, *, resize: bool,
                              viewer: str = ""):
@@ -9377,12 +9577,15 @@ class ApiServer:
         **"Still writing" is a 202, not a 409.** The sealed door files every
         200 and 409 under the press's `command_token`, so a phone whose
         reply went missing on the relay can ask again with the same token
-        and be handed the draft it paid for. A replay that arrives while the
-        helper is still running must therefore not be *recorded* as the
-        answer — a 409 there would freeze "give it a moment" into the
-        ledger and every later replay would read it back. 202 is skipped by
-        the ledger, and both composers already read any non-200 as a
-        refusal carrying its `detail`, so the words on screen are unchanged.
+        and be handed the draft it paid for. A replay of the *same* press
+        that arrives while the helper is still running never gets here: it
+        waits for the first run and shares its draft. The busy answer is for
+        a **different** press while one is being written, and for the
+        cooldown; it must not be *recorded* as that press's answer — a 409
+        there would freeze "give it a moment" into the ledger and every
+        later replay would read it back. 202 is skipped by the ledger, and
+        both composers already read any non-200 as a refusal carrying its
+        `detail`, so the words on screen are unchanged.
         """
         result, detail = await self._daemon.prepare_card_text({
             "title": str(payload.get("title") or ""),
@@ -9552,6 +9755,11 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
+        check = getattr(self._daemon, "delivery_reply_refusal", None)
+        refusal = check(session_id) if check else ""
+        if isinstance(refusal, str) and refusal:
+            return 409, "application/json", json.dumps(
+                {"ok": False, "detail": refusal}).encode()
         with steering.from_door():
             ok, detail = await self._daemon.reply_to_session(session_id, text)
         if ok or detail in self._LEFT_ON_THE_LINE:

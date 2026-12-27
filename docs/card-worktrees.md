@@ -570,6 +570,12 @@ and it must not be preparing, hold no spawn receipt and have no live
 session inside the folder. A card dragged out of Done and started again
 while the release was on its way keeps its folder.
 
+**A git call that failed or ran out of time is no answer.** Nothing is removed
+on it, and the release is tried again on a later pass, at most five times
+(`_release_unsure`), then the folder is kept. That covers the crew-output
+listing, the carried pack copies, the `.gitignore` look and a remove that ran
+out of time; a remove git refuses is an answer and keeps the folder at once.
+
 **It is never awaited on a hot path.** Every seam queues the card, and the
 queue runs as **one detached task** with one in flight
 (`_kick_worktree_releases`, `_work_record_task`'s pattern), which looks at
@@ -665,7 +671,7 @@ and **carries what is there into the main checkout**
 byte-identical twin is left alone, and then the side copies are deleted so
 a non-forced remove no longer refuses an untracked check. A twin that
 **differs** is never overwritten — the folder is kept, with the same note —
-as it is when git cannot say. A run therefore reads and edits its plan at the main checkout's
+as it is when git still cannot say after the retries. A run therefore reads and edits its plan at the main checkout's
 `plan_path` and never copies it into the folder's `plans/`
 (`references/implement.md`, Phase 6). Setting its Status line to `implemented` at that path, once the card has closed to Done, is one of those edits: the plan is the one file outside its card folder a run writes (`references/implement.md`, Phase 7). `host/tests/test_docs_current.py`
 resolves `plans/` citations against the main checkout from a linked worktree,
@@ -1014,14 +1020,30 @@ low priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
 Every merge of the
-checkout runs it, a plain MERGE and the batch included. No failing test is run
-again.
+checkout runs it, a plain MERGE and the batch included. A failing test is run
+again only on an overloaded Mac (`docs/machine-load.md`).
+
+**What passed is not run whole again** (26 Dec 2026, `landing_check.carried`).
+Each suite that ran whole on a merge commit is written down in
+`~/.dark-army/landing-passes.json` (the commit, its branch, the suite, the host
+tests that were red; the last 200, good for a day; a whole run whose failures
+cannot all be named takes the branch's record away). A later check of the **same
+branch** (by name, not landed since, and both parents of the recorded commit
+behind this one's) then runs only what
+the difference between the two commits can affect: the Mac and phone suites are
+left out when nothing under their folders changed, and the host runs what
+`tools/touched_tests.py` picks beside the tests that were red. It runs the whole
+suite on any doubt: more than 25 changed files, a change to `tools/`, the gate
+scripts or the tests' shared setup, a picker that is unsure of any path, a
+record it cannot read. Only a whole run is ever built on, never a carried one.
+The log says `skipped <suite>` or `carried <suite>`, and `merge_check_ran`
+counts them (`carried_suites`).
 
 **Waiting and testing are two budgets**, each for the whole check, all suites
 together. A suite's turn begins at the queue's first `acquired` line; before it
 is waiting, after it testing (the simulator's own lock wait, at most 120 s,
-included: it holds the queue). Waiting may take `WAIT_SECONDS` (3600) and
-testing `TEST_SECONDS` (1800); each suite is given what is left as
+included: it holds the queue). Waiting may take `WAIT_SECONDS` (3000) and
+testing `TEST_SECONDS` (2400); each suite is given what is left as
 `--timeout` and, never above the queue's own limit for that command, as
 `--run-limit`. The long wait applies only where `DARK_ARMY_CHECK_SECONDS`, set
 by the app, is at least 5400; an app that does not set it kills the whole check
@@ -1032,7 +1054,7 @@ this check, `LANDING_CHECK_TIMEOUT_SECONDS` (6000), is a backstop above both.
 |---|---|---|
 | Every suite passed, however long the wait | 0 | the merge goes on |
 | A suite failed | 1 | `checks_failed`, with the log |
-| Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 30 minutes |
+| Tests ended by the queue with the testing budget spent | 1 | `checks_failed`; the log says the tests ran past 40 minutes |
 | The waiting budget ran out, a stuck run was ended with testing time left, or another run held the simulator | 75 | nothing proved: back in the line up to three times (`LANDING_BUSY_NOTE`), a plain MERGE `blocked` (`CHECK_UNTESTED_NOTE`) |
 | The 6000 s backstop | (killed) | `blocked` (`LANDING_TIMED_OUT_NOTE`), never red, not retried; the diary line says `timed_out` |
 
@@ -1101,23 +1123,28 @@ phone; an older daemon publishes no key and reads as not offered.
 **The merge's place in the queue** (24 Dec 2026,
 `plans/2026-12-23-merging-card-tests-go-next.md`). The test queue
 (`tools/suite_lock.py`) is first come, first served, except that the landing
-check's suites pass `--front`. **Nobody else may use the flag**: no builder,
+check's suites pass `--front` and a run of another kind passes a waiter that
+may not start yet (`docs/machine-load.md`, *Two test runs at most*; two runs
+may go side by side there, never two phone runs). **Nobody else may use the flag**: no builder,
 reviewer, verifier, `gate.sh` run or release build. It never stops or signals
 the run in progress. The rule:
 
-1. If the last run to hold the lock was not a front run, or that is unknown, a
-   front ticket stands **first**.
-2. If it was a front run, still running or ended, a front ticket stands
-   **behind** the live ordinary ticket that joined first; with none it stands
-   first. So a merge run and a waiting build take turns.
+1. If the last run to start was a front run, still running or ended, or a
+   front run has gone ahead of the live ordinary ticket that joined first
+   (started since it joined, and since the last such ticket got its turn),
+   a front ticket stands **behind** that ticket. So a merge run and a waiting
+   build take turns.
+2. Otherwise, or with no ordinary ticket, it stands **first**. A run that
+   passes into the other place resets neither: the tool keeps the last front
+   and short start, and the last such turn, in `<lock>.last`.
 3. Front tickets go in the order they joined.
 
 **App builds, the short lane** (24 Dec 2026,
 `plans/2026-12-24-test-queue-healthy-phone-runs.md`). A build with no test
-action (`docs/machine-load.md`, *One suite at a time*) stands first after the
-front names, `00-short-<stamp>`. If the last run to hold the lock was a front or
-a short one, it stands behind the live ordinary ticket that joined first,
-whether that one joined before or after it
+action (`docs/machine-load.md`, *Two test runs at most*) stands first after the
+front names, `00-short-<stamp>`. If the last run to start was a front or
+a short one, or one has gone ahead of the live ordinary ticket that joined
+first in the same way, it stands behind that ticket
 (`<that ticket's name>-short-<stamp>`), so at most one build goes ahead of a
 waiting test run each time. A short ticket waits for every live front ticket,
 even one not yet moved to its new place. Short tickets keep the order they joined in, the front
@@ -1316,6 +1343,33 @@ bringing the main line in and re-checking that), at most
 `REVIEW_MERGE_MAX_ROUNDS` (3) rounds a press; past it the stop stands and Fix
 is offered. A person's press starts the count afresh.
 
+**An error is repaired where it was met** (26 Dec 2026). The person: "if there
+is some error during review & merge, I want this session to fix that error and
+then complete". So:
+*A failed check goes round by itself in every project*, as an overtaken merge
+does, sharing its three rounds (a person's plain MERGE still stops for Fix).
+*The next round is the same reviewer*: at a SHIP the card's `meta` keeps
+`reviewer` (its session and account), and a round above the first opens that
+session again with `--resume` in the same folder
+(`_reviewer_to_continue`, `dispatch.continue_argv`), told what failed. It is a
+new reviewer, as before, when the session is still open, stopped on a usage
+limit, its transcript is not under this folder's name, or its account has no
+room or is not the person's choice. A continued review is known by its id
+(`continued`, never bound by elimination); one that never appears within two
+minutes is replaced once by a new one in the same round, after its terminal is
+closed; where that cannot be made sure, or it appeared and left with no verdict,
+the card stops in words as any review does.
+*A reviewer repairs what it meets* (`dispatch.REVIEW_REPAIR_ORDERS`): a red test
+is its own to fix, one already red on the main line included, and STOP is for a
+person's choice or a fault three repairs did not cure. Where Dark Army's
+landing check runs what the change can affect, a test the queue or a used-up allowance kept from running is
+named in the answer and is no STOP.
+*An answer that cannot be used goes back to its reviewer*: no verdict line, or
+a SHIP with fields missing, is refused in its own terminal with what is missing
+(`merges.answer_unusable`), twice at most; the third stands as described below.
+A joined group (*Several cards as one review*) keeps its own rounds and its own
+one repeat, each with a new reviewer.
+
 **A review never opens with no room, and one stopped by a limit keeps its
 place** (25 Dec 2026, `daemon_review_limits.py`). Before a review opens,
 under `_dispatch_lock` and again at the launch, the account is chosen among
@@ -1462,8 +1516,10 @@ build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
 unrelated card may pass a waiting one and a related one never does. A doubt
 (`merge_overlap.CERTAIN` names the answers that are none) holds a card back
-only from one at work: a card that merely waits is passed, for its first
-`PASSED_SECONDS` (4 h). Another
+only from one at work: a card that merely waits is passed for its first
+`PASSED_SECONDS` (4 h), unless it was placed by hand or this one waits for it.
+After that only the order of the line can put a card ahead of it, for a day at
+most (`DAY_SECONDS`). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1491,7 +1547,7 @@ spent `MAP_BUDGET_SECONDS`, never a fast error), it is also asked about no
 other pair of that project for that long, and the pair it ran out on waits
 twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
 get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
-line stand. Every doubt still means related.
+line stand. Every doubt still means related, held as *Who may start* says.
 *By hand*: a Lead on a hand-off names the waiting cards of one project first to
 last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
 project's hand order. A card that starts, leaves Done or is taken out loses its

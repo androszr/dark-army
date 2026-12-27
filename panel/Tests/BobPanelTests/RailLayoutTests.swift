@@ -83,7 +83,7 @@ final class RailLayoutTests: XCTestCase {
         XCTAssertEqual(pane(.support), .terminals)
         XCTAssertEqual(pane(.library, "s1"), .reports)
         XCTAssertEqual(pane(.autopilot), .autopilot)
-        XCTAssertEqual(pane(.scouting), .scouting)
+        XCTAssertEqual(pane(.scout), .terminals)
         XCTAssertEqual(pane(.history), .history)
         XCTAssertEqual(RailLayout.page(for: .library), .reports)
         XCTAssertNil(RailLayout.page(for: .board))

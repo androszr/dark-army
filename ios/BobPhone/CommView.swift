@@ -48,6 +48,11 @@ struct CommView: View {
     /// conversation (`ChiefAgent.swift`) — no pages, no +, opened on the
     /// first visit with `chief_open`. Off, Comm leaves his tab out.
     var chief = false
+    /// The lead tab to open on (`""` is the main one); an id the Mac no
+    /// longer lists stays on main.
+    var openTab: String = ""
+    /// `openTab` has been acted on in this push.
+    @State private var openTabTaken = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The microphone was started by a talk link (Control Center, the widget):
@@ -163,7 +168,7 @@ struct CommView: View {
 
     /// The extra tabs' ids, in the Mac's order. The Chief Agent's tab is
     /// his own tab's page, never one of Comm's.
-    private var extraIds: [String] { mission.tabs.filter { !$0.chief }.map(\.id) }
+    private var extraIds: [String] { mission.tabs.filter { !$0.chief && !$0.delivery }.map(\.id) }
 
     /// The Chief Agent's live tab id, `""` while he is not running.
     private var chiefTabId: String {
@@ -393,6 +398,15 @@ struct CommView: View {
             client.openChatDrafts()
             openedThisVisit = false
             if chief, !chiefTabId.isEmpty { terminalTab = chiefTabId }
+            if !chief, let lead = AgentsRules.leadToOpen(openTab, taken: openTabTaken,
+                                                         extra: extraIds) {
+                openTabTaken = true
+                pendingTab = lead
+                let next = ChatDrafts.arrive(kept: terminalTab, pending: pendingTab,
+                                             extra: extraIds)
+                pendingTab = next.pending
+                terminalTab = next.shown
+            }
             openIfNeeded(force: false)
             armTalkIfAsked()
         }
@@ -1570,13 +1584,15 @@ enum CommAttach {
 /// The leads' chat pushed over Agents. Its screen word stays `comm`.
 struct LeadsPush: ViewModifier {
     @Binding var open: Bool
+    /// The lead whose row was pressed.
+    var tab: String = ""
     @ObservedObject var client: PhoneClient
     /// Whether Agents is the tab in front: only then is the chat watched.
     let front: Bool
 
     func body(content: Content) -> some View {
         content.navigationDestination(isPresented: $open) {
-            CommView(client: client, selected: front && open)
+            CommView(client: client, selected: front && open, openTab: tab)
                 .toolbar(.hidden, for: .navigationBar)
                 .onAppear { PhoneAnalytics.shared.pushOverlay("comm") }
                 .onDisappear { PhoneAnalytics.shared.popOverlay("comm") }

@@ -603,6 +603,12 @@ def is_bot(device_id: str) -> bool:
 
 # ── the home key ──────────────────────────────────────────────────────────────
 
+def is_paired(device_id: str) -> bool:
+    """Whether the ledger holds this device now. An unreadable ledger means
+    nobody is paired, so a caller asking before it acts fails closed."""
+    return _entry(device_id) is not None
+
+
 def _entry(device_id: str) -> dict | None:
     did = str(device_id or "")
     if not did:
@@ -731,6 +737,9 @@ def unpair(device_id: str) -> tuple:
         return False, "that device is not paired"
     data["devices"] = kept
     if not save(data):
+        # `data` is the memoised ledger and it has just been edited: drop it,
+        # or the device reads as gone while the file still pairs it.
+        invalidate()
         return False, "could not record the un-pairing"
     _home_recv_mem.pop(did, None)
     _home_send_mem.pop(did, None)

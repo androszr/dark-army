@@ -52,6 +52,9 @@ from . import board_workflow
 from . import card_epics
 from . import chief as chief_mod
 from . import chief_chain
+from . import delivery as delivery_mod
+from . import factory_fix
+from . import scout_agent as scout_mod
 from . import card_change_request
 from . import card_line_notes
 from . import decision_delivery
@@ -1073,6 +1076,13 @@ class BoardVerbsMixin:
                 row["done_preview"] = True
                 seen_ids.add(row["id"])
                 cards.append(row)
+            road_ids = getattr(self, "_work_road_card_ids", None)
+            for cid in (road_ids() if road_ids is not None else ()):
+                row = None if cid in seen_ids else self._board.get(cid)
+                if row and row.get("column_name") == "done":
+                    row["queue_kept"] = True
+                    seen_ids.add(cid)
+                    cards.append(row)
             by_id = {c["id"]: c for c in cards if c.get("id")}
             # One reading of "which sessions can Dark Army still hear" for the whole
             # frame: per card it would be a set rebuilt thirty times, and two
@@ -4039,23 +4049,34 @@ class BoardVerbsMixin:
         if as_person:
             self._lead_person_words(sid)
         ran: list = []
+
+        async def never_sent(why: str) -> None:
+            logger.warning(
+                "the answer on card %s did not reach session %s: %s",
+                cid[:8], sid[:12], why)
+            await self._decision_mark(
+                card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
+            self._decision_count("not_sent", not as_person, again)
+
+        async def removed() -> None:
+            # Its phone was removed while it waited. The press may already
+            # have been answered "queued", so the books are kept here.
+            ran.append(True)
+            await never_sent(steering.STEER_REMOVED_REFUSAL)
+
         try:
             ok, detail = await self._steer(
                 "reply", sid, {"text": content},
                 work=lambda: self._decision_deliver_now(
                     card, content, as_person=as_person, lead=None,
-                    again=again, ran=ran))
+                    again=again, ran=ran),
+                on_removed=removed)
         except Exception:
             logger.debug("decision answer not sent", exc_info=True)
             ok, detail = False, "It could not be typed."
         if not ok and not ran:
             # Never had its turn: a full lane, or Dark Army is stopping.
-            logger.warning(
-                "the answer on card %s did not reach session %s: %s",
-                cid[:8], sid[:12], detail)
-            await self._decision_mark(
-                card, (decision_delivery.SENDING,), decision_delivery.NOT_SENT)
-            self._decision_count("not_sent", not as_person, again)
+            await never_sent(detail)
         # A Lead's words sent again are not the person's turn.
         if ok and as_person:
             self._lead_sent_to(sid)
@@ -6303,7 +6324,10 @@ class BoardVerbsMixin:
         snap = self.mission_snapshot() or {}
         if session_id == str(snap.get("session_id") or ""):
             return True
+        # The Delivery Lead takes no word of the person's and Scout reads the
+        # web, so none of the verbs that act on that word are theirs.
         return any(session_id == str(tab.get("session_id") or "")
+                   and not tab.get("delivery") and not tab.get("scout")
                    for tab in (snap.get("tabs") or []))
 
     async def tidy_cards(self, session_id: str, remove, priority) -> tuple:
@@ -6756,6 +6780,13 @@ class BoardVerbsMixin:
             refusal = (BATCH_WAITING_REFUSAL if _batch_waiting(card)
                        else BATCH_MEMBER_REFUSAL)
             return await self._queue_hard_refusal(card, refusal, queued_replay)
+        # A plan Scout ordered starts on the person's own press alone, a
+        # batch's other members included (`docs/scout-agent.md`).
+        for one in [card, *(batch or ())]:
+            held = await self.scout_start_refusal(one)
+            if held:
+                return await self._queue_hard_refusal(
+                    card, held, queued_replay)
         # The plan gate, before the guard: a dispatch is an arrival in
         # In progress by construction, and the refusal names the way through
         # (the confirmed press carries `allow_unplanned`). A missing card
@@ -9399,7 +9430,9 @@ class BoardVerbsMixin:
             self._lead_own_untyped(sid)
         if dropped:
             left = bool(result and result.get("typedNotSent"))
-            if left and self._input_line_still_clear(sid):
+            if (left and self._input_line_still_clear(sid)
+                    and not self._answer_hint_on(
+                        self._pty_handle_for(sid) or "")):
                 # No dialog owns the line: take the unsent words off it.
                 cleared = await session_io.send_text(
                     pid, "", _D.INPUT_LINE_CLEAR, newline=False)
@@ -10187,7 +10220,9 @@ class BoardVerbsMixin:
                                       local: str = "",
                                       chief: bool = False,
                                       router: str = "",
-                                      extra_tab: bool = False) -> tuple:
+                                      extra_tab: bool = False,
+                                      delivery: bool = False,
+                                      scout: bool = False) -> tuple:
         """Spawn one Lead Agents terminal: `(ok, detail, spawned)` where
         `spawned` is `(handle, root, label, brief_digest)` on success. The
         checks `open_mission` always made — own checkout, enrolled, brief,
@@ -10216,7 +10251,12 @@ class BoardVerbsMixin:
         `chief` spawns the **Chief Agent** (`chief.py`): the same checks and
         the same `PTY_NAME`, so adoption and the close guard are Lead
         Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
-        and wider grant (`chief.allowed_tools`)."""
+        and wider grant (`chief.allowed_tools`). `delivery` spawns the
+        **Delivery Lead** the same way, from `delivery.py`, and `scout`
+        **Scout**, from `scout_agent.py`, with his page reader beside him."""
+        who = (delivery_mod if delivery else scout_mod if scout
+               else chief_mod if chief else None)
+        extra_tab = extra_tab or delivery or scout
         loop = asyncio.get_running_loop()
         root = await loop.run_in_executor(None, _find_own_checkout)
         if not root:
@@ -10233,7 +10273,7 @@ class BoardVerbsMixin:
             None, enrollment.enrolled_label, canonical)
 
         brief, refusal = await loop.run_in_executor(
-            None, chief_mod.read_brief if chief else mission.read_brief,
+            None, who.read_brief if who else mission.read_brief,
             canonical)
         if refusal:
             return False, refusal, None
@@ -10266,16 +10306,17 @@ class BoardVerbsMixin:
         else:
             role_model, role_effort, role_fallback, role_picked = (
                 self._role_launch(canonical, "claude", role_slot))
-        if chief:
+        if who:
             argv = dispatch.mission_argv(
                 executable,
-                card_prepare.agents_json(
-                    chief_mod.AGENT_NAME, chief_mod.AGENT_DESCRIPTION, brief),
-                chief_mod.allowed_tools(canonical, sorted(roots)),
-                chief_mod.AGENT_NAME,
-                prompt if prompt is not None else chief_mod.OPENING_PROMPT,
-                display_name=chief_mod.DISPLAY_NAME, session_id=session_id,
-                disallowed_tools=chief_mod.DISALLOWED_TOOLS,
+                scout_mod.agents_json(brief) if scout
+                else card_prepare.agents_json(
+                    who.AGENT_NAME, who.AGENT_DESCRIPTION, brief),
+                who.allowed_tools(canonical, sorted(roots)),
+                who.AGENT_NAME,
+                prompt if prompt is not None else who.OPENING_PROMPT,
+                display_name=who.DISPLAY_NAME, session_id=session_id,
+                disallowed_tools=who.DISALLOWED_TOOLS,
                 model=role_model, effort=role_effort, fallback=role_fallback)
         else:
             argv = dispatch.mission_argv(
@@ -10391,7 +10432,9 @@ class BoardVerbsMixin:
     async def open_mission_tab(self, local_model: str = "",
                                support: bool = False,
                                another: bool = False,
-                               chief: bool = False) -> tuple:
+                               chief: bool = False,
+                               delivery: bool = False,
+                               scout: bool = False) -> tuple:
         """Open one more Lead Agents terminal beside the main one — the
         Comm tab's **+**. `(ok, detail)`; `detail` is the new tab's id (a
         label minted here, never the terminal handle). Every check a fresh
@@ -10416,19 +10459,24 @@ class BoardVerbsMixin:
 
         `chief` is the rail's **Chief Agent** tile (`chief.py`): on
         Claude, at most one — a press while he lives returns his tab's id and
-        spawns nothing — and on no other tab's budget."""
-        if chief:
+        spawns nothing — and on no other tab's budget. `delivery` is the
+        **Delivery Lead** row (`delivery.py`) and `scout` the **Scout** row
+        (`scout_agent.py`), under the same rule."""
+        single = ("chief" if chief else "delivery" if delivery
+                  else "scout" if scout else "")
+        if single:
             support = another = False
-        local_model = "" if (support or chief) else str(local_model or "")
+            delivery = single == "delivery"
+        local_model = "" if (support or single) else str(local_model or "")
         if not self.board_dispatch_enabled:
             return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
             router = ""
-            if chief:
+            if single:
                 for entry in self._mission_extras():
-                    if not entry.get("chief"):
+                    if not entry.get(single):
                         continue
                     term = self._pty.get(str(entry.get("handle") or ""))
                     if term is not None and not term.exited:
@@ -10471,17 +10519,19 @@ class BoardVerbsMixin:
                     if (t := self._pty.get(str(e.get("handle") or ""))) is not None
                     and not t.exited]
             live_support = [e for e in live if e.get("support")]
-            live_chief = [e for e in live if e.get("chief")]
-            if chief:
+            live_single = [e for e in live
+                           if e.get("chief") or e.get("delivery")
+                           or e.get("scout")]
+            if single:
                 pass
             elif support:
                 if len(live_support) >= MAX_SUPPORT_TABS:
                     return False, SUPPORT_TABS_FULL_REFUSAL
-            elif len(live) - len(live_support) - len(live_chief) >= MAX_MISSION_TABS:
+            elif len(live) - len(live_support) - len(live_single) >= MAX_MISSION_TABS:
                 return False, MISSION_TABS_FULL_REFUSAL
-            if chief:
+            if single:
                 ok, detail, spawned = await self._spawn_mission_terminal(
-                    least_used=True, chief=True)
+                    least_used=True, **{single: True})
             elif router:
                 ok, detail, spawned = await self._spawn_mission_terminal(
                     least_used=True, extra_tab=True, router=router,
@@ -10504,12 +10554,18 @@ class BoardVerbsMixin:
                      "opened_at": now, "session_id": pinned,
                      "local_model": tag,
                      "rules_digest": self._rules_digest_for(
-                         "chief" if chief else "lead", digest, canonical)}
+                         single or "lead", digest, canonical)}
             if router:
                 entry["router_model"] = router
             if chief:
                 entry["chief"] = True
                 entry["name"] = chief_mod.TAB_NAME
+            if single == "scout":
+                entry["scout"] = True
+                entry["name"] = scout_mod.TAB_NAME
+            if delivery:
+                entry["delivery"] = True
+                entry["name"] = delivery_mod.TAB_NAME
             if support:
                 entry["support"] = True
                 entry["name"] = (SUPPORT_TAB_NAME if not live_support
@@ -10522,7 +10578,7 @@ class BoardVerbsMixin:
             logger.info("opened a Lead Agents tab in %s", canonical)
             try:
                 self._log_event("mission_tab_opened", detail={
-                    "kind": ("chief" if chief else "support" if support
+                    "kind": (single if single else "support" if support
                              else "local" if tag else "claude")})
             except Exception:
                 logger.debug("could not log a Lead Agents tab",
@@ -10632,7 +10688,11 @@ class BoardVerbsMixin:
                         # The rail's Chief Agent tab
                         # (`open_mission_tab(chief=True)`); false from an
                         # older record.
-                        "chief": bool(entry.get("chief"))})
+                        "chief": bool(entry.get("chief")),
+                        # The Delivery Lead's tab (`delivery.py`), and
+                        # Scout's (`scout_agent.py`).
+                        "delivery": bool(entry.get("delivery")),
+                        "scout": bool(entry.get("scout"))})
         return out
 
     async def end_mission(self) -> tuple:
@@ -12688,6 +12748,8 @@ class BoardVerbsMixin:
             if entry.get("ended"):
                 continue  # marked; the loop settles it
             if sid:
+                if sid in live and entry.get("continued"):
+                    entry["seen"] = True
                 if sid not in live:
                     if now - float(entry.get("restored_at") or 0.0) \
                             < self._RESTORED_CONSULT_GRACE:
@@ -12813,6 +12875,25 @@ class BoardVerbsMixin:
             entry = self._consults.get(cid) or {}
             if not entry.get("session_id"):
                 entry["session_id"] = session_id
+            if factory_fix.is_fix(cid) and entry.get("purpose") == "fast_check":
+                # A Delivery Lead fix has no card to keep the answer on.
+                self._consults.pop(cid, None)
+                self._fast_verdict(cid, entry, text)
+                return {"id": cid, "title": "a Delivery Lead fix",
+                        "project": entry.get("project") or ""}, "answered"
+            if entry.get("purpose") == "review_merge" \
+                    and not entry.get("batch"):
+                # A joined group's answer has a form a card and its own
+                # repeat (`daemon_review_batch`).
+                tries = int(entry.get("form_tries") or 0)
+                again = merges.answer_unusable(text)
+                if again and tries < merges.REVIEW_FORM_TRIES:
+                    # The reviewer is still here: it completes its own
+                    # answer rather than the card starting over.
+                    entry["form_tries"] = tries + 1
+                    logger.info("card %s: its review was asked to answer "
+                                "again", cid[:8])
+                    return None, again
             # An answer under way: the settle step leaves the entry alone.
             entry["answering"] = True
             msg = None
@@ -13069,6 +13150,10 @@ class BoardVerbsMixin:
                     self._log_loop_event(goal, "loop_card_refused",
                                          {"reason": reason})
                     return {"ok": False, "detail": words}
+                capped = await loop.run_in_executor(
+                    None, self._goal_limit_refusal, goal, 1, "this card")
+                if capped:
+                    return {"ok": False, "detail": capped}
             # A goal child starts by itself, and a card naming no assistant
             # cannot start at all ("this card does not say which assistant
             # should take it"), so the goal would stall on its first card. A
@@ -13091,6 +13176,9 @@ class BoardVerbsMixin:
             if maintenance_refusal:
                 return {"ok": False, "detail": maintenance_refusal}
         card, detail = await self.create_card({
+            # A reading or a planning run Scout caused reads the same web
+            # pages: what it files is the person's to start, as his own is.
+            "filed_by": await self.scout_stamp_for(session_id),
             "title": str(msg.get("title") or ""),
             # The plain-language line, if the caller wrote one. It is the half of
             # the card a person actually reads, so an agent that can describe its
@@ -13456,11 +13544,10 @@ class BoardVerbsMixin:
                 "refused_cycle",
                 f"the steps wait on each other in a loop through "
                 f"\"{loop_key[:32]}\"")
-        if len(kids) + len(steps) > goals.MAX_GOAL_CARDS:
-            return await refuse(
-                "refused_cap",
-                f"this goal has {len(kids)} cards and the route adds "
-                f"{len(steps)}; one goal may file {goals.MAX_GOAL_CARDS}")
+        limit = goals.card_limit(goal)
+        capped = goals.limit_refusal(len(kids), len(steps), "the route", limit)
+        if capped:
+            return await refuse("refused_cap", capped)
         stray = sorted(keep - waiting)
         if stray:
             return await refuse(
@@ -13486,7 +13573,7 @@ class BoardVerbsMixin:
             result, detail = await self._board_call(
                 "file_route", gid, root, payload, retire_ids, session_id,
                 time.time(), tool=str(goal.get("tool") or ""),
-                max_children=goals.MAX_GOAL_CARDS,
+                max_children=limit,
                 note_author="bob",
                 model=dispatch.goal_step_model(
                     goal, str(goal.get("tool") or ""))
@@ -14944,7 +15031,8 @@ class BoardVerbsMixin:
         """Whether the goal's own bounds let one more card start: the goal
         card In progress, its charter readable and fit (fails closed — no
         charter, no deadline or budget to bound the standing START with), the
-        deadline not passed, the card cap not reached, and the five-hour
+        deadline not passed, no more cards than its card limit
+        (`goals.card_limit`), and the five-hour
         window under the charter's share. A standing loop's charter is judged
         by its week instead of the deadline and the card cap
         (`loops.stop_reason`, which needs `kids` and holds without them).
@@ -14958,7 +15046,8 @@ class BoardVerbsMixin:
         if loops.is_loop(charter):
             if loops.stop_reason(goal, charter, now, kids=kids):
                 return False
-        elif goals.stop_reason(charter, kid_count, now):
+        elif goals.stop_reason(charter, kid_count, now,
+                               goals.card_limit(goal)):
             return False
         share = goals.budget_share(str(charter.get("budget") or ""))
         return not goals.budget_hold(share, pct, resets_at, now)
@@ -14982,8 +15071,8 @@ class BoardVerbsMixin:
 
         **At most one card per goal at a time, and only while everything
         allows it**: the goal card In progress, `board_dispatch` and
-        `board_autostart` on, the deadline not passed, fewer than
-        `goals.MAX_GOAL_CARDS` cards, the five-hour window under the
+        `board_autostart` on, the deadline not passed, no more cards than its
+        card limit (`goals.card_limit`), the five-hour window under the
         charter's share (an unknown reading holds), and no other card of the
         goal starting, running or queued. The card picked is the first of
         the goal's Backlog cards with a plan, in the board's own order.
@@ -18588,14 +18677,15 @@ class BoardVerbsMixin:
                         str(card_id)[:8], exc_info=True)
             return None
 
-    def _restore_managed_ignore(self, path: str) -> bool:
+    def _restore_managed_ignore(self, path: str) -> Optional[bool]:
         """Executor only. When the folder's `.gitignore` differs from its
         committed copy **only** by Dark Army's own managed ignore block (a
         carried pack copy that stopped matching its record, then un-marked),
         put the committed copy back so `git worktree remove` — still without
         `--force` — can take the folder. Anything else in the file, a link,
         or a git failure leaves it as it is and git decides. True when it
-        restored the file."""
+        restored the file, None when git ran out of time (cannot tell)."""
+        timed_out = work_record.GIT_TIMEOUT_REASON
         rel = worktrees.IGNORE_FILE
         target = os.path.join(path, rel)
         try:
@@ -18605,18 +18695,20 @@ class BoardVerbsMixin:
                 current = fh.read(work_record.MAX_GIT_OUTPUT_BYTES + 1)
             if len(current) > work_record.MAX_GIT_OUTPUT_BYTES:
                 return False
-            ok, committed, _why = self._git_blocking(
+            ok, committed, why = self._git_blocking(
                 worktrees.argv_show_committed(path, rel), path)
             if not ok:
-                return False
+                return None if why == timed_out else False
             if not worktrees.only_managed_ignore_block(
                     current.decode("utf-8", "replace"),
                     committed.decode("utf-8", "replace")):
                 return False
             self._git_blocking(
                 worktrees.argv_skip_worktree(path, [rel], False), path)
-            done, _o, _why = self._git_blocking(
+            done, _o, why = self._git_blocking(
                 worktrees.argv_restore_committed(path, rel), path)
+            if not done and why == timed_out:
+                return None
             if done:
                 logger.info("%s: put back the committed .gitignore — the "
                             "only change was Dark Army's own ignore block",
@@ -19029,6 +19121,31 @@ class BoardVerbsMixin:
         if cid not in queue:
             queue.append(cid)
 
+    #: How often one folder's release is tried again after git could not
+    #: answer, before the folder is kept.
+    _RELEASE_UNSURE_RETRIES = 5
+
+    async def _release_unsure(self, card: dict, deleting: bool,
+                              what: str) -> bool:
+        """Git failed or ran out of time, so nothing is removed: the release
+        is tried again on a later pass, a bounded number of times, and then
+        the folder is kept. `_maybe_release_worktree`'s own answer."""
+        cid = str(card.get("id") or "")
+        path = str(card.get("worktree_path") or "")
+        tries = getattr(self, "_worktree_unsure", None)
+        if tries is None:
+            tries = self._worktree_unsure = {}
+        count = tries.pop(cid, 0) + 1
+        if count <= self._RELEASE_UNSURE_RETRIES:
+            tries[cid] = count
+            logger.info("card %s: %s; its release is tried again (%d of %d)",
+                        cid[:8], what, count, self._RELEASE_UNSURE_RETRIES)
+            self._defer_worktree_release(card, deleting)
+            return False
+        logger.info("card %s: kept %s \u2014 %s", cid[:8], path, what)
+        await self._publish_board()
+        return True
+
     async def _kick_worktree_releases(self) -> None:
         """Start the queued releases as **one detached task**, one in flight
         — `_work_record_task`'s pattern. Nothing on the agents-push path, a
@@ -19251,13 +19368,14 @@ class BoardVerbsMixin:
             # (a flagged check is copied there and its original stays).
             read, listing, _why = await self._run_git(
                 worktrees.argv_crew_output(path), path)
-            if not read or (worktrees.holds_crew_output(listing)
-                            and not await loop.run_in_executor(
-                                None, _crew_output_is_copied,
-                                listing, path, root)
-                            and not await loop.run_in_executor(
-                                None, _bring_crew_output_home,
-                                listing, path, root)):
+            if not read:
+                return await self._release_unsure(
+                    current, deleting, "git could not list its crew output")
+            if (worktrees.holds_crew_output(listing)
+                    and not await loop.run_in_executor(
+                        None, _crew_output_is_copied, listing, path, root)
+                    and not await loop.run_in_executor(
+                        None, _bring_crew_output_home, listing, path, root)):
                 logger.info("card %s: kept %s — it holds crew output git "
                             "ignores (a report, plan or check) that differs "
                             "from the main checkout's", cid[:8], path)
@@ -19267,21 +19385,26 @@ class BoardVerbsMixin:
                 None, self._unskip_edited_pack_copies, root, path,
                 self._pack_card_id(path))
             if unmarked is None:
-                logger.info("card %s: kept %s — Dark Army could not tell "
-                            "whether its carried pack files were edited",
-                            cid[:8], path)
-                await self._publish_board()
-                return True
-            await loop.run_in_executor(
-                None, self._restore_managed_ignore, path)
+                return await self._release_unsure(
+                    current, deleting, "Dark Army could not tell whether its "
+                    "carried pack files were edited")
+            if await loop.run_in_executor(
+                    None, self._restore_managed_ignore, path) is None:
+                return await self._release_unsure(
+                    current, deleting, "git ran out of time over its "
+                    ".gitignore")
             removed, _o, why = await self._run_git(
                 worktrees.argv_worktree_remove(root, path), root,
                 timeout=worktrees.WORKTREE_ADD_TIMEOUT_SECONDS)
+            if not removed and why == work_record.GIT_TIMEOUT_REASON:
+                return await self._release_unsure(
+                    current, deleting, "git ran out of time removing it")
             if not removed:
                 logger.info("card %s: kept %s — it holds work that was not "
                             "committed (%s)", cid[:8], path, why)
                 await self._publish_board()
                 return True
+        (getattr(self, "_worktree_unsure", None) or {}).pop(cid, None)
         for done in [current] + sharing:
             await self._board_call("clear_worktree",
                                    str(done.get("id") or ""))
@@ -20191,11 +20314,10 @@ class BoardVerbsMixin:
 
     async def _review_merge_after_merge(self, card_id: str) -> None:
         """A merge that a Review & merge SHIP fired has ended. When the main
-        line overtook it — another card landed between the review and the
-        merge, so it stopped on a conflict or `TRUNK_MOVED` — Dark Army
-        starts the next round itself instead of leaving the person a Fix, a
-        new review and another press: the next helper brings the main line
-        in, re-checks only that and answers again. Bounded by
+        line overtook it (a conflict or `TRUNK_MOVED`) or its checks failed,
+        Dark Army starts the next round itself instead of leaving the person
+        a Fix, a new review and another press: the same reviewer, opened
+        again where it can be, repairs that alone and answers again. Bounded by
         `merges.REVIEW_MERGE_MAX_ROUNDS`; past it the stop stands."""
         auto = getattr(self, "_review_merge_auto", None) or {}
         cid = str(card_id or "")
@@ -20221,7 +20343,8 @@ class BoardVerbsMixin:
             return
         state = str(card.get("merge_state") or "")
         note = str(card.get("merge_note") or "")
-        overtaken = state == "conflict" or (
+        red = state == "checks_failed"
+        overtaken = red or state == "conflict" or (
             state == "blocked" and merges.trunk_moved(note))
         if not overtaken:
             if state == "merged":
@@ -20236,10 +20359,13 @@ class BoardVerbsMixin:
             logger.info("review+merge: card %s overtaken %d times; the stop "
                         "stands", cid[:8], next_round)
             return
-        logger.info("review+merge: card %s was overtaken by the main line; "
-                    "starting round %d", cid[:8], next_round + 1)
+        logger.info("review+merge: card %s %s; starting round %d", cid[:8],
+                    "failed its checks" if red
+                    else "was overtaken by the main line", next_round + 1)
         # This round's words are the recorded stop, not an earlier landing's.
-        self._lane_meta_set(cid, again="", note="", red="")
+        self._lane_meta_set(
+            cid, again="", note="",
+            red=merges.CHECKS_RED_NOTE.format(note) if red else "")
         task = asyncio.ensure_future(self._review_merge_next_round(
             cid, next_round))
         self._merge_tasks.add(task)
@@ -20529,7 +20655,10 @@ class BoardVerbsMixin:
             self._log_card_event(
                 card, "card_merge_check", status=status,
                 mode="landing" if check_landing else "project",
-                duration_seconds=seconds, rerun_tests=len(reruns))
+                duration_seconds=seconds, rerun_tests=len(reruns),
+                carried_suites=await loop.run_in_executor(
+                    None, self._lane_carried_sync, log)
+                if check_landing and log else 0)
             await self._lane_note_reruns(card, reruns, needs_card)
             if busy:
                 if lanes:
@@ -21956,11 +22085,14 @@ class BoardVerbsMixin:
                                root: str, round_: int, tip: str,
                                plan_rubric: dict, roots=None,
                                line_since: Optional[float] = None,
-                               extra: Optional[dict] = None) -> tuple:
+                               extra: Optional[dict] = None,
+                               again_sid: str = "",
+                               again_account: Optional[dict] = None) -> tuple:
         """Open one Review & merge helper in `path` and hold its consult on
         `card`: the single card's spawn, and a joined group's on its first
-        card (`extra` says so). `(ok, detail)`. The caller holds
-        `_dispatch_lock`."""
+        card (`extra` says so). With `again_sid` it is that reviewer reopened,
+        on its own account (a single card's repair). `(ok, detail)`. The
+        caller holds `_dispatch_lock`."""
         cid = str(card.get("id") or "")
         loop = asyncio.get_running_loop()
         if roots is None:
@@ -21989,7 +22121,9 @@ class BoardVerbsMixin:
             model=m_model, effort=m_effort, fallback=m_fallback,
             picked=m_picked, launch_name=name)
         argv = dispatch.with_session_name("claude", argv, name)
-        argv = await self._review_account_wrap(argv)
+        if again_sid:
+            argv = dispatch.continue_argv(argv, again_sid) or argv
+        argv = await self._review_account_wrap(argv, again_account)
         if argv is None:
             return False, merges.REVIEW_NO_ROOM_REFUSAL
         baseline = self._live_session_ids()
@@ -22025,6 +22159,11 @@ class BoardVerbsMixin:
             "line_since": line_since,
             **(extra or {}),
         }
+        if again_sid:
+            # Known by its id, so never bound by elimination. The grace is
+            # the time it has to appear.
+            self._consults[cid].update(
+                session_id=again_sid, continued=True, restored_at=now)
         return True, spawn_detail
 
     async def _spawn_review_merge_locked(self, card_id: str) -> tuple:
@@ -22065,15 +22204,22 @@ class BoardVerbsMixin:
             roots = await loop.run_in_executor(None, self._known_project_roots)
             plan_rubric = await self._plan_rubric_for(card, roots)
             resumed = bool(meta.get("resumed"))
+            # A repair is the work of the reviewer that said SHIP.
+            again_sid, again_account = "", None
+            if round_ > 0 and not resumed:
+                again_sid, again_account = \
+                    await self._reviewer_to_continue(cid, path)
             prompt = dispatch.review_merge_prompt(
                 card, branch=branch, trunk=trunk, worktree=path,
                 retry_note=retry_note, plan_rubric=plan_rubric,
                 landing_runs_all=side, red_note=red_note,
-                resumed_note=(merges.REVIEW_RESUMED_ORDERS
-                              if resumed else ""))
+                resumed_note=(merges.REVIEW_RESUMED_ORDERS if resumed
+                              else merges.REVIEW_CONTINUED_ORDERS
+                              if again_sid else ""))
             ok, spawn_detail = await self._launch_reviewer(
                 card, prompt=prompt, path=path, root=root, round_=round_,
-                tip=tip, plan_rubric=plan_rubric, roots=roots)
+                tip=tip, plan_rubric=plan_rubric, roots=roots,
+                again_sid=again_sid, again_account=again_account)
             if not ok:
                 return False, spawn_detail
             spawned = True
@@ -22211,6 +22357,11 @@ class BoardVerbsMixin:
             pending[card_id].update(lanes=True,
                                     title=str(card.get("title") or ""))
         self._review_merge_pending = pending
+        # Who to open again should the merge need a repair.
+        self._lane_meta_set(card_id, reviewer={
+            "session_id": session_id,
+            "account": self._session_account(session_id)}
+            if session_id else None)
         # Every complete SHIP closes the reviewer's terminal.
         if session_id:
             try:
@@ -22248,7 +22399,7 @@ class BoardVerbsMixin:
                 consults[str(cid)].update(
                     lanes=True, title=str(entry.get("title") or ""))
             if entry.get("purpose") == "review_merge":
-                for key in ("line_since", "ended", "batch"):
+                for key in ("line_since", "ended", "continued", "batch"):
                     if entry.get(key) is not None:
                         consults[str(cid)][key] = entry[key]
                 stop = stops.get(str(entry.get("session_id") or ""))
@@ -22374,6 +22525,8 @@ class BoardVerbsMixin:
                             entry["line_since"])
                     if entry.get("ended"):
                         self._consults[str(cid)]["ended"] = str(entry["ended"])
+                    if entry.get("continued"):
+                        self._consults[str(cid)]["continued"] = True
                     if entry.get("batch"):
                         self._consults[str(cid)]["batch"] = str(entry["batch"])
                     self._restore_review_limit_stop(

@@ -15,7 +15,6 @@ never turned into `wrap_up` / `/clear`. A lost reply is the SIGHUP race — the
 daemon disposes the tab before answering — and nothing follows it. Codex must
 match one exact row and have an attachment receipt on the daemon.
 """
-import contextlib
 import json
 import os
 import shlex
@@ -818,7 +817,7 @@ def test_a_baseline_whose_scratch_folder_is_gone_is_still_deregistered(
 # ── the run's build folder is emptied ───────────────────────────────────────
 # `$SCRATCH/build` holds a run's DerivedData and project copies. Close-out
 # empties it only when the scratch folder resolves strictly inside this
-# user's /private/tmp/claude-<uid>, never through a link, silently. Each case
+# user's claude-<uid> temp folder, never through a link, silently. Each case
 # runs a lone copy of the script (no gate.sh beside it, cwd outside any
 # checkout) so the one printed line is the whole of the output.
 

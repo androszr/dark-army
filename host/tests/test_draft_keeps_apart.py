@@ -433,7 +433,8 @@ async def test_the_states_line_names_the_draft(daemon, monkeypatch):
     d._session_states["l1"] = {"state": "idle"}
     words = d._delegate_state_words(
         {"tab": "main", "session_id": "l1", "label": "tab main"})
-    assert words == "has unsent words in its input box"
+    assert words == ("has unsent words in its input box, and Dark Army cannot "
+                     "tell whose")
     assert await d._delegate_hold_why("main", "l1") == "draft"
     long, short = chief.HELD_WHY_WORDS["draft"]
     assert short == "unsent words in its input box"

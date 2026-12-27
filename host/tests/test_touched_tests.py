@@ -407,6 +407,23 @@ def test_a_registry_whose_entries_alone_changed_picks_the_named_files(tree):
     assert _picked(_pick(repo, scratch)) == {"tests/test_slow_one.py", "tests/test_slow_two.py"}
 
 
+@pytest.mark.parametrize("name", ["PROTECTED_EXTRA", "PROTECTED_CODE", "PROTECTED_SWIFT"])
+def test_a_protected_list_may_change_alone(tree, name):
+    """The guard registry's never-remove lists are entries too: a change to
+    one is not a change to the registry's code."""
+    repo, scratch = tree
+    listed = STUB_GUARD + name + ' = frozenset({"test_door.py"})\n'
+    _write(repo, "host/tests/guard_tier.py", listed)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "protected list")
+    (scratch / "pre-ship-head.txt").write_text(_git(repo, "rev-parse", "HEAD"), encoding="utf-8")
+    _write(repo, "host/tests/guard_tier.py",
+           listed.replace('{"test_door.py"})\n', '{"test_door.py", "test_filler00.py"})\n'))
+    lines = _pick(repo, scratch)
+    assert "tests/test_filler00.py" in _picked(lines)
+    assert not [line for line in lines if line.startswith("unsure:")]
+
+
 def test_the_ids_red_in_the_newest_red_pytest_row_are_picked_again(tree):
     repo, scratch = tree
     rows = [

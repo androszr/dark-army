@@ -756,7 +756,9 @@ def test_a_goal_that_is_no_loop_is_judged_as_before(tmp_path):
             "plan_path": str(path), "root": str(tmp_path)}
     assert BobDaemon._goal_allows(goal, 0, 10.0, NOW + 3600, NOW) is True
     assert BobDaemon._goal_allows(
-        goal, goals.MAX_GOAL_CARDS, 10.0, NOW + 3600, NOW) is False
+        goal, goals.MAX_GOAL_CARDS, 10.0, NOW + 3600, NOW) is True
+    assert BobDaemon._goal_allows(
+        goal, goals.MAX_GOAL_CARDS + 1, 10.0, NOW + 3600, NOW) is False
 
 
 @pytest.mark.asyncio

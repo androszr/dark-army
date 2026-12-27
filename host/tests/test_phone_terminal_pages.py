@@ -160,7 +160,7 @@ def test_the_header_replaces_the_strip_and_swipes_on_the_band_only():
     assert code.index(".contentShape(Rectangle())\n        .simultaneousGesture(DragGesture(") > 0
     assert ".highPriorityGesture(" not in code
     assert ".lineLimit(" not in code
-    header = _between(code, "struct TerminalPagesHeader", "private struct TerminalRowMenu")
+    header = code[code.index("struct TerminalPagesHeader"):]
     for needle in ("AgentSheetSwipe.direction(", "TerminalPages.spoken(",
                    ".accessibilityAdjustableAction", "TerminalPages.showsDots(",
                    "TerminalPages.showsCount(", "TerminalPages.neighbour(",

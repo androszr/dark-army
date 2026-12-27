@@ -477,6 +477,7 @@ has been handed work. The ask grants nothing.
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
 | `unqueue` | the board's *take out of the queue*: `unqueue_card`, start queue only (a card not queued, including one waiting in the Review & merge line, is refused); hand-off only |
+| `goal_limit` | no press: how many cards one goal may file (`card_limit`, 40–100, 40 puts it back), on a handed goal card that is unfinished and no standing loop: `set_goal_card_limit`; needs `persons_word`, never `standing_decision`; touches no pilot |
 | `deploy` | Deploy: `start_deploy` (push, tag, GitHub release and the TestFlight upload are its steps) |
 | `rebuild` | Rebuild & restart: with `persons_word`, `request_rebuild` (refused mid-merge; installs and restarts); with `standing_decision: true`, `request_standing_rebuild` (*He decides on Rebuild & restart*) |
 | `enroll` / `unenroll` | Settings' Enrol / Un-enrol: `enrollment.enroll` / `unenroll`, then the rail |
@@ -484,7 +485,7 @@ has been handed work. The ask grants nothing.
 | `hide_live` | Clear <project> in Live: `clear_live(root)`. Hides only, deletes nothing; needs `root` and `persons_word`. No every-project form |
 | `setting` | any Settings row, by its id in `GET /api/settings-list`, pressed by the panel through the row's own code (`setting_asks.press`, `SettingsPressWatcher`, `SettingsActions.pressRow`): a switch goes to `on` when given, else flips; a row that asks (the kill switch, a removal) opens its question on the first press and a second press answers it; a submenu heading and the desk key are refused, as is the person's own switch for the Chief Agent's Rebuild & restart, word or no word |
 
-`deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
+`goal_limit`, `deploy`, `rebuild`, `delete_done`, `hide_live` and every row on the Security,
 Devices and Advanced pages, Restart, Quit and the kill switch also need
 `persons_word`, the person's words quoted, written to the diary
 (`handoff_action`) and never sent anywhere: `event_log.PRIVATE_DETAIL_KEYS`
@@ -541,7 +542,7 @@ never committed on main by the Lead (`docs/fast-track.md`).
 **The Lead Agents tab coordinates the card it was handed** (21 Dec 2026,
 the person's word). A card a Lead Agents tab presses something on while it
 carries Bob's hand-off — any `dark_army_handoff_action` card action but
-`remove`, `close`, `request_start` and `unqueue`, or `dark_army_review_merge` — is
+`remove`, `close`, `request_start`, `unqueue` and `goal_limit`, or `dark_army_review_merge` — is
 recorded as coordinated by that tab (`_chief_coordinate`,
 `_chief_state()["coordinating"]`, kept in `chief-lines.json` so a restart
 keeps it, `chief.COORDINATE_TTL_SECONDS` since the last milestone, dropped
@@ -998,8 +999,11 @@ cannot type a tab's line (`state["holds"][tab] = {why, since}`, memory only;
 `since` moves when the reason changes, except between `loop` and `turn`, which
 are one unended turn, and a delivery clears it).
 `chief.held_why` picks the first that fits: `clearing`, `gone`, `prompt`,
-`question`, `draft` (somebody's unsent words sit in the input box; named only
-where it is what blocks, the turn over or the first message replacing;
+`question`, `own` (a message Dark Army typed there is not sent yet; the line
+names the sender: the Chief Agent, the person's chat or Dark Army), `draft`
+(unsent words sit in the input box, a person's or, where Dark Army cannot
+tell, it says so; both named only
+where they are what blocks, the turn over or the first message replacing;
 `docs/pty-broker-contract.md`, *A draft keeps apart*), `limit`, `answer` (the last answer not yet taken), `loop` (the
 turn runs a wait loop, `chief.is_wait_loop`) or `turn`. When the oldest message
 has waited `chief.HELD_LINE_SECONDS` (300) he gets one line of class `now`, and one
@@ -1011,7 +1015,15 @@ the phone. It types nothing into any session.
 A tab with a draft is not free and not ready, so untargeted work goes to
 another Lead; a named one, a new job, a milestone and a relayed answer wait
 in its line and are typed once the box is empty. Work handed back after three
-hours of this says the box held unsent words, not that the tab stayed busy. A
+hours of this says the box held unsent words, and whose where that is known,
+not that the tab stayed busy. **"handed to" means seen to be taken.** A line
+typed and not confirmed answers "typed for …, not confirmed yet; Dark Army
+watches it and tells you if it was not taken" (or that it cannot read the chat
+box), and one later never taken is cleared and told as one `⚠ … did not get
+your hand-off` line, to be handed over again (an answer or a card notice is
+named as that, and a routed question climbs instead) (`chief.handed_words`,
+`lost_line`; `docs/pty-broker-contract.md`, *A typed line is the words, then
+Enter*). A
 hand-off waiting on a `/clear` or a new tab's opening is never dropped for a
 draft: past `DELIVERY_WAIT_SECONDS` it goes first in that tab's line with its
 hand-over, under the same three hours.
@@ -1087,7 +1099,7 @@ starts `Hold the merge:`, and he tells the person why in one line, never as a
 question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
-helper could not repair, and a card they asked to see first. A Lead does not
+helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
@@ -1200,7 +1212,9 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above.
+its Lead first*, above. The Delivery Lead's questions are his to settle, never
+filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
+whom*).
 
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision
