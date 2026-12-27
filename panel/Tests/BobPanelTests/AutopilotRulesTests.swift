@@ -170,6 +170,18 @@ final class AutopilotRulesTests: XCTestCase {
         XCTAssertEqual(byCard.map(\.kind), ["permission", "renew"], "a renewal is never hidden")
     }
 
+    func testAStepSaysItsPlaceAndHowItsCardFared() throws {
+        func row(_ chip: String, _ route: String) throws -> AutopilotCardRow {
+            try LibraryFixtures.decode(["number": 2, "chip_words": chip, "route_words": route])
+        }
+        XCTAssertEqual(AutopilotRules.stepWords(try row("review said STOP", "Step 2 · running"),
+                                                stop: "Step 2 · running"),
+                       "Step 2 · running · review said STOP")
+        XCTAssertEqual(AutopilotRules.stepWords(try row("done", "Step 2 · Done"), stop: nil),
+                       "Step 2 · Done")
+        XCTAssertEqual(AutopilotRules.stepWords(try row("planned", ""), stop: nil), "planned")
+    }
+
     func testEachKindHasItsButton() {
         for kind in ["stop", "conflict", "checks_failed", "blocked", "stalled"] {
             XCTAssertEqual(AutopilotRules.press(kind), .fix, kind)

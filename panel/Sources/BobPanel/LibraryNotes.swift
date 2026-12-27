@@ -193,6 +193,12 @@ extension LibraryState {
                 reason: reply == nil ? KnowledgeReport.fetchFailedLine
                     : KnowledgeReport.unavailableLine,
                 isEmpty: { $0.entries.isEmpty })
+            // A note changed since may be confirmed or archived again.
+            for entry in reply?.available == true ? reply?.entries ?? [] : [] {
+                let note = NoteID(root: root, key: entry.key)
+                if (kept[note] == .confirm && entry.isUnconfirmed)
+                    || (kept[note] == .archive && !entry.isStale) { kept[note] = nil }
+            }
         }
         reading.remove(.knowledge)
     }
@@ -601,6 +607,9 @@ struct LibraryNoteReader: View {
                 fact("Last confirmed", entry.isUnconfirmed ? "Not yet confirmed"
                         : LibraryDates.full(entry.lastConfirmed))
                 fact("Written by", entry.source == "person" ? "You" : "An agent")
+                // The name agents ask for it by.
+                if !entry.question.isEmpty { fact("Name", entry.key) }
+                fact("Folder", project.root)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -630,6 +639,7 @@ struct LibraryNoteReader: View {
                 .frame(width: 110, alignment: .leading)
             Text(words)
                 .foregroundStyle(Look.text)
+                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .lookFont(.detail)
@@ -785,6 +795,14 @@ struct LibraryRulesReader: View {
                 .foregroundStyle(Look.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
+            LibraryPathLine(path: project.root)
+            if !report.line.isEmpty {
+                Text(report.line)
+                    .lookFont(.body)
+                    .foregroundStyle(Look.text)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let file {
                 LookVerbButton(verb: LookVerb(id: "rules_file", title: "Open the rules file",
                                               role: .plain) { LibraryFiles.openFile(file) })
@@ -870,7 +888,7 @@ struct LibraryRulesReader: View {
                 }
                 if !rule.source.isEmpty { LibraryPathLine(path: rule.source) }
             }
-            if !rule.how.isEmpty, group != .judgment {
+            if !rule.how.isEmpty {
                 Text(rule.how)
                     .lookFont(.detail)
                     .foregroundStyle(Look.muted)

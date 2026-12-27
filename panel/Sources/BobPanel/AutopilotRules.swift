@@ -80,6 +80,15 @@ enum AutopilotRules {
         total > 0 ? "\(done) of \(total) steps done" : "no steps yet"
     }
 
+    /// Where a step stands on the route, then how its card fared where that
+    /// says more, its run and its figures.
+    static func stepWords(_ row: AutopilotCardRow, stop: String?) -> String {
+        let place = stop ?? (row.routeWords.isEmpty ? row.chipWords : row.routeWords)
+        let chip = place.localizedCaseInsensitiveContains(row.chipWords) ? "" : row.chipWords
+        return [place, chip, row.runHealth, row.figures].filter { !$0.isEmpty }
+            .joined(separator: " · ")
+    }
+
     static func second(_ goal: AutopilotGoalRow) -> String {
         [steps(done: goal.done, total: goal.total), goal.stateWords]
             .filter { !$0.isEmpty }.joined(separator: " · ")

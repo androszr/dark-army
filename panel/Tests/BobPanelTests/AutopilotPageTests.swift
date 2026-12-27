@@ -140,17 +140,25 @@ final class AutopilotPageTests: XCTestCase {
         XCTAssertEqual(page.said["card:g1:pause"], AutopilotPageState.paused)
     }
 
-    func testGoOnIsOfferedOnAPausedGoalAlone() throws {
+    func testAPausedGoalGoesOnAndOneNeverStartedStarts() throws {
         let page = try F.state(try F.page())
-        let actions = AutopilotActions(page: page, client: F.client(try F.snapshot()))
+        var snapshot = try F.snapshot()
+        snapshot.board.dispatchEnabled = true
+        let at = try XCTUnwrap(snapshot.board.cards.firstIndex { $0.id == "g3" })
+        snapshot.board.cards[at].tool = "claude"
+        let client = F.client(snapshot)
+        let actions = AutopilotActions(page: page, client: client)
         XCTAssertNotNil(actions.moveVerb(.pause, goal: "g1"))
         XCTAssertNil(actions.moveVerb(.start, goal: "g1"))
-        XCTAssertNotNil(actions.moveVerb(.start, goal: "g3"))
+        XCTAssertEqual(actions.moveVerb(.start, goal: "g3")?.title, "Go on")
+        XCTAssertNil(actions.startVerb("g3"), "a paused goal's need offers it")
         XCTAssertNil(actions.moveVerb(.pause, goal: "g3"))
-        for other in ["idle", "lapsed"] {
-            page.goals[2].state = other
-            XCTAssertNil(actions.moveVerb(.start, goal: "g3"), other)
-        }
+        page.goals[2].state = "idle"
+        XCTAssertEqual(actions.startVerb("g3")?.title, "Start")
+        client.snapshot.board.dispatchEnabled = false
+        XCTAssertNil(actions.startVerb("g3"), "only where the board starts a card")
+        page.goals[2].state = "lapsed"
+        XCTAssertNil(actions.moveVerb(.start, goal: "g3"), "renewed, not started")
     }
 
     func testAGoalThatEndedOrMovedIsNotSent() async throws {

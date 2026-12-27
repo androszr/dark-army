@@ -178,6 +178,11 @@ struct InsightsFindings: View {
                         .foregroundStyle(Look.muted)
                 }
                 .lookFont(.strong)
+                Text("Each line is a rule Dark Army checks against the same numbers. "
+                     + "Nothing here moves on its own.")
+                    .lookFont(.fine)
+                    .foregroundStyle(Look.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(findings.enumerated()), id: \.element.id) { index, finding in
                     row(finding, first: index == 0, main: finding.id == filled)
                 }
@@ -284,6 +289,8 @@ struct InsightsFindings: View {
 struct InsightsThroughput: View {
     let days: [Insights.ChartDay]
     static let height: CGFloat = 84
+    /// Over the bars, for the count of a day.
+    static let numberRoom = 14.0
 
     static func words(_ day: Insights.ChartDay) -> String {
         "\(day.label) · \(day.finished) finished"
@@ -299,7 +306,7 @@ struct InsightsThroughput: View {
         let slot = size.width / CGFloat(max(days.count, 1))
         let peak = Double(days.map(\.finished).max() ?? 0)
         let height = max(Insights.Layout.barHeight(value: Double(days[index].finished), max: peak,
-                                                   height: Double(size.height)), 1.5)
+                                                   height: Double(size.height) - numberRoom), 1.5)
         let gap = min(slot * 0.15, 4)
         return CGRect(x: CGFloat(index) * slot + gap / 2, y: size.height - height,
                       width: max(slot - gap, 1), height: height)
@@ -339,9 +346,19 @@ private struct ThroughputBars: View, Equatable {
     var body: some View {
         Canvas { context, size in
             let ink = Look.accent.color(in: environment).opacity(0.6)
+            let quiet = Look.muted.color(in: environment)
+            let peak = days.map(\.finished).max() ?? 0
+            let slot = size.width / CGFloat(max(days.count, 1))
             for index in days.indices {
                 context.fill(Path(roundedRect: InsightsThroughput.bar(index, days: days, size: size),
                                   cornerRadius: 2), with: .color(ink))
+                let finished = days[index].finished
+                if finished > 0, slot > 26 || finished == peak {
+                    let bar = InsightsThroughput.bar(index, days: days, size: size)
+                    context.draw(Text("\(finished)").font(LookType.fine.font())
+                                    .foregroundColor(quiet),
+                                 at: CGPoint(x: bar.midX, y: bar.minY - 7), anchor: .center)
+                }
             }
         }
     }

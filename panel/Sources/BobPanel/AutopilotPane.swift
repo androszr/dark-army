@@ -42,6 +42,14 @@ struct AutopilotActions {
             in: needs)
     }
 
+    /// Of the answers still said about questions that left, this goal's.
+    func left(_ asks: [Ask]) -> [Ask] {
+        let sessions = AutopilotRules.subjects(goal: page.selected,
+                                               steps: page.detail.cards.map(\.cardId),
+                                               board: cards).sessions
+        return asks.filter { !$0.session.isEmpty && sessions.contains($0.session) }
+    }
+
     /// The daemon's needs those entries do not say already.
     var rest: [AutopilotNeed] {
         AutopilotRules.rest(page.detail.needsYou, entries: entries, board: cards)
@@ -89,14 +97,33 @@ struct AutopilotActions {
             ?? (goal == page.selected ? page.detail.header.state : "")
     }
 
-    /// Pause or Go on, nil where the goal's card is not where it starts from
-    /// or the press is held already.
+    /// *Start* on a goal that was never started: a button of its own, as no
+    /// need offers it.
+    func startVerb(_ goal: String) -> LookVerb? {
+        state(goal) == "idle" ? moveVerb(.start, goal: goal) : nil
+    }
+
+    /// Whether Start goes: *Go on* on a paused goal, *Start* where the board
+    /// offers it on one never started. A loop whose week ended is renewed.
+    private func starts(_ card: BoardCard) -> Bool {
+        switch state(card.id) {
+        case "paused": return true
+        case "idle":
+            return DashboardDense.canStart(
+                card, dispatchEnabled: client.snapshot.board.dispatchEnabled)
+        default: return false
+        }
+    }
+
+    /// Pause, Go on or Start, nil where the goal's card is not where it starts
+    /// from or the press is held already.
     func moveVerb(_ move: AutopilotPageState.Move, goal: String, marked: Bool = false) -> LookVerb? {
         guard let card = cards.first(where: { $0.id == goal }), card.column != "done",
-              move.stands(card), move == .pause || state(goal) == "paused",
+              move.stands(card), move == .pause || starts(card),
               !page.busy(AutopilotPageState.moveID(goal, move)) else { return nil }
         let (page, client) = (page, client)
-        return LookVerb(id: move.rawValue, title: move == .pause ? "Pause" : "Go on",
+        return LookVerb(id: move.rawValue, title: move == .pause ? "Pause"
+                            : state(goal) == "idle" ? "Start" : "Go on",
                         symbol: CardVerbWords.symbol(move.verb),
                         role: marked ? .main : .outlined, key: marked ? "⌘↩" : nil) {
             page.hold(move, goal: goal, card: {
@@ -374,7 +401,7 @@ struct AutopilotGoalMenu: View {
             }
         }
         if let goOn = actions.moveVerb(.start, goal: goal) {
-            LibraryMenuItem("Go On") {
+            LibraryMenuItem(goOn.title == "Start" ? "Start" : "Go On") {
                 page.choose(goal: goal)
                 goOn.action()
             }

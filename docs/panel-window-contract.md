@@ -1185,7 +1185,9 @@ the page and the toolbar's line only.
   whose card has no such entry, so nothing is listed twice. One button is filled, the first need's, and ⌘↩ presses
   it unless the first need is a question. **Fix with an agent** asks once and posts `autopilot_fix`; it stands
   under *Trouble* when no need offers it. **Keep going for a week** posts `board_loop_renew`.
-- **Pause and Go on** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need) are the board's move back
+  An answer that was not sent stays under *Needs you* after its question left (`AskPresses.kept`).
+- **Pause, Go on and Start** (a goal's ⋯ and its right-click; *Go on* also on a paused goal's need, *Start* also
+  beside the title of a goal never started, where the board would offer it) are the board's move back
   to Backlog and Start. Both are held with Undo, under the board's press ids, and look the goal's card up again when
   the wait ends: a goal that finished or moved sends nothing and says so. A refusal stands under its button.
 - **Steps** are `GoalMap`'s; a step's review, risk and recap unfold behind its chevron and the row opens the card,

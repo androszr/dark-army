@@ -298,6 +298,9 @@ struct LedgerPane: View {
         VStack(alignment: .leading, spacing: Look.Size.gap) {
             breakdowns(folded.desk)
             VStack(alignment: .leading, spacing: 3) {
+                // The days, the project and the assistants all this is about.
+                Text(folded.spent.masthead.components(separatedBy: " · ").prefix(3)
+                    .joined(separator: " · "))
                 acceptance(folded.spent.acceptance)
                 Text(folded.desk.footnote)
                 Text(folded.spent.aside)

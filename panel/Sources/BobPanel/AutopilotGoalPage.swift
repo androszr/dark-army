@@ -164,6 +164,9 @@ private struct AutopilotGoalHead: View {
 
     private var buttons: some View {
         HStack(spacing: 6) {
+            if let start = actions.startVerb(page.selected) {
+                LookVerbButton(verb: start).fixedSize()
+            }
             LookVerbButton(verb: LookVerb(id: "goal_card", title: "Open goal card",
                                           role: .outlined) { actions.openCard(page.selected) })
                 .fixedSize()
@@ -184,7 +187,9 @@ private struct AutopilotGoalHead: View {
         let total = header.total > 0 ? header.total : row?.total ?? 0
         let done = header.total > 0 || header.done > 0 ? header.done : row?.done ?? 0
         let words = AutopilotRules.steps(done: done, total: total)
-        let facts = [header.running > 0 ? "\(header.running) building" : "", header.daysWords,
+        let share = AutopilotProgress.fraction(done: done, total: total)
+        let facts = [total > 0 ? "\(Int((share * 100).rounded()))%" : "",
+                     header.running > 0 ? "\(header.running) building" : "", header.daysWords,
                      header.deadlineWords, header.budgetWords].filter { !$0.isEmpty }
         return VStack(alignment: .leading, spacing: 6) {
             WrapRow(spacing: 12) {
@@ -220,17 +225,23 @@ private struct AutopilotNeeds: View {
     let onOpenItem: (InboxItem) -> Void
     let onEditing: (Bool) -> Void
     let onHold: (Bool) -> Void
+    @ObservedObject private var presses = AskPresses.shared
 
     var body: some View {
         let asks = AskModel.asks(entries, in: client.snapshot)
+        let left = actions.left(presses.kept(besides: Set(asks.map(\.id))))
         VStack(alignment: .leading, spacing: 8) {
             AutopilotHead(words: "Needs you", count: asks.count + rest.count)
-            if asks.isEmpty, rest.isEmpty {
+            if asks.isEmpty, left.isEmpty, rest.isEmpty {
                 Text("Nothing needs you.")
                     .lookFont(.body)
                     .foregroundStyle(Look.muted)
             }
             ForEach(asks) { ask in card(ask, keyboard: ask.id == asks.first?.id) }
+            // An answer that was not sent stays said after its question left.
+            ForEach(left) { ask in
+                AskCard(ask: ask, from: .goal, keyboard: false, live: false).id(ask.proof)
+            }
             ForEach(Array(rest.enumerated()), id: \.element.id) { index, need in
                 AutopilotNeedCard(page: page, need: need, actions: actions,
                                   marked: asks.isEmpty && index == 0)
@@ -414,8 +425,7 @@ private struct AutopilotStepRow: View {
     }
 
     private var words: String {
-        [stop?.words ?? (row.routeWords.isEmpty ? row.chipWords : row.routeWords),
-         row.runHealth, row.figures].filter { !$0.isEmpty }.joined(separator: " · ")
+        AutopilotRules.stepWords(row, stop: stop?.words)
     }
 
     var body: some View {
@@ -429,7 +439,9 @@ private struct AutopilotStepRow: View {
                             LookFace(slug: face, state: .working, size: 18)
                         }
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(row.title.isEmpty ? "A step" : row.title)
+                            // A routed step's own words say its number.
+                            Text((row.step > 0 ? "" : "\(row.number). ")
+                                 + (row.title.isEmpty ? "A step" : row.title))
                                 .lookFont(.body)
                                 .foregroundStyle(stop == nil ? Look.muted : Look.text)
                                 .multilineTextAlignment(.leading)
