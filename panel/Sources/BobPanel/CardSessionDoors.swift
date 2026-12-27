@@ -38,6 +38,12 @@ struct CardSessionDoors: Equatable {
     var session = ""
     /// Whether it has a terminal that can be reached.
     var terminal = false
+    /// Whether its page has a chat: only an agent in a terminal of Dark
+    /// Army's own. One in an editor has a page and no chat.
+    var chat = false
+
+    /// The first button, by what its press shows.
+    var firstTitle: String { chat ? "Chat" : "Open agent" }
 
     /// The sessions asked in order: in Done the reviewing helper and the one
     /// settling the merge, then the planner while it plans, else the card's own.
@@ -49,14 +55,14 @@ struct CardSessionDoors: Equatable {
     }
 
     /// The first with a reachable terminal, else the first still listed: its
-    /// chat can be read without one. `known` is whether the fleet was read.
+    /// page opens without one. `known` is whether the fleet was read.
     static func read(_ card: BoardCard, known: Bool,
                      row: (String) -> Agent?) -> CardSessionDoors {
         let named = candidates(card)
         let listed = named.compactMap(row)
         if let hit = listed.first(where: \.isJumpable) ?? listed.first {
             return CardSessionDoors(standing: .open, session: hit.sessionId,
-                                    terminal: hit.isJumpable)
+                                    terminal: hit.isJumpable, chat: hit.ownTerminal)
         }
         guard known, !named.isEmpty, !card.isDispatching,
               card.refineState != "dispatching" else { return CardSessionDoors() }
@@ -125,7 +131,7 @@ extension CardWindowView {
     private func doorVerb(_ door: CardSessionDoors.Door,
                           from place: CardSessionDoors.Place) -> LookVerb {
         LookVerb(id: "\(door.rawValue)-\(place.rawValue)",
-                 title: door == .chat ? "Chat" : "Terminal", role: .plain) {
+                 title: door == .chat ? doors.firstTitle : "Terminal", role: .plain) {
             openDoor(door, from: place)
         }
     }
@@ -155,7 +161,8 @@ extension CardWindowView {
             return [LookBarButton(id: "doors-none", symbol: "terminal", label: doors.short,
                                   enabled: false) {}]
         case .open:
-            let chat = LookBarButton(id: "chat", symbol: "text.bubble", label: "Chat") {
+            let chat = LookBarButton(id: "chat", symbol: doors.chat ? "text.bubble" : "person.crop.circle",
+                                     label: doors.firstTitle) {
                 openDoor(.chat, from: .topBar)
             }
             guard doors.terminal else { return [chat] }

@@ -1571,8 +1571,11 @@ final class ChatPlaceKeeper {
         guard !correcting else { return }
         let own = measure() == shape
         // A new size alone can move the offset too, and is no move.
+        // Neither is a word of the offset with the offset where it was: the
+        // bottom inset going as the button's line lifts the chat off the
+        // phone's edge says one, and it is not the reader leaving.
         let at = scroll?.contentOffset.y ?? 0
-        if own || abs(at - lastTop) > 0.25 {
+        if at != lastTop, own || abs(at - lastTop) > 0.25 {
             reachedEnd = CommChat.reachedEnd(reachedEnd, gap: Double(gap), from: Double(lastGap),
                                              resized: !own)
         }

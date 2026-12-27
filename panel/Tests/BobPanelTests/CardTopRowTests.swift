@@ -191,10 +191,12 @@ final class CardTopRowTests: XCTestCase {
             $0.sessionId = "s"; $0.linkState = "live"
         }
         XCTAssertEqual(offered(near), ["chat", "terminal"])
+        XCTAssertEqual(near.view.doors.firstTitle, "Chat")
         let far = desk("in_progress", agents: AgentRows.row("s")) {
             $0.sessionId = "s"; $0.linkState = "live"
         }
-        XCTAssertEqual(offered(far), ["chat"], "no terminal to reach, and its chat can be read")
+        XCTAssertEqual(offered(far), ["chat"], "no terminal to reach, and its page opens")
+        XCTAssertEqual(far.view.doors.firstTitle, "Open agent", "its page has no chat")
         XCTAssertFalse(far.view.press(.jump), "the key does nothing without a terminal")
     }
 
