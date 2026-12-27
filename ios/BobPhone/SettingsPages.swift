@@ -731,7 +731,8 @@ struct KeyPage: View {
                     .foregroundStyle(Look.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
-                SecureField("Paste an Anthropic API key", text: $keyDraft)
+                SecureField("", text: $keyDraft,
+                            prompt: Text("Paste an Anthropic API key").foregroundStyle(Look.muted))
                     .lookFont(.body)
                     .foregroundStyle(Look.text)
                     .autocorrectionDisabled()

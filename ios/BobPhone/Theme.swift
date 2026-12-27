@@ -245,6 +245,9 @@ struct PixelMark: View {
                 .padding(.bottom, 2)
         }
         .frame(width: size, height: size)
+        // The portrait is lit for a dark ground and stays on one: the state
+        // rule over it keeps its bright inks on a light phone.
+        .environment(\.colorScheme, .dark)
         .accessibilityHidden(true)
     }
 }

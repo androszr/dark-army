@@ -354,7 +354,7 @@ struct BoardSelectView: View {
             BoardTile(facts: BoardTileFacts(
                 card: card, reading: client.boardReading(card), stage: stage,
                 note: why, leaving: client.cardLeaving(card.id), tick: tick))
-                .opacity(tick == .barred ? 0.55 : 1)
+                .lookQuiet(tick == .barred, dark: 0.55)
         }
         .buttonStyle(.plain)
         .disabled(tick == .barred || client.cardLeaving(card.id))
