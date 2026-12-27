@@ -1348,9 +1348,9 @@ DELEGATE_TOOL = {
     "name": DELEGATE_TOOL_NAME,
     "description": (
         "Hand one piece of work to Lead Agents ('mission', on Claude), "
-        "Support Agents ('support', on the local model) or Scout ('scout': "
+        "Support Agents ('support', on the local model) or the Scout Agent ('scout': "
         "what he read, found or should read; one tab, no cards), or give the "
-        "Delivery Lead ('delivery') a question about how work flows, or its "
+        "Delivery Agent ('delivery') a question about how work flows, or its "
         "answer: there is one, never cleared. It goes to a free "
         "tab, cleared first when it holds an earlier conversation; when "
         "every Lead Agents tab is busy and fewer than four are open, Dark "
@@ -1771,14 +1771,14 @@ SPEED_UP_TOOL = {
 }
 
 
-#: Scout's one verb (`daemon_scout.ScoutAgentMixin`, `docs/scout-agent.md`).
+#: The Scout Agent's one verb (`daemon_scout.ScoutAgentMixin`, `docs/scout-agent.md`).
 #: The daemon answers only his session, and nothing here starts a build.
 SCOUT_TOOL_NAME = tool_name("scout")
 
 SCOUT_TOOL = {
     "name": SCOUT_TOOL_NAME,
     "description": (
-        "Scout's alone. action brief files today's round: Dark Army checks "
+        "The Scout Agent's alone. action brief files today's round: Dark Army checks "
         "today's findings.json, lists the ideas for the person and, when they "
         "switched it on, has a must-steal planned; give summary (one plain "
         "sentence) and read (how many pieces were read in full). read has one "
@@ -2346,7 +2346,7 @@ FAST_TRACK_TOOL = {
 }
 
 
-#: The Delivery Lead's repair lane (`daemon_factory_fix.FactoryFixMixin`,
+#: The Delivery Agent's repair lane (`daemon_factory_fix.FactoryFixMixin`,
 #: `docs/delivery-lead.md`). The Chief Agent's three actions answer it.
 FACTORY_FIX_TOOL_NAME = tool_name("factory_fix")
 FACTORY_FIX_ACTIONS = ("start", "land", "stop", "take_back",
@@ -2356,7 +2356,7 @@ FACTORY_FIX_TOOL = {
     "name": FACTORY_FIX_TOOL_NAME,
     "description": (
         "Build one small repair of Dark Army's own workings outside the "
-        "board and its queue. The Delivery Lead calls start (title, cause, "
+        "board and its queue. The Delivery Agent calls start (title, cause, "
         "station: start, tests, review or restart, expect_percent: how much "
         "shorter its wait should get, and files: every file it will change); Dark Army makes a copy of the code and says where. "
         "Work only there, run the covering tests, never commit, then land: "

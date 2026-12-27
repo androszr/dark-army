@@ -1223,7 +1223,7 @@ struct ModelRouterSection: Decodable, Equatable {
 }
 
 /// The `factory` section of `/api/state` (`factory_flow.section`): how work
-/// flows and the Delivery Lead's fixes, every line made by the daemon and
+/// flows and the Delivery Agent's fixes, every line made by the daemon and
 /// drawn as it is. Every key tolerant; an absent section reads as unavailable.
 struct FactorySection: Decodable, Equatable {
     struct Station: Decodable, Equatable, Identifiable {

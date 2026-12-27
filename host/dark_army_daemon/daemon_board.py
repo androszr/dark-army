@@ -6335,7 +6335,7 @@ class BoardVerbsMixin:
         snap = self.mission_snapshot() or {}
         if session_id == str(snap.get("session_id") or ""):
             return True
-        # The Delivery Lead takes no word of the person's and Scout reads the
+        # The Delivery Agent takes no word of the person's and the Scout Agent reads the
         # web, so none of the verbs that act on that word are theirs.
         return any(session_id == str(tab.get("session_id") or "")
                    and not tab.get("delivery") and not tab.get("scout")
@@ -6791,7 +6791,7 @@ class BoardVerbsMixin:
             refusal = (BATCH_WAITING_REFUSAL if _batch_waiting(card)
                        else BATCH_MEMBER_REFUSAL)
             return await self._queue_hard_refusal(card, refusal, queued_replay)
-        # A plan Scout ordered starts on the person's own press alone, a
+        # A plan the Scout Agent ordered starts on the person's own press alone, a
         # batch's other members included (`docs/scout-agent.md`).
         for one in [card, *(batch or ())]:
             held = await self.scout_start_refusal(one)
@@ -10267,8 +10267,8 @@ class BoardVerbsMixin:
         the same `PTY_NAME`, so adoption and the close guard are Lead
         Agents' own, but the Chief Agent's brief, agent, display name, opening prompt
         and wider grant (`chief.allowed_tools`). `delivery` spawns the
-        **Delivery Lead** the same way, from `delivery.py`, and `scout`
-        **Scout**, from `scout_agent.py`, with his page reader beside him."""
+        **Delivery Agent** the same way, from `delivery.py`, and `scout`
+        the **Scout Agent**, from `scout_agent.py`, with his page reader beside him."""
         who = (delivery_mod if delivery else scout_mod if scout
                else chief_mod if chief else None)
         extra_tab = extra_tab or delivery or scout
@@ -10475,7 +10475,7 @@ class BoardVerbsMixin:
         `chief` is the rail's **Chief Agent** tile (`chief.py`): on
         Claude, at most one — a press while he lives returns his tab's id and
         spawns nothing — and on no other tab's budget. `delivery` is the
-        **Delivery Lead** row (`delivery.py`) and `scout` the **Scout** row
+        **Delivery Agent** row (`delivery.py`) and `scout` the **Scout Agent** row
         (`scout_agent.py`), under the same rule."""
         single = ("chief" if chief else "delivery" if delivery
                   else "scout" if scout else "")
@@ -10654,6 +10654,16 @@ class BoardVerbsMixin:
             await loop.run_in_executor(None, self._save_mission)
             return True, clean
 
+    @staticmethod
+    def _mission_tab_name(entry: dict) -> str:
+        """The tab's saved name; one an older Dark Army saved for the Delivery
+        Agent or the Scout Agent reads as today's. The record stays as it is."""
+        name = mission.clean_tab_name(entry.get("name"))
+        for who in (delivery_mod, scout_mod):
+            if entry.get(who.TARGET) and name in who.LEGACY_NAMES:
+                return who.TAB_NAME
+        return name
+
     def _mission_tabs_snapshot(self) -> list:
         """The extra tabs on the `mission` section: `{id, session_id,
         alive}` for each whose terminal is still held. Never a handle.
@@ -10692,7 +10702,7 @@ class BoardVerbsMixin:
                         "alive": bool(self._pty.connected),
                         "opened_at": float(entry.get("opened_at") or 0.0),
                         # A person's name for the tab, `""` for `#2`, `#3`…
-                        "name": mission.clean_tab_name(entry.get("name")),
+                        "name": self._mission_tab_name(entry),
                         # The Ollama tag it runs on, `""` for Claude: from
                         # the record at spawn, so the mark is there before
                         # the first status line.
@@ -10704,8 +10714,8 @@ class BoardVerbsMixin:
                         # (`open_mission_tab(chief=True)`); false from an
                         # older record.
                         "chief": bool(entry.get("chief")),
-                        # The Delivery Lead's tab (`delivery.py`), and
-                        # Scout's (`scout_agent.py`).
+                        # The Delivery Agent's tab (`delivery.py`), and
+                        # The Scout Agent's (`scout_agent.py`).
                         "delivery": bool(entry.get("delivery")),
                         "scout": bool(entry.get("scout"))})
         return out
@@ -12920,10 +12930,10 @@ class BoardVerbsMixin:
             if not entry.get("session_id"):
                 entry["session_id"] = session_id
             if factory_fix.is_fix(cid) and entry.get("purpose") == "fast_check":
-                # A Delivery Lead fix has no card to keep the answer on.
+                # A Delivery Agent fix has no card to keep the answer on.
                 self._consults.pop(cid, None)
                 self._fast_verdict(cid, entry, text)
-                return {"id": cid, "title": "a Delivery Lead fix",
+                return {"id": cid, "title": "a Delivery Agent fix",
                         "project": entry.get("project") or ""}, "answered"
             if entry.get("purpose") == "review_merge" \
                     and not entry.get("batch"):
@@ -13220,7 +13230,7 @@ class BoardVerbsMixin:
             if maintenance_refusal:
                 return {"ok": False, "detail": maintenance_refusal}
         card, detail = await self.create_card({
-            # A reading or a planning run Scout caused reads the same web
+            # A reading or a planning run the Scout Agent caused reads the same web
             # pages: what it files is the person's to start, as his own is.
             "filed_by": await self.scout_stamp_for(session_id),
             "title": str(msg.get("title") or ""),

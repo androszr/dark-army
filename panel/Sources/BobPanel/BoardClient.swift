@@ -324,7 +324,7 @@ extension DaemonClient {
         await postReporting(["action": "chief_open"])
     }
 
-    /// The **Delivery Lead** row: open its one conversation, or find it alive.
+    /// The **Delivery Agent** row: open its one conversation, or find it alive.
     func deliveryOpen() async -> ActionResult {
         await postReporting(["action": "delivery_open"])
     }
@@ -335,7 +335,7 @@ extension DaemonClient {
         await postReporting(["action": "scout_open"])
     }
 
-    /// One of Scout's three settings: `on`, `orders` or `hour`.
+    /// One of the Scout Agent's three settings: `on`, `orders` or `hour`.
     func scoutSet(_ field: String, _ value: Any) async -> ActionResult {
         await postReporting(["action": "scout_set", "field": field, "value": value])
     }

@@ -283,15 +283,15 @@ or an idea's key (`docs/scouting.md`).
 | Event | When it fires | Properties | Question it answers | Status |
 |---|---|---|---|---|
 | `scouting_page_added` | a link is accepted on the Scouting page | `ok`, `started`, `surface` (`desk` / `phone` / `scout`), `source` (`page` / `github` / `youtube`) | Is the Scouting page used, and do starts get refused? | live |
-| `scouting_plans_created` | Create plans is confirmed, an idea's own **Write the plan** is pressed, or Scout orders one | `ideas`, `refine_ok`, `surface` (`desk` / `phone` / `scout`) | How many scouted ideas become planned work? | live |
+| `scouting_plans_created` | Create plans is confirmed, an idea's own **Write the plan** is pressed, or the Scout Agent orders one | `ideas`, `refine_ok`, `surface` (`desk` / `phone` / `scout`) | How many scouted ideas become planned work? | live |
 | `scouting_ideas_deleted` | Delete is confirmed, or an idea's **Not for us** is pressed | `ideas`, `surface` | How many scouted ideas are unwanted? | live |
-| `scout_brief_written` | Scout files his day's brief, once a day (`daemon_scout.py`) | `items` (new pieces handed over), `read` (read in full), `must`, `nice` | Does the daily reading find anything, and how much is a must-steal? | live |
+| `scout_brief_written` | The Scout Agent files his day's brief, once a day (`daemon_scout.py`) | `items` (new pieces handed over), `read` (read in full), `must`, `nice` | Does the daily reading find anything, and how much is a must-steal? | live |
 | `scout_find_planned` | an idea of a daily brief becomes a card to plan | `bar` (`must` / `nice`), `by` (`person` on the list / `scout`, his own order or one asked for in his chat) | Do his must-steals and nice ones become plans? | live |
 | `scout_find_dismissed` | an idea of a daily brief is dropped with **Not for us** or Delete | `bar` (`must` / `nice`) | How often is he wrong? | live |
-| `scout_plan_start_pressed` | the person presses Start on cards Scout ordered | `count` | Do his plans get built? | live |
+| `scout_plan_start_pressed` | the person presses Start on cards the Scout Agent ordered | `count` | Do his plans get built? | live |
 | `scout_source_failed` | a source could not be read on a day | `kind` (`feed` / `page`), `days` (in a row) | Do sources go silent? | live |
-| `scout_source_changed` | Scout adds or drops a source at the person's word | `change` (`added` / `dropped`), `kind` (`feed` / `page`) | Is the source list kept alive? | live |
-| `scout_setting_changed` | the daily reading or ordering plans is switched on his page | `setting` (`on` / `orders`), `on` (bool) | Is Scout trusted to order plans? | live |
+| `scout_source_changed` | The Scout Agent adds or drops a source at the person's word | `change` (`added` / `dropped`), `kind` (`feed` / `page`) | Is the source list kept alive? | live |
+| `scout_setting_changed` | the daily reading or ordering plans is switched on his page | `setting` (`on` / `orders`), `on` (bool) | Is the Scout Agent trusted to order plans? | live |
 
 ### Magpie on the phone
 
@@ -417,11 +417,11 @@ An enum, a count and a duration only; never a link, a question or an answer
 | `typed_line_held` | a line is held or refused because somebody's unsent words sit in the input box, once per tab until its box is clear (daemon) | `route` (`handoff` / `briefing` / `message` / `other`), `seen_by` (`screen` / `keys` / `own`) | How often does a person's draft meet a line of Dark Army's? | live |
 | `input_box_unread` | a terminal's input box could not be read before typing, once per terminal per daemon run (daemon) | | Can the box still be read after a Claude Code update? | live |
 | `chief_line_balanced` | a free Lead Agents tab takes an untied waiting hand-off from a busy Lead's line (daemon) | `count` (number) | Do the self-balancing lines move work to idle Leads, and how often? | live |
-| `delivery_opened` | the Delivery Lead's row is pressed on the Mac (panel) or the phone (counted at the sealed door), or its palette entry | `surface` (`rail` / `palette` / `phone`) | Does the person read what the Delivery Lead finds, and where? | live |
+| `delivery_opened` | the Delivery Agent's row is pressed on the Mac (panel) or the phone (counted at the sealed door), or its palette entry | `surface` (`rail` / `palette` / `phone`) | Does the person read what the Delivery Agent finds, and where? | live |
 | `factory_bottleneck_found` | one step has been the worst for ten minutes and somebody is told (daemon) | `station` (`start` / `tests` / `review` / `restart`), `minutes` (its typical wait) | Which step holds work up most, and how badly? | live |
-| `factory_fix_ended` | a Delivery Lead's fix lands, ends without landing or is taken back (daemon) | `outcome` (`landed` / `ended` / `taken_back`), `station`, `files`, `minutes` | Do its fixes reach main, and how long do they take? | live |
+| `factory_fix_ended` | a Delivery Agent's fix lands, ends without landing or is taken back (daemon) | `outcome` (`landed` / `ended` / `taken_back`), `station`, `files`, `minutes` | Do its fixes reach main, and how long do they take? | live |
 | `factory_fix_measured` | a landed fix's before and after are compared (daemon) | `result` (`better` / `same` / `worse` / `unknown`), `change_pct` | Do its fixes shorten the wait? | live |
-| `lead_tab_account_chosen` | a Lead Agents terminal (main, extra, the Chief Agent's or the Delivery Lead's, which counts as `extra`) is spawned by the least-used rule (daemon) | `tab` (`main` / `extra` / `chief`), `moved_off_main` (bool), `main_at_limit` (bool) | Do Lead tabs start on an account that can answer, and how often is Main at its limit? | live |
+| `lead_tab_account_chosen` | a Lead Agents terminal (main, extra, the Chief Agent's or the Delivery Agent's, which counts as `extra`) is spawned by the least-used rule (daemon) | `tab` (`main` / `extra` / `chief`), `moved_off_main` (bool), `main_at_limit` (bool) | Do Lead tabs start on an account that can answer, and how often is Main at its limit? | live |
 | `lead_tab_row_restored` | an open lead tab that lost its row gets it back, on Claude's registry saying it is idle (daemon) | `tab` (`main` / `extra` / `chief` / `support`) | Do open tabs still lose their row, and does the repair catch them? | live |
 | `lead_tab_open_refused` | a Lead Agents terminal is refused before any spawn (daemon) | `tab` (`main` / `extra` / `chief`), `reason` (`all_at_limit` / `cooldown` / `other`) | How often does every account being full stop a Lead tab? | live |
 | `chief_clear_unconfirmed` | a `/clear` before a Chief Agent hand-off was not seen within `CLEAR_CONFIRM_SECONDS` (daemon) | `outcome` (`rerouted` / `opened` / `queued` / `returned`), `wiped` (bool) | How often does a clear fail to take, and does the hand-off still arrive? | live |

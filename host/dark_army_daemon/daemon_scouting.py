@@ -202,7 +202,7 @@ class ScoutingVerbsMixin:
 
     async def scouting_plan(self, keys, *, surface: str = "desk",
                             filed_by: str = "") -> tuple:
-        """`filed_by` is Scout's stamp on the cards he orders
+        """`filed_by` is the Scout Agent's stamp on the cards he orders
         (`daemon_scout.py`); no door can send it."""
         keys = scouting.parse_keys(keys) if isinstance(keys, str) else []
         if not keys:

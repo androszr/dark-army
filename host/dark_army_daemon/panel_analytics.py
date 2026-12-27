@@ -259,7 +259,7 @@ PANEL_EVENTS: dict = {
                             "kind": _set(("plain", "new", "needs_ok"))},
     # The Chief Agent's door pressed open (`plans/2026-12-20-chief-agent.md`).
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
-    # The Delivery Lead's row pressed open (`docs/delivery-lead.md`).
+    # The Delivery Agent's row pressed open (`docs/delivery-lead.md`).
     "delivery_opened": {"surface": _set(("rail", "palette"))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the

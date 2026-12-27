@@ -1727,9 +1727,9 @@ CHANNEL_MESSAGE_TYPES = (
     "handoff_action_request",
     # A Lead's fast track: start, land, stop, take back (`FastTrackMixin`).
     "fast_track_request",
-    # Scout's one verb (`ScoutAgentMixin`, `docs/scout-agent.md`).
+    # The Scout Agent's one verb (`ScoutAgentMixin`, `docs/scout-agent.md`).
     "scout_request",
-    # The Delivery Lead's repair lane (`FactoryFixMixin`); the Chief Agent's
+    # The Delivery Agent's repair lane (`FactoryFixMixin`); the Chief Agent's
     # yes or no to it too.
     "factory_fix_request",
     # The Chief Agent speeding a project up, or stopping it
@@ -2655,7 +2655,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # the menu-bar app pushes theirs, and the runs on record.
         self.fast_track_enabled: bool = False
         self._fast_tracks: dict = {}
-        # The Delivery Lead putting its own fixes on main
+        # The Delivery Agent putting its own fixes on main
         # (`daemon_factory_fix.py`): the person's switch, off until pressed.
         self.factory_fixes_enabled: bool = False
         # Scheduled maintenance (maintenance.py, docs/maintenance-runs.md):
@@ -13358,24 +13358,26 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         return chief.row_name(request, self._titles_shop.title_for(sid))
 
     def _scout_row_name(self, transcript) -> str:
-        """Scout's row name (`scout_agent.row_name`), his opening skipped."""
+        """The Scout Agent's row name (`scout_agent.row_name`), his opening skipped."""
         request = ""
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=(scout_agent.OPENING_INTRO,))
+                    transcript, skip_prefixes=(
+                        scout_agent.OPENING_INTRO, *scout_agent.LEGACY_INTROS))
             except Exception:                       # a transcript we cannot read
                 request = ""
         return scout_agent.row_name(request)
 
     def _delivery_row_name(self, sid: str, transcript) -> str:
-        """The Delivery Lead's row name (`delivery.row_name`): the first thing
+        """The Delivery Agent's row name (`delivery.row_name`): the first thing
         it was handed, its opening prompt skipped."""
         request = ""
         if transcript:
             try:
                 request = first_user_prompt(
-                    transcript, skip_prefixes=(delivery.OPENING_INTRO,))
+                    transcript, skip_prefixes=(
+                        delivery.OPENING_INTRO, *delivery.LEGACY_INTROS))
             except Exception:                       # a transcript we cannot read
                 request = ""
         return delivery.row_name(request)
@@ -15919,7 +15921,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
                         or self._is_delivery_session(sid)):
                     leads.append(sid)
                     continue
-                # Scout and the Delivery Lead wear an ordinary cast name,
+                # The Scout Agent and the Delivery Agent wear an ordinary cast name,
                 # never one of the four Leads' faces.
             if sid in held and held[sid] in (*identity.LEAD_FACES, identity.CHIEF_FACE):
                 pending.append(sid)
@@ -16548,7 +16550,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             await self._flush_fast_tracks()
         except Exception:
             logger.debug("fast track sweep failed", exc_info=True)
-        # And what is waiting to be said to the Delivery Lead.
+        # And what is waiting to be said to the Delivery Agent.
         try:
             await self._flush_factory()
         except Exception:

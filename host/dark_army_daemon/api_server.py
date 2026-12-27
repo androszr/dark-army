@@ -753,7 +753,7 @@ class _Request:
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
 BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
-                     "Delivery Lead's session")
+                     "Delivery Agent's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -1165,7 +1165,7 @@ class ApiServer:
             # stated, never inferred; no handle, path or run id rides here.
             "maintenance": self._daemon.maintenance_snapshot()
             if hasattr(self._daemon, "maintenance_snapshot") else {},
-            # How work flows and the Delivery Lead's fixes
+            # How work flows and the Delivery Agent's fixes
             # (docs/delivery-lead.md): words and counts, no clock, path,
             # commit or session id.
             "factory": self._daemon.factory_snapshot()
@@ -3201,7 +3201,7 @@ class ApiServer:
             report = await handler()
             scout = getattr(self._daemon, "scout_view", None)
             if scout is not None:
-                # Scout's day beside the list (`docs/scout-agent.md`).
+                # The Scout Agent's day beside the list (`docs/scout-agent.md`).
                 report = dict(report, scout=scout())
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
@@ -3337,7 +3337,7 @@ class ApiServer:
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
         elif action == "scout_open":
-            # The Scout row: found alive or opened, no field read. Desk only.
+            # The Scout Agent row: found alive or opened, no field read. Desk only.
             ok, detail = await self._daemon.scout_open()
         elif action == "scout_set":
             # The person's three settings for him, from his page. Desk only.
@@ -3346,7 +3346,7 @@ class ApiServer:
             ok, detail = await self._daemon.scout_set(
                 payload.get("field"), payload.get("value"))
         elif action == "delivery_open":
-            # The Delivery Lead's row on the Mac and the phone: no payload
+            # The Delivery Agent's row on the Mac and the phone: no payload
             # field is read; at most one, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(delivery=True)
         elif action == "chief_ask_dismiss":
@@ -5136,7 +5136,7 @@ class ApiServer:
         # read, at most one alive, found alive or opened. The phone's Chief Agent tab
         # opens him. No parenthesis in this block.
         "chief_open",
-        # The Delivery Lead's row: chief_open's reach, no field read, at most
+        # The Delivery Agent's row: chief_open's reach, no field read, at most
         # one alive. What it says is read there, never answered there.
         "delivery_open",
         # Answering a queued question from the paired phone: an option, a
@@ -5468,7 +5468,7 @@ class ApiServer:
         # to from the train. mission_tab_open's reach, no field read, at most
         # one alive. No parenthesis in this block.
         "chief_open",
-        # Away as well as at home, and its own decision: the Delivery Lead's
+        # Away as well as at home, and its own decision: the Delivery Agent's
         # row opens the one conversation the person only reads.
         "delivery_open",
         # Away as well as at home, and its own decision: the answer to a
@@ -5625,7 +5625,7 @@ class ApiServer:
         "autopilot_fix",
         # Opening the Chief Agent, who starts cards, is the person's call.
         "chief_open",
-        # So is opening the Delivery Lead, who changes Dark Army itself.
+        # So is opening the Delivery Agent, who changes Dark Army itself.
         "delivery_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
@@ -8199,7 +8199,7 @@ class ApiServer:
     async def _person_starts(self, by: str, start, card_ids=(),
                              epic_id: str = "", root: str = "") -> tuple:
         """The person's own Start: `start()` run as their press, so a card
-        Scout ordered may go (`docs/scout-agent.md`). The paired bot's press
+        the Scout Agent ordered may go (`docs/scout-agent.md`). The paired bot's press
         is not theirs."""
         press = getattr(self._daemon, "scout_person_start", None)
         if press is None or by == "bot":

@@ -193,9 +193,9 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   and autopilot*). A maintenance schedule the person switched on is a
   standing gesture for its chores, bounded by the Light share, once a day per
   chore, one Prep card a day per chore and Dark Army's own checkout
-  (`docs/maintenance-runs.md`). The Delivery Lead builds repairs with no card,
+  (`docs/maintenance-runs.md`). The Delivery Agent repairs with no card,
   on main only behind a switch (`docs/delivery-lead.md`). Only a
-  person starts Scout's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
+  person starts the Scout Agent's cards (`docs/scout-agent.md`). The Chief Agent is the person's standing
   delegate while he runs: his start, Review & merge, delegate, cancel, change of waits and
   speed-up are the person's own presses, guards and all (Review & merge
   needs no word of theirs: he decides, a Lead presses, and a STOP, a
@@ -249,10 +249,10 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   (and `limit_resume` and its close), `alerts`, the question burst, the
   account hand-off (`account_handoff`), the stuck-turn nudge, the
   goal-thread wake (`daemon_goal_thread.py`, one fixed line into a running
-  goal's own card session), Scout's lines and the Chief Agent's briefing
-  (`daemon_chief.py`, Dark Army's lines into his, Lead and Delivery Lead
+  goal's own card session), the Scout Agent's lines and the Chief Agent's briefing
+  (`daemon_chief.py`, Dark Army's lines into his, Lead and Delivery Agent
   tabs, a Lead's fresh start and its close)
-  — each decided on the executor and performed on the loop, and every
+  — each decided on the executor, performed on the loop; every
   eviction routes through `_forget_session`
   (`docs/session-state-contract.md`).
 - **Never commit, push, tag, install or release from an agent run** unless
@@ -264,7 +264,7 @@ Each is stated in full where named. Standing no's: `docs/decisions/`.
   unsaved edits on main also commits those edits on main, once, at the
   person's press; a hand-off's Deploy is the person's quoted word, its
   Rebuild & restart that or the Chief Agent's decision. Dark Army
-  commits fast tracks and Delivery Lead fixes. Never kill the pty broker (`docs/pty-broker-contract.md`).
+  commits fast tracks and Delivery Agent fixes. Never kill the pty broker (`docs/pty-broker-contract.md`).
 
 ## What to read
 

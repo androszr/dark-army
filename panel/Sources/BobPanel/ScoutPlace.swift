@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Scout's place (`docs/scout-agent.md`): his conversation and, beside it,
+/// The Scout Agent's place (`docs/scout-agent.md`): his conversation and, beside it,
 /// the Scouting list with his day above it. In a narrow window the two take
 /// turns; with no conversation open the list has the whole width.
 struct ScoutPlace<Chat: View, Ideas: View>: View {
@@ -17,11 +17,11 @@ struct ScoutPlace<Chat: View, Ideas: View>: View {
         VStack(spacing: 0) {
             if !open {
                 HStack(spacing: 10) {
-                    Text(note.isEmpty ? "Scout's conversation is not open." : note)
+                    Text(note.isEmpty ? "The Scout Agent's conversation is not open." : note)
                         .lookFont(.fine)
                         .foregroundStyle(note.isEmpty ? Look.muted : Look.needsYou)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Open Scout", action: onOpen)
+                    Button("Open the Scout Agent", action: onOpen)
                         .buttonStyle(AlarmOutline(color: Theme.accent))
                         .clickable()
                         .reportsKeyboardFocus()
@@ -94,7 +94,7 @@ struct ScoutDayStrip: View {
                 get: { day.on }, set: { set("on", $0) }))
                 .toggleStyle(.checkbox)
                 .clickable()
-            Toggle("Let Scout order a plan for a must-steal", isOn: Binding(
+            Toggle("Let the Scout Agent order a plan for a must-steal", isOn: Binding(
                 get: { day.orders }, set: { set("orders", $0) }))
                 .toggleStyle(.checkbox)
                 .clickable()
@@ -131,7 +131,7 @@ struct ScoutDayStrip: View {
                             .truncationMode(.middle)
                     }
                 }
-                Text("To add or drop one, tell Scout.")
+                Text("To add or drop one, tell the Scout Agent.")
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.dim)
             }

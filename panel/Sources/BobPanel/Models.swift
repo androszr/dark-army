@@ -120,7 +120,7 @@ struct Snapshot: Decodable {
     /// loopback-only; `docs/local-model.md`, *Split traffic*). Absent from an
     /// older daemon: `mode == ""`, and Settings draws Off.
     var localSplit = LocalSplitSection()
-    /// How work flows and the Delivery Lead's fixes (`factory`,
+    /// How work flows and the Delivery Agent's fixes (`factory`,
     /// `DeliveryLead.swift`). Absent from an older daemon:
     /// `available == false`, and its strip draws nothing.
     var factory = FactorySection()

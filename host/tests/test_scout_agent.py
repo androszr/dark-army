@@ -230,11 +230,11 @@ def test_the_brief_is_in_the_repo_and_readable():
 
 def test_the_target_is_known_everywhere():
     assert scout_agent.TARGET in chief.DELEGATES
-    assert chief.who_of("scout", "x") == "Scout"
+    assert chief.who_of("scout", "x") == "the Scout Agent"
     enum = channel_server.DELEGATE_TOOL["inputSchema"]["properties"][
         "target"]["enum"]
     assert tuple(enum) == chief.DELEGATES
-    assert chief.delegation_text("scout", "hi").count("Scout")
+    assert chief.delegation_text("scout", "hi").count("the Scout Agent")
 
 
 # --- his rules ----------------------------------------------------------------------
@@ -293,7 +293,7 @@ def _idea(n, bar="nice", **over):
 
 def _findings(*ideas):
     return {"schema": 1, "source": {
-        "url": "https://a.example/1", "title": "Scout's day, 2026-12-27",
+        "url": "https://a.example/1", "title": "The Scout Agent's day, 2026-12-27",
         "fetched": "2026-12-27"},
         "inspiration": "The field is moving toward calmer agents that report "
                        "once a day and stay quiet otherwise.",
@@ -329,7 +329,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
     docs = os.path.join(str(checkout), "docs")
     os.makedirs(docs, exist_ok=True)
     with open(os.path.join(docs, "scout-agent-brief.md"), "w") as handle:
-        handle.write("You are Scout.\n")
+        handle.write("You are the Scout Agent.\n")
     opened: list = []
     _enrol(monkeypatch, checkout)
     _real_spawn(monkeypatch, d, opened)
@@ -341,7 +341,7 @@ async def test_he_opens_once_as_himself_and_switches_the_day_on(
         assert "page-reader" in json.loads(argv[argv.index("--agents") + 1])
         assert (await d.scout_open())[1] == tab and len(opened) == 1
         snap = d.mission_snapshot()["tabs"]
-        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout")]
+        assert [(t["scout"], t["name"]) for t in snap] == [(True, "Scout Agent")]
         sid = next(iter(d._scout_session_ids()))
         assert not d._is_mission_session(sid)
         assert not d._may_review_merge(sid)
@@ -379,7 +379,7 @@ def scout(setup, monkeypatch):  # noqa: F811
     monkeypatch.setattr(d, "_lead_line", line)
     monkeypatch.setattr(d, "_chief_session_id", lambda: "")
     monkeypatch.setattr(d, "_delegate_pool", lambda target: [
-        {"tab": "t", "session_id": "scout-sid", "label": "Scout"}]
+        {"tab": "t", "session_id": "scout-sid", "label": "Scout Agent"}]
         if target == "scout" else [])
     monkeypatch.setattr(d, "_delegate_free", lambda *a, **k: True)
     monkeypatch.setattr(d, "_is_scout_session", lambda sid: sid == "scout-sid")

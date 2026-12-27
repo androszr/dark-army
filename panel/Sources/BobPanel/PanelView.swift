@@ -1674,7 +1674,7 @@ struct PanelView: View {
         }
     }
 
-    /// Open Scout's conversation beside his list, which shows meanwhile.
+    /// Open the Scout Agent's conversation beside his list, which shows meanwhile.
     private func openScout() {
         guard !scoutOpening else { return }
         scoutOpening = true
@@ -1684,7 +1684,7 @@ struct PanelView: View {
             let result = await client.scoutOpen()
             guard result.ok else {
                 nav.agentNotes[.scout] = result.detail.isEmpty
-                    ? "Scout could not be opened." : result.detail
+                    ? "The Scout Agent could not be opened." : result.detail
                 return
             }
             let id = result.detail
@@ -1695,7 +1695,7 @@ struct PanelView: View {
         }
     }
 
-    /// One Lead Agents, Chief Agent, Support Agents or Scout conversation.
+    /// One Lead Agents, Chief Agent, Support Agents or Scout Agent conversation.
     private var missionColumn: some View {
         // The terminal alone, full width: the
         // composer rail beside it is gone (30 Nov
@@ -1753,10 +1753,10 @@ struct PanelView: View {
         .background(Theme.bg)
     }
 
-    /// Scout's place: his conversation and the Scouting list beside it.
+    /// The Scout Agent's place: his conversation and the Scouting list beside it.
     private var scoutPlace: some View {
         ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
-                   note: scoutOpening ? "Opening Scout." : nav.agentNotes[.scout] ?? "",
+                   note: scoutOpening ? "Opening the Scout Agent." : nav.agentNotes[.scout] ?? "",
                    onOpen: { openScout() },
                    chat: { missionColumn },
                    ideas: { scoutingList })
@@ -1821,7 +1821,7 @@ struct PanelView: View {
             case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
             case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
             case .support: return ProjectRailRules.supportTab(in: mission) != nil
-            // Scout's place has his list and says itself that he is closed.
+            // The Scout Agent's place has his list and says itself that he is closed.
             default: return true
             }
         }
@@ -4018,8 +4018,8 @@ struct PanelView: View {
             settings: SettingsSectionID.allCases.map { (id: $0.rawValue, title: $0.title) })
     }
 
-    /// Lead Agents, the Chief Agent, the Delivery Lead, Support Agents and
-    /// Scout by name, each opening its own conversation.
+    /// Lead Agents, the Chief Agent, the Delivery Agent, Support Agents and
+    /// the Scout Agent by name, each opening its own conversation.
     private var conversationFacts: [CommandPalette.AgentFact] {
         let mission = client.snapshot.mission
         let agents = client.snapshot.agents

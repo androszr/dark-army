@@ -1,7 +1,7 @@
 import XCTest
 @testable import BobPanel
 
-/// The Delivery Lead on the Mac (`docs/delivery-lead.md`): its own place and
+/// The Delivery Agent on the Mac (`docs/delivery-lead.md`): its own place and
 /// strip, never counted as a Lead, and a section that decodes tolerantly.
 final class DeliveryLeadTests: XCTestCase {
     private var mission: MissionSection {

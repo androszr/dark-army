@@ -1370,7 +1370,7 @@ is the Mac panel's own loopback verb (desk token and Origin through
 
 `mission_tab_open` takes one **optional string `model`**, a bare Ollama tag (a non-string or one over 100 characters is a 400): Comm's + sends it for Local. It is honoured only while the Mac's own `mission_local_enabled` switch is on (retired 2026-12-20: the app no longer turns it on, so today it is always refused and the rail's Support Agents, the loopback-only `support_open`, is the local door), re-checked against the list Ollama itself reports under `_dispatch_lock`, and refused in words otherwise, never silently dropped; a paired bot's `model` is **dropped** in `_lan_run` by the verified sender and its tab opens on Claude. The `mission` section carries `local_offer` (`offered`, `model`, `label`, `suggested`, `caveat`) and each tab a `local_model`; they hold words and a tag, **no path, URL or key**.
 
-`delivery_open` opens the Delivery Lead's one conversation or finds it alive.
+`delivery_open` opens the Delivery Agent's one conversation or finds it alive.
 It reads no field, is on `LAN_ACTIONS` and `REMOTE_ACTIONS`, and is refused to
 the paired bot. The `factory` section is in `_OMITTABLE_SECTIONS` and rides
 both sealed `state` reads: words, counts and fix ids, **no path, commit or

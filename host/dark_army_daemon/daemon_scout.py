@@ -1,4 +1,4 @@
-"""Scout's day and his one verb: `BobDaemon` inherits `ScoutAgentMixin`
+"""The Scout Agent's day and his one verb: `BobDaemon` inherits `ScoutAgentMixin`
 (`docs/scout-agent.md`).
 
 Once a local day, after the person's hour, Dark Army reads his sources on the
@@ -38,7 +38,7 @@ TROUBLE_DAYS = 3
 _PERSON_STARTS: contextvars.ContextVar = contextvars.ContextVar(
     "scout_person_starts", default=frozenset())
 SET_FIELDS = ("on", "orders", "hour")
-SET_REFUSAL = "that is not one of Scout's settings"
+SET_REFUSAL = "that is not one of the Scout Agent's settings"
 
 
 class ScoutAgentMixin:
@@ -71,7 +71,7 @@ class ScoutAgentMixin:
                         paths.atomic_write_json, paths.SCOUT_AGENT_PATH,
                         data, 0o600))
             except OSError:
-                logger.warning("Scout's record not written", exc_info=True)
+                logger.warning("The Scout Agent's record not written", exc_info=True)
 
     # --- who he is -------------------------------------------------------------
 
@@ -93,7 +93,7 @@ class ScoutAgentMixin:
         return bool(session_id) and session_id in self._scout_session_ids()
 
     async def scout_open(self) -> tuple:
-        """The Scout row: his tab found or opened. The first opening turns the
+        """The Scout Agent row: his tab found or opened. The first opening turns the
         daily reading on, which the page then shows and can turn off."""
         ok, detail = await self.open_mission_tab(scout=True)
         state = self._scout_state()
@@ -135,7 +135,7 @@ class ScoutAgentMixin:
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.warning("Scout's watch failed", exc_info=True)
+                logger.warning("The Scout Agent's watch failed", exc_info=True)
             await asyncio.sleep(TICK_SECONDS)
 
     async def _scout_look(self, now: float) -> None:
@@ -166,7 +166,7 @@ class ScoutAgentMixin:
             await self._scout_collect(root, day, today, now)
         except Exception:
             day["line"] = "Today's reading could not be handed over."
-            logger.warning("Scout's round failed", exc_info=True)
+            logger.warning("The Scout Agent's round failed", exc_info=True)
         day.pop("collecting", None)
         await self._scout_save()
 
@@ -218,7 +218,7 @@ class ScoutAgentMixin:
         # Closed by the person while this waits, he stays closed.
         day["open"] = bool(self._delegate_pool(sa.TARGET))
         day["line"] = (f"{len(new)} new pieces from {looked} sources, waiting "
-                       f"for Scout.{trouble}")
+                       f"for the Scout Agent.{trouble}")
         self._scout_say(sa.daily_text(folder, len(new), looked,
                                       state["orders"]) + trouble)
 
@@ -261,12 +261,12 @@ class ScoutAgentMixin:
                     return
                 ok, detail = await self.open_mission_tab(scout=True)
                 if not ok:
-                    logger.info("Scout could not be opened (%s)", detail)
+                    logger.info("The Scout Agent could not be opened (%s)", detail)
                 return
             bob = self._chief_session_id()
             if not bob:
                 # Nobody is left to take the answer of an older hand-off, and
-                # only his pass ends one: it would keep Scout busy for good.
+                # only his pass ends one: it would keep the Scout Agent busy for good.
                 self._chief_state()["delegations"].pop(
                     entry["session_id"], None)
             if not self._delegate_free(entry, addressed=True):
@@ -287,7 +287,7 @@ class ScoutAgentMixin:
                 self._scout_turn = (entry["session_id"], before + 1)
                 await self._scout_save()
             else:
-                logger.info("a line for Scout waits (%s)", detail)
+                logger.info("a line for the Scout Agent waits (%s)", detail)
         finally:
             self._scout_saying = False
 
@@ -401,7 +401,7 @@ class ScoutAgentMixin:
             await self._scout_save()
 
     async def scout_stamp_for(self, session_id: str) -> str:
-        """Scout's stamp for a card filed by a run he caused, else `""`."""
+        """The Scout Agent's stamp for a card filed by a run he caused, else `""`."""
         if not session_id or self._board is None:
             return ""
         if self._is_scout_session(session_id):
@@ -456,7 +456,7 @@ class ScoutAgentMixin:
                 "drop_source": self._scout_drop_source}.get(
                     str(msg.get("action") or ""))
         if verb is None:
-            return {"ok": False, "detail": "that is not something Scout does"}
+            return {"ok": False, "detail": "that is not something the Scout Agent does"}
         # One at a time: two calls together never pass one bound twice.
         lock = self.__dict__.setdefault("_scout_verb_lock", asyncio.Lock())
         async with lock:

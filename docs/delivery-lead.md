@@ -1,4 +1,4 @@
-# The Delivery Lead
+# The Delivery Agent
 
 One standing agent that watches how work flows through Dark Army, finds the
 step that holds it up, and repairs small causes itself, outside the board and
@@ -53,7 +53,7 @@ The person talks to the Chief Agent only.
   still pass: an open permission prompt, a terminal still on its folder-trust
   question, and Ctrl-C, Escape and the arrow keys. Neither client draws a
   message box.
-- With no Delivery Lead open, a stuck step is told to the Chief Agent. Dark
+- With no Delivery Agent open, a stuck step is told to the Chief Agent. Dark
   Army never opens the tab itself: a press on its row or his hand-off does.
 
 `AskUserQuestion` and every channel verb but its own, `add_card`,
@@ -61,7 +61,7 @@ The person talks to the Chief Agent only.
 
 ## The repair lane
 
-**The switch** *Delivery Lead: puts its own fixes on main* (Settings,
+**The switch** *Delivery Agent: puts its own fixes on main* (Settings,
 preference `factory_fixes`) is off until the person turns it on. It is theirs
 alone: no hand-off presses it and no agent may propose it. Off, `start` is
 refused, a check under way stops before main moves, and a take back does not

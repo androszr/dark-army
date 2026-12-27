@@ -256,7 +256,7 @@ final class WindowFlowTests: XCTestCase {
         return nil
     }
 
-    /// With the Delivery Lead's tab chosen last, every kind of row and link
+    /// With the Delivery Agent's tab chosen last, every kind of row and link
     /// opens the session it names, whichever page it is pressed from.
     func testEveryPressOpensTheSessionItNames() throws {
         XCTAssertTrue(URLProtocol.registerClass(CensusProtocol.self))

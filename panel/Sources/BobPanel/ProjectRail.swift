@@ -122,23 +122,23 @@ enum ProjectRailRules {
         missionShown && isChief(selected, mission: mission)
     }
 
-    /// The live **Delivery Lead** tab, if one is open.
+    /// The live **Delivery Agent** tab, if one is open.
     static func deliveryTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.delivery && $0.alive }
     }
 
-    /// Whether the chosen tab is the Delivery Lead's.
+    /// Whether the chosen tab is the Delivery Agent's.
     static func isDelivery(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
         return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.delivery }
     }
 
-    /// The live **Scout** tab, if one is open.
+    /// The live **Scout Agent** tab, if one is open.
     static func scoutTab(in mission: MissionSection) -> MissionTab? {
         mission.tabs.first { $0.scout && $0.alive }
     }
 
-    /// Whether the chosen tab is Scout's.
+    /// Whether the chosen tab is the Scout Agent's.
     static func isScout(_ selected: String, mission: MissionSection) -> Bool {
         let id = MissionTabRules.selection(selected, tabs: mission.tabs)
         return !id.isEmpty && mission.tabs.contains { $0.id == id && $0.scout }

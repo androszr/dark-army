@@ -1,4 +1,4 @@
-"""The Delivery Lead's repair lane end to end (`daemon_factory_fix.py`).
+"""The Delivery Agent's repair lane end to end (`daemon_factory_fix.py`).
 
 Real git repositories under `tmp_path`, a real `BoardStore`, a stubbed spawner
 whose reader answers through `answer_card_by_session`, and a stubbed landing

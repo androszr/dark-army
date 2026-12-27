@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The **Delivery Lead** on the phone (`docs/delivery-lead.md`): one row at
+/// The **Delivery Agent** on the phone (`docs/delivery-lead.md`): one row at
 /// the top of Agents, and its conversation, which the person only reads.
 /// Anything for it goes through the Chief Agent.
 enum DeliveryLead {
-    static let title = "Delivery Lead"
+    static let title = "Delivery Agent"
     /// What its row in Agents is known by, open or not: never a tab id.
     static let rowTab = "delivery-lead"
     static let symbol = "gauge.with.needle"
@@ -14,9 +14,9 @@ enum DeliveryLead {
     static let watching = "Watches and proposes. Its own fixes on main are switched off on the Mac."
     static let noFixes = "No fixes yet."
     static let unread = "The Mac has not measured the work yet."
-    static let older = "This Mac's Dark Army has no Delivery Lead yet."
+    static let older = "This Mac's Dark Army has no Delivery Agent yet."
     static let starting = "Opening it on the Mac…"
-    static let start = "Open the Delivery Lead"
+    static let start = "Open the Delivery Agent"
     static let shownFixes = 3
 
     /// The Agents row's second line: the slowest step while there is one.

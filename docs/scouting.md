@@ -175,8 +175,8 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 
 ## The pages
 
-The Mac's Scouting page is the list in Scout's place (`ScoutPlace`; `ScoutingPane`,
-`ScoutingPageState`): the add line on top, Scout's day, pending rows with a button to their card, then each
+The Mac's Scouting page is the list in the Scout Agent's place (`ScoutPlace`; `ScoutingPane`,
+`ScoutingPageState`): the add line on top, the Scout Agent's day, pending rows with a button to their card, then each
 source's ideas. **⌘V anywhere on the page** fills the add line with a web address while nothing else has the caret;
 Return adds, because adding starts an agent. The toolbar's search narrows ideas by title and summary and never
 unticks one. **A floating bar** stands at the bottom while something is ticked (`ScoutingPane.barRoom` is kept under
@@ -238,7 +238,7 @@ daemon (`analytics/events.md`, *Scouting*); never a link, a title or a key.
 `panel_screen_viewed`'s `screen` gains `scouting`, and `leave_scouting` is a
 shortcut (`PanelUsageRules.swift` and `panel_analytics.py` move together).
 
-Scout, the standing agent who reads his sources every day and sits beside this
+The Scout Agent, the standing agent who reads his sources every day and sits beside this
 list, is `docs/scout-agent.md`. His day is a folder of the same shape
 (`<day>-scouting-daily`) whose ideas each name their own `url`, `source_title`
 and `bar` (`must` or `nice`); an idea's card then names that link as its source.

@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// The **Delivery Lead** on the Mac (`docs/delivery-lead.md`): its row under
+/// The **Delivery Agent** on the Mac (`docs/delivery-lead.md`): its row under
 /// Agents, and its conversation, which the person only reads. Anything for it
 /// goes through the Chief Agent.
 enum DeliveryLead {
-    static let title = "Delivery Lead"
+    static let title = "Delivery Agent"
     static let symbol = "gauge.with.needle"
-    static let refusedNote = "Dark Army refused to open the Delivery Lead."
+    static let refusedNote = "Dark Army refused to open the Delivery Agent."
     static let readOnly = "You only read here. The Chief Agent passes messages on, and brings you its questions."
     static let ask = "Ask the Chief Agent"
     static let watching = "Watches and proposes. Its own fixes on main are switched off in Settings."

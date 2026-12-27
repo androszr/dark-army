@@ -1214,7 +1214,7 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above. The Delivery Lead's questions are his to settle, never
+its Lead first*, above. The Delivery Agent's questions are his to settle, never
 filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
 whom*).
 
@@ -1336,7 +1336,7 @@ prompt keeps its name.
     tile. An In progress card whose agent has gone is an amber tile with
     **Restart** (armed, a second press within four seconds confirms; it is
     `BoardState.startCard`, guards and all).
-  - **One press opens the agent**: a Lead, Support, Scout or Delivery Lead tab
+  - **One press opens the agent**: a Lead, Support, Scout Agent or Delivery Agent tab
     as its mission tab, any other in the middle. `⌗` opens its card; `↗` (every tile whose row is
     `isJumpable`) is the process table's own jump, and on a Lead or Support
     tab it lands on that tab's terminal view. A refused jump says why on the

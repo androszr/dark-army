@@ -101,7 +101,7 @@ PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
 FACTORY_FIXES_REFUSAL = (
-    "only the person may turn the Delivery Lead's own fixes on or off")
+    "only the person may turn the Delivery Agent's own fixes on or off")
 FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.

@@ -39,7 +39,7 @@ final class ScoutingPageState: ObservableObject {
     /// Scouted pages whose ideas are shown. Every page starts folded each
     /// time the page is entered and opens on a click on its heading.
     @Published var openSources: Set<String> = []
-    /// Scout's newest day was unfolded once since the page was entered.
+    /// The Scout Agent's newest day was unfolded once since the page was entered.
     var dayShown = false
     @Published var readAt: Date?
     @Published var loading = false
@@ -112,7 +112,7 @@ final class ScoutingPageState: ObservableObject {
         return (readAt, loading, failed)
     }
 
-    /// Unfold Scout's newest day once per visit.
+    /// Unfold the Scout Agent's newest day once per visit.
     func showNewestDay() {
         guard !dayShown, let day = list.sources.first(where: { $0.id.hasSuffix("-scouting-daily") })
         else { return }

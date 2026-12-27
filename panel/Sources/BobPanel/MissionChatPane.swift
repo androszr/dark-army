@@ -589,7 +589,7 @@ struct MissionChatPane: View {
     /// place of the plain ask card, so a dialog is answered from the chat
     /// itself. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
-    /// Set for a conversation the person only reads (the Delivery Lead's):
+    /// Set for a conversation the person only reads (the Delivery Agent's):
     /// in place of the message box, one line and this press.
     var onAskChief: (() -> Void)? = nil
 

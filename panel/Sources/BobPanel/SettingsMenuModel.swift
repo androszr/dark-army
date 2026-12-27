@@ -550,9 +550,9 @@ enum SettingsMenuModel {
                 + "Nothing is pushed. Only you can change this."))
 
         out.append(toggle(
-            "Delivery Lead: puts its own fixes on main",
+            "Delivery Agent: puts its own fixes on main",
             action: "set_factory_fixes", isOn: s.factoryFixes,
-            tooltip: "The Delivery Lead may build small repairs that shorten "
+            tooltip: "The Delivery Agent may build small repairs that shorten "
                 + "waits, with no card and no Review & merge: one at a time, "
                 + "three tries a day. Every test runs and a second agent reads "
                 + "it first. Nothing is pushed, and each one can be taken "

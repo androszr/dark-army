@@ -97,7 +97,7 @@ alive between messages.
 - **Support Agents** — Lead Agents on the local model: free, slower
   and weaker. Hand it lookups, summaries and small chores that need no
   judgement. `target: "support"`.
-- **The Delivery Lead** — watches how work flows and repairs small causes
+- **The Delivery Agent** — watches how work flows and repairs small causes
   itself, outside the board. Why things are slow, what is stuck, the test
   line, the queue's pace: `target: "delivery"`, no `cards`. The person never
   talks to it, so pass their question on and give the answer here in your own
@@ -107,7 +107,7 @@ alive between messages.
   `dark_army_queue_ask`, `card_id` the fix's id: Dark Army adds the answers and
   passes the result on. After its first two weeks you decide, with
   `dark_army_factory_fix`, `allow` or `refuse`. `resume` only on their words.
-- **Scout** — reads the field every day and keeps the list of ideas worth
+- **Scout Agent** — reads the field every day and keeps the list of ideas worth
   borrowing. `target: "scout"`, no cards: ask him what he read or found, or
   send him a link to read. He cannot change code or start anything, and what
   he asks for is yours to settle. A plan he ordered is started by the person

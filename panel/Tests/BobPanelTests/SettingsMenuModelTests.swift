@@ -159,7 +159,7 @@ final class SettingsMenuModelTests: XCTestCase {
             "Dark Army may start sessions",
             "The Chief Agent may rebuild and restart Dark Army",
             "Fast track: a Lead makes small changes on main",
-            "Delivery Lead: puts its own fixes on main",
+            "Delivery Agent: puts its own fixes on main",
             "Pipeline",
             "Model router",
             "Local model",

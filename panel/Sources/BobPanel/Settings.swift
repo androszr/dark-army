@@ -77,7 +77,7 @@ extension DaemonClient {
         /// Whether a Lead may plan, make and commit a small change on main
         /// in one run. Off unless the daemon says otherwise.
         var fastTrack = false
-        /// Whether the Delivery Lead may put its own checked repairs on main.
+        /// Whether the Delivery Agent may put its own checked repairs on main.
         /// Off unless the daemon says otherwise.
         var factoryFixes = false
         /// The repo-economy switches: learned command facts, the stuck-turn

@@ -275,7 +275,7 @@ An outside push-to-talk shortcut set to ⌥⌘ and a digit would fire here too.
   the seven views (⌘1…⌘7), the waiting list and the five agent places;
   the Map, the column, the sidebar and the sheet; the projects (⌃1…⌃9,
   All, More projects… ⇧⌘O); every agent row; the Lead Agents, the Chief
-  Agent, the Delivery Lead, Support Agents and Scout by name, each opening
+  Agent, the Delivery Agent, Support Agents and the Scout Agent by name, each opening
   its own conversation (`Action.conversation`); every card (opened in
   the card window, `openEditor`); and Settings and its nine sections (the
   `.panelOpenSettings` post carries the section). Every word of the query
@@ -748,7 +748,7 @@ toolbar's switch (`docs/context-panel.md`, *Comm talks to Lead Agents*). Only an
 conversation ends. This cannot be undone.* (a confirmation dialog on the phone). Its menu: *Rename…*, *Reset name*, *Chat*, *Terminal*, *Close terminal…*. End confirms
 inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
 handle; Send goes to the chosen tab.
-**The Delivery Lead** has one tab and its own row under Agents
+**The Delivery Agent** has one tab and its own row under Agents
 (`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
 conversation stand the steps of the work (`DeliveryStrip`, the `factory`
 section), below it **Ask the Chief Agent** (`DeliveryFoot`).

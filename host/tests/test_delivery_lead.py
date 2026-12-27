@@ -1,4 +1,4 @@
-"""The Delivery Lead's tab (`delivery.py`, `daemon_factory.py`): one of it,
+"""The Delivery Agent's tab (`delivery.py`, `daemon_factory.py`): one of it,
 its own grant, read-only for the person, and its line to the Chief Agent."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import pytest
 
 from dark_army_daemon import (api_server, channel_server, chief,
                               daemon_factory, delivery, factory_flow as flow,
-                              setting_asks)
+                              scout_agent, setting_asks)
 from tests.test_chief_agent import _pool
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     _close_all, _enrol, _real_spawn, checkout, daemon)
@@ -45,7 +45,7 @@ async def test_it_opens_once_with_its_own_brief_and_grant(
         argv = opened[-1]["argv"]
         assert argv[-1] == delivery.OPENING_PROMPT
         assert argv[argv.index("--agent") + 1] == delivery.AGENT_NAME
-        assert argv[argv.index("--name") + 1] == "Delivery Lead"
+        assert argv[argv.index("--name") + 1] == "Delivery Agent"
         snap = d.mission_snapshot()
         entry = next(t for t in snap["tabs"] if t["id"] == tab)
         assert entry["delivery"] is True
@@ -181,8 +181,28 @@ async def test_a_hand_off_opens_it_when_it_is_not_running(
 
 
 def test_the_words_of_a_hand_off_name_it():
-    assert chief.who_of("delivery", "x") == "the Delivery Lead"
+    assert chief.who_of("delivery", "x") == "the Delivery Agent"
     assert "Lead Agents" not in chief.delegation_text("delivery", "hi")
+
+
+def test_a_conversation_begun_under_an_old_name_wears_the_new_one(
+        daemon, tmp_path):  # noqa: F811
+    """An older Dark Army saved the tab's name and typed the opening."""
+    d, _ = daemon
+    for who, old, name in ((delivery, "Delivery Lead", d._delivery_row_name),
+                           (scout_agent, "Scout", None)):
+        flag = {who.TARGET: True}
+        assert d._mission_tab_name({"name": old, **flag}) == who.TAB_NAME
+        assert d._mission_tab_name({"name": "Mine", **flag}) == "Mine"
+        assert d._mission_tab_name({"name": old}) == old
+        for n, intro in enumerate((who.OPENING_INTRO, *who.LEGACY_INTROS)):
+            path = tmp_path / f"{who.TARGET}-{n}.jsonl"
+            path.write_text(json.dumps({"type": "user", "message": {
+                "role": "user", "content": intro + ", then wait."}}) + "\n")
+            row = (name("sid", str(path)) if name
+                   else d._scout_row_name(str(path)))
+            assert row == who.READY_NAME
+    assert delivery.is_ours(delivery.LEGACY_INTROS[0] + ", then")
 
 
 @pytest.mark.asyncio

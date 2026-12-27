@@ -1,4 +1,4 @@
-"""The Delivery Lead: who it is, what it may use and what is typed to it.
+"""The Delivery Agent: who it is, what it may use and what is typed to it.
 
 A standing agent beside the Chief Agent (`chief.py`). It watches how work
 flows through Dark Army (`factory_flow.py`), explains the worst step and
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import channel_server, mission
 
-NAME = "Delivery Lead"
+NAME = "Delivery Agent"
 TAB_NAME = NAME
 DISPLAY_NAME = NAME
 AGENT_NAME = "dark-army-delivery-lead"
@@ -25,9 +25,9 @@ BRIEF_RELPATH = "docs/delivery-lead-brief.md"
 #: The hand-off target (`chief.DELEGATES`) and the tab's flag on the record.
 TARGET = "delivery"
 #: How Dark Army's lines name it in a sentence.
-WHO = "the Delivery Lead"
+WHO = "the Delivery Agent"
 
-READY_NAME = "Delivery Lead - Ready"
+READY_NAME = "Delivery Agent - Ready"
 TITLE_PREFIX = "[Delivery]: "
 
 FIX_TOOL = "mcp__%s__%s" % (channel_server.CURRENT_NAME,
@@ -45,7 +45,11 @@ DISALLOWED_TOOLS = ("AskUserQuestion",) + tuple(
     f"mcp__{name}__{channel_server.tool_name(verb, name)}"
     for name in channel_server.NAMES for verb in _DENIED_VERBS)
 
-OPENING_INTRO = "Introduce yourself as the Delivery Lead in one line"
+OPENING_INTRO = "Introduce yourself as the Delivery Agent in one line"
+#: What an older Dark Army called it: a tab saved then, and the opening of a
+#: conversation begun then.
+LEGACY_NAMES = ("Delivery Lead",)
+LEGACY_INTROS = ("Introduce yourself as the Delivery Lead in one line",)
 OPENING_PROMPT = (
     OPENING_INTRO + ", then read the factory figures and say in at most five "
     "short lines which step holds work up most and what you would look at "
@@ -58,9 +62,9 @@ REOPEN_PROMPT = (
 
 #: Why a reply or a typed line from the person is turned away.
 READ_ONLY_REFUSAL = (
-    "The Delivery Lead only takes messages from the Chief Agent. Ask him, "
+    "The Delivery Agent only takes messages from the Chief Agent. Ask him, "
     "and he passes it on.")
-ONLY_REFUSAL = "only the Delivery Lead may do that"
+ONLY_REFUSAL = "only the Delivery Agent may do that"
 
 
 def allowed_tools(root, _projects=()) -> tuple:
@@ -101,7 +105,7 @@ def row_name(request: str, generated: str = "") -> str:
 
 def is_ours(text) -> bool:
     """Whether a turn is one of Dark Army's own openings."""
-    return str(text or "").startswith(OPENING_INTRO)
+    return str(text or "").startswith((OPENING_INTRO, *LEGACY_INTROS))
 
 
 # --- what Dark Army types to it ----------------------------------------------

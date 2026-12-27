@@ -1432,11 +1432,11 @@ list and the body are the sealed `plans` / `plan` reads
 (`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
-## The Delivery Lead is read, never written to
+## The Delivery Agent is read, never written to
 
-A **Delivery Lead** row stands last among the Leads in Agents, open or not, and
+A **Delivery Agent** row stands last among the Leads in Agents, open or not, and
 under *Waiting for you* while it asks (`FleetView.swift`, `DeliveryLeadView.swift`),
-its second line the slowest step of the work. It opens the Delivery Lead's own
+its second line the slowest step of the work. It opens the Delivery Agent's own
 page: the `factory` section's steps and newest fixes in the Mac's own words,
 then its conversation (`CommChatView`), and where a message field would stand,
 **Ask the Chief Agent**, which goes to his tab. Opening the page posts

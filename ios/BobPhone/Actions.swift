@@ -149,7 +149,7 @@ enum PhoneActions {
     /// the Chief Agent, or finds him alive. No field is read.
     static let chiefOpen = "chief_open"
     /// Route: `BobDaemon.open_mission_tab(delivery=True)` — the Agents row
-    /// opens the Delivery Lead, or finds it alive. No field is read.
+    /// opens the Delivery Agent, or finds it alive. No field is read.
     static let deliveryOpen = "delivery_open"
     /// Route: `BobDaemon.chief_queue_answer` — answer one queued question
     /// (`id` plus `option` or `text`) or a whole group (`group`). A person's

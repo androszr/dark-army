@@ -167,7 +167,7 @@ enum WindowCommands {
         Row(command: .go(.chief), title: "Chief Agent",
             keys: [.command("c", shift: true)], menu: .go, group: .agents,
             analytics: "go_chief"),
-        Row(command: .go(.delivery), title: "Delivery Lead",
+        Row(command: .go(.delivery), title: "Delivery Agent",
             keys: [.command("d", shift: true)], menu: .go, group: .agents,
             analytics: "go_delivery"),
         Row(command: .go(.leads), title: "Lead Agents",
@@ -176,7 +176,7 @@ enum WindowCommands {
         Row(command: .go(.support), title: "Support Agents",
             keys: [.command("u", shift: true)], menu: .go, group: .agents,
             analytics: "go_support"),
-        Row(command: .go(.scout), title: "Scout",
+        Row(command: .go(.scout), title: "Scout Agent",
             keys: [.command("s", shift: true)], menu: .go, group: .agents,
             analytics: "go_scout"),
     ]

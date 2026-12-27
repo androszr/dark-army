@@ -1,6 +1,6 @@
-# Scout
+# Scout Agent
 
-Scout is a standing agent beside the Chief Agent. Once a day Dark Army collects
+The Scout Agent is a standing agent beside the Chief Agent. Once a day Dark Army collects
 what is new on his sources, he reads the best of it, compares it with what Dark
 Army has and writes a short brief. Built 26 Dec 2026
 (`plans/2026-12-26-scout-agent.md`). Code: `scout_sources.py` (the list, the
@@ -100,11 +100,11 @@ first opens him, which turns the daily reading on), `orders`, `hour`, `sources`,
 
 ## Where he is seen
 
-The Mac's sidebar has **Scout** under Agents, after the Chief Agent. The place
+The Mac's sidebar has **Scout Agent** under Agents, after the Chief Agent. The place
 holds his conversation and, beside it, the Scouting list with his day, his
 switches and his sources above it. The old Scouting row under More is gone; its
 page is this one. `scout_open` and `scout_set` are desk only. On the phone his
-open tab stands with the other conversations, named Scout, and his ideas are in
+open tab stands with the other conversations, named Scout Agent, and his ideas are in
 **Ideas to borrow**.
 
 ## Counted

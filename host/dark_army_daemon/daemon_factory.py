@@ -1,13 +1,13 @@
-"""The factory watch and the line to the Delivery Lead.
+"""The factory watch and the line to the Delivery Agent.
 
 `FactoryMixin` is inherited by `BobDaemon`. Once a minute it reads how work
 flows (`factory_flow.py`: the test line's record, the board, what waits for a
 restart), publishes the `factory` section when a drawn line changed, and tells
 somebody once a step has stayed the worst one. Reading costs no agent anything.
 
-It types into one terminal only: the Delivery Lead's own, through the hand-off
+It types into one terminal only: the Delivery Agent's own, through the hand-off
 path the Chief Agent's messages take (`_delegate_send`), so its report comes
-back to him. With no Delivery Lead open the line goes to the Chief Agent. It
+back to him. With no Delivery Agent open the line goes to the Chief Agent. It
 opens no session (`docs/delivery-lead.md`).
 """
 
@@ -209,7 +209,7 @@ class FactoryMixin:
         if self._delegate_pool(delivery.TARGET):
             self._delivery_say(delivery.bottleneck_text(line))
         elif self._chief_session_id():
-            self._chief_note(f"\u26a0 {line} The Delivery Lead is not open; "
+            self._chief_note(f"\u26a0 {line} The Delivery Agent is not open; "
                              "hand it this with dark_army_delegate, target "
                              "delivery.")
             self._chief_nudge()
@@ -280,7 +280,7 @@ class FactoryMixin:
                 if lines and lines[0][:self.MAX_REPLY_CHARS] == text:
                     lines.pop(0)
             else:
-                logger.info("a line for the Delivery Lead waits (%s)", detail)
+                logger.info("a line for the Delivery Agent waits (%s)", detail)
         finally:
             self._delivery_saying = False
 

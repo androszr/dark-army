@@ -66,7 +66,7 @@ enum ChiefTeamRules {
     static let restartQuestion = "Really restart?"
 
     /// The Leads in order: the main tab, then every extra tab that is
-    /// neither his own, a Support Agent's nor Scout's. `("main", id)` for the main tab.
+    /// neither his own, a Support Agent's nor the Scout Agent's. `("main", id)` for the main tab.
     static func leads(mission: MissionSection) -> [(tabId: String, sessionId: String)] {
         var out: [(tabId: String, sessionId: String)] = [("main", mission.sessionId)]
         for tab in mission.tabs

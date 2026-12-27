@@ -559,7 +559,7 @@ async def test_the_delivery_leads_switch_is_the_persons_alone(
     _lead_on_handoff(d, monkeypatch)
     monkeypatch.setattr(d, "_setting_inventory_entries", lambda: [{
         "id": "toggle:set_factory_fixes", "section": "board",
-        "title": "Delivery Lead", "kind": "toggle", "crumb": ""}])
+        "title": "Delivery Agent", "kind": "toggle", "crumb": ""}])
     ok, detail, _ = await d.handoff_action("lead-main", "setting", {
         "row": "toggle:set_factory_fixes", "persons_word": word, "on": True})
     assert not ok and detail == hv.FACTORY_FIXES_REFUSAL

@@ -46,7 +46,7 @@ struct ScoutingPane: View {
     let link: WindowLink
     /// False draws what the state holds and reads nothing (a picture).
     var reads = true
-    /// Something else on this page's place has the caret: Scout's terminal.
+    /// Something else on this page's place has the caret: the Scout Agent's terminal.
     var caretElsewhere: () -> Bool = { false }
     var onInputFocus: (Bool) -> Void = { _ in }
     var onSearchChange: () -> Void = {}
