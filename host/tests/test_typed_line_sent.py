@@ -148,10 +148,14 @@ async def test_a_stall_still_sends_the_line_once(tmp_path, route, length,
 @pytest.mark.asyncio
 async def test_a_stall_on_a_message_of_several_lines(tmp_path):
     line = "\n".join(_line(120) for _ in range(5))
+    # Tabs go out as four spaces: Claude Code draws one so but moves its
+    # cursor by one, and every later piece lands early.
+    tabbed = line.replace(" ", "\t", 2)
+    line = line.replace(" ", "    ", 2)
     async with _box(tmp_path, "--stall-after", "256",
                     "--stall", "0.6") as box:
         d = box.daemon()
-        assert await _type(d, box, "terminal", line) == (True, "")
+        assert await _type(d, box, "terminal", tabbed) == (True, "")
         assert _submitted(box.log) == [line]
 
 

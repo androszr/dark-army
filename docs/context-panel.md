@@ -733,7 +733,10 @@ General ▸ *Classic look*; `panel-window-contract.md`, *Classic look*). The ter
 runs underneath; the chat reads the journal (`GET /api/conversation`) about
 every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
-else every four, only while shown, and sends on `terminal_input`. A dialog is answered in the chat by
+else every four, only while shown, and sends on `terminal_input`. A sent
+bubble leaves once the journal holds its words, or once the page names them
+in `received` (the Mac's prompt hook came) and holds a person's turn written
+since the press, or they were a slash command (`CommChat.arrived`). A dialog is answered in the chat by
 `StdoutPane`'s bars (`messageHidden`); a *raw terminal* / *chat* button
 flips the view (an agent's, per session), never the setting. The field is the
 cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is

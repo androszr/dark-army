@@ -44,6 +44,8 @@ struct CommChatLog: Equatable {
     /// The work card's reading (`WorkInHand`): memory only, stored only when
     /// its revision or its minute moved.
     var work: WorkInHandReading?
+    /// The typed lines the Mac says arrived (`CommChat.arrived`).
+    var received: [CommChat.Received] = []
 }
 
 /// The chat's memory, per session, for the life of the panel: switching
@@ -110,6 +112,7 @@ final class CommChatFeed: ObservableObject {
                 log.work = nil
             }
             log.work = WorkInHand.merged(page.work, into: log.work)
+            log.received = page.received
             log.key = page.key
             log.total = page.total
             let known = Set(log.turns.map(\.seq))
@@ -216,7 +219,8 @@ final class CommChatFeed: ObservableObject {
 
     func pending(_ session: String) -> [CommChat.Echo] {
         CommChat.pending(echoes[session] ?? [], turns: log(session).turns,
-                         now: Date().timeIntervalSince1970)
+                         now: Date().timeIntervalSince1970,
+                         received: log(session).received)
     }
 
     func addEcho(_ echo: CommChat.Echo, session: String) {
@@ -237,7 +241,8 @@ final class CommChatFeed: ObservableObject {
     func prune(_ session: String) {
         guard let list = echoes[session] else { return }
         let kept = CommChat.pending(list, turns: log(session).turns,
-                                    now: Date().timeIntervalSince1970)
+                                    now: Date().timeIntervalSince1970,
+                                    received: log(session).received)
         if kept != list { echoes[session] = kept }
     }
 }
@@ -254,6 +259,7 @@ struct CommChatPage {
     var more = false
     var reason = ""
     var work: WorkInHandPayload?
+    var received: [CommChat.Received] = []
     /// Where the journal ends now. A long journal's first page stops well
     /// short of it, so `nextSeq` alone would call old turns new.
     var end: Int { max(nextSeq, total) }
@@ -267,6 +273,10 @@ struct CommChatPage {
         more = json["more"] as? Bool ?? false
         reason = json["reason"] as? String ?? ""
         work = WorkInHand.payload(fromJSON: json["work"])
+        received = (json["received"] as? [[String: Any]] ?? []).map { r in
+            CommChat.Received(text: r["text"] as? String ?? "",
+                              at: (r["at"] as? NSNumber)?.doubleValue ?? 0)
+        }
         let raw = json["turns"] as? [[String: Any]] ?? []
         turns = raw.map { t in
             CommChat.Turn(seq: (t["seq"] as? NSNumber)?.intValue ?? 0,

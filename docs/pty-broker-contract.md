@@ -363,8 +363,10 @@ only: raw desk keys never wait). Pinned by `test_typed_line_sent.py` (with a
 stand-in box that stalls, `tests/fixtures/stalling_box.py`, and opt-in cases
 on a real CLI, `DARK_ARMY_REAL_CLAUDE=1`) and `test_terminal_line_enter.py`.
 
-*The words.* Pieces of `PTY_WRITE_CHUNK` (256); a `send_text` line holding a
-tab stays one write, and a leading Ctrl-U stays on the first piece. After each
+*The words.* A tab is typed as four spaces (`typed_line.spell_tabs`): Claude
+Code 2.1.352 draws an unfenced tab as four but moves its cursor by one, so the
+pieces after it land early and the message arrives reordered. Pieces of
+`PTY_WRITE_CHUNK` (256); a leading Ctrl-U stays on the first piece. After each
 piece it looks every 20 ms until the box shows the words so far. A box that is
 empty or shows an earlier point is a program behind: after `BEHIND_SECONDS`
 (5) over the line, no Enter and the busy refusal. A box showing anything else,

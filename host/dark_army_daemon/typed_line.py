@@ -136,6 +136,14 @@ class Port:
 RECORDS: dict = {}
 
 
+def spell_tabs(text: str) -> str:
+    """A tab as the four spaces Claude Code draws for it. Typed as a tab,
+    outside a bracketed paste, it moves that cursor by one only, so every
+    later piece lands three characters early per tab and the end of the
+    tab's own piece is left at the end of the message."""
+    return text.replace("\t", "    ")
+
+
 def clean(text: str) -> str:
     return "".join(c for c in str(text or "")
                    if c == "\n" or (c >= " " and c != "\x7f"))
@@ -350,10 +358,10 @@ async def _look(port: Port, line: Line, held: bool) -> str:
 async def put(port: Port, text: str, line: Optional[Line], *, chunk: int,
               gap: float, enter_gap: float,
               still_clear: Optional[Callable[[], bool]] = None,
-              whole: bool = False, drain_enter: bool = True,
+              drain_enter: bool = True,
               entered: Optional[Callable[[], None]] = None) -> str:
     """Type `text` and Enter, under the handle's lock. `line` is the record of
-    the words (None for a bare Enter); `whole` keeps the text in one write.
+    the words (None for a bare Enter). Tabs go out as spaces (`spell_tabs`).
     `still_clear` is asked after the pause and right before the Enter, and
     the answer hint there and before the first byte. `entered` is called as
     soon as the first Enter is written."""
@@ -369,8 +377,8 @@ async def put(port: Port, text: str, line: Optional[Line], *, chunk: int,
             port.done(old, CLEARED if old.clearing else TAKEN)
         line.state = TYPING
         RECORDS[line.handle] = line
-    pieces = ([text] if whole else
-              [text[i:i + chunk] for i in range(0, len(text), chunk)])
+    text = spell_tabs(text)
+    pieces = [text[i:i + chunk] for i in range(0, len(text), chunk)]
     failed = await _type(port, pieces, look, gap)
     if failed:
         return _settle(port, line, failed)

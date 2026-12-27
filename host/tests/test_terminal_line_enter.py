@@ -190,6 +190,11 @@ def test_a_submitted_line_is_never_typed_again(tmp_path, monkeypatch):
     asyncio.run(run())
     assert retyped == []
     assert "s-1" not in d._typed_unconfirmed
+    # The chat is told which line arrived, so its bubble can leave.
+    assert [r["text"] for r in d._typed_received["s-1"]] == ["hello"]
+    d._arm_typed_line("s-1", "not mine", False)
+    _hook(d, "dismiss", "UserPromptSubmit", machine_prompt=True)
+    assert [r["text"] for r in d._typed_received["s-1"]] == ["hello"]
 
 
 def test_a_retyped_line_lost_again_is_not_typed_a_third_time(tmp_path, monkeypatch):

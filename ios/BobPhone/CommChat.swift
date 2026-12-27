@@ -531,6 +531,13 @@ enum CommChat {
         var refusal: String = ""
     }
 
+    /// A typed line the Mac says the agent was handed (`received` on the
+    /// conversation page: its prompt hook came).
+    struct Received: Equatable {
+        var text: String
+        var at: Double
+    }
+
     static let sendingMark = "sending…"
     static let takenMark = "sent"
     /// How long an echo waits for its turn before it is dropped.
@@ -556,13 +563,25 @@ enum CommChat {
         return false
     }
 
-    /// The echoes still to draw: not landed, and not older than
+    /// Named as received after the press, and the journal has moved on to
+    /// hold it: a person's turn written since, whatever its words, or a slash
+    /// command, which leaves none. A line still queued has no such turn.
+    static func arrived(_ echo: Echo, turns: [Turn], received: [Received]) -> Bool {
+        let want = normalised(echo.text)
+        guard received.contains(where: { $0.at >= echo.sentAt && normalised($0.text) == want })
+        else { return false }
+        return want.hasPrefix("/") || turns.contains { $0.kind == "user" && $0.ts >= echo.sentAt }
+    }
+
+    /// The echoes still to draw: not landed or arrived, and not older than
     /// `echoLifetime` unless refused (a refusal stays until the next send).
-    static func pending(_ echoes: [Echo], turns: [Turn], now: Double) -> [Echo] {
+    static func pending(_ echoes: [Echo], turns: [Turn], now: Double,
+                        received: [Received] = []) -> [Echo] {
         echoes.filter { echo in
             if !echo.refusal.isEmpty { return true }
             if now - echo.sentAt >= echoLifetime { return false }
             return !landed(echo, turns: turns)
+                && !arrived(echo, turns: turns, received: received)
         }
     }
 

@@ -393,5 +393,21 @@ final class ChatPicturesTests: XCTestCase {
         let echo = CommChat.Echo(id: "1", text: path + " when?", sentAt: 100)
         let turns = [CommChat.Turn(seq: 3, kind: "user", ts: 101, text: path + " when?")]
         XCTAssertTrue(CommChat.pending([echo], turns: turns, now: 102).isEmpty)
+
+        // The Mac's own word that the line arrived, read off the page: the
+        // bubble leaves once a person's turn holds it, whatever its words.
+        let got = CommChatPage(json: ["received": [["text": path + " when?", "at": 101]]]).received
+        let altered = [CommChat.Turn(seq: 3, kind: "user", ts: 101, text: "when?h")]
+        XCTAssertTrue(CommChat.pending([echo], turns: altered, now: 102, received: got).isEmpty)
+        // Still queued (no turn yet), never received, or refused: it stays.
+        XCTAssertEqual(CommChat.pending([echo], turns: [], now: 102, received: got), [echo])
+        XCTAssertEqual(CommChat.pending([echo], turns: altered, now: 102), [echo])
+        var refused = echo
+        refused.refusal = "no"
+        XCTAssertEqual(CommChat.pending([refused], turns: altered, now: 102, received: got), [refused])
+        // A slash command leaves no person's turn at all.
+        let command = CommChat.Echo(id: "2", text: "/review", sentAt: 100)
+        let ran = [CommChat.Received(text: "/review", at: 101)]
+        XCTAssertTrue(CommChat.pending([command], turns: [], now: 102, received: ran).isEmpty)
     }
 }
