@@ -26,18 +26,6 @@ enum PanelMetrics {
 
     static let sectionHeader: CGFloat = 27
 
-    /// One line of the htop table, every field single-line. **Only the
-    /// estimate** before a list reports its own height — `PanelView.tableHeight`
-    /// and `processViewportHeight(count:measured:)` both replace it with the
-    /// measurement as soon as one lands. It is deliberately not the drawn
-    /// figure (the 16pt chip slot over 5pt either side draws 26pt): sizing a
-    /// viewport from this constant is what once cut the last row mid-line.
-    static let processRow: CGFloat = 24
-    /// How many items a rail list shows before it scrolls. Shared by the
-    /// process table and the pipeline lists so the four rail sections
-    /// show the same number of rows. 7.5 peeks the next item; it was 3.5,
-    /// which left the rail mostly empty under a fleet of nine.
-    static let railVisibleItems: CGFloat = 7.5
     /// One caption line under the project tabs.
     static let projectFacts: CGFloat = 22
     /// The Comm tab's terminal column, overlaid on the wide pane's trailing
