@@ -541,16 +541,19 @@ def pytest_configure(config):
     and `tests/slow_tier.py`, the `slow` marker's registry and
     its spawn guard — a plugin module of its own, so its
     `pytest_collection_modifyitems` never shares a name with one here.
+    `tests/budget_watch.py` judges a whole run against the test budget.
     `tests/line_record.py`, the opt-in line recorder, is imported and
     registered only when `DARK_ARMY_LINE_RECORD` names a folder.
     (`test_conftest_dock.py` calls this with no config: the Dock half only.)
     """
-    from tests import guard_tier, slow_tier
+    from tests import budget_watch, guard_tier, slow_tier
     plugins = getattr(config, "pluginmanager", None)
     if plugins is not None and not plugins.is_registered(slow_tier):
         plugins.register(slow_tier, "dark-army-slow-tier")
     if plugins is not None and not plugins.is_registered(guard_tier):
         plugins.register(guard_tier, "dark-army-guard-tier")
+    if plugins is not None and not plugins.is_registered(budget_watch):
+        plugins.register(budget_watch, "dark-army-budget-plugin")
     if plugins is not None and os.environ.get("DARK_ARMY_LINE_RECORD"):
         from tests import line_record
         if not plugins.is_registered(line_record):

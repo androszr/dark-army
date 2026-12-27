@@ -43,6 +43,10 @@ FORMATS = {
     "kit-node-tap": (KIT_GATE, "node", "node-tap-red.log", NODE, "lid stays shut"),
 }
 
+#: The stop rule reads names, not formats: the phone's lines are XCTest's, as
+#: the panel's are, and their extraction keeps its own row below.
+STOP_FORMATS = ["local-swift", "kit-swift", "kit-node-spec", "kit-node-tap"]
+
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
@@ -95,7 +99,7 @@ def _other_times(log: str) -> str:
     return re.sub(r"\d+(\.\d+)?ms\)", "91.25ms)", log)
 
 
-@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("fmt", STOP_FORMATS)
 def test_different_failures_do_not_stop(gate, fmt):
     helper, name, fixture, _, renamed = FORMATS[fmt]
     log = _fixture(fixture)
@@ -107,7 +111,7 @@ def test_different_failures_do_not_stop(gate, fmt):
     assert first_ids and second_ids and first_ids != second_ids
 
 
-@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("fmt", STOP_FORMATS)
 def test_the_same_failure_stops_though_durations_differ(gate, fmt):
     helper, name, fixture, _, _renamed = FORMATS[fmt]
     log = _fixture(fixture)

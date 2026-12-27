@@ -17,6 +17,10 @@ single-parent commit against `HEAD^` instead: `ruff check .`, the host tests
 `full`), the Mac app's whole suite when `panel/` or `ios/` changed and the
 phone's when `ios/` did. Any other value of the variable runs everything.
 
+Before any suite, in every scope, the test budget is checked on the commit
+(`tools/suite_budget.py landing --base HEAD^1`, `docs/test-budget.md`), and a
+green Swift suite's times are checked after it.
+
 It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -97,6 +101,7 @@ _CARRY_NEVER = ("tools/", ".claude/skills/buildidea/", "host/requirements",
 #: Files that no test's subject is.
 _NOT_CODE = (".md", ".json", ".txt", ".jsonl", ".png", ".html")
 _ID = re.compile(r"^[A-Za-z0-9_./-]+$")
+_TIMED = re.compile(r"Test [Cc]ase '.*seconds\)|^panel (?:time|class): ")
 #: The wait under an app that has not said it allows both (it kills the whole
 #: check at 1,800 s).
 OLD_DAEMON_WAIT_SECONDS = 900
@@ -364,17 +369,22 @@ class Proof:
     """What a run left to judge a failure by: the busiest minute of the Mac
     while it tested, and the lines that name what failed."""
 
-    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |=* ?\d+ (failed|passed|error))")
+    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |test budget: red|"
+                      r"=* ?\d+ (failed|passed|error))")
 
     def __init__(self) -> None:
         self.load = 0.0
         self.lines: list = []
+        #: The lines that time a Swift test (`suite_budget.TIME_LINE`).
+        self.times: list = []
         self.phone: "list | None" = None
 
     def hear(self, line: bytes) -> None:
         text = line.decode("utf-8", "replace").rstrip()
         if self.KEPT.match(text):
             self.lines.append(text)
+        if _TIMED.search(text):
+            self.times.append(text)
 
     def watch(self, over: threading.Event) -> None:
         while True:
@@ -393,6 +403,8 @@ def failed_tests(key: str, proof: Proof) -> "list | None":
     """The names of every test that failed, or None when they cannot all be
     named (a crash, a build error, a cut output)."""
     if key == "host_tests":
+        if "test budget: red" in proof.lines:
+            return None
         names = [line.split(" ", 1)[1].split(" - ", 1)[0] for line in proof.lines
                  if line.startswith(("FAILED ", "ERROR ")) and "::" in line]
         end = next((line for line in reversed(proof.lines)
@@ -716,6 +728,38 @@ def check(key: str, root: Path, main_root: str, env: dict,
         shutil.rmtree(build, ignore_errors=True)
 
 
+def over_budget(root: Path, env: dict, runner) -> bool:
+    """The test budget's own gate (`docs/test-budget.md`): a gate and no
+    test, so never run again and never carried over."""
+    script = root / "tools/suite_budget.py"
+    if not script.is_file():
+        return False
+    print("merge check: test budget", flush=True)
+    code = runner([sys.executable, str(script), "--root", str(root),
+                   "landing", "--base", "HEAD^1"], root, env)[0]
+    if code != 0:
+        print("merge check: test budget failed (exit %d)" % code, flush=True)
+    return code != 0
+
+
+def over_time(root: Path, key: str, proof: list) -> bool:
+    """After a green Swift suite, the budget's time rule on the lines it
+    passed on."""
+    times = getattr(proof[0], "times", None) if proof else None
+    if not times or not (root / "tools/suite_budget.py").is_file():
+        return False
+    import suite_budget  # beside this file, so the merge commit's own copy
+
+    red, said = suite_budget.swift_time(
+        root, "panel" if key == "panel_tests" else "phone", times, "HEAD^1")
+    for line in said:
+        print("merge check: %s" % line)
+    if red:
+        print("merge check: %s added more test time than it removed" % key,
+              flush=True)
+    return red
+
+
 def main(root: "Path | None" = None, env=None, runner=run) -> int:
     env = os.environ if env is None else env
     root = Path(root or env.get("DARK_ARMY_WORKTREE") or os.getcwd())
@@ -726,6 +770,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     child.pop("DARK_ARMY_CHECK_SCOPE", None)
     keys = fast_gates(root) if fast else gates(root)
     print("merge check: %d gate(s) to check" % len(keys))
+    if over_budget(root, child, runner):
+        return EXIT_RED
     red = untested = False
     wait_limit = wait_budget(env)
     waited = tested = 0.0
@@ -760,9 +806,20 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
         waited += waiting
         tested += testing
         whole = not fast and not left
-        if code == 0:
+
+        def passed(key=key, whole=whole, left=left, proof=proof) -> None:
+            """A green suite is timed before it is written down as green, so a
+            second check never carries over a run the budget refused. A fast
+            track runs a Swift suite whole too."""
+            nonlocal red
+            slow = key != "host_tests" and not left \
+                and over_time(root, key, proof)
+            red = red or slow
             if whole:
-                note_whole(root, key, branch, [])
+                note_whole(root, key, branch, None if slow else [])
+
+        if code == 0:
+            passed()
             continue
         # Ended with the testing budget spent: the tests ran too long.
         too_long = queue_ended and code == EXIT_STUCK and tested >= TEST_SECONDS
@@ -772,8 +829,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                   "lock did not let it finish" % key, flush=True)
         elif not queue_ended and second_chance(
                 key, root, proof[0] if proof else None, again):
-            if whole:
-                note_whole(root, key, branch, [])
+            passed()
             continue
         else:
             red = True

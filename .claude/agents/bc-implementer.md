@@ -71,6 +71,9 @@ experimental:
    A test proves behaviour, not wording; prefer a new row in an existing table
    to a new file. A check a finding named, and any security, data-loss or
    destructive-action test, is always worth adding.
+   Tests are under a budget (`docs/test-budget.md`): run `python3
+   tools/suite_budget.py card`, and take out tests of at least equal number and
+   time from `suite_budget.py suggest`, never protected ones.
 4. Implement every step in order. Keep to the plan's scope: if you discover work
    the plan missed, do it only if it is required for the plan's own acceptance
    criteria to pass — otherwise list it under `Follow-ups` in your report.

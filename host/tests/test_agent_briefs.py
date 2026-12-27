@@ -517,10 +517,12 @@ def test_every_reviewers_reading_the_diff_opens_the_same_way(role):
      ("A test proves behaviour, not wording",
       "a new row in an existing table to a new file",
       "security, data-loss or destructive-action test",
-      "loop.py tests-added", "TESTS ADDED:")),
+      "loop.py tests-added", "TESTS ADDED:",
+      "suite_budget.py card", "never protected ones")),
     (".claude/agents/bc-planner.md",
      ("a new row in a named existing table to a new test file",)),
-    (".claude/skills/buildidea/references/implement.md", ("TESTS ADDED:",)),
+    (".claude/skills/buildidea/references/implement.md",
+     ("TESTS ADDED:", "docs/test-budget.md")),
 ])
 def test_the_rule_for_new_tests_is_stated(relative, phrases):
     text = " ".join((REPO / relative).read_text(encoding="utf-8").split())

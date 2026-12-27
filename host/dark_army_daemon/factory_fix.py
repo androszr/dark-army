@@ -92,6 +92,8 @@ _NEVER = (
     "tools/landing_check.py", "tools/touched_tests.py",
     "host/tests/guard_tier.py", "host/tests/slow_tier.py",
     "host/tests/ui_counts.py", "host/tests/swift_pin_keep.py",
+    "tools/suite_budget.py", "host/tests/budget/",
+    "host/tests/budget_watch.py",
     ".dark-army/", ".claude/skills/buildidea/gate.sh",
     ".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/",
     "docs/agent-context.json", "claude.md", "agents.md", "docs/decisions/",

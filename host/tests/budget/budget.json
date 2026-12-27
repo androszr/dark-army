@@ -1,0 +1,20 @@
+{
+"suites": {
+"host": {
+"ceiling": 28893,
+"promise": 28886,
+"seconds": 5412.2
+},
+"panel": {
+"ceiling": 3216,
+"promise": 3216,
+"seconds": 159.0
+},
+"phone": {
+"ceiling": 1604,
+"promise": 1604,
+"seconds": 422.7
+}
+},
+"version": 1
+}

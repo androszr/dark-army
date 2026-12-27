@@ -1,0 +1,1227 @@
+#!/usr/bin/env python3
+"""suite_budget.py: a change takes out at least as many tests, and as much
+test time, as it adds.
+
+    python3 tools/suite_budget.py card
+    python3 tools/suite_budget.py check [--collect]
+    python3 tools/suite_budget.py landing --base <commit>
+    python3 tools/suite_budget.py suggest --cases N --seconds S
+    python3 tools/suite_budget.py suggest --refresh [--record <record.rows.jsonl>]
+    python3 tools/suite_budget.py ratchet [--times DUMP] [--panel-log L] [--phone-log L]
+    python3 tools/suite_budget.py protected --since <commit>
+    python3 tools/suite_budget.py targets
+    python3 tools/suite_budget.py swift --log <file> [--suite panel|phone]
+
+The contract is `docs/test-budget.md`. The limits are in
+`host/tests/budget/budget.json`; nothing here ever raises one. Only `ratchet`
+and `suggest --refresh` write, atomically.
+
+A change is measured from the source of the test files it touched, on both
+sides: functions, times the rows of literal tables. A whole host run hands in
+its ids as well, which count the computed tables. Time is never a clock
+reading: every test has a reference time (`times.json`), and only a test the
+change adds is measured, against the known tests of the same run.
+
+Stdlib only and Python 3.9-compatible: the merge check runs it under whatever
+`python3` the app's shell has.
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import collections
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SUITES = ("host", "panel", "phone")
+#: Where each suite's tests are written, from the repository root.
+PLACES = {"host": ("host/tests/",), "panel": ("panel/Tests/",),
+          "phone": ("ios/BobPhoneTests/", "ios/BobPhoneWidgetTests/")}
+BUDGET = "host/tests/budget/budget.json"
+TIMES = "host/tests/budget/times.json"
+RETIRE = "host/tests/budget/retire_next.json"
+GUARD = "host/tests/guard_tier.py"
+PINS = "host/tests/swift_pin_keep.py"
+#: A test under this many reference seconds costs the flat rate.
+SLOW = 0.05
+FLAT = 0.005
+#: How alike two names or two bodies are for one test renamed and edited.
+SIMILAR = 0.6
+#: Rows of the retire list, at most.
+RETIRE_ROWS = 500
+#: Protected tests that went because their feature did: id -> the reason.
+#: An id is `tests/test_x.py::name` or `<swift path>::Class.test`.
+PROTECTED_RETIRED: dict = {}
+#: A test whose name or file says it guards access, a secret, a locked door or
+#: destruction is never payment, listed in `guard_tier.py` or not.
+GUARDS = re.compile(
+    r"secret|token|passw|credential|sealed|loopback|40[134]|authori|unauthor|"
+    r"forbid|refus|deny|denied|permission|leak|redact|delet|destr|kill|wipe|"
+    r"overwrit|clobber|damaged|corrupt|rollback|backup|enrol|pairing|door|"
+    r"(?<![a-z])lan_|relay|metachar|travers|symlink|untrusted|poison|inject|nobody|"
+    r"cannot|only_the|persons|unsafe|risk|allow|reaches|400|scan|private|outside|"
+    r"contain|approv", re.IGNORECASE)
+#: Wider, for the retire list alone: what a person should not be offered.
+NOT_OFFERED = re.compile(
+    r"never|only|stop|close|clear|remove|evict|lost|lose|held|kept|keep|merge|"
+    r"push|chief|confirm|guard|trust|recover|crash|owner|person|auth|access|"
+    r"secur|_api\.py|ship|press|hand_off|typ|pid_|answer|autocompact", re.IGNORECASE)
+#: A test id that holds what a push scanner takes for a key.
+SECRET_LIKE = re.compile(
+    r"gh[pousr]_|github_pat_|sk-[A-Za-z0-9]|AKIA|xox[abprs]-|eyJ[A-Za-z0-9]|"
+    r"-----BEGIN")
+
+
+class Unreadable(Exception):
+    """Git could not say what changed: nothing may be called green."""
+
+_SWIFT_FUNC = re.compile(r"\bfunc\s+(test[A-Za-z0-9_]*)\s*\(\s*\)")
+_SWIFT_TYPE = re.compile(
+    r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|fileprivate|internal|"
+    r"final|open)\s+)*(?:class|extension)\s+(\w+)")
+_XCTEST = re.compile(
+    r"Test Case '-\[(?:\w+\.)?(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)")
+_CLONE = re.compile(
+    r"Test case '(\w+)\.(\w+)\(\)' (?:passed|failed) on .*\(([\d.]+) seconds\)")
+_PANEL_TEST = re.compile(r"^panel time: (\w+) (\w+) ([\d.]+)$")
+_PANEL_CLASS = re.compile(r"^panel class: (\w+) ([\d.]+) (\d+)$")
+#: The lines of a Swift run that carry a time (`landing_check.Proof`).
+TIME_LINE = re.compile(r"Test [Cc]ase '.*seconds\)|^panel (?:time|class): ")
+
+
+# --- git ------------------------------------------------------------------
+
+def _git(root, *args):
+    """Git's answer as text, or None when it could not give one."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args],
+                              stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode:
+        return None
+    return done.stdout.decode("utf-8", "replace")
+
+
+def find_base(root):
+    """`(comparison commit or None, mode)`. A card branch is measured from
+    where it left main, a detached merge or landing commit from its first
+    parent, and main's uncommitted edits from `HEAD`."""
+    branch = (_git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
+    if branch == "main":
+        return ("HEAD" if _git(root, "rev-parse", "-q", "--verify", "HEAD")
+                else None), "main"
+    if branch:
+        for other in ("main", "origin/main"):
+            found = _git(root, "merge-base", other, "HEAD")
+            if found:
+                return found.strip(), "branch"
+        return None, "branch"
+    parent = _git(root, "rev-parse", "-q", "--verify", "HEAD^1")
+    return (parent.strip() if parent else None), "commit"
+
+
+def changed_files(root, base):
+    """Every path that differs between `base` and the working tree."""
+    one = _git(root, "diff", "--name-only", "--no-renames", "-z", base, "--")
+    two = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if one is None or two is None:
+        raise Unreadable()
+    return sorted(set(p for p in (one + two).split("\0") if p))
+
+
+def _at(root, base, rel):
+    """The file at `base`, `""` only where `base` has none."""
+    found = _git(root, "show", "%s:%s" % (base, rel))
+    if found is None:
+        there = _git(root, "ls-tree", "--name-only", base, "--", rel)
+        if there is None or there.strip():
+            raise Unreadable()
+    return found or ""
+
+
+def _now(root, rel):
+    try:
+        return (Path(root) / rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def is_test_file(suite, rel):
+    if not rel.startswith(PLACES[suite]):
+        return False
+    if suite == "host":
+        name = rel.rsplit("/", 1)[-1]
+        return name.startswith("test_") and name.endswith(".py")
+    return rel.endswith(".swift")
+
+
+def test_files(root, suite):
+    found = []
+    for place in PLACES[suite]:
+        for path in sorted((Path(root) / place).rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if is_test_file(suite, rel) and path.is_file():
+                found.append(rel)
+    return found
+
+
+# --- reading tests from source ---------------------------------------------
+
+def _rows(node, names):
+    """How many rows a table expression holds, or None when only a run can
+    say."""
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        if any(isinstance(e, ast.Starred) for e in node.elts):
+            return None
+        return len(node.elts)
+    if isinstance(node, ast.Dict):
+        return None if any(k is None for k in node.keys) else len(node.keys)
+    if isinstance(node, ast.Name):
+        held = names.get(node.id)
+        if held is None:
+            return None
+        return _rows(held, {k: v for k, v in names.items() if k != node.id})
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _rows(node.left, names), _rows(node.right, names)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.Call) and not node.keywords:
+        func = node.func
+        if isinstance(func, ast.Name) and func.id in ("list", "tuple", "sorted") \
+                and len(node.args) == 1:
+            return _rows(node.args[0], names)
+        if isinstance(func, ast.Attribute) and not node.args \
+                and func.attr in ("items", "keys", "values"):
+            return _rows(func.value, names)
+    return None
+
+
+def _marked(decorator, names):
+    """The rows one decorator multiplies a test by; None when computed."""
+    if not (isinstance(decorator, ast.Call)
+            and isinstance(decorator.func, ast.Attribute)
+            and decorator.func.attr == "parametrize"):
+        return 1
+    values = decorator.args[1] if len(decorator.args) > 1 else next(
+        (k.value for k in decorator.keywords if k.arg == "argvalues"), None)
+    found = None if values is None else _rows(values, names)
+    return None if found is None else max(1, found)
+
+
+def _times(decorators, names, start=1):
+    total = start
+    for decorator in decorators:
+        found = _marked(decorator, names)
+        total = None if found is None or total is None else total * found
+    return total
+
+
+def _assigned(body):
+    out = {}
+    for node in body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    out[target.id] = node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None \
+                and isinstance(node.target, ast.Name):
+            out[node.target.id] = node.value
+    return out
+
+
+def host_functions(source):
+    """`{name or Class::name: cases, or None when computed}` for one file."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return {}
+    names = _assigned(tree.body)
+    marks = names.get("pytestmark")
+    start = 1 if marks is None else _times(
+        marks.elts if isinstance(marks, (ast.List, ast.Tuple)) else [marks],
+        names)
+    out = {}
+
+    def walk(body, prefix, names, factor):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name.startswith("test"):
+                    out[prefix + node.name] = _times(
+                        node.decorator_list, names, factor)
+            elif isinstance(node, ast.ClassDef):
+                walk(node.body, prefix + node.name + "::",
+                     dict(names, **_assigned(node.body)),
+                     _times(node.decorator_list, names, factor))
+
+    walk(tree.body, "", names, start)
+    return out
+
+
+def swift_tests(source):
+    """`{Class.test: how often written}` for one Swift file."""
+    out = collections.Counter()
+    owner = ""
+    for line in source.splitlines():
+        line = line.split("//", 1)[0]
+        kind = _SWIFT_TYPE.match(line)
+        if kind and kind.group(1) != "func":
+            owner = kind.group(1)
+        for name in _SWIFT_FUNC.findall(line):
+            out["%s.%s" % (owner, name)] += 1
+    return dict(out)
+
+
+def host_marks(source):
+    """`{name or Class::name: what the test does}`, so a renamed test is
+    known as the same one. An empty body has none."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return {}
+    out = {}
+
+    def walk(body, prefix):
+        for node in body:
+            if isinstance(node, ast.ClassDef):
+                walk(node.body, prefix + node.name + "::")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                does = list(node.body)
+                if does and isinstance(does[0], ast.Expr) \
+                        and isinstance(does[0].value, ast.Constant):
+                    does = does[1:]
+                if any(not isinstance(n, ast.Pass) for n in does):
+                    out[prefix + node.name] = "\n".join(
+                        map(ast.unparse, [node.args, *does]))
+
+    walk(tree.body, "")
+    return out
+
+
+def swift_marks(source):
+    """The same for one Swift file, by the text between the test's braces."""
+    text = "\n".join(line.split("//", 1)[0] for line in source.splitlines())
+    owners = []
+    at = 0
+    for line in text.split("\n"):
+        kind = _SWIFT_TYPE.match(line)
+        if kind and kind.group(1) != "func":
+            owners.append((at, kind.group(1)))
+        at += len(line) + 1
+    out = {}
+    for found in _SWIFT_FUNC.finditer(text):
+        start = text.find("{", found.end())
+        if start < 0:
+            continue
+        depth, end = 0, start
+        for end in range(start, len(text)):
+            depth += {"{": 1, "}": -1}.get(text[end], 0)
+            if not depth:
+                break
+        does = " ".join(text[start + 1:end].split())
+        owner = next((name for where, name in reversed(owners)
+                      if where < found.start()), "")
+        if does:
+            out["%s.%s" % (owner, found.group(1))] = does
+    return out
+
+
+def items_of(suite, rel, source):
+    """`{key: (cases or None, repository path, bare name, mark)}` of one
+    file."""
+    if suite == "host":
+        short = rel[len("host/"):]
+        marks = host_marks(source)
+        return {"%s::%s" % (short, q):
+                (n, rel, q.rsplit("::", 1)[-1], marks.get(q, ""))
+                for q, n in host_functions(source).items()}
+    marks = swift_marks(source)
+    return {k: (n, rel, k.rsplit(".", 1)[-1], marks.get(k, ""))
+            for k, n in swift_tests(source).items()}
+
+
+def pairs(before, after):
+    """`{new key: old key}` for the tests that were renamed or moved: the same
+    body first, then the same name."""
+    gone = sorted(k for k in before if k not in after)
+    new = sorted(k for k in after if k not in before)
+    out, used = {}, set()
+    for part in (3, 2):
+        held = collections.defaultdict(list)
+        for key in gone:
+            if key not in used and before[key][part]:
+                held[before[key][part]].append(key)
+        for key in new:
+            if key not in out and held.get(after[key][part]):
+                out[key] = held[after[key][part]].pop(0)
+                used.add(out[key])
+    return out
+
+
+# --- the protected list -----------------------------------------------------
+
+def _value(node, names):
+    """A registry's literal, read from source and never run."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return names[node.id]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _value(node.left, names) + _value(node.right, names)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return [_value(e, names) for e in node.elts]
+    if isinstance(node, ast.Dict):
+        return {_value(k, names): _value(v, names)
+                for k, v in zip(node.keys, node.values)}
+    if isinstance(node, ast.Call) and len(node.args) == 1:
+        return _value(node.args[0], names)
+    raise ValueError("not a literal")
+
+
+def _registry(source, wanted):
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return {}
+    names, found = {}, {}
+    for name, node in _assigned(tree.body).items():
+        try:
+            names[name] = _value(node, names)
+        except (ValueError, KeyError, TypeError):
+            continue
+        if name in wanted:
+            found[name] = names[name]
+    return found
+
+
+def protected_set(root, base=None):
+    """Every `tests/<file>`, node id and Swift path that may never be payment,
+    on either side of the change."""
+    out = set()
+    sides = [lambda rel: _now(root, rel)]
+    if base:
+        sides.append(lambda rel: _at(root, base, rel))
+    for read in sides:
+        guard = _registry(read(GUARD),
+                          ("SAFETY", "PROTECTED_EXTRA", "PROTECTED_SWIFT"))
+        for name in guard.get("SAFETY", []) + guard.get("PROTECTED_EXTRA", []):
+            out.add("tests/" + name)
+        out.update(guard.get("PROTECTED_SWIFT", []))
+        pins = _registry(read(PINS), ("INVARIANT_PINS",))
+        for entries in pins.get("INVARIANT_PINS", {}).values():
+            out.update(e[len("host/"):] for e in entries
+                       if e.startswith("host/"))
+    return out
+
+
+def is_protected(suite, key, path, protected):
+    if suite == "host":
+        return key in protected or key.split("::", 1)[0] in protected
+    return path in protected
+
+
+def no_payment(suite, key, path, protected):
+    """Whether taking this test out pays nothing."""
+    return is_protected(suite, key, path, protected) \
+        or bool(GUARDS.search(key)) or bool(GUARDS.search(path))
+
+
+def _alike(old, new):
+    """How alike two tests are, by bare name or by body, from 0 to 1."""
+    def ratio(a, b):
+        if not a or not b:
+            return 0.0
+        return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+
+    names = [re.sub(r"^test_?", "", item[2]) for item in (old, new)]
+    return max(ratio(*names), ratio(old[3], new[3]))
+
+
+def stand_ins(suite, before, after, moved, protected):
+    """`{new key: old key}` for a test renamed and edited at once: both pay
+    nothing, sit in one file and are alike in name or body. The new one owes
+    only what it has more of, and never yields credit."""
+    taken = set(moved.values())
+    gone, new = (
+        [k for k in sorted(here) if k not in other and k not in skip
+         and no_payment(suite, k, here[k][1], protected)]
+        for here, other, skip in ((before, after, taken),
+                                  (after, before, moved)))
+    found = sorted(
+        (-score, key, was) for key in new for was in gone
+        if before[was][1] == after[key][1]
+        for score in (_alike(before[was], after[key]),) if score >= SIMILAR)
+    out: dict = {}
+    for _score, key, was in found:
+        if key not in out and was not in out.values():
+            out[key] = was
+    return out
+
+
+def protected_gone(root, base, changed=None):
+    """The protected tests of `base` that no protected file holds now."""
+    protected = protected_set(root, base)
+    changed = changed_files(root, base) if changed is None else changed
+    out = []
+    for suite in SUITES:
+        gone, fresh = {}, {}
+        for rel in changed:
+            if not is_test_file(suite, rel):
+                continue
+            before = items_of(suite, rel, _at(root, base, rel))
+            after = items_of(suite, rel, _now(root, rel))
+            for here, other, found in ((after, before, fresh),
+                                       (before, after, gone)):
+                for key, item in here.items():
+                    if key not in other \
+                            and is_protected(suite, key, item[1], protected):
+                        name = key if suite == "host" \
+                            else "%s::%s" % (item[1], key)
+                        found[name] = item
+        for name in PROTECTED_RETIRED:
+            gone.pop(name, None)
+        # One new test excuses one gone one, by its body or its name.
+        excused = set(pairs(gone, fresh).values())
+        out += [name for name in gone if name not in excused]
+    return sorted(out)
+
+
+# --- limits and reference times ---------------------------------------------
+
+def _json(path, default):
+    try:
+        found = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+    return found if isinstance(found, dict) else default
+
+
+def _write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    spare = path.with_name(".%s.%d" % (path.name, os.getpid()))
+    text = json.dumps(value, indent=0, sort_keys=True)
+    # One entry a line: a pair of numbers stays on its own.
+    text = re.sub(r"\[\n((?:(?:null|[\d.]+),\n)*[\d.]+)\n\]",
+                  lambda m: "[%s]" % m.group(1).replace("\n", " "), text)
+    spare.write_text(text + "\n", encoding="utf-8")
+    os.replace(str(spare), str(path))
+
+
+def load_budget(root):
+    suites = _json(Path(root) / BUDGET, {}).get("suites")
+    return suites if isinstance(suites, dict) else {}
+
+
+def load_times(root):
+    return _json(Path(root) / TIMES, {})
+
+
+class Table:
+    """One suite's reference times."""
+
+    def __init__(self, suite, times):
+        held = times.get(suite) or {}
+        self.suite = suite
+        self.flat = float(held.get("flat", FLAT))
+        self.units = held.get("functions" if suite == "host" else "classes") or {}
+        self.rows = held.get("rows") or {}
+
+    def cases(self, key, written):
+        """The cases of a function the source says holds `written`."""
+        stored = self.rows.get(key)
+        if stored and stored[0] == written:
+            return stored[1]
+        return 1 if written is None else written
+
+    def unit(self, key):
+        return key if self.suite == "host" else key.split(".", 1)[0]
+
+    def known(self, key):
+        return self.unit(key) in self.units
+
+    def price(self, key, n):
+        """Reference seconds of `n` cases of `key`."""
+        held = self.units.get(self.unit(key))
+        if held and held[1]:
+            return held[0] * n / float(held[1])
+        return self.flat * n
+
+
+def load_factor(table, measured, head, new):
+    """How much slower than the table this run's known tests were."""
+    took = expected = 0.0
+    for key, n in head.items():
+        if key in new or key not in measured or not table.known(key):
+            continue
+        took += measured[key]
+        expected += table.price(key, n)
+    return took / expected if expected > 0 and took > 0 else 1.0
+
+
+# --- a change ---------------------------------------------------------------
+
+class Change:
+    """What one suite gained and lost."""
+
+    def __init__(self):
+        self.added = self.removed = 0
+        self.cost = self.paid = 0.0
+        self.slower: list = []
+
+    @property
+    def cases(self):
+        return self.added - self.removed
+
+    @property
+    def seconds(self):
+        return self.cost - self.paid
+
+
+def change(root, base, suite, times, protected, ids=None, measured=None,
+           changed=None, counted=None):
+    """`ids` is `{key: cases}` from a run, `measured` `{key: seconds}`,
+    `counted` what `computed_counts` collected on both sides."""
+    table = Table(suite, times)
+    before, after = {}, {}
+    changed = changed_files(root, base) if changed is None else changed
+    for rel in changed:
+        if is_test_file(suite, rel):
+            before.update(items_of(suite, rel, _at(root, base, rel)))
+            after.update(items_of(suite, rel, _now(root, rel)))
+    was_run, ids_now, files = counted or ({}, {}, ())
+    for rel in files:
+        if rel not in changed:  # the same text on both sides
+            same = items_of(suite, rel, _now(root, rel))
+            before.update(same)
+            after.update(same)
+    ids, measured = dict(ids_now, **(ids or {})), measured or {}
+    moved = pairs(before, after)
+    new = {k for k in after if k not in before}
+
+    def held(key):
+        return was_run.get(key) or table.cases(key, before[key][0])
+
+    head = {k: ids.get(k) or table.cases(k, after[k][0]) for k in new}
+    everything = dict(ids)
+    everything.update(head)
+    factor = load_factor(table, measured, everything, new)
+    out = Change()
+
+    def add(cases, seconds, guarded):
+        if cases > 0:
+            out.added += cases
+        elif not guarded:
+            out.removed -= cases
+        if seconds > 0:
+            out.cost += seconds
+        elif not guarded:
+            out.paid -= seconds
+
+    for key in sorted(before):
+        written, path = before[key][:2]
+        if key not in after:
+            continue
+        now = after[key][0]
+        n0 = held(key)
+        if was_run.get(key) and ids.get(key):
+            n1 = ids[key]
+        elif written is not None and now is not None:
+            n1 = n0 + now - written
+        elif now is None and written is not None and key in ids:
+            n1 = ids[key]
+        elif now is not None:
+            n1 = now
+        else:
+            n1 = n0
+        add(n1 - n0, table.price(key, n1) - table.price(key, n0),
+            no_payment(suite, key, path, protected))
+        if measured.get(key) and table.known(key) and suite == "host":
+            took, known = measured[key] / factor, table.price(key, n1)
+            if took > 3 * known and took > known + 0.5:
+                out.slower.append(key)
+    def fresh(key, n):
+        """Reference seconds of a test that was not there before."""
+        if suite == "host" and not table.known(key):
+            took = measured.get(key, 0.0) / factor
+            return took if took > SLOW else table.flat * n
+        return table.price(key, n)  # a Swift one: `swift_time` measures
+
+    stood = stand_ins(suite, before, after, moved, protected)
+    for key in sorted(new):
+        n = head[key]
+        was = stood.get(key) or moved.get(key)
+        if not was:
+            add(n, fresh(key, n), False)
+            continue
+        n0 = held(was)
+        if key in stood:  # only what it has more of; never a credit
+            add(max(0, n - n0),
+                max(0.0, fresh(key, n) - table.price(was, n0)), False)
+        else:
+            add(n - n0, table.price(was, n) - table.price(was, n0),
+                no_payment(suite, was, before[was][1], protected))
+    for key in sorted(set(before) - set(after) - set(moved.values())
+                      - set(stood.values())):
+        n0 = held(key)
+        add(-n0, -table.price(key, n0),
+            no_payment(suite, key, before[key][1], protected))
+    return out
+
+
+# --- computed tables ----------------------------------------------------------
+
+def computed_files(root, times):
+    """The host test files that hold a table only a run can count."""
+    held = {k.split("::", 1)[0] for k in (times.get("host") or {}).get("rows", {})}
+    out = []
+    for rel in test_files(root, "host"):
+        text = _now(root, rel)
+        if rel[len("host/"):] in held or (
+                ("parametrize" in text or "params=" in text)
+                and None in host_functions(text).values()):
+            out.append(rel)
+    return out
+
+
+def base_tree(root, base, dest):
+    """`base`'s tree unpacked into `dest`; False when it could not be."""
+    try:
+        git = subprocess.Popen(["git", "-C", str(root), "archive", base],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        done = subprocess.run(["tar", "-x", "-C", str(dest)], stdin=git.stdout,
+                              timeout=300)
+        git.stdout.close()
+        return git.wait(timeout=60) == 0 and done.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def collect_counts(tree, python, files):
+    """`{key: cases}` as pytest collects `files` in `tree`, or None."""
+    env = dict(os.environ)
+    env.pop("DARK_ARMY_BUDGET_TIMES", None)
+    there = [f[len("host/"):] for f in files if (Path(tree) / f).is_file()]
+    if not there:
+        return {}
+    try:
+        done = subprocess.run(
+            [python, "-m", "pytest", "--collect-only", "-q", "-p",
+             "no:cacheprovider", *there], cwd=str(Path(tree) / "host"), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode not in (0, 5):
+        return None
+    return dict(collections.Counter(
+        line.split("[", 1)[0]
+        for line in done.stdout.decode("utf-8", "replace").splitlines()
+        if line.startswith("tests/") and "::" in line))
+
+
+def computed_counts(root, base, times, ids=None):
+    """`(cases at base, cases now, files)` for the computed tables, so rows a
+    table gains from product code are this change's own; None when a side
+    could not be collected."""
+    files = computed_files(root, times)
+    if not files:
+        return {}, {}, []
+    python = _python(root)
+    now = ids if ids is not None else collect_counts(root, python, files)
+    with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
+        was = collect_counts(dest, python, files) \
+            if base_tree(root, base, dest) else None
+    if was is None or now is None:
+        return None
+    return was, {k: v for k, v in now.items() if "host/" + k.split("::")[0]
+                 in set(files)}, files
+
+
+def suite_items(root, suite):
+    out = {}
+    for rel in test_files(root, suite):
+        out.update(items_of(suite, rel, _now(root, rel)))
+    return out
+
+
+def totals(root, suites=SUITES, times=None):
+    """`{suite: {count, seconds, ceiling, promise}}` from the source."""
+    times = load_times(root) if times is None else times
+    budget = load_budget(root)
+    out = {}
+    for suite in suites:
+        table = Table(suite, times)
+        count, seconds = 0, 0.0
+        for key, (written, *_) in suite_items(root, suite).items():
+            n = table.cases(key, written)
+            count += n
+            seconds += table.price(key, n)
+        held = budget.get(suite) or {}
+        out[suite] = {"count": count, "seconds": round(seconds, 1),
+                      "ceiling": held.get("ceiling"),
+                      "promise": held.get("promise")}
+    return out
+
+
+def gap_lines(budget, suites=SUITES):
+    out = []
+    for suite in suites:
+        held = budget.get(suite) or {}
+        ceiling, promise = held.get("ceiling"), held.get("promise")
+        if ceiling is not None and promise is not None and ceiling > promise:
+            out.append("test budget: %s ceiling %d is above the promise by %d"
+                       % (suite, ceiling, ceiling - promise))
+    return out
+
+
+def _over(suite, cases, seconds):
+    cases = max(0, cases)
+    seconds = max(0.0, seconds)
+    how = "test budget: python3 tools/suite_budget.py suggest --cases %d " \
+        "--seconds %.2f" % (cases, seconds) if suite == "host" else \
+        "test budget: the tests must come from the %s suite's own files" % suite
+    return [
+        "test budget: %s is over: still owes %d tests and %.2f s"
+        % (suite, cases, seconds), how]
+
+
+def judge(root, base=None, suites=SUITES, ids=None, measured=None, timed=True,
+          protected=True):
+    """`(red, lines)`. `ids` (every collected host id) and `measured` come
+    from a whole run."""
+    try:
+        return _judge(root, base, suites, ids, measured, timed, protected)
+    except Unreadable:
+        return True, ["test budget: the change could not be read"]
+
+
+def _judge(root, base, suites, ids, measured, timed, protected):
+    budget = load_budget(root)
+    if not (Path(root) / BUDGET).is_file():
+        return False, ["test budget: no limits in this tree, nothing judged"]
+    mode = ""
+    if base is None:
+        base, mode = find_base(root)
+    if base is not None and _git(root, "rev-parse", "-q", "--verify",
+                                 base + "^{commit}") is None:
+        base = None
+    times = load_times(root)
+    red, lines = False, []
+    changed = [] if base is None else changed_files(root, base)
+    counted = collections.Counter(
+        i.split("[", 1)[0] for i in ids) if ids is not None else None
+    guarded = protected_set(root, base)
+    if base is None:
+        lines.append("test budget: no comparison point here, no change judged")
+    for suite in suites:
+        cases = seconds = 0
+        if base is not None:
+            host = suite == "host"
+            tables = None
+            if host and changed:
+                tables = computed_counts(root, base, times, counted)
+                if tables is None:
+                    lines.append("test budget: the computed tables could not "
+                                 "be counted; judged from the source")
+            found = change(root, base, suite, times, guarded,
+                           ids=counted if host else None,
+                           measured=measured if host else None,
+                           changed=changed, counted=tables)
+            lines.append("test budget: %s: %d tests added, %d taken out; "
+                         "net %+d and %+.2f s" % (suite, found.added,
+                                                  found.removed, found.cases,
+                                                  found.seconds))
+            lines += ["test budget: warning: much slower than its reference "
+                      "time: %s" % k for k in found.slower]
+            cases = found.cases
+            seconds = found.seconds if timed else 0.0
+            if not timed and found.seconds > 1e-6:
+                lines.append("test budget: %s time is over, printed only here"
+                             % suite)
+        ceiling = (budget.get(suite) or {}).get("ceiling")
+        if mode == "main" and ceiling is not None:
+            count = len(ids) if ids is not None and suite == "host" \
+                else totals(root, (suite,), times)[suite]["count"]
+            lines.append("test budget: %s: %d tests, ceiling %d"
+                         % (suite, count, ceiling))
+            cases = max(cases, count - ceiling)
+        if cases > 0 or seconds > 1e-6:
+            red = True
+            lines += _over(suite, cases, seconds)
+    if protected and base is not None:
+        gone = protected_gone(root, base, changed)
+        if gone:
+            red = True
+            lines += ["test budget: a protected test is gone: %s" % g
+                      for g in gone]
+    return red, lines + gap_lines(budget, suites)
+
+
+# --- Swift runs -------------------------------------------------------------
+
+def swift_run(lines):
+    """`({Class.test: seconds}, {Class: (seconds, tests)}, suite)` from the
+    lines of a Swift run."""
+    tests, classes, suite = {}, {}, "phone"
+    for line in lines:
+        line = line.rstrip()
+        found = _PANEL_CLASS.match(line)
+        if found:
+            suite = "panel"
+            classes[found.group(1)] = (float(found.group(2)), int(found.group(3)))
+            continue
+        found = _PANEL_TEST.match(line)
+        if found:
+            suite = "panel"
+        found = found or _CLONE.search(line) or _XCTEST.search(line)
+        if found:
+            owner, name, seconds = found.groups()
+            tests["%s.%s" % (owner, name)] = float(seconds)
+    if not classes:
+        held = collections.defaultdict(lambda: [0.0, 0])
+        for key, seconds in tests.items():
+            entry = held[key.split(".", 1)[0]]
+            entry[0] += seconds
+            entry[1] += 1
+        classes = {k: (v[0], v[1]) for k, v in held.items()}
+    return tests, classes, suite
+
+
+def swift_time(root, suite, lines, base):
+    """The time rule on a green Swift run: `(red, lines)`."""
+    if not (Path(root) / BUDGET).is_file():
+        return False, []
+    tests, classes, _ = swift_run(lines)
+    table = Table(suite, load_times(root))
+    before, after = {}, {}
+    try:
+        changed = changed_files(root, base)
+        for rel in changed:
+            if is_test_file(suite, rel):
+                before.update(items_of(suite, rel, _at(root, base, rel)))
+                after.update(items_of(suite, rel, _now(root, rel)))
+        protected = protected_set(root, base)
+        found = change(root, base, suite, load_times(root), protected,
+                       changed=changed)
+    except Unreadable:
+        return True, ["test budget: the change could not be read"]
+    moved = pairs(before, after)
+    new = set(after) - set(before) - set(moved)
+    stood = stand_ins(suite, before, after, moved, protected)
+    took = expected = 0.0
+    for owner, (seconds, n) in classes.items():
+        if owner not in table.units:
+            continue
+        mine = [k for k in new if k.split(".", 1)[0] == owner]
+        seconds -= sum(tests.get(k, 0.0) for k in mine)
+        took += seconds
+        expected += table.price(owner + ".x", max(0, n - len(mine)))
+    factor = took / expected if took > 0 and expected > 0 else 1.0
+    measured = {k: tests[k] / factor for k in new if k in tests}
+    # What `change` already charged: the class price, or a stand-in's old one.
+    paid = {k: max(table.price(k, 1),
+                   table.price(stood[k], 1) if k in stood else 0.0)
+            for k in measured}
+    extra = sum(v - paid[k] for k, v in measured.items()
+                if v > SLOW and v > paid[k])
+    net = found.seconds + extra
+    out = ["test budget: %s: net %+.2f s after measuring the new tests"
+           % (suite, net)]
+    if extra > 0 and net > 1e-6:
+        return True, out + _over(suite, found.cases, net)
+    return False, out
+
+
+# --- commands ---------------------------------------------------------------
+
+def _python(root):
+    for base in (Path(root), Path((_git(root, "rev-parse", "--path-format=absolute",
+                                        "--git-common-dir") or "").strip()).parent):
+        found = base / "host/.venv/bin/python"
+        if found.is_file():
+            return str(found)
+    return sys.executable
+
+
+def collected(root):
+    """Every host id pytest collects, or None when it could not."""
+    env = dict(os.environ)
+    env.pop("DARK_ARMY_BUDGET_TIMES", None)
+    done = subprocess.run(
+        [_python(root), "-m", "pytest", "--collect-only", "-q", "-p",
+         "no:cacheprovider"], cwd=str(Path(root) / "host"), env=env,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=600)
+    if done.returncode:
+        return None
+    return [line for line in done.stdout.decode("utf-8", "replace").splitlines()
+            if line.startswith("tests/") and "::" in line]
+
+
+def rows_table(root, ids):
+    """The functions whose cases the source alone does not say."""
+    counted = collections.Counter(i.split("[", 1)[0] for i in ids)
+    out = {}
+    for key, (written, *_) in suite_items(root, "host").items():
+        if counted.get(key) and counted[key] != written:
+            out[key] = [written, counted[key]]
+    return out
+
+
+def host_times(root, dump):
+    seconds, counts = dump["seconds"], dump["count"]
+    slow = {k: [round(v, 3), counts.get(k, 1)]
+            for k, v in seconds.items() if v > SLOW}
+    rest = [(v, counts.get(k, 1)) for k, v in seconds.items() if v <= SLOW]
+    cases = sum(n for _v, n in rest)
+    return {"flat": round(sum(v for v, _n in rest) / cases, 4) if cases else FLAT,
+            "functions": slow, "rows": rows_table(root, dump["ids"])}
+
+
+def swift_times(root, suite, tests, classes):
+    """Every class of the source: its run's seconds where the run has them."""
+    wrote = collections.Counter()
+    for key, (n, *_) in suite_items(root, suite).items():
+        wrote[key.split(".", 1)[0]] += n
+    per_test = sorted(s / n for s, n in classes.values() if n)
+    flat = round(per_test[len(per_test) // 2], 4) if per_test else FLAT
+    held = {}
+    for owner, n in wrote.items():
+        seconds, ran = classes.get(owner, (flat * n, n))
+        held[owner] = [round(seconds, 3), ran]
+    return {"flat": flat, "classes": held}
+
+
+def panel_slow_classes(root):
+    """Class seconds from the panel's own record of its slow tests."""
+    slow = _json(Path(root) / "panel/Tests/slow-tests.json", {})
+    held = collections.defaultdict(float)
+    for key, seconds in slow.items():
+        owner, _, name = key.split(".", 1)[-1].partition("/")
+        held["%s.%s" % (owner, name)] = float(seconds)
+    out = collections.defaultdict(lambda: [0.0, 0])
+    for key, (n, *_) in suite_items(root, "panel").items():
+        owner = key.split(".", 1)[0]
+        out[owner][0] += held.get(key, 0.004 * n)
+        out[owner][1] += n
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def ratchet(root, dump=None, panel_log=None, phone_log=None):
+    """Write fresh reference times where given and lower each ceiling to the
+    tree's numbers. A limit that exists is never raised: a tree over it keeps
+    the old limit, which `check` then reports."""
+    times = load_times(root)
+    fresh = dict(times, version=1)
+    if dump:
+        fresh["host"] = host_times(root, dump)
+    for suite, log in (("panel", panel_log), ("phone", phone_log)):
+        if log:
+            tests, classes, _ = swift_run(_now(root, log).splitlines())
+            fresh[suite] = swift_times(root, suite, tests, classes)
+        elif suite == "panel" and suite not in fresh:
+            fresh[suite] = swift_times(root, suite, {}, panel_slow_classes(root))
+    budget = load_budget(root)
+    found = totals(root, times=fresh)
+    if dump:
+        found["host"]["count"] = len(dump["ids"])
+    out, lines = {}, []
+    for suite in SUITES:
+        held = dict(budget.get(suite) or {})
+        now = found[suite]
+        for name, value in (("ceiling", now["count"]), ("seconds", now["seconds"])):
+            old = held.get(name)
+            held[name] = value if old is None else min(old, value)
+        held.setdefault("promise", held["ceiling"])
+        out[suite] = held
+        lines.append("test budget: %s: %d tests, ceiling %d, %.1f s, promise %d"
+                     % (suite, now["count"], held["ceiling"], held["seconds"],
+                        held["promise"]))
+    if fresh != times:
+        _write(Path(root) / TIMES, fresh)
+    _write(Path(root) / BUDGET, {"version": 1, "suites": out})
+    return lines
+
+
+def offered(name, protected):
+    """Whether a row may be put in front of somebody to take out."""
+    key = name.split("[", 1)[0]
+    return not (no_payment("host", key, "host/" + key.split("::", 1)[0],
+                           protected)
+                or NOT_OFFERED.search(key) or SECRET_LIKE.search(name))
+
+
+def suggest(root, cases, seconds):
+    """Rows of the retire list, in its order, until both sums are reached:
+    each still there and none protected."""
+    held = _json(Path(root) / RETIRE, {}).get("rows") or []
+    protected = protected_set(root)
+    there: dict = {}
+    out, total = [], 0.0
+    for row in held:
+        if len(out) >= cases and total >= seconds:
+            break
+        key = str(row.get("id", "")).split("[", 1)[0]
+        short = key.split("::", 1)[0]
+        if short not in there:
+            there[short] = set(items_of("host", "host/" + short,
+                                        _now(root, "host/" + short)))
+        if key not in there[short] or not offered(row.get("id", ""), protected):
+            continue
+        out.append(row)
+        total += float(row.get("seconds", 0.0))
+    return out
+
+
+def refresh(root, record, ids=None):
+    """The retire list from a line record: rows of one function that run the
+    same lines, take the same jumps and open the same files."""
+    table = Table("host", load_times(root))
+    items = suite_items(root, "host")
+    protected = protected_set(root)
+    last = {}
+    with open(record, "rb") as handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+                key = row["id"].split("[", 1)[0]
+            except (ValueError, KeyError):
+                continue
+            if key not in items or not offered(row["id"], protected) \
+                    or "[" not in row["id"]:
+                continue
+            if ids is not None and row["id"] not in ids:
+                continue
+            clean = row.get("outcome") == "passed" and row.get("lines") \
+                and not row.get("program")
+            last[row["id"]] = (key, json.dumps(
+                [row.get("lines"), row.get("jumps"), row.get("files")],
+                sort_keys=True)) if clean else None
+    groups = collections.defaultdict(list)
+    for name, mark in last.items():
+        if mark:
+            groups[mark].append(name)
+    found = []
+    for (key, _mark), names in groups.items():
+        names.sort()
+        cost = round(table.price(key, 1), 4)
+        for name in names[1:]:
+            found.append((-cost, -len(names), name, {
+                "id": name, "seconds": cost,
+                "why": "runs the same lines and takes the same jumps as %s"
+                       % names[0]}))
+    rows = [f[3] for f in sorted(found, key=lambda f: f[:3])][:RETIRE_ROWS]
+    _write(Path(root) / RETIRE, {"version": 1, "rows": rows})
+    return rows
+
+
+def newest_record():
+    base = Path(os.path.expanduser("~/.dark-army/test-quality"))
+    found = sorted(base.glob("*/record.rows.jsonl"),
+                   key=lambda p: p.stat().st_mtime)
+    return found[-1] if found else None
+
+
+def main(argv=None, root=None):
+    ask = argparse.ArgumentParser(description=__doc__,
+                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument("--root", default=root or str(Path(__file__).resolve().parents[1]))
+    verbs = ask.add_subparsers(dest="verb", required=True)
+    verbs.add_parser("card")
+    verbs.add_parser("targets")
+    verbs.add_parser("check").add_argument("--collect", action="store_true")
+    verbs.add_parser("landing").add_argument("--base", required=True)
+    one = verbs.add_parser("suggest")
+    one.add_argument("--cases", type=int, default=0)
+    one.add_argument("--seconds", type=float, default=0.0)
+    one.add_argument("--refresh", action="store_true")
+    one.add_argument("--record")
+    one = verbs.add_parser("ratchet")
+    one.add_argument("--times")
+    one.add_argument("--panel-log")
+    one.add_argument("--phone-log")
+    verbs.add_parser("protected").add_argument("--since", required=True)
+    one = verbs.add_parser("swift")
+    one.add_argument("--log", required=True)
+    one.add_argument("--suite", choices=("panel", "phone"))
+    given = ask.parse_args(argv)
+    root = Path(given.root).resolve()
+
+    if given.verb in ("card", "landing"):
+        red, lines = judge(root, base=getattr(given, "base", None))
+        print("\n".join(lines))
+        return 1 if red else 0
+    if given.verb in ("check", "targets"):
+        found = totals(root)
+        if getattr(given, "collect", False):
+            ids = collected(root)
+            if ids is None:
+                print("test budget: the host tests could not be collected")
+                return 1
+            found["host"]["count"] = len(ids)
+        red = False
+        for suite, held in found.items():
+            print("%s: %d tests, ceiling %s, promise %s, %.1f reference seconds"
+                  % (suite, held["count"], held["ceiling"], held["promise"],
+                     held["seconds"]))
+            if held["ceiling"] is not None and held["count"] > held["ceiling"]:
+                red = True
+        print("\n".join(gap_lines(load_budget(root))))
+        return 1 if red and given.verb == "check" else 0
+    if given.verb == "suggest":
+        if given.refresh:
+            record = given.record or newest_record()
+            if record is None:
+                print("test budget: no line record; run tools/fault_check.py record")
+                return 1
+            ids = collected(root)
+            rows = refresh(root, record, None if ids is None else set(ids))
+            print("test budget: %d rows in %s" % (len(rows), RETIRE))
+            return 0
+        rows = suggest(root, given.cases, given.seconds)
+        for row in rows:
+            print("%s  %.4f s  %s" % (row["id"], row["seconds"], row["why"]))
+        total = sum(r["seconds"] for r in rows)
+        print("test budget: %d tests, %.2f s. Read each row before taking it out."
+              % (len(rows), total))
+        return 0 if len(rows) >= given.cases and total >= given.seconds else 1
+    if given.verb == "ratchet":
+        dump = None
+        if given.times:
+            dump = _json(given.times, None)
+            if dump is None:
+                print("test budget: %s is not a timing dump" % given.times)
+                return 1
+        print("\n".join(ratchet(root, dump, given.panel_log, given.phone_log)))
+        return 0
+    if given.verb == "protected":
+        if _git(root, "rev-parse", "-q", "--verify",
+                given.since + "^{commit}") is None:
+            print("test budget: no such commit here, nothing judged")
+            return 0
+        try:
+            gone = protected_gone(root, given.since)
+        except Unreadable:
+            print("test budget: the change could not be read")
+            return 1
+        print("gone: %d" % len(gone))
+        print("".join("  %s\n" % g for g in gone), end="")
+        return 1 if gone else 0
+    lines = Path(given.log).read_text(encoding="utf-8", errors="replace").splitlines()
+    suite = given.suite or swift_run(lines)[2]
+    base = find_base(root)[0]
+    if base is None:
+        print("test budget: no comparison point here, nothing judged")
+        return 0
+    red, said = swift_time(root, suite, lines, base)
+    print("\n".join(said))
+    return 1 if red else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

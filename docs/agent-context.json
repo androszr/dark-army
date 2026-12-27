@@ -538,6 +538,7 @@
       "host/tests/test_state_fence.py",
       "host/tests/test_stop_quiet_verdict.py",
       "host/tests/test_stray_dependency.py",
+      "host/tests/test_suite_budget.py",
       "host/tests/test_supported_versions.py",
       "host/tests/test_swift_pin_keep.py",
       "host/tests/test_terminal_app.py",

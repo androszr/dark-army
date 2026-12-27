@@ -120,6 +120,9 @@ cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cach
 cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'
 ```
 
+A whole run also counts and times itself against the test budget
+(`docs/test-budget.md`).
+
 - **Why eight workers.** Measured on 7 Dec 2026 with `-n auto` (18 workers on 18
   cores): the full host suite took 60 s wall but 413 s of CPU (211 s user, 202 s
   system), about seven cores busy, and the load average peaked at 9.6. The suite

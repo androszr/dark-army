@@ -583,6 +583,10 @@ def test_the_real_runner_notes_the_load_and_the_failures(tmp_path, capfdbinary, 
     code, _ended, _w, _t, proof = lc.run(["/bin/sh", "-c", script], tmp_path, {"PATH": "/bin"})
     assert code == 1 and proof.load == 77.0
     assert lc.failed_tests("host_tests", proof) == ["tests/a.py::b"]
+    # A run the test budget refused is never named test by test, so never
+    # turned green by running the flaky ones again.
+    proof.hear(b"test budget: red\n")
+    assert lc.failed_tests("host_tests", proof) is None
 
 
 def test_the_phones_reruns_start_cold_on_one_phone(tree, monkeypatch, capsys):
@@ -735,3 +739,33 @@ def test_a_red_that_cannot_be_named_takes_the_green_record_away(
     monkeypatch.setattr(lc, "carried", lambda *a: None)
     _run(tree, monkeypatch, capsys, {key: (1, False)})
     assert key not in [r["suite"] for r in lc._carry_rows()]
+
+
+# -- the test budget (docs/test-budget.md) --
+
+def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
+    """The budget's own gate goes first; a green suite is then timed before it
+    is written down, so checking the same merge again is red again."""
+    _commit(tree, "host/tests/budget/budget.json", '{"suites": {}}')
+    _commit(tree, "tools/suite_budget.py")
+    ran = []
+
+    def runner(argv, cwd, env):
+        ran.append(argv)
+        proof = lc.Proof()
+        if cwd.name == "panel":
+            proof.hear(b"panel time: ATests testNew 2.500\n")
+        return 0, False, 0.0, 0.0, proof
+
+    _git(tree, "checkout", "-q", "-b", "card")
+    _commit(tree, "panel/Tests/T/ATests.swift",
+            "class ATests: XCTestCase {\n    func testNew() {}\n}\n")
+    _git(tree, "checkout", "-q", "main")
+    _commit(tree, "b.txt")
+    _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
+    for _ in range(2):
+        assert lc.main(tree, ENV, runner) == 1
+        assert "panel_tests added more test time" in capsys.readouterr().out
+    assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
+    _commit(tree, "c.txt")  # the same slow line, and no test added
+    assert lc.main(tree, ENV, runner) == 0

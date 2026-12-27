@@ -1,0 +1,349 @@
+"""The test budget (`tools/suite_budget.py`, `docs/test-budget.md`): a change
+takes out at least as many tests, and as much test time, as it adds, and a
+protected test is never payment. The last two tests are the budget's own,
+over this checkout; they are in the guard set."""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "tools"))
+
+import suite_budget as sb  # noqa: E402  (needs the path above)
+
+from tests import budget_watch, guard_tier  # noqa: E402
+
+A = "host/tests/test_a.py"
+SAFE = "host/tests/test_safe.py"
+SWIFT = "panel/Tests/T/DeskTokenTests.swift"
+KNOWN = "tests/test_a.py::test_slow"
+
+
+def _tests(*names, rows=""):
+    head = "import pytest\n" + rows
+    return head + "".join("def %s():\n    pass\n" % n for n in names)
+
+
+def _git(root, *args):
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t",
+                    "-c", "user.email=t@example.com", *args],
+                   check=True, capture_output=True)
+
+
+def _write(root, files):
+    for rel, text in files.items():
+        path = root / rel
+        if text is None:
+            path.unlink()
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def _commit(root, files):
+    _write(root, files)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "c")
+
+
+def _budget(ceiling):
+    return json.dumps({"suites": {s: {"promise": 3, "ceiling": ceiling,
+                                      "seconds": 100.0} for s in sb.SUITES}})
+
+
+#: Three tests and one protected one, with a known time for the slow one.
+BASE = {
+    A: _tests("test_one", "test_two", "test_slow"),
+    SAFE: _tests("test_locked_door"),
+    "host/tests/guard_tier.py":
+        'SAFETY: frozenset = frozenset({"test_safe.py"})\n',
+    "host/tests/budget/budget.json": _budget(10),
+    "host/tests/budget/times.json": json.dumps(
+        {"host": {"flat": 0.01, "functions": {KNOWN: [1.0, 1]}}}),
+}
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """`BASE` as a card branch: a stand-in git answers from memory, so a
+    change is whatever the test writes over it."""
+    _write(tmp_path, BASE)
+
+    def git(root, *args):
+        if args[0] == "symbolic-ref":
+            return "card\n"
+        if args[0] == "show":
+            return BASE.get(args[1].split(":", 1)[1])
+        if args[0] == "ls-tree":
+            return args[-1] if args[-1] in BASE else ""
+        if args[0] == "diff":
+            here = {p.relative_to(root).as_posix(): p.read_text()
+                    for p in Path(root).rglob("*") if p.is_file()}
+            return "".join(p + "\0" for p in set(BASE) | set(here)
+                           if BASE.get(p) != here.get(p))
+        return "" if args[0] == "ls-files" else "base\n"
+
+    monkeypatch.setattr(sb, "_git", git)
+    return tmp_path
+
+
+def _red(root, **kw):
+    return sb.judge(root, **kw)[0]
+
+
+def test_over_the_limit_with_additions_is_red_and_says_what_is_owed(repo):
+    _write(repo, {"host/tests/budget/budget.json": _budget(1),
+                  "host/tests/test_b.py": _tests("test_new")})
+    red, lines = sb.judge(repo)
+    text = "\n".join(lines)
+    assert red
+    assert "still owes 1 tests and 0.01 s" in text
+    assert "suite_budget.py suggest --cases 1 --seconds 0.01" in text
+    assert "above the promise" not in text  # ceiling 1 is under the promise
+
+
+def test_over_the_limit_without_additions_is_green(repo, monkeypatch):
+    _write(repo, {"host/tests/budget/budget.json": _budget(1)})
+    assert not _red(repo)
+    git = sb._git
+    monkeypatch.setattr(sb, "_git", lambda root, *args: None
+                        if args[0] == "diff" else git(root, *args))
+    assert sb.judge(repo) == (True, ["test budget: the change could not be read"])
+
+
+def test_an_addition_with_room_under_the_ceiling_is_red(repo):
+    _write(repo, {"host/tests/test_b.py": _tests("test_new")})
+    red, lines = sb.judge(repo)
+    assert red and "above the promise by 7" in "\n".join(lines)
+
+
+def test_additions_with_equal_cost_removals_are_green(repo):
+    _write(repo, {A: _tests("test_two", "test_slow"),
+                  "host/tests/test_b.py": _tests("test_new")})
+    assert not _red(repo)
+    _write(repo, {A: _tests("test_one", "test_two"),
+                  "host/tests/test_b.py": _tests("test_slow")})
+    assert not _red(repo)  # the same test, moved, keeps its price
+
+
+def test_a_renamed_test_owes_nothing(repo, monkeypatch):
+    """A slow host test in a whole run, and a Swift test in a slow class
+    renamed with its body edited."""
+    swift = "class SlowTests: XCTestCase {\n  func %s() { %s }\n" \
+        "  func testOther() { b() }\n}\n"
+    body = "def %s():\n    assert len('a') == 1\n"
+    monkeypatch.setitem(BASE, "panel/Tests/T/S.swift", swift % ("testOld", "a()"))
+    monkeypatch.setitem(BASE, "host/tests/test_c.py", body % "test_old")
+    monkeypatch.setitem(BASE, "host/tests/budget/times.json", json.dumps({
+        "host": {"flat": 0.01,
+                 "functions": {"tests/test_c.py::test_old": [1.0, 1]}},
+        "panel": {"flat": 0.004, "classes": {"SlowTests": [4.0, 2]}}}))
+    _write(repo, dict(BASE, **{
+        "panel/Tests/T/S.swift": swift % ("testNew", "a(1)"),
+        "host/tests/test_c.py": body % "test_new"}))
+    ids = ["tests/test_c.py::test_new"]
+    assert not _red(repo, ids=ids, measured={ids[0]: 9.0})
+
+
+def test_a_protected_test_is_no_equal_cost_payment(repo, monkeypatch):
+    _write(repo, {SAFE: None, "host/tests/test_b.py": _tests("test_new")})
+    red, lines = sb.judge(repo)
+    assert red
+    assert "tests/test_safe.py::test_locked_door" in "\n".join(lines)
+    # Nor one that only says so in its name, listed nowhere.
+    monkeypatch.setitem(BASE, "host/tests/test_d.py",
+                        _tests("test_a_wrong_secret_is_refused"))
+    _write(repo, {SAFE: BASE[SAFE]})  # test_d is in the base alone
+    assert _red(repo)
+    # Unrelated new tests in its own file pay their way, guarded or not.
+    for name in ("test_new_words", "test_the_door_stays_locked"):
+        _write(repo, {"host/tests/test_b.py": _tests(),
+                      "host/tests/test_d.py": _tests(name)})
+        assert "1 tests added, 0 taken out" in "\n".join(sb.judge(repo)[1])
+    # Renamed and edited at once: nothing owed, nothing paid, extra time owed.
+    renamed = "tests/test_d.py::test_a_wrong_secret_is_still_refused"
+    _write(repo, {"host/tests/test_d.py": _tests(renamed.split("::")[1])})
+    assert not _red(repo)
+    ids = [KNOWN, renamed]
+    assert _red(repo, ids=ids, measured={KNOWN: 1.0, renamed: 0.5})
+
+
+def test_load_ten_times_slower_gives_the_same_answer(repo):
+    """A new test is measured beside a known one in the same run."""
+    _write(repo, {A: _tests("test_two", "test_slow"),
+                  "host/tests/test_b.py": _tests("test_new")})
+    ids = ["tests/test_a.py::test_two", KNOWN, "tests/test_b.py::test_new"]
+    for load in (1, 10):
+        for took, red in ((0.02, False), (0.5, True)):
+            measured = {KNOWN: 1.0 * load, ids[2]: took * load}
+            assert _red(repo, ids=ids, measured=measured) is red
+    assert not _red(repo, ids=ids, measured=measured, timed=False)
+
+
+def test_a_table_counts_its_rows_and_a_computed_one_by_the_runs_ids(
+        repo, monkeypatch):
+    literal = ("ROWS = [1, 2]\n"
+               "@pytest.mark.parametrize('n', ROWS + [3])\n"
+               "@pytest.mark.parametrize('m', [1, 2])\n"
+               "def test_table(n, m):\n    pass\n")
+    assert sb.host_functions(literal) == {"test_table": 6}
+    _write(repo, {
+        A: _tests("test_two", "test_slow"),
+        "host/tests/test_b.py": _tests("test_new", rows=(
+            "@pytest.mark.parametrize('n', range(len('abc')))\n"))})
+    cases = {"tests/test_b.py::test_new": 1}
+    monkeypatch.setattr(sb, "base_tree", lambda root, base, dest: True)
+    monkeypatch.setattr(sb, "_python", lambda root: "python")
+    monkeypatch.setattr(sb, "collect_counts", lambda tree, python, files:
+                        dict(cases) if tree == repo else {})
+    assert not _red(repo)  # one for one
+    assert _red(repo, ids=["tests/test_b.py::test_new[%d]" % n
+                           for n in range(3)])
+    # The test file untouched, its table longer because product code grew.
+    table = _tests("test_each", rows="@pytest.mark.parametrize('n', VERBS)\n")
+    monkeypatch.setitem(BASE, "host/tests/test_e.py", table)
+    _write(repo, {A: BASE[A], "host/tests/test_b.py": None,
+                  "host/tests/test_e.py": table, "product.py": "x\n"})
+    both = [{"tests/test_e.py::test_each": n} for n in (3, 4)]
+    monkeypatch.setattr(sb, "collect_counts", lambda tree, python, files:
+                        both[tree == repo])
+    assert _red(repo)
+    both[0] = both[1]  # somebody else's rows, there before this change
+    assert not _red(repo)
+
+
+def test_a_protected_test_gone_moved_and_listed(repo, monkeypatch):
+    gone = "tests/test_safe.py::test_locked_door"
+    _write(repo, {SAFE: _tests("test_other")})
+    assert sb.protected_gone(repo, "base") == [gone]
+    monkeypatch.setitem(sb.PROTECTED_RETIRED, gone, "the door is gone")
+    assert sb.protected_gone(repo, "base") == []
+    monkeypatch.delitem(sb.PROTECTED_RETIRED, gone)
+    _write(repo, {  # moved into another file the list holds
+        "host/tests/test_safe2.py": _tests("test_locked_door"),
+        "host/tests/guard_tier.py":
+            'SAFETY: frozenset = frozenset({"test_safe2.py"})\n'})
+    assert sb.protected_gone(repo, "base") == []
+    # One new test excuses one gone test, never two.
+    body = "def %s():\n    assert %s\n"
+    monkeypatch.setitem(BASE, SAFE, body % ("test_one_door", 1)
+                        + body % ("test_two_door", 2))
+    _write(repo, {SAFE: _tests("test_other"),
+                  "host/tests/test_safe2.py": body % ("test_one_door", 2)})
+    assert sb.protected_gone(repo, "base") == [
+        "tests/test_safe.py::test_one_door"]
+
+
+def test_suggest_never_offers_a_protected_test(repo):
+    rows = [{"id": "tests/%s::%s" % (f, n), "seconds": 0.5, "why": "w"}
+            for f, n in (("test_safe.py", "test_locked_door"),
+                         ("test_a.py", "test_one[ghp_abc]"),
+                         ("test_a.py", "test_wrong_token"),
+                         ("test_a.py", "test_one"), ("test_a.py", "test_gone"),
+                         ("test_a.py", "test_a_traversing_path"),
+                         ("test_a.py", "test_plan_header"))]
+    _write(repo, {A: _tests("test_one", "test_wrong_token",
+                            "test_a_traversing_path", "test_plan_header"),
+                  "host/tests/budget/retire_next.json":
+                  json.dumps({"rows": rows})})
+    picked = sb.suggest(repo, cases=5, seconds=5)
+    assert [r["id"] for r in picked] == [
+        "tests/test_a.py::test_one", "tests/test_a.py::test_plan_header"]
+
+
+def test_a_ratchet_never_raises_a_limit(repo):
+    sb.ratchet(repo)
+    lowered = sb.load_budget(repo)["host"]
+    assert (lowered["ceiling"], lowered["promise"]) == (4, 3)
+    _write(repo, {"host/tests/test_b.py": _tests("test_new")})
+    sb.ratchet(repo)
+    assert sb.load_budget(repo)["host"]["ceiling"] == 4
+
+
+@pytest.fixture(scope="module")
+def history(tmp_path_factory):
+    """A real repository: `BASE` on main, a card branch cut from it."""
+    root = tmp_path_factory.mktemp("history")
+    _git(root, "init", "-q", "-b", "main")
+    _commit(root, BASE)
+    _git(root, "checkout", "-q", "-b", "card")
+    return root
+
+
+@pytest.fixture
+def real(history, tmp_path):
+    return Path(shutil.copytree(history, tmp_path / "r"))
+
+
+def test_where_a_change_is_measured_from(real):
+    def head(name):
+        return subprocess.run(["git", "-C", str(real), "rev-parse", name],
+                              capture_output=True, text=True).stdout.strip()
+
+    cut = head("main")
+    _commit(real, {"notes.txt": "x\n"})
+    assert sb.find_base(real) == (cut, "branch")
+    _git(real, "checkout", "-q", "--detach")  # a landing commit
+    assert sb.find_base(real) == (cut, "commit")
+    _git(real, "checkout", "-q", "main")
+    assert sb.find_base(real) == ("HEAD", "main")
+
+
+def test_a_merge_commit_after_the_same_removal_is_red(real):
+    """Two cards took the same test out: only the first may count it."""
+    fewer = _tests("test_two", "test_slow")
+    _commit(real, {A: fewer, "host/tests/test_c.py": _tests("test_c")})
+    _git(real, "checkout", "-q", "main")
+    _commit(real, {A: fewer, "host/tests/test_b.py": _tests("test_b")})
+    _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
+    _git(real, "checkout", "-q", "--detach")
+    assert _red(real)
+
+
+def test_an_old_branch_that_adds_is_red_at_its_merge(real):
+    """Cut before the budget: main gets it, the branch never saw it."""
+    _git(real, "checkout", "-q", "main")
+    _git(real, "rm", "-q", "-r", "host/tests/budget")
+    _git(real, "commit", "-q", "-m", "before")
+    _git(real, "checkout", "-q", "-B", "card")
+    _commit(real, {"host/tests/test_b.py": _tests("test_new")})
+    _git(real, "checkout", "-q", "main")
+    _commit(real, {"host/tests/budget/budget.json": _budget(10)})
+    _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
+    _git(real, "checkout", "-q", "--detach")
+    assert _red(real)
+
+
+def test_only_a_whole_run_is_judged():
+    def config(source="TESTPATHS", **options):
+        base = dict(keyword="", markexpr="", deselect=None, ignore=None,
+                    ignore_glob=None, collectonly=False, lf=False, maxfail=0)
+        base.update(options)
+        return types.SimpleNamespace(
+            option=types.SimpleNamespace(**base),
+            args_source=types.SimpleNamespace(name=source))
+
+    assert budget_watch.whole_run(config(), {})
+    for narrowed in (config("ARGS"), config(keyword="x"), config(maxfail=1)):
+        assert not budget_watch.whole_run(narrowed, {})
+    assert not budget_watch.whole_run(config(), {"DARK_ARMY_LINE_RECORD": "/x"})
+
+
+def test_no_protected_test_is_gone():
+    base = sb.find_base(REPO)[0]
+    if base is None:
+        pytest.skip("no comparison commit in this checkout")
+    assert sb.protected_gone(REPO, base) == []
+    assert sb.protected_set(REPO) == guard_tier.protected_entries()
+
+
+def test_the_swift_suites_are_inside_their_budget():
+    red, lines = sb.judge(REPO, suites=("panel", "phone"), protected=False)
+    assert not red, "\n".join(lines)
