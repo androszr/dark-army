@@ -114,11 +114,8 @@ struct BoardTileFacts: Equatable {
         offersRetry = state.retryOffers[id] != nil
         // `BoardCardActions.jumpRow`'s own candidates: a mark that jumps nowhere
         // is worse than none.
-        let helpers = card.column == BoardColumn.done.rawValue
-            ? [card.reviewSessionId, card.mergeFixSessionId] : []
-        let jumpers = helpers
-            + [card.isRefining ? card.refineSessionId : card.sessionId]
-        canJump = jumpers.contains { !$0.isEmpty && row($0)?.agent.isJumpable == true }
+        canJump = CardSessionDoors.candidates(card)
+            .contains { row($0)?.agent.isJumpable == true }
         if let selecting = state.selectingRow, selecting.rawValue == card.column {
             selectingRow = selecting
             ticked = state.rowSelection.contains(id)

@@ -68,9 +68,10 @@ HELP_SITES = {
     # The card window (27 Dec 2026): what typing straight into a terminal
     # does and how the answer box widens; what a picker's words mean and why
     # Save waits; the key beside the footer's one verb; a changed file's and a
-    # drawing's whole path, which their rows cut.
+    # drawing's whole path, which their rows cut; and the Terminal button's key.
     "CardConversation.swift": 2,
     "CardEditMode.swift": 5,
+    "CardSessionDoors.swift": 1,
     "CardWindowView.swift": 1,
     "CardWorkTab.swift": 1,
     "PlanDiagram.swift": 1,

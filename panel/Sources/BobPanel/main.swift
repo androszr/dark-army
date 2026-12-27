@@ -390,6 +390,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         installHardRulesObserver()
         installJumpObserver()
         installNeedObserver()
+        installSessionObserver()
         // A boundary in the log at every launch: the app log holds every panel
         // this machine has run, and "which process wrote that line" is the first
         // thing you ask when two of them overlapped.
@@ -470,6 +471,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 forName: name, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.show(x: nil, y: nil) }
+            }
+        }
+    }
+
+    /// A card's window opening its agent: the main window in front of it.
+    /// `PanelView` opens the agent on the same note.
+    private func installSessionObserver() {
+        NotificationCenter.default.addObserver(
+            forName: .panelShowSession, object: nil, queue: .main
+        ) { [weak self] note in
+            guard note.userInfo?["front"] as? Bool == true else { return }
+            MainActor.assumeIsolated {
+                PanelUsage.shared.stampShown(.boardRequest)
+                self?.show(x: nil, y: nil)
             }
         }
     }

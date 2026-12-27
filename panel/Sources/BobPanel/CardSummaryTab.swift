@@ -43,6 +43,7 @@ extension CardWindowView {
                     }
                 }
                 CardStatePanel(reading) {
+                    doorsLine
                     statusSection
                     road(live)
                 }
@@ -75,7 +76,8 @@ extension CardWindowView {
     private var questionBlock: some View {
         if let ask = feed.ask {
             AskCard(ask: ask, from: .agent, keyboard: false, open: { asked in
-                NotificationCenter.default.post(name: .panelShowSession, object: asked.session)
+                NotificationCenter.default.post(name: .panelShowSession, object: asked.session,
+                                                userInfo: ["front": true])
             })
         }
     }

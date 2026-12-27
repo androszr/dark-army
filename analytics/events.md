@@ -117,6 +117,7 @@ anonymous `distinct_id`.
 |---|---|---|---|---|
 | `board_viewed` | the person switches the panel to the board | — | Is the board the panel's main page? | live |
 | `card_window_opened` | a card's window opens | `column`, `open_windows` (1 to 10, this one included) | Which columns do people read cards in, and do they read cards side by side? | live |
+| `card_agent_opened` | Chat or Terminal is pressed in a card's window | `door` (`chat` / `terminal`), `from` (`top_bar` / `summary` / `key`), `column` | Do people go from a card to its agent, by which door, and from where? | live |
 | `composer_opened` | the New card composer opens | — | How many cards start as a typed idea? | live |
 | `terminals_toggled` | the Terminals view opens or closes | `open` | Do people work in Dark Army's own terminals? | live |
 | `panel_banner_pressed` | a button on one of the window's banners is pressed | `banner`, `verb` | Do people act on a banner, and which fault do they meet? Does anybody turn notifications back on? | live |

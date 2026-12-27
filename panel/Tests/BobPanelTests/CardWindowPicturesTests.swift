@@ -25,6 +25,14 @@ final class CardWindowPicturesTests: XCTestCase {
         let presses: LookPresses
         let card: BoardCard
 
+        /// The agents the window finds on the Mac.
+        @MainActor func agents(_ rows: String) {
+            let board = client.snapshot.board
+            client.snapshot = AgentRows.snapshot(rows)
+            client.snapshot.board = board
+            client.boardFeed.take(client.snapshot)
+        }
+
         /// Messages the window finds held for its card.
         @MainActor func talk(_ rows: [[String: Any]]) {
             guard let data = try? JSONSerialization.data(withJSONObject: rows),
@@ -179,6 +187,20 @@ final class CardWindowPicturesTests: XCTestCase {
         return [
             Shot(name: "summary-building", size: size, drawing: "board-card-summary",
                  bothSchemes: true, card: building),
+            Shot(name: "summary-chat-terminal", size: size, drawing: "board-card-summary",
+                 bothSchemes: true,
+                 prepare: { $0.agents(AgentRows.row("s", own: true)) }, card: building),
+            Shot(name: "summary-chat-only", size: size, drawing: "board-card-summary",
+                 prepare: { $0.agents(AgentRows.row("s")) }, card: building),
+            Shot(name: "summary-session-ended", size: size, drawing: "board-card-summary",
+                 prepare: { $0.agents(AgentRows.row("other")) },
+                 card: card("in_progress", "Count the demo marbles") {
+                     $0.sessionId = "s"; $0.linkState = "ended" }),
+            Shot(name: "narrow-chat-terminal", size: narrow, drawing: "board-card-window--narrow",
+                 prepare: { $0.agents(AgentRows.row("s", own: true)) }, card: building),
+            Shot(name: "middle-chat-terminal", size: NSSize(width: 900, height: 700),
+                 drawing: "board-card-window--narrow",
+                 prepare: { $0.agents(AgentRows.row("s", own: true)) }, card: building),
             Shot(name: "summary-decision", size: size, drawing: "board-card-decision",
                  card: card("in_progress", "Sort the pretend library shelf") {
                      self.working(&$0)

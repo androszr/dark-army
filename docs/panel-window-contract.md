@@ -577,11 +577,16 @@ The UI audit of 6 Dec 2026 (`plans/2026-12-06-ui-audit-pass.md`, B-cross), on th
 - **The card window's row** (`CardToolbarRule`, `CardWindowView`): the title and its column, the three tabs, then one place that
   is the first of these to hold: Cancel and Save while editing; the held verb, dim, with Undo in the toast; Approve on the Plan
   page while the plan waits for it; the tile's own main verb (`CardMainVerb`); a line for a place in the queue; a ring and words
-  while something runs; plain words for a finished card. Then Jump, Messages and `⋯` (`BoardCardMenu` plus Edit, without what
-  already stands in the window). In a narrow window the title gives way first, then the words shorten; tabs and verb are never
-  cut. A refusal stands under the row, with Try again where offered, until that verb is pressed again or it is put away. Keys: ⌘⏎
-  the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Jump, ⌘⌫ Remove, Escape one thing at a time (question, Edit, window). Edit's Cancel puts
+  while something runs; plain words for a finished card. Then Chat and Terminal, Messages and `⋯` (`BoardCardMenu` plus Edit, without what
+  already stands in the window). In a narrow window the title gives way first, then the words shorten, then Chat and
+  Terminal become icons with tooltips (`CardRowFit`); tabs and verb are never cut. A refusal stands under the row, with Try again where offered, until that verb is pressed again or it is put away. Keys: ⌘⏎
+  the row's verb, ⌘E Edit, ⌘S Save, ⌥⏎ Terminal, ⌘⌫ Remove, Escape one thing at a time (question, Edit, window). Edit's Cancel puts
   the card's words back at once and Undo brings the typed ones again.
+- **Chat and Terminal** (`CardSessionDoors`): in the row on every page but Edit, and beside the agent's name in Summary's state
+  block. Both open one agent: the first of the card's sessions with a reachable terminal (in Done the reviewer, then the merge's
+  helper; the planner while it plans; else the card's own), or else the first still listed, with Chat alone. The card's window
+  stays; the main window comes in front of it on that agent (`userInfo["front"]`), or its editor's terminal does. A session that
+  ended or is not listed is said in words there; a card no agent worked on shows neither.
 
 ## A window for each card
 

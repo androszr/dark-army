@@ -255,15 +255,20 @@ struct CardWindowView: View {
 
     var topRow: some View {
         ViewThatFits(in: .horizontal) {
-            row(narrow: false)
-            row(narrow: true)
+            row(.full)
+            row(.short)
+            row(.icons)
         }
     }
 
-    private func row(narrow: Bool) -> some View {
-        LookToolbar(title: live?.title ?? "", detail: placeLine, centre: AnyView(centre)) {
-            if model.page != .edit { barGroup }
-            slotView(narrow: narrow)
+    func row(_ fit: CardRowFit) -> some View {
+        LookToolbar(title: live?.title ?? "", detail: placeLine, centre: AnyView(centre),
+                    titleLeast: fit.titleLeast) {
+            if model.page != .edit {
+                if fit.writesDoors { writtenDoors }
+                barGroup(fit.writesDoors ? [] : doorIcons)
+            }
+            slotView(narrow: fit.shortWords)
             more
         }
         .padding(.leading, lightsRight)
@@ -291,23 +296,25 @@ struct CardWindowView: View {
         }
     }
 
-    private var barGroup: some View {
-        LookBarGroup((actions.jumpRow(live ?? card) == nil ? [] : [
-            LookBarButton(id: "jump", symbol: "terminal", label: "Jump to terminal") {
-                jumpToTerminal()
-            },
-        ]) + [
+    /// Chat and Terminal in words, or why there is neither.
+    @ViewBuilder
+    private var writtenDoors: some View {
+        let doors = self.doors
+        if doors.standing == .open {
+            doorButtons(doors, from: .topBar)
+        } else if !doors.short.isEmpty {
+            slotWords(doors.short)
+        }
+    }
+
+    private func barGroup(_ doors: [LookBarButton]) -> some View {
+        LookBarGroup(doors + [
             LookBarButton(id: "messages", symbol: "bubble.left.and.bubble.right",
                           label: messagesVisible ? "Hide the messages" : "Show the messages",
                           isOn: messagesVisible, fresh: messagesFresh) {
                 toggleMessages()
             },
         ])
-    }
-
-    func jumpToTerminal() {
-        guard let live else { return }
-        actions.jump(live)
     }
 
     /// The list of the tile, for this card.
@@ -502,8 +509,8 @@ struct CardWindowView: View {
             PanelUsage.shared.shortcutUsed("card_save")
             save()
         case .jump:
-            guard let live, actions.jumpRow(live) != nil else { return false }
-            jumpToTerminal()
+            guard doors.terminal else { return false }
+            openDoor(.terminal, from: .key)
         case .remove:
             guard let live else { return false }
             actions.press(.remove, live, via: .cardWindow)
@@ -658,7 +665,8 @@ struct CardWindowView: View {
             initiallyExpanded: true,
             onSession: { provider, sid, helper in
                 NotificationCenter.default.post(name: .panelShowSession,
-                    object: sid, userInfo: ["helper": helper, "provider": provider])
+                    object: sid,
+                    userInfo: ["helper": helper, "provider": provider, "front": true])
                 state.closeCard(card.id)
             },
             onCard: showCollaborationCard)

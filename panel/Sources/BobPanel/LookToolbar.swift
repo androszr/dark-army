@@ -366,11 +366,16 @@ struct LookToolbar<Trailing: View>: View {
     /// What stands between the title and the parts; it is never cut, so the
     /// title gives way first.
     private let centre: AnyView?
+    /// The least the title keeps beside a `centre`; all the row asks for it,
+    /// so a long title never makes the rest give way.
+    private let titleLeast: CGFloat
     private let trailing: Trailing
 
     init(title: String, detail: String? = nil, after: AnyView? = nil,
-         centre: AnyView? = nil, @ViewBuilder trailing: () -> Trailing) {
+         centre: AnyView? = nil, titleLeast: CGFloat = 72,
+         @ViewBuilder trailing: () -> Trailing) {
         self.title = title
+        self.titleLeast = titleLeast
         self.detail = detail
         self.after = after
         self.centre = centre
@@ -397,8 +402,9 @@ struct LookToolbar<Trailing: View>: View {
                 // Offered its room first, and cut only where everything
                 // after it is already as small as it goes.
                 .lineLimit(1)
-                .layoutPriority(centre == nil ? 1 : 0)
-                .frame(minWidth: centre == nil ? nil : 72, alignment: .leading)
+                .frame(minWidth: centre == nil ? nil : titleLeast,
+                       idealWidth: centre == nil ? nil : titleLeast, alignment: .leading)
+                .layoutPriority(centre == nil ? 1 : 0.5)
                 Spacer(minLength: 0)
                 if let centre {
                     centre.fixedSize().layoutPriority(2)
