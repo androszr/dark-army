@@ -478,7 +478,9 @@ class MachineDesk:
                 "said": "" if said["state"] == "ok" else said["words"],
                 "last": {k: last[k] for k in ("at", "result", "seconds")} if last else None,
                 "missing": "%s %s." % (NAMED[kind], LACKS[lacks["id"]]) if lacks else "",
-                "fix": str(lacks.get("fix") or ""), "copy": str(lacks.get("copy") or "")}
+                "fix": "%s. Put the same version on that Mac." % lacks.get("words")
+                if lacks.get("id") == "xcode_same" else str(lacks.get("fix") or ""),
+                "copy": str(lacks.get("copy") or "")}
 
     def _lacks(self, key: str, kind: str) -> dict:
         """The first check that is not right of those this kind needs, or {}."""

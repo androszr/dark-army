@@ -1631,10 +1631,10 @@ def _row(label: str, at: float, wait_s: float, ended: str, code: int, held_s: fl
 
 
 def _elsewhere(command: "List[str]", label: str, args, path: Path, at: float):
-    """A whole host run on another Mac of the person's (`tools/other_mac.py`), or
-    None: no machine is listed, or the module is missing or broken. Then
-    nothing is printed and nothing differs (`docs/testing-machines.md`)."""
-    if suite_of(command) != "host" or not (path.parent / "test-machines.json").is_file():
+    """A run on another Mac of the person's (`tools/other_mac.py`), or None: not
+    one that may go, no machine is listed, or the module is missing or broken.
+    Then nothing is printed and nothing differs (`docs/testing-machines.md`)."""
+    if suite_of(command) != "host" and kind_of(command) not in ("panel", "phone") or not (path.parent / "test-machines.json").is_file():
         return None
     wrote, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
@@ -1649,11 +1649,16 @@ def _elsewhere(command: "List[str]", label: str, args, path: Path, at: float):
         sys.dont_write_bytecode = wrote
 
 
-def _ran_here(away, code: int, seconds: float) -> None:
+def _ran_here(away, code: int, seconds: float) -> int:
+    """The run's code. When only the few that failed on the other Mac ran here,
+    it is what both runs together say; that unsaid, nothing is proved."""
     try:
+        if away.instead:
+            return away.settle(code)
         away.ran_here(code, seconds)
     except Exception:  # a line for the page, never why a run fails
-        pass
+        return EXIT_STUCK if getattr(away, "instead", None) else code
+    return code
 
 
 # --- the check before the line, and the short lane -----------------------------
@@ -1960,6 +1965,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     away = None if args.front else _elsewhere(command, label, args, path, at)
     if away is not None and away.code is not None:
         return away.code
+    if away is not None and getattr(away, "instead", None):
+        command = away.instead
     build, short = "", False
     if phone and only_builds(command):
         short = not overran(path)
@@ -2029,7 +2036,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         code = take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
                          folder, mine.place, mine.room_s, line())
         if away is not None:
-            _ran_here(away, code, time.monotonic() - began)
+            code = _ran_here(away, code, time.monotonic() - began)
         return code
     finally:
         # The places first: the next run does not wait for the clearing.

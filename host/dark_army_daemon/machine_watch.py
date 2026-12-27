@@ -1,23 +1,30 @@
-"""Sent to a testing machine and run there: how busy, how warm, on what power
-(`docs/testing-machines.md`). Never run on this Mac but for its thermal state.
+"""Sent to a testing machine and run there: how busy, how warm, on what power,
+and the room our tests take, which it keeps small (`docs/testing-machines.md`).
+Never run on this Mac but for its thermal state.
 
 Standard library only, Python 3.9: it runs under the other Mac's own
 `/usr/bin/python3`, after the text of `machine_sensors.py`. It writes one JSON
-line per reading and nothing else, and touches no file. On its input each line
+line per reading and nothing else, and clears only Dark Army's own folder there
+(`clear_up`). On its input each line
 is its pace in seconds, and a new line is answered with a reading at once. The
 end of the input, or `SILENT` seconds without a line, ends it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import fcntl
 import json
 import os
 import re
 import select
 import shutil
+import stat
 import subprocess
+import threading
 import time
+from pathlib import Path
 
 if __package__:
     from . import machine_sensors
@@ -66,11 +73,11 @@ def thermal() -> str:
         return ""
 
 
-def said(*argv: str) -> str:
+def said(*argv: str, wait: float = 10) -> str:
     """What a small program of the system prints, "" when it fails."""
     try:
         return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, timeout=10).stdout.decode(
+                              stderr=subprocess.DEVNULL, timeout=wait).stdout.decode(
                                   "utf-8", "replace")
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -105,6 +112,11 @@ def lid_closed() -> "bool | None":
     return found.group(1) == "Yes" if found else None
 
 
+def stays_awake() -> bool:
+    """Whether sleep is switched off altogether, its lid closed or not."""
+    return bool(re.search(r"SleepDisabled\s+1\b", said("/usr/bin/pmset", "-g")))
+
+
 def disk_gb() -> "int | None":
     try:
         return int(shutil.disk_usage(os.path.expanduser("~")).free / 1e9)
@@ -120,12 +132,255 @@ def on_screen() -> bool:
         return False
 
 
+# --- the room our tests take -----------------------------------------------------------
+
+
+#: Above this all of our folder there loses its oldest build folder first; with
+#: less than the second free on the disk, every build folder goes.
+MOST_GB, ROOM_GB = 15.0, 20
+DAY = 86400.0
+#: A build folder, a test cache or an old commit nobody used for this long goes.
+UNUSED = 7 * DAY
+#: How often the folder is measured and looked over, at most.
+ROOM_EVERY = 600.0
+KINDS = ("panel", "phone")
+#: What stays: the copy of the project, the test tools, the build folders, and
+#: our notes. A run's own folder is in `runs`, its temporary files in `tmp`.
+KEPT = {"repo.git", "runs", "venvs", ".venv", "swift", "tmp", "room.lock", "room.json"}
+CACHES = "dark-army-tests-"
+RUN = re.compile(r"^[0-9a-f]{16}$")
+
+
+def home() -> Path:
+    return Path(os.path.expanduser("~")) / ".dark-army-tests"
+
+
+def own_folder() -> "Path | None":
+    """Our folder itself, or None unless it is surely that: under this login's
+    home, by its name, a real folder of this login's."""
+    real = home().resolve()
+    try:
+        info = os.lstat(str(real))
+    except OSError:
+        return None
+    ours = (real.name in (".dark-army-tests", ".dark-army-tests.noindex")
+            and real.parent == Path(os.path.expanduser("~")).resolve())
+    return real if ours and stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() else None
+
+
+_FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _empty(fd: int) -> None:
+    with os.scandir(fd) as found:
+        entries = list(found)
+    for entry in entries:
+        with contextlib.suppress(OSError):
+            _take_out(fd, entry.name)
+
+
+def _take_out(at: int, name: str) -> None:
+    if not stat.S_ISDIR(os.lstat(name, dir_fd=at).st_mode):
+        os.unlink(name, dir_fd=at)  # a link goes itself, never what it names
+        return
+    fd = os.open(name, _FOLDER, dir_fd=at)
+    try:
+        os.fchmod(fd, 0o700)
+        _empty(fd)
+    finally:
+        os.close(fd)
+    os.rmdir(name, dir_fd=at)
+
+
+def remove(base: Path, *parts: str) -> None:
+    """Delete `base/parts…`. Every folder on the way is opened from the one
+    before and must be a real one, so no link leads out of `base`, not even one
+    put there at this moment."""
+    if any(not p or p in (".", "..") or "/" in p for p in parts) or not parts:
+        raise ValueError("not a name")
+    with contextlib.suppress(OSError):
+        fds = [os.open(str(base), _FOLDER)]
+        try:
+            for part in parts[:-1]:
+                fds.append(os.open(part, _FOLDER, dir_fd=fds[-1]))
+            _take_out(fds[-1], parts[-1])
+        finally:
+            for fd in fds:
+                os.close(fd)
+
+
+def hold_room(base: Path, how: int, wait: float = 0.0) -> "int | None":
+    """`room.lock`: shared by a run for as long as it is there, whole for a
+    clearing. None when that cannot be now."""
+    fd = os.open(str(base / "room.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    until = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(fd, how | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                os.close(fd)
+                return None
+            time.sleep(0.2)
+
+
+def _names(path: Path) -> list:
+    try:
+        return sorted(os.listdir(str(path))) if not path.is_symlink() else []
+    except OSError:
+        return []
+
+
+def _age(path: Path) -> float:
+    try:
+        return time.time() - os.lstat(str(path)).st_mtime
+    except OSError:
+        return 0.0
+
+
+def left_behind(base: Path) -> "list | None":
+    """The run folders whose run is over, or None while one goes on."""
+    out = []
+    for name in _names(base / "runs"):
+        folder = base / "runs" / name
+        if not RUN.match(name) or folder.is_symlink():
+            out.append(name)
+            continue
+        try:
+            fd = os.open(str(folder / "lock"), os.O_RDWR | os.O_NOFOLLOW)
+        except OSError:
+            if _age(folder) < 60:
+                return None  # it is starting at this moment
+            out.append(name)
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            out.append(name)
+        except BlockingIOError:
+            return None
+        finally:
+            os.close(fd)
+    return out
+
+
+def size_gb(base: Path) -> "float | None":
+    words = said("/usr/bin/du", "-skx", str(base)).split()
+    return int(words[0]) / 1024 ** 2 if words and words[0].isdigit() else None
+
+
+def notes(base: Path) -> dict:
+    """What the last clearing wrote: `at`, `freed_gb`, `whole_at`."""
+    try:
+        got = json.loads((base / "room.json").read_text(encoding="utf-8"))
+        return {k: got[k] for k in ("at", "freed_gb", "whole_at")
+                if type(got.get(k)) in (int, float)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _old_commits(base: Path) -> None:
+    """Let go of what only old runs needed; the last few make the next copy small."""
+    git = ("/usr/bin/git", "-c", "core.hooksPath=/dev/null", "-C", str(base / "repo.git"))
+    refs = said(*git, "for-each-ref", "--format=%(refname)", "refs/kept", "refs/runs").split()
+    kept = [r for r in refs if r.startswith("refs/kept/")]
+    for ref in refs:
+        stamp = ref.rsplit("/", 1)[1]
+        if ref.startswith("refs/runs/") or ref not in kept[-3:] and stamp.isdigit() \
+                and time.time() - int(stamp) / 1e9 > UNUSED:
+            said(*git, "update-ref", "-d", ref)
+    said(*git, "worktree", "prune")
+    said(*git, "gc", "-q", "--prune=now", wait=600)
+
+
+def clear_up(whole: bool) -> bool:
+    """Take away what tests left in our folder, while no run is there. `whole`
+    is the daily one, which goes over the commits and stray files too."""
+    base = own_folder()
+    lock = hold_room(base, fcntl.LOCK_EX) if base else None
+    if lock is None:
+        return False
+    try:
+        over = left_behind(base)
+        if over is None:
+            return False
+        before = size_gb(base)
+        for name in over:
+            remove(base, "runs", name)
+        try:
+            tools = os.path.basename(os.readlink(str(base / ".venv")))
+        except OSError:
+            tools = ""
+        for name in _names(base / "venvs"):
+            if tools and name != tools:
+                remove(base, "venvs", name)
+        for name in _names(base / "tmp"):
+            if not name.startswith(CACHES) or _age(base / "tmp" / name) > UNUSED:
+                remove(base, "tmp", name)
+        builds = sorted((k for k in _names(base / "swift") if k in KINDS),
+                        key=lambda k: -_age(base / "swift" / k))
+        for kind in list(builds):
+            remove(base, "swift", kind, "Logs")
+            if _age(base / "swift" / kind) > UNUSED:
+                builds.remove(kind)
+                remove(base, "swift", kind)
+        if whole:
+            for name in _names(base):
+                if name not in KEPT and _age(base / name) > DAY:
+                    remove(base, name)
+            _old_commits(base)
+        while builds and ((size_gb(base) or 0) > MOST_GB or (disk_gb() or 0) < ROOM_GB):
+            remove(base, "swift", builds.pop(0))
+        if not builds:
+            remove(base, "swift", "tree")
+        after, now = size_gb(base), round(time.time())
+        freed = round(max(0.0, (before or 0) - (after or 0)), 1)
+        said_so = {**notes(base), "at": now, "freed_gb": freed, **({"whole_at": now} if whole else {})}
+        spare = base / "room.json.new"
+        spare.write_text(json.dumps(said_so), encoding="utf-8")
+        os.replace(str(spare), str(base / "room.json"))
+        return True
+    finally:
+        os.close(lock)
+
+
+class Room:
+    """What a reading says of our folder: `tests_gb`, `cleared_at`, `cleared_gb`.
+    Looked at on a thread of its own, so no reading waits for it."""
+
+    def __init__(self) -> None:
+        self.line: dict = {}
+        self.due = 0.0
+        self.work: "threading.Thread | None" = None
+
+    def look(self) -> None:
+        base = own_folder()
+        if base is None:
+            self.line = {}
+            return
+        with contextlib.suppress(OSError):
+            whole = time.time() - notes(base).get("whole_at", 0) > DAY
+            if whole or left_behind(base) or (disk_gb() or 0) < ROOM_GB:
+                clear_up(whole)
+        size, last = size_gb(base), notes(base)
+        self.line = {**({} if size is None else {"tests_gb": round(size, 1)}),
+                     **({"cleared_at": last["at"], "cleared_gb": last.get("freed_gb", 0.0)}
+                        if "at" in last else {})}
+
+    def reading(self) -> dict:
+        if time.monotonic() >= self.due and not (self.work and self.work.is_alive()):
+            self.due = time.monotonic() + ROOM_EVERY
+            self.work = threading.Thread(target=self.look, daemon=True)
+            self.work.start()
+        return self.line
+
+
 def main() -> None:
     reader = machine_sensors.SensorReader()
     reader.read()  # the first never has a temperature
     before = ticks()
     time.sleep(1.0)
-    pace, buffer = 300.0, b""
+    pace, buffer, room = 300.0, b"", Room()
     spoke = due = time.monotonic()
     while True:
         now = time.monotonic()
@@ -135,7 +390,8 @@ def main() -> None:
             line = {"cpu": busy(before, after), "chip_c": reader.read()["chip_c"],
                     "memory": memory(), "thermal": thermal(), "charging": charging,
                     "battery": battery, "disk_gb": disk_gb(),
-                    "lid_closed": lid_closed(), "screen": on_screen()}
+                    "lid_closed": lid_closed(), "stays_awake": stays_awake(),
+                    "screen": on_screen(), **room.reading()}
             before = after
             os.write(1, (json.dumps(line) + "\n").encode())
             due = now + pace

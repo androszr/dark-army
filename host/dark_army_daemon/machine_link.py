@@ -31,20 +31,28 @@ NEEDED = 10
 KINDS = ("cards", "merges", "panel", "phone")
 #: What one whole host run on a machine proves.
 HOST_KINDS = ("cards", "merges")
+#: The Mac app's tests and the iPhone's. Each proves itself alone, and has the
+#: machine to itself while it runs.
+SWIFT_KINDS = ("panel", "phone")
 WHENS = ("free", "busy", "night")
 STEPS = ("address", "trust", "checks", "prepare", "trial", "done")
 RESULTS = ("passed", "failed", "nothing")
 COMPARED = ("", "matched", "wrong_yes", "only_there")
-WHY_HERE = ("off", "not_ready", "unreachable", "untrusted", "unplugged", "hot",
+WHY_HERE = ("off", "not_ready", "unreachable", "untrusted", "battery",
+            "would_sleep", "unplugged", "hot",
             "disk", "asleep", "signed_out", "busy", "resting", "not_now",
             "kind_off", "secret_file", "test_tools_changed", "spot_check",
             "lost", "unclear")
 #: How long a machine is left alone after it said no, by the reason.
 REST = {"unreachable": 600.0, "untrusted": 600.0, "not_ready": 600.0,
-        "signed_out": 600.0, "disk": 600.0, "unplugged": 120.0, "hot": 300.0,
+        "signed_out": 600.0, "disk": 600.0, "battery": 300.0, "would_sleep": 300.0,
+        "unplugged": 120.0, "hot": 300.0,
         "busy": 120.0, "asleep": 600.0, "lost": 1800.0, "unclear": 1800.0}
 #: Free room below which nothing is sent.
 DISK_LEAST_GB = 10
+#: No run starts there below this battery percent, on its charger or not; a run
+#: that goes ends there at the lower one, off its charger.
+BATTERY_LEAST, BATTERY_STOP = 25, 10
 
 _ID = re.compile(r"^[0-9a-f]{8}$")
 _PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")
@@ -241,6 +249,9 @@ def state_of(rows: dict, machine_id: str) -> dict:
     out["proved"] = [k for k in KINDS if k in raw["proved"]] \
         if isinstance(raw.get("proved"), list) else []
     out["times"] = _numbers(raw.get("times"))[-5:]
+    swift = raw.get("swift_times")
+    swift = swift if isinstance(swift, dict) else {}
+    out["swift_times"] = {**swift, **{k: _numbers(swift.get(k))[-5:] for k in SWIFT_KINDS}}
     until = raw.get("rest_until")
     out["rest_until"] = float(until) if type(until) in (int, float) else 0.0
     out["rest_why"] = raw["rest_why"] if raw.get("rest_why") in WHY_HERE else ""
@@ -249,6 +260,20 @@ def state_of(rows: dict, machine_id: str) -> dict:
     seen = raw.get("seen")
     out["seen"] = seen if isinstance(seen, dict) else {}
     return out
+
+
+def times_of(state: dict, kind: str) -> list:
+    """The seconds of the last passed runs of this kind of tests there."""
+    return state.get("swift_times", {}).get(kind, []) if kind in SWIFT_KINDS \
+        else state.get("times", [])
+
+
+def add_time(state: dict, kind: str, seconds: int) -> None:
+    times = (times_of(state, kind) + [seconds])[-5:]
+    if kind in SWIFT_KINDS:
+        state["swift_times"] = {**state.get("swift_times", {}), kind: times}
+    else:
+        state["times"] = times
 
 
 def read_state(folder: Path) -> dict:
@@ -380,11 +405,13 @@ def take_slot(lock: Path, machine: dict, line: dict) -> "int | None":
     return None
 
 
-def take_all(lock: Path, machine_id: str) -> list:
-    """Every slot, for Prepare, or none of them."""
+def take_all(lock: Path, machine_id: str, line: "dict | None" = None) -> list:
+    """Every slot, for Prepare, or none of them. With `line`, for a run that has
+    the machine to itself: the first slot says it, the others say nothing."""
     held: list = []
+    rest = {"v": 1, "pid": os.getpid(), "prepare": True, **({"beside": True} if line else {})}
     for number in range(1, MOST_SLOTS + 1):
-        fd = _hold(lock, machine_id, number, {"v": 1, "pid": os.getpid(), "prepare": True})
+        fd = _hold(lock, machine_id, number, line if line and number == 1 else rest)
         if fd is None:
             for other in held:
                 os.close(other)
@@ -418,7 +445,7 @@ def read_slots(lock: Path, machine_id: str, prepares: bool = False) -> list:
         except (ValueError, RecursionError):
             line = {}
         line = line if isinstance(line, dict) else {}
-        if line.get("prepare") is True and not prepares:
+        if line.get("prepare") is True and (not prepares or line.get("beside") is True):
             continue
         since, percent = line.get("since"), line.get("percent")
         out.append({
@@ -441,7 +468,8 @@ def not_now(machine: dict, state: dict, kind: str, now: float, would_wait: bool,
     if not trial:
         if not machine["on"]:
             return "off"
-        if not machine["kinds"].get(kind):
+        if not machine["kinds"].get(kind) \
+                or kind in SWIFT_KINDS and kind not in state["proved"]:
             return "kind_off"
         if machine["when"] == "busy" and not would_wait:
             return "not_now"
@@ -456,10 +484,26 @@ def not_now(machine: dict, state: dict, kind: str, now: float, would_wait: bool,
     return ""
 
 
+def power_says(charging, battery, lid_closed, stays_awake) -> str:
+    """Why its power keeps runs away, or "": the one rule, here and there. A
+    level it does not say is enough on the charger only. Off the charger with
+    the lid closed macOS falls asleep, unless its owner switched sleep off."""
+    if type(battery) in (int, float):
+        if battery < BATTERY_LEAST:
+            return "battery"
+    elif charging is False:
+        return "unplugged"
+    if charging is False and lid_closed is True and stays_awake is False:
+        return "would_sleep"
+    return ""
+
+
 def reading_says(seen: dict) -> str:
     """The reason in a reading that keeps runs away, or ""."""
-    if seen.get("charging") is False:
-        return "unplugged"
+    power = power_says(*(seen.get(k) for k in (
+        "charging", "battery", "lid_closed", "stays_awake")))
+    if power:
+        return power
     if seen.get("thermal") in ("hot", "critical"):
         return "hot"
     if type(seen.get("disk_gb")) is int and seen["disk_gb"] < DISK_LEAST_GB:
@@ -467,11 +511,11 @@ def reading_says(seen: dict) -> str:
     return "signed_out" if seen.get("screen") is False else ""
 
 
-def in_order(machines: list, states: dict) -> list:
-    """The fastest first, by the median of its last passed runs; a machine never
-    timed goes last."""
+def in_order(machines: list, states: dict, kind: str = "cards") -> list:
+    """The fastest first, by the median of its last passed runs of this kind; a
+    machine never timed goes last."""
     def median(machine: dict) -> float:
-        times = states.get(machine["id"], {}).get("times")
+        times = times_of(states.get(machine["id"], {}), kind)
         return statistics.median(times) if times else float("inf")
     return sorted(machines, key=median)
 
