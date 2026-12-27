@@ -54,8 +54,10 @@ def _fields():
 
 def test_the_phone_still_has_its_fields():
     fields = _fields()
-    # composer ×2, reply, Comm, pairing ×3, board search, card ×5, key
-    assert len(fields) >= 14, f"parsed too few fields: {len(fields)}"
+    # Magpie ×2, key, terminal, pairing, checks search, card form, write bar,
+    # reply, idea, Comm, Chief Agent ×2. A check's note is typed in the shared
+    # write bar (8b), so it has no field of its own.
+    assert len(fields) >= 13, f"parsed too few fields: {len(fields)}"
 
 
 def test_every_field_has_a_way_to_put_the_keyboard_away():

@@ -74,8 +74,8 @@ that reads the sealed `card_changes` page **when the row opens** — commits,
 files with `+n −m` counts (the list arrives tests-first, each row decodes `is_test`; the phone draws no heading yet), a file's changes on a tap (the listing's index and
 the tip it was read at) — held for the screen's life and read by nothing else:
 never the poll, `backgroundRefresh` or the widget. **MERGE** and **Fix** are
-armed and then confirmed (`Arm.Slot.merge`, `.mergeFix`) and go through
-`send(... as: .merge / .mergeFix)` into the receipt queue, MERGE echoing the
+held five seconds with Undo (`CardPress.hold`) and go into the receipt queue
+(`client.enqueueHeld`), MERGE echoing the
 page's `branch_tip` as `expected_tip` (`PhoneCardAck.mergeFields`); **Run
 review** is one press (`.reviewRun`). They are drawn only where the shared rule
 (`CardMerge`, byte-pinned with the panel by `test_card_merge_rule.py`) offers
@@ -1232,15 +1232,39 @@ ever rides the read.
 **Manual checks open from the Menu's Checks for you row.** Against a Mac
 that publishes `manual_checks_supported` the row is shown
 (`MenuSection.lit(scoutReports:manualChecks:)`) and pushes
-`ManualChecksView` (`.navigationTitle("manual checks")`): a search line, a
-status filter (`all` / `open` / `passed` / `failed`) and the list off the
-sealed `manual_checks` read, open first then newest first, each row
-`ManualCheckRules.rowLine` over the check, prose wrapping in full. A row opens
-the file as a document (`MarkdownText`, `base: 12, mono: true`); where the Mac
-publishes `manual_outcome_writable` it offers **Passed** / **Failed**, each
-armed then confirmed, with a note (`board_manual_outcome`). The words and
+`ManualChecksView`, a page titled **Checks for you** on the shared top bar.
+It asks the sealed `manual_checks` read once, unfiltered, and groups on the
+phone (`ManualCheckPages`, Foundation only), so a count and its list cannot
+disagree: **Open**, **Passed** and **Failed** as segments with their numbers,
+opening on Open, and under Open a fold, *Never checked (n)*, with the checks a
+merge settled with nobody looking and the files out of shape, each with its
+problem. A row is the check, then `project · steps · age`, the number of
+steps only where the preview was not cut (under 400 characters); a truncated
+answer says older checks are on the Mac. The magnifier opens a search line:
+a search asks the Mac (title, steps, outcome) after a 300 ms pause, covers
+every group, names the group on each hit and drops a stale reply. Not loaded
+draws the Mac's reason with *Try again*, never "no checks" and never zeros. A
+pull reads again; nothing is read on the poll. A row opens **one check**
+(`ManualCheckReaderView`, which keeps the tapped entry, so a reload never
+swaps or empties it): why it is by hand, then the steps as rows to tick
+(`CardCheckSteps`; the ticks send nothing), the whole file behind the "…"
+menu. The bar is **Failed…** in the destructive colour, which asks *What went
+wrong?* and sends it as the note (400 characters), and **Passed**, filled;
+*Passed with a note…* is in the menu while nothing is held, queued or
+recorded. A check file that did not load, with a preview that was cut, says
+the steps are cut off and offers *Try again*. Both are held five seconds with Undo
+(`CardPress.hold`) and queued (`client.enqueueHeld`, `board_manual_outcome`,
+the path as scope; the unsent list calls it "Record a check" and names the
+check's folder). Until the
+receipt is done the bar shows the queue's word and *Not recorded yet*; then
+the verdict, and the list is read again. A refusal shows the Mac's words and
+puts the typed reason back from the receipt. A settled check says how and
+when; a Mac without `manual_outcome_writable` says to record it there and
+draws no buttons. The words and
 the order are `ManualCheckRules`, byte-pinned with the Mac's Checks window
-(`test_phone_manual_checks.py`). **On the card screen** a card flagged with a
+(`test_phone_manual_checks.py`; the screens in a window are
+`DecideFlowTests.swift`, the source rules `test_phone_decide_bars.py`).
+**On the card screen** a card flagged with a
 check file draws the file under its steps off the on-open `card` read's
 `manual_check` (`reportSection`'s branches) and the same armed Passed /
 Failed (`PhoneCardAck.showsManualOutcome`); Mark checked is hidden there
@@ -3225,21 +3249,49 @@ card to decide (`AskRules.decideTitle`); it pushes
   the card screen's own Start gate. **Never a card that is already a Needs you
   row** (`decisionItems`' card ids, or `needs_you`, `manual_check_due`, a start
   ask), so nothing is asked twice.
-- **One at a time.** A page pager (swipe) with a counter, `3 of 7`, a **Skip**
-  that only moves to the next page and sends nothing (disabled on the last),
-  and **Open card**, which opens the card screen's sheet. An empty list says in
-  words that nothing is waiting. The list is live: a card that leaves it
-  (a press landed, the Mac moved it) keeps the person's place, clamped.
-- **The verb is the Board's own.** The page's one button wears the card's
-  primary verb and is **armed, then sent** in the card screen's `Arm` slots
-  (`.start`, `.reviewMerge`, `.mergeFix`) through `client.enqueue` under the
-  card's scope — the Board line button's action and fields exactly
-  (`board_dispatch` with `skip_plan_gate` on a planless non-scout,
-  `board_review_merge`, `board_merge_fix`), so receipts, marks, refusals and
-  the replay rules are the Board's. Backlog also offers **Approve this plan**
-  (`board_approve_plan`, one press as on the card screen) where
-  `plan_approval_supported`, the plan's digest is read and the card is not
-  approved at it. No new action, no new daemon endpoint.
+- **One at a time.** The page is titled **Decide** under its own top bar
+  (back, the counter `3 of 7`, and "…" with *Open card*, *Approve this plan*,
+  *Previous card* and *Next card*; the system bar is hidden and
+  `SwipeBackKeeper` keeps the edge swipe). Each card is one scrolling page,
+  swiped like pages: the state chip, the title, `project · agent · minutes`,
+  the headline; *Left for you to check* (the Unchecked and Manual check lines
+  as rows to tick, which send nothing); a stopped merge or review standing open
+  in a warning card; then the other parts as rows that unfold in place, a
+  planned card's first row opening `CardPlanBody`. A silent Mac is said first
+  (`MacSilentCard`). **The bar under the page stays**: *Skip*, which sends
+  nothing and on the last card ends the walk, beside the one verb in
+  `CardVerbWords`' words. `DecisionWalk` (Foundation only, new each time the
+  page opens) keeps the place by card id; new cards join at the end, a card
+  the Mac moved without a press is dropped, and a pressed card stays so it can
+  be undone or brought back.
+- **The verb is the Board's own, taken back for five seconds.** The verb and
+  *Approve this plan* go through `CardPress.hold` (Face ID first when away; a
+  decline holds nothing), and the held closure, which carries only the fields
+  read at the tap, calls `client.enqueueHeld` under the card's scope — the
+  Board line button's action and fields exactly (`board_dispatch` with
+  `skip_plan_gate` on a planless non-scout, `board_review_merge`,
+  `board_merge_fix`, `board_approve_plan`), so receipts, marks, refusals and
+  the replay rules are the Board's. While held the bar is Undo; once sent the
+  next card comes (swiping on keeps the wait running; a second press sends the
+  first). No new action, no new daemon endpoint.
+- **A refusal comes back.** The newest receipt of this card *and this
+  action*, made during this walk, `refused`, or `stuck` with other words than
+  "nothing has changed", takes the card out of the count. In front, the bar
+  shows the Mac's words with *Try again*; otherwise the end page lists the
+  card and opens it on a press. The page never turns by itself. A refusal is
+  taken once, so a Skip after it stands; drawn words are read
+  (`readQueueNote`), here and on a check, so no unsent row is left behind.
+- **A card counts only while its press stands**: held, or with a receipt made
+  since it. Undo on the card screen leaves neither, so the walk takes the card
+  back; so does the Board offering another verb (Review & merge that became
+  Fix), and the button follows the listing. A card the Board has dropped is
+  drawn and pressed as last listed, so a kept card whose plan was cleared
+  never sends `skip_plan_gate` from a button that said Start. A declined Face
+  ID on *Approve this plan* says *Not approved*, and *Try again* approves.
+- **The end.** *All decided* when nothing is left, otherwise *n cards left*;
+  the count of presses sent ("You sent 5 to merge,
+  started 1 and skipped 1."), how many still wait for the Mac, any refused
+  card, and **Done**. Opened with nothing waiting: *Nothing to decide*.
 - **The digest** (`QuickDecisions.digest`) is built from what the card
   already carries, every piece optional and tolerantly decoded: the finished
   agent's labelled work report (`Agent.workReport` found by the card's
@@ -3247,11 +3299,10 @@ card to decide (`AskRules.decideTitle`); it pushes
   line from `work_record`, the plan's own Risks section (`card` read), the
   hand-check, the merge and review lines in the Mac's words, `run_figures`
   and `run_health` through `RunFigures.line` and `RunHealthLine.text`. A
-  missing piece leaves its section out and blanks nothing. Unchecked, Risks,
-  Manual check and Merge and review are open by default; Changed and Verified
-  open when three lines or fewer; Asked, Cost and time fold, and the run's
-  health opens when the Mac marks it as needing a look. Every line wraps in
-  full; each fold header is 44pt.
+  missing piece leaves its section out and blanks nothing. On the page the
+  lines under *Left for you to check* and a stopped merge or review stand
+  open; every other part is a folded row, except a run the Mac marks as
+  needing a look. Every line wraps in full; each row is at least 44pt.
 - The plan and the work record are read once when a page appears, by the two
   existing sealed reads, never on the poll.
 
@@ -3405,6 +3456,8 @@ rides a sealed kind*; `docs/analytics.md`).
   `phone_composer_closed`, `phone_refreshed`, `phone_retry_pressed`,
   `phone_connection_lost`, `phone_connection_restored`,
   `phone_request_failed`, `phone_board_filter_changed`,
+  `phone_decisions_closed` (a Quick decisions walk popped: how many merged,
+  fixed, started, skipped and left, and its seconds),
   `phone_opening_ended` (one per opening from a cold start or a return: how
   long, which way, where it stuck) and
   `phone_voice_asked` (a Siri phrase's kind, ending and seconds; the one note
@@ -3414,8 +3467,8 @@ rides a sealed kind*; `docs/analytics.md`).
   **Never sent:** a card id, title, project, session, prompt, typed text, URL,
   address, the batch id or any phone identifier.
 - **Screens.** `ContentView` reports its tab, menu section and sheets;
-  overlays (`composer`, `needs_you`, `profile`, `usage`) push and pop on
-  appear / disappear. The screen is the top sheet, else the overlay, else the
+  overlays (`composer`, `needs_you`, `profile`, `usage`, `quick_decisions`,
+  `manual_check`) push and pop on appear / disappear. The screen is the top sheet, else the overlay, else the
   menu section, else the tab (`PhoneAnalyticsRules.derive`; `PhoneScreen`'s raw
   values equal `PHONE_SCREENS`; the Questions page is `chief_questions`). The
   leads' chat reports `comm`, the word its tab used; the Agents tab, and the
