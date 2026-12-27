@@ -36,7 +36,9 @@ it is pushed only when a drawn line changes. Both clients draw it verbatim.
 
 ## Who talks to whom
 
-The person talks to the Chief Agent only.
+The Chief Agent hands it work and settles its questions. The person may write to
+it too: going through him is the better way, and both windows say so without
+stopping anybody.
 
 - **Down:** `dark_army_delegate`, `target: "delivery"`. There is one tab, never
   cleared for a new job; a message while it is busy waits in its line. When it
@@ -48,11 +50,25 @@ The person talks to the Chief Agent only.
   comes to him as `asks you to settle, not the person` and is never filed for
   the person by itself. He answers with `dark_army_delegate` or asks the person
   in his own name.
-- **Read-only for the person.** The reply action, the typed line and raw keys
-  are refused with a sentence that sends them to the Chief Agent. Three things
-  still pass: an open permission prompt, a terminal still on its folder-trust
-  question, and Ctrl-C, Escape and the arrow keys. Neither client draws a
-  message box.
+- **The person may write to it** (27 Dec 2026), from the Mac or their paired
+  phone, in the chat or the terminal. It answers there; a turn they started sends
+  the Chief Agent no `↩` line, one that answers his hand-off does. Their word
+  gives it no right it did not have: the switch, the limits, the protected files
+  and every card press stay as they are, and `allow`, `refuse` and `resume`
+  still come through the Chief Agent. The iPhone draws no message box yet.
+- **Whose words they are is decided by the door, never by the text**, here and
+  in the Scout Agent's tab:
+
+  | Where the words come in | Counted as |
+  |---|---|
+  | The panel with the desk token, a banner, the terminal at the desk | the person |
+  | Their paired phone, through a sealed door | the person |
+  | The paired bot, through the same door | refused at both tabs (`chief_owns`) |
+  | A line or a hand-off Dark Army types (`_fast_wrote`) | never the person |
+  | A page or a feed | a tool's result, never a prompt |
+
+  `_person_wrote_last` is that record: the latest prompt came through a person's
+  door. After a restart nothing is known, which is no.
 - With no Delivery Agent open, a stuck step is told to the Chief Agent. Dark
   Army never opens the tab itself: a press on its row or his hand-off does.
 

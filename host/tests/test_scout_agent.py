@@ -512,10 +512,20 @@ async def test_plans_from_his_chat_are_bounded_and_stamped(scout):
     folder = _file_day(d, root, _idea(1), _idea(2))
     got = await _ask(d, "plan", ideas=[folder + "/i2"])
     assert not got["ok"] and store.cards() == [], "nobody asked"
-    d._scout_turn = ("scout-sid", 1)
-    d._prompt_submits["scout-sid"] = 1
+    # Any prompt is not enough: Dark Army's own line, or the paired bot's.
+    d._prompt_submits["scout-sid"] = 5
+    d._fast_wrote("scout-sid")
+    d._fast_prompted("scout-sid", "person")
     assert not (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
-    d._prompt_submits["scout-sid"] = 2
+    handed = d._chief_state()["delegations"]
+    handed["scout-sid"] = {"kind": "handoff",
+                           "text": scout_agent.HEAD + ": today's reading."}
+    assert not d._scout_was_asked()
+    handed["scout-sid"] = {"kind": "handoff", "text": "Plan the second one."}
+    assert d._scout_was_asked(), "the Chief Agent asked"
+    handed.clear()
+    assert not d._scout_was_asked()
+    d._fast_prompted("scout-sid", "person")
     assert (await _ask(d, "plan", ideas=[folder + "/i2"]))["ok"]
     assert [c["filed_by"] for c in store.cards()] == ["scout"]
     d._scout_state()["ordered"].update(

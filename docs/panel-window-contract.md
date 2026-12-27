@@ -749,9 +749,18 @@ conversation ends. This cannot be undone.* (a confirmation dialog on the phone).
 inline, `End Lead Agents? [Cancel] [End]` (`CommRules.endQuestion`, both platforms); `mission_snapshot()["tabs"]` carries id, session, alive and opened-at, never a
 handle; Send goes to the chosen tab.
 **The Delivery Agent** has one tab and its own row under Agents
-(`WindowPlace.delivery`, ⇧⌘D): no +, no × and no message box. Above its
-conversation stand the steps of the work (`DeliveryStrip`, the `factory`
-section), below it **Ask the Chief Agent** (`DeliveryFoot`).
+(`WindowPlace.delivery`, ⇧⌘D): no + and no ×.
+**The Delivery Agent and the Scout Agent have the Chief Agent's window**: the
+conversation in the middle, or one line and an Open button while the agent is
+not running (`StandingPlace`), and a side panel in the Chief column's slot
+(`AgentSidePanel.swift`): the steps of the work (`DeliveryStrip`, the `factory`
+section), or the Scouting page with its search, Refresh and freshness in the
+panel's header. The button, ⌥⌘0, the widths, the floating form and what is
+remembered (`chief_column_flips`) are the column's own; it is closed at first.
+A press that names Scouting opens it. ⌘⏎ presses the page's button only while
+the panel is open and neither the message field nor the terminal has the
+keyboard. Above the message field one quiet line says the Chief Agent is the
+better way, with **Ask the Chief Agent**; it stops nothing.
 **A tab can be renamed on the Mac and the name shows on the phone**:
 right-click, *Rename…* turns it into a field (Return or clicking away keeps,
 Escape cancels), *Reset name* goes back to `main` / `#2`. Dark Army keeps the

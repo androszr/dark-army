@@ -76,18 +76,7 @@ class ScoutAgentMixin:
     # --- who he is -------------------------------------------------------------
 
     def _scout_session_ids(self) -> set:
-        """The ids his live tab answers to: the record and the pty table only,
-        so it may be asked off the loop (`_chief_session_ids`)."""
-        out = set()
-        for entry in self._mission_extras():
-            if not entry.get("scout"):
-                continue
-            term = self._pty.get(str(entry.get("handle") or ""))
-            if term is None or term.exited:
-                continue
-            out |= {str(getattr(term, "session_id", "") or ""),
-                    str(entry.get("session_id") or "")}
-        return out - {""}
+        return self._standing_session_ids("scout")
 
     def _is_scout_session(self, session_id: str) -> bool:
         return bool(session_id) and session_id in self._scout_session_ids()
@@ -272,7 +261,6 @@ class ScoutAgentMixin:
             if not self._delegate_free(entry, addressed=True):
                 return
             text = state["lines"][0]
-            before = self._scout_submits(entry["session_id"])
             if bob and sa.is_daily(text):
                 # The brief travels back to the Chief Agent as any answer.
                 ok, detail = await self._delegate_send(
@@ -284,25 +272,26 @@ class ScoutAgentMixin:
             if ok:
                 if text in state["lines"]:
                     state["lines"].remove(text)
-                self._scout_turn = (entry["session_id"], before + 1)
                 await self._scout_save()
             else:
                 logger.info("a line for the Scout Agent waits (%s)", detail)
         finally:
             self._scout_saying = False
 
-    def _scout_submits(self, sid: str) -> int:
-        return int((self.__dict__.get("_prompt_submits") or {}).get(sid, 0))
-
     def _scout_was_asked(self) -> bool:
-        """Whether somebody wrote to him after Dark Army's own last line: the
-        person, or the Chief Agent. After a restart nobody has yet."""
+        """Whether this turn was asked for: the person wrote last, or a
+        hand-off of the Chief Agent's stands there unanswered. Never merely
+        "some prompt came": he reads strangers' pages. After a restart
+        nothing is known, which is no until somebody writes again."""
         entry = next(iter(self._delegate_pool(sa.TARGET)), None)
         if entry is None:
             return False
         sid = entry["session_id"]
-        turn = self.__dict__.get("_scout_turn") or ("", 0)
-        return self._scout_submits(sid) > (turn[1] if turn[0] == sid else 0)
+        if self._person_wrote_last(sid):
+            return True
+        handed = self._chief_state()["delegations"].get(sid) or {}
+        return (handed.get("kind") == "handoff"
+                and not str(handed.get("text") or "").startswith(sa.HEAD))
 
     async def _scout_reads_done(self) -> None:
         """Tell him when a page or video he sent to be read is finished."""
@@ -533,7 +522,9 @@ class ScoutAgentMixin:
                            "findings file's folder and the idea's id")
         if not self._scout_was_asked():
             return False, ("nobody asked for a plan in this conversation: "
-                           "the idea stays on the list with its own button")
+                           "the idea stays on the list with its own button. "
+                           "Asked before a restart of Dark Army, it has to be "
+                           "asked again")
         if sa.recent(state["ordered"], now, "asked") + len(keys) \
                 > sa.ASKED_A_DAY:
             return False, "at most five plans a day from this chat"

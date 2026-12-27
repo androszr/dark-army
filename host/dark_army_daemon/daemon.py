@@ -14639,9 +14639,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         """An `I` frame. Desk rules: see `_terminal_raw_input`. Written at
         once on an idle terminal; behind a queued line it waits its turn in
         the terminal's lane (`docs/steering-queue.md`)."""
-        refusal = self._delivery_typing_refusal(handle, blob)
-        if refusal:
-            return False, refusal
         self.note_person_typed(handle=handle, data=blob)
         return self._steer_raw(
             "pty:" + handle, lambda: self._terminal_raw_input(handle, blob))
@@ -14714,13 +14711,6 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return False, TERMINAL_NOT_OWNED_REFUSAL
         if self._pty_exited(handle):
             return False, TERMINAL_EXITED_REFUSAL
-        # A line of Dark Army's own being typed again is not a person's.
-        refusal = "" if data is None and not raw and (
-            session_id, text) in self._typed_retyping \
-            else self._delivery_typing_refusal(
-                handle, data if data is not None else text or "")
-        if refusal:
-            return False, refusal
         if data is not None or raw:
             # The desk's own keys. No permission-prompt refusal: the dialog
             # is on this screen and `1` or `y` is how a person answers it.

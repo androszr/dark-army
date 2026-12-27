@@ -261,6 +261,9 @@ PANEL_EVENTS: dict = {
     "chief_opened": {"surface": _set(("rail", "banner", "column", "palette", "talk"))},
     # The Delivery Agent's row pressed open (`docs/delivery-lead.md`).
     "delivery_opened": {"surface": _set(("rail", "palette"))},
+    "agent_side_panel_toggled": {
+        "agent": _set(("delivery", "scout")), "open": bool,
+        "surface": _set(("mac",))},
     # A portrait on the org chart pressed
     # (`plans/2026-12-20-map-factory-org-chart.md`); `where` tells the
     # dashboard's Map from its expanded one

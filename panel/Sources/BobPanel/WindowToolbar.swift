@@ -54,7 +54,7 @@ struct PlaceFreshness: View {
 }
 
 /// The page's search field; observes its text.
-private struct PageSearchField: View {
+struct PageSearchField: View {
     @ObservedObject var page: PageSearch
     let focusRequest: Int
     let onFocus: (Bool) -> Void

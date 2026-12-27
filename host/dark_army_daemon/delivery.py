@@ -2,9 +2,9 @@
 
 A standing agent beside the Chief Agent (`chief.py`). It watches how work
 flows through Dark Army (`factory_flow.py`), explains the worst step and
-repairs small causes in its own lane (`factory_fix.py`). It talks to the Chief
-Agent only; the person reads its conversation and never writes in it
-(`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but the brief.
+repairs small causes in its own lane (`factory_fix.py`). It reports to the
+Chief Agent; the person may write to it too and is answered in its own
+conversation (`docs/delivery-lead.md`). Pure: no session, no clock, no I/O but the brief.
 """
 
 from __future__ import annotations
@@ -53,15 +53,14 @@ LEGACY_INTROS = ("Introduce yourself as the Delivery Lead in one line",)
 OPENING_PROMPT = (
     OPENING_INTRO + ", then read the factory figures and say in at most five "
     "short lines which step holds work up most and what you would look at "
-    "first. Change nothing. You report to the Chief Agent and never address "
-    "the person.")
+    "first. Change nothing. You report to the Chief Agent; when the person "
+    "writes to you here, answer them here.")
 #: The opening of the chat that replaces it after a clear on old rules.
 REOPEN_PROMPT = (
     OPENING_INTRO + ", then say in one sentence that you run on the current "
     "rules, and nothing else.")
 
-#: Why a reply or a typed line from the person is turned away.
-READ_ONLY_REFUSAL = (
+ONLY_REFUSAL = (
     "The Delivery Agent only takes messages from the Chief Agent. Ask him, "
     "and he passes it on.")
 ONLY_REFUSAL = "only the Delivery Agent may do that"

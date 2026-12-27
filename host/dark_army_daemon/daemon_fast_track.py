@@ -212,10 +212,15 @@ class FastTrackMixin:
             person.add(session_id)
 
     def _fast_typed(self, session_id: str) -> bool:
-        """The latest prompt in this tab is the person's own. Unknown (a
-        restart, no prompt seen) is no."""
+        """`_person_wrote_last`, in a Lead tab they speak to directly."""
+        return (self._may_start_directly(session_id)
+                and self._person_wrote_last(session_id))
+
+    def _person_wrote_last(self, session_id: str) -> bool:
+        """The latest prompt in this tab is the person's own, by the door it
+        came through and never by what it says. Unknown (a restart, no prompt
+        seen) is no."""
         return (session_id in (self.__dict__.get("_fast_person") or ())
-                and self._may_start_directly(session_id)
                 and not self._woken_by_dark_army(session_id))
 
     async def _handle_fast_track_request(self, msg: dict) -> dict:

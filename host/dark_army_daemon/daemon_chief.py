@@ -167,11 +167,15 @@ class ChiefMixin:
         return ""
 
     def _delivery_session_ids(self) -> set:
-        """`_chief_session_ids` for the Delivery Agent (`delivery.py`): the
-        record and the pty table only, so it may be asked off the loop."""
+        return self._standing_session_ids("delivery")
+
+    def _standing_session_ids(self, kind: str) -> set:
+        """`_chief_session_ids` for the Delivery Agent or the Scout Agent
+        (`kind` is its mark on the record): the record and the pty table
+        only, so it may be asked off the loop."""
         out = set()
         for entry in self._mission_extras():
-            if not entry.get("delivery"):
+            if not entry.get(kind):
                 continue
             term = self._pty.get(str(entry.get("handle") or ""))
             if term is None or term.exited:
@@ -189,15 +193,17 @@ class ChiefMixin:
         return bool(session_id) and session_id in self._chief_session_ids()
 
     def chief_owns(self, session_id: str = "", handle: str = "") -> bool:
-        """Whether a terminal handle, or a session, is the Chief Agent's or
-        the Delivery Agent's, whom the paired bot may not type into either.
+        """Whether a terminal handle, or a session, is the Chief Agent's, the
+        Delivery Agent's or the Scout Agent's: the paired bot may type into
+        none of them. In each, what a person typed counts as their word.
         A session is also placed by its process, the way the typing verbs
         place it (`ptyhost.owns`): one he spawned runs under his terminal,
         and words sent to it land on his input line. A chat being opened to
         replace one, or a replaced one not yet closed (`_rules_spawned`),
         counts too: it is not on the record, and may be his."""
         held = {str(e.get("handle") or "") for e in self._mission_extras()
-                if e.get("chief") or e.get("delivery")} - {""}
+                if e.get("chief") or e.get("delivery")
+                or e.get("scout")} - {""}
         held |= self.__dict__.get("_rules_spawned") or set()
         if handle:
             return handle in held
@@ -205,6 +211,7 @@ class ChiefMixin:
             return False
         if (self._is_chief_session(session_id)
                 or self._is_delivery_session(session_id)
+                or session_id in self._standing_session_ids("scout")
                 or self._pty_handle_for(session_id) in held):
             return True
         state = self._session_states.get(session_id)

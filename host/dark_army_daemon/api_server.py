@@ -752,8 +752,8 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
-BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
-                     "Delivery Agent's session")
+BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's, the "
+                     "Delivery Agent's or the Scout Agent's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -9806,11 +9806,6 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
-        check = getattr(self._daemon, "delivery_reply_refusal", None)
-        refusal = check(session_id) if check else ""
-        if isinstance(refusal, str) and refusal:
-            return 409, "application/json", json.dumps(
-                {"ok": False, "detail": refusal}).encode()
         with steering.from_door():
             ok, detail = await self._daemon.reply_to_session(session_id, text)
         if ok or detail in self._LEFT_ON_THE_LINE:

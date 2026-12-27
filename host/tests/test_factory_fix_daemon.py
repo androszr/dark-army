@@ -474,10 +474,11 @@ async def test_the_question_names_every_file_that_needs_the_yes(lane):
     assert ASK in item["question"] and "3 more" in item["question"]
 
 
-def test_the_paired_bot_is_kept_out_of_its_session(lane, monkeypatch):
+@pytest.mark.parametrize("kind", ["delivery", "scout"])
+def test_the_paired_bot_is_kept_out_of_its_session(lane, monkeypatch, kind):
     d = lane.d
     monkeypatch.setattr(d, "_mission_extras", lambda: [
-        {"id": "t1", "delivery": True, "handle": "h1", "session_id": LEAD}])
+        {"id": "t1", kind: True, "handle": "h1", "session_id": LEAD}])
     assert d.chief_owns(handle="h1") and d.chief_owns(LEAD)
     assert not d.chief_owns(handle="h2")
 

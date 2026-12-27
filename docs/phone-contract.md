@@ -1440,8 +1440,8 @@ its second line the slowest step of the work. It opens the Delivery Agent's own
 page: the `factory` section's steps and newest fixes in the Mac's own words,
 then its conversation (`CommChatView`), and where a message field would stand,
 **Ask the Chief Agent**, which goes to his tab. Opening the page posts
-`delivery_open`. `reply` and typing are refused by the daemon as well
-(`docs/delivery-lead.md`). Its tab is never one of the leads' pages. Pinned by
+`delivery_open`. The daemon itself takes the person's words there since 27 Dec
+2026 (`docs/delivery-lead.md`); this page has no field for them yet. Its tab is never one of the leads' pages. Pinned by
 `ios/BobPhoneTests/DeliveryLeadTests.swift`.
 
 ## The Comm tab talks to Lead Agents

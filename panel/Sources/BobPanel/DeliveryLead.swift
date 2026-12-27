@@ -1,14 +1,11 @@
 import SwiftUI
 
 /// The **Delivery Agent** on the Mac (`docs/delivery-lead.md`): its row under
-/// Agents, and its conversation, which the person only reads. Anything for it
-/// goes through the Chief Agent.
+/// Agents, and what its side panel holds.
 enum DeliveryLead {
     static let title = "Delivery Agent"
     static let symbol = "gauge.with.needle"
     static let refusedNote = "Dark Army refused to open the Delivery Agent."
-    static let readOnly = "You only read here. The Chief Agent passes messages on, and brings you its questions."
-    static let ask = "Ask the Chief Agent"
     static let watching = "Watches and proposes. Its own fixes on main are switched off in Settings."
     static let noFixes = "No fixes yet."
     static let unread = "Dark Army has not measured the work yet."
@@ -16,7 +13,7 @@ enum DeliveryLead {
     static let shownFixes = 3
 }
 
-/// Above its conversation: each step of the work with its daemon-made line,
+/// In its side panel: each step of the work with its daemon-made line,
 /// the slowest marked, then its newest fixes.
 struct DeliveryStrip: View {
     let factory: FactorySection
@@ -52,7 +49,6 @@ struct DeliveryStrip: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.hair).frame(height: 1) }
     }
 
     private func line(_ words: String, ink: LookColor) -> some View {
@@ -60,23 +56,5 @@ struct DeliveryStrip: View {
             .lookFont(.detail)
             .foregroundStyle(ink)
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Where a message box would stand.
-struct DeliveryFoot: View {
-    let ask: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(DeliveryLead.readOnly)
-                .lookFont(.detail)
-                .foregroundStyle(Look.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            LookVerbButton(verb: LookVerb(id: "delivery.ask", title: DeliveryLead.ask,
-                                          role: .outlined, action: ask))
-        }
-        .padding(12)
     }
 }

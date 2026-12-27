@@ -62,7 +62,8 @@ struct WindowScaffold<Sidebar: View, Toolbar: View, Banners: View,
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if columnShown, !bands.overlayColumn {
                 FleetRailDivider(width: $columnWidth,
-                                 commit: { PanelPlacement.saveFleetRailWidth($0) })
+                                 commit: { PanelPlacement.saveFleetRailWidth($0) },
+                                 holds: AgentSide.title(at: nav.spot.place))
                 column()
                     .frame(maxHeight: .infinity, alignment: .top)
                     .frame(width: dockedWidth)
@@ -105,7 +106,8 @@ struct WindowScaffold<Sidebar: View, Toolbar: View, Banners: View,
                 }
                 .buttonStyle(.plain)
                 .clickable()
-                .accessibilityLabel("Close the Chief Agent column")
+                .accessibilityLabel("Close " + (AgentSide(nav.spot.place)?.title
+                                                ?? "the Chief Agent column"))
             }
             column()
                 .frame(maxHeight: .infinity, alignment: .top)

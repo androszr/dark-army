@@ -100,7 +100,7 @@ def test_the_page_button_waits_under_everything_drawn_over_the_page():
     covered = panel.split("private var pageCovered: Bool {", 1)[1].split("}", 1)[0]
     for over in ("needsShown", "paletteShown", "bands.overlayColumn"):
         assert over in covered, over
-    assert ".onChange(of: pageCovered)" in panel
+    assert ".onChange(of: [pageCovered," in panel
 
 
 def test_the_new_widths_and_source_keys_are_the_named_ones():

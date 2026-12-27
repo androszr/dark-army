@@ -589,9 +589,9 @@ struct MissionChatPane: View {
     /// place of the plain ask card, so a dialog is answered from the chat
     /// itself. Plain values, so an unchanged ask compares equal (`==` below).
     var answers: CommAnswers? = nil
-    /// Set for a conversation the person only reads (the Delivery Agent's):
-    /// in place of the message box, one line and this press.
-    var onAskChief: (() -> Void)? = nil
+    /// The Delivery Agent's and the Scout Agent's: one quiet line above the
+    /// message box and this press. It never stops a message.
+    var askChief: (() -> Void)? = nil
 
     /// The few facts about this session the pane draws (`CommRowFacts`),
     /// published only when one of them moved.
@@ -655,9 +655,9 @@ struct MissionChatPane: View {
          onShowTerminal: @escaping () -> Void = {},
          name: String = CommChat.title, canSend: Bool? = nil, chips: Bool = true,
          chief: Bool = false,
-         onAskChief: (() -> Void)? = nil,
+         askChief: (() -> Void)? = nil,
          answers: CommAnswers? = nil) {
-        self.onAskChief = onAskChief
+        self.askChief = askChief
         self.session = session
         self.client = client
         self.status = status
@@ -755,11 +755,8 @@ struct MissionChatPane: View {
                         onHeight: { if reader.atBottom { reader.snapToFoot?() } }) {
                 askDockContent
             }
-            if let onAskChief {
-                DeliveryFoot(ask: onAskChief)
-            } else {
-                composer(bubbles, echoes)
-            }
+            if let askChief { AskChiefAdvice(ask: askChief) }
+            composer(bubbles, echoes)
         }
         .background(Theme.bg)
         .background(GeometryReader { geo in
@@ -2511,7 +2508,7 @@ extension MissionChatPane: Equatable {
             && l.canSend == r.canSend
             && l.chips == r.chips
             && l.chief == r.chief
-            && (l.onAskChief == nil) == (r.onAskChief == nil)
+            && (l.askChief == nil) == (r.askChief == nil)
             && l.answers == r.answers
             && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
     }

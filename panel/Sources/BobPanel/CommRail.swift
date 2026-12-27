@@ -646,9 +646,6 @@ struct MissionTerminalColumn: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                if deliveryShowing {
-                    DeliveryStrip(factory: client.snapshot.factory)
-                }
                 if activeAlive, !activeSession.isEmpty {
                     if showsChat, covered, extra?.chief == true {
                         Color.clear
@@ -665,8 +662,8 @@ struct MissionTerminalColumn: View {
                                             : deliveryShowing ? DeliveryLead.title
                                             : extra?.scout == true ? "Scout Agent" : CommChat.title,
                                         chief: extra?.chief == true,
-                                        onAskChief: deliveryShowing ? onChief : nil,
-                                        answers: deliveryShowing ? nil : answers(activeSession))
+                                        askChief: deliveryShowing || scoutShowing ? onChief : nil,
+                                        answers: answers(activeSession))
                             .equatable()
                             .id(activeSession)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

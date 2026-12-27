@@ -175,7 +175,7 @@ Doors: loopback `POST /api/action` behind `_authorised` (desk token and Origin),
 
 ## The pages
 
-The Mac's Scouting page is the list in the Scout Agent's place (`ScoutPlace`; `ScoutingPane`,
+The Mac's Scouting page is the side panel of the Scout Agent's window (`AgentSidePanel`; `ScoutingPane`,
 `ScoutingPageState`): the add line on top, the Scout Agent's day, pending rows with a button to their card, then each
 source's ideas. **⌘V anywhere on the page** fills the add line with a web address while nothing else has the caret;
 Return adds, because adding starts an agent. The toolbar's search narrows ideas by title and summary and never

@@ -338,6 +338,11 @@ struct PanelView: View {
     @State private var tabNames = PanelPlacement.terminalTabNames()
     /// `MissionTabChoice`, mirrored so the toolbar and ⌘W follow it.
     @State private var leadSelected = ""
+    @State private var deliveryOpening = false
+    /// The conversation's message field has the caret.
+    @State private var chatTyping = false
+    /// Stepped by ⌘F while Scouting is on screen.
+    @State private var scoutingSearch = 0
     @State private var leadFlipped = false
     /// Who holds the keyboard among the Dashboard's answer cards.
     @StateObject private var askBand = AskBandState()
@@ -746,12 +751,11 @@ struct PanelView: View {
             sidebar: { sidebar(needs: needs) },
             toolbar: { toolbar(needs: needs) },
             banners: { WindowBanners(client: client, openRefusal: sidebarFolded
-                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.delivery]
-                                  ?? nav.agentNotes[.support] ?? ""
+                              ? nav.agentNotes[.chief] ?? nav.agentNotes[.support] ?? ""
                               : "") },
             content: { content(needs: needs) },
-            column: { chiefColumn() })
-        .onChange(of: pageCovered) { _, _ in publishCommandState() }
+            column: { sideColumn })
+        .onChange(of: [pageCovered, columnShown, chatTyping]) { _, _ in publishCommandState() }
         .onChange(of: boardMirror.searchFocused) { _, focused in
             keys.editing = focused || filterFocused || stripEditing
         }
@@ -804,11 +808,12 @@ struct PanelView: View {
     private func toolbar(needs: NeedsYou) -> some View {
         let place = nav.spot.place
         let mood = ChiefBannerRules.mood(in: client.snapshot)
-        let columnWaiting = mood == .needsYou
-            || ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks)
+        // The button shows him only where the slot is his.
+        let columnWaiting = AgentSide(place) == nil && (mood == .needsYou
+            || ChiefQueueRules.queueIsUrgent(snapshot.mission.chiefAsks))
         let hint = columnWaiting && !columnShown
             ? "The Chief Agent is asking · \(WindowCommands.glyph(.column)) shows him"
-            : FleetRailLayout.tooltip(hidden: !columnShown)
+            : FleetRailLayout.tooltip(hidden: !columnShown, at: place)
         // The line, menu and freshness of these three move with their own state.
         return PageWatch(state: library) { PageWatch(state: scouting) { PageWatch(state: autopilot) { WindowToolbar(
             client: client, bar: placeBar(for: place), board: board,
@@ -868,9 +873,6 @@ struct PanelView: View {
                     })
             }
         case .history: fillHistoryBar(&bar)
-        case .scout:
-            bar.search = .page(scouting.search)
-            bar.freshness = scouting.freshness
         case .autopilot:
             bar.search = .page(autopilot.search)
             if autopilot.lessonsShown {
@@ -900,7 +902,10 @@ struct PanelView: View {
     }
 
     /// The places with a Refresh and a main button of their own.
-    private static let keyedPages: Set<WindowPlace> = [.library, .history, .scout, .autopilot]
+    private static let keyedPages: Set<WindowPlace> = [.library, .history, .autopilot]
+
+    /// The Scouting page is on screen: the Scout Agent's side panel is open.
+    private var scoutingShown: Bool { nav.spot.place == .scout && columnShown }
 
     /// History's bar: the days, the assistants, and the project its answer is
     /// about, which the sidebar chooses.
@@ -932,7 +937,7 @@ struct PanelView: View {
         case .library: library.refresh()
         case .history:
             Task { @MainActor [client] in await client.refreshHistory() }
-        case .scout: scouting.refresh()
+        case .scout: if scoutingShown { scouting.refresh() }
         case .autopilot:
             if autopilot.lessonsShown { autopilot.lessons.reload += 1 } else { autopilot.refresh() }
         default: break
@@ -944,7 +949,10 @@ struct PanelView: View {
         guard !pageCovered else { return nil }
         switch place {
         case .library: return LibraryActions(state: library, client: client).mainPress
-        case .scout: return ScoutingActions(page: scouting, client: client).createVerb
+        case .scout:
+            // Never against the message field or the terminal beside it.
+            guard scoutingShown, !chatTyping, !keys.terminalFocused else { return nil }
+            return ScoutingActions(page: scouting, client: client).createVerb
         case .autopilot: return autopilotActions.mainPress
         case .history:
             guard let finding = client.insightsFetched.value.flatMap({
@@ -960,7 +968,8 @@ struct PanelView: View {
     /// The Needs you list, Find anything or the floating Chief column is drawn
     /// over the page: its button is not pressed from the keyboard.
     private var pageCovered: Bool {
-        needsShown || paletteShown || (columnShown && bands.overlayColumn)
+        needsShown || paletteShown
+            || (columnShown && bands.overlayColumn && nav.spot.place != .scout)
     }
 
     /// The path of what the Library has chosen.
@@ -1334,7 +1343,7 @@ struct PanelView: View {
             if page == .reports, library.editing != nil { library.leaveEdit(); break }
             // The search of the page on show, and no other's.
             if page == .reports { library.clearSearch() }
-            if nav.spot.place == .scout { scouting.search.text = "" }
+            if scoutingShown { scouting.search.text = "" }
             if page == .autopilot { autopilot.search.text = "" }
             if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
                 board.query = ""
@@ -1540,6 +1549,8 @@ struct PanelView: View {
             if needs.count > 0 { needsShown.toggle() }
         case .find:
             if paletteShown { closeFind() } else { openFind() }
+        case .searchView where scoutingShown:
+            scoutingSearch += 1
         case .searchView:
             var findsAnything = false
             if case .find = placeBar(for: nav.spot.place).search { findsAnything = true }
@@ -1550,6 +1561,7 @@ struct PanelView: View {
             }
         case .column:
             nav.toggleColumn(overlay: bands.overlayColumn)
+            trackSide()
         case .sidebar:
             nav.toggleSidebar()
         case .bigger, .smaller, .actualSize:
@@ -1622,22 +1634,12 @@ struct PanelView: View {
             let listed = client.snapshot.mission.tabs.contains { $0.id == chosen }
             openMissionTab(listed && missionPlace(for: chosen) == .leads ? chosen : "")
         case .delivery:
-            PanelAnalytics.track("delivery_opened", ["surface": "palette"])
+            PanelAnalytics.track("delivery_opened", ["surface": via == .chip ? "rail" : "palette"])
             if let tab = ProjectRailRules.deliveryTab(in: client.snapshot.mission) {
                 openMissionTab(tab.id)
             } else {
-                nav.agentNotes[.delivery] = nil
-                Task { @MainActor in
-                    let result = await client.deliveryOpen()
-                    guard result.ok else {
-                        nav.agentNotes[.delivery] = result.detail.isEmpty
-                            ? DeliveryLead.refusedNote : result.detail
-                        return
-                    }
-                    let id = result.detail
-                    await client.awaitMissionTab(id)
-                    openMissionTab(id)
-                }
+                nav.go(.delivery)
+                openDelivery()
             }
         case .support:
             if let tab = ProjectRailRules.supportTab(in: client.snapshot.mission) {
@@ -1674,7 +1676,26 @@ struct PanelView: View {
         }
     }
 
-    /// Open the Scout Agent's conversation beside his list, which shows meanwhile.
+    /// Open the Delivery Agent; its place says so meanwhile, and a refusal after.
+    private func openDelivery() {
+        guard !deliveryOpening else { return }
+        deliveryOpening = true
+        nav.agentNotes[.delivery] = nil
+        Task { @MainActor in
+            defer { deliveryOpening = false }
+            let result = await client.deliveryOpen()
+            guard result.ok else {
+                nav.agentNotes[.delivery] = result.detail.isEmpty
+                    ? DeliveryLead.refusedNote : result.detail
+                return
+            }
+            let id = result.detail
+            await client.awaitMissionTab(id)
+            if nav.spot.place == .delivery { openMissionTab(id) }
+        }
+    }
+
+    /// Open the Scout Agent's conversation; his place says so meanwhile.
     private func openScout() {
         guard !scoutOpening else { return }
         scoutOpening = true
@@ -1702,7 +1723,7 @@ struct PanelView: View {
         // 2026) — the terminal is where you type.
         MissionTerminalColumn(
             client: client,
-            onInputFocus: { setStripEditing($0) },
+            onInputFocus: { setStripEditing($0); chatTyping = $0 },
             onTerminalFocus: { keys.terminalFocused = $0 },
             answers: { missionAnswers($0) },
             covered: dashboardOpen,
@@ -1722,7 +1743,6 @@ struct PanelView: View {
         if !chosen.isEmpty, !mission.tabs.contains(where: { $0.id == chosen }) { return true }
         switch place {
         case .chief: return !ProjectRailRules.isChief(chosen, mission: mission)
-        case .delivery: return !ProjectRailRules.isDelivery(chosen, mission: mission)
         case .support: return !ProjectRailRules.isSupport(chosen, mission: mission)
         default: return false
         }
@@ -1753,13 +1773,40 @@ struct PanelView: View {
         .background(Theme.bg)
     }
 
-    /// The Scout Agent's place: his conversation and the Scouting list beside it.
-    private var scoutPlace: some View {
-        ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
-                   note: scoutOpening ? "Opening the Scout Agent." : nav.agentNotes[.scout] ?? "",
-                   onOpen: { openScout() },
-                   chat: { missionColumn },
-                   ideas: { scoutingList })
+    /// The Delivery Agent's and the Scout Agent's middle.
+    private func standingPlace(_ side: AgentSide) -> some View {
+        let scout = side == .scout
+        return StandingPlace(
+            side: side,
+            open: scout ? ProjectRailRules.isScout(leadSelected, mission: snapshot.mission)
+                : ProjectRailRules.isDelivery(leadSelected, mission: snapshot.mission),
+            opening: scout ? scoutOpening : deliveryOpening,
+            note: nav.agentNotes[side.place] ?? "",
+            onOpen: { if scout { openScout() } else { openDelivery() } },
+            chat: { missionColumn })
+    }
+
+    /// The window's right side: this place's own panel, else the Chief column.
+    @ViewBuilder
+    private var sideColumn: some View {
+        switch AgentSide(nav.spot.place) {
+        case .scout:
+            AgentSidePanel(side: .scout, page: scouting, searchRequest: scoutingSearch,
+                           onSearchFocus: { setStripEditing($0) }) { scoutingList }
+        case .delivery:
+            AgentSidePanel(side: .delivery) {
+                ScrollView { DeliveryStrip(factory: snapshot.factory) }
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+        case nil:
+            chiefColumn()
+        }
+    }
+
+    private func trackSide() {
+        guard let side = AgentSide(nav.spot.place) else { return }
+        PanelAnalytics.track("agent_side_panel_toggled", [
+            "agent": side.rawValue, "open": columnShown, "surface": "mac"])
     }
 
     private var scoutingList: some View {
@@ -1819,9 +1866,9 @@ struct PanelView: View {
             let mission = client.snapshot.mission
             switch place {
             case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
-            case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
             case .support: return ProjectRailRules.supportTab(in: mission) != nil
-            // The Scout Agent's place has his list and says itself that he is closed.
+            // The Delivery and the Scout Agent's places say themselves that they
+            // are closed.
             default: return true
             }
         }
@@ -1843,8 +1890,9 @@ struct PanelView: View {
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
-            pageKeys: Self.keyedPages.contains(nav.spot.place),
-            pathless: nav.spot.place != .library, pageCovered: pageCovered,
+            pageKeys: Self.keyedPages.contains(nav.spot.place) || scoutingShown,
+            pathless: nav.spot.place != .library,
+            pageCovered: pageCovered || (scoutingShown && chatTyping),
             closableTab: closableTab)
     }
 
@@ -1906,7 +1954,7 @@ struct PanelView: View {
     /// what is actually on screen.
     private func syncKeyFlags() {
         keys.filterActive = !filter.isEmpty || (page == .reports && library.narrowed)
-            || (nav.spot.place == .scout && !scouting.search.text.isEmpty)
+            || (scoutingShown && !scouting.search.text.isEmpty)
             || (page == .autopilot && !autopilot.search.text.isEmpty)
         keys.listOpen = needsShown
         keys.drilledIn = tab.showsFleet && drilled != nil && projectsVisible
@@ -1941,7 +1989,7 @@ struct PanelView: View {
     /// Escape's last rung: Back, after the page on show tidies itself.
     private func leavePlace() {
         // The ticks go before the page does.
-        if nav.spot.place == .scout, scouting.escape() { return }
+        if scoutingShown, scouting.escape() { return }
         switch page {
         case .history: leaveHistory()
         default: nav.escapeBack()
@@ -2092,8 +2140,8 @@ struct PanelView: View {
                               client: client,
                               onClose: { goBack() },
                               mission: {
-                                  if nav.spot.place == .scout {
-                                      scoutPlace
+                                  if let side = AgentSide(nav.spot.place) {
+                                      standingPlace(side)
                                   } else if closedOnShow {
                                       closedConversation
                                   } else {
@@ -2624,7 +2672,7 @@ struct PanelView: View {
 
     /// Everything `PanelUsage` derives the screen from, as one value to watch.
     private var usageKey: String {
-        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(columnShown)"
+        "\(dashboardOpen)|\(workspacePane)|\(terminalsMission)|\(terminalsShowGit)|\(tab.rawValue)|\(columnShown)|\(scoutingShown)"
     }
 
     private func reportUsage() {
@@ -2632,7 +2680,7 @@ struct PanelView: View {
             dashboardOpen: dashboardOpen, pane: workspacePane,
             terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
             railTab: tab.rawValue, railHidden: !columnShown,
-            scout: nav.spot.place == .scout)
+            scout: scoutingShown)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -3964,7 +4012,12 @@ struct PanelView: View {
         case .reports: goPlace(.library, via: .dashboard)
         case .autopilot: goPlace(.autopilot, via: .dashboard)
         case .history: goPlace(.history, via: .dashboard)
-        case .scouting: goPlace(.scout, via: .dashboard)
+        case .scouting:
+            goPlace(.scout, via: .dashboard)
+            // The press names Scouting, so his panel opens with it.
+            let shown = columnShown
+            nav.openColumn(overlay: bands.overlayColumn)
+            if !shown { trackSide() }
         default: break
         }
     }
