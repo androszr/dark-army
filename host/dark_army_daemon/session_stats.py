@@ -1486,27 +1486,88 @@ def quiet_report(text) -> bool:
 
 
 #: What a closing message says when it wants something of the person. The
-#: list only ever adds alarms: anything it cannot tell reads as asking.
+#: lists only ever add alarms: anything they cannot tell reads as asking.
 _ASK_RE = re.compile(
-    # A question mark, the full-width one too, or a letter outside plain
-    # English: the phrases below cannot read another language.
-    r"[?\uff1f]|(?![a-z])[^\W\d_]"
+    r"[?\uff1f]"
     r"|\b(?:shall|should|may|can|could) (?:i|we)\b|\b(?:do|would) you\b"
     r"|\bwant me to\b|\blet me know\b|\btell me\b|\bplease\b"
-    r"|\bsay (?:the word|yes|so|go)\b|\bup to you\b|\bunless you\b"
-    r"|\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead)\b"
-    r"|\bneeds? you|\bwait(?:ing)? (?:for|on) (?:you|approval)"
-    r"|\b(?:confirm|approve|choose|decide)\b|\bblocked\b"
-    r"|\bi(?:['\u2019]m| am) stuck\b"
-    r"|\bcan(?:['\u2019]t|not| not) (?:continue|go on|proceed)\b", re.I)
+    r"|\bsay (?:the word|yes|so|go)\b|\b(?:up|over) to you\b|\bunless you\b"
+    r"|\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead|answer"
+    r"|reply|permission|confirmation|input)\b"
+    r"|\bneeds? you|(?<!\bnothing )\byou(?:['\u2019]ll| will)? (?:need to|have to|must)\b"
+    r"|\bi(?: still| now| only)? (?:need|require)\b"
+    r"|\bawait(?:s|ing)?\b|\bwait(?:s|ing)? (?:for|on) (?:you|approval|the person"
+    r"|an? (?:yes|answer|reply|decision|go))"
+    r"|\bi(?:['\u2019]ll| will) wait (?:for you|here|until you)\b|\bstanding by\b"
+    r"|\b(?:when|once|until|before|after|if) you(?:['\u2019]ve| have)?"
+    r" (?:decide|choose|confirm|approve|answer|reply|say|pick|tell|send|give|paste"
+    r"|sign|log|allow|grant)\w*"
+    r"|\b(?:when|once) you(?:['\u2019]re| are)(?: ready)?\b"
+    r"|\b(?:confirm|approve|choose|decide)\b|\b(?:checks?|steps?|left) for you\b"
+    r"|\bfor you to\b"
+    r"|\bi(?:['\u2019]m| am) (?:not sure|unsure)\b", re.I)
+#: An order to the reader opening a line, a list item, a sentence or a clause.
+#: A word that is also a noun ("Test results") counts only before its object;
+#: a backtick stands for inline code ("Reply `go`").
+_ORDER_RE = re.compile(
+    r"(?:^[ \t>*_#+-]{0,12}(?:\d{1,3}[.)] {1,3})?[*_]{0,2}"
+    r"|[.!:;)*\u2014\u2013-] {1,3}[*_]{0,2}"
+    r"|\b(?:when|once|if|after|before|to) [^.,;:!\n]{1,80}, )"
+    r"(?:(?:then|now|first|next|finally|just|so),? )?"
+    r"(?:(?:reply|answer|give|send|paste|click|tap|provide|grant|pick|visit"
+    r"|unlock|sign in|log in|make sure|go to|try) (?=[\w`(])"
+    r"|(?:press|select|open|enter|type|hit|quit) (?=[*_]{0,2}(?-i:[A-Z`])"
+    r"|(?:the|an?|it|this|that|these|your|one|yes|no|go|ok|any|both|in|on|up)\b)"
+    r"|(?:run|check|test|review|read|look|restart|reload|install|allow|connect"
+    r"|scan|turn|switch|copy|verify|start|stop|close|use|put|say|ask|set|fill"
+    r"|rerun|retry|refresh|upload|download|delete|update|decide|plug|pair|wait) "
+    r"(?=`|(?:the|an?|it|this|that|these|those|them|your|one|each|both|me|us|on|off"
+    r"|in|at|to|into|out|up|again|for|whether|if|how|which|what|with|yes|no|any"
+    r"|all)\b))", re.I | re.M)
+#: Work that failed, was refused or stopped short: somebody must hear of it.
+_STOPPED_RE = re.compile(
+    r"\bcould(?:n['\u2019]t| not)\b|\b(?:un|not |n['\u2019]t )able to\b"
+    r"|\bi can(?:['\u2019]t|not| not)\b|\bstuck\b|\bblocked\b|\bgave up\b"
+    r"|\bcan(?:['\u2019]t|not| not) (?:continue|go on|proceed)\b"
+    r"|(?<!\b0 )(?<!\bno )(?<!\bnone )(?<!\bnothing )(?<!\bnever )(?<!\bthat )"
+    r"(?<!\bwhich )(?<!\bhad )(?<!\bif )\bfailed\b|\bstill fails?\b"
+    r"|\b(?:still|is|are|keeps?) (?:failing|broken|missing|red)\b"
+    r"|\b(?:was|were|been|is|are|got) (?:refused|denied|rejected|cut off)\b"
+    r"|\b(?:refused|denied|rejected) (?:to|the|it|my|me|this|access)\b"
+    r"|\b(?:permission|access) denied\b"
+    r"|(?<!\bno )(?<!\bnever )\b(?:crashed|aborted|timed out|ran out|unfinished"
+    r"|incomplete|unauthori[sz]ed)\b"
+    r"|\b(?:with|hit|got|threw|returned|gives|shows|are|is) "
+    r"(?:an? |some |[1-9]\d* )(?:\w+ )?(?:errors?|failures?)\b"
+    r"|(?:\bnot|n['\u2019]t)(?: yet| been){0,2} (?:fix|finish|complet|succeed|solv"
+    r"|resolv|work|pass|compil|done|ready)\w*"
+    r"|\bi(?:['\u2019]ve| have)? (?:stopped|paused)\b"
+    r"|\bstopped (?:there|here|short|before|because)\b"
+    r"|\b(?:remains?|left) (?:undone|unfixed|to do)\b", re.I)
+#: A sign that work was finished. Without one a message is not known to be an
+#: answer: a usage limit, a progress line, another language in plain letters.
+_DONE_RE = re.compile(
+    r"\b(?:done|finished|fixed|completed?|passe[sd]|pass|built|added|updated"
+    r"|changed|replaced|merged|committed|pushed|saved|written|wrote|created|made"
+    r"|removed|deleted|renamed|moved|installed|deployed|landed|filed|started"
+    r"|stopped|closed|sent|works|ready|shipped|published|joined|found|restarted"
+    r"|now (?:is|are|has|have|[a-z]{2,}s)"
+    r"|(?:is|are) (?:now|open|live|on|off|up|in|at|there|here|gone|clean|set))\b",
+    re.I)
+#: A letter outside plain English: the phrases cannot read another language.
+_FOREIGN_RE = re.compile(r"(?![a-z])[^\W\d_]", re.I)
+#: A Lead's question to the Chief Agent (`chief.ASK_MARKER`) is not the person's.
+_FOR_CHIEF_RE = re.compile(
+    r"^[ \t>*_#]{0,12}question for the chief agent\b", re.I | re.M)
 _CODE_RE = re.compile(r"`[^`]+`")
 _ADDRESS_RE = re.compile(r"https?://\S+")
 _QUOTED_RE = re.compile(r"\u201c[^\u201c\u201d]*\u201d")
 
 
 def _plain_words(text):
-    """The message less closed code fences, inline code, link addresses and
-    words in double quotation marks. Whatever is not surely closed stays."""
+    """The message's lines less closed code fences, link addresses and words
+    in double quotation marks; inline code becomes one backtick. Whatever is
+    not surely closed stays."""
     out, held, fenced = [], [], False
     for line in text.splitlines():
         bare = line.strip()
@@ -1521,28 +1582,49 @@ def _plain_words(text):
     said = []
     for line in out + held:
         if line.count("`") % 2 == 0:
-            line = _CODE_RE.sub(" ", line)
+            line = _CODE_RE.sub(" ` ", line)
         line = _ADDRESS_RE.sub(
             lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\"").endswith("?")
             else " ", line)
         parts = line.split('"')
         if len(parts) % 2:
             line = " ".join(parts[::2])
-        said.append(_QUOTED_RE.sub(" ", line))
-    return " ".join(" ".join(said).split())
+        said.append(" ".join(_QUOTED_RE.sub(" ", line).split()))
+    return "\n".join(line for line in said if line)
+
+
+def _wants(said) -> bool:
+    return bool(_ASK_RE.search(said.replace("\n", " ")) or _ORDER_RE.search(said))
 
 
 def asks_nothing(text) -> bool:
-    """Whether a turn's last message surely asks the person nothing, so the
-    row reads "your turn" and no card is raised. Only positive proof counts:
-    a marker, a question mark, an asking phrase, another language or a
-    message with no words of its own is False. `NOTIFY_SCRIPT` holds a copy,
-    pinned by the table in `test_stop_quiet_verdict.py`."""
+    """Whether a turn's last message reads as finished work that wants nothing
+    of the person, so the row says "your turn" and no card is raised.
+
+    Two halves, both needed: it says something was finished (`_DONE_RE`), and
+    nothing in it asks, waits, needs, orders or reports a failure. All other
+    messages are False and call the person, an ordinary answer with no word of
+    finished work too. It is a reading of words, not a proof: a request in
+    words no list holds, beside finished work, still reads as quiet.
+    `NOTIFY_SCRIPT` holds a copy, pinned by the table in
+    `test_stop_quiet_verdict.py`."""
     if (not isinstance(text, str) or _TLDR_RE.search(text)
             or _ACTIONS_RE.search(text)):
         return False
     said = _plain_words(text)
-    return bool(said) and not _ASK_RE.search(said)
+    return (bool(_DONE_RE.search(said)) and not _wants(said)
+            and not _STOPPED_RE.search(said.replace("\n", " "))
+            and not _FOREIGN_RE.search(said))
+
+
+def asks_person(text) -> bool:
+    """Whether the message clearly asks the person: a marker, a question mark,
+    an asking phrase or an order, and no question to the Chief Agent. Doubt is
+    False, the other way round from `asks_nothing`; same copy, same table."""
+    if not isinstance(text, str) or _FOR_CHIEF_RE.search(text):
+        return False
+    return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
+                or _wants(_plain_words(text)))
 
 
 def quiet_close_out(text: str) -> bool:

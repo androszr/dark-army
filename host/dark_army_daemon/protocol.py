@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Optional
 
-from .session_stats import (asks_nothing, clip, questions_from_tool_input,
+from .session_stats import (asks_nothing, asks_person, clip, questions_from_tool_input,
                             quiet_report)
 
 #: The notify script's broker caps (`hooks.NOTIFY_SCRIPT`), mirrored.
@@ -305,6 +305,7 @@ def _on_stop(hook: dict, seen: dict) -> dict:
     if isinstance(last, str) and last:
         extra["quiet_report"] = quiet_report(last)
         extra["asks_nothing"] = asks_nothing(last)
+        extra["asks_person"] = asks_person(last)
     return _card(seen, "Stop", "Waiting for input", **extra)
 
 
