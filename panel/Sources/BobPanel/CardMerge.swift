@@ -240,17 +240,17 @@ enum CardMerge {
                 detail: "\(on) waits its turn to be merged into main.",
                 next: "Nothing to press — it merges when its turn comes."))
         default:
-            if reviewMergeRunning || reviewRunning {
+            if reviewMergePlace > 0 {
+                why.append(NotDone(
+                    headline: "Waiting in the Review & merge line",
+                    detail: "\(on) is number \(reviewMergePlace) in line to be reviewed and merged.",
+                    next: "Nothing to press — it starts when its turn comes."))
+            } else if reviewMergeRunning || reviewRunning {
                 why.append(NotDone(
                     headline: "Being reviewed",
                     detail: "A review of \(on) is running"
                         + (reviewMergeRunning ? "; it merges into main on a SHIP verdict." : "."),
                     next: "Nothing to press — wait for the verdict."))
-            } else if reviewMergePlace > 0 {
-                why.append(NotDone(
-                    headline: "Waiting in the Review & merge line",
-                    detail: "\(on) is number \(reviewMergePlace) in line to be reviewed and merged.",
-                    next: "Nothing to press — it starts when its turn comes."))
             } else if verdict == "stop" {
                 why.append(NotDone(
                     headline: "The review said STOP",

@@ -161,7 +161,8 @@ def test_needs_your_call_admits_only_actionable_entries():
     }
     cards = [
         {"id": "c-att", "title": "Worrying", "column_name": "in_progress",
-         "session_id": "r1", "run_health": {"class": "large", "attention": True}},
+         "session_id": "r1",
+         "run_health": {"class": "large", "attention": True, "stuck": 3}},
         {"id": "c-plan", "title": "Ready", "column_name": "backlog",
          "plan_path": "/tmp/plan.md"},
         {"id": "c-q", "title": "Queued", "column_name": "backlog",
@@ -468,7 +469,7 @@ def test_tally_counts_cards_by_column_and_health():
          "run_health": {"class": "large", "attention": False}},
         {"id": "ip-sick", "title": "Sick", "column_name": "in_progress",
          "session_id": "sick-1", "link_state": "live",
-         "run_health": {"class": "large", "attention": True}},
+         "run_health": {"class": "large", "attention": True, "stuck": 3}},
         {"id": "ip-gone", "title": "Gone", "column_name": "in_progress",
          "session_id": "nobody"},
         {"id": "b-q", "title": "Queued", "column_name": "backlog",

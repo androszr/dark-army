@@ -534,6 +534,97 @@ async def test_a_session_nobody_prompted_is_not_waiting_on_you(hook):
         False, "registered")
 
 
+# --- A compaction is not a new session ---
+
+def _compact(sid="one"):
+    return [{"event": "compact", "hook": "PreCompact", "session_id": sid},
+            _start(sid, source="compact")]
+
+
+REMIND = _stop("Notification")
+HAND_BACK = {**_prompt(), "machine_prompt": True}
+
+
+def _bucket(d, sid="one"):
+    d._session_states[sid].pop("wait_stood_monotonic", None)
+    d._session_states[sid]["last_event_monotonic"] = time.monotonic() - 10
+    return d._reconciled_categories()[sid]
+
+
+@pytest.mark.asyncio
+async def test_after_compact_a_wait_arrives():
+    ask = _tool(tool="AskUserQuestion")
+    streams = {
+        "text only": [_prompt(), *_compact(), _stop()],
+        "its reminder": [_prompt(), *_compact(), REMIND],
+        "a tool call between": [_prompt(), *_compact(), _tool(tool="Bash"),
+                                _stop()],
+        "a hand-back": [_prompt(), *_compact(), HAND_BACK, _stop()],
+        "twice": [_prompt(), *_compact(), *_compact(), _stop()],
+        "not held here": [*_compact(), _stop()],
+        "a pop-up": [_prompt(), *_compact(), ask],
+        "a failure": [_prompt(), *_compact(), _stop("StopFailure")],
+        "a failure before": [_prompt(), _stop("StopFailure"), *_compact()],
+        "a card before": [_prompt(), _stop(), *_compact(), REMIND],
+        "a settled turn, then a new one": [
+            _prompt(), _stop(quiet_report=True), *_compact(), HAND_BACK,
+            _stop()],
+        "a settled turn, then its own work": [
+            _prompt(), _stop(quiet_report=True), *_compact(),
+            _tool(tool="Bash"), _stop()],
+        "a settled turn, then a Stop": [
+            _prompt(), _stop(quiet_report=True), *_compact(), _stop()],
+    }
+    for name, stream in streams.items():
+        d = _daemon()
+        await _send(d, *stream)
+        assert _bucket(d) == "waiting", name
+        assert name == "a pop-up" or "one" in d._active_notifications, name
+
+
+@pytest.mark.asyncio
+async def test_after_compact_nothing_is_raised_on_a_settled_turn():
+    report = [_prompt(), _stop(quiet_report=True)]
+    lead = {"origin": "mission||"}
+    for name, stream in {
+        "a report known from the Stop alone": [*report, *_compact(), REMIND],
+        "twice": [*report, *_compact(), REMIND, *_compact(), REMIND],
+        "a Lead tab": [_prompt(), _stop(**lead), *_compact(),
+                       {**REMIND, **lead}],
+        "a dismissed card": [_prompt(), _stop(), None, *_compact(), REMIND],
+    }.items():
+        d = _daemon()
+        for msg in stream:
+            if msg is None:
+                await d.dismiss_notification("one")
+            else:
+                await _send(d, msg)
+        assert "one" not in d._active_notifications, name
+        assert _bucket(d) == "sleeping", name
+    # A new chat nobody wrote to stays silent, and the proof is not carried
+    # into another session's start.
+    d = _daemon()
+    await _send(d, *report, *_compact(), _start(source="clear"), REMIND)
+    assert d._session_states["one"]["state"] == "registered"
+    assert "one" not in d._active_notifications and not d._settled_turns
+
+
+@pytest.mark.asyncio
+async def test_after_compact_the_false_alarm_marks_still_hold():
+    """The reviewer that gave its verdict and a standing wait read the same with and without a compaction."""
+    d = _daemon()
+    await _send(d, _prompt())
+    d._note_verdict_given("one")
+    await _send(d, *_compact(), REMIND)
+    assert "one" not in d._active_notifications
+    await _send(d, _prompt(), _stop())
+    assert "one" in d._active_notifications
+    # It waits, and a compaction does not make it leave and come back.
+    d._session_states["one"]["last_event_monotonic"] -= 10
+    await _send(d, *_compact())
+    assert d._reconciled_categories()["one"] == "waiting"
+
+
 # --- Waiting hysteresis ------------------------------------------------------
 #
 # The parked-turn suppression above only helps while the parent's subagent set
@@ -588,6 +679,26 @@ async def test_a_fresh_wait_card_is_withheld_not_dismissed():
     d._session_states["s1"]["last_event_monotonic"] -= 4.0
     assert [e["session_id"] for e in d._notification_snapshot()] == ["s1"]
     assert d._reconciled_categories()["s1"] == "waiting"
+
+
+@pytest.mark.parametrize("state, msg, stands", [
+    # The 60 s reminder, and a helper's call beside an open question.
+    ("idle", _stop("Notification", "s1"), True),
+    ("waiting", _tool("tool_done", "Bash", "s1", agent_id="a1"), True),
+    # A new wait, and work, start the clock again.
+    ("waiting", _tool("tool_use", "AskUserQuestion", "s1"), False),
+    ("idle", _tool("tool_use", "Bash", "s1"), False),
+])
+@pytest.mark.asyncio
+async def test_a_standing_wait_does_not_leave_and_come_back(state, msg, stands):
+    d = _daemon()
+    d._session_states["s1"] = _mono_session(state, age=20.0)
+    d._active_notifications["s1"] = {"hook": "Stop", "message": "Waiting"}
+    await _send(d, msg)
+    entry = d._session_states["s1"]
+    assert ("wait_stood_monotonic" in entry) is stands
+    assert (d._reconciled_categories()["s1"] == "waiting") is stands
+    assert BobDaemon._seconds_since_event(entry) < 5   # no other reader moves
 
 
 @pytest.mark.asyncio

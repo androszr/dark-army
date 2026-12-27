@@ -204,6 +204,13 @@ struct Receipt: Identifiable, Codable, Equatable {
     /// The states a press is still in play in: nothing the Mac has finally
     /// answered. What `nextSendable`, `duplicate` and `mark` reason over.
     static let unresolved: Set<State> = [.queued, .sending, .sent]
+    /// The states a press has stopped in: nothing sends it but a RETRY.
+    static let stoppedStates: Set<State> = [.refused, .stuck]
+
+    /// It went out and no answer came back, so whether the Mac did it is not
+    /// known. `sent` alone does not say so: a press being sent for the first
+    /// time and one waiting for its RETRY stand in it too.
+    var unanswered: Bool { state == .sent && retryDelay > 0 }
 
     enum CodingKeys: String, CodingKey {
         case id, action, scope, fields, state, createdAt, acceptedAt
@@ -357,7 +364,9 @@ struct Receipt: Identifiable, Codable, Equatable {
         switch state {
         case .queued: return ReceiptLedger.queuedLine
         case .sending: return ReceiptLedger.sendingLine
-        case .sent: return ReceiptLedger.sentLine
+        case .sent:
+            return unanswered ? ReceiptLedger.unansweredLine
+                : attempts == 0 ? ReceiptLedger.queuedLine : ReceiptLedger.sendingLine
         case .accepted: return ReceiptLedger.acceptedLine
         case .stuck: return ReceiptLedger.stuckLine
         case .done, .refused: return ""
@@ -374,7 +383,8 @@ struct Receipt: Identifiable, Codable, Equatable {
         switch state {
         case .queued: return "QUEUED"
         case .sending: return "SENDING…"
-        case .sent: return "SENT"
+        case .sent:
+            return unanswered ? "NO ANSWER" : attempts == 0 ? "QUEUED" : "SENDING…"
         case .accepted: return "LANDING"
         case .done: return "DONE"
         case .refused: return "REFUSED"
@@ -394,6 +404,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         case "QUEUED": return "Queued"
         case "SENDING…": return "Sending"
         case "SENT": return "Sent"
+        case "NO ANSWER": return "No answer yet"
         default: return mark
         }
     }
@@ -486,6 +497,9 @@ final class ReceiptLedger: ObservableObject {
     nonisolated static let queuedLine = "queued — will go in turn"
     nonisolated static let sendingLine = "sending…"
     nonisolated static let sentLine = "sent — waiting for the Mac to answer"
+    /// A press that went out and got no answer. It may have been done.
+    nonisolated static let unansweredLine =
+        "The Mac has not answered. This phone will ask again."
     nonisolated static let acceptedLine = "the Mac accepted it"
     nonisolated static let stuckLine =
         "The Mac accepted it, but nothing on the board has changed."
@@ -805,6 +819,9 @@ final class ReceiptLedger: ObservableObject {
                 // build takes for a state it does not know.
                 var out = receipt
                 if out.state == .sending { out.state = .sent }
+                if out.state == .sent, out.attempts > 0, out.retryDelay == 0 {
+                    out.retryDelay = OutboxStore.backoffStart
+                }
                 return out
             }
             .sorted { $0.createdAt < $1.createdAt }
@@ -972,6 +989,18 @@ final class ReceiptLedger: ObservableObject {
         }
     }
 
+    /// The Mac put the card in line instead of opening a terminal: the press
+    /// did what it is for, and the card's own row says where it stands.
+    func putInLine(_ id: String) {
+        note(id) {
+            $0.state = .done
+            $0.lastError = ""
+            $0.refusalCode = ""
+            $0.heldUntil = 0
+            $0.retryDelay = 0
+        }
+    }
+
     /// The success tap for a person's first press the Mac accepted — called
     /// beside `accept` by the one caller that knows it was a first press,
     /// never by a replay, a flush or the key stream.
@@ -1003,6 +1032,25 @@ final class ReceiptLedger: ObservableObject {
 
     func remove(_ id: String) {
         receipts.removeAll { $0.id == id }
+        persist()
+    }
+
+    func remove(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        receipts.removeAll { ids.contains($0.id) }
+        persist()
+    }
+
+    /// Put discarded records back as they were. One made under another
+    /// pairing is left out, and so is one already here.
+    func restore(_ rows: [Receipt], pairingToken: String) {
+        let here = Set(receipts.map(\.id))
+        let back = rows.filter {
+            ($0.pairingToken.isEmpty || $0.pairingToken == pairingToken)
+                && !here.contains($0.id)
+        }
+        guard !back.isEmpty else { return }
+        receipts = (receipts + back).sorted { $0.createdAt < $1.createdAt }
         persist()
     }
 
@@ -1149,7 +1197,8 @@ final class ReceiptLedger: ObservableObject {
             if Self.queueAlreadyGone(receipts[index], in: snapshot)
                 || Self.queueGroupOver(receipts[index], in: snapshot)
                 || Self.magpieSettled(receipts[index], in: snapshot, now: now)
-                || Self.alertAlreadyGone(receipts[index], in: snapshot) {
+                || Self.alertAlreadyGone(receipts[index], in: snapshot)
+                || Self.stopIsOver(receipts[index], in: snapshot, now: now) {
                 receipts[index].state = .done
                 receipts[index].lastError = ""
                 changed = true
@@ -1166,6 +1215,11 @@ final class ReceiptLedger: ObservableObject {
             } else if receipts[index].acceptedAt > 0,
                       now - receipts[index].acceptedAt > Self.effectDeadline,
                       askedAt >= receipts[index].acceptedAt {
+                if Self.cardIsGone(receipts[index].effect, in: snapshot) {
+                    receipts[index].state = .done
+                    changed = true
+                    continue
+                }
                 receipts[index].state = .stuck
                 if case .queueItem = receipts[index].effect {
                     receipts[index].lastError = Self.queueStillListedLine
@@ -1181,6 +1235,80 @@ final class ReceiptLedger: ObservableObject {
             trim()
             persist()
         }
+    }
+
+    /// A stopped press that has nothing left to do closes by itself: the
+    /// board shows what it was for, or its card is gone. Never one that holds
+    /// words the person typed. A refusal in the Mac's words keeps its place
+    /// for `refusedShown` first: the board may have shown the goal already
+    /// when the Mac said no, and those words are for reading. Pure.
+    static func stopIsOver(_ receipt: Receipt, in snapshot: Snapshot,
+                           now: Double) -> Bool {
+        guard Receipt.stoppedStates.contains(receipt.state),
+              receipt.lastError != otherPairingLine,
+              snapshot.generatedAt > 0, !holdsWords(receipt) else { return false }
+        if !phoneAuthored.contains(receipt.lastError),
+           now - receipt.createdAt < refusedShown { return false }
+        if cardIsGone(receipt.effect, in: snapshot) { return true }
+        // The Mac took it, so what shows is this press's own effect.
+        if receipt.acceptedAt > 0, receipt.effect != .none {
+            if case .queueItem = receipt.effect { return false }
+            return landed(receipt.effect, in: snapshot)
+        }
+        return goalMet(receipt.effect, in: snapshot)
+    }
+
+    /// `holdsUnsentWords`, and a card's save, whose title or prompt is typed
+    /// too and which the Mac never took.
+    private static func holdsWords(_ receipt: Receipt) -> Bool {
+        if receipt.holdsUnsentWords { return true }
+        guard receipt.acceptedAt == 0 else { return false }
+        return ["title", "summary", "prompt", "text", "answer"].contains {
+            !(receipt.fields[$0] ?? "").isEmpty
+        }
+    }
+
+    /// What a press the Mac never took was for, as the board shows it now:
+    /// narrower than `landed`, which may read any movement as this press.
+    static func goalMet(_ effect: ReceiptEffect, in snapshot: Snapshot) -> Bool {
+        func card(_ id: String) -> BoardCard? {
+            snapshot.board.cards.first { $0.id == id }
+        }
+        switch effect {
+        case .cardLinked(let id):
+            return landed(effect, in: snapshot)
+                || ["in_progress", "done"].contains(card(id)?.column ?? "")
+        case .cardReviewRunning(let id, _):
+            guard let card = card(id) else { return false }
+            return card.reviewRunning || card.reviewMergePlace > 0
+                || card.reviewMergeRunning
+                || card.mergeState == "merged"
+        case .cardMergeState(let id, _, _):
+            return card(id)?.mergeState == "merged"
+        case .cardColumn, .cardRefining, .cardsRefining, .planApproved,
+             .cardTool, .cardModel, .cardEffort, .preference,
+             .rowGone, .rowGoneAnywhere:
+            return landed(effect, in: snapshot)
+        default:
+            return false
+        }
+    }
+
+    /// Whether the one card an effect names has left the board. A board that
+    /// has not all arrived proves nothing.
+    static func cardIsGone(_ effect: ReceiptEffect, in snapshot: Snapshot) -> Bool {
+        let id: String
+        switch effect {
+        case .cardGone(let card), .cardColumn(let card, _), .cardRevision(let card, _),
+             .cardLinked(let card), .planApproved(let card, _), .cardTool(let card, _),
+             .cardModel(let card, _), .cardEffort(let card, _), .cardRefining(let card),
+             .cardMergeState(let card, _, _), .cardReviewRunning(let card, _):
+            id = card
+        default:
+            return false
+        }
+        return snapshot.board.available && !snapshot.board.isMissingCards
+            && !snapshot.board.cards.contains { $0.id == id }
     }
 
     /// The Mac's `access_log.MAX_PUBLISHED_ALERTS`: how many open alerts a
@@ -1260,6 +1388,13 @@ final class ReceiptLedger: ObservableObject {
             // The Mac publishes only the newest open alerts, so one missing
             // before the send proves nothing; a repeat is refused, harmlessly.
             return false
+        case .cardLinked(let cardId):
+            // A card in line is not a started one: the Start still goes.
+            return snapshot.board.cards.contains {
+                $0.id == cardId && (!$0.sessionId.isEmpty || $0.linkState == "dispatching")
+            }
+        case .cardGone:
+            return cardIsGone(effect, in: snapshot)
         case .botAccess:
             // Dropped, landed or not: see the case's own comment.
             return true
@@ -1302,7 +1437,9 @@ final class ReceiptLedger: ObservableObject {
         case .cardLinked(let cardId):
             guard let card = snapshot.board.cards.first(where: { $0.id == cardId })
             else { return false }
+            // In line counts: the Mac starts it in turn.
             return !card.sessionId.isEmpty || card.linkState == "dispatching"
+                || card.queueState == "queued"
         case .preference(let key, let want):
             let board = snapshot.board
             if key == PhoneClient.autostartSettlingKey {
@@ -1367,7 +1504,11 @@ final class ReceiptLedger: ObservableObject {
         case .cardReviewRunning(let cardId, let verdict):
             guard let card = snapshot.board.cards.first(where: { $0.id == cardId })
             else { return false }
-            return card.reviewRunning || card.reviewVerdict != verdict
+            // A place in the merge line, or its head, is the press at work too.
+            return card.reviewRunning || card.reviewMergePlace > 0
+                || card.reviewMergeRunning
+                || card.reviewVerdict != verdict
+                || card.mergeState == "merging" || card.mergeState == "merged"
         case .magpieSent(let sendId):
             // A picture without the section, or switched off, proves nothing.
             return snapshot.magpie.supported && snapshot.magpie.enabled
@@ -1673,13 +1814,15 @@ final class ReceiptLedger: ObservableObject {
     }
 
     /// The word a scope's pressed control wears — `QUEUED`, `SENDING…` or
-    /// `SENT` — or nil when nothing of that scope is in play.
+    /// `SENT`, or `NO ANSWER` for one the Mac never answered — or nil when
+    /// nothing of that scope is in play.
     static func mark(for scope: String, in receipts: [Receipt]) -> String? {
         guard let receipt = marked(for: scope, in: receipts) else { return nil }
         switch receipt.state {
         case .queued: return "QUEUED"
         case .sending: return "SENDING…"
-        case .sent, .accepted: return "SENT"
+        case .sent: return receipt.statusWord
+        case .accepted: return "SENT"
         default: return nil
         }
     }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One section's page: its headings as cards. Every row drawn comes out of the
 /// page's groups (`SettingsHomes.pages`), and `rows` (the same tree) is read
-/// only to split Projects into its list and detail. Dependents of a switch are
+/// only to split Projects into its list and each project's page. Dependents of a switch are
 /// indented and dimmed on the switch's *drawn* state, and never disabled.
 struct SettingsPageView: View {
     let page: SettingsPage
@@ -12,18 +12,36 @@ struct SettingsPageView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if let shown = state.page {
+        if let item = openProject {
+            VStack(alignment: .leading, spacing: 10) {
+                back
+                scrolling {
+                    SettingsProjectDetail(item: item, actions: actions, state: state)
+                }
+            }
+        } else if let shown = state.page, SettingsProjectsPage.root(page: shown) == nil {
             subpage(shown)
         } else {
-            scrolling
+            scrolling { pageBody }
         }
     }
 
-    private var scrolling: some View {
-        ScrollViewReader { proxy in
+    private var projects: SettingsProjectsPage.Layout? {
+        rows.first { $0.id == "submenu:projects" }
+            .map(SettingsProjectsPage.build(projectsRow:))
+    }
+
+    private var openProject: SettingsProjectsPage.ProjectItem? {
+        guard state.page != nil, let projects else { return nil }
+        return SettingsProjectsPage.open(page: state.page, in: projects)
+    }
+
+    private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {
+        let drawn = content()
+        return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    pageBody
+                    drawn
                 }
                 .padding(.horizontal, SettingsWindowMetrics.pagePadding)
                 .padding(.top, 4)
@@ -45,20 +63,25 @@ struct SettingsPageView: View {
         }
     }
 
+    /// Out of a page inside a section, back to the section.
+    private var back: some View {
+        Button {
+            state.page = nil
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left").accessibilityHidden(true)
+                Text(page.title)
+            }
+        }
+        .buttonStyle(.look(.quiet, .small))
+        .accessibilityLabel("Back to \(page.title)")
+        .padding(.horizontal, SettingsWindowMetrics.pagePadding)
+    }
+
     /// Pilot lessons, or the design system: a page inside its section.
     private func subpage(_ rowId: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                state.page = nil
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left").accessibilityHidden(true)
-                    Text(page.title)
-                }
-            }
-            .buttonStyle(.look(.quiet, .small))
-            .accessibilityLabel("Back to \(page.title)")
-            .padding(.horizontal, SettingsWindowMetrics.pagePadding)
+            back
             if rowId == SettingsHomes.designSystemRowId {
                 SignalWorkshopMac()
             } else {
@@ -308,34 +331,13 @@ struct SettingsPageView: View {
 
     @ViewBuilder
     private var projectsBody: some View {
-        if let projectsRow = rows.first(where: { $0.id == "submenu:projects" }) {
-            let layout = SettingsProjectsPage.build(projectsRow: projectsRow,
-                                                    selectedRoot: state.selectedProjectRoot)
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top, spacing: SettingsModelsGridMetrics.projectListSpacing) {
-                    SettingsProjectList(layout: layout, actions: actions, state: state)
-                        .frame(width: SettingsModelsGridMetrics.projectListWidth)
-                    if let selected = layout.selected {
-                        SettingsProjectDetail(item: selected, actions: actions, state: state)
-                            .id(selected.root)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                }
-                // The project's model table and Un-enrol take the page's
-                // full width: beside the list the detail pane is too narrow
-                // for three assistants' columns
-                // (`SettingsModelsGridMetrics`).
-                if let selected = layout.selected {
-                    SettingsProjectFoot(item: selected, actions: actions, state: state)
-                        .id("foot:" + selected.root)
-                }
-            }
+        if let projects {
+            SettingsProjectList(layout: projects, actions: actions, state: state)
         }
     }
 }
 
-/// The Models table's widths. The page and the Projects page both draw it
+/// The Models table's widths. The page and a project's page both draw it
 /// at the page's content width, and `minimumWidth` has to fit that at the
 /// window's smallest and first sizes (`SettingsModelsGridMetricsTests`).
 enum SettingsModelsGridMetrics {
@@ -347,26 +349,18 @@ enum SettingsModelsGridMetrics {
     static let labelMaxWidth: CGFloat = 112
     /// A pop-up truncates its title below its ideal width, never below this.
     static let cellMinWidth: CGFloat = 88
+    /// The ceiling of a pop-up in a row; the table's own fill their columns.
     static let cellMaxWidth: CGFloat = 170
-    /// The Projects page's list pane, beside the selected project's rows.
-    static let projectListWidth: CGFloat = 190
-    static let projectListSpacing: CGFloat = 16
 
     /// The narrowest the table draws with every column: the widest label,
     /// then each assistant's column at its floor.
     static func minimumWidth(columns: Int) -> CGFloat {
         2 * padding + labelMaxWidth + CGFloat(columns) * (columnSpacing + cellMinWidth)
     }
-
-    /// What the Projects detail pane gets beside the list, in a window this
-    /// wide — why the project's table is not drawn there.
-    static func projectDetailWidth(windowWidth: CGFloat) -> CGFloat {
-        SettingsWindowMetrics.pageContentWidth(windowWidth: windowWidth)
-            - projectListWidth - projectListSpacing
-    }
 }
 
-/// The Models table: roles down, assistants across, one pop-up per cell.
+/// The Models table: roles down, assistants across, one pop-up per cell. The
+/// assistants' columns share the card's width.
 struct SettingsModelsGrid: View {
     let table: SettingsModelsTable.Table
     let actions: SettingsActions
@@ -387,6 +381,7 @@ struct SettingsModelsGrid: View {
                         Text(provider)
                             .lookFont(.detail, .semibold)
                             .foregroundStyle(Look.muted)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .settingsMarked(table.providerIds[provider].map { [$0] } ?? [],
                                             state: state)
                     }
@@ -411,17 +406,19 @@ struct SettingsModelsGrid: View {
                                 // minimum is measured against; absent where the
                                 // menu bar lists no levels for the slot.
                                 VStack(alignment: .leading, spacing: 4) {
-                                    SettingsPopUp(cell: cell, actions: actions)
+                                    SettingsPopUp(cell: cell, actions: actions, fills: true)
                                         .id("\(slot.id)|\(provider)|"
                                             + (cell.choices.first.flatMap(SettingsSearch.runKey) ?? ""))
                                     if let effort = slot.effortCells[provider] {
-                                        SettingsPopUp(cell: effort, actions: actions)
+                                        SettingsPopUp(cell: effort, actions: actions, fills: true)
                                             .id("\(slot.id)|\(provider)|effort|"
                                                 + (effort.choices.first.flatMap(SettingsSearch.runKey) ?? ""))
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             } else {
                                 Text("—").foregroundStyle(Look.muted)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
@@ -432,8 +429,8 @@ struct SettingsModelsGrid: View {
     }
 }
 
-/// Projects' left pane: the enrolled folders, then the enrolment line and
-/// **Enrol a folder…**.
+/// Projects: the enrolled folders across the page, each opening its own page,
+/// then the enrolment line and **Enrol a folder…**.
 struct SettingsProjectList: View {
     let layout: SettingsProjectsPage.Layout
     let actions: SettingsActions
@@ -443,44 +440,53 @@ struct SettingsProjectList: View {
         SettingsCard {
             ForEach(Array(layout.projects.enumerated()), id: \.element.id) { index, item in
                 if index > 0 { SettingsHairline() }
-                let chosen = item.root == layout.selected?.root
-                Button {
-                    state.selectedProjectRoot = item.root
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.label)
-                            .lookFont(.body, chosen ? .semibold : .regular)
-                            .foregroundStyle(Look.text)
-                        if let profile = SettingsMenuModel.flattened(item.rows)
-                            .first(where: \.checked)?.title {
-                            Text(profile)
-                                .lookFont(.fine)
-                                .foregroundStyle(Look.muted)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 12)
-                    .background { if chosen { Rectangle().fill(Look.selected) } }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .clickable()
-                .accessibilityAddTraits(chosen ? .isSelected : [])
-                .settingsMarked([SettingsProjectsPage.projectPrefix + item.root], state: state)
+                line(item)
             }
             let footer = SettingsControls.lines(layout.listFooter.map { SettingsEntry(row: $0) })
             ForEach(footer) { line in
-                SettingsHairline()
+                if !layout.projects.isEmpty || line.id != footer.first?.id { SettingsHairline() }
                 SettingsLineView(line: line, actions: actions, state: state)
             }
         }
     }
+
+    private func line(_ item: SettingsProjectsPage.ProjectItem) -> some View {
+        Button {
+            state.page = SettingsProjectsPage.page(root: item.root)
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.label)
+                        .lookFont(.body, .semibold)
+                        .foregroundStyle(Look.text)
+                    Text(item.folder)
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Look.muted)
+                    if let profile = SettingsMenuModel.flattened(item.rows)
+                        .first(where: \.checked)?.title {
+                        Text(profile)
+                            .lookFont(.fine)
+                            .foregroundStyle(Look.muted)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Look.muted)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+        }
+        .buttonStyle(LookBareStyle(shape: Rectangle()))
+        .accessibilityHint("Opens its settings")
+    }
 }
 
-/// A project's rows split by where they are drawn: the root line, the agent
-/// pack and the rest in the detail pane; its own model table and Un-enrol
-/// under both panes, at full width. Every row lands in exactly one part.
+/// A project's rows split by where they are drawn on its page: the root line,
+/// the agent pack, the rest, its own model table, Un-enrol. Every row lands in
+/// exactly one part.
 struct SettingsProjectParts {
     var rootRow: SettingsRow?
     var pack: [SettingsRow]
@@ -511,8 +517,8 @@ struct SettingsProjectParts {
     }
 }
 
-/// Projects' right pane: the project's name and root, its agent pack, and
-/// its Knowledge and Checks.
+/// One project's page: its name and folder, its agent pack, its Knowledge and
+/// Checks, its own model table (always open), then Un-enrol.
 struct SettingsProjectDetail: View {
     let item: SettingsProjectsPage.ProjectItem
     let actions: SettingsActions
@@ -525,6 +531,8 @@ struct SettingsProjectDetail: View {
                 Text(item.label)
                     .lookFont(.lead)
                     .foregroundStyle(Look.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsMarked([SettingsProjectsPage.page(root: item.root)], state: state)
                 if let rootRow = parts.rootRow {
                     Text(rootRow.title)
                         .font(Theme.mono(12))
@@ -544,22 +552,6 @@ struct SettingsProjectDetail: View {
                 SettingsLinesCard(lines: SettingsProjectParts.lines(parts.rest),
                                   actions: actions, state: state)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.settingsStacked, true)
-    }
-}
-
-/// Under both Projects panes, at the page's full width: the selected
-/// project's own model table (always open), then Un-enrol.
-struct SettingsProjectFoot: View {
-    let item: SettingsProjectsPage.ProjectItem
-    let actions: SettingsActions
-    @ObservedObject var state: SettingsWindowState
-
-    var body: some View {
-        let parts = SettingsProjectParts(item: item)
-        VStack(alignment: .leading, spacing: 16) {
             if let models = parts.models, case .submenu(let title, let nested) = models.kind {
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsGroupHeading(title: title)

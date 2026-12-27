@@ -242,6 +242,16 @@ enum PhoneInbox {
     }
     static let orphanUnavailable = "Session details are unavailable"
 
+    /// Whether a live row is an entry (the daemon's
+    /// `needs_you.admits`, byte-equal in both apps). A Lead, the Chief Agent or Support
+    /// that has only finished talking blocks nobody: a staff row needs a
+    /// prompt or something it asked.
+    static func admits(waiting: Bool, notified: Bool, prompted: Bool,
+                       asked: Bool, staff: Bool) -> Bool {
+        if prompted { return true }
+        return (waiting || notified) && (asked || !staff)
+    }
+
     /// Every live decision, one per session subject and one per card.
     static func items(from snapshot: Snapshot) -> [PhoneInboxItem] {
         var out: [PhoneInboxItem] = []
@@ -252,6 +262,8 @@ enum PhoneInbox {
         let acks = snapshot.inbox.available ? snapshot.inbox.acks : []
         if !acks.isEmpty {
             out.removeAll { item in
+                // A permission still blocks its agent, whatever is on file.
+                guard item.wire.dismissable else { return false }
                 let fp = fingerprint(item, snapshot: snapshot)
                 return acks.contains {
                     $0.key == item.target.key
@@ -408,6 +420,8 @@ enum PhoneInbox {
             snapshot.agents.waiting.map(\.sessionId).filter { !$0.isEmpty })
         let notifyIds = Set(
             snapshot.notifications.map(\.sessionId).filter { !$0.isEmpty })
+        let staffIds = Set([snapshot.mission.sessionId]
+            + snapshot.mission.tabs.map(\.sessionId)).subtracting([""])
         var promptsBySession: [String: [PermissionPrompt]] = [:]
         for prompt in snapshot.permissions {
             if prompt.sessionId.isEmpty { continue }
@@ -425,7 +439,12 @@ enum PhoneInbox {
             // *kind* below and admits nothing by itself — a stale
             // `questions` list on a row that has gone quiet would otherwise
             // list a question the desk is not showing.
-            if !waiting && prompts.isEmpty && !notified { continue }
+            let staff = agent.originBy == "mission" || staffIds.contains(id)
+            guard admits(waiting: waiting, notified: notified,
+                         prompted: !prompts.isEmpty, asked: agent.asked,
+                         staff: staff) else { continue }
+            // A staff row is not work on Dark Army's own project.
+            let project = staff ? "" : agent.project
 
             let wire: PhoneInboxWireKind
             let detail: String
@@ -471,14 +490,14 @@ enum PhoneInbox {
             }
             if wire == .permission, let prompt = prompts.first {
                 out.append(PhoneInboxItem(
-                    wire: wire, project: agent.project, title: name,
+                    wire: wire, project: project, title: name,
                     detail: detail, target: .session(id), cardId: "",
                     sessionId: id, category: category, since: since,
                     requestId: prompt.requestId, answerable: prompt.answerable,
                     answerNote: prompt.answerNote))
             } else {
                 out.append(PhoneInboxItem(
-                    wire: wire, project: agent.project, title: name,
+                    wire: wire, project: project, title: name,
                     detail: detail, target: .session(id), cardId: "",
                     sessionId: id, category: category, since: since))
             }
@@ -587,7 +606,10 @@ enum PhoneInbox {
             out.append(PhoneInboxItem(
                 wire: wire, project: card.project, title: name, detail: detail,
                 target: .card(card.id), cardId: card.id,
-                sessionId: card.sessionId, category: nil))
+                // An asked start is a card nobody has started: it stands
+                // for no session.
+                sessionId: wire == .startAsked ? "" : card.sessionId,
+                category: nil))
         }
         return out
     }
@@ -608,4 +630,12 @@ extension PhoneInboxItem {
 private extension PermissionPrompt {
     /// Orphan permissions have no agent project; never invent one.
     var projectHint: String { "" }
+}
+
+extension Agent {
+    /// A question on screen or a failed turn (`live_activity.asked`).
+    var asked: Bool {
+        questionList.contains { !$0.text.isEmpty }
+            || waitingReason == "question" || waitingReason == "failure"
+    }
 }

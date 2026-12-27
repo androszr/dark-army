@@ -70,7 +70,11 @@ count** — "2 working, 1 subagent" reads `3`; the old dim superscript `+1`
 footnote was hardly visible, and `_render_strip` still draws a suffix
 (`SUFFIX_PT`/`SUFFIX_RISE`) only if a group ever carries one; the attention count is the strip's only
 coloured number — systemRed, Semibold, drawn only when non-zero beside a
-face whose screen is lit red.
+face whose screen is lit red. It is the one need-you number
+(`on_needs_you_change`; `docs/session-state-contract.md`, *The need-you
+number*): checks by hand, decisions and paused projects count too, and the
+waiting bucket of `on_activity_change` is not read. Where it differs from
+the waiting agents the face is the aggregate one.
 
 **Counts stay real text** in `labelColor`. Only the faces and the usage ring
 are images, and everything in an image resolves its own ink (`_strip_inks`).

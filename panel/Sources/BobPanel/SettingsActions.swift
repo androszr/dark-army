@@ -24,8 +24,8 @@ final class SettingsWindowState: ObservableObject {
     /// page or search, by the window closing, and when what it names changed
     /// (`SettingsActions.reconcileAsk`).
     @Published var ask: SettingsAsk?
-    /// A page shown inside a section, by row id (Pilot lessons, the design
-    /// system); nil is the section itself.
+    /// A page shown inside a section, by row id (one project, Pilot lessons,
+    /// the design system); nil is the section itself.
     @Published var page: String? {
         didSet { if page != oldValue { ask = nil } }
     }
@@ -77,8 +77,6 @@ final class SettingsWindowState: ObservableObject {
             reportSection()
         }
     }
-    /// The project the Projects page shows; nil means the first enrolled one.
-    @Published var selectedProjectRoot: String?
     /// The row a search jump landed on. Set by `jump(to:)`, cleared by the
     /// row when its flash ends, by `jump(to:)` itself after `markSeconds` and
     /// by every close — left set, the next jump to the same row would not
@@ -117,16 +115,16 @@ final class SettingsWindowState: ObservableObject {
         PanelUsage.shared.settingsSection(isSearching ? "search" : section.rawValue)
     }
 
-    /// Open the section a search hit lives in, on its project where it names
-    /// one, and mark the row so the page scrolls to it and flashes it. A row
+    /// Open the section a search hit lives in, on its project's page where it
+    /// names one, and mark the row so the page scrolls to it and flashes it. A row
     /// inside a closed fold opens the fold first; the scroll lands one turn
     /// later.
     func jump(to hit: SettingsSearch.Hit) {
         PanelUsage.shared.stampSettings(.search)
         ask = nil
+        // The section first: changing it clears the page.
         section = hit.section
-        page = nil
-        if let root = hit.projectRoot { selectedProjectRoot = root }
+        page = hit.projectRoot.map(SettingsProjectsPage.page(root:))
         query = ""
         let mark = hit.entry.id
         if mark == SettingsMenuModel.deskTokenRowId || mark == SettingsHomes.designSystemRowId {
@@ -569,6 +567,16 @@ final class SettingsActions {
     /// Close a question whose facts moved under it.
     func reconcileAsk() {
         if let ask = state.ask, current(ask) == nil { state.ask = nil }
+    }
+
+    /// Back to the list when the open project is no longer enrolled.
+    func reconcilePage() {
+        guard SettingsProjectsPage.root(page: state.page) != nil else { return }
+        let layout = rows().first { $0.id == "submenu:projects" }
+            .map(SettingsProjectsPage.build(projectsRow:))
+        if layout.flatMap({ SettingsProjectsPage.open(page: state.page, in: $0) }) == nil {
+            state.page = nil
+        }
     }
 
     private var answered: String?

@@ -536,6 +536,14 @@ final class PhoneAnalytics {
         track("phone_refreshed", ["screen": .word(current.rawValue)])
     }
 
+    /// The not-sent list was cleared: `one`, `all` or `undo`, and how many.
+    /// Never what was in them.
+    func pressesDiscarded(_ how: String, count: Int) {
+        guard foreground else { return }
+        track("phone_presses_discarded",
+              ["how": .word(how), "count": .number(min(count, 500))])
+    }
+
     /// `refusal` empty (the connectivity bar's Retry now) leaves the property
     /// off, today's note unchanged; a Retry under a refusal names its kind.
     func retryPressed(refusal: String = "") {

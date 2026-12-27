@@ -260,7 +260,7 @@ wins:
 | starting, being planned | "Starting", "Being planned" |
 | in progress and worked on | "Building" or "Checking the work", the time left |
 | in progress, nobody | "Nobody is working on it", or "The agent stopped before closing the card" |
-| Done | fixing, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
+| Done | fixing, its place in the review line, being reviewed, merging, the merge stopped and why, merged and live, merged, report ready, ready to merge, done |
 | otherwise | waits for another card, planned and ready, an idea |
 
 **The verbs** (`CardVerbWords`) are Start, Start in a new tab, Plan it,
@@ -326,7 +326,12 @@ screen.
 Done, a number under each, spoken "Queue, 8 cards"; they stack where the
 names do not fit on one line. A Mac that publishes no places has no Queue
 stage and its queued cards stay in Backlog and Prep. The number is the Mac's
-tally under ALL and the drawn cards under a project.
+tally under ALL and the drawn cards under a project, plus the ones known
+to be missing: a big board arrives in parts (`ShortRow.swift`,
+`docs/transport-contract.md`), so a stage is never drawn as 0 or as empty
+while the Mac holds cards of it. A line under the list says how many are not
+here yet, with Try again where the read failed; an older Mac that cannot
+split them by project reads "12+". The card cache keeps its copies meanwhile.
 
 **Order** (`BoardStageRule`, `BoardStage.swift`): the cards that wait for the
 person first (`CardStateRule.read(...).waitsOnPerson`), then the others, each
@@ -339,7 +344,8 @@ the row opens the epic's page: how much is done, its cards in order and
 
 **One card** (`BoardTile`) is the card screen's own pieces: the state words
 of `CardStateRule`, the chip, the progress bar, the face (in Active the
-area's lead stands in where no agent is bound). A tap opens the card. A held
+area's lead stands in where no agent is bound), and its score after its small
+words ("P 97"; nothing where nobody scored it), in the Queue's lines too. A tap opens the card. A held
 press, a queue mark, `Deleting…` and every refusal are on the card.
 
 **Swipe right for the next step, left for the rest** (`BoardSwipeRow`; the
@@ -528,12 +534,16 @@ project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
 publishes the trip. **Nothing FYI is listed**: a ready plan is the Board's, a closed card
 awaiting review is its Done column's, a burst alert is the phone's
 Access log (gated on `board.accessLogSupported`). A session is admitted on
-the Mac's own rule (`needsHuman`): it is a **live** row — running, waiting
+the shared rule (`Inbox.admits`, byte-equal; the count is the Mac's,
+`docs/session-state-contract.md`, *The need-you number*): it is a **live** row — running, waiting
 or sleeping, `PhoneInbox.liveBuckets`, the Mac's `Category.live` — that is
 in the published waiting bucket, has a published permission, or has a
 notification row; a nonempty question decides the *kind* and admits nothing
 by itself, and a finished or abandoned row is never an entry whatever it
-still carries — there is no phone-side dwell. A permission whose session
+still carries — there is no phone-side dwell. A Lead's, the Chief Agent's or
+Support's row needs a prompt, a question or a failed turn, and is listed under
+no project. What only the Mac can show is counted and named in a last line,
+"1 more waits on your Mac", and the page is never "All clear" while it is. A permission whose session
 has no agent row is still one read-only item; a later matching row upgrades
 that same key. A card is never merged with the session that worked it.
 A card entry opens its live session's agent sheet, else the card
@@ -1088,7 +1098,12 @@ seconds.
   Discard, and the cards waiting for the Mac. Its words follow the state:
   waiting presses go out by themselves; refused and given-up ones are counted
   too but are said not to be sent again; emptied while open, it says *Nothing
-  left to send*.
+  left to send*. **Discard** on a press asks nothing. **Discard all** stands
+  below the list while more than one press has stopped, takes those and leaves
+  presses still on their way. **Undo**, in the same place, puts the last
+  discard back as it was until the sheet closes. All three touch the phone's
+  own list only; an idea's Discard still asks, because it holds words. A press
+  that went out and was never answered reads *NO ANSWER*, never *SENT*.
 - Away, Connecting and not answering hang a panel over the page: one sentence
   (the Mac's or the relay's own words where there are some; a silent Mac is
   titled and worded by `MacSilence`, as the Dashboard is), when it was last
@@ -1274,7 +1289,10 @@ there, in the whole finished column, which History reads for itself page by
 page through the same sealed `done` read (`PhoneClient.finishedCards`, never
 spliced into the board, never from the poll). "No longer on the board" is said
 only when every page was read; until then, or when a read failed, the row says
-"Name not on this phone yet". Either has its cost and no arrow. The two report
+"Name not on this phone yet". Either has its cost and no arrow. One read, whole
+or short, stands until the Done column or the week's cards change, then it is
+read again even with every name found, so a deleted card loses its name; a pull
+or Try again always reads. The two report
 rows stand while the figures load or after they fail. The arithmetic is `LedgerWeek` and the words are
 `Insights`, both byte-pinned with the Mac (`test_ledger_week.py`,
 `test_insights_pin.py`), and neither sealed read is widened
@@ -1516,7 +1534,8 @@ record is the only copy of the words. One the Mac accepted is not counted.
 Its bubble stays with the page, not the session (`ChatPageRules.showsMessage`):
 after the Chief Agent restarts it is still in his chat, a closed lead tab's
 words are on the main lead's page, and **Try again** sends to the session the
-page talks to now, once however often it is pressed (`resendElsewhere`). Words
+page talks to now, once however often it is pressed (`resendElsewhere`); the
+Menu's list of unsent presses does the same for the Chief Agent. Words
 from an earlier session that may have landed there (`Receipt.mayHaveArrived`:
 any send but a single one the Mac refused) are not drawn where that session's
 cached turns hold them, and otherwise read *May have arrived*, never *Not
@@ -2122,7 +2141,10 @@ moves and cleared when there is none or on un-pair. **The widget's face
 opens its agent**: `FleetSummary.Face` carries `sessionId`, the medium
 tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 `PhoneRouter.open` holds the id in memory behind the face check and
-`applyPendingTab` opens the agent sheet where the fleet still lists it.
+`applyPendingTab` opens the agent sheet where the fleet lists it. On a cold
+start the picture may not list it yet, so the id is kept and tried again at
+each picture (`openPendingAgent`) until the Mac has answered after the link,
+the person moves on, or a minute has passed.
 
 **The phone switches the bot's access** (26 Sep 2026). Where the Mac
 publishes `bot_access` on a devices row (`PhoneDevices.bot`), Settings shows
@@ -2468,7 +2490,8 @@ the session's one note has two readers, split by verb (`QueueNote.isAnswer`):
 the answer box takes an answer's or a reply's refusal, the screen every
 other verb's, and only the reader that draws it reads it. The pressed control
 wears the queue's mark instead of going grey — `QUEUED`, `SENDING…`, `SENT`
-(`.accepted` draws `SENT`: the Mac said yes, the effect has not shown yet)
+(`.accepted` alone draws `SENT`: the Mac said yes, the effect has not shown
+yet; a press the Mac never answered draws `NO ANSWER`)
 from `PhoneClient.queueMark(for:)`, spoken as the word drawn
 (`Receipt.spoken(mark:)`: "Queued", never "Sending" for a control drawn
 QUEUED) — and a refusal appears on the row in the Mac's words from
@@ -2533,11 +2556,18 @@ grace — closes it `.stuck` on `ReceiptLedger.faceNeededLine` (a
 first press that declines leaves nothing, as before. The not-sent
 sheet's queue is `ReceiptLedger.queueRows`, **oldest first** so the
 order reads, each row led by `Receipt.statusWord` (`QUEUED` / `SENDING…` /
-`SENT` / `LANDING` / `DONE` / `REFUSED` / `STUCK` — a `.stuck` record
+`NO ANSWER` / `LANDING` / `DONE` / `REFUSED` / `STUCK` — a `.stuck` record
 wearing one of the phone's own `phoneAuthored` sentences), with RETRY (a
 no-op on a `.queued` or `.sending` row: a fresh token mid-transmit would
 send the press twice) and DISCARD (off while the row is `.sending`) as
 before; a refusal the person read stays listed for `refusedShown` (600 s).
+**A stopped press closes by itself** once the board shows what it was for, or
+its card is gone from a board that has all arrived
+(`ReceiptLedger.stopIsOver`): a refusal in the Mac's words only after those
+600 s, and never a press that holds typed words. **A press put in line has
+worked**: a queued Start's 409 carries `queued: true` (`board_queue.InLine`)
+and closes done, and a place in the merge line (`review_merge_place`) counts
+as Review & merge at work; from an older Mac the card's own `queue_state` says it.
 **Six presses keep the synchronous `post`**
 because the screen reads their reply body: the guarded card Save
 (`expected_revision`, whose 409 carries the Mac's copy), card creation
@@ -2819,15 +2849,15 @@ a live-card leg*. Pinned by `LiveActivityRuleTests`,
 counts, read on the phone as `snapshot.counts` — the home-screen tile's
 own numbers, never re-derived) and ends when that sum is 0, so a fleet of
 only standing-by agents leaves the Lock Screen clean. The counts, the cost
-and the tokens are `fleetState`: `working`, `needsYou` (`counts.attention`)
+and the tokens are `fleetState`: `working`, `needsYou` (`glanceNeedsYou`)
 and `standingBy` (`counts.idle`), plus `snapshot.fleetFigures` read
 verbatim (`costUsd`, `tokensK`, and the last hour's `costUsdHour` /
 `tokensKHour` — the Mac composed them in `fleet_figures`,
 and the phone sums nothing). The top waiter's face and kind word, the same
 `subject`, are drawn above that summary while `sessionId` is non-empty and
-are simply absent when it is not. `needsYou` can read 0 under a permission
-face: the count is the waiting bucket and the face is the inbox's head,
-and both clients already draw that pair. The Mac states
+are simply absent when it is not. `needsYou` is the one need-you number, so
+it may be above 0 with no face (a check by hand has none); a check alone
+never puts the card up. The Mac states
 `live_activity_fleet` on the board; absent decodes false and `fleetState`
 is today's `subject`, so a new phone against an older Mac keeps the
 face-only card. The phone posts `shape` 2 with its activity token (the

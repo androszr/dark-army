@@ -147,12 +147,13 @@ def test_the_admission_rule_is_the_phones_line_for_line():
     """`Inbox.swift`'s admission and one-entry rule, pinned by text so a
     change on either end trips here."""
     swift = INBOX_SWIFT.read_text()
-    assert "if !waiting && prompts.isEmpty && !notified { continue }" in swift
+    assert "guard admits(waiting: waiting, notified: notified," in swift
+    assert "return (waiting || notified) && (asked || !staff)" in swift
     assert "let notifyIds = Set(\n            snapshot.notifications.map(\\.sessionId)" in swift
     assert "return seen.insert(item.sessionId).inserted" in swift
     cards = swift.split("private static func cardItems(")[1]
     assert "if card.needsYou {" in cards and "} else if card.manualCheckDue {" in cards
-    assert "sessionId: card.sessionId, category: nil" in cards
+    assert 'sessionId: wire == .startAsked ? "" : card.sessionId,' in cards
     src = (ROOT / "host" / "dark_army_daemon" / "live_activity.py").read_text()
     # Since 23 Sep 2026 the admission is `listed_sessions`, which the phone
     # leg of the buzz reads too: the per-row test and the set's three rungs.
@@ -1313,7 +1314,7 @@ def test_the_glue_hands_the_composer_the_published_cards_not_the_raw_dict(monkey
     seen = {}
 
     def subject(snapshot, prompts, *, notified, cards, review_runs=None,
-                acks=None):
+                acks=None, staff=None):
         seen["notified"] = list(notified)
         seen["review_runs"] = review_runs
         return None

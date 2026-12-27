@@ -202,7 +202,7 @@ struct HistoryWeekView: View {
         }
         .refreshable {
             PhoneAnalytics.shared.pulled()
-            await load()
+            await load(asked: true)
         }
         .task {
             resolveNames()
@@ -233,10 +233,11 @@ struct HistoryWeekView: View {
     private func retry() {
         week.retrying()
         figures[shownRange]?.retrying()
-        Task { await load() }
+        Task { await load(asked: true) }
     }
 
-    private func load() async {
+    /// `asked`: the person pulled or pressed Try again, so nothing is skipped.
+    private func load(asked: Bool = false) async {
         guard preview == nil else { return }
         // The last week read draws at once; the ask below revalidates it.
         if let held = client.heldHistoryWeek() {
@@ -254,24 +255,28 @@ struct HistoryWeekView: View {
             week.take(nil, reason: fetched?.reason ?? "", isEmpty: { _ in false })
         }
         adopt()
-        await lookUpNames()
+        await lookUpNames(asked: asked)
     }
 
     /// A card with no name on the board is looked for in the whole finished
-    /// column. Asked only from `load()`, never by the poll, and not again
-    /// while the last whole read still stands.
-    private func lookUpNames() async {
-        guard !lookingUp, fold.lines.contains(where: { names[$0.id] == nil }) else { return }
+    /// column. Asked only from `load()`, never by the poll. One read, whole or
+    /// short, stands until the column or the week's cards change; then it is
+    /// read again even with every name found, so a deleted card loses its own.
+    private func lookUpNames(asked: Bool) async {
+        guard !lookingUp, !finished.isEmpty
+                || fold.lines.contains(where: { names[$0.id] == nil }) else { return }
         let stamp = client.snapshot.board.doneClearToken + "/"
             + client.snapshot.board.doneViewToken
             + "/" + fold.lines.map(\.id).joined(separator: ",")
-        guard !finishedKnown || stamp != finishedStamp else { return }
+        guard asked || stamp != finishedStamp else { return }
         lookingUp = true
         defer { lookingUp = false }
         guard let found = await client.finishedCards() else {
             finishedKnown = false
             return
         }
+        // Left half way (the page closed, the app went behind): not a read.
+        guard !Task.isCancelled, client.departedAt == nil else { return }
         finished = found.complete ? found.cards
             : PhoneClient.spliceDone(found.cards, archive: finished)
         finishedKnown = found.complete

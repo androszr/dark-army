@@ -405,6 +405,15 @@ def test_refusal_and_the_new_save_event_are_admitted_only_as_listed():
     assert "outcome" not in (clean("phone_save_merged", {"outcome": "a title"}) or {})
 
 
+def test_a_discard_says_how_and_how_many_and_nothing_else():
+    clean = phone_analytics.clean_event
+    for how in ("one", "all", "undo"):
+        assert clean("phone_presses_discarded", {"how": how, "count": 3}) == {
+            "how": how, "count": 3}
+    forged = clean("phone_presses_discarded", {"how": "a title", "count": 3}) or {}
+    assert "how" not in forged
+
+
 def test_an_undone_press_says_which_kind_and_nothing_else():
     clean = phone_analytics.clean_event
     for action in ("allow", "deny", "answer", "dismiss", "reviewMerge", "other"):

@@ -280,6 +280,16 @@ final class FleetTilesTests: XCTestCase {
 
     func testCanJumpFollowsIsJumpable() throws {
         let sections = build(try snapshot(Self.busy))
+        // A refused jump says why on its own tile and on no other.
+        let shot = try snapshot(Self.busy)
+        let refused = FleetTiles.build(
+            agents: shot.agents, mission: shot.mission, cards: shot.board.cards,
+            sessionCards: shot.board.cardsBySession(), needsYou: [],
+            refusals: ["card-s": "no terminal to open"])
+        XCTAssertEqual(tiles(refused).filter { !$0.refusal.isEmpty }.map(\.id), ["card-s"])
+        let host = mount(FleetTileView(tile: try tile(refused, "card-s"), ticking: false),
+                         height: tall)
+        XCTAssertGreaterThan(try words("no terminal to open", in: host).frame.height, 0)
         for id in ["main-s", "lead-s", "card-s", "review-s", "sup-s", "dead-s"] {
             XCTAssertTrue(try tile(sections, id).canJump, id)
         }

@@ -293,23 +293,35 @@ board comes when `cards` is absent (older phones quote `sections` and
 cannot merge), the quote is not in the ring, after a restart, or when a card
 id is missing or repeated; an older Mac ignores the key. The short line,
 `sections_unchanged`, the digests, `_POLL_ECHO_FIELDS` and
-`_CLOCK_FIELDS` are as before, `_board_within_budget` runs first, and
+`_CLOCK_FIELDS` are as before, `phone_board.fit` runs first, and
 nothing new rides the picture but ids and a bool. Pinned by
 `test_phone_board_delta.py` (sixty cards, one moves: under a tenth of the
 bytes), `test_unchanged_state.py` and `test_phone_section_delta.py`.
 **The phone's picture is budgeted, because a frame the phone cannot open is
-a check-in that fails without a word.** The phone refuses a frame that
+a check-in that fails without a word.** (*A board too big for one check-in*.) The phone refuses a frame that
 inflates to `RELAY_FRAME_MAX_BYTES` or more, and the reply embeds the picture
-as a JSON string with its escapes doubled. `phone_picture` therefore sheds
-cards until the picture fits `PHONE_PICTURE_MAX_BYTES`, in `_SHED_TIERS`
-order: every Done card oldest `done_at` first, then Prep, then Backlog, each
-oldest `updated_at` first — never a card in any other column, because a board
-of a few hundred open cards outgrows the frame with nothing finished to shed.
-The board carries `cards_withheld`, a present count, before either digest is
-taken; a withheld card still opens in full through the `card` kind. `relay.seal_frame` refuses a frame
+as a JSON string with its escapes doubled. The board gives way in steps
+(`phone_board.fit`), each only as far as `PHONE_PICTURE_MAX_BYTES` asks:
+every field at the phone's own decode default leaves (`DEFAULTS`, checked
+against `Models.swift` by test); a waiting Prep or Backlog card becomes a
+**short row** (`SHORT_DROPS`: no prompt, summary or run figures,
+`prompt_truncated` true with no prompt is the mark; `dependencies` stay,
+because the phone writes them back); then Done leaves, oldest first; then
+Prep and Backlog, oldest first, `LEAVE_STEP` at a time so the set does not
+churn. A card somebody waits on, works, queues or was refused stays whole
+(`stays_whole`), whatever its column. The board then carries
+`cards_withheld` (how many are missing in all) and, where open cards are,
+`cards_left_out`: `{token, counts: {project: {column: n}}}`, present keys taken before either digest. The
+phone fetches those rows with the sealed `open_cards` read, counts what is
+still missing in every number and says it in words; it never draws a zero
+for cards the Mac holds. The full card (`card` kind) carries `listed`, the
+board's own row, which completes a short one. An older phone ignores the new
+keys and draws the short rows; an older Mac sends neither, and a project's number is
+then said as "N+". `phone_board_fitted` counts how often each step is
+reached. `relay.seal_frame` refuses a frame
 whose plain size reaches the cap, not only its deflated wire, so anything
 still too large becomes the sealed `err` the phone words. Pinned by
-`test_phone_picture_budget.py`.
+`test_phone_picture_budget.py` and `test_phone_big_board.py`.
 An agent row may carry `message_queue`, the daemon's composed list of that session's waiting and undelivered messages, with at most an 80-character excerpt of the person's own message for three kinds and no row id, digest, phone mark or source token (`docs/steering-queue.md`, *What the agent detail shows*). Each item also carries `message_id` (a random mark, `""` where neither act is offered), `can_cancel` and `can_resend`; they ride the sealed doors as part of the row and open nothing there. Their two verbs, `waiting_message_cancel` and `waiting_message_resend`, are **desk only**: `POST /api/action` with `session_id` and `message_id` behind the desk token and Origin, on neither `LAN_ACTIONS`, `REMOTE_ACTIONS` nor `SESSION_ACTIONS` (*Taking a message back, and sending it again*, there).
 
 **A board card's `lead_label` rides both sealed doors** (the name of the Lead
@@ -659,12 +671,12 @@ and `relay/tests/push-destination.test.mjs`.
 
 `_deliver_alerts` drains `_undelivered` once and hands the **whole batch** to the Mac banner leg (`on_alerts`) at once, exactly as before; the phone's share goes to `_start_phone_leg`, which runs it as one loop task (`_phone_leg`, kept in `_phone_leg_tasks`, cancelled and awaited by `_shutdown` before the ledger closes; a drain after shutdown began starts none) or, with no running loop, at once through `_phone_leg_now`. Three rules, applied in this order since 22 Sep 2026 (S3, S6 and S7 in the false-buzz investigation of 20 Sep 2026), each **always on with no preference key**:
 
-- **A finished turn never buzzes the phone (S3).** A `finished`-kind alert never reaches `_push_phone_alerts`; its line reads `withheld:finished`. The phone's Needs you list, its badge (`len(waiting)` off the same snapshot) and the Live Activity are untouched, and so is the banner leg.
+- **A finished turn never buzzes the phone (S3).** A `finished`-kind alert never reaches `_push_phone_alerts`; its line reads `withheld:finished`. The phone's Needs you list, its badge and the Live Activity are untouched, and so is the banner leg.
 - **A finished work report is one quiet Mac banner and no buzz.** The `report` rule's banner (`alerts.REPORT_RULE`, `docs/session-state-contract.md`) is a `finished` kind, so it takes the same `withheld:finished` line and never reaches `_push_phone_alerts`; the push's closed field set, `PUSH_KINDS` and the Live Activity are unchanged.
 - **No buzz while the Mac is in use (S6).** Right before each POST batch the leg reads `buzz_ledger.mac_idle_seconds()` **on the executor** (`run_in_executor`, never a `Quartz` call on the loop); under `MAC_PRESENT_SECONDS` (60 s) every alert of the batch is recorded `withheld:mac_active` and nothing is sent. It applies to **every** kind, `permission` and `security` included — the person is at the Mac, where the panel and the strip say the same — and it **fails open**: a `None` reading sends. The line carries the same reading the gate used.
 - **A card buzz waits half a minute (S7).** An alert with `rule == "card"` (the Stop / Notification / StopFailure card branch) is held `PUSH_GRACE_SECONDS` (30 s) on the loop; at the end of the grace it is dropped when its session no longer holds a card — `sid in _active_notifications`, a membership test, never a copy of the card, which carries the enrolment key — as `dropped:card_gone` (answered, dismissed, superseded by a quiet finish, or the session forgotten), or when its session was muted, as `dropped:muted`; a card *replaced* inside the grace still sends. The rest meet the presence gate and go with `held_seconds` 30. Permission asks, `security` rows and signal alerts (`stall`, `ctx-full`, `waiting`) are not held: they are sent **before** the grace, in their own `_push_phone_alerts` call, so a drain holding both makes at most two POST batches and a permission ask never waits on a card. A grace of zero holds nothing; a cancelled leg writes nothing.
 
-**A buzz names only what the phone lists (23 Sep 2026).** A fourth rung sits between the finished filter and the grace, so the order is `finished` → `unlisted` → hold → presence, on both `_phone_leg` and `_phone_leg_now`: an alert whose session the phone's Needs you list does not show — any kind but `security` and `battery` (`alerts.MACHINE_KINDS`) — is recorded `withheld:unlisted` and never reaches the hold, the presence reading or `_push_phone_alerts`. The list is **one rule**, `live_activity.listed_sessions` — the phone's *One decision list* (`docs/phone-contract.md`): a live row (running, waiting, sleeping) in the `waiting` bucket, with an open prompt in `_prompts_by_session()` or with a *published* notification card (`_notification_snapshot()`, which withholds a card inside the hysteresis window), or a prompt with no row at all; a finished or abandoned row never — read once per leg, before any await, by `BobDaemon._phone_listed_sessions` from the same three inputs `_activity_subject` hands `live_activity.subject`. Since the follow-up of 23 Sep 2026 the gate reads `live_activity.shown_sessions` — that set **less every entry the person dismissed**, judged by the phone's own fingerprint rule through the same `inbox_ack.session_kind_and_fp` / `card_kind_and_fp` the Dismiss verb and Bearings use (`waiting=True` for any admitted row, the question off `inbox_ack.question_list`), against `InboxAckStore.records()`, the rows section `inbox` publishes, plus the published board's cards; a session a surviving `needs_you` / `manual_check_due` card names stays shown, because the phone's one-entry rule drops the session's entry, never the card's, and a card never admits a session `listed_sessions` did not. The word stays `withheld:unlisted`; `evidence.category == "waiting"` marks the dismissed case. `waiters` reads `listed_sessions` whole, so the acks are the one place the buzz gate and the Live Activity differ, by the accepted drift in `docs/phone-contract.md`. Why: the phone's `PushRegistrar.clearDeliveredIfQuiet` (`ios/BobPhone/Push.swift`) removes **every** delivered notification on each applied foreground snapshot whose `needsYouCount` is 0, so a buzz about a session the list does not show is an appear-then-vanish by construction — a `stall` or `ctx-full` warning on a busy agent was 96 of 247 ledger lines on 23 Sep 2026 (74 of them with a badge of 0). A `permission` alert is listed by the prompt that raised it and a `card`-rule alert by `category == "waiting"`, so both still buzz; the `security` row is never on Needs you yet is exempt (the person's decision, 23 Sep 2026): the sweep runs only on a foreground snapshot, so its buzz stays until the app is opened, and with Mac banners off it is the only interrupt for a door burst. The Mac banner leg (`on_alerts`) still receives the whole batch, the badge is still `len(waiting)`, and Needs you membership on every surface is unchanged. `_raise_access_alert` delivers its own row alone (`_deliver_batch`, the queue untouched), so agent alerts decided on a snapshot not yet published are judged after it lands. When an input cannot be read the rung gates nothing (S6's rule: a fault never silences the phone). Pinned by `test_live_activity.py`, `test_alert_delivery.py` and `test_buzz_ledger.py`.
+**A buzz names only what the phone lists (23 Sep 2026).** A fourth rung sits between the finished filter and the grace, so the order is `finished` → `unlisted` → hold → presence, on both `_phone_leg` and `_phone_leg_now`: an alert whose session the phone's Needs you list does not show — any kind but `security` and `battery` (`alerts.MACHINE_KINDS`) — is recorded `withheld:unlisted` and never reaches the hold, the presence reading or `_push_phone_alerts`. The list is **one rule**, `live_activity.listed_sessions` — the phone's *One decision list* (`docs/phone-contract.md`): a live row (running, waiting, sleeping) in the `waiting` bucket, with an open prompt in `_prompts_by_session()` or with a *published* notification card (`_notification_snapshot()`, which withholds a card inside the hysteresis window), or a prompt with no row at all; a finished or abandoned row never — read once per leg, before any await, by `BobDaemon._phone_listed_sessions` from the same three inputs `_activity_subject` hands `live_activity.subject`. Since the follow-up of 23 Sep 2026 the gate reads `live_activity.shown_sessions` — that set **less every entry the person dismissed**, judged by the phone's own fingerprint rule through the same `inbox_ack.session_kind_and_fp` / `card_kind_and_fp` the Dismiss verb and Bearings use (`waiting=True` for any admitted row, the question off `inbox_ack.question_list`), against `InboxAckStore.records()`, the rows section `inbox` publishes, plus the published board's cards; a session a surviving `needs_you` / `manual_check_due` card names stays shown, because the phone's one-entry rule drops the session's entry, never the card's, and a card never admits a session `listed_sessions` did not. The word stays `withheld:unlisted`; `evidence.category == "waiting"` marks the dismissed case. `waiters` applies the same acks; it also skips a staff row that asked nothing, which the buzz gate does not. Why: the phone's `PushRegistrar.clearDeliveredIfQuiet` (`ios/BobPhone/Push.swift`) removes **every** delivered notification on each applied foreground snapshot whose `needsYouCount` is 0, so a buzz about a session the list does not show is an appear-then-vanish by construction — a `stall` or `ctx-full` warning on a busy agent was 96 of 247 ledger lines on 23 Sep 2026 (74 of them with a badge of 0). A `permission` alert is listed by the prompt that raised it and a `card`-rule alert by `category == "waiting"`, so both still buzz; the `security` row is never on Needs you yet is exempt (the person's decision, 23 Sep 2026): the sweep runs only on a foreground snapshot, so its buzz stays until the app is opened, and with Mac banners off it is the only interrupt for a door burst. The Mac banner leg (`on_alerts`) still receives the whole batch, the badge is the one need-you number, and Needs you membership on every surface is unchanged. `_raise_access_alert` delivers its own row alone (`_deliver_batch`, the queue untouched), so agent alerts decided on a snapshot not yet published are judged after it lands. When an input cannot be read the rung gates nothing (S6's rule: a fault never silences the phone). Pinned by `test_live_activity.py`, `test_alert_delivery.py` and `test_buzz_ledger.py`.
 
 **A withheld buzz is not retried — an accepted gap.** Alerts fire once, on a transition, so an alert recorded `withheld:mac_active` never reaches the phone later, even if the person leaves the desk while its card still stands; a card buzz reaches the phone only when the Mac has been idle `MAC_PRESENT_SECONDS` by the end of its grace. The choice is to interrupt less; the Mac banner, the strip and the phone's own Needs you list still show the ask. Re-trying a withheld card while it stands would be a new guarantee and needs its own plan. The `battery` kind is the one exception (*And one kind is about the Mac's battery*).
 
@@ -885,7 +897,7 @@ Pinned by `test_live_activity.py`, `test_relay_push_box.py`, `test_phone_buzz_ki
 **A route buzz opens a page** (`route_push.py`, 2026-12-05): a scout report
 attaching to a card sends `route: "scouting"`, a merge that stops on a conflict
 `route: "worktrees"`, a card parking a one-way question (`dark_army_needs_decision`) `route: "needs"` (13 Dec 2026; the phone lands on Needs you's Dashboard, fired at the flag and never on a snapshot, once per question: `_decision_buzzed`, memory only, dropped on answer). The body is `{title, badge, kind, route}` — fixed title
-words (`Scout report ready`, `A merge needs you`, `A decision is waiting on you`), the waiting badge, a kind
+words (`Scout report ready`, `A merge needs you`, `A decision is waiting on you`), the need-you badge, a kind
 word for the sound and one word from `relay_client.PUSH_ROUTES`, which
 `push.js` re-checks (`ROUTES`; off the list is omitted, never a 400). No report
 text, path, card id or title rides; the leg is gated like every buzz
@@ -1068,7 +1080,7 @@ providers key as neutral legacy Spenders, honors an explicit empty list,
 and replaces attribution on both successful transport legs; pairing reset
 clears it. The desktop panel keeps its existing legacy response.
 
-The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
+The sealed reads — `log`, `work_record`, `lifecycle`, `history_week`, `history_insights`, `knowledge`, `manual_checks`, `card_changes`, `review_offer`, `worktrees`, `scout_reports` / `scout_report`, `plans` / `plan`, `image`, `conversation`, `done`, `open_cards`, `bearings`, `card_sync` — are `docs/sealed-reads-contract.md`; `log`'s rule (a read above the `action` branch, on `_lan_home`'s allowlist and in `_sealed_run`, no lease, no `remote_activity`) is stated there once.
 
 ## The phone doors keep an access log
 
@@ -1330,6 +1342,12 @@ calls a session; no timestamp, path, command or key.
 **The `work_road` section rides both sealed doors** (the phone's Dashboard,
 `docs/fleet-map-contract.md`, *The road*): in `_OMITTABLE_SECTIONS`. Card ids,
 titles, counts, times and Dark Army's own sentences; no path, command or key.
+
+**The `needs_you` section rides both sealed doors**
+(`docs/session-state-contract.md`, *The need-you number*): in
+`_OMITTABLE_SECTIONS`. Counts and project names; no title, question, id, path
+or key. A buzz's `badge`, the ledger's `badge` and the live card's `needs_you`
+are its `count`; the relay's keys are unchanged.
 
 **The local model rides the sealed doors in two places** (`docs/local-model.md`).
 `spawn_terminal` takes an **optional string `model`**, an Ollama tag (a non-string

@@ -290,6 +290,11 @@ def test_the_full_reading_fits_with_room_to_spare():
     width = instance._render_strip([("work", "2", "+1"), ("attn", "1", "")],
                                    measure=True)
     assert width <= 120.0, width
+    # Cards count too, so the red number may grow: three digits still fit.
+    from dark_army_menubar.app import STRIP_BUDGET_PT
+    assert instance._render_strip(
+        [("work", "12", "+34"), ("attn", "120", "")],
+        measure=True) <= STRIP_BUDGET_PT
 
 
 def test_shedding_the_usage_ring_narrows_the_strip():

@@ -89,7 +89,7 @@ def test_the_screen_keeps_the_phone_rules():
     assert re.search(r"Theme\.(amber|alarm|attention|danger)", view) is None
     assert re.search(r"\.task \{[\s\S]{0,200}?await load\(\)\n\s*\}", view)
     # A pull re-reads the week under the system's own spinner.
-    assert re.search(r"\.refreshable \{\s*PhoneAnalytics\.shared\.pulled\(\)\s*await load\(\)\s*\}", view)
+    assert re.search(r"\.refreshable \{\s*PhoneAnalytics\.shared\.pulled\(\)\s*await load\(asked: true\)\s*\}", view)
     assert "LedgerWeek.picture(" in view
     assert ".pressure()" in view
 
@@ -144,7 +144,7 @@ def test_the_insights_section_rides_the_weeks_own_load_and_pull():
     view = _code(_read(VIEW))
     assert "HistoryInsightsSection(" in view
     assert "client.snapshot.board.historyInsightsSupported" in view
-    load = view.split("private func load() async {", 1)[1].split("\n    }\n", 1)[0]
+    load = view.split("private func load(asked: Bool = false) async {", 1)[1].split("\n    }\n", 1)[0]
     assert "client.historyWeek()" in load and "loadFigures()" in load
     assert view.count(".refreshable") == 1
     assert "client.historyInsights(range:" in view

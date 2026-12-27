@@ -217,6 +217,7 @@ struct BoardView: View {
 
     private var openProjects: [String] {
         BoardProjects.openColumns.flatMap { board.cards(in: $0).map(\.project) }
+            + board.missingOpenProjects
     }
 
     /// Only the projects the Mac says have a live session.
@@ -283,11 +284,13 @@ struct BoardView: View {
 
     // MARK: - The stages and the thin line
 
-    /// The stage's number: the Mac's tally under `ALL`, else the cards drawn.
+    /// The stage's number: the Mac's tally under `ALL`, else the cards drawn
+    /// and the ones known to be missing.
     private func count(_ stage: BoardStage, project: String) -> Int {
         let id = stage.column
         if !project.isEmpty || board.counts.isEmpty || id == "queue" {
             return board.shownCards(in: id).filter { inProject($0, project) }.count
+                + board.missing(in: id, project: project).count
         }
         if id == "done" { return board.doneShownCount }
         // The Mac counts by the stored column: a queued card is counted in
@@ -300,7 +303,11 @@ struct BoardView: View {
     private func segments(project: String) -> some View {
         let shown = BoardStage.shown(queue: board.queueColumnSupported)
         var counts: [String: String] = [:]
-        for one in shown { counts[one.rawValue] = String(count(one, project: project)) }
+        for one in shown {
+            counts[one.rawValue] = ShortRow.number(
+                count(one, project: project),
+                board.missing(in: one.column, project: project))
+        }
         return LookSegments(items: shown.map { (id: $0.rawValue, title: $0.title) },
                             choice: Binding(get: { shownStage.rawValue },
                                             set: { stage = BoardStage(rawValue: $0) ?? stage }),
@@ -512,6 +519,7 @@ struct BoardView: View {
             queueRows(cards, project: project)
         } else {
             cardRows(stage, cards: cards, readings: readings)
+            missingLine(stage, project: project)
         }
         if stage == .queue {
             Color.clear.frame(height: 1)
@@ -727,7 +735,7 @@ struct BoardView: View {
             ?? nonEmpty(client.pipelineNotices[card.id])
             ?? nonEmpty(client.boardNotices[card.id]) ?? ""
         var made = BoardTileFacts(
-            title: card.title, project: card.project, reading: reading,
+            card: card, reading: reading,
             face: client.boardFace(card, lead: stage == .active), stage: stage,
             merged: card.mergeState == "merged", mark: mark, note: note,
             leaving: leaving, goalLine: card.goalLine, goalMark: card.goalMark,
@@ -1344,6 +1352,34 @@ struct BoardView: View {
         }
     }
 
+    /// The cards of this stage that have not reached the phone, said in
+    /// words and never left to look like the end of the list.
+    @ViewBuilder
+    private func missingLine(_ stage: BoardStage, project: String) -> some View {
+        let line = ShortRow.line(stage.title, board.missing(in: stage.column, project: project))
+        if !line.isEmpty {
+            let failed = missingState(stage) == .failed
+            let older = stage != .done && board.leftOut.token.isEmpty
+            LookCard {
+                LookRow(symbol: failed ? "exclamationmark.triangle" : "hourglass",
+                        title: line,
+                        detail: older ? "Update Dark Army on your Mac to see them"
+                            : failed ? "Try again" : "Reading them from your Mac",
+                        opens: failed && !older
+                            ? { follow(stage == .done ? .retryDone : .retryMissing) } : nil,
+                        tone: failed ? .warning : .plain)
+            }
+            .modifier(BoardListRow())
+        }
+    }
+
+    private func missingState(_ stage: BoardStage) -> BoardStageRule.DoneState {
+        if stage == .done { return client.doneArchiveState == .failed ? .failed : .loading }
+        // An older Mac cannot hand them over at all.
+        return board.leftOut.token.isEmpty || client.leftOutState == .failed
+            ? .failed : .loading
+    }
+
     private func empty(_ stage: BoardStage, project: String) -> some View {
         let elsewhere = !project.isEmpty && !board.shownCards(in: stage.column).isEmpty
         // A count above nothing with no card to draw is never "nothing": it
@@ -1354,14 +1390,19 @@ struct BoardView: View {
         } else {
             done = client.doneArchiveState == .loading ? .loading : .failed
         }
-        let empty = BoardStageRule.empty(stage, elsewhere: elsewhere,
-                                         done: stage == .done ? done : .ready)
-        let verb: LookVerb? = empty.action == .none ? nil
+        let here = board.missing(in: stage.column, project: project)
+        let empty = BoardStageRule.empty(
+            stage, elsewhere: elsewhere,
+            done: stage != .done ? .ready : (here == .none ? done : missingState(.done)),
+            missing: stage == .done || here == .none ? .ready : missingState(stage))
+        let older = here != .none && stage != .done && board.leftOut.token.isEmpty
+        let verb: LookVerb? = empty.action == .none || older ? nil
             : LookVerb(id: "board-empty", title: empty.button,
                        symbol: empty.action == .newIdea ? "plus" : nil, role: .main) {
                 follow(empty.action)
             }
-        return LookEmptyPage(symbol: empty.symbol, title: empty.title, detail: "",
+        return LookEmptyPage(symbol: empty.symbol, title: empty.title,
+                             detail: older ? "Update Dark Army on your Mac to see them" : "",
                              verb: verb)
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
@@ -1376,6 +1417,7 @@ struct BoardView: View {
             noteProjectPress(.choose(""))
             choice.handle(.choose(""), on: .board)
         case .retryDone: client.retryDoneArchive()
+        case .retryMissing: client.retryLeftOut()
         case .refresh: Task { await client.refreshNow() }
         case .none: break
         }
