@@ -13,11 +13,17 @@ import UIKit
 /// touch, draws the block caret and the glyphs. It ticks only while the
 /// field is focused, a letter is decrypting or the sent words scramble away.
 enum CyberInk {
+    // Neon reads on black alone: each has the look's ink as its light partner.
     static let cursor = UIColor(red: 0x50 / 255, green: 0xe0 / 255, blue: 0x80 / 255, alpha: 1)
+        .inLight(Look.accent)
     /// `CyberLook.rain`: (0.35, 1.0, 0.55) linear, in sRGB.
     static let rain = UIColor(red: 0.626, green: 1.0, blue: 0.767, alpha: 1)
+        .inLight(Look.accent)
     /// `CyberLook.trailColor`: (0.0, 0.55, 0.45) linear, in sRGB.
     static let trail = UIColor(red: 0.0, green: 0.767, blue: 0.701, alpha: 1)
+        .inLight(Look.muted)
+    /// The leading letter of the rain.
+    static let head = UIColor.white.inLight(Look.text)
 
     static func draw(_ mask: UInt16, in rect: CGRect, color: UIColor, alpha: CGFloat,
                      context ctx: CGContext) {
@@ -488,6 +494,18 @@ final class CyberFieldLayer: UIView {
 
     private var reduced: Bool { UIAccessibility.isReduceMotionEnabled }
 
+    /// `draw` takes each ink's `cgColor`, the look of that moment, so a
+    /// change of look or contrast has to draw again.
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self,
+                                 UITraitAccessibilityContrast.self]) {
+            (layer: CyberFieldLayer, _: UITraitCollection) in layer.setNeedsDisplay()
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
     func typed(old: String, new: String) {
         decodes = CyberField.decodes(old: old, new: new, held: decodes, now: CyberClock.now,
                                      reduced: reduced)
@@ -635,7 +653,7 @@ struct CyberDockRain: View {
             ctx.fill(Path(r), with: .color(ground.opacity(0.85 * rc.brightness)))
             let box = CGRect(x: r.midX - g * 0.3, y: r.midY - g / 2, width: g * 0.6, height: g)
             stroke(rc.glyph, in: box, ctx: &ctx,
-                   color: rc.isHead ? .white : Color(CyberInk.rain), opacity: rc.brightness)
+                   color: Color(rc.isHead ? CyberInk.head : CyberInk.rain), opacity: rc.brightness)
             if !rc.isHead {
                 stroke(rc.glyph, in: box, ctx: &ctx, color: Color(CyberInk.trail),
                        opacity: rc.brightness * 0.5)

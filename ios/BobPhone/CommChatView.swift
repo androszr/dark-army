@@ -1016,7 +1016,6 @@ struct CommChatView: View {
             }
             if let agent = row?.0 {
                 AnswerBox(agent: agent, stopped: stopped, client: client, part: .sheet)
-                    .environment(\.colorScheme, .dark)
             }
         }
         .chatAskCard()

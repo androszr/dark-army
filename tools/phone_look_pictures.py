@@ -343,6 +343,18 @@ AGENT_SHEET_DRAWINGS = {
     "away": ("agents-agent-question",),
 }
 
+#: The same for `OldPartsPicturesTests`, step 12a's old parts; a shot with no
+#: drawing of its own is marked.
+OLD_PARTS_DRAWINGS = {
+    "old-names": (),
+    "old-buttons": (),
+    "old-fields": (),
+    "helper-screens": (),
+    "typing": (),
+    "terminal": ("agents-agent-raw-terminal",),
+    "picture": ("chat-picture",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
@@ -352,6 +364,7 @@ TESTS = {
     "AgentsPicturesTests": (AGENTS_DRAWINGS, "Agents, the waiting one first, step 4a. "
                             "The Map button comes with stage 4c; the row menu is the "
                             "system's and is not drawn"),
+    "OldPartsPicturesTests": (OLD_PARTS_DRAWINGS, "Light colours behind the old names, step 12a"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),

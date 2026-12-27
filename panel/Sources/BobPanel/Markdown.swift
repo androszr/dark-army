@@ -1427,6 +1427,7 @@ struct AgentBannerWall: View {
 /// caret blinks, under a `TimelineView` that pauses the moment it stops or
 /// Reduce Motion is on; a monitor that arrives running slides in once, after
 /// the ones beside it. Finished, the screen dims to `done` and holds still.
+/// On a light page the screen stays dark and is not faded, so it reads.
 struct AgentBannerMonitor: View {
     let banner: AgentBanner
     let live: AgentBanner.Live
@@ -1436,6 +1437,7 @@ struct AgentBannerMonitor: View {
     var onCopy: (() -> Void)?
     var onOpen: ((AgentBanner.Live) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
     @State private var landed = false
     @State private var open = false
 
@@ -1463,7 +1465,7 @@ struct AgentBannerMonitor: View {
                 HStack(spacing: 5) {
                     Text(banner.name)
                         .font(Theme.mono(10.5, weight: .semibold))
-                        .foregroundStyle(tint)
+                        .foregroundStyle(Theme.page(tint))
                     if !stateWord.isEmpty {
                         Text("· \(stateWord)")
                             .font(Theme.mono(10))
@@ -1513,7 +1515,7 @@ struct AgentBannerMonitor: View {
                 if !banner.work.isEmpty {
                     Text(banner.work)
                         .font(Theme.mono(9.5))
-                        .foregroundStyle(tint.opacity(0.7))
+                        .foregroundStyle(tint.opacity(scheme == .light ? 0.85 : 0.7))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -1522,12 +1524,12 @@ struct AgentBannerMonitor: View {
             .padding(10)
             .frame(maxWidth: .infinity, minHeight: Self.screenHeight, maxHeight: Self.screenHeight,
                    alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.55)))
+            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.screen))
             .overlay(RoundedRectangle(cornerRadius: 7)
                 .stroke(live == .done ? Theme.line : tint.opacity(0.85), lineWidth: 1.5))
             .shadow(color: running ? tint.opacity(0.25) : .clear, radius: 6)
             .saturation(live == .done ? 0.35 : 1)
-            .opacity(live == .done ? 0.6 : 1)
+            .opacity(live == .done && scheme != .light ? 0.6 : 1)
         }
     }
 
