@@ -1236,7 +1236,7 @@ bound on any brief growing.
 
 ## Tests of the test tools
 
-*27 Dec 2026.* Seventeen host files test our own build and test machinery (the
+*27 Dec 2026.* Eighteen host files test our own build and test machinery (the
 gate helper, the test queue, the simulator lock, the brief evaluation, the build
 check). They were about 40% of the host suite's test time and said nothing about
 the app. `host/tests/tooling_tier.py` lists each with every path that wakes it.
@@ -1271,8 +1271,8 @@ runs of 153 to 273 s over about 20,680 tests.
 
 - While building and repairing, a card runs the failing ids
   (`pytest-targeted`), then `gate.sh run pytest-touched`: the files
-  `tools/touched_tests.py` picks, plus the guard set
-  (`host/tests/guard_tier.py`). It takes no command and no suite lock, and runs
+  `tools/touched_tests.py` picks, plus the checks of the guard set
+  (`host/tests/guard_tier.py`) the change can affect. It takes no command and no suite lock, and runs
   on four workers under the shared worker budget. `pytest-fast` left the briefs;
   `gate.sh` still accepts the name for runs already going.
 - **The pick**, first match wins (23 Dec 2026: unsure picks what it can name
@@ -1339,7 +1339,15 @@ runs of 153 to 273 s over about 20,680 tests.
   is no number; `tests_first.py red` refuses a run in which no test ran.
 - **The guard set** is every security, secret, locked-door, data-loss and
   destructive-action test (`SAFETY`), the checks over the whole tree
-  (`REPO_WIDE`) and the byte-equal pins. The cap is 130 CPU-seconds and only
+  (`REPO_WIDE`) and the byte-equal pins. **A small run that a whole run follows
+  holds the part of it the change can affect** (27 Dec 2026): the checks over
+  the whole tree (a slow one that reads one app, `NARROW`, when that app
+  changed), the byte pins when `panel/` or `ios/` changed, and a safety test
+  when it is picked, or when the test, or a module it imports, imports a changed
+  module. A doubt about any path but a page (`unsure:`) takes the whole set.
+  What the short list misses, the whole run on the merge commit finds before
+  main moves. **A fast track and a carried landing have no whole run after them
+  and hold the whole set, always** (`touched_tests.pick`'s own default). The cap is 130 CPU-seconds and only
   `REPO_WIDE` entries may leave to meet it. A safety-named file in neither list
   fails `test_guard_tier.py`.
 - **One full run** (off a card branch), on the finished code, after the lane or the reviewers
@@ -1379,6 +1387,14 @@ whose names the drawing list does not hold).
 `python3 tools/checks_report.py` reads the next 20 finished builds and ends on
 `checks: MET`, `NOT MET` (naming the figure past its line and what to turn
 back) or `TOO FEW`.
+
+**What the shorter small run saves** (27 Dec 2026), replayed over the last 20
+card merges with each test file's own seconds: a median of 3,246 s fell to
+1,393, 326 entries to 256. Most of it is the tests of the test tools, which an
+app file used to pick because they walk both apps (*Tests of the test tools*);
+with the whole guard set the same runs take 1,446 s. Naming what reads the
+apps' Swift (`swift_pin`) is done only for a run that asks by that mark: it was
+16 of the 28 CPU-seconds each worker of every run spent collecting the suite.
 
 **Figures.** The guard set on 22 Dec 2026: 151 entries, about 4,600 tests,
 **108.5 CPU-seconds** (81.2 user, 27.3 system) and 42 s wall on four workers at

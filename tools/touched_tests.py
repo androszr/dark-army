@@ -15,8 +15,11 @@ that failed: an unreadable baseline, a git error, an unreadable or empty guard
 set, or any unexpected error. A `panel/` or `ios/` file also picks the tests
 that walk that app without naming its files.
 
-Every non-full answer holds the guard set (`host/tests/guard_tier.py`) and the
-files of the ids red in the newest red pytest row of `ship-attempts.json`.
+Every non-full answer holds the checks of the guard set
+(`host/tests/guard_tier.py`) this change can affect, and the files of the ids
+red in the newest red pytest row of `ship-attempts.json`: the whole suite runs
+on the merge commit. A landing with no such run after it takes the guard set
+whole (`landing_check.py` calls `pick` for it, whose own default that is).
 `--guard` answers with the guard set alone, `--asleep` with the tests of the
 test tools a whole run of this change may leave out
 (`host/tests/tooling_tier.py`; nothing on any doubt). The rules, with their reasons, are
@@ -73,7 +76,10 @@ APP_TREES = {
 #: test reads no app file through them (each walks or globs for itself, and
 #: they would otherwise make a walker of nearly every test that builds Swift).
 PLUMBING = frozenset({"conftest", "guard_tier", "slow_tier", "swift_build",
-                      "swift_pin_keep", "swift_pin_static", "swift_pin_trace"})
+                      "swift_pin_keep", "swift_pin_static", "swift_pin_trace",
+                      # The runners name the apps' folders to run suites there.
+                      "tooling_tier", "landing_check", "touched_tests",
+                      "suite_lock", "deploy_suites", "run_tmp", "panel_tests"})
 #: What a file imports or loads by path: the helpers it goes through.
 IMPORT_LINE = re.compile(
     r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+)?import[ \t]+(\([^)]*\)|[^\n(]+)", re.M)
@@ -554,6 +560,49 @@ def guard_entries(root: Path) -> "list[str]":
     return list(entries)
 
 
+def _reached(tree: Tree, name: str) -> "set[tuple[str, str]]":
+    """The app modules a test file imports or names, itself or through a
+    shared test module, and what those import."""
+    folder = tree.root / "host/tests"
+    seen, todo, direct = set(), [name[:-3]], set()
+    while todo:
+        stem = todo.pop()
+        path = folder / (stem + ".py")
+        if stem in seen or stem in PLUMBING or not path.is_file():
+            continue
+        seen.add(stem)
+        text = tree.tests.get(stem + ".py") or _read(path)
+        todo.extend(tree._uses(stem, text))
+        direct |= tree.imports("t:%s.py" % stem, text)
+        said = set(LOADED.findall(text))
+        direct |= {key for key in tree.modules if key[1] in said}
+    found = set(direct)
+    for key in direct & set(tree.modules):
+        found |= tree.imports("m:%s.%s" % key, tree.modules[key], own=key[0])
+    return found
+
+
+def affected_guard(tree: Tree, changed: "list[tuple[str, str]]", files: "set[str]",
+                   idle: "set[str]") -> "list[str]":
+    """The guard entries this change can affect: the cheap checks over the
+    whole tree that are not `idle`, a byte pin when an app's tree changed, and any entry whose
+    file is picked or reaches a changed module."""
+    registry = _registry(tree.root, "guard_tier")
+    entries = guard_entries(tree.root)
+    always = registry.REPO_WIDE - getattr(registry, "NARROW", frozenset())
+    apps = any(path.startswith(tuple(APP_TREES)) for _, path in changed)
+    modules = {m.groups() for _, p in changed
+               for m in [re.match(r"host/(dark_army_daemon|dark_army_menubar)/(\w+)\.py\Z", p)] if m}
+    kept = []
+    for entry in entries:
+        name = entry.split("::", 1)[0].rsplit("/", 1)[-1]
+        if (name in always - idle or name in files
+                or apps and name not in registry.SAFETY | registry.REPO_WIDE
+                or modules and modules & _reached(tree, name)):
+            kept.append(entry)
+    return kept
+
+
 def _entries(guard: "list[str]", files: "set[str]") -> "list[str]":
     wanted = set(guard) | {"tests/" + f for f in files}
     out = sorted(e for e in wanted if "::" not in e or e.split("::", 1)[0] not in wanted)
@@ -567,8 +616,9 @@ def _over_half(tree: Tree, entries: "list[str]") -> "tuple[bool, int]":
     return len(run) * 2 > len(tree.tests), len(run)
 
 
-def pick(root: Path, scratch: Path) -> "tuple[str, list[str], str]":
-    """(first line, why and unsure lines, argv)."""
+def pick(root: Path, scratch: Path, whole_run_follows: bool = False) -> "tuple[str, list[str], str]":
+    """(first line, why and unsure lines, argv). The whole guard set unless
+    the whole suite runs on the merge commit after this."""
     why = []
     try:
         head = baseline_head(root, scratch)
@@ -576,17 +626,24 @@ def pick(root: Path, scratch: Path) -> "tuple[str, list[str], str]":
         tree = Tree(root)
         changed_tests = {m.group(1) for _, p in changed for m in [TEST_FILE.match(p)] if m} & set(tree.tests)
         files = set()
+        doubt = False
         for status, path in changed:
             picked, reason, unsure = path_pick(tree, head, status, path, changed_tests)
             why.append("why: %s — %s" % (path, reason))
             if unsure:
+                doubt = doubt or not path.endswith(".md")
                 why.append("unsure: %s — %s" % (path, unsure))
             files |= picked
         red = red_files(scratch, tree)
         if red:
             why.append("why: red in the newest red pytest run — %s" % " ".join(sorted(red)))
+        # The test tools' own tests walk both apps, so an app file picks them all.
+        idle = set(asleep(root, head)) - changed_tests
+        files -= idle
         files |= red
-        guard = guard_entries(root)
+        idle -= red
+        guard = affected_guard(tree, changed, files, idle) if whole_run_follows and not doubt \
+            else guard_entries(root)
         entries = _entries(guard, files)
         over, count = _over_half(tree, entries)
         if over:
@@ -635,7 +692,8 @@ def main(argv: "list[str] | None" = None) -> int:
         except Exception:  # a doubt leaves nothing out
             print("")
         return 0
-    first, why, run = guard_only(root) if args.guard else pick(root, Path(args.scratch))
+    first, why, run = guard_only(root) if args.guard else pick(
+        root, Path(args.scratch), whole_run_follows=True)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print("\n".join([first] + why + ["argv: " + run]))

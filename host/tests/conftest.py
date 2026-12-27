@@ -591,7 +591,12 @@ def pytest_collection_modifyitems(config, items):
     `tools/swift_pin_audit.py check-marker` proves no reader is left out).
     The deliberate counts those checks hold are `tests/ui_counts.py`, never
     imported here.
+
+    Only a run that asks by the mark pays for the reading: it was a fifth of
+    collecting the suite, in every worker of every run.
     """
+    if "swift_pin" not in (config.getoption("markexpr", "") or ""):
+        return
     global _SWIFT_ANALYSER
     from pathlib import Path
     from tests import swift_pin_static

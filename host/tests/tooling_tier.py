@@ -51,6 +51,7 @@ TOOLING: dict[str, tuple[str, ...]] = {
                             "tools/semgrep_gate.py"),
     "test_checks_report.py": ("tools/checks_report.py",
                               "tools/suite_line_report.py", "tools/suite_lock.py"),
+    "test_ci_workflows_parse.py": (".github/",),
     "test_deploy_suites.py": (*_GATE, *_LINE, *_PICKER, "tools/deploy_suites.py"),
     "test_fault_box.py": ("tools/fault_box.py",),
     "test_fault_check.py": ("tools/fault_", "host/tests/line_record.py",
