@@ -209,7 +209,7 @@ bakes the clean `vX.Y.Z` version. Build in the neutral checkout, never in the
 one under your home folder (the build refuses that):
 ```bash
 # once: git clone <this repo> /Users/Shared/dark-army-release
-#       cd /Users/Shared/dark-army-release/host && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+#       cd /Users/Shared/dark-army-release/host && python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cd /Users/Shared/dark-army-release && git fetch --tags && git checkout vX.Y.Z
 cd host && ./build.sh --notarize   # strict build, signed, notarised, stapled
                                 # -> dist/dark-army-macos-arm64.zip

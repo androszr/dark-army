@@ -10,7 +10,7 @@ and your network is [SECURITY.md](../SECURITY.md).
 | | |
 |---|---|
 | **macOS 26 or newer** | Built and used on macOS 27; 26 is untested. The menu bar is `rumps`/PyObjC, the window is SwiftUI, the chime is `afplay`, packaging is `py2app`. There is no Linux or Windows build. |
-| **Apple silicon** | Built and tested on arm64. An Intel Mac should build from source; untested. |
+| **Apple silicon** | Required, for the download and for building. Intel Macs are not supported. |
 | **[Claude Code](https://claude.com/claude-code)** | Required. Codex and Grok are optional CLIs; Dark Army checks all three before Start. See [assistant permissions](cli-permission-modes.md). |
 | **Python 3.12** | For building: what releases and CI use (3.11 or newer installs). The system `python3` (3.9) cannot install `pyobjc-core`; the installed app carries its own frozen interpreter. |
 | **Apple's command line tools** | `xcode-select --install`, or a `python3` from elsewhere: the hooks run under `python3`. |

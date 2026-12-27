@@ -101,7 +101,8 @@ You need:
    server, registered with Claude Code at user scope (`claude mcp add -s user
    dark-army`) and with Codex when it is installed (`dark-army-board`), which
    every new session starts; a login item (`~/Library/LaunchAgents`), which
-   starts Dark Army each time you log in (switch it off in Settings); and a
+   starts Dark Army each time you log in (switch it off in Settings; in
+   0.13.0 it does not work yet, so open the app yourself); and a
    log folder, `~/Library/Logs/DarkArmy`. Dark Army also keeps its own state
    in `~/.dark-army`. The full list, including the title keys in
    `~/.codex/config.toml` and `~/.grok/config.toml`, is in
@@ -387,7 +388,10 @@ codex mcp remove dark-army-board          # if Codex is installed
 codex mcp remove bob-companion-board      # only on a Mac upgraded from an old version
 ```
 
-**6. The app and its files.**
+**6. The app and its files.** This deletes your board, its cards and all of
+Dark Army's history for good; copy `~/.dark-army` elsewhere first if you may
+want them again. If you ran `tools/make_signing_identity.sh`, first run
+`security delete-keychain ~/.dark-army/signing.keychain-db`.
 
 ```bash
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.dark-army.menubar.plist   # an error here is fine
@@ -400,10 +404,6 @@ rm -f ~/Library/Preferences/com.bob-companion.panel.plist
 rm -rf ~/Library/Caches/com.bob-companion.panel ~/Library/HTTPStorages/com.bob-companion.panel
 code --uninstall-extension dark-army.dark-army-ide    # only if an older build installed it
 ```
-
-If you ran `tools/make_signing_identity.sh`, run
-`security delete-keychain ~/.dark-army/signing.keychain-db` before removing
-`~/.dark-army`.
 
 **7. In your projects,** remove what you do not want to keep: the `.dark-army/`
 folder (and an old `.bob-companion/`), its line in `.gitignore`, the card

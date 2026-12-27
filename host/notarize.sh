@@ -106,7 +106,7 @@ submit() {
     rm -rf "$work"
     xcrun stapler staple "$app" || die "the ticket could not be stapled"
     xcrun stapler validate "$app" || die "the stapled ticket does not validate"
-    spctl --assess --type execute --verbose=2 "$app" || die "Gatekeeper would still refuse this app"
+    spctl --assess --type execute "$app" || die "Gatekeeper would still refuse this app"
     # Zipped after stapling, so the ticket travels with the download.
     rm -f "$zip"
     ditto -c -k --keepParent "$app" "$zip"
