@@ -169,6 +169,8 @@ struct LookOptionButton: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(minHeight: Look.Size.row)
+        // As tall as its words, whatever a full column offers it.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -251,6 +253,9 @@ struct LookCardKeys: ViewModifier {
     /// The keyboard is given to the card while this is true.
     var wantsKeys: Bool
     var guardSeconds: Double
+    /// False inside another card: the ring stands clear of the words, with
+    /// corners that cut into none of them.
+    var framed = true
     var onHold: ((Bool) -> Void)?
     var press: (KeyPress) -> KeyPress.Result
 
@@ -260,7 +265,8 @@ struct LookCardKeys: ViewModifier {
     @Environment(\.lookKeysLeft) private var keysLeft
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: framed ? Look.Radius.card : Look.Radius.option,
+                                     style: .continuous).inset(by: framed ? 0 : -3)
         // One shape with and without the keyboard: a field inside keeps its
         // caret when the keyboard comes or goes.
         content
@@ -436,7 +442,7 @@ struct LookQuestionCard: View {
         }
         .modifier(LookCardKeys(keyboard: keyboard,
                                wantsKeys: wantsKeys || focusOnAppear,
-                               guardSeconds: guardSeconds, onHold: onHold,
+                               guardSeconds: guardSeconds, framed: framed, onHold: onHold,
                                press: key))
         .onChange(of: chosen) { _, now in if now == nil { marked = nil } }
     }

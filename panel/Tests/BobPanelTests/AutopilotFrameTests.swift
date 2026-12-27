@@ -79,5 +79,14 @@ final class AutopilotFrameTests: XCTestCase {
             XCTAssertTrue(window.words().contains("Done when"))
             window.close()
         }
+        // Too little room for the whole card: the answers keep their height.
+        let ask = try XCTUnwrap(AskModel.ask(session: "cipher-1", in: snapshot))
+        XCTAssertGreaterThan(ask.options.count, 1)
+        let tight = draw(GoalMissionBand(client: client, card: card, page: page)
+            .frame(maxHeight: .infinity, alignment: .top), width: 380, height: 420)
+        defer { tight.close() }
+        tight.answersAreWhole(ask.options.map {
+            LookOption(id: $0.label, label: $0.label, detail: $0.detail, recommended: false)
+        }, select: false, "goal card")
     }
 }

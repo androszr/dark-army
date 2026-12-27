@@ -88,6 +88,7 @@ struct AskCard: View {
             frame { held(said, since: since) }
                 .modifier(LookCardKeys(
                     keyboard: keyboard && (keepsKeys || takesKeysOver), wantsKeys: true, guardSeconds: 0,
+                    framed: framed,
                     onHold: { cardHolds = $0 },
                     press: { $0.key == .return ? .handled : .ignored }))
         case .sending:

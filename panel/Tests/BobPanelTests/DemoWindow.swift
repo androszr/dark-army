@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import BobPanel
 
 // MARK: - The harness
 
@@ -211,6 +212,40 @@ final class DemoWindow {
             if element.accessibilityPerformPress?() == true { return true }
         }
         return false
+    }
+
+    /// Every answer button is as tall as the same button on its own at the
+    /// same width, inside the window's sides, and none lies on another.
+    func answersAreWhole(_ options: [LookOption], select: Bool, _ note: String,
+                         file: StaticString = #filePath, line: UInt = #line) {
+        let elements = self.elements()
+        var frames: [NSRect] = []
+        for option in options {
+            guard let button = elements.first(where: {
+                $0.accessibilityRole?() == .button && Self.label($0).contains(option.label)
+            }), let frame: NSRect = button.accessibilityFrame?() else {
+                XCTFail("\(note): no button for \(option.label)", file: file, line: line)
+                continue
+            }
+            let filled = Self.label(button).contains(LookWords.recommended)
+            let alone = NSHostingView(rootView: LookOptionButton(
+                option: option, look: filled ? .filled : .plain, number: 1, keyed: false,
+                action: {})
+                .environment(\.lookWordsSelect, select)
+                .frame(width: frame.width).fixedSize(horizontal: false, vertical: true))
+            alone.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThanOrEqual(frame.height, alone.fittingSize.height - 1,
+                                        "\(note): \(option.label) is squeezed",
+                                        file: file, line: line)
+            XCTAssertGreaterThanOrEqual(frame.minX, window.frame.minX, note, file: file, line: line)
+            XCTAssertLessThanOrEqual(frame.maxX, window.frame.maxX, note, file: file, line: line)
+            for other in frames {
+                XCTAssertLessThan(frame.intersection(other).height, 1,
+                                  "\(note): \(option.label) lies on another answer",
+                                  file: file, line: line)
+            }
+            frames.append(frame)
+        }
     }
 
     /// The accessibility value of the first element whose label matches —

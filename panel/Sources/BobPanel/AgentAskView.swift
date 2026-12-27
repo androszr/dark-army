@@ -260,7 +260,7 @@ private struct AskStepper: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(LookCardKeys(keyboard: keyboard, wantsKeys: wantsKeys,
-                               guardSeconds: 0.5, onHold: onHold, press: key))
+                               guardSeconds: 0.5, framed: false, onHold: onHold, press: key))
     }
 
     @ViewBuilder

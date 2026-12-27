@@ -98,7 +98,7 @@ final class ChiefColumnScrollTests: XCTestCase {
     }
 
     private func list(_ asks: [ChiefAsk]) -> ChiefQueueList {
-        ChiefQueueList(asks: asks, snoozeChoices: [],
+        ChiefQueueList(asks: asks, snoozeChoices: [.init(key: "hour", label: "For an hour")],
                        onSnooze: { _, _ in "" }, onDismiss: { _ in "" }, onChat: { _ in },
                        presses: AskPresses())
     }
@@ -292,6 +292,41 @@ final class ChiefColumnScrollTests: XCTestCase {
                                  height(list([parts(short)]), width: width) + 10,
                                  "part at \(width)")
         }
+        // Several questions at once, in the narrowest column and a short
+        // window: every button keeps the height of its words.
+        MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(preference: true)
+        defer { DemoWindow.stopAccessibility() }
+        for width in [WindowLayout.columnSqueezed, WindowLayout.columnMin] {
+            for more in ["", " The little station stays closed until every train is counted twice."] {
+                let options = (1...4).flatMap { i in ["Keep", "Drop"].map {
+                    LookOption(id: "\(i)\($0)", label: "\($0) plan \(i) as it is",
+                               detail: "\($0) \(i): it takes an afternoon." + more,
+                               recommended: false)
+                } }
+                let client = client((1...4).map { severalAsks($0, options) })
+                let window = DemoWindow(size: NSSize(width: width, height: 400)) {
+                    self.column(client, missionShown: more.isEmpty)
+                }
+                window.settle(0.4)
+                window.answersAreWhole(options, select: true, "\(width), \(more.count) more letters")
+                window.close()
+            }
+        }
+    }
+
+    /// One that waits, one that spends, and two suggestions of one agent.
+    private func severalAsks(_ i: Int, _ options: [LookOption]) -> ChiefAsk {
+        var one = ask(i)
+        one.about = "The toy station is half built."
+        one.at = Date().timeIntervalSince1970 - 300
+        one.lane = ["blocking", "risky", "next", "next"][i - 1]
+        one.group = i > 2 ? "Hex" : "Lead \(i)"
+        one.groupLabel = one.group
+        one.groupBulk = i > 2
+        one.expiresAt = i > 2 ? Date().timeIntervalSince1970 + 7_200 : 0
+        one.options = options.filter { $0.id.hasPrefix("\(i)") }
+            .map { ChiefAsk.Option(label: $0.label, detail: $0.detail) }
+        return one
     }
 
     private func parts(_ label: String) -> ChiefAsk {

@@ -74,8 +74,8 @@ struct AgentProgressBand<Rail: View>: View {
     }
 
     private func happening(now: Double) -> some View {
-        Text("Now: " + AgentFacts.happening(agent: agent, category: category,
-                                            asOf: asOf, now: now))
+        Text(Markdown.inline("Now: " + AgentFacts.happening(
+            agent: agent, category: category, asOf: asOf, now: now)))
             .lookFont(.detail)
             .foregroundStyle(Look.text)
             .fixedSize(horizontal: false, vertical: true)

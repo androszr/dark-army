@@ -38,6 +38,7 @@ extension CardWindowView {
                       hint: editor.draft.summaryTruncated ? "Fetching the whole text\u{2026}"
                         : "What a person who does not write code would want to know.",
                       many: true, dictates: dictates)
+                .fixedSize(horizontal: false, vertical: true)
                 .disabled(editor.draft.summaryTruncated)
             LookField("Instructions for the agent", text: $editor.draft.prompt,
                       hint: editor.draft.promptTruncated ? "Fetching the whole text\u{2026}" : "",

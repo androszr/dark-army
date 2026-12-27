@@ -417,7 +417,7 @@ struct TerminalAskBar: View {
                              presses: presses)
                     .equatable()
                     // The keyboard's ring stands just outside the question.
-                    .padding(4)
+                    .padding(7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         measured = $0

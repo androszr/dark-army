@@ -249,12 +249,16 @@ struct ProjectGitPane: View {
         let file = page?.files.first { $0.index == diff.index }
         let counts = file.map { ProjectGitRules.counts(added: $0.added, removed: $0.removed) } ?? ""
         let path = URL(fileURLWithPath: root).appendingPathComponent(diff.path).path
-        return HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(diff.path)
-                .lookFont(.detail, .semibold).monospaced()
-                .foregroundStyle(Look.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+        // One line, cut in the middle: beside its counts where it fits whole,
+        // else over them.
+        let name = Text(diff.path)
+            .lookFont(.detail, .semibold).monospaced()
+            .foregroundStyle(Look.text)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(diff.path)
+            .textSelection(.enabled)
+        let rest = Group {
             Text([file?.word ?? "", counts].filter { !$0.isEmpty }
                 .joined(separator: " \u{00B7} "))
                 .lookFont(.detail).monospacedDigit()
@@ -266,6 +270,13 @@ struct ProjectGitPane: View {
                                               role: .quiet) { ProjectGitEditor.open(path) },
                                size: .small)
                     .fixedSize()
+            }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) { name; rest }
+            VStack(alignment: .leading, spacing: 0) {
+                name
+                HStack(alignment: .firstTextBaseline, spacing: 8) { rest }
             }
         }
         .padding(.horizontal, 12)

@@ -97,7 +97,8 @@ HELP_SITES = {
     "ProcessTable.swift": 3,
     # A changed file's path, which its row cuts, and what is staged of it
     # (27 Dec 2026).
-    "ProjectGitPane.swift": 1,
+    # The second: the whole path of the file on show, whose line is cut too.
+    "ProjectGitPane.swift": 2,
     "ProviderSwitch.swift": 2,
     "RowBars.swift": 4,
     "SettingsRows.swift": 4,

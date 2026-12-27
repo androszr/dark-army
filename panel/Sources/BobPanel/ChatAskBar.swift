@@ -43,7 +43,7 @@ struct ChatAskBar<Content: View>: View {
         .animation(Motion.animation(.easeInOut(duration: 0.15), reduced: reduceMotion),
                    value: hasAsk ? key : "")
         // The keyboard's ring stands just outside the question.
-        .padding(4)
+        .padding(7)
         .background(GeometryReader { geo in
             Color.clear.preference(key: ChatAskHeight.self, value: geo.size.height)
         })
