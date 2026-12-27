@@ -14,6 +14,8 @@ extension BoardCard {
 struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
     /// Short states share this column; it gives way in a narrow row.
     var stateColumn: CGFloat = 112
+    /// Where a state shorter than its column stands in it.
+    var stateAlignment: Alignment = .leading
     @ViewBuilder var title: Title
     @ViewBuilder var middle: Middle
     @ViewBuilder var state: Words
@@ -23,7 +25,7 @@ struct BoardLineRoom<Title: View, Middle: View, Words: View>: View {
             title
             Spacer(minLength: 8).layoutPriority(-1)
             middle
-            ZStack(alignment: .leading) {
+            ZStack(alignment: stateAlignment) {
                 Color.clear.frame(maxWidth: stateColumn, maxHeight: 1)
                 state
             }
@@ -314,24 +316,35 @@ struct BoardCardView: View {
                         titleText(lines: 1)
                             .modifier(BoardFrameReport(key: "title:\(card.id)"))
                         if calling {
-                            Label(reading.short, systemImage: "hand.raised.fill")
-                                .lookFont(.detail, .semibold)
-                                .foregroundStyle(Look.needsYou)
-                                .lineLimit(1)
+                            // The words whole, or the hand alone; the
+                            // title's hover text and VoiceOver keep them.
+                            ViewThatFits(in: .horizontal) {
+                                Label(reading.short, systemImage: "hand.raised.fill")
+                                    .lineLimit(1)
+                                Image(systemName: "hand.raised.fill")
+                            }
+                            .lookFont(.detail, .semibold)
+                            .foregroundStyle(Look.needsYou)
+                            .modifier(BoardFrameReport(key: "needs:\(card.id)"))
                         }
                     }
                 } middle: {
                     if facts.showsProjectChip && !card.project.isEmpty {
-                        HStack(spacing: 5) {
+                        // Where room is short the name goes first and its
+                        // two letters stay.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 5) {
+                                badge
+                                Text(card.project)
+                                    .lookFont(.detail)
+                                    .foregroundStyle(Look.muted)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .frame(width: 130, alignment: .leading)
                             badge
-                            Text(card.project)
-                                .lookFont(.detail)
-                                .foregroundStyle(Look.muted)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
                         }
-                        .frame(minWidth: 0, idealWidth: 130, maxWidth: 130,
-                               alignment: .leading)
+                        .modifier(BoardFrameReport(key: "project:\(card.id)"))
                         .padding(.trailing, 8)
                     }
                 } state: {
@@ -383,15 +396,21 @@ struct BoardCardView: View {
 
     // MARK: - Pieces
 
-    /// The title; where it is cut, resting the pointer on it shows it whole.
+    /// The title; resting the pointer on it shows it whole, and on a line
+    /// what a narrow one leaves out: what it needs and its project.
     private func titleText(lines: Int) -> some View {
         let title = card.title.isEmpty ? "untitled" : card.title
+        var whole = [title]
+        if lines == 1 {
+            if calling { whole.append(reading.short) }
+            if facts.showsProjectChip && !card.project.isEmpty { whole.append(card.project) }
+        }
         return Text(title)
             .lookFont(.body, .semibold)
             .foregroundStyle(Look.text)
             .lineLimit(lines)
             .truncationMode(.tail)
-            .help(title)
+            .help(whole.joined(separator: "\n"))
     }
 
     private var badge: some View {
