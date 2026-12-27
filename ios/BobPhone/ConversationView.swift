@@ -105,6 +105,7 @@ struct ConversationScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { area = $0 }
         .onAppear {
+            client.openChatDrafts()
             adoptOldDraft()
             takeNote()
         }
@@ -259,6 +260,7 @@ extension PhoneClient {
     func keepRefusedWords(_ queued: QueueNote, agent: Agent) {
         guard let receipt = receipts.receipts.first(where: { $0.id == queued.id })
         else { return }
+        openChatDrafts()
         var words = receipt.fields["other_text"] ?? ""
         if queued.action == PhoneActions.reply {
             let text = receipt.fields["text"] ?? ""

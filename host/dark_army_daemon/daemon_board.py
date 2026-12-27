@@ -2543,6 +2543,11 @@ class BoardVerbsMixin:
                     inbox_ack.fingerprint("ended_work", mark) for mark in (
                         card.get("needs_you_mark") or "",
                         board_queue.needs_you_mark(quiet)))
+            elif board_queue._said_stop(card):
+                # The Chief Agent has it for now. The same STOP asks again
+                # when he closes, so its hide stays; a new review has a new
+                # mark.
+                continue
             live["c:" + cid] = stop
         store.settle_ended(live)
 

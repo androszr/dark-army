@@ -352,7 +352,7 @@ struct Receipt: Identifiable, Codable, Equatable {
         let id = fields["card_id"] ?? fields["session_id"] ?? scope
         guard !id.isEmpty, !id.hasPrefix("verb:"),
               !id.hasPrefix("queue:"), !id.hasPrefix("queue-group:"),
-              !id.hasPrefix("magpie:"), !id.hasPrefix("alert:")
+              !id.hasPrefix("magpie:"), !id.hasPrefix("alert:"), !id.hasPrefix("spawn:")
         else { return "" }
         return String(id.prefix(8))
     }
