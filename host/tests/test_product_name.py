@@ -467,6 +467,7 @@ ALLOWED_EXACT = {
     ("host/dark_army_daemon/daemon_card_size.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_steering.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_issues.py", "bob"),    # card_messages author
+    ("host/dark_army_daemon/daemon_merge_lanes.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_goal_thread.py", "bob"),  # card_messages author
     ("host/dark_army_daemon/daemon_chief.py", "bob"),  # card_messages author (hand-off Done)
     ("host/dark_army_daemon/api_server.py", "bob"),  # card_messages author (phone thread)

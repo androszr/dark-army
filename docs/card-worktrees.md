@@ -1006,8 +1006,10 @@ writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
 `tools/landing_check.py` **of the merge commit**: the whole host suite, always,
-and the Mac and phone suites when `panel/`/`ios/` differ between the reviewed
-branch (`HEAD^2`) and the merge commit (the phone's when `ios/` does), each at
+and the Mac and phone suites when `panel/`/`ios/` differ between the old main
+line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
+the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),
+each at
 low priority through `tools/suite_lock.py --front` (*The merge's place in the
 queue*, under *Review and merge*), the phone's also under its simulator's lock
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -1458,7 +1460,10 @@ script, takes the paragraph after this one unchanged.
 waits while a card in flight has no `lanes` marker (it began on an older
 build), while two are reviewing, or while it is **related** to a card that is
 reviewing, waiting to land, landing or ahead of it in the line, so an
-unrelated card may pass a waiting one and a related one never does. Another
+unrelated card may pass a waiting one and a related one never does. A doubt
+(`merge_overlap.CERTAIN` names the answers that are none) holds a card back
+only from one at work: a card that merely waits is passed, for its first
+`PASSED_SECONDS` (4 h). Another
 card's merge refuses neither Review & merge nor Fix (`landing_ok`); MERGE
 still waits. These reviews run only what their change touches
 (`dispatch.LANDING_TEST_ORDERS`).
@@ -1466,10 +1471,33 @@ still waits. These reviews run only what their change touches
 `analytics/events.md`, the root `*.md` files and the test registries do not
 count); a changed function one card has that the code map says is used in a
 file the other changed; or such a name of 8 letters or more in the other's
-added lines. No map, no node, a timeout, an unreadable answer or an odd path
+added lines, where a plain word (`finished`) counts only when it is called. Up to
+`MAX_DIFF_BYTES` (4 MB) of a card's changes are read; unread is related. No map, no node, a timeout, an unreadable answer or an odd path
 all mean related. It is read before `_dispatch_lock` and remembered.
-*Who lands next*: the SHIPs land one at a time, a card another unfinished card
-waits for first, then in SHIP order; one whose terminal will not close holds
+*The order of the line* (`merge_order.py`), one order for the line, the numbers
+on the cards and the landing: Dark Army's own next round first; then the order
+set by hand; then a card that has waited a day (`DAY_SECONDS`); then the card
+most unfinished cards name in `blocked_by` (direct waits only, never a chain),
+the higher priority, the longer wait. No card stands ahead of one it depends
+on; in a circle the order is left as it was. A press not yet in the line is
+placed as one arriving now. `since` is never changed to move a card.
+*Why a card waits*: a pair that could not be compared says so on the card (too
+big to read, over `merge_overlap.MAX_DIFF_BYTES`; too many changed parts, over
+`MAX_QUERIES` queries of `MAX_NAMES` names or `MAX_FILES` files; the comparison did not answer) and
+in one log line; a card with no readable branch reads "could not be read", a
+pair not compared yet says just that. A comparison that failed is asked again
+after `UNSURE_SECONDS`. Where the code map ran out of time (a timeout or the
+spent `MAP_BUDGET_SECONDS`, never a fast error), it is also asked about no
+other pair of that project for that long, and the pair it ran out on waits
+twice as long each time (up to `SLOW_WAIT_MAX_SECONDS`), so the other pairs
+get asked (the landing's own check still asks); the other answers are kept while the two tips and the main
+line stand. Every doubt still means related.
+*By hand*: a Lead on a hand-off names the waiting cards of one project first to
+last (`dark_army_handoff_action`, `order_merges`); an empty list clears every
+project's hand order. A card that starts, leaves Done or is taken out loses its
+place. The order is `hand_order` in `review-merge.json` and starts nothing.
+*Who lands next*: the SHIPs land one at a time, in that order; one whose
+terminal will not close holds
 nobody, and only that wait is timed (`held_since`, forgotten once nothing of
 its own holds it), never a landing ahead.
 *Landing*: if something that landed since the review is related to the card,
@@ -1496,18 +1524,19 @@ checkout, and `python3 tools/review_timing.py --landing --last 20` reads both.
 
 **One Review & merge per project at a time, in a line** (6 Dec 2026).
 Several presses — one by one or *Review & merge all*, Mac or phone — form a
-first-come line per project in `_card_press_waiting` (`why: "queued"`, its
-`since` the order, its `root` the line). Under `_dispatch_lock`,
+line per project in `_card_press_waiting` (`why: "queued"`, its `since` when
+it joined, its `root` the line; the order is *The order of the line* above). Under `_dispatch_lock`,
 `_review_merge_turn_taken` holds a press while another card of the project
 has a Review & merge helper (bound or not), a SHIP waiting to merge, a merge
 under way, or an earlier press waiting; a transient `helper_guard` refusal
 and `PROJECT_MERGING_REFUSAL` queue it too. `_flush_card_press_waiting`
-presses the line in `since` order on an agents push, so the next card
+presses the line in its order on an agents push, so the next card
 starts the push after the one before has merged, stopped or failed. A press
 the line held is **not repeated while nothing moved**: `_press_line_mark_sync`
 (the line, the reviews, pending and running merges, the card, the project's
 git refs) is equal to the last held press's, for at most
-`PRESS_RETRY_SECONDS` (30 s, for what the mark cannot see). A repeat that
+`PRESS_RETRY_SECONDS` (60 s, for what the mark cannot see; asked before the gate, so a quiet line
+starts no git process). A repeat that
 changes nothing publishes no board: each one used to run some twenty git
 processes and rebuild every card (26 Dec 2026). **No
 time limit**: `REVIEW_MERGE_WAIT_SECONDS` bounds only a SHIP waiting for its
@@ -1786,8 +1815,12 @@ refusal would dequeue the card or refuse a person's press.
 
 **One seam.** Every automatic start asks `BobDaemon._auto_start_hold(root,
 cards=None, unmerged=None) -> str` (empty when free). The trip is its first
-rung and its words win; a later rung (the review-backlog hold) goes after it,
-never inline at a call site. It reads `self._merge_trips`, one dict
+rung and its words win. Then: more than `merge_trip.WAITING_MOST` (4) of the
+project's cards waiting to merge (in the line, or reviewed and not yet landed)
+hold that project; a landing of Dark Army's own checkout under way holds every
+project, to keep the Mac clear for its tests. Those two end by themselves and
+never hold a person's Start. A later rung goes after them, never inline at a
+call site. It reads `self._merge_trips`, one dict
 **replaced, never mutated**, with no git and no file read, so the executor's
 decisions and the snapshot's decoration may call it freely.
 
@@ -1833,6 +1866,98 @@ build ignores it, and prunes a `p:` row from `inbox-acks.json`.
 **Measured.** Diary kinds `merge_trip` and `merge_trip_resumed` map to
 `merge_trip_raised` (`count`, `state`) and `merge_trip_resumed`
 (`duration_seconds`, `count`): numbers and enums only.
+
+## Several cards as one review
+
+`dark_army_review_merge` with `card_ids` (two to four,
+`merges.MAX_BATCH_MERGE`) and an optional `reason` joins finished cards of one
+project: one branch, one reviewer, one run of the landing checks and one move
+of main (`daemon_review_batch.py`, `ReviewBatchMixin`). One id is the ordinary
+press. Only the Chief Agent and a Lead reach it (`_may_review_merge`); no
+client has a button.
+
+**Where.** Only where the project is side by side (Dark Army's own checkout
+with its managed landing check), and while the feature flag
+`merge-one-by-one` is off (unknown reads off). The flag stops new groups,
+never one already combined or reviewed. Each card must be Done and pass
+the single card's gate, with no stop, conflict or failed check, no STOP for
+its present tip, no decision or hand check open, no running goal, no stored
+one-way SHIP, nobody's hold (an open item of the person's queue naming the
+card, or a coordination record whose brief starts `Hold the merge:`) and every
+card it waits for merged or joined with it. A refusal names the first broken
+rule and the card, and joins nothing; every rule is judged before a finished
+assistant's terminal is closed, and again after. The rules are asked again
+before the reviewer opens and before main moves.
+
+**One entry in the line.** The group rides the line as its first card (cards
+waited for come first): only that card is in the line, the consults, the
+pending SHIPs and the landings, so places, rounds, the usage-limit repeat and
+the restart are the single card's. It takes the oldest place its cards held
+and counts as its most urgent card; two groups or cards are related when any
+pair of their cards is. The other cards read the first card's line "Reviewed
+together with …", and every other verb on them is refused
+(`merges.REVIEW_BATCH_MEMBER_REFUSAL`). Taking one card out of the line takes
+that card only; with one left it is an ordinary press again. While the group
+is being combined, and once its reviewer is open, taking a card out is refused.
+
+**Combining.** At the reviewer's start a branch `review-batch/<token8>` is cut
+at main's tip with a folder `.worktrees/card-<token8>`, and each card's tip is
+merged into it (`Card: <id>`, `Batch: <token8>`). A card that clashes goes
+back to the line alone, in its own place, with a note naming the files, and
+so does every card that waits for it. A group is marked combined only once
+every merge is in: until then its folder and branch are saved as ones to
+remove, so a restart or a failed setup script combines again from the start
+in a fresh folder. A live group's branch, or one still to be removed, is not
+a loose branch on the Worktrees read, and a live folder is refused to
+`remove_worktree`. A deleted first card leaves the rest joined.
+
+**One reviewer, one answer.** `dispatch.review_batch_prompt` asks for
+`VERDICT: SHIP` then, per card, `CARD <id8>` and that card's form, or
+`VERDICT: STOP` with `AT FAULT: <id8> — <why>` lines. Fix commits end
+`Repairs: <id8>`. Each card records its own verdict at its own tip with its
+own rubric and door. A form missing a card or a field merges nothing: one
+repeat, then the group is taken apart. The answering terminal is closed
+either way, and no second reviewer opens while a session is inside the
+group's folder.
+
+**One landing.** The group goes through the single card's
+`_merge_commit_and_move`: subject `Merge batch/<token8>: <n> cards`, one
+`merge_body` per card, and `_merge_checkout_gate` stays the only fast-forward.
+The group branch must still be at the reviewed tip, at the start, before the
+merge commit and at the last look, and must hold every card's joined commit
+(a rebuilt branch takes the group apart). Then each card is recorded merged
+only when main holds both its joined commit and its branch's present tip,
+else it is blocked; a failure recording one is logged and never stops the
+next. The deploy read lists every card a `Merge batch/` commit names on its
+`Card:` lines, read in a second `-z` call for those commits alone.
+
+**When it does not land.**
+
+- A card blamed, or refused on its own, leaves with the reason; the rest are
+  combined again for a short next round, inside `REVIEW_MERGE_MAX_ROUNDS`. An
+  old group branch holding `Repairs:` commits for a card that stays is kept
+  and named to the next reviewer.
+- A STOP blaming nobody, two answers with no usable verdict, or checks still
+  red after the rounds take the group apart: each card back in the line in its
+  own place, `alone`, which bars joining it until a new press.
+- A busy test queue three times, a folder or branch in the way, a changed
+  landing script or a timeout stops every card with the same words.
+- Main moving, or a related landing, is another round or another landing, as
+  for one card.
+
+A SHIP the group wrote and did not land is cleared from its cards: it judged
+the joined work, never one branch. A group found in no stage for 60 seconds
+is taken apart. A retired folder is removed in a task of its own, one at a
+time, as a card's is (crew output brought home first, never `--force`); its
+branch stays, and shows on the Worktrees read, when it holds the reviewer's
+own commits that main does not. Groups are saved in `review-merge.json`
+(`batches`, `batch_cleanup`, `batch_forget`); an
+unreadable group falls back to single entries, and an older build ignores the
+keys.
+
+**Measured.** `review_batch_started` (`cards`, `by`, `from_line`),
+`review_batch_ended` (`outcome`, `cards`, `left`, `rounds`) and `batch` on
+`card_merged`.
 
 ## Several finished cards merge one after another
 

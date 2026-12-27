@@ -69,7 +69,7 @@ system Python 3.9 cannot install `pyobjc-core`). Why:
 `docs/context-development.md`.
 
 ```bash
-cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: once, on finished code, whatever changed
+cd host && python3 ../tools/suite_lock.py -- .venv/bin/pytest -q -n 8 -p no:cacheprovider   # the host suite, whole: on finished code; a card: at its merge
 cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests && python3 ../tools/panel_tests.py'   # a panel/ change (debug)
 cd host && .venv/bin/pytest -q tests/test_<name>.py     # while fixing: the covering files only
 cd host && ./build.sh --allow-untagged --install        # build + bundle + install; releases omit --allow-untagged
@@ -238,13 +238,13 @@ stated in full, with its reasons, in the subject document named. Standing no's: 
   together**: `BoardRowFold` (folds persisted as `board_row_flips`),
   `BoardEpics`, `DetailTab` / `TerminalWhereabouts`, `CardSections`, `CardTimeline`, `PrepareClock`,
   `ProviderChoice`, `Markdown`, `MarkdownBlocks`, `Areas`, `Specialists`, `AgentChatter`,
-  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`; each pair's pinning test is in `docs/context-panel.md`.
+  `LedgerWeek`, `LimitPressure`, `Insights`, `RefusalRecovery`, `CastQuotes`, `WorkReport`, `AgentStateMark`, `WorkInHand`, `BoardCardDelta`, `BoardQueueLine`, `Inbox.oneEntryPerSubject`, `FlagRules`, `GoalThreadRule`, `SentPictures`, `LookRules`, `AnotherPass`, `AskRules`, `CardStateRule`, `CardCheckRule`, `CardVerbWords`; pinning tests: `docs/context-panel.md`.
 - **A card outlines one verb, chosen by its column** (`CardActionWeight`,
-  the board tile's rule, byte-equal on the phone's card screen):
+  byte-equal on the phone's card screen):
   Answer while a decision waits outside Done, else Refine in Prep, Start in Backlog, Done in In progress once nobody is working it (`being_worked`;
-  until then no verb), Review & merge in Done where offered; every other verb is dim words, Start in a new tab included, and an absent primary promotes
-  nothing — with one kind-aware exception: a scout in Prep outlines Start,
-  because it has no plan to refine (`docs/context-panel.md`,
+  until then no verb), Review & merge in Done where offered; every other verb is quiet or in its list, and an absent primary promotes
+  nothing — with one exception: a scout in Prep outlines Start,
+  having no plan to refine (`docs/context-panel.md`,
   `test_card_action_weight.py`, `test_phone_parity_verbs.py`).
 - **The daemon acts on a session in exactly seven places** — `autocompact`
   (and `limit_resume` and its close), `alerts`, the question burst, the

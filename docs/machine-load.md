@@ -92,11 +92,20 @@ taking `main` in conflicts with one, keep `main`'s side and fit the card to it.
 - **A custom layout answers for its alignment.** `BoardBeside` returns nil;
   SwiftUI's default measured the whole Board to answer.
 - **A refused press waits for a change.** A held Review & merge press is tried
-  again when its project moved, or after 30 seconds, not on every pass.
+  again when its project moved, or after 60 seconds, not on every pass.
 - **Git is asked once per change.** The merge lanes remember branch tips by the
   repository's fingerprint: 1,150 git processes a minute became 26.
 - **A cache holds more than the board.** `PriorityShop.make_room` keeps the cap
   at twice the cards; a smaller one rewrote its file 2,500 times a minute.
+- **An index never holds what every pass moves.** `lifecycle_span_join` held
+  the end of every open span; 91 open reviews rewrote about 110 pages every
+  5 seconds, 94% of the 0.3 MB/s Dark Army wrote all day. See
+  `docs/lifecycle-timing.md`.
+- **The map's clock draws only what flies.** `FleetMapPane` has a still layer,
+  a moving one and the stations over it; in one they were all drawn again
+  30 times a second, 23% of the window's work.
+- **A closed Settings window is empty**, and the list published for Lead Agents
+  is looked at 2 s after a setting moved but 15 s after any other live update.
 - **The panel suite is split and its windows stay hidden**, below.
 
 ## One suite at a time
@@ -204,6 +213,8 @@ cd panel && python3 ../tools/suite_lock.py -- sh -c 'swift build --build-tests &
   read from that program's arguments (`id=` or `name=`) and from the phone's
   `device.plist`; an app is left out only when it is known to be on another
   phone, so arguments or a `device.plist` that cannot be read count every app.
+  The copies Xcode makes to test on several phones at once
+  (`XCTestDevices/`, *Clone 2 of iPhone Air*) count as the phone they copy.
   An app is only counted, never signalled or measured, and a widget is not one.
   A frozen run still ends 300 s after its last work; a hung test whose app
   keeps drawing ends by *Too long*.
@@ -636,6 +647,27 @@ take `after.json` after a minute, and `compare`.
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
 
+## A test that failed on an overloaded Mac
+
+The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test
+again instead of stopping the merge, only when all of this holds: the busiest
+minute of that run had `OVERLOAD_PER_CORE` (2) waiting programs per core or
+more; at most `RERUN_MOST` (5) tests failed and every one is named; and the
+card changed neither the test's file nor a source file the test names. Each is
+then run `RERUN_TIMES` (3) times alone, through the queue, and one red among
+them stops the merge as before; an iPhone test starts cold each time. A Mac that was not overloaded gives no second
+chance. *Why three:* on the same day an iPhone test that looked like bad luck
+was a real bug, red on 8 of 12 cold starts.
+It is never silent: the card gets a note naming the tests, `merge_check_ran`
+counts them (`rerun_tests`), and each is a line in
+`~/.dark-army/overload-reruns.jsonl`. A test that needs it three times in a
+week gets one Prep card of its own (`_lane_note_reruns`).
+
+**A review's runs are not the card's.** `suite_lock.py` knows a Review & merge
+helper by the `BOB_COMPANION_ORIGIN` its terminal was opened with, writes its
+runs down as `review` and counts none of them against the card's 20 runs or 8
+phone runs. The stuck rule still stops it.
+
 ## The phone's simulator tests
 
 **The rule.** `xcodebuild test` on `BobPhone` boots an iPhone simulator and
@@ -645,6 +677,16 @@ touches `ios/`, decided by `bash .claude/skills/buildidea/gate.sh phone`
 (`PHONE: run`, exit 0, or `PHONE: skip`, exit 1). Any other change leaves it to CI's `Phone (xcodebuild test)` job,
 which `tests.yml`'s `changes` job runs for every push touching `ios/` and is
 unchanged.
+
+**On several copies of the phone at once** (26 Dec 2026). Both test bundles are
+`parallelizable` in the scheme, so Xcode makes about five copies of the named
+iPhone and gives each test class to one: 1,530 tests in 351 s instead of 785.
+It prints no totals then, only `Test case '…' passed on 'Clone 2 of …'`, which
+`gate.sh reuse phone` counts. A test waits for what it needs, never a fixed
+second: the copies make the Mac busy, so the merge check asks for three
+(`landing_check.PHONE_COPIES`). CI keeps one phone, in order
+(`-parallel-testing-enabled NO`), so both ways stay proved; so does
+`phone-targeted`, whose few classes finish before copies would have started.
 
 **Why `^ios/` alone.** Everything the phone shares lives inside `ios/`:
 `BobPhone.xcodeproj/project.pbxproj` references no source outside it (the only
@@ -874,7 +916,9 @@ their own folder again and again.
 - **Keeping a failed run's files.** `DARK_ARMY_RUN_TMPDIR="$TMPDIR"` in front
   of the command makes no folder, which is also how a run "before" is measured.
 - **The caches stay shared and warm**: `DARK_ARMY_SHARED_TMPDIR` names the Mac's
-  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live.
+  folder, where `dark-army-tests-pycache` and `dark-army-tests-swift` live. Once a day
+  the first host run starts `tools/pycache_prune.py` beside itself, which drops
+  the bytecode of folders that no longer exist and keeps the rest warm.
 - **So do Swift's lock files.** SwiftPM keeps them in `TMPDIR`, so for a command
   naming `swift`, `xcodebuild` or a `phone_` tool they are linked from the run's
   folder into the shared one. The names are SwiftPM's own, read under Swift

@@ -150,6 +150,9 @@ waits on, at their word (`daemon_chief_waits.py`), which starts nothing.
 (`dark_army_handoff_action`): each is the press's own method, every guard
 re-checked as it fires, per card (`docs/chief-agent.md`, *What a hand-off may do*).
 
+A Lead may also join two to four finished cards into one review and one
+landing (`docs/card-worktrees.md`, *Several cards as one review*).
+
 **Goals and autopilot** (5 Dec 2026,
 `plans/2026-12-05-autopilot-goals.md`, `goals.py`). A card of kind `goal`
 (v35; `normalise_kind` accepts it) is filed by `/goal` with its **charter**
@@ -359,11 +362,14 @@ through `move_queued`, by `board_queue.rescore_before_id`, in
 `update_card`; Dark Army's own score suggestion never does.
 
 **Review & merge lines up per project**, two unrelated cards side by side in
-Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`):
+Dark Army's own checkout (`daemon_merge_lanes.py`, `merge_overlap.py`). The
+line's order is `merge_order.py`'s: what most cards wait for, then priority,
+then time, or a Lead's order by hand:
 `docs/card-worktrees.md`, *Review and merge*.
 
 **A project whose merges keep stopping starts nothing by itself** until a
-person's Resume (`_auto_start_hold`, asked by every automatic start):
+person's Resume, nor while more than four of its cards wait to merge or a
+landing is being tested (`_auto_start_hold`, asked by every automatic start):
 `docs/card-worktrees.md`, *Merges that keep stopping*.
 
 **One press gets a whole project moving.** `board_start_project` →

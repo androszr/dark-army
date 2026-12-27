@@ -15,6 +15,9 @@ ended well. `Tests/slow-tests.json` holds the seconds of the slow tests and
 only balances the processes: a test missing from it still runs.
 `--write-times` rewrites it from the run it just made.
 
+`--only <Class>...` runs those test classes alone, for a fix in hand; it is
+never the whole suite, and a class the bundle does not hold is an error.
+
 Exit 0: every test ran and none failed. 1: anything else.
 """
 from __future__ import annotations
@@ -58,6 +61,14 @@ def split(tests, times, workers):
         loads[least] += times.get(test, ORDINARY)
         parts[least].append(test)
     return [sorted(p) for p in parts]
+
+
+def only(tests, classes):
+    """`(the tests of these classes, the classes nobody has)`."""
+    owner = {t: t.split("/", 1)[0].rsplit(".", 1)[-1] for t in tests}
+    wanted = set(classes)
+    return ([t for t in tests if owner[t] in wanted],
+            sorted(wanted - set(owner.values())))
 
 
 def verdict(tests, results, codes):
@@ -136,11 +147,18 @@ def main(argv=None):
     ask.add_argument("--scratch-path", default="",
                      help="the build folder, when it is not panel/.build")
     ask.add_argument("--write-times", action="store_true")
+    ask.add_argument("--only", nargs="+", default=[], metavar="CLASS",
+                     help="run these test classes alone")
     given = ask.parse_args(argv)
 
     listing = swift(["test", "list", "--skip-build"], given.scratch_path)
     tests = sorted({ln.strip() for ln in listing.splitlines()
                     if LISTED.match(ln.strip())})
+    if given.only:
+        tests, unknown = only(tests, given.only)
+        if unknown:
+            print(f"panel tests: no such test class: {', '.join(unknown)}")
+            return 1
     folder = swift(["build", "--show-bin-path"], given.scratch_path).strip()
     places = [Path(folder.splitlines()[-1]) / name for name in BUNDLES]
     bundle = next((p for p in places if p.exists()), None)
@@ -192,7 +210,7 @@ def main(argv=None):
     print(f"Executed {len(results)} tests, with {skipped} tests skipped and"
           f" {failed} failures in {took:.1f} seconds"
           f" ({sum(s for _t, _o, s in results):.0f} one after another)")
-    if given.write_times and not wrong:
+    if given.write_times and not wrong and not given.only:
         slow = {t: round(s, 1) for t, _o, s in sorted(results) if s >= SLOW}
         TIMES.write_text(json.dumps(slow, indent=0) + "\n", encoding="utf-8")
     return 1 if wrong else 0

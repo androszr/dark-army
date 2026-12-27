@@ -326,7 +326,7 @@ def _swift_enum(name: str) -> set:
 @pytest.mark.parametrize("enum,python", [
     ("PanelScreen", "PANEL_SCREENS"), ("PanelRail", "RAILS"),
     ("PanelVia", "SCREEN_VIA"), ("WindowShownHow", "WINDOW_SHOWN_HOW"),
-    ("WindowHiddenHow", "WINDOW_HIDDEN_HOW"), ("CardVerb", "CARD_VERBS"),
+    ("WindowHiddenHow", "WINDOW_HIDDEN_HOW"), ("CardVerbEvent", "CARD_VERBS"),
     ("CardVia", "CARD_VIA"), ("SessionVerb", "SESSION_VERBS"),
     ("SessionVia", "SESSION_VIA"), ("SettingsVia", "SETTINGS_VIA"),
     ("SettingControl", "CONTROLS"), ("PanelReadKind", "READ_KINDS"),

@@ -798,3 +798,57 @@ def test_the_words_of_the_finished_milestone_reported_back_are_a_hold():
     words = (f"It is held: I was told to {hold}.\n\n"
              f"**{chief.ASK_MARKER}** Merge it?")
     assert chief.question_owner(words) == "person"
+
+
+# --- several ids in one press ------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_leads_press_with_several_ids_starts_one_group(
+        daemon, monkeypatch):
+    d, _ = daemon
+    await _finish(d, monkeypatch)
+    group = AsyncMock(return_value=(True, "started"))
+    single = AsyncMock(return_value=(True, "started"))
+    monkeypatch.setattr(d, "review_merge_batch", group)
+    monkeypatch.setattr(d, "review_merge_card", single)
+    seen: list = []
+    monkeypatch.setattr(d, "_log_event",
+                        lambda kind, **kw: seen.append((kind, kw)))
+    cards = {"c1": _done("c1"), "c2": _done("c2")}
+
+    async def get(method, *args, **kw):
+        return cards.get(args[0]) if method == "get" else None
+
+    monkeypatch.setattr(d, "_board_call", get)
+    monkeypatch.setattr(d, "_board", object())
+    card, detail = await d.chief_review_merge(
+        "lead-main", "", ["c1", "c2"], "small ones")
+    assert card, detail
+    group.assert_awaited_once_with(["c1", "c2"], "small ones", "lead")
+    single.assert_not_awaited()
+    assert [kw["card_id"] for kind, kw in seen
+            if kind == "chief_card_reviewed"] == ["c1", "c2"]
+
+
+@pytest.mark.asyncio
+async def test_one_id_in_the_list_is_the_ordinary_press(daemon, monkeypatch):
+    d, _ = daemon
+    await _finish(d, monkeypatch)
+    press = AsyncMock(return_value=(True, "review started"))
+    monkeypatch.setattr(d, "review_merge_card", press)
+    card, detail = await d.chief_review_merge("lead-main", "", ["c1"])
+    assert card, detail
+    press.assert_awaited_once_with("c1")
+
+
+@pytest.mark.asyncio
+async def test_a_session_that_may_not_press_cannot_join_cards(
+        daemon, monkeypatch):
+    d, _ = daemon
+    await _finish(d, monkeypatch)
+    group = AsyncMock()
+    monkeypatch.setattr(d, "review_merge_batch", group)
+    card, detail = await d.chief_review_merge("somebody", "", ["c1", "c2"])
+    assert card is None and detail == daemon_chief.REVIEW_MERGE_ONLY_REFUSAL
+    group.assert_not_awaited()

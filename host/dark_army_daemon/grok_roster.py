@@ -176,12 +176,17 @@ def session_dir(session_id: str, cwd: str = "",
     The cwd encoding is URL-quote with no safe characters (Grok's rule). When
     cwd is known we go straight there; otherwise we glob, which is how a hook
     event that never carried cwd still finds its title.
+
+    Both arrive on the hook socket, so neither may step out of the store: the
+    id is one plain path component with no glob character, and a cwd of "."
+    or ".." (which quoting leaves as it is) is not used.
     """
-    if not session_id:
+    if (not session_id or session_id in (".", "..")
+            or any(c in session_id for c in "/\0*?[")):
         return None
     if sessions_dir is None:
         sessions_dir = SESSIONS_DIR
-    if cwd:
+    if cwd not in ("", ".", ".."):
         direct = sessions_dir / quote(cwd, safe="") / session_id
         if direct.is_dir():
             return direct

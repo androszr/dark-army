@@ -83,6 +83,17 @@ final class KeyRouter: ObservableObject {
     /// The hosted native terminal holds the caret. Escape must reach the
     /// pty (vim, grok, a cancel) rather than close the detail.
     @Published var terminalFocused = false
+    /// A terminal tab is being renamed: the field keeps every key.
+    var tabRenaming = false
+    /// A terminal tab has the keyboard: ← and → are its own.
+    var tabRowFocused = false
+    /// A tab's close question is open: a second ⌘W does nothing.
+    var tabQuestionOpen = false
+    /// Whether a press in `window` belongs to a pop-up of the main window.
+    static func popupKeepsKeys(_ window: NSWindow?, main: NSWindow?) -> Bool {
+        guard let window, let main, window !== main else { return false }
+        return window.parent === main && !window.isSheet
+    }
     /// The view's Escape rungs above are re-synced on every `PanelView`
     /// pass (`syncKeyFlags`), and some of those passes come from an
     /// `.onReceive` that replays its publisher's current value. A rung that
@@ -203,10 +214,15 @@ final class RowActions: ObservableObject {
     /// session. Its own slot for the same reason as the three above.
     @Published private(set) var armedLowPriority: String?
     @Published private(set) var armedSwitchLocal: String?
+    /// The row whose ended session is being opened again, if any.
+    @Published private(set) var reopening: String?
     /// The daemon's own words for the last refusal, per row. Held until the next
     /// press on that row rather than flashed: on a refusal nothing else on the
     /// row moves, so the message is the only evidence the press was received.
     @Published private(set) var refusals: [String: String] = [:]
+    /// The daemon's refusal code beside a close's or a stop's words, for the
+    /// terminal tab's *Try again* (`RefusalRecovery.move`).
+    private(set) var refusalCodes: [String: String] = [:]
 
     private var disarmTask: Task<Void, Never>?
 
@@ -240,6 +256,35 @@ final class RowActions: ObservableObject {
         }
     }
 
+    /// Continue an ended session in a terminal Dark Army hosts
+    /// (`reopen_session`), then show that terminal. The session keeps its id,
+    /// and the daemon names the new terminal after it at the press, so the
+    /// row can show it at once. A refusal is drawn in the daemon's own words.
+    func reopen(_ agent: Agent, client: DaemonClient) {
+        guard reopening == nil else { return }
+        reopening = agent.id
+        Task {
+            defer { reopening = nil }
+            guard await run("reopen_session", agent, client) else { return }
+            for _ in 0..<6 {
+                await client.refresh()
+                let agents = client.snapshot.agents
+                // `canReopen` drops the moment its new terminal is running.
+                if (agents.waiting + agents.running + agents.sleeping
+                    + agents.finished).contains(where: {
+                    $0.sessionId == agent.sessionId && $0.ownTerminal && !$0.canReopen
+                }) {
+                    NotificationCenter.default.post(
+                        name: .panelShowSession, object: agent.sessionId,
+                        userInfo: ["terminal": true])
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            note(agent, "Opened, but its terminal is not showing yet. Look under Terminals.")
+        }
+    }
+
     /// Clear a finished agent off Fleet (`dismiss_finished`); a refusal is
     /// shown in the daemon's own words by `run`. Never the `"dismiss"` wire
     /// name, which is the notification's.
@@ -270,14 +315,7 @@ final class RowActions: ObservableObject {
             return
         }
         if armedStop == agent.id {
-            disarm()
-            beginStopping(agent.id)
-            PanelUsage.shared.sessionVerb(.stop)
-            Task {
-                if await run("stop_session", agent, client) == false {
-                    endStopping(agent.id)
-                }
-            }
+            stopNow(agent, client: client)
             return
         }
         armedStop = agent.id
@@ -339,14 +377,7 @@ final class RowActions: ObservableObject {
             return
         }
         if armedWrapUp == agent.id {
-            disarm()
-            beginWrapping(agent.id)
-            PanelUsage.shared.sessionVerb(.closeTerminal)
-            Task {
-                let result = await client.closeTerminal(agent.sessionId)
-                note(agent, result.ok ? "" : result.detail)
-                if !result.ok { endWrapping(agent.id) }
-            }
+            closeTerminal(agent, client: client)
             return
         }
         armedWrapUp = agent.id
@@ -426,6 +457,34 @@ final class RowActions: ObservableObject {
             try? await Task.sleep(for: .seconds(6))
             guard !Task.isCancelled else { return }
             self?.armedSwitchLocal = nil
+        }
+    }
+
+    /// The close itself: one press, no arm, no question — the caller asks
+    /// first (`wrapUp`'s second press, the terminal tab's question).
+    func closeTerminal(_ agent: Agent, client: DaemonClient) {
+        guard !stopping.contains(agent.id), !wrapping.contains(agent.id),
+              agent.canClose else { return }
+        disarm()
+        beginWrapping(agent.id)
+        PanelUsage.shared.sessionVerb(.closeTerminal)
+        Task {
+            let result = await client.closeTerminal(agent.sessionId)
+            note(agent, result.ok ? "" : result.detail, code: result.refusalCode)
+            if !result.ok { endWrapping(agent.id) }
+        }
+    }
+
+    /// The stop itself, on the same terms as `closeTerminal`.
+    func stopNow(_ agent: Agent, client: DaemonClient) {
+        guard !stopping.contains(agent.id), agent.canStop else { return }
+        disarm()
+        beginStopping(agent.id)
+        PanelUsage.shared.sessionVerb(.stop)
+        Task {
+            if await run("stop_session", agent, client) == false {
+                endStopping(agent.id)
+            }
         }
     }
 
@@ -751,14 +810,16 @@ final class RowActions: ObservableObject {
     @discardableResult
     private func run(_ action: String, _ agent: Agent, _ client: DaemonClient) async -> Bool {
         let result = await client.act(action, session: agent.sessionId)
-        note(agent, result.ok ? "" : result.detail)
+        note(agent, result.ok ? "" : result.detail, code: result.refusalCode)
         return result.ok
     }
 
-    private func note(_ agent: Agent, _ text: String) {
+    private func note(_ agent: Agent, _ text: String, code: String = "") {
         if text.isEmpty {
+            refusalCodes.removeValue(forKey: agent.id)
             refusals.removeValue(forKey: agent.id)
         } else {
+            refusalCodes[agent.id] = code
             refusals[agent.id] = text
         }
     }

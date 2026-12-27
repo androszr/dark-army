@@ -347,17 +347,29 @@ class ChiefMixin:
             detail["duration_seconds"] = max(0, int(time.time() - done_at))
         return detail
 
-    async def chief_review_merge(self, session_id: str, card_id: str) -> tuple:
+    async def chief_review_merge(self, session_id: str, card_id: str,
+                                 card_ids=None, reason: str = "") -> tuple:
         """Bob presses Review & merge on a finished card. `(card_or_None,
         detail)`. The press is the ordinary `review_merge_card` — its gate,
         its line, its helper — so Bob gets nothing a person's press would
         not. Lead Agents may press it too: Bob hands Review & merge down to
-        them, so a refusal here left the hand-off with no hands."""
+        them, so a refusal here left the hand-off with no hands.
+
+        `card_ids` of one is that ordinary press; two or more are one group
+        (`review_merge_batch`), each card followed and logged as a single
+        press is, and the first card returned."""
         if not self._may_review_merge(session_id):
             return None, REVIEW_MERGE_ONLY_REFUSAL
         if self._board is None:
             return None, "the board is not open"
         card_id = str(card_id or "").strip()
+        ids = [str(i or "").strip() for i in card_ids or ()]
+        if ids and card_id:
+            return None, "name one card by card_id, or several by card_ids"
+        if len(ids) == 1:
+            card_id, ids = ids[0], []
+        if ids:
+            return await self._chief_review_group(session_id, ids, reason)
         if not card_id or len(card_id) > 64:
             return None, "name the card by its id"
         card = await self._board_call("get", card_id)
@@ -387,13 +399,48 @@ class ChiefMixin:
             detail = f"{detail}. {note}"
         return card, detail
 
+    async def _chief_review_group(self, session_id: str, ids: list,
+                                  reason: str) -> tuple:
+        by = "chief" if self._is_chief_session(session_id) else "lead"
+        ok, detail = await self.review_merge_batch(ids, reason, by)
+        if not ok:
+            return None, str(detail or "Dark Army refused the review")
+        cards = []
+        for cid in ids:
+            card = await self._board_call("get", cid)
+            if not card:
+                continue
+            cards.append(card)
+            if self._lead_may(session_id, card)[0]:
+                self._chief_coordinate(session_id, cid)
+            try:
+                self._log_event(
+                    "chief_card_reviewed",
+                    project=str(card.get("project") or ""),
+                    title=str(card.get("title") or ""), card_id=cid,
+                    session_id=session_id, nickname="",
+                    detail=self._review_press_detail(session_id, card))
+            except Exception:
+                logger.debug("could not log a chief review", exc_info=True)
+        if not cards:
+            return None, "no card has that id"
+        detail = str(detail or "review started")
+        note = self._wake_note(session_id, ids[0])
+        if note:
+            detail = f"{detail}. {note}"
+        titles = ", ".join(str(c.get("title") or "") for c in cards)
+        return dict(cards[0], title=titles), detail
+
     async def _handle_chief_review_request(self, msg: dict) -> dict:
         port = int(msg.get("port") or 0)
         session_id = (await self._board_request_session_fresh(port) or "") if port else ""
         if not session_id or not self._channel_proved(msg):
             return {"ok": False, "detail": "Dark Army could not tell which session asked"}
+        raw = msg.get("card_ids")
         card, detail = await self.chief_review_merge(
-            session_id, str(msg.get("card_id") or ""))
+            session_id, str(msg.get("card_id") or ""),
+            [str(i) for i in raw[:8]] if isinstance(raw, list) else None,
+            str(msg.get("reason") or ""))
         if card is None:
             return {"ok": False, "detail": detail}
         who = "the Chief Agent" if self._is_chief_session(session_id) else "Lead Agents"
