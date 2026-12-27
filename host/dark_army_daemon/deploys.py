@@ -26,7 +26,7 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from . import work_record
+from . import merges, work_record
 
 #: The review run's mode for a deploy (`review_run.RECORD_DEFAULTS["mode"]`
 #: is `""` for an ordinary review).
@@ -303,6 +303,34 @@ def parse_log(raw) -> list:
     return out
 
 
+def batch_shas(commits: list) -> list:
+    """The commits that are a group's one merge: only their bodies are read."""
+    return [c["sha"] for c in commits
+            if str(c.get("subject") or "").startswith("Merge batch/")]
+
+
+def argv_bodies(root: str, shas) -> list:
+    """The bodies of exactly these commits, NUL-separated: a commit message
+    holds no NUL, so no body can forge another record."""
+    return work_record._git_read(root) + [
+        "log", "--no-walk=unsorted", "--no-color", "-z",
+        "--format=%H%x00%b", *[str(s) for s in shas], "--"]
+
+
+def add_batch_cards(commits: list, raw) -> None:
+    """Put `cards`, the ids a group commit's body names
+    (`merges.batch_cards_in`), on its row, off `argv_bodies`' output."""
+    text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw or "")
+    fields = text.split("\x00")
+    bodies = {sha.strip(): body
+              for sha, body in zip(fields[::2], fields[1::2])}
+    for commit in commits:
+        cards = merges.batch_cards_in(commit["subject"],
+                                      bodies.get(commit["sha"], ""))
+        if cards:
+            commit["cards"] = cards
+
+
 def card_short_id(subject) -> str:
     """The card id8 a merge commit's subject names, or `""`: Dark Army's own
     `Merge card/<id8>…: <title>` or git's `Merge branch 'card/<id8>…'`."""
@@ -312,6 +340,16 @@ def card_short_id(subject) -> str:
 
 
 # --- the entry -------------------------------------------------------------------
+
+def commit_short_ids(commit: dict) -> list:
+    """The short ids of every card a commit carries: a group's list, else the
+    one its subject names."""
+    listed = [str(c)[:8] for c in commit.get("cards") or ()]
+    if listed:
+        return listed
+    short = card_short_id(commit.get("subject"))
+    return [short] if short else []
+
 
 def _clip(text, limit: int = 200) -> str:
     text = " ".join(str(text or "").split())
@@ -329,12 +367,14 @@ def build_entry(*, root: str, project: str, branch: str, remote: str,
     cards = []
     other = []
     for commit in commits[:MAX_COMMITS]:
-        short = card_short_id(commit["subject"])
-        card = cards_by_short.get(short) if short else None
-        if card is not None:
-            cards.append({"id": str(card.get("id") or ""),
-                          "title": _clip(card.get("title")),
-                          "sha": commit["sha"][:12]})
+        found = [cards_by_short.get(short)
+                 for short in commit_short_ids(commit)]
+        found = [c for c in found if c is not None]
+        if found:
+            for card in found:
+                cards.append({"id": str(card.get("id") or ""),
+                              "title": _clip(card.get("title")),
+                              "sha": commit["sha"][:12]})
         else:
             other.append({"sha": commit["sha"][:12],
                           "subject": _clip(commit["subject"])})
@@ -570,7 +610,8 @@ def steps_for(*, remote: str, branch: str, vis: str, tracked: bool = True,
                 "name, never git add -A, git add . or git commit -a, and read "
                 "git diff --cached before committing — a file that changed "
                 "after the check is left out; the message names the cards "
-                "whose Merge card/… commits are going out; with nothing to "
+                "whose Merge card/… commits are going out, and every card a "
+                "Merge batch/… commit's Card: lines name; with nothing to "
                 "commit write STEP commit: skipped — nothing to commit"},
         {"id": "push", "label": f"Push to {remote}",
          "how": f"git push {remote} refs/heads/{branch}:refs/heads/{branch} "

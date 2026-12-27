@@ -250,8 +250,8 @@ def test_hosted_jump_opens_the_detail_and_does_not_yield_the_panel():
     assert receive.index("showCard(card:") < receive.index("show(row)")
     names = _read(PANEL / "BoardState.swift")
     assert "static let panelShowSession" in names
-    card = _read(PANEL / "BoardCardView.swift")
-    card_jump = _block(card, "private func jump(to row: Agent)")
+    card = _read(PANEL / "BoardCardActions.swift")
+    card_jump = _block(card, "func jump(_ card: BoardCard)")
     assert "row.ownTerminal" in card_jump
     assert ".panelShowSession" in card_jump
     assert card_jump.index("ownTerminal") < card_jump.index("reveal_session")
@@ -431,7 +431,7 @@ def test_jump_to_a_hosted_terminal_opens_the_terminal_tab():
     # screen; the panel holds that request for the row it named and the pane
     # switches to Terminal on it. A plain selection carries no request.
     for name, sig in (("Triage.swift", "func jump(_ agent: Agent"),
-                      ("BoardCardView.swift", "private func jump(to row: Agent)"),
+                      ("BoardCardActions.swift", "func jump(_ card: BoardCard)"),
                       ("BoardCardSheet.swift", "private func jump(_ row: Agent)")):
         hosted = _block(_read(PANEL / name), sig).split("act(\"reveal_session\"")[0]
         assert 'userInfo: ["terminal": true]' in hosted, name

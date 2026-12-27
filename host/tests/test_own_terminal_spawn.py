@@ -44,13 +44,11 @@ def test_the_phone_decodes_both_flags_false_by_default():
 
 
 def test_start_here_is_absent_when_start_already_opens_bob():
-    card = _read(PANEL / "BoardCardView.swift")
-    assert "canSpawnHere" in card
-    # The card reads the board-wide facts as a value (`BoardChrome`), not
-    # off the client's whole board — same fact, same rule.
-    assert "let chrome: BoardChrome" in card
-    assert "canStart && !chrome.ownTerminalEnabled" in card
-    assert "startHereButton" in card
+    offers = _read(PANEL / "BoardCardActions.swift")
+    assert "startHere = start && !board.ownTerminalEnabled" in offers
+    assert "if offers.startHere { verbs.append(.startHere) }" in _read(
+        PANEL / "BoardCardMenu.swift")
+    assert "let chrome: BoardChrome" in _read(PANEL / "BoardCardView.swift")
     phone = _read(PHONE / "CardDetailView.swift")
     assert "canSpawnHere" in phone
     assert "board.ownTerminalSpawnSupported" in phone
@@ -70,10 +68,9 @@ def test_the_press_sends_own_terminal_and_not_a_new_verb():
 def test_the_plan_gate_replay_keeps_the_here_press():
     drop = _read(PANEL / "BoardDrop.swift")
     assert "var ownTerminal: Bool = false" in drop
-    view = _read(PANEL / "BoardView.swift")
-    assert "ownTerminal: pending.ownTerminal" in view
-    card = _read(PANEL / "BoardCardView.swift")
-    assert "ownTerminal: ownTerminal" in card
+    actions = _read(PANEL / "BoardCardActions.swift")
+    assert "ownTerminal: question.ownTerminal" in actions
+    assert "ownTerminal: ownTerminal" in actions
 
 
 def test_here_has_its_own_arm_slot():
@@ -86,14 +83,13 @@ def test_here_has_its_own_arm_slot():
 
 
 def test_the_copy_says_dark_army_not_bob():
-    card = _read(PANEL / "BoardCardView.swift")
-    assert "Start this assistant on a terminal Dark Army itself opens" in card
-    assert "Start on Dark Army's own terminal" in card
+    words = _read(PANEL / "CardVerbWords.swift")
+    assert 'case .startHere: return "Start in a new tab"' in words
     phone = _read(PHONE / "CardBarRule.swift")
     assert 'case .startHere: return "Start in a new tab"' in phone
-    assert "bob" not in card.split("startHereButton")[1][:800].lower()
-    assert "bob" not in phone.split("static func title(")[1].split(
-        "static func symbol(")[0].lower()
+    for src in (words, phone):
+        assert "bob" not in src.split("static func title(")[1].split(
+            "static func symbol(")[0].lower()
 
 
 # --- the launcher choice beside the legacy tick ------------------------------

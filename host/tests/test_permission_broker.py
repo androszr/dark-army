@@ -117,8 +117,8 @@ def test_a_session_with_a_live_channel_is_refused():
     _known(daemon)
     daemon._handle_channel_message({
         "type": "channel_attach", "port": 51000, "pid": 4242, "cwd": "/tmp",
-        "session_id": "", "is_channel": True, "secret": "",
-        "host": cs.HOST_CLAUDE})
+        "session_id": "", "is_channel": True, "secret": "s3cret",
+        "proves_asks": True, "host": cs.HOST_CLAUDE})
     assert daemon._channel_for_session("s1") is not None
     assert _ask(daemon) == {"hold": 0}
     assert daemon._permission_snapshot() == []
@@ -516,12 +516,12 @@ def test_the_poll_lapse_rule_does_not_touch_a_channel_row():
     daemon = _daemon()
     daemon._handle_channel_message({
         "type": "channel_attach", "port": 51000, "pid": 4242, "cwd": "/tmp",
-        "session_id": "", "is_channel": True, "secret": "",
-        "host": cs.HOST_CLAUDE})
+        "session_id": "", "is_channel": True, "secret": "s3cret",
+        "proves_asks": True, "host": cs.HOST_CLAUDE})
     _known(daemon)
     daemon._handle_channel_message({
         "type": "channel_permission_request", "port": 51000, "pid": 4242,
-        "request_id": "abcde", "tool_name": "Bash",
+        "request_id": "abcde", "tool_name": "Bash", "secret": "s3cret",
         "description": "Delete the build directory",
         "input_preview": '{"command": "rm -rf .build"}'})
     rows = daemon._permission_snapshot()

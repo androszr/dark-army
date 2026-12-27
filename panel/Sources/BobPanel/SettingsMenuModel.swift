@@ -703,10 +703,9 @@ enum SettingsMenuModel {
         out.append(toggle(
             "Compact cards",
             action: "set_board_compact", isOn: s.boardCompact,
-            tooltip: "On, every card on the board is one line: its importance, "
-                + "title, the start of its summary and its one button. Click a "
-                + "line to open the whole card in place. Off is the standard "
-                + "board, every card drawn in full."))
+            tooltip: "On, every card on the board is one line: its title, "
+                + "project, state and one button. Click a line to open the "
+                + "card's window. Off is the standard tiles."))
 
         // Epics (`docs/epics.md`): the switch stops the after-filing and
         // twice-a-day runs; "Regroup now" works whatever it says.

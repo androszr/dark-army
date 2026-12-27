@@ -147,6 +147,7 @@ import os
 import re
 import shutil
 import time
+import uuid
 from typing import Iterable, Optional
 
 from . import card_change_request
@@ -255,6 +256,16 @@ CODEX_CANDIDATES = (
 #: `--reasoning-effort`); empty means Default, no flag at all. The long form `--model` for all
 #: three (claude has no short form; codex and grok accept `-m` too, and one
 #: spelling is easier to audit than three).
+#:
+#: `--trust` (grok 1.0.116, measured 26 Dec 2026): while the person has any
+#: hook of their own, Grok asks "Do you trust the contents of this
+#: directory?" in every new folder, and holds back their own hooks too, so
+#: Dark Army never hears from the session. Dark Army launches only in enrolled
+#: projects, and enrolment is the person's decision that agents may run there
+#: (`trust_marks.trust_enrolled`, the same rule for Claude Code). Grok records
+#: the answer itself in `~/.grok/trusted_folders.toml`.
+GROK_TRUST_FLAG = "--trust"
+
 _ARGV = {
     "claude": lambda exe, prompt, model, effort="": (
         [exe] + (["--model", model] if model else [])
@@ -266,7 +277,7 @@ _ARGV = {
         + ["--", prompt]
     ),
     "grok": lambda exe, prompt, model, effort="": (
-        [exe] + (["--model", model] if model else [])
+        [exe, GROK_TRUST_FLAG] + (["--model", model] if model else [])
         + (["--reasoning-effort", effort] if effort else []) + ["--", prompt]
     ),
 }
@@ -601,10 +612,11 @@ _SUBCOMMANDS = {
         "unarchive", "fork", "cloud", "exec-server", "features", "help",
     }),
     "grok": frozenset({
-        "agent", "completions", "dashboard", "doctor", "du", "disk-usage",
+        "agent", "clone", "completions", "dashboard", "doctor", "du",
+        "disk-usage",
         "export", "help", "inspect", "leader", "login", "logout", "mcp",
         "memory", "models", "plugin", "sessions", "setup", "trace", "update",
-        "version", "v", "worktree", "wrap",
+        "usage", "version", "v", "worker", "worktree", "wrap",
     }),
 }
 
@@ -1019,7 +1031,8 @@ def guard(card: dict, *, roots: Iterable[str], in_flight: Iterable[dict],
 
 
 def adhoc_argv(tool: str, executable: str) -> list:
-    """The argv of a terminal nobody wrote a card for: `[executable]`.
+    """The argv of a terminal nobody wrote a card for: `[executable]`, and
+    for Grok the fixed `GROK_TRUST_FLAG` after it.
 
     One element, and the property that buys is the whole reason this is a
     function rather than `argv_for(tool, exe, "")`. This module's fifth bound
@@ -1030,13 +1043,60 @@ def adhoc_argv(tool: str, executable: str) -> list:
     `prompt_refusal`, `_SUBCOMMANDS` or `MODELS` to judge — the only thing on
     the command line is a path `resolve_executable` chose from the allowlist.
 
-    `tool` is taken so the signature reads like `argv_for`'s and so a future
-    CLI needing a bare-launch flag has somewhere to put it; it is deliberately
-    unused today, and `adhoc_guard` has already refused a tool that is not in
-    `_EXECUTABLES` before this is reached.
+    `tool` picks the bare-launch flag; `adhoc_guard` has already refused a
+    tool that is not in `_EXECUTABLES` before this is reached.
     """
-    del tool  # named for the signature's sake; see the docstring
+    if tool == "grok":
+        return [str(executable), GROK_TRUST_FLAG]
     return [str(executable)]
+
+
+#: The assistants whose ended session Dark Army can open again in a terminal.
+REOPENABLE = frozenset({"grok"})
+
+
+def same_checkout(folder: str, root: str) -> bool:
+    """Whether `folder` belongs to `root`'s own git repository: no `.git` of
+    its own between the two, or a worktree of `root`'s. A clone nested inside
+    a project is somebody else's code, which enrolling the project did not
+    trust. Blocking file reads; anything unreadable answers False."""
+    here, top = os.path.realpath(folder), os.path.realpath(root)
+    try:
+        while here != top:
+            if not here.startswith(top.rstrip(os.sep) + os.sep):
+                return False
+            mark = os.path.join(here, ".git")
+            if os.path.isfile(mark):
+                with open(mark, encoding="utf-8") as fh:
+                    target = fh.read(4096).partition("gitdir:")[2].strip()
+                own = os.path.join(top, ".git", "worktrees") + os.sep
+                return os.path.realpath(
+                    os.path.join(here, target)).startswith(own)
+            if os.path.lexists(mark):
+                return False
+            here = os.path.dirname(here)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def reopen_argv(tool: str, executable: str, session_id: str,
+                trusted: bool = False) -> Optional[list]:
+    """The argv that continues an ended session under its own id, or None.
+
+    The id must be a canonical UUID: it is the one element here that came off
+    a row, and the shape is what stops it being read as a flag or a title."""
+    if tool not in REOPENABLE:
+        return None
+    try:
+        sid = str(uuid.UUID(str(session_id or "")))
+    except ValueError:
+        return None
+    if sid != session_id:
+        return None
+    # Not this project's own checkout: Grok asks its trust question itself.
+    head = adhoc_argv(tool, executable) if trusted else [str(executable)]
+    return [*head, "--resume", sid]
 
 
 def handoff_argv(argv, session_id: str) -> list:
@@ -2485,6 +2545,76 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
         "delete a branch (install there means installing the product, not "
         "restoring the locked packages the tests need). File no cards. Use "
         "no bob-tldr or bob-actions blocks.")
+    return "\n".join(parts)
+
+
+def review_batch_prompt(items: list, *, branch: str, trunk: str,
+                        worktree: str, round_: int = 0, retry_note: str = "",
+                        red_note: str = "", kept=(),
+                        resumed_note: str = "") -> str:
+    """The prompt of the one reviewer of several joined cards
+    (`docs/card-worktrees.md`, *Several cards as one review*). `items` is one
+    dict a card: `id8`, `title`, `plan`, `tip`, `rubric` (its own
+    `rubric_orders`). Opens as `review_merge_prompt` does; the answer carries
+    one form a card. Only where the landing check is in place, so the whole
+    suites are the landing's."""
+    parts = [REVIEW_MERGE_PREAMBLE.rstrip(), ""]
+    parts.append(
+        f"This branch holds {len(items)} cards joined for one review and one "
+        "merge: each card's branch is already merged into it, one merge "
+        "commit a card. Judge each card against its own plan, and the cards "
+        "together.")
+    parts.append("Group branch: " + str(branch))
+    parts.append("Folder (checked out on that branch): " + str(worktree))
+    parts.append("Main line: " + str(trunk))
+    parts.append("")
+    for item in items:
+        parts.append(f"CARD {item['id8']}: {item['title']}")
+        parts.append("  Plan: " + (item.get("plan") or "none"))
+        parts.append("  Card branch tip in this group: " + str(item["tip"]))
+        parts.append("  Orders for its form: " + str(item["rubric"]))
+    parts.append("")
+    bring_in = (
+        f"First bring the main line in: `git merge {trunk}` in this folder "
+        "(the main line into the branch, never the other way round). Where "
+        "it conflicts, keep what both sides meant and commit the merge here. ")
+    if red_note:
+        bring_in += (f"An earlier SHIP of this work failed: {red_note.strip()} "
+                     "Read that log, find why and fix it here. ")
+    if retry_note:
+        bring_in += f"Why this is another round: {retry_note.strip()} "
+    if kept:
+        bring_in += ("An earlier round's fixes are kept on the branch(es) "
+                     + ", ".join(str(k) for k in kept)
+                     + ": take over the commits that concern these cards. ")
+    parts.append(
+        "Orders: " + bring_in + "Then run the project's review routine "
+        f"(`/review {branch}`, in .claude/skills/review/SKILL.md) in this "
+        f"folder, comparing the branch against {trunk}. Fix every BLOCK and "
+        f"FIX finding on the branch ({branch}) in this folder, and end each "
+        "fix commit's message with a line `Repairs: <id8>` naming the card "
+        "it repairs. Commit every fix and leave the folder clean. "
+        + LANDING_TEST_ORDERS
+        + "When the project's packages are missing from this folder, restore "
+        "them first, exactly as its lockfile pins them; adding, removing or "
+        "upgrading a package is not allowed. "
+        f"Answer once, through {CONSULT_ANSWER_TOOL}, in under 3,800 "
+        "characters. When everything is fixed and ready to merge, the first "
+        "line is `VERDICT: SHIP`, then for each card a line `CARD <id8>`, a "
+        "blank line, and that card's form (where its orders say 'under the "
+        "VERDICT line', write them under its CARD line). Otherwise the first "
+        "line is `VERDICT: STOP — <why>`, then one line `AT FAULT: <id8> — "
+        "<why>` for each card to blame; name none when you cannot blame one.")
+    if resumed_note:
+        parts.append("")
+        parts.append(resumed_note.strip())
+    parts.append("")
+    parts.append(
+        f"Standing orders, again: commit on {branch} only. Never switch to "
+        f"{trunk}, never `git reset --hard`, never touch the main checkout or "
+        f"a card's own branch, never merge into {trunk}, never push, tag, "
+        "install, release or delete a branch. File no cards. Use no bob-tldr "
+        "or bob-actions blocks.")
     return "\n".join(parts)
 
 

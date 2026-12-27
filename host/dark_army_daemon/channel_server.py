@@ -1554,15 +1554,24 @@ REVIEW_MERGE_TOOL = {
         "card it follows or was handed, or that the person names in its tab, "
         "unless told to hold it. A STOP, a conflict or a failed check stays "
         "the person's. Each step reaches the Chief Agent in his briefings. "
-        "Give the card's id."
+        "Give the card's id — or, in Dark Army's own checkout, card_ids: two "
+        "to four finished cards of one project that are combined, reviewed "
+        "by one helper, tested once and merged in one move. Give one of the "
+        "two, never both."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
             "card_id": {"type": "string", "maxLength": 64,
-                        "description": "The card's id."},
+                        "description": "The card's id, to press one card."},
+            "card_ids": {"type": "array", "maxItems": 4,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": ("Two to four card ids, first to "
+                                         "last, to review and merge as one.")},
+            "reason": {"type": "string", "maxLength": 300,
+                       "description": ("Why these cards are joined; it is "
+                                       "written on each card.")},
         },
-        "required": ["card_id"],
     },
 }
 
@@ -1608,13 +1617,14 @@ HANDOFF_ACTIONS = ("start", "start_new_tab", "refine", "edit", "priority",
                    "remove", "attach_plan", "attach_report", "review_only",
                    "message", "answer", "pick", "close", "request_start",
                    "unqueue", "deploy", "rebuild", "enroll", "unenroll", "setting",
-                   "delete_done", "hide_live")
+                   "delete_done", "hide_live", "order_merges")
 
 HANDOFF_TOOL = {
     "name": HANDOFF_TOOL_NAME,
     "description": (
         "Do one thing the person's own press would do, on a hand-off from "
-        "the Chief Agent. Only Lead Agents may call it: a card action on a "
+        "the Chief Agent. Only Lead Agents may call it (the Chief Agent may "
+        "call message alone, with persons_word and never question): a card action on a "
         "card you were handed (until it is merged, removed or taken back), "
         "any other action only while working on a hand-off — except start "
         "and start_new_tab, which "
@@ -1626,9 +1636,11 @@ HANDOFF_TOOL = {
         "take card_id: start, "
         "start_new_tab, refine, edit (title, summary, notes), priority "
         "(0-100), remove (Prep and Backlog only), attach_plan / "
-        "attach_report (path), review_only, message (text, typed to the "
-        "card's session: a fact while it works, or work for one that "
-        "stopped with no question open), answer (text) and pick (picks: "
+        "attach_report (path), review_only, message (text: a note to an "
+        "agent at work or waiting for its own background work, or work for "
+        "one that stopped with no question open; target \"review\" sends a "
+        "note to the card's review instead, for a Lead that holds the "
+        "card), answer (text) and pick (picks: "
         "one list of 1-based option numbers per question), each only on a "
         "question its agent marked routine; every other question is the "
         "person's. To hand on the person's own answer on any of the three, "
@@ -1652,7 +1664,9 @@ HANDOFF_TOOL = {
         "delete_done (deletes one project's finished cards for good) and hide_live (only hides that project's rows in "
         "Live, deleting nothing) both take root and persons_word; "
         "delete_done also needs expected_count and expected_token, and a "
-        "call without the true ones is refused with them. Never answers a "
+        "call without the true ones is refused with them. order_merges "
+        "takes card_ids: the cards waiting to merge, first to last; an "
+        "empty list clears the hand order in every project. Never answers a "
         "permission prompt, merges by hand or kills the pty broker."
     ),
     "inputSchema": {
@@ -1666,6 +1680,9 @@ HANDOFF_TOOL = {
             "priority": {"type": "integer", "minimum": 0, "maximum": 100},
             "path": {"type": "string", "maxLength": 1024},
             "text": {"type": "string", "maxLength": 2000},
+            "target": {"type": "string", "enum": ["building", "review"],
+                       "description": "For message: the card's building "
+                                      "agent (the default) or its review."},
             "picks": {"type": "array", "maxItems": 4,
                       "items": {"type": "array", "maxItems": 9,
                                 "items": {"type": "integer", "minimum": 1,
@@ -1680,6 +1697,10 @@ HANDOFF_TOOL = {
             "root": {"type": "string", "maxLength": 1024},
             "row": {"type": "string", "maxLength": 160},
             "on": {"type": "boolean"},
+            "card_ids": {"type": "array", "maxItems": 50,
+                         "items": {"type": "string", "maxLength": 64},
+                         "description": "For order_merges: the cards "
+                                        "waiting to merge, first to last."},
             "expected_count": {"type": "integer", "minimum": 1,
                                "description": "For delete_done: how many "
                                               "finished cards."},
@@ -2607,6 +2628,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
 
     `secret` is this process's inbound password (see `ChannelServer.listen`).
     It travels only over the loopback hook socket and is never written down.
+    `"proves_asks"` says this copy sends it with every permission ask.
 
     `"channel"` is the name this process was registered under, which the
     daemon keeps so a question it pushes names the tool this session has.
@@ -2615,6 +2637,7 @@ def attach_message(port: int, pid: int, cwd: str, session_id: str = "",
             "cwd": cwd, "channel": _known_name(name),
             "session_id": session_id, "is_channel": bool(channel),
             "secret": secret,
+            "proves_asks": host == HOST_CLAUDE,
             # The enrolment key of the project this session is in. A different
             # secret from `secret` above and pointing the other way: `secret`
             # guards *our* inbound port, this says the daemon may listen to us
@@ -3355,8 +3378,17 @@ class ChannelServer:
     def _call_review_merge(self, args: dict) -> dict:
         """`dark_army_review_merge`. See `REVIEW_MERGE_TOOL`."""
         card_id = str(args.get("card_id") or "").strip()[:64]
-        if not card_id:
-            return self._tool_result("name the card by its id", is_error=True)
+        raw = args.get("card_ids")
+        if raw is not None and not (
+                isinstance(raw, list) and 0 < len(raw) <= 4
+                and all(isinstance(i, str) and i.strip() for i in raw)):
+            return self._tool_result(
+                "give card_ids as two to four card ids", is_error=True)
+        card_ids = [i.strip()[:64] for i in raw or ()]
+        if bool(card_id) == bool(card_ids):
+            return self._tool_result(
+                "name one card by card_id, or several by card_ids — one of "
+                "the two", is_error=True)
         reply = self.call_daemon({
             "type": "chief_review_request",
             # Who is asking is resolved by the daemon from the port.
@@ -3364,6 +3396,8 @@ class ChannelServer:
             "secret": self.secret,
             "pid": os.getppid(),
             "card_id": card_id,
+            "card_ids": card_ids,
+            "reason": str(args.get("reason") or "").strip()[:300],
         })
         if reply is None:
             return self._tool_result(
@@ -3423,9 +3457,15 @@ class ChannelServer:
         keys = ("card_id", "title", "summary", "notes", "priority", "path",
                 "text", "root", "row", "on", "persons_word",
                 "expected_count", "expected_token", "standing_decision",
-                "question")
+                "question", "target")
         passed = {k: args[k] for k in keys if k in args
                   and isinstance(args[k], (str, int, bool))}
+        ids = args.get("card_ids")
+        # Whole or not at all: a trimmed list is another order, and an empty
+        # one clears the order.
+        if isinstance(ids, list) and len(ids) <= 50 and all(
+                isinstance(i, str) and len(i) <= 64 for i in ids):
+            passed["card_ids"] = ids
         picks = args.get("picks")
         if isinstance(picks, list) and len(picks) <= 4:
             passed["picks"] = [
@@ -3456,9 +3496,10 @@ class ChannelServer:
             # Accepted, not done: the detail says so itself.
             return self._tool_result(
                 f"{reply.get('detail')} Tell the Chief Agent in one line.")
+        tell = ("" if reply.get("chief")
+                else " Tell the Chief Agent in one line.")
         return self._tool_result(
-            f"{action} done{where}: {reply.get('detail') or 'done'}. Tell "
-            "the Chief Agent in one line.")
+            f"{action} done{where}: {reply.get('detail') or 'done'}.{tell}")
 
     def _call_fast_track(self, args: dict) -> dict:
         """`dark_army_fast_track`. See `FAST_TRACK_TOOL`."""
@@ -4351,6 +4392,9 @@ class ChannelServer:
                     "tool_name": str(params.get("tool_name") or ""),
                     "description": str(params.get("description") or ""),
                     "input_preview": str(params.get("input_preview") or ""),
+                    # Proof that these words are this channel's. After the
+                    # long texts: the daemon logs the head of a bad line.
+                    "secret": self.secret,
                 })
         elif method == "tools/list":
             tools = tools_for_host(self.host, self.name) if self.active else []

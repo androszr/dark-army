@@ -11,7 +11,11 @@ import Foundation
 @MainActor
 final class SettingsInventoryPublisher {
     static let maxEntries = 400
-    static let minInterval: TimeInterval = 2
+    nonisolated static let minInterval: TimeInterval = 2
+    /// A live update moves the snapshot many times a minute and a Settings row
+    /// almost never, while a changed setting arrives on `$context`: the look
+    /// a snapshot books waits this long, and a context brings it forward.
+    nonisolated static let snapshotInterval: TimeInterval = 15
 
     private let client: DaemonClient
     private let actions: SettingsActions
@@ -19,25 +23,39 @@ final class SettingsInventoryPublisher {
     private var lastPostedDigest = ""
     private var lastPostAt = Date.distantPast
     private var pending: Task<Void, Never>?
-    private var lookBooked = false
+    private var lookDue: Date?
+    private var look: DispatchWorkItem?
 
     init(client: DaemonClient, actions: SettingsActions) {
         self.client = client
         self.actions = actions
         // Every live update moves both, and walking the whole Settings list
         // for each cost more main-thread time than any other update handler
-        // (26 Dec 2026): one look per `minInterval`, always after the last move.
-        sinks.append(client.$context.sink { [weak self] _ in self?.lookSoon() })
-        sinks.append(client.$snapshot.sink { [weak self] _ in self?.lookSoon() })
+        // (26 Dec 2026): one booked look at a time, always after the last move.
+        sinks.append(client.$context.sink { [weak self] _ in
+            self?.lookSoon(within: Self.minInterval)
+        })
+        sinks.append(client.$snapshot.sink { [weak self] _ in
+            self?.lookSoon(within: Self.snapshotInterval)
+        })
     }
 
-    private func lookSoon() {
-        guard !lookBooked else { return }
-        lookBooked = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.minInterval) { [weak self] in
-            self?.lookBooked = false
+    /// The booked look to replace: none is due yet, or the new one is sooner.
+    nonisolated static func rebooks(due: Date?, wanted: Date) -> Bool {
+        due.map { wanted < $0 } ?? true
+    }
+
+    private func lookSoon(within wait: TimeInterval) {
+        let wanted = Date().addingTimeInterval(wait)
+        guard Self.rebooks(due: lookDue, wanted: wanted) else { return }
+        look?.cancel()
+        lookDue = wanted
+        let item = DispatchWorkItem { [weak self] in
+            self?.lookDue = nil
             self?.consider()
         }
+        look = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
     }
 
     /// The digest of an entry list: SHA-256 over its canonical JSON, the

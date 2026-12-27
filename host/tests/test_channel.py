@@ -129,7 +129,8 @@ _NO_NAME = object()
 
 
 def _attach(daemon, port=51000, pid=4242, is_channel=True, session_id="",
-            secret="", host=cs.HOST_CLAUDE, cwd="/tmp", channel=_NO_NAME):
+            secret="s3cret", host=cs.HOST_CLAUDE, cwd="/tmp",
+            channel=_NO_NAME):
     """`channel` is the registered name the attach carries; left out, the
     message has no `channel` key at all, like a copy from before the window."""
     msg = {"type": "channel_attach", "port": port, "pid": pid, "cwd": cwd,
@@ -184,6 +185,7 @@ def _relay(daemon, request_id="abcde", port=51000):
     return daemon._handle_channel_message({
         "type": "channel_permission_request", "port": port,
         "pid": 4242, "request_id": request_id, "tool_name": "Bash",
+        "secret": (daemon._channels.get(port) or {}).get("secret", ""),
         "description": "Delete the build directory",
         "input_preview": '{"command": "rm -rf .build"}'})
 
@@ -731,7 +733,9 @@ def test_the_secret_never_reaches_the_read_surface():
     daemon._session_states["s1"] = {"pid": 4242, "last_event": 0, "state": "idle"}
     daemon._handle_channel_message(
         {"type": "channel_permission_request", "port": 51000, "request_id": "r1",
-         "tool_name": "Bash", "description": "d", "input_preview": "p"})
+         "tool_name": "Bash", "description": "d", "input_preview": "p",
+         "secret": "TOPSECRET"})
+    assert daemon._permission_snapshot()
 
     published = json.dumps(daemon.detailed_snapshot(), default=str)
     published += json.dumps(daemon._permission_snapshot(), default=str)
@@ -3294,3 +3298,36 @@ def test_report_step_a_daemon_refusal_ends_in_carry_on(monkeypatch):
     result = server._call_report_step({"step": "audit", "verdict": "pass"})
     assert result["isError"] is True
     assert "carry on" in result["content"][0]["text"]
+
+
+def test_review_merge_takes_one_card_or_several():
+    schema = cs.REVIEW_MERGE_TOOL["inputSchema"]
+    assert set(schema["properties"]) == {"card_id", "card_ids", "reason"}
+    assert "required" not in schema
+    assert schema["properties"]["card_ids"]["maxItems"] == 4
+    assert schema["properties"]["reason"]["maxLength"] == 300
+
+
+@pytest.mark.parametrize("args", [
+    {}, {"card_id": "a", "card_ids": ["b"]}, {"card_ids": "a"},
+    {"card_ids": []}])
+def test_review_merge_needs_exactly_one_of_the_two(monkeypatch, args):
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    monkeypatch.setattr(server, "call_daemon", lambda msg: pytest.fail(
+        "nothing is sent"))
+    result = server.call_tool({"name": "dark_army_review_merge",
+                               "arguments": args})
+    assert result.get("isError") is True
+
+
+def test_review_merge_sends_the_ids_and_the_reason(monkeypatch):
+    server = cs.ChannelServer(host=cs.HOST_CLAUDE)
+    sent = []
+    monkeypatch.setattr(server, "call_daemon", lambda msg: sent.append(msg) or {
+        "ok": True, "detail": "started", "title": "a, b"})
+    result = server.call_tool({
+        "name": "dark_army_review_merge",
+        "arguments": {"card_ids": ["a", "b"], "reason": "x" * 400}})
+    assert result.get("isError") is not True, result
+    assert sent[0]["card_ids"] == ["a", "b"]
+    assert len(sent[0]["reason"]) == 300 and sent[0]["card_id"] == ""

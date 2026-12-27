@@ -124,6 +124,15 @@ clear replaces him (*New rules at a clear*).
   The person opened him and delegates through him, so his call is their
   standing gesture (CLAUDE.md, *Only a deliberate human gesture*). Diary
   `chief_card_started`.
+- **`dark_army_handoff_action`, `message` only**, with `persons_word`
+  (refused without it) and never `question` (`CHIEF_NOTE_ONLY_REFUSAL`: he
+  answers nothing): a note to a card's agent, or work for one that stopped
+  with nothing open, or a note to its review with
+  `target: "review"`, judged like a Lead's (*What a Lead may press*) and typed
+  behind *A note from the Chief Agent*. Every other action of the tool refuses
+  him, the board's dispatch switch stops it as it stops a Lead's, and it makes
+  nobody the card's coordinator. The diary's `detail.by`
+  says who pressed.
 - **`dark_army_delegate`** (`chief_delegate_request`) takes `target`
   (`mission` or `support`), `message` (at most `chief.message_room` —
   1640 on the tool, `channel_server.DELEGATE_MESSAGE_CHARS` — characters)
@@ -238,6 +247,10 @@ clear replaces him (*New rules at a clear*).
   Presses on one project wait in its line exactly as the person's: one card
   at a time, or two unrelated ones reviewed side by side in Dark Army's own
   checkout (`docs/card-worktrees.md`, *Review and merge*). Diary `chief_card_reviewed`, whoever pressed.
+  Its second form, `card_ids` (two to four) with a `reason`, joins finished
+  cards into one review and one landing (`review_merge_batch`; each card is
+  followed and logged as a single press is). Exactly one of `card_id` and
+  `card_ids` (`docs/card-worktrees.md`, *Several cards as one review*).
 - **`dark_army_done_card`** (`chief_done_request`) is the person's own Done
   press on a named card, lent to Lead Agents for the Chief Agent's
   hand-offs (20 Dec 2026: a delegate asked to close a card had only
@@ -438,7 +451,7 @@ the tab has been gone for `DELIVERY_WAIT_SECONDS` after the terminals are
 connected (one `⚠` line naming the cards still open).
 
 **Verbs that name no card** (`deploy`, `rebuild`, `enroll`, `unenroll`,
-`setting`, `delete_done`, `hide_live`) never read the records: they need a
+`setting`, `delete_done`, `hide_live`, `order_merges`) never read the records: they need a
 hand-off being worked on now (`_carries_chief_handoff`), and deploys, clears,
 the guarded settings and the `send:restart` / `send:quit_app` rows the
 person's quoted word as well. `rebuild` alone also takes
@@ -458,7 +471,8 @@ has been handed work. The ask grants nothing.
 | `remove` | Delete on a Prep or Backlog card: `delete_card` (its live-run refusal) |
 | `attach_plan` / `attach_report` | the attach verbs' path checks and store writes, on a named card (a plan on Prep only, a report on a running scout only) |
 | `review_only` | Review: `run_card_review` |
-| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo |
+| `order_merges` (`card_ids`) | no press of the person's: the cards of one project waiting to merge, first to last, an empty list clearing the hand order in every project (`set_merge_order`); a card that leaves the line while the list is checked refuses it; a card being reviewed or landing, a repeated id or two projects refuse the call. It starts nothing (`docs/card-worktrees.md`, *Review and merge*) |
+| `message` / `answer` | Message and Answer: `message_card`, `answer_card_decision` with the card's own parked question as the echo. `message` takes `target`: `building` (the default, the card's live session) or `review` |
 | `pick` | a pick in the pop-up the session building or planning the card is stopped on: `answer_questions` with its own id (`picks`, 1-based, one list per question) |
 | `close` | Close: `close_session_terminal(by_person=True)` on the card's session (refused while a permission prompt is open) |
 | `request_start` | `ask_start` as Lead Agents' main conversation |
@@ -656,6 +670,13 @@ too), so `message`, `answer` and `close` answer
 `PLANNING_PICK_ONLY_REFUSAL`, and a card with nobody on it
 `NO_SESSION_REFUSAL`. A parked question is only a building session's.
 
+**The review as a target.** `message` with `target: "review"` reaches the
+session reviewing or merging the card (`_consults`, purpose `review` or
+`review_merge`, neither ended nor answering), never a guess: with none it is
+refused. The card's link does not name it, so a `building` message to a card
+whose link is not live is refused too, and says so when a review is at work.
+The Fix helper, an Ask helper and a planning agent are no target.
+
 `_lead_route_open` (a parked question, from `flag_decision_by_session` before
 the push) and `_lead_route_open_dialog` (a pop-up, at its `PreToolUse`, before
 the state turns `waiting`) answer False on any doubt: exactly one card, either
@@ -689,17 +710,28 @@ counts a routed tab, so no unnamed hand-off takes it meanwhile.
 
 ### What a Lead may press
 
-One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`
-(refusal `PERSONS_ONLY_REFUSAL`), for a routed turn and a coordinator alike. A
-permission prompt refuses all of them.
+One function, `_lead_may_deliver`, judges every `pick`, `answer` and `message`,
+for a routed turn, a coordinator and the Chief Agent alike. A permission prompt
+refuses all of them. Each refusal answers with the one sentence of its reason
+(`lead_route.REFUSAL_WORDS`), writes one log line (act, card, target, row,
+reason, never the words) and, for a message refused at the press, counts
+`lead_message_refused`.
 
 | Act | Allowed only when |
 |---|---|
 | `pick`, the Lead's choice | the open pop-up is routine and is the one read at the press; the only act a planning card takes |
 | `answer`, the Lead's words | the parked question is marked routine, its words are the ones read at the press, and the agent has asked nothing since (`asked_since`) |
 | any of the three with `persons_word` and `question` | the person's own answer: `question` (12 characters or more, spaces collapsed) is found in what the agent asks **now**: the pop-up, the parked question or the standing stop's closing words. It may answer an unmarked question |
-| `message`, a fact | the agent is working or thinking and its turn has not ended parked (`_turn_parked_over`) |
-| `message`, work for a stopped agent | `lead_route.question_open` finds nothing open |
+| `message`, a note | the agent is working or thinking. When its turn ended parked on its own background work (`_turn_parked_over`), `lead_route.question_open(..., parked=True)` also finds nothing open |
+| `message`, work for a stopped agent | `lead_route.question_open` finds nothing open. A review is never sent work |
+
+A review takes a note or the person's quoted answer, behind
+`lead_route.REVIEW_NOTE`. `persons_word` on a `message` with no `question`
+answers nothing: it goes with the note or work as *The person said: "…"*. The
+Chief Agent's message is always of this shape. A review is judged on its own
+state and cards, not on the builder's parked question, and a turn holding only
+one card's question (a `route`) cannot reach the review: that takes a Lead
+that holds the card.
 
 A quote answers a pop-up of several questions only when `question` holds every
 one of them, and a quote with a control character is refused. `pick` and
@@ -717,9 +749,12 @@ standing stop's (`session_stats.standing_closing`); a `bob-tldr` or
 `bob-actions` marker; a question anywhere in it; a last 900 characters that
 speak of a decision, choice, permission or being held, or trip the word
 screen, unless it is a finished report; a usage limit or service error; and an
-earlier question still open (`state["open_ask"]`: set by a stop that asks, or
-a pop-up the turn ended over, cleared only by the person's own turn, Dark
-Army's launch or their answer handed on; unknown counts as open).
+earlier question still open (`state["open_ask"]`: set by a stop whose closing
+words pass `closing_asks`, which asking and topic words such as *security*
+both do, or, for a parked stop, `asks_person`, which reads only a marker or a
+real question; also by a pop-up the turn ended over. Cleared only by the
+person's own turn, Dark Army's launch or their answer handed on; unknown
+counts as open). A card's review keeps it like a card's own session.
 
 **The words Dark Army types** are its own first: *A note from <Lead>, not an
 answer…* before a fact, *Work from <Lead>, not an answer…* before work, *The

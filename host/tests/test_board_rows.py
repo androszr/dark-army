@@ -108,8 +108,7 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
     """The heading falls back to `.heading` and the tiles to `.column` — two
     values, one move, so a card can be filed into a folded pile and a late
     leave from one view cannot clear the other's tint; the gap targets keep
-    `.gap`; and the drop rules themselves (`handleDrop` / `place` / `drop` /
-    `confirmUnplanned`) are still the functions they were."""
+    `.gap`; and the drop rules themselves (`handleDrop` / `place` / `drop`) are still the functions they were."""
     code = _code(_read(BOARD_VIEW))
     assert code.count("fallback: .column(column)") == 1
     assert code.count("fallback: .heading(column)") == 1
@@ -125,8 +124,7 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
     assert "fallback: .gap(column, beforeId: beforeId)" in gap
     for fn in ("private func handleDrop(_ ids: [String], fallback: BoardDropTarget)",
                "private func place(_ card: BoardCard, into column: BoardColumn,",
-               "private func drop(_ card: BoardCard, into column: BoardColumn)",
-               "private func confirmUnplanned(_ pending: PendingMove)"):
+               "private func drop(_ card: BoardCard, into column: BoardColumn)"):
         assert fn in code, fn
 
 
