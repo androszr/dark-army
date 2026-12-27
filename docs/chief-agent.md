@@ -1014,24 +1014,34 @@ and is read off before a chat card parses the line.
 
 **The room** is `BRIEFING_CHARS` (1,900) characters, under the typed line's
 2,000, and at most `MAX_LINES` (24) lines (21 Dec 2026: 111 `−` lines made
-every briefing too long to type). The `now` lines take their room first; the
-`soon` answers share what they leave; then come the `digest` lines and last the
-`ride` ones. Lines of one kind share equally, a shorter one giving its rest
-back, each clipped to its share and never below `MIN_CLIPPED_LINE`. A `now`,
-`soon` or `digest` line with no room is not lost: it stays gathered for the
-next briefing. A Lead's answer is quoted up to `ANSWER_CHARS` (1,500). Only
-`ride` lines with no room are counted as "… and N more".
+every briefing too long to type). The `now` lines take their room first; then
+come the `soon` answers, the `digest` lines and last the `ride` ones. The `now`
+lines share the room equally, a shorter one giving its rest back, each clipped
+to its share and never below `MIN_CLIPPED_LINE`. An answer goes whole, oldest
+first; one with no room stays gathered, unchanged, and goes with the next
+briefing, `SOON_SECONDS` (120) after this one. A shorter later answer rides
+along where it fits, but never ahead of an older answer of the same Lead. Only
+the oldest answer is ever clipped, in two cases: no `now` line is shown and it
+does not fit even so, or it has already waited once at the front and takes the
+room left. A `now`, `soon` or `digest` line with no room is not lost: it stays
+gathered for the next briefing. A Lead's answer is quoted up to `ANSWER_CHARS`
+(1,500). Only `ride` lines with no room are counted as "… and N more".
 
 **The head** carries the full rules (`ASK_RULE`, and `ABOUT_RULE` with a `❓`)
 on the first briefing to a session since Dark Army started and once every
 `RULE_REPEAT_SECONDS` (three hours), recorded only after a delivery; in between
-it is one short sentence, his brief saying the rest.
+it is one short sentence, his brief saying the rest. Where the short
+sentence shows more of the oldest answer than the full rules would, the short
+one is said; the rules stay due and go with a later briefing.
 
 Nothing is gathered or pushed while he is not alive, and the first look
 after he appears is only a baseline. A Lead's answer still held when his
 tab is cleared or closed is kept for his next conversation, and so is a `⇠`
-line (`_undelivered_answers`); the other gathered lines are dropped. Diary `chief_briefing_sent`, with
-`state` (`urgent` or `digest`), `count` (lines) and `kind`, the class that made
+line (`_undelivered_answers`); the other gathered lines are dropped. An answer
+a briefing left is also saved in `chief-lines.json` (`notes`), so it outlives a
+restart of Dark Army; the file keeps the newest eight notes. Diary
+`chief_briefing_sent`, with `state` (`urgent` or `digest`), `count` (lines),
+`kept` (answers left for the next briefing) and `kind`, the class that made
 it due: `decision`, `answer`, `landed` or `progress`. This is the daemon's
 seventh place of acting on a session (`docs/context-host.md`).
 
@@ -1431,7 +1441,7 @@ prompt keeps its name.
   (`count`).
 - `app_rebuild_ended` (`decided_by`, `outcome`, `reason`, `cards`,
   `wait_minutes`, `oldest_hours`).
-- `chief_briefing_sent` (`state`, `count`).
+- `chief_briefing_sent` (`state`, `count`, `kept`).
 - `agent_wakes_counted` (`role`, `cause`, `count`, `calls`, `read_m`,
   `shortened`): once a day, what woke the Chief Agent and the Leads and what
   they read. `python3 tools/agent_wakes.py --day YYYY-MM-DD [--against …]`
