@@ -862,7 +862,7 @@ def test_the_phone_never_resends_a_failed_bot_press():
 
 
 def test_the_profile_screen_never_posts_its_own_reset():
-    view = _phone("ProfileView.swift")
+    view = _phone("SettingsPages.swift")
     change = view[view.index(".onChange(of: selection.wrappedValue)"):]
     change = change[:change.index("sendBotAccess(")]
     assert "botReseeding.remove(side) != nil { return }" in change

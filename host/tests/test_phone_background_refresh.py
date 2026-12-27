@@ -177,10 +177,10 @@ def test_the_interval_is_chosen_on_the_profile_screen():
     refresh = _read(REFRESH)
     assert "static let intervals = [15, 30, 60]" in refresh
     assert "static let defaultMinutes = 15" in refresh
-    profile = _read(PROFILE)
+    profile = _read(PHONE / "SettingsPages.swift")
     assert "ForEach(BackgroundRefresh.intervals" in profile
     assert "BackgroundRefresh.minutes = minutes" in profile
-    assert "earliest refresh" in profile
+    assert "Earliest refresh" in profile
     assert (
         "The chosen interval is the earliest requested background refresh. "
         "iOS decides when updates arrive; timing is not guaranteed."

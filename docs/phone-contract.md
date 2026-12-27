@@ -28,14 +28,14 @@ both sides of the file; `adopt` drops another Mac's ring), survives
 `stop()` and is dropped by `forgetPairing`; the file holds route words,
 kind words, statuses and seconds, **stamped with the pairing-generation
 token as the held picture and the card cache are, and carrying no key,
-address or credential; it builds no URL**. Profile → access log draws it above
-the refusals: **LINK TIMING** (`LinkTimingSummary.lines`, one per route ×
+address or credential; it builds no URL**. Settings → Connection details
+(`ConnectionDetailsPage`) draws it: **Link timing** (`LinkTimingSummary.lines`, one per route ×
 kind — `away · state · 24 trips · 2.9 s typical · 5.1 s slow` — then the
 newest `LinkTimingView.shownSamples` (20) trips one per row, the back leg
-always `(est.)`) and **MAC'S OWN FIGURES** (the fetched `timing` entries'
-sentences verbatim, only where the Mac sent any); the refusal list is
-filtered to `kind != "timing"`, every line wraps, the title stays the
-literal `"access log"`, and the widget's client records nothing. The
+always `(est.)`) and **Mac's own figures** (the fetched `timing` entries'
+sentences verbatim, only where the Mac sent any); the access log's list is
+filtered to `kind != "timing"`, every line wraps, and the widget's client
+records nothing. The
 Mac's half is `docs/transport-contract.md`, *Every phone request is
 timed*. Pinned by `test_phone_remote.py` and `LinkTimingTests.swift`.
 
@@ -526,7 +526,7 @@ on the root and the trip's whole second; it has no sheet — a press pushes that
 project's screen on the Dashboard tab (`PhoneInboxRoute.open`,
 `PhoneProjectChoice.push`) and `opens` is true only while the board still
 publishes the trip. **Nothing FYI is listed**: a ready plan is the Board's, a closed card
-awaiting review is its Done column's, a burst alert is the Profile screen's
+awaiting review is its Done column's, a burst alert is the phone's
 Access log (gated on `board.accessLogSupported`). A session is admitted on
 the Mac's own rule (`needsHuman`): it is a **live** row — running, waiting
 or sleeping, `PhoneInbox.liveBuckets`, the Mac's `Category.live` — that is
@@ -1081,7 +1081,7 @@ sent when it was refused, is a waiting card, or has been in play more than 15
 seconds.
 
 - Needs you and All clear push the Needs you list.
-- Not sent opens a half-height sheet: the Profile's queue rows with Retry and
+- Not sent opens a half-height sheet: the queue rows with Retry and
   Discard, and the cards waiting for the Mac. Its words follow the state:
   waiting presses go out by themselves; refused and given-up ones are counted
   too but are said not to be sent again; emptied while open, it says *Nothing
@@ -1118,7 +1118,7 @@ ringed and spoken "Close the Menu".
 | 2 | Ideas to borrow | "Ideas from articles you shared" |
 | 2 | Map | its own line |
 | 3 | Your Mac | "Connected", "Away, connected", "As of 12 min ago" or "Rebuilding" |
-| 3 | Settings, then **Classic look** | "This phone, your Mac and pairing" |
+| 3 | Settings | "1 alert to look at", else "Connection, look, access" |
 
 The Menu asks the Mac for nothing: the numbers are what the phone already
 holds, and one it does not hold reads as the fixed words, never zero.
@@ -1126,8 +1126,54 @@ holds, and one it does not hold reads as the fixed words, never zero.
 rows is not drawn; Map also leaves by itself once
 `PhoneLanding.link` stops opening a Menu page for its word. A link naming a
 hidden page still lands on it, and it says what the Mac lacks on one page for
-all (`FetchedNotYet`). Settings is `ProfileView`; the bundled Design system
-opens from its ABOUT row.
+all (`FetchedNotYet`). Settings is `ProfileView` (*Settings*).
+
+### Settings
+
+`ProfileView`, in the new look with its own bar and titled **Settings**: a
+short list with the connection on top. `SettingsRules` (Foundation only) owns
+its words.
+
+- **The connection card**: "Connected to your Mac", "Your Mac is not
+  answering" or "Not paired", with the most serious fact only — an old
+  pairing key, presses not sent, then the away window. A press opens
+  **Connection details**: the phone's name; the Mac's address, spares and
+  device id; the old-key warning; the away window, live line and relay pass
+  as a word; status, last error and last heard; the presses not sent; link
+  timing. Never a key, a pass or a channel id. Your Mac's Diagnostics opens
+  the same page.
+- **Notifications** ("On", "Off in the iPhone's settings", or *Turn on
+  notifications* while iOS has not been asked), **Look** (*Solid bars*,
+  `look.classic`, applied at once; text size, contrast and motion follow the
+  iPhone), **Face ID** (a fact, no switch), **Access log** (where
+  `board.accessLogSupported`; its line is the open alerts, and never "No open
+  alerts" before the Mac has said) and **Access for a bot** (where the Mac
+  publishes one).
+- **Advanced**: *Key on this phone* and *Widget* (the earliest refresh and
+  what the tile is fed). The key is never shown back, only its last four
+  characters; a save that fails keeps the old key and what was typed; *Remove
+  the key…* asks once.
+- **About**: the version, the design system and **New look**.
+- **Forget this Mac…** is the last row and, while paired, the only call of
+  `onForget` (the top bar's *connect again* also calls it once the phone is
+  already unpaired). Every
+  question that cannot be taken back, this one included, is one `lookAsk`
+  sheet with the destructive button and a filled button that keeps things.
+
+**Access log** (`AccessLogView`): the open alerts first, each with **That was
+me**, then every refusal under its day, newest first. An answer takes Face ID
+at the tap when away, waits five seconds with Undo on `VerdictHold.answers`
+under `alert:<id>`, so two wait side by side, and leaves through
+`enqueueHeld` (`access_alert_ack`, counted as `access_alert` when taken
+back). The card stays until the Mac drops the alert
+(`ReceiptEffect.alertGone`) and says what the press's record says, a refusal
+in the Mac's words. The Mac publishes only the newest open alerts, so an alert
+missing before the send never drops the press; a stopped or refused record
+closes done once the Mac has dropped the alert, read only off a list that is
+not full (under `access_log.MAX_PUBLISHED_ALERTS`, 8) and never for a press
+made against another pairing. The page builds as it is
+scrolled, and no drawn word breaks at a hyphen. A read that fails, a log the Mac cannot open and an older
+Mac each say so on the page.
 
 ### Your Mac
 
@@ -1141,7 +1187,8 @@ look with its own bar:
 - **Dark Army on this Mac**: *Rebuild and restart*, *Night maintenance* (a row
   that opens its page and, beside it, a separate master switch) and
   **Advanced**: the projects' flags (read-only, a press opens one flag's half
-  sheet), the account switch points and the **Access log**.
+  sheet) and the account switch points. **Diagnostics** holds *Connection
+  details* and the **Access log** (*Settings*).
 
 ### Search
 
@@ -1874,8 +1921,8 @@ dropped only when the Mac has the card (`settleDraft`).
 **And PREPARE keeps working with the Mac out of reach**, with the person's
 own Anthropic key. `AnthropicKeyStore` (`AnthropicPrepare.swift`) keeps it
 in the Keychain — `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, never
-synced — under Profile → PREPARE ON THIS PHONE ("key saved · ends …1234",
-REPLACE, REMOVE; the key is never shown back). The composer's
+synced — under Settings → Advanced → *Key on this phone* (its ends …1234,
+Replace, Remove; the key is never shown back). The composer's
 `prepareRouteAvailable` is "the Mac, or this phone": `phoneRoute` is
 `offline && AnthropicKeyStore.hasKey`, decided per press from the poll
 loop's own verdict. `PhonePreparer.prepare` builds **the Mac's prompt**
@@ -2071,26 +2118,27 @@ tile wraps the hero's face in `FleetLinks.agent` (`bobphone://fleet?session=`),
 `PhoneRouter.open` holds the id in memory behind the face check and
 `applyPendingTab` opens the agent sheet where the fleet still lists it.
 
-**The profile screen switches the bot's access** (26 Sep 2026). Where the
-Mac publishes `bot_access` on a devices row (`PhoneDevices.bot`), the
-profile screen draws **BOT ACCESS** after AWAY: the bot's name, then per
-side a line in `BotAccessRules.words` — "on — no timer", "on until
-<time>" (through `AwaySpan.until`) or "off" — a `.menu` `Picker` of the
-five positions (Off / 1 hour / 6 hours / 24 hours / No timer) seeded and
-re-seeded from the published mode so a desk change wins, and **RESTART
-TIMER** while a timer runs. A choice that differs from the published mode
-posts `set_bot_access` through `PhoneClient.post` — receipt token, LAN
-then relay, Face ID away — judged by `ReceiptEffect.botAccess` against
-the Mac's `bot_access`, and **never re-sent**: a record a failed press
-left `sent` is dropped by the sweep's `evidenceBeforeSending` before any
-resend. SENDING… shows while it is
-out; a refusal is drawn inline under that side in the Mac's words and
-the menu goes back to the Mac's current position, a move that never
-posts (`botReseeding`, `BotAccessRules.shouldPost`). The key's
-presence is the version marker: an older Mac publishes none and the
-section is absent. The Mac is the authority and re-checks every request
-the bot sends (`docs/transport-contract.md`, *The bot's access is two
-grants*); `BotAccessTests.swift`.
+**The phone switches the bot's access** (26 Sep 2026). Where the Mac
+publishes `bot_access` on a devices row (`PhoneDevices.bot`), Settings shows
+**Access for a bot** (`BotAccessPage`): for Reading and for Writing, the time
+left with its share (`BotAccessRules.timeLeft` / `share`), "On, no end time",
+"Ending" (a timer run out by the phone's clock that the Mac still publishes)
+or "Off", the five positions (Off / 1 hour / 6 hours / 24 hours / No timer)
+seeded and re-seeded from the published mode so a desk change wins, **Restart
+the timer** while one runs, and one **Turn off now** for whatever the Mac
+publishes as on — by mode alone, never by the phone's clock — writing before
+reading. A choice that differs from the published mode posts
+`set_bot_access` through `PhoneClient.post` — receipt token, LAN then relay,
+Face ID away — judged by `ReceiptEffect.botAccess` against the Mac's
+`bot_access`, and **never re-sent**: a record a failed press left `sent` is
+dropped by the sweep's `evidenceBeforeSending` before any resend. Sending…
+shows while it is out; a refusal is drawn inline under that side in the Mac's
+words and the menu goes back to the Mac's current position, a move that never
+posts (`botReseeding`, `BotAccessRules.shouldPost`). A side reads off only
+once the Mac's grant says so. The key's presence is the version marker: an
+older Mac publishes none and the row is absent. The Mac is the authority and
+re-checks every request the bot sends (`docs/transport-contract.md`, *The
+bot's access is two grants*); `BotAccessTests.swift`.
 
 ## Allow, Deny and Acknowledge on the banner
 
@@ -2306,12 +2354,12 @@ it on the Mac and fetches the picture. The 8 s cadence is untouched
 (`noteAttempt` still `8_000_000_000 : 4_000_000_000`) and keeps running as
 the fallback probe. LINK TIMING lists the `ws` route between `away` and
 `home` (`LinkTimingSummary.lines`), a `push` row drawing `age … on arrival`
-instead of the legs; the profile's AWAY section gains a `socket` row
+instead of the legs; Connection details gains a `socket` row
 (`AwayState.socket`, a word — `connecting` / `open` — never an address or
 a health record, absent when no line is wanted). Pinned by
 `test_phone_remote.py`, `RelaySocketTests.swift` and `LinkTimingTests.swift`.
 
-**The relay asks the phone for a pass, and the phone's pass comes from the Mac** (7 Dec 2026). Both relays turn away a request without `X-Dark-Army-Pass` before they touch storage or a held line (`docs/transport-contract.md`, *The relay asks for a pass before it touches storage*), so the phone holds one per pairing: `PairingRecord.relayPass`, 64 hex, tolerant decode (absent is `""`), never shown. A fresh pair reply carries `relay_pass`; a phone paired before collects it from the next home `state` reply's envelope (`HomeChannel.request` reads `relay_pass` beside `timing` into `Answer.relayPass`, shape-checked, and `PhoneClient.takeRelayPass` puts it on the live `RelayChannel` and its `RelaySocket` and hands it to `onRelayPass` → `PairingStore.persistRelayPass`, `persistCounters`' token guard, never a publish). **`PairingIdentity` deliberately does not include the pass** — a learned pass must not restart the poller (`BackgroundGrace.keepsPoller`) — and `promote` / `learnHosts` carry the Keychain's pass forward so a published copy never winds it back. `RelayPass.swift` (Foundation and CryptoKit only) makes the per-request tag (`RelayPass.header`), byte-equal to the Mac's and both relays' (`RelayPassTests.swift`, `test_relay_pass.py` through `swiftc`). `RelayChannel.send` with no pass returns `Trouble.noPass` and builds no request; the POST and every held GET carry a fresh tag; a 401 or 503 reads its body and ends the poll at once (`Trouble.passRefused`, `clockRefused`, `relayUnconfigured`: a pass refusal does not heal inside a request), the four sentences being "This phone has no relay pass yet — open Dark Army once on home Wi-Fi.", "The relay refused this phone's pass — open Dark Army once on home Wi-Fi to refresh it.", "The relay refused this phone's clock — check Date & Time in Settings." and "The relay has no push password set, so away access is off — see Relay address on your Mac." `RelaySocket` signs each upgrade afresh and stays `.off` without a pass. The profile's AWAY section draws one row, `relay pass` — `held` or `none yet — collected on home Wi-Fi` (`AwayState.passHeld`, stamped by `PhoneClient` alone; a word, never the pass). An older build's rewrite of the record drops `relayPass`; the next home check-in collects it again.
+**The relay asks the phone for a pass, and the phone's pass comes from the Mac** (7 Dec 2026). Both relays turn away a request without `X-Dark-Army-Pass` before they touch storage or a held line (`docs/transport-contract.md`, *The relay asks for a pass before it touches storage*), so the phone holds one per pairing: `PairingRecord.relayPass`, 64 hex, tolerant decode (absent is `""`), never shown. A fresh pair reply carries `relay_pass`; a phone paired before collects it from the next home `state` reply's envelope (`HomeChannel.request` reads `relay_pass` beside `timing` into `Answer.relayPass`, shape-checked, and `PhoneClient.takeRelayPass` puts it on the live `RelayChannel` and its `RelaySocket` and hands it to `onRelayPass` → `PairingStore.persistRelayPass`, `persistCounters`' token guard, never a publish). **`PairingIdentity` deliberately does not include the pass** — a learned pass must not restart the poller (`BackgroundGrace.keepsPoller`) — and `promote` / `learnHosts` carry the Keychain's pass forward so a published copy never winds it back. `RelayPass.swift` (Foundation and CryptoKit only) makes the per-request tag (`RelayPass.header`), byte-equal to the Mac's and both relays' (`RelayPassTests.swift`, `test_relay_pass.py` through `swiftc`). `RelayChannel.send` with no pass returns `Trouble.noPass` and builds no request; the POST and every held GET carry a fresh tag; a 401 or 503 reads its body and ends the poll at once (`Trouble.passRefused`, `clockRefused`, `relayUnconfigured`: a pass refusal does not heal inside a request), the four sentences being "This phone has no relay pass yet — open Dark Army once on home Wi-Fi.", "The relay refused this phone's pass — open Dark Army once on home Wi-Fi to refresh it.", "The relay refused this phone's clock — check Date & Time in Settings." and "The relay has no push password set, so away access is off — see Relay address on your Mac." `RelaySocket` signs each upgrade afresh and stays `.off` without a pass. Connection details draws one row, `relay pass` — `held` or `none yet — collected on home Wi-Fi` (`AwayState.passHeld`, stamped by `PhoneClient` alone; a word, never the pass). An older build's rewrite of the record drops `relayPass`; the next home check-in collects it again.
 
 ## An agent whose question is with somebody else
 
@@ -2476,8 +2524,8 @@ declined on a **queued or replayed** press — one queued at home and
 delivered by the relay fallback, or a `.sent` press re-taken outside the
 grace — closes it `.stuck` on `ReceiptLedger.faceNeededLine` (a
 `phoneAuthored` sentence, drawn STUCK) so it stays a row with RETRY; a
-first press that declines leaves nothing, as before. The Profile screen's
-`QUEUE (n)` section is `ReceiptLedger.queueRows`, **oldest first** so the
+first press that declines leaves nothing, as before. The not-sent
+sheet's queue is `ReceiptLedger.queueRows`, **oldest first** so the
 order reads, each row led by `Receipt.statusWord` (`QUEUED` / `SENDING…` /
 `SENT` / `LANDING` / `DONE` / `REFUSED` / `STUCK` — a `.stuck` record
 wearing one of the phone's own `phoneAuthored` sentences), with RETRY (a
@@ -2536,7 +2584,7 @@ poll by design lives on `LinkClock` (`client.clock`): `lastHeard`,
 `pictureAsOf`, the check-in's
 `phase` and the widget note's `widgetWriteReport`. `client.lastHeard` etc. are
 forwarding reads, and only `LinkBanners`, `ClockReader` (the connecting
-view, `ReconnectBar`, the profile's widget rows), `ProfileView`,
+view, `ReconnectBar`, Settings' widget rows), `ProfileView`,
 `CatchUpView` watch the clock; `LinkBanners` re-evaluates
 its stale gate on each tick of it. `noteAttempt()` writes each `link.` field
 only on a change and stamps `nextAttemptAt` only while `status != .live` (a
@@ -2574,7 +2622,7 @@ The Library's Notes (and a project's page) open *What agents should know*
 `knowledgeSupported`; answers wrap, with no `.lineLimit(`. Confirm / Edit /
 Mark stale are absent. Pinned by `test_phone_knowledge.py`.
 
-The floor is `BackgroundRefresh.minutes` (15/30/60, Profile → WIDGET),
+The floor is `BackgroundRefresh.minutes` (15/30/60, Settings → Advanced → Widget),
 iOS may stretch it, and the summary carries `dimAfter`
 (`max(600, floor + 300)`) so the tile dims to the schedule rather than
 at ten; `FleetSummary` decodes it tolerantly. The pairing item moved to
@@ -3388,7 +3436,7 @@ What the phone says before the app opens and while it is closed.
   and is never logged or written.
 - **The notification page** (`NotifyAskView`): while iOS has not been asked,
   nothing is asked until **Turn on notifications**. **Not now** is remembered
-  for this pairing, and Profile keeps the row that asks.
+  for this pairing, and Settings keeps the row that asks.
 - **An answer that did not arrive** (`AnswerNotice`): a banner button, widget
   or Lock Screen press that did not land, a locked phone's included, posts one
   local notice per session, "Your answer did not arrive" / "Tap to see what is
@@ -3604,8 +3652,8 @@ agents; no action tuple grew.
 ## The new look's shared parts
 
 Step 1 of the iPhone redesign (22 Dec 2026). The parts every later step is
-built from, and one page that shows them working: Profile → ABOUT → **new
-look**. No other screen uses them yet. Colours, sizes and type come from
+built from, and one page that shows them working: Settings → About → **New
+look**. Colours, sizes and type come from
 `design-system/phone-look.json` through `enum Look`
 (`docs/design-system.md`, *The phone's new look*); a part names no hex value
 and no `Theme` colour (`host/tests/test_phone_look.py`). The page takes no
@@ -3628,7 +3676,7 @@ nothing for it.
 **Glass.** Only bars, sheets and menus are glass, with at most two bars and one
 sheet on a screen, grouped in `LookGlassGroup`; content is solid and glass is
 never drawn on glass. Real glass needs iOS 26. On iOS 17 and 18, under Reduce
-Transparency, under Classic look and with *Solid bars* the same shape is filled
+Transparency, and with *Solid bars* on the same shape is filled
 `bar` (or `needsFill`) with a 1pt `line` edge; under Increase Contrast it is
 solid with a 1.5pt edge, and cards, options and every button but the filled one
 take that edge too. Inside another glass part a flat `glassFill` is drawn.
@@ -3651,8 +3699,7 @@ expires within ten seconds is sent at once; a different press sends the first
 at once, while the same one pressed again replaces it unsent; leaving the
 foreground sends what is held (`LookPresses.shared.flush()` in `BobPhoneApp`). A press that cannot be taken back asks once in a
 half-height sheet (`lookAsk`) with the destructive button and a filled button
-that keeps things; swiping the sheet away keeps. Nothing real uses
-`LookPresses.shared` before step 3. Allow, Deny and the existing dialogs are
+that keeps things; swiping the sheet away keeps. Allow, Deny and the existing dialogs are
 unchanged.
 
 **Still to come:** the message field in a

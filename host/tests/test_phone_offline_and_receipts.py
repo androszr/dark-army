@@ -193,7 +193,7 @@ def test_a_stuck_receipt_stays_listed():
     body = receipts[start:start + 700]
     assert "finishedStates" in body
     assert ".stuck" not in body
-    assert 'PENDING (' in _text("ProfileView.swift")
+    assert "PressQueueRows(" in _text("PhoneTopBar.swift")
     assert "RETRY" in _text("ProfileView.swift")
     assert "DISCARD" in _text("ProfileView.swift")
 

@@ -139,7 +139,7 @@ PHONE_EVENTS: dict = {
         "action": frozenset({"allow", "deny", "dismiss", "start", "startHere", "refine", "approve", "approveStart",
                        "done", "reviewMerge", "merge", "fix", "passed",
                        "failed", "markChecked", "markRead", "promote", "answer",
-                       "reviewRun", "takeOut", "moveUp", "moveDown", "startUnplanned",
+                       "reviewRun", "access_alert", "takeOut", "moveUp", "moveDown", "startUnplanned",
                        "startChanged", "remove", "pause", "follow_up", "plan_ideas",
                        "hide_project", "merge_all", "merge_batch",
                        "start_batch", "plan_batch", "start_epic", "hide",

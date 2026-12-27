@@ -58,7 +58,7 @@ struct BobPhoneApp: App {
     /// Whether iOS has been asked about notifications yet.
     @ObservedObject private var registrar = PushRegistrar.shared
     @Environment(\.scenePhase) private var scenePhase
-    /// The Classic look switch (Menu): on, no glass anywhere.
+    /// *Solid bars* (Settings, Look): on, no glass anywhere.
     @AppStorage("look.classic") private var classicLook = false
 
     init() {
@@ -94,6 +94,7 @@ struct BobPhoneApp: App {
             // handed a light palette — the panel's `.darkAqua` lesson.
             .environment(\.decryptFeedback, decryptFeedback)
             .environment(\.signalGlassAllowed, !classicLook)
+            .environment(\.phoneOutbox, outbox)
             .preferredColorScheme(.dark)
             .background(Theme.bg)
             // A widget tap or any `bobphone://<tab>` link parks the tab in

@@ -355,6 +355,32 @@ OLD_PARTS_DRAWINGS = {
     "picture": ("chat-picture",),
 }
 
+#: The same for `SettingsPicturesTests`, step 10b's Settings and access log.
+SETTINGS_DRAWINGS = {
+    "settings": ("menu-profile",),
+    "settings-alert": ("menu-profile",),
+    "settings-unsent": ("menu-profile",),
+    "settings-away": ("menu-profile",),
+    "settings-silent": ("menu-profile",),
+    "settings-older-mac": ("menu-profile",),
+    "forget-question": (),
+    "connection-details": (),
+    "look": ("menu-classic-look",),
+    "widget": (),
+    "about": (),
+    "bot": ("menu-profile-bot-access",),
+    "bot-off": ("menu-profile-bot-access",),
+    "bot-refused": ("menu-profile-bot-access",),
+    "key": ("menu-profile-key",),
+    "key-saved": ("menu-profile-key",),
+    "key-refused": ("menu-profile-key",),
+    "access-log": ("menu-access-log",),
+    "access-log-held": ("menu-access-log",),
+    "access-log-empty": ("menu-access-log",),
+    "access-log-failed": ("menu-access-log",),
+    "access-log-older-mac": ("menu-access-log",),
+}
+
 #: entry -> its shots and the index's heading.
 TESTS = {
     "AgentSheetPicturesTests": (AGENT_SHEET_DRAWINGS, "An agent opens as a short sheet, "
@@ -365,6 +391,7 @@ TESTS = {
                             "The Map button comes with stage 4c; the row menu is the "
                             "system's and is not drawn"),
     "OldPartsPicturesTests": (OLD_PARTS_DRAWINGS, "Light colours behind the old names, step 12a"),
+    "SettingsPicturesTests": (SETTINGS_DRAWINGS, "Settings and alerts, step 10b"),
     "MenuPicturesTests": (MENU_DRAWINGS, "The Menu and Your Mac, step 10a"),
     "IdeaPicturesTests": (IDEA_DRAWINGS, "A new idea, saved in two taps, step 8a"),
     "LookPicturesTests": (DRAWINGS, "New look, step 1"),

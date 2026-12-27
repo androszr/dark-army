@@ -340,7 +340,7 @@ final class PhoneAnalytics {
     }
 
     /// `glass` or `classic` (an older system, Reduce Transparency or the
-    /// Classic look switch under Menu): the one enum word the opening carries.
+    /// *Solid bars* switch under Look): the one enum word the opening carries.
     static var uiLook: String {
         Glass.isOn(allowed: !UserDefaults.standard.bool(forKey: "look.classic"),
                    reduceTransparency: UIAccessibility.isReduceTransparencyEnabled)
@@ -553,7 +553,7 @@ final class PhoneAnalytics {
     }
 
     /// Undo stopped a held press: `allow`, `deny`, `answer`, `dismiss`, `merge`,
-    /// `hide`, `low_priority`, or a card's verb.
+    /// `hide`, `low_priority`, `access_alert`, or a card's verb.
     func undoPressed(_ action: String) {
         guard foreground else { return }
         track("phone_undo_pressed", ["action": .word(action)])
