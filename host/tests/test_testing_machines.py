@@ -491,6 +491,7 @@ def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path
     """There the program deletes. A link is taken away itself and never followed,
     wherever it stands; what the tests need stays; nothing goes while a run is
     there; and with no folder that is surely ours nothing is touched at all."""
+    from dark_army_daemon import machine_runner as runner
     from dark_army_daemon import machine_watch as watch
     monkeypatch.setenv("HOME", str(tmp_path))
     base, theirs = tmp_path / ".dark-army-tests.noindex", tmp_path / "theirs"
@@ -528,9 +529,25 @@ def test_clearing_takes_what_tests_left_and_never_leaves_our_own_folder(tmp_path
     os.close(held)
     assert watch.clear_up(True) and whole()
     assert sorted(str(p.relative_to(base)) for p in base.glob("*/*") if p.name != "out") == [
-        "swift/panel", "swift/tree", "tmp/dark-army-tests-swift", "venvs/now"]
+        "swift/panel", "swift/tree", "venvs/now"]
     assert not (base / "probe").exists() and (base / "repo.git").exists()
     assert set(watch.notes(base)) == {"at", "freed_gb", "whole_at"}
+    # The kept code, or the folder it is in, swapped for a link: the next run
+    # makes a real one, and a read-only folder left in it goes too.
+    new = tmp_path / "new"
+    (new / "sub").mkdir(parents=True)
+    (new / "sub/a.swift").write_text("a")
+    for swapped, at in (("swift/tree", theirs / "photos"), ("swift", theirs)):
+        watch.remove(base, *swapped.split("/"))
+        (base / swapped).symlink_to(at)
+        runner.mirror(new, base, "swift", "tree")
+        assert whole() and runner.holds(new, base / "swift/tree")
+        (base / "swift/tree/old/deep").mkdir(parents=True)
+        (base / "swift/tree/old").chmod(0o500)
+        runner.mirror(new, base, "swift", "tree")
+        assert sorted(os.listdir(base / "swift/tree")) == ["sub"]
+    (base / "swift/panel").mkdir()
+    (base / "room.json.new").symlink_to(theirs / "photos/keep.txt")
     # Too big, or too little room on the disk: the build folders go, link or not.
     sizes["gb"] = 16.0
     (base / "swift/panel").rmdir()

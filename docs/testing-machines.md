@@ -49,7 +49,9 @@ run with limits of its own and every other command stay here.
    also when a later commit deleted it: the commits travel too. The same holds
    for the merge below. Nothing is written in the real repository.
 3. There the code is checked out anew, its ids are compared before and after,
-   and the folder is removed. Closing the connection ends everything there.
+   the tree's id is worked out from the files on the disk too, and the folder is
+   removed. Before each fetch the copy of the project gets our own git settings
+   again, without attributes, filters, hooks or replaced commits. Closing the connection ends everything there.
    The code and its tests have the ordinary umask (022) inside a folder that is
    the login's alone (0700). Their environment is small and switches
    nothing off that a test looks at, analytics included: a test keeps its state in
@@ -92,20 +94,30 @@ names of classes; the words run there are the runner's own.
 - A Swift run has the machine to itself: it takes every place there.
 - **Red there is never red** here either. When the failures are in at most six
   classes, only those run again here, in this Mac's line; more run whole here.
+  Each of those tests must really have run here, by the tools' own lines, and for
+  the card's allowance the few count as the whole run they stand for.
 - **No list of what cannot run there.** A test that skips itself for that Mac's
   own reason (nobody at the screen, say) runs again here. One that skips because
   a `DARK_ARMY_` or `BOB_` variable is not set would skip here too, and counts
   as skipped.
-- A crash, a test that began and never ended, or no clear total is no answer.
+- A crash, a test that began and never ended, a test bundle or an asked class of
+  which nothing began, or no clear total is no answer.
+- A build that fails with the kept folder is made once more from nothing. Failing
+  again it is the code's: the run happens here and the machine does not rest.
+  Any other Swift answer that proves nothing rests this kind alone.
 - Their times are kept apart (`swift_times`) and never reach the limit on tests.
 
 **The build folder is kept there**, one a kind (`swift/panel`, `swift/phone`), with
 one checked-out copy (`swift/tree`): compiling from nothing costs minutes.
 Each run still checks its code out anew and compares the ids; then the kept copy is
-made equal to it, file by file, and an equal file keeps its date. For trust it
-means this: a test there could leave a changed compiled file behind, and a later
-run could answer green on it. The host's runs have no such folder. So a green Swift
-run there stands for a card's run only; every merge check still runs here.
+made equal to it, file by file, an equal file keeps its date, and after the tests
+it must still be equal. For trust it means this: a test there could leave a
+changed compiled file behind, and a later run could answer green on it. The build
+folder is not all that outlives a run: so do the package checkouts in it, that
+login's own SwiftPM and Xcode caches, and in the simulator the app's data, settings
+and keychain. A host run keeps nothing compiled: its cache is in its own folder.
+So a green Swift run there stands for a card's run only; every merge check still
+runs here.
 
 ## Battery and sleep
 
@@ -128,14 +140,16 @@ while a run is there: a run holds `room.lock` shared, a clearing holds it whole.
 |---|---|
 | A run's own folder | at its end; after a lost connection, by the next look (10 minutes) |
 | Temporary files (`tmp`, the runs' `TMPDIR`), result bundles, old test tools | after every run |
-| A build folder or test cache nobody used for 7 days | after a run, or that day |
+| A build folder nobody used for 7 days | after a run, or that day |
 | The build folder used longest ago | when all of our folder is over 15 GB |
 | Every build folder | with less than 20 GB free on the disk |
 | Anything else in our folder older than a day | once a day |
 
 It deletes only inside `~/.dark-army-tests` there, and only when that is a real
 folder of the test login's in its own home. Every folder on the way is opened from
-the one before, and a link is taken away itself, never followed. The iPhone app
+the one before, a link is taken away itself, never followed, and a disk mounted
+there is left alone. Every folder that stays between runs is looked at before it
+is used, and made new when a link stands in its place. The iPhone app
 stays installed in the simulator, once: each run replaces it.
 
 ## A merge, tested on both
@@ -200,7 +214,7 @@ or proposal reaches them (`setting_asks.HANDS_ONLY`).
 | The key is stolen | It opens a plain login that runs tests, with no terminal and no forwarding (`restrict`) |
 | An agent adds a Mac | It has no desk token. **Not a wall**: a program running as the person can edit the file |
 | Secrets travel | No ignored file, no commit that added a file named like a secret, four environment names |
-| A test poisons a later run there | The runner's words come from here each time and run under the system's Python; the code is new each time; the test tools' digest is kept here; no compiled Python file is read (the Swift kinds keep a build folder, see above). A hostile program left running under that login is **not** stopped by this: switch *Checks before a merge* off for such a Mac |
+| A test poisons a later run there | The runner's words come from here each time and run under the system's Python; the code is new each time; the test tools' digest is kept here; no compiled Python file is read, and no host run finds another's compiled Swift. The Swift kinds do keep things (*The Mac app's tests and the iPhone's*). A hostile program left running under that login is **not** stopped by this: switch *Checks before a merge* off for such a Mac |
 
 ## Setting one up
 

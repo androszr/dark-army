@@ -146,7 +146,7 @@ def on_screen() -> bool:
 #: less than the second free on the disk, every build folder goes.
 MOST_GB, ROOM_GB = 15.0, 20
 DAY = 86400.0
-#: A build folder, a test cache or an old commit nobody used for this long goes.
+#: A build folder or an old commit nobody used for this long goes.
 UNUSED = 7 * DAY
 #: How often the folder is measured and looked over, at most.
 ROOM_EVERY = 600.0
@@ -154,7 +154,6 @@ KINDS = ("panel", "phone")
 #: What stays: the copy of the project, the test tools, the build folders, and
 #: our notes. A run's own folder is in `runs`, its temporary files in `tmp`.
 KEPT = {"repo.git", "runs", "venvs", ".venv", "swift", "tmp", "room.lock", "room.json"}
-CACHES = "dark-army-tests-"
 RUN = re.compile(r"^[0-9a-f]{16}$")
 
 
@@ -187,9 +186,12 @@ def _empty(fd: int) -> None:
 
 
 def _take_out(at: int, name: str) -> None:
-    if not stat.S_ISDIR(os.lstat(name, dir_fd=at).st_mode):
+    info = os.lstat(name, dir_fd=at)
+    if not stat.S_ISDIR(info.st_mode):
         os.unlink(name, dir_fd=at)  # a link goes itself, never what it names
         return
+    if info.st_dev != os.fstat(at).st_dev:
+        raise OSError("another disk")  # something is mounted there: not ours
     fd = os.open(name, _FOLDER, dir_fd=at)
     try:
         os.fchmod(fd, 0o700)
@@ -214,6 +216,33 @@ def remove(base: Path, *parts: str) -> None:
         finally:
             for fd in fds:
                 os.close(fd)
+
+
+def real_folder(base: Path, *parts: str) -> Path:
+    """`base/parts…` as real folders of this login's, each made new where it is
+    anything else: a test may have left a link there."""
+    path = base
+    for at, part in enumerate(parts, 1):
+        path = path / part
+        for again in (True, False):
+            with contextlib.suppress(FileNotFoundError):
+                info = os.lstat(str(path))
+                if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() \
+                        and info.st_dev == os.lstat(str(base)).st_dev:
+                    break
+                if not again:
+                    raise OSError("not a folder of ours")
+                remove(base, *parts[:at])
+            path.mkdir(mode=0o700)
+    return path
+
+
+def write_new(base: Path, name: str, text: str) -> None:
+    """Write `base/name` as a new file: what stood there goes first, itself."""
+    remove(base, name)
+    fd = os.open(str(base / name), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text)
 
 
 def hold_room(base: Path, how: int, wait: float = 0.0) -> "int | None":
@@ -251,7 +280,7 @@ def left_behind(base: Path) -> "list | None":
     out = []
     for name in _names(base / "runs"):
         folder = base / "runs" / name
-        if not RUN.match(name) or folder.is_symlink():
+        if not RUN.fullmatch(name) or folder.is_symlink():
             out.append(name)
             continue
         try:
@@ -322,8 +351,7 @@ def clear_up(whole: bool) -> bool:
             if tools and name != tools:
                 remove(base, "venvs", name)
         for name in _names(base / "tmp"):
-            if not name.startswith(CACHES) or _age(base / "tmp" / name) > UNUSED:
-                remove(base, "tmp", name)
+            remove(base, "tmp", name)
         builds = sorted((k for k in _names(base / "swift") if k in KINDS),
                         key=lambda k: -_age(base / "swift" / k))
         for kind in list(builds):
@@ -343,9 +371,8 @@ def clear_up(whole: bool) -> bool:
         after, now = size_gb(base), round(time.time())
         freed = round(max(0.0, (before or 0) - (after or 0)), 1)
         said_so = {**notes(base), "at": now, "freed_gb": freed, **({"whole_at": now} if whole else {})}
-        spare = base / "room.json.new"
-        spare.write_text(json.dumps(said_so), encoding="utf-8")
-        os.replace(str(spare), str(base / "room.json"))
+        write_new(base, "room.json.new", json.dumps(said_so))
+        os.replace(str(base / "room.json.new"), str(base / "room.json"))
         return True
     finally:
         os.close(lock)

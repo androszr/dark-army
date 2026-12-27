@@ -71,9 +71,10 @@ def only(tests, classes):
             sorted(wanted - set(owner.values())))
 
 
-def verdict(tests, results, codes):
+def verdict(tests, results, codes, shares=()):
     """What is wrong with a finished run, as sentences; empty when nothing is.
-    `results` is `[(test, outcome, seconds)]`, `codes` each process's exit."""
+    `results` is `[(test, outcome, seconds)]`, `codes` each process's exit and
+    `shares` its tests: one that died with some of them open says so."""
     wrong = []
     seen = {}
     for test, outcome, _seconds in results:
@@ -84,8 +85,11 @@ def verdict(tests, results, codes):
     wrong += [f"no result: {t}" for t in sorted(listed - set(seen))]
     wrong += [f"not in the list: {t}" for t in sorted(set(seen) - listed)]
     wrong += [f"ran {n} times: {t}" for t, n in sorted(seen.items()) if n > 1]
-    wrong += [f"process {i + 1} ended with code {c}"
-              for i, c in enumerate(codes) if c != 0]
+    for i, code in enumerate(codes):
+        if code != 0:
+            left = i < len(shares) and not set(shares[i]) <= set(seen)
+            wrong.append(f"process {i + 1} ended with code {code}"
+                         + (" before its last test" if left else ""))
     if not tests:
         wrong.append("the built bundle lists no test")
     return wrong
@@ -204,7 +208,8 @@ def main(argv=None):
                 part.process.kill()
 
     results = [r for p in parts for r in p.results]
-    wrong = verdict(tests, results, [p.code for p in parts])
+    wrong = verdict(tests, results, [p.code for p in parts],
+                    [p.tests for p in parts])
     for part in parts:
         if part.code != 0 or any(o == "failed" for _t, o, _s in part.results):
             for line in failure_lines(part.log):

@@ -1812,7 +1812,7 @@ def run_limit_for(command: "List[str]") -> float:
 def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
               path: Path, at: float, waited: float, locked: bool, build: str = "",
               folder=None, place: int = 1, room_s: float = 0.0,
-              line: "Optional[dict]" = None) -> int:
+              line: "Optional[dict]" = None, asked: "Optional[List[str]]" = None) -> int:
     """Run the command under its turn: watched, tried once more when a phone
     test is stuck, and written down. A merge check also holds other cards back
     while it goes."""
@@ -1857,7 +1857,7 @@ def take_turn(command: "List[str]", holder_pid: Optional[int], label: str, args,
         calm = (hold.figures() if hold is not None and _quiet().switched_on(path)
                 else None)
         row = _row(label, at, waited, reason or "own", code, time.monotonic() - began,
-                   device, tries, quiet_s, peak, args.front, build, command, place,
+                   device, tries, quiet_s, peak, args.front, build, asked or command, place,
                    room_s, slowed, calm)
         record(path, dict(row, **(line or {})), trim=locked)
         return code
@@ -1963,6 +1963,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not args.front and not admitted(path, command, label, at, 0.0, False):
         return EXIT_REFUSED
     away = None if args.front else _elsewhere(command, label, args, path, at)
+    asked = command  # what the card's allowance, its place and its row go by
     if away is not None and away.code is not None:
         return away.code
     if away is not None and getattr(away, "instead", None):
@@ -1973,11 +1974,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         build = "lane" if short else "line"
     fd, writable = open_lock(path)
     if fd is None:
-        if not args.front and not admitted(path, command, label, at, 0.0, True):
+        if not args.front and not admitted(path, asked, label, at, 0.0, True):
             return EXIT_REFUSED
         folder = run_folder(command)
         try:
-            return take_turn(command, None, label, args, path, at, 0.0, False, build, folder)
+            return take_turn(command, None, label, args, path, at, 0.0, False, build, folder,
+                             asked=asked)
         finally:
             if folder is not None:
                 folder.remove()
@@ -1987,7 +1989,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         joined = time.monotonic()
         key, back = "", None
         if not (args.front or short):
-            key = place_key(command, _cwd())
+            key = place_key(asked, _cwd())
             back = kept_place(path, key, time.time())
             if back is None and away is not None and away.tried:
                 back = int(at * 1e9)  # it stands where it would have stood
@@ -2029,12 +2031,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("suite lock: acquired (%s) after %s" % (label, _span(waited)),
                   file=sys.stderr, flush=True)
         # Asked again: other runs of this card may have ended while it waited.
-        if not args.front and not admitted(path, command, label, at, waited, True):
+        if not args.front and not admitted(path, asked, label, at, waited, True):
             return EXIT_REFUSED
         folder = run_folder(command)
         began = time.monotonic()
         code = take_turn(command, os.getpid(), label, args, path, at, waited, True, build,
-                         folder, mine.place, mine.room_s, line())
+                         folder, mine.place, mine.room_s, line(), asked)
         if away is not None:
             code = _ran_here(away, code, time.monotonic() - began)
         return code
