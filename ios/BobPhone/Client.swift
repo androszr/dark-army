@@ -4664,6 +4664,7 @@ final class PhoneClient: ObservableObject {
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
         // A press held for this pairing is never sent to the next.
         LookPresses.shared.undo()
+        AgentPresses.shared.forget()
         linkTiming.forget()
         PhoneAnalytics.shared.forget()
         clock.pictureAsOf = nil

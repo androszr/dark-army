@@ -95,10 +95,13 @@ GUARDED_SETTING_SECTIONS = frozenset({"security", "devices", "advanced"})
 #: Rows no hand-off presses: the desk key opens every write on this Mac.
 PERSON_ONLY_ROWS = frozenset({"custom:copyDeskToken",
                               "toggle:set_chief_rebuilds",
-                              "toggle:set_fast_track"})
+                              "toggle:set_fast_track",
+                              "toggle:set_factory_fixes"})
 PERSON_ONLY_REFUSAL = "only the person may copy the desk key"
 CHIEF_REBUILDS_REFUSAL = (
     "only the person may change whether the Chief Agent rebuilds Dark Army")
+FACTORY_FIXES_REFUSAL = (
+    "only the person may turn the Delivery Lead's own fixes on or off")
 FAST_TRACK_REFUSAL = "only the person may turn fast track on or off"
 #: The footer's rows (restart, quit, the kill switch) need the person's word
 #: too: the panel lists them under `footer`, not on a guarded page.
@@ -794,6 +797,7 @@ class HandoffVerbsMixin:
             refusal = {
                 "toggle:set_chief_rebuilds": CHIEF_REBUILDS_REFUSAL,
                 "toggle:set_fast_track": FAST_TRACK_REFUSAL,
+                "toggle:set_factory_fixes": FACTORY_FIXES_REFUSAL,
             }.get(row.get("id"), PERSON_ONLY_REFUSAL)
             return False, refusal, str(row.get("title") or "")
         section = str(row.get("section") or "")

@@ -647,6 +647,9 @@ take `after.json` after a minute, and `compare`.
    (`docs/terminal-launchers.md`). *The check:* the `VS Code` family's memory
    falls after a restart.
 
+A repeated merge check of one branch runs only what changed since its last
+whole run (`docs/card-worktrees.md`, *What passed is not run whole again*).
+
 ## A test that failed on an overloaded Mac
 
 The merge check (`landing_check.second_chance`, 26 Dec 2026) runs a failed test

@@ -82,7 +82,8 @@ def test_the_log_is_fetched_behind_both_polls_and_on_the_fleet_tab():
     assert "await fetchLog(host: host)" in _block(client, "private func pollDirect(")
     assert "await fetchLog()" in _block(client, "private func pollViaRelay(")
     assert "client.fetchLog(force: true)" in _read(FLEET)
-    assert "RecentlySection(client: client)" in _read(FLEET)
+    assert "RecentlyPage(client: client)" in _read(FLEET)
+    assert "RecentlySection(client: client)" in _read(PHONE / "AgentsListViews.swift")
 
 
 def test_the_background_run_never_fetches_it():
@@ -114,20 +115,19 @@ def test_the_view_composes_no_sentence():
 
 
 def test_the_fleet_tab_offers_catch_up_once():
-    """The Catch up link is written once, on the Fleet tab, above the fleet.
+    """One Catch up row, at the foot of Agents (the Filter menu offers it too).
 
-    The Recently section is embedded in the same list below FINISHED, so a
-    copy inside it drew the link twice on one screen. Exactly one, not zero:
-    losing the link is as wrong as doubling it."""
-    literal = 'Text("Catch up across projects")'
-    hits = {path.name: _read(path).count(literal)
+    The Recently page must not carry a second one. Exactly one, not zero:
+    losing the row is as wrong as doubling it."""
+    literal = 'title: "Catch up", '
+    hits = {path.name: _read(path).count('title: "Catch up"')
             for path in sorted(PHONE.glob("*.swift"))}
     found = {name: n for name, n in hits.items() if n}
-    assert sum(found.values()) == 1, found
-    assert found == {"FleetView.swift": 1}, found
+    assert found.get("AgentsListViews.swift") == 1, (literal, found)
+    assert _read(FLEET).count("AgentsFoot(") == 1
     recently = _read(RECENTLY)
-    assert literal not in recently
     assert "sheets.show(.catchUp())" not in recently
+
 
 def test_the_view_routes_to_agents_and_cards():
     view = _read(RECENTLY)

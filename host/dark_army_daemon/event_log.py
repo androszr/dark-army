@@ -398,6 +398,7 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
                        if merged.get("manual_check") else "")
     if kind == "chief_delegated":
         who = ("Support Agents" if merged.get("kind") == "support"
+               else "the Delivery Lead" if merged.get("kind") == "delivery"
                else "Lead Agents")
         return f"The Chief Agent handed work to {who}"
     if kind == "handoff_action":
@@ -410,7 +411,8 @@ def _chief_sentence(kind: str, merged: dict, title: str) -> str:
             return f"Lead Agents' {action}{on} was refused"
         return f"Lead Agents pressed {action}{on} on the Chief Agent's hand-off"
     tab = {"chief": "The Chief Agent's tab", "support": "A Support Agents tab",
-           "local": "A local Lead Agents tab"}.get(
+           "local": "A local Lead Agents tab",
+           "delivery": "The Delivery Lead's tab"}.get(
         str(merged.get("kind") or ""), "A Lead Agents tab")
     return f"{tab} was opened"
 

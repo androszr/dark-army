@@ -1088,7 +1088,7 @@ starts `Hold the merge:`, and he tells the person why in one line, never as a
 question.
 
 **What stays the person's.** A STOP, a conflict or a failed check the review
-helper could not repair, and a card they asked to see first. A Lead does not
+helper could not repair in its three rounds, and a card they asked to see first. A Lead does not
 press such a card again by itself.
 
 **A review that ended without a verdict** and will not repeat reaches him
@@ -1201,7 +1201,9 @@ that keeps your terminals alive stay the person's.
 ## Only Bob asks the person
 
 A card agent's question reaches him only through *A card's question goes to
-its Lead first*, above.
+its Lead first*, above. The Delivery Lead's questions are his to settle, never
+filed for the person by themselves (`docs/delivery-lead.md`, *Who talks to
+whom*).
 
 Lead Agents, Support Agents and their helpers never interview the person
 (`docs/mission-control-brief.md`, *You never ask the person*): a decision

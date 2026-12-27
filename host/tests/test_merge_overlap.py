@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -373,3 +374,9 @@ def test_a_card_with_more_than_256_kb_of_changes_is_still_compared(
     verdict, _ = _related(daemon[0], code, monkeypatch,
                           {"big.py": big}, {"other.py": "z = 1\n"})
     assert verdict == (False, "")
+
+
+def test_one_long_word_is_read_at_once():
+    started = time.process_time()
+    assert not merge_overlap._said({("p", "finished")}, "a" * 200_000)
+    assert time.process_time() - started < 2.0

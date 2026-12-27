@@ -1,4 +1,4 @@
-# Delivery leads and areas
+# Area leads and areas
 
 Cipher is Dark Army's lead agent. Refine requests are named Cipher when
 that name is free. Overwatch is art-only: the planner banner depicts Cipher's
@@ -72,7 +72,7 @@ seed it again from the plan header.
 | Gate | Nyx | Watch, Sawa |
 | Universal | Proxy | Androll |
 
-The nineteen delivery leads plus Cipher are the existing twenty assignable
+The nineteen area leads plus Cipher are the existing twenty assignable
 characters. The 22 Sep 2026 rebrand swapped fourteen names in place, so the
 hash order did not change. Cipher belongs to no area pool; Overwatch remains
 art-only.

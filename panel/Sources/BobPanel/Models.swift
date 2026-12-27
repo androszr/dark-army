@@ -114,6 +114,10 @@ struct Snapshot: Decodable {
     /// loopback-only; `docs/local-model.md`, *Split traffic*). Absent from an
     /// older daemon: `mode == ""`, and Settings draws Off.
     var localSplit = LocalSplitSection()
+    /// How work flows and the Delivery Lead's fixes (`factory`,
+    /// `DeliveryLead.swift`). Absent from an older daemon:
+    /// `available == false`, and its strip draws nothing.
+    var factory = FactorySection()
     /// The fleet activity map's calls and stations (loopback-only on the
     /// daemon). Absent from an older daemon, which decodes
     /// `available == false` and leaves the map with nothing to draw.
@@ -171,6 +175,7 @@ struct Snapshot: Decodable {
         case settingAsks
         case modelRouter
         case localSplit
+        case factory
     }
 
     enum CodingKeys: String, CodingKey {
@@ -179,7 +184,7 @@ struct Snapshot: Decodable {
         case enrollment, devices, inbox, security, mission, review
         case power, vitals
         case fleetActivity = "fleet_activity"
-        case spend, flags, accounts, maintenance
+        case spend, flags, accounts, maintenance, factory
         case localModel = "local_model"
         case settingAsks = "setting_asks"
         case modelRouter = "model_router"
@@ -288,6 +293,9 @@ struct Snapshot: Decodable {
             localSplit = try c.decode(LocalSplitSection.self,
                                       forKey: .localSplit)
         } else { carried.insert(.localSplit) }
+        if c.contains(.factory) {
+            factory = try c.decode(FactorySection.self, forKey: .factory)
+        } else { carried.insert(.factory) }
     }
 
     init() {}

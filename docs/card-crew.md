@@ -2,7 +2,7 @@
 
 A card has an area lead and named steps. Cipher is chief of staff; the other
 nineteen assignable faces lead eight areas. The full roster, responsibilities
-and evidence are in [Delivery leads and areas](delivery-leads.md).
+and evidence are in [Area leads and areas](area-leads.md).
 
 ## The lead and the steps
 

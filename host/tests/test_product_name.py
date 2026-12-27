@@ -652,6 +652,7 @@ EXPECTED_PREFERENCE_KEYS = {
     "limit_resume",
     "chief_rebuilds",
     "fast_track",
+    "factory_fixes",
     "board_dispatch",
     "board_autostart",
     "board_epics",

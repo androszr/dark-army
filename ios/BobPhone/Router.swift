@@ -139,8 +139,12 @@ final class PhoneRouter: ObservableObject {
             pendingQueue = Date()
             queueSignal += 1
         }
+        // The Terminals page is a filter on Agents now, not a Menu page.
+        let terminals = spot?.agents == "terminals"
+        if terminals { tab = .fleet }
         go(tab)
         // After `go`, which clears it.
+        if terminals { pendingWord = url.host }
         pendingSection = spot?.menu == true
             ? MenuSection(rawValue: spot?.section ?? "") : nil
         // `plans` names the Library's first part, so one already open on
