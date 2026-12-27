@@ -57,6 +57,7 @@ _SKIPPED_MAX = 500
 _FAILED_CHECK = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b",
                            re.MULTILINE)
 _LOG_TAIL_BYTES = 256_000
+_CARRIED = (b"merge check: skipped ", b"merge check: carried ")
 _RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
                            re.MULTILINE)
 _RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
@@ -413,7 +414,7 @@ class MergeLanesMixin:
         It waits while a card in flight came from a build without lanes, while
         `merges.REVIEW_LANES` helpers are reviewing, or while it is related to
         a card that is reviewing, waiting to land, landing or ahead of it in
-        the line."""
+        the line (`_lane_ahead_holding` says which of those ahead)."""
         def held(other: str, reason: str, why: str = "") -> dict:
             entry = (self._consults or {}).get(other) \
                 or (self._review_merge_pending or {}).get(other) \
@@ -457,25 +458,22 @@ class MergeLanesMixin:
                             else verdict[1])
         return None
 
-    def _lane_say(self, cid: str, other: str, why: str) -> None:
-        """One line per change of why a card waits. Short ids only."""
-        if self._lane_said.get(cid) == (other, why):
-            return
-        if len(self._lane_said) >= _CACHE_MAX:
-            self._lane_said = {}
-        self._lane_said[cid] = (other, why)
-        logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
-                    other[:8], why)
-
     def _lane_ahead_holding(self, cid: str, ahead: list) -> list:
         """The cards of `ahead` that hold this one although they only wait.
         One that could merely not be compared (`merge_overlap.CERTAIN`) holds
         nobody: whichever goes first, the other brings the main line in and is
-        compared with it before it lands. After `PASSED_SECONDS` of waiting it
-        is passed no more, so a big card always gets its turn."""
+        compared with it before it lands. Never passed: one placed by hand, one
+        this card waits for, and one that has waited `PASSED_SECONDS`. (The
+        line's order may still put a later card ahead of it, until
+        `merge_order.DAY_SECONDS`.)"""
         now = time.time()
+        by_hand = {i for ids in (self._merge_hand_order or {}).values()
+                   for i in ids}
+        waits_for = (self._line_facts.get(cid) or (0, 0, ()))[2]
 
         def holds(other: str) -> bool:
+            if other in by_hand or other in waits_for:
+                return True
             verdict = self._lane_relations.get((cid, other))
             if verdict is None or not verdict[0] \
                     or verdict[1] in merge_overlap.CERTAIN:
@@ -485,6 +483,16 @@ class MergeLanesMixin:
             return now - since >= PASSED_SECONDS
 
         return [other for other in ahead if holds(other)]
+
+    def _lane_say(self, cid: str, other: str, why: str) -> None:
+        """One line per change of why a card waits. Short ids only."""
+        if self._lane_said.get(cid) == (other, why):
+            return
+        if len(self._lane_said) >= _CACHE_MAX:
+            self._lane_said = {}
+        self._lane_said[cid] = (other, why)
+        logger.info("review+merge: card %s waits for %s (%s)", cid[:8],
+                    other[:8], why)
 
     # -- what is remembered about a press --
 
@@ -803,6 +811,18 @@ class MergeLanesMixin:
         return tuple(
             list(dict.fromkeys(found.findall(text)))[:_RERUNS_MOST]
             for found in (_RERUN_PASSED, _RERUN_CARD))
+
+    @staticmethod
+    def _lane_carried_sync(log_path: str) -> int:
+        """How many suites a check did not run whole, because they had passed
+        on this branch before. **Executor.**"""
+        try:
+            fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as handle:
+                return min(9, sum(1 for line in handle
+                                  if line.startswith(_CARRIED)))
+        except OSError:
+            return 0
 
     async def _lane_note_reruns(self, card: dict, passed: list,
                                 needs_card: list) -> None:

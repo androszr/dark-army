@@ -174,6 +174,7 @@ struct FleetView: View {
     @Binding var terminalsOnly: Bool
     /// Opens a lead's chat on its tab (`""` is the main one).
     var openLeads: (String) -> Void = { _ in }
+    var openDelivery: () -> Void = {}
     var openBoard: () -> Void = {}
     @ObservedObject private var presses = LookPresses.shared
     @ObservedObject private var agentPresses = AgentPresses.shared
@@ -365,7 +366,9 @@ struct FleetView: View {
         if let tab = member.leadTab {
             slice(AgentRow(facts: leadFacts(member, tab: tab, agent: found?.agent, asks: asks,
                                             now: now),
-                           opens: { openLeads(tab) }),
+                           opens: {
+                               tab == DeliveryLead.rowTab ? openDelivery() : openLeads(tab)
+                           }),
                   first: first, last: last)
         } else if let found {
             agentRow(member, agent: found.agent, category: found.category, first: first,
@@ -466,6 +469,9 @@ struct FleetView: View {
 
     private func leadFacts(_ member: AgentsRules.Member, tab: String, agent: Agent?,
                            asks: [String: String], now: Double) -> AgentRowFacts {
+        if tab == DeliveryLead.rowTab {
+            return deliveryFacts(member, agent: agent, asks: asks, now: now)
+        }
         let mission = snapshot.mission
         let extra = tab.isEmpty ? nil : mission.tabs.first { $0.id == tab }
         let found = Self.found(member.sessionId, in: snapshot)
@@ -493,6 +499,22 @@ struct FleetView: View {
                 tone: .needsYou))
     }
 
+    /// The Delivery Lead's row: how the factory is doing, unless it asks.
+    private func deliveryFacts(_ member: AgentsRules.Member, agent: Agent?,
+                               asks: [String: String], now: Double) -> AgentRowFacts {
+        let waiting = member.group == .waiting
+        let ask = waiting ? asks[member.sessionId] ?? "" : ""
+        return AgentRowFacts(
+            title: DeliveryLead.title,
+            detail: ask.isEmpty ? DeliveryLead.detail(snapshot.factory) : ask,
+            face: agent.map { Cast.character(for: $0) }
+                ?? Cast.character(forNickname: DeliveryLead.title),
+            state: waiting ? .needsYou : (member.bucket == "running" ? .working : .quiet),
+            end: AgentsRules.EndWord(
+                words: waiting ? AskRules.waited(since: member.waitingSince, now: now) : "",
+                tone: .needsYou))
+    }
+
     // MARK: - the roster
 
     /// Every agent row and every lead, grouped by `AgentsRules`.
@@ -506,9 +528,13 @@ struct FleetView: View {
         var leads: [AgentsRules.Lead] = []
         if mission.available {
             leads.append(AgentsRules.Lead(tab: "", sessionId: mission.sessionId))
-            leads += mission.tabs.map {
+            leads += mission.tabs.filter { !$0.delivery }.map {
                 AgentsRules.Lead(tab: $0.id, sessionId: $0.sessionId, chief: $0.chief)
             }
+            // Always there and always last: its page is where it is started.
+            leads.append(AgentsRules.Lead(
+                tab: DeliveryLead.rowTab,
+                sessionId: mission.tabs.first { $0.delivery }?.sessionId ?? ""))
         }
         // A lead's own row is off `rows` while it waits or rests, so its facts
         // are read off the buckets.

@@ -504,7 +504,10 @@ async def _answered(d, store, repo, monkeypatch, answer, sid="rm-r", **kw):
     ok, detail = await d.review_merge_card(card["id"])
     assert ok, detail
     d._consults[card["id"]]["session_id"] = sid
-    _, detail = await d.answer_card_by_session(sid, answer)
+    for _ in range(merges.REVIEW_FORM_TRIES + 1):
+        _, detail = await d.answer_card_by_session(sid, answer)
+        if not merges.answer_unusable(answer):
+            break
     assert detail == "answered"
     return card, opened, closed
 

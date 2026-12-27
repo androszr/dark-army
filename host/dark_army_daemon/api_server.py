@@ -380,7 +380,7 @@ _OMITTABLE_SECTIONS = (
     "board", "enrollment", "devices", "inbox", "security", "mission",
     "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
-    "magpie", "model_router", "local_split",
+    "magpie", "model_router", "local_split", "factory",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -767,7 +767,8 @@ class _Request:
 
 BOT_NEVER_REFUSAL = ("the bot may not decide an outcome or start a terminal "
                      "with no card — that is a person's press")
-BOT_CHIEF_REFUSAL = "the bot may not type into the Chief Agent's session"
+BOT_CHIEF_REFUSAL = ("the bot may not type into the Chief Agent's or the "
+                     "Delivery Lead's session")
 BOT_CHANGE_REQUEST_REFUSAL = ("the bot may not say what should change on a card "
                               "— those words are a person's")
 
@@ -1169,6 +1170,11 @@ class ApiServer:
             # stated, never inferred; no handle, path or run id rides here.
             "maintenance": self._daemon.maintenance_snapshot()
             if hasattr(self._daemon, "maintenance_snapshot") else {},
+            # How work flows and the Delivery Lead's fixes
+            # (docs/delivery-lead.md): words and counts, no clock, path,
+            # commit or session id.
+            "factory": self._daemon.factory_snapshot()
+            if hasattr(self._daemon, "factory_snapshot") else {},
             # Magpie on the phone: the switch, whether Magpie was found, the
             # last sends and asks. No path of any kind rides here
             # (docs/phone-contract.md, Magpie).
@@ -3182,6 +3188,7 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
+                       "delivery_open",
                        "chief_ask_dismiss", "chief_queue_answer",
                        "chief_queue_snooze")
 
@@ -3307,6 +3314,10 @@ class ApiServer:
             # The rail's Chief Agent tile and the phone's Chief Agent tab: no
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
+        elif action == "delivery_open":
+            # The Delivery Lead's row on the Mac and the phone: no payload
+            # field is read; at most one, found alive or opened.
+            ok, detail = await self._daemon.open_mission_tab(delivery=True)
         elif action == "chief_ask_dismiss":
             # The Chief Agent's Actions tab: Dismiss, or an answer the panel
             # typed itself. Loopback desk token only (not on LAN_ACTIONS or
@@ -5077,6 +5088,9 @@ class ApiServer:
         # read, at most one alive, found alive or opened. The phone's Chief Agent tab
         # opens him. No parenthesis in this block.
         "chief_open",
+        # The Delivery Lead's row: chief_open's reach, no field read, at most
+        # one alive. What it says is read there, never answered there.
+        "delivery_open",
         # Answering a queued question from the paired phone: an option, a
         # typed line or a whole group answered with its recommended choice.
         # A person's decision, on the lease like every write and absent from
@@ -5406,6 +5420,9 @@ class ApiServer:
         # to from the train. mission_tab_open's reach, no field read, at most
         # one alive. No parenthesis in this block.
         "chief_open",
+        # Away as well as at home, and its own decision: the Delivery Lead's
+        # row opens the one conversation the person only reads.
+        "delivery_open",
         # Away as well as at home, and its own decision: the answer to a
         # queued question is the one an agent waits on, and the person who
         # answers it on the train expects it to land. One answer by id, the
@@ -5560,6 +5577,8 @@ class ApiServer:
         "autopilot_fix",
         # Opening the Chief Agent, who starts cards, is the person's call.
         "chief_open",
+        # So is opening the Delivery Lead, who changes Dark Army itself.
+        "delivery_open",
         # An answer to a queued question is a person's decision.
         "chief_queue_answer",
         # So is putting a blocking question out of sight.
@@ -5967,9 +5986,12 @@ class ApiServer:
         if action == "chief_queue_snooze":
             return self._chief_queue_snooze_run(payload, "phone")
         if action in ("mission_tab_open", "mission_tab_close",
-                      "mission_tab_rename", "chief_open"):
+                      "mission_tab_rename", "chief_open", "delivery_open"):
             # The panel route's own handler: `tab` is the field read, and
             # `name` for a rename.
+            if action == "delivery_open":
+                self._daemon.track_event("delivery_opened",
+                                         {"surface": "phone"})
             return await self._mission(action, _PayloadOnly(payload))
         if action == "spawn_terminal":
             root = payload.get("root")
@@ -9552,6 +9574,11 @@ class ApiServer:
         return (200 if ok else 409), "application/json", body
 
     async def _reply(self, session_id: str, text: str):
+        check = getattr(self._daemon, "delivery_reply_refusal", None)
+        refusal = check(session_id) if check else ""
+        if isinstance(refusal, str) and refusal:
+            return 409, "application/json", json.dumps(
+                {"ok": False, "detail": refusal}).encode()
         with steering.from_door():
             ok, detail = await self._daemon.reply_to_session(session_id, text)
         if ok or detail in self._LEFT_ON_THE_LINE:

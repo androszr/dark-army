@@ -1326,6 +1326,18 @@ list and the body are the sealed `plans` / `plan` reads
 (`docs/sealed-reads-contract.md`), relay first when away. Pinned by
 `host/tests/test_phone_plans.py`.
 
+## The Delivery Lead is read, never written to
+
+A **Delivery Lead** row stands last among the Leads in Agents, open or not, and
+under *Waiting for you* while it asks (`FleetView.swift`, `DeliveryLeadView.swift`),
+its second line the slowest step of the work. It opens the Delivery Lead's own
+page: the `factory` section's steps and newest fixes in the Mac's own words,
+then its conversation (`CommChatView`), and where a message field would stand,
+**Ask the Chief Agent**, which goes to his tab. Opening the page posts
+`delivery_open`. `reply` and typing are refused by the daemon as well
+(`docs/delivery-lead.md`). Its tab is never one of the leads' pages. Pinned by
+`ios/BobPhoneTests/DeliveryLeadTests.swift`.
+
 ## The Comm tab talks to Lead Agents
 
 **The leads' chat** (`CommView.swift`, reached from that lead's own row on
@@ -1362,6 +1374,11 @@ of its own above the chat); a permission or the keyboard no longer scrolls, and 
 over the chat says `↓ Newest`, `↓ n new` or `↓ Needs your OK`
 (`ChatHoldsStillTests`). On iOS 18 and later the scroll geometry says where the
 reader is (`CommChat.bottomStep`); iOS 17 keeps the foot row's signal.
+That arrival is only the quick way: once no finger or fling moves the chat,
+where it rests decides (`CommChat.restsAtEnd`, `ChatPlaceKeeper.confirmRest`),
+so a reader at the end, or whose own last move reached it, has no button and is
+taken on to whatever landed in that moment. With a finger down at the very end,
+a message landing below, or the oldest row leaving above for it, moves no word.
 On iOS 18 and later every row of the drawn window is drawn (`ChatStack`), since
 a lazy column guesses the height of unbuilt rows and can leave the chat empty;
 iOS 17 keeps the lazy one.

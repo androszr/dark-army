@@ -1113,6 +1113,20 @@ def handoff_argv(argv, session_id: str) -> list:
     return [out[0], "--session-id", str(session_id), *out[1:]]
 
 
+def continue_argv(argv, session_id: str) -> Optional[list]:
+    """A Claude launch's `argv` continuing an ended session under its own id,
+    the prompt still last; None unless the id is a canonical UUID, the shape
+    that stops it being read as a flag."""
+    out = [str(a) for a in argv]
+    try:
+        sid = str(uuid.UUID(str(session_id or "")))
+    except ValueError:
+        return None
+    if sid != session_id or len(out) < 2:
+        return None
+    return [out[0], "--resume", sid, *out[1:]]
+
+
 def account_argv(argv, config_dir: str) -> list:
     """`argv` led by `/usr/bin/env CLAUDE_CONFIG_DIR=<config_dir>`, so the
     session runs on another Claude account's folder; the same list for `""`
@@ -2449,7 +2463,18 @@ LANDING_TEST_ORDERS = (
     "(`SCRATCH=<that folder> bash .claude/skills/buildidea/gate.sh run "
     "swift-targeted 1 -- <Class>…`, or `phone-targeted`). Commit after that "
     "and only the tests covering the new commit run again. "
-    "A test you could not run is a STOP. ")
+    "A test the queue or a used-up allowance kept you from running is no "
+    "STOP: name it in your answer; the merge's own check runs every test "
+    "the change can affect. ")
+
+#: A red test is the reviewer's to repair, whoever broke it: a STOP sends the
+#: card back to a person and to the end of the work already done.
+REVIEW_REPAIR_ORDERS = (
+    "Finish what you started: a red test, a build that fails or a conflict is "
+    "yours to repair on the card branch, also one that is red on the main "
+    "line already (repair its cause, never the test's meaning, and never by "
+    "skipping it). STOP is only for a choice that is a person's to make, or "
+    "for a fault that three different repairs did not cure; say which. ")
 
 
 def review_merge_prompt(card: dict, *, branch: str, trunk: str,
@@ -2491,14 +2516,16 @@ def review_merge_prompt(card: dict, *, branch: str, trunk: str,
     answer = (
         "Commit the fixes on the card branch with real messages and leave "
         "the folder clean. "
-        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS) +
+        + (LANDING_TEST_ORDERS if landing_runs_all else REVIEW_TEST_ORDERS)
+        + REVIEW_REPAIR_ORDERS +
         "When the project's packages are missing from this folder, restore them "
         "first, exactly as its lockfile pins them — `pnpm install "
         "--frozen-lockfile`, `npm ci`, `uv sync --frozen` or the project's "
         "own equivalent, through `npx --yes <manager>@<version>` when the "
         "package manager itself is not on PATH. Restoring the locked set is "
-        "expected; adding, removing or upgrading a package is not. A test "
-        "you could not run is a STOP, never a SHIP. "
+        "expected; adding, removing or upgrading a package is not. "
+        + ("" if landing_runs_all else
+           "A test you could not run is a STOP, never a SHIP. ") +
         f"Answer once, through {CONSULT_ANSWER_TOOL}: the first line "
         "of your answer must be `VERDICT: SHIP` (everything fixed, tests "
         "pass, ready to merge) or `VERDICT: STOP — <the reason in a few "

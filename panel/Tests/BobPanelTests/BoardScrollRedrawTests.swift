@@ -185,9 +185,11 @@ final class BoardScrollRedrawTests: XCTestCase {
         #if DEBUG
         // Only tiles brought into view drew — each at most once per entry.
         // With the per-disappearance republish every tile on screen redrew
-        // on every step, several hundred bodies for this scroll.
+        // on every step, far over a thousand bodies for this scroll. The
+        // limit is the 120 cards, once down and once back, whatever a tile's
+        // height: shorter tiles bring more of them into the same scroll.
         XCTAssertGreaterThan(BoardCardView.bodyEvaluations, 0, "the scroll brought tiles in")
-        XCTAssertLessThan(BoardCardView.bodyEvaluations, 120,
+        XCTAssertLessThanOrEqual(BoardCardView.bodyEvaluations, 2 * 120,
                           "tiles redrew beyond the ones the scroll brought into view")
         #endif
     }

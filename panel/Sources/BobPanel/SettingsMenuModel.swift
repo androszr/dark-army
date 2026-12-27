@@ -376,6 +376,7 @@ enum SettingsMenuModel {
         "set_board_dispatch",
         "set_chief_rebuilds",
         "set_fast_track",
+        "set_factory_fixes",
         "set_board_autostart",
         "set_model_router",
         "set_launch_accounts_enabled",
@@ -540,6 +541,16 @@ enum SettingsMenuModel {
                 + "run, with no Review & merge. Dark Army decides what is "
                 + "small, runs the tests and has a second agent read it first. "
                 + "Nothing is pushed. Only you can change this."))
+
+        out.append(toggle(
+            "Delivery Lead: puts its own fixes on main",
+            action: "set_factory_fixes", isOn: s.factoryFixes,
+            tooltip: "The Delivery Lead may build small repairs that shorten "
+                + "waits, with no card and no Review & merge: one at a time, "
+                + "three tries a day. Every test runs and a second agent reads "
+                + "it first. Nothing is pushed, and each one can be taken "
+                + "back. Off, it only watches and proposes, though it may "
+                + "still run tests on this Mac. Only you can change this."))
 
         out.append(submenu(
             "Pipeline", id: "submenu:pipeline",
