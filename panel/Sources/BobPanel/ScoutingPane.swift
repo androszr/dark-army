@@ -28,6 +28,10 @@ struct ScoutingPane: View {
                                  loading: page.loading,
                                  onRefresh: onRefresh, onBoard: onBoard,
                                  boardTitle: boardTitle)
+                if page.list.scout.supported {
+                    ScoutDayStrip(day: page.list.scout, working: page.working,
+                                  set: { setScout($0, $1) })
+                }
                 addLine
                 if !page.list.available && page.listed {
                     Text(page.list.detail.isEmpty
@@ -56,7 +60,11 @@ struct ScoutingPane: View {
         .background(Theme.bg)
         .task(id: loadKey) { await keepReading() }
         // Entering the page folds every scouted page again.
-        .onAppear { page.openSources = [] }
+        .onAppear {
+            page.openSources = []
+            page.dayShown = false
+            page.showNewestDay()
+        }
     }
 
     // MARK: reading
@@ -79,6 +87,18 @@ struct ScoutingPane: View {
         guard let fetched else { return }
         page.readAt = Date()
         page.apply(list: fetched)
+        page.showNewestDay()
+    }
+
+    private func setScout(_ field: String, _ value: Any) {
+        guard !page.working else { return }
+        page.working = true
+        Task { @MainActor in
+            let result = await client.scoutSet(field, value)
+            page.working = false
+            if !result.ok { page.words = result.detail }
+            onRefresh()
+        }
     }
 
     // MARK: the add line
@@ -86,7 +106,7 @@ struct ScoutingPane: View {
     private var addLine: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                TextField("Paste an article link", text: $page.link)
+                TextField("Paste a link: article, video or repository", text: $page.link)
                     .textFieldStyle(.plain)
                     .font(Theme.mono(12))
                     .foregroundStyle(Theme.text)
@@ -354,6 +374,11 @@ struct ScoutingPane: View {
                 Text(String(format: "%02d", idea.rank))
                     .font(Theme.mono(11, weight: .semibold))
                     .foregroundStyle(Theme.faint)
+                if idea.bar == "must" {
+                    Text("MUST-STEAL")
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
                 Text(ScoutingRules.priorityWord(idea.priority))
                     .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(idea.priority == "high" ? Theme.amber : Theme.muted)
@@ -398,7 +423,55 @@ struct ScoutingPane: View {
                 .clickable()
                 .accessibilityHint("Opens the card")
             }
+            if idea.state == "open" { ideaVerbs(idea) }
             disclosure(idea)
+        }
+    }
+
+    /// One idea's own presses, without ticking it first.
+    private func ideaVerbs(_ idea: ScoutingIdea) -> some View {
+        HStack(spacing: 8) {
+            Button("Write the plan") { decide(idea, plan: true) }
+                .buttonStyle(AlarmOutline(color: Theme.accent))
+                .disabled(page.working)
+                .clickable()
+                .reportsKeyboardFocus()
+                .accessibilityLabel("Write the plan for \(idea.title)")
+            Button("Not for us") { decide(idea, plan: false) }
+                .buttonStyle(AlarmOutline(variant: .quiet))
+                .disabled(page.working)
+                .clickable()
+                .reportsKeyboardFocus()
+                .accessibilityLabel("Not for us: \(idea.title)")
+            if let link = Self.sourceLink(idea.url) {
+                Button("Source ↗") { NSWorkspace.shared.open(link) }
+                    .buttonStyle(AlarmOutline(variant: .quiet))
+                    .clickable()
+                    .reportsKeyboardFocus()
+                    .accessibilityLabel("Open the source: \(idea.sourceTitle)")
+            }
+        }
+    }
+
+    private func decide(_ idea: ScoutingIdea, plan: Bool) {
+        guard !page.working else { return }
+        page.armed = nil
+        page.armedSource = nil
+        page.working = true
+        Task { @MainActor in
+            let reply = plan ? await client.scoutingPlan(keys: idea.key)
+                             : await client.scoutingDelete(keys: idea.key)
+            page.working = false
+            if !reply.ok {
+                page.words = reply.detail
+            } else if !plan {
+                page.words = "Dropped: \(idea.title)"
+            } else {
+                page.words = reply.refineOk
+                    ? "Writing the plan for \(idea.title). It lands in Backlog."
+                    : (reply.detail.isEmpty ? "Filed in Prep." : reply.detail)
+            }
+            onRefresh()
         }
     }
 

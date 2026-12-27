@@ -43,7 +43,7 @@ async def test_plus_opens_a_second_terminal_and_the_snapshot_lists_it(
         assert [t["id"] for t in snap["tabs"]] == [tab]
         assert all(set(t) == {"id", "session_id", "alive", "opened_at",
                               "name", "local_model", "support", "chief",
-                              "delivery", "message_queue"}
+                              "delivery", "scout", "message_queue"}
                    for t in snap["tabs"])
         assert snap["tabs"][0]["name"] == "" and snap["main_name"] == ""
         assert not any(k in snap for k in FORBIDDEN)

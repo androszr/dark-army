@@ -2,12 +2,12 @@ import XCTest
 @testable import BobPanel
 
 final class WindowPlaceTests: XCTestCase {
-    func testTheEightViewsHaveTheNumbersOneToEight() {
-        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...8))
+    func testTheSevenViewsHaveTheNumbersOneToSeven() {
+        XCTAssertEqual(WindowPlace.views.compactMap(\.number), Array(1...7))
         XCTAssertTrue(WindowPlace.agents.allSatisfy { $0.number == nil })
         XCTAssertEqual(WindowPlace.views.map(\.title),
                        ["Dashboard", "Board", "Terminals", "Library",
-                        "Autopilot", "Scouting", "History", "Agents"])
+                        "Autopilot", "History", "Agents"])
         XCTAssertEqual(WindowPlace.sidebarTop.map(\.title),
                        ["Dashboard", "Board", "Agents", "Terminals", "Library"])
     }
@@ -104,13 +104,13 @@ final class WindowPlaceTests: XCTestCase {
             Row(place: .terminals, terminals: true),
             Row(place: .library, page: .reports),
             Row(place: .autopilot, page: .autopilot),
-            Row(place: .scouting, page: .scouting),
             Row(place: .history, page: .history),
             Row(place: .sessions),
             Row(place: .chief, terminals: true, mission: true),
             Row(place: .delivery, terminals: true, mission: true),
             Row(place: .leads, terminals: true, mission: true),
             Row(place: .support, terminals: true, mission: true),
+            Row(place: .scout, terminals: true, mission: true),
         ]
         XCTAssertEqual(Set(rows.map(\.place)), Set(WindowPlace.allCases))
         for row in rows {

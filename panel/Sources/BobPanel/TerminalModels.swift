@@ -191,6 +191,8 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The rail's **Chief Agent** tab (`chief.py`) — one at most; false
     /// from an older Mac.
     var chief = false
+    /// Scout's tab (`scout_agent.py`), one at most; false from an older Mac.
+    var scout = false
     /// What waits for this tab: the Chief Agent's hand-offs in its line and
     /// the terminal's own typing lane (`mission.tabs[].message_queue`); nil
     /// when nothing waits or from an older Mac.
@@ -199,7 +201,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     var delivery = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief, delivery
+        case id, alive, name, support, chief, delivery, scout
         case messageQueue = "message_queue"
         case sessionId = "session_id"
         case openedAt = "opened_at"
@@ -208,7 +210,9 @@ struct MissionTab: Decodable, Equatable, Identifiable {
 
     init(id: String = "", sessionId: String = "", alive: Bool = false,
          openedAt: Double = 0, name: String = "", localModel: String = "",
-         support: Bool = false, chief: Bool = false, delivery: Bool = false) {
+         support: Bool = false, chief: Bool = false, delivery: Bool = false,
+         scout: Bool = false) {
+        self.scout = scout
         self.localModel = localModel
         self.support = support
         self.chief = chief
@@ -229,6 +233,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
+        scout = (try? c.decodeIfPresent(Bool.self, forKey: .scout)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
         delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
         messageQueue = c.maybe(.messageQueue)
