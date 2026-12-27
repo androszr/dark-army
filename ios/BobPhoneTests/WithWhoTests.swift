@@ -15,7 +15,13 @@ final class WithWhoTests: XCTestCase {
 
     func testAbsentOrWronglyTypedDecodesEmpty() throws {
         XCTAssertEqual(try agent(#"{"session_id": "s"}"#).withWho, "")
-        XCTAssertEqual(try agent(#"{"session_id": "s", "with_who": 7}"#).withWho, "")
+        let wrong = try agent(#"{"session_id": "s", "with_who": 7, "your_turn": 7}"#)
+        XCTAssertEqual(wrong.withWho, "")
+        XCTAssertFalse(wrong.yourTurn)
+        let turn = try agent(#"{"session_id": "s", "your_turn": true}"#)
+        XCTAssertEqual(PhoneAgentFacts.head(agent: turn, category: .sleeping), "Your turn")
+        XCTAssertEqual(PhoneAgentFacts.head(agent: wrong, category: .sleeping),
+                       "Idle in the editor")
     }
 
     func testTheWords() {

@@ -202,7 +202,8 @@ enum AgentsRules {
     /// The words at a row's end. `waited` and `running` are already said
     /// (`AskRules.waited`), `left` is `timeLeft`'s.
     static func endWord(group: Group, bucket: String, finishWord: String,
-                        waited: String, left: String, running: String) -> EndWord {
+                        waited: String, left: String, running: String,
+                        yourTurn: Bool = false) -> EndWord {
         switch group {
         case .waiting: return EndWord(words: waited, tone: .needsYou)
         case .working: return EndWord(words: left.isEmpty ? running : left)
@@ -211,7 +212,7 @@ enum AgentsRules {
             if bucket == "abandoned" {
                 return EndWord(words: "Stopped unexpectedly", tone: .warning)
             }
-            return EndWord(words: "")
+            return EndWord(words: yourTurn && bucket == "sleeping" ? "Your turn" : "")
         case .leads: return EndWord(words: "")
         }
     }

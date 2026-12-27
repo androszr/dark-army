@@ -1177,6 +1177,32 @@ def test_the_number_names_the_kinds():
     assert chief.waiting_line([{"ready": "plan"}, {}, {}]) == (
         "3 decisions wait for you: 1 plan, 2 questions. "
         "Type /waiting to answer.")
+    # What is open on screen is said beside it, and alone.
+    assert chief.waiting_line([], 1) == (
+        "1 permission prompt waits for you: answer it on the Mac or phone.")
+    assert chief.waiting_line([], 2, 1) == (
+        "2 permission prompts and 1 question on screen wait for you: "
+        "answer them on the Mac or phone.")
+    assert chief.waiting_line([{}], 0, 1) == (
+        "1 decision waits for you: 1 question. Type /waiting to answer. "
+        "Also 1 question on screen: answer it on the Mac or phone.")
+
+
+def test_open_asks_counts_what_only_the_person_can_answer(daemon, monkeypatch):
+    d, _store = daemon
+    monkeypatch.setattr(d, "_chief_session_id", lambda: "bob")
+    monkeypatch.setattr(d, "_permission_snapshot", lambda: [
+        {"session_id": "p1", "request_id": "r1"},
+        {"session_id": "lead", "request_id": "r2"}])
+    d._agents_snapshot_cache = {"waiting": [
+        {"session_id": sid, "waiting_reason": why, **more}
+        for sid, why, more in (
+            ("p1", "question", {}),            # its prompt is counted already
+            ("q1", "question", {}),
+            ("q2", "question", {"with_who": "Lead Agents"}),
+            ("bob", "question", {}),
+            ("t1", "turn", {}))]}
+    assert d.open_asks_for_person() == (2, 1)
 
 
 @pytest.mark.asyncio

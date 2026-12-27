@@ -352,14 +352,15 @@ struct BoardSelectView: View {
             }
         } label: {
             BoardTile(facts: BoardTileFacts(
-                title: card.title, project: card.project,
-                reading: client.boardReading(card), stage: stage,
+                card: card, reading: client.boardReading(card), stage: stage,
                 note: why, leaving: client.cardLeaving(card.id), tick: tick))
                 .opacity(tick == .barred ? 0.55 : 1)
         }
         .buttonStyle(.plain)
         .disabled(tick == .barred || client.cardLeaving(card.id))
-        .accessibilityLabel(card.title.isEmpty ? "untitled" : card.title)
+        .accessibilityLabel([card.title.isEmpty ? "untitled" : card.title,
+                             card.scoreSpoken].filter { !$0.isEmpty }
+                                .joined(separator: ", "))
         .accessibilityValue(tick == .ticked ? "chosen"
                             : (tick == .open ? "not chosen" : "cannot be chosen"))
         .accessibilityHint(why)

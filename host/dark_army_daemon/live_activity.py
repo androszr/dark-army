@@ -256,10 +256,11 @@ def queue_fields(items) -> dict:
     return out
 
 
-def fleet_state(counts, figures, face, queue=None) -> dict:
+def fleet_state(counts, figures, face, queue=None, needs_you=None) -> dict:
     """One shape-2 content state: the face, the three counts, the figures.
 
-    Exactly `STATE_KEYS`. ``needs_you`` is ``counts["attention"]`` and
+    Exactly `STATE_KEYS`. ``needs_you`` is the one need-you number the
+    caller hands in, else ``counts["attention"]``, and
     ``standing_by`` is ``counts["idle"]``. ``cost_usd`` is the figure
     rounded to the cent **only when it is not None** — the key is absent
     otherwise, never ``0``. ``tokens_k`` likewise, and the two per-hour
@@ -280,7 +281,8 @@ def fleet_state(counts, figures, face, queue=None) -> dict:
         "session_id": str(base.get("session_id") or ""),
         "run_id": str(base.get("run_id") or ""),
         "working": _as_int(counts.get("working")),
-        "needs_you": _as_int(counts.get("attention")),
+        "needs_you": _as_int(
+            counts.get("attention") if needs_you is None else needs_you),
         "standing_by": _as_int(counts.get("idle")),
     }
     request_id = str(base.get("request_id") or "")
@@ -464,8 +466,25 @@ def shown_sessions(snapshot: dict, prompts: dict, notified=None,
     return shown
 
 
-def waiters(snapshot: dict, prompts: dict, notified=None,
-            cards=None, review_runs=None, acks=None) -> list[dict]:
+#: `waiting_reason` values that are a person's business on a staff row too.
+_ASKED_REASONS = frozenset({"question", "failure"})
+
+
+def is_staff(row: dict, staff) -> bool:
+    """The Chief Agent, a Lead or Support: the origin stamp or a known id."""
+    return (str(row.get("origin_by") or "") == "mission"
+            or str(row.get("session_id") or "") in staff)
+
+
+def asked(row: dict) -> bool:
+    """A question on screen or a failed turn: what a staff row must have to
+    be anybody's business (the apps' `Agent.asked`)."""
+    return (bool(inbox_ack.question_material(inbox_ack.question_list(row)))
+            or str(row.get("waiting_reason") or "") in _ASKED_REASONS)
+
+
+def waiters(snapshot: dict, prompts: dict, notified=None, cards=None,
+            review_runs=None, acks=None, staff=None) -> list[dict]:
     """The whole of Needs you's session half, in the phone's order; `subject`
     is its head.
 
@@ -482,7 +501,9 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
     its ``run_id`` (see the module docstring). ``acks`` — the ack store's
     rows — drops every session the person dismissed, `shown_sessions`' rule,
     so an Acknowledge takes the face off the Live Activity as it takes the
-    row off the phone's list; absent, nothing is dropped.
+    row off the phone's list; absent, nothing is dropped. ``staff`` — the
+    staff session ids — drops a staff row that asked nothing, as the
+    need-you number does (`needs_you.admits`); absent, none is dropped.
     """
     snapshot = snapshot or {}
     prompts = prompts or {}
@@ -509,6 +530,9 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
             live_rows[sid] = row
             has_prompt = bool(prompts.get(sid))
             if sid not in listed:
+                continue
+            if (staff is not None and is_staff(row, staff)
+                    and not has_prompt and not asked(row)):
                 continue
             if has_prompt or _has_question(row):
                 held.add(sid)
@@ -621,8 +645,8 @@ def waiters(snapshot: dict, prompts: dict, notified=None,
     return [item[3] for item in sorted(candidates, key=lambda item: item[:3])]
 
 
-def subject(snapshot: dict, prompts: dict, notified=None,
-            cards=None, review_runs=None, acks=None) -> dict | None:
+def subject(snapshot: dict, prompts: dict, notified=None, cards=None,
+            review_runs=None, acks=None, staff=None) -> dict | None:
     """The top session waiter, or ``None`` when nobody needs a person.
 
     ``snapshot`` is the published agents snapshot (bucket name → rows);
@@ -634,23 +658,25 @@ def subject(snapshot: dict, prompts: dict, notified=None,
     Returns ``{"session_id", "nickname", "name", "kind", "idle_seconds",
     "quiet_since"}`` — the row's own figures, re-derived from nothing.
     """
-    ranked = waiters(snapshot, prompts, notified, cards, review_runs, acks)
+    ranked = waiters(snapshot, prompts, notified, cards, review_runs, acks,
+                     staff)
     return ranked[0] if ranked else None
 
 
-def fleet_face(snapshot: dict, prompts: dict, notified=None,
-               cards=None, review_runs=None, acks=None) -> dict | None:
+def fleet_face(snapshot: dict, prompts: dict, notified=None, cards=None,
+               review_runs=None, acks=None, staff=None) -> dict | None:
     """The face on the fleet card (shape 2): `subject`, else the head of the
     published ``waiting`` bucket as an ``attention`` face.
 
-    The fleet card's "need you" number is `_activity_counts()["attention"]`
-    — every waiting row — while `subject` skips a waiter whose Needs-you
-    entry is a board card (a hand-check due, a card needing you). Without
+    The fleet card's "need you" number is the one need-you number
+    (`needs_you.compose`), which counts a board card's entry, while `subject`
+    skips a waiter whose entry is that card. Without
     this fallback the card read "1 need you" with no face at all. The
     face-only card (shape 1) keeps `subject` alone; the phone's
     `NeedsYouActivityRule.fleetState` restates this rule.
     """
-    head = subject(snapshot, prompts, notified, cards, review_runs, acks)
+    head = subject(snapshot, prompts, notified, cards, review_runs, acks,
+                   staff)
     if head is not None:
         return head
     shown = (shown_sessions(snapshot or {}, prompts or {}, notified, cards, acks)
@@ -664,6 +690,8 @@ def fleet_face(snapshot: dict, prompts: dict, notified=None,
         if shown is not None and sid not in shown \
                 and sid in listed_sessions(snapshot or {}, prompts or {}, notified):
             # Dismissed by the person: no face, as on the phone's list.
+            continue
+        if staff is not None and is_staff(row, staff) and not asked(row):
             continue
         try:
             idle = float(row.get("idle_seconds") or 0.0)

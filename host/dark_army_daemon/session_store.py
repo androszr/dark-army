@@ -21,10 +21,11 @@ from .paths import SESSIONS_PATH, STATE_DIR, atomic_write_json, ensure_state_dir
 
 logger = logging.getLogger("dark-army")
 
-#: Keys that mean nothing once the writing process is gone. The first is
-#: never written; all three are dropped from an older file on read.
-_PROCESS_ONLY = ("last_event_monotonic",)
-_DROPPED_ON_READ = ("pid", "last_event_monotonic", "async_park_at")
+#: Keys that mean nothing once the writing process is gone. The first line
+#: is never written; all are dropped from an older file on read.
+_PROCESS_ONLY = ("last_event_monotonic", "wait_stood_monotonic")
+_DROPPED_ON_READ = ("pid", "last_event_monotonic", "wait_stood_monotonic",
+                    "async_park_at")
 
 _UNREADABLE = (FileNotFoundError, json.JSONDecodeError, OSError, ValueError)
 

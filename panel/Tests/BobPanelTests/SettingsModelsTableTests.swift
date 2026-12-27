@@ -351,8 +351,7 @@ final class SettingsModelsTableTests: XCTestCase {
     }
 
     /// Every assistant's column fits the page at the window's floor and at
-    /// its first size, the Models page and the Projects page alike (the
-    /// project's table is drawn at the page's width, under both panes).
+    /// its first size, the Models page and a project's page alike.
     func testTheTableFitsThePageAtTheFloorAndTheFirstSize() {
         let columns = DaemonClient.AgentModels.providers.count
         let needed = SettingsModelsGridMetrics.minimumWidth(columns: columns)
@@ -362,14 +361,5 @@ final class SettingsModelsTableTests: XCTestCase {
         }
         XCTAssertEqual(SettingsWindowMetrics.pageContentWidth(windowWidth: 820), 535)
         XCTAssertEqual(needed, 434)
-    }
-
-    /// Why the project's table is not in the detail pane: beside the list,
-    /// the pane is narrower than the table's floor at the smallest size.
-    func testTheDetailPaneBesideTheListIsTooNarrowForTheTable() {
-        let needed = SettingsModelsGridMetrics.minimumWidth(
-            columns: DaemonClient.AgentModels.providers.count)
-        XCTAssertLessThan(SettingsModelsGridMetrics.projectDetailWidth(
-            windowWidth: SettingsWindowMetrics.minWidth), needed)
     }
 }

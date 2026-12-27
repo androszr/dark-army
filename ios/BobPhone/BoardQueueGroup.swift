@@ -224,6 +224,7 @@ struct PhoneQueueGroup: View {
         var spoken = BoardQueueLine.spoken(place: place, ready: ready,
                                            title: title, wait: card.queueWait)
         let calls = client.boardReading(card)
+        if !card.scoreSpoken.isEmpty { spoken += ", " + card.scoreSpoken }
         if !card.tool.isEmpty { spoken += ", " + PhoneProviderMark.label(for: card.tool) }
         if calls.waitsOnPerson { spoken += ", " + calls.short }
         if !under.isEmpty && ready { spoken += ", " + under }
@@ -308,10 +309,9 @@ struct PhoneQueueGroup: View {
             if calls.waitsOnPerson {
                 CardStateChip(calls)
             }
-            if !under.isEmpty {
-                Text(under)
+            if !under.isEmpty || !card.scoreWords.isEmpty {
+                card.scored(under, ink: ready ? Look.muted : Look.warning)
                     .lookFont(.fine)
-                    .foregroundStyle(ready ? Look.muted : Look.warning)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -190,7 +190,9 @@ final class PhoneClient: ObservableObject {
     /// `snapshot.decisionItems`, stored.
     var decisionItems: [PhoneInboxItem] { index.decisionItems }
     /// `snapshot.needsYouCount`, off the stored list.
-    var needsYouCount: Int { index.decisionItems.count }
+    var needsYouCount: Int {
+        snapshot.needsYou.available ? snapshot.needsYou.count : index.decisionItems.count
+    }
     /// `snapshot.agents.row(session:)` in one lookup.
     func fleetRow(session: String) -> (Agent, String)? { index.rowBySession[session] }
     /// The row for a session in any bucket (`AgentDetailView.agent`'s walk).
@@ -5006,7 +5008,7 @@ final class PhoneClient: ObservableObject {
         }
         let counts = snapshot.board.counts
         let summary = FleetSummary(
-            needsYou: snapshot.counts.attention,
+            needsYou: snapshot.glanceNeedsYou,
             working: snapshot.counts.workingWithHelpers,
             todo: (counts["prep"] ?? 0) + (counts["backlog"] ?? 0),
             generatedAt: Date().timeIntervalSince1970,

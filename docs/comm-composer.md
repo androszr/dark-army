@@ -299,7 +299,8 @@ clock under the pointer as the bubble does.
 (`TalkRules.pillOrigin`, 6 pt below the bar, clamped to the screen): the face
 and name of the one spoken to, ×, the first four lines or 320 characters cut
 at a word, and one button. It reads **Open the chat** (`.panelOpenComm`, which
-shows the window and opens his or Lead Agents' chat; it never toggles), or,
+shows the window and opens his chat or the main Lead's, where the words
+went, whichever tab was chosen last; it never toggles), or,
 when he is asking, **Answer the Chief Agent** / **Answer Lead Agents**,
 outlined. It fades after `readingSeconds` (6 s plus 1 s per 40 characters, at
 most 30), paused under the pointer. **Escape** is registered as a global

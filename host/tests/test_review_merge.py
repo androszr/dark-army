@@ -206,7 +206,21 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch):
     ok, _ = await d.review_merge_card(card["id"])
     assert ok
     d._consults[card["id"]]["session_id"] = "rm-2"
+    d._session_states["rm-2"] = {"state": "working", "last_event": 0,
+                                 "prompted": True}
+    stop = {"event": "add", "hook": "Stop", "session_id": "rm-2",
+            "message": "Waiting for input"}
+    assert d._card_verdict("rm-2", stop) == ("", False)
     await d.answer_card_by_session("rm-2", "VERDICT: STOP — it is unsafe\n\nx")
+    # Its verdict is on the card, so its own terminal asks nobody ...
+    assert d._card_verdict("rm-2", stop) == ("", True)
+    # ... a machine's line does not change that, and typing to it does.
+    typed = {"event": "dismiss", "hook": "UserPromptSubmit",
+             "session_id": "rm-2"}
+    await d._handle_message(dict(typed, machine_prompt=True))
+    assert d._card_verdict("rm-2", stop) == ("", True)
+    await d._handle_message(typed)
+    assert d._card_verdict("rm-2", stop) == ("", False)
     assert d._review_merge_pending == {}
     assert closed == []
     assert store.get(card["id"])["review_verdict"] == "stop"

@@ -20,7 +20,6 @@ from . import chief
 
 #: How many questions one `show` / `more` lists.
 PAGE = 5
-NOTHING = "No decisions wait for you."
 NO_LIST = "There is no list to answer; type /waiting again."
 NOT_NEWER = ("The person has not typed anything since the last list, so it "
              "stays as it is.")

@@ -423,7 +423,11 @@ struct PanelView: View {
     /// Everything waiting on a person, in one list and one count
     /// (`NeedsYou`): a computed property over the snapshot, nothing stored.
     private var needs: NeedsYou {
-        NeedsYou.build(rows: attentionRows,
+        NeedsYou.build(rows: NeedsYou.rows(agents: snapshot.agents,
+                                           notified: snapshot.notifications,
+                                           prompts: snapshot.permissions,
+                                           answered: actions.answered,
+                                           mission: snapshot.mission),
                        prompts: snapshot.permissions,
                        cards: snapshot.board.cards,
                        answered: actions.answered,
@@ -437,7 +441,8 @@ struct PanelView: View {
                        fleet: snapshot.agents,
                        review: snapshot.review,
                        trips: snapshot.board.mergeTrips,
-                       proposals: snapshot.settingAsks.proposals)
+                       proposals: snapshot.settingAsks.proposals,
+                       section: snapshot.needsYou)
     }
 
     /// Land the reader on the surface that can answer the entry.
@@ -450,11 +455,16 @@ struct PanelView: View {
     private func open(item: InboxItem) {
         switch item.target {
         case .session(let id):
+            // Staff have no row in the fleet: their own conversation opens.
+            if id == snapshot.mission.sessionId { return openMissionTab("") }
+            if let tab = snapshot.mission.tabs.first(where: { $0.sessionId == id }) {
+                return openMissionTab(tab.id)
+            }
             guard let row = focusableRow(id) else {
                 Trace.log("inbox — gone \(id.prefix(8))")
                 return
             }
-            show(row)
+            pressMissionRow(row)
         case .card(let id):
             // A parked decision opens the card, never the agent: the answer
             // box is on the card window (`BoardCardSheet.decisionSection`).
@@ -471,7 +481,9 @@ struct PanelView: View {
             // A card whose assistant is still in the fleet opens that agent's
             // row and its detail tabs, the card one press away; the card
             // itself only once the agent is gone (3 Oct 2026).
-            if !item.sessionId.isEmpty, let row = focusableRow(item.sessionId) {
+            // Lead Agents' own session is no card's row: the card opens.
+            if !item.sessionId.isEmpty, !isMissionSession(item.sessionId),
+               let row = focusableRow(item.sessionId) {
                 show(row)
                 return
             }
@@ -2338,10 +2350,11 @@ struct PanelView: View {
         }
     }
 
-    /// The talk bubble's **Open Comm**: Lead Agents' chat, opened and never
-    /// closed. A person's gesture, so the chat asks for the caret.
+    /// The talk bubble's **Open Comm**: the main Lead's chat, where a hold that
+    /// is not the Chief Agent's types its words (`TalkMissionReading`), opened
+    /// and never closed. A person's gesture, so the chat asks for the caret.
     private func openMissionComm() {
-        openMissionTab(MissionTabChoice.shared.selected)
+        openMissionTab("")
     }
 
     /// Turn Terminals and History to the rail's choice
@@ -2534,7 +2547,7 @@ struct PanelView: View {
     }
 
     private func openableRow(_ id: String) -> SectionRow? {
-        (liveRows + finishedRows + abandonedRows).first { $0.id == id }
+        focusableRow(id)
     }
 
     /// Close the selected agent's detail and bring the board back — the one
@@ -2730,15 +2743,21 @@ struct PanelView: View {
         guard client.visible else { return }
         guard let row = focusableRow(request.sessionId) else { return }
         appliedFocus = request.seq
-        show(row)
-        // After `show`, which stamps an Inbox press: this one is a banner's.
+        pressMissionRow(row)
+        // After the move, which stamps an Inbox press: this one is a banner's.
         PanelUsage.shared.stamp(.banner)
     }
 
-    /// Every row a focus request could name — live, finished or abandoned.
+    /// Every row a request could name — live, finished or abandoned, and the
+    /// Lead Agents rows the fleet's lists leave out. Open what it answers with
+    /// `pressMissionRow`, which sends those to their own tab.
     private func focusableRow(_ sessionId: String) -> SectionRow? {
-        (liveRows + finishedRows + abandonedRows)
-            .first { $0.agent.sessionId == sessionId }
+        if let row = (liveRows + finishedRows + abandonedRows)
+            .first(where: { $0.agent.sessionId == sessionId }) { return row }
+        guard !sessionId.isEmpty,
+              let (agent, bucket) = client.snapshot.agents.row(session: sessionId),
+              let category = Category(rawValue: bucket) else { return nil }
+        return SectionRow(agent: agent, category: category)
     }
 
     /// Put one row in front of the reader, opened, wherever it happens to live.
@@ -2769,8 +2788,8 @@ struct PanelView: View {
                                         .map { SectionRow(agent: $0, category: category) }
                                 }
                                 if targets.count == 1 {
-                                    show(targets[0])
-                                    collaborationHelper = helper
+                                    pressMissionRow(targets[0])
+                                    collaborationHelper = isMission(targets[0]) ? "" : helper
                                 }
     }
 
@@ -3192,10 +3211,11 @@ struct PanelView: View {
                     client: client,
                     needsYou: needsYou,
                     sessionCards: sessionCards,
+                    refusals: actions.refusals,
                     onPress: { tile in pressFleetTile(tile) },
                     onShowCard: { sid in showCard(session: sid) },
                     onJump: { sid in
-                        if let row = fleetRow(sid) {
+                        if let row = focusableRow(sid) {
                             jumpFromFleet(row)
                         } else {
                             Trace.log("fleet jump — gone \(sid.prefix(8))")
@@ -3235,16 +3255,12 @@ struct PanelView: View {
     /// not left to `onChange(of: selected)`: a second press on the same tile
     /// changes nothing there.
     private func openFleetRow(_ row: SectionRow) {
+        if isMission(row) {
+            pressMissionRow(row)
+            return
+        }
         show(row)
         routeTerminals(to: row.agent.id)
-    }
-
-    /// Any row a tile can name, Lead Agents' own included.
-    private func fleetRow(_ sessionId: String) -> SectionRow? {
-        if let row = focusableRow(sessionId) { return row }
-        guard let (agent, bucket) = client.snapshot.agents.row(session: sessionId),
-              let category = Category(rawValue: bucket) else { return nil }
-        return SectionRow(agent: agent, category: category)
     }
 
     /// A tile's `↗`: the process table's own jump. A Lead or Support tab
@@ -3255,10 +3271,7 @@ struct PanelView: View {
     }
 
     private func isMissionSession(_ sessionId: String) -> Bool {
-        let mission = snapshot.mission
-        return !sessionId.isEmpty
-            && (sessionId == mission.sessionId
-                || mission.tabs.contains { $0.sessionId == sessionId })
+        FleetMapPress.tab(of: sessionId, mission: client.snapshot.mission) != nil
     }
 
     /// His own question to the person is on the board of the column.
@@ -3400,14 +3413,15 @@ struct PanelView: View {
             if let provider = note.userInfo?["provider"] as? String {
                 showCollaboration(provider: provider, session: sid,
                                   helper: note.userInfo?["helper"] as? String ?? "")
-            } else if note.userInfo?["terminal"] as? Bool == true, isMissionSession(sid) {
-                // A Lead or Support tab's terminal is its own tab, in the
+            } else if let tab = FleetMapPress.tab(of: sid, mission: client.snapshot.mission) {
+                // A standing agent opens in its own tab, a jump in the
                 // terminal view. Before the row branch: a Lead with helpers
                 // is a live row too, and would open its detail page.
-                MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
-                    preference: client.context.settings.commChat)
-                let tab = snapshot.mission.tabs.first { $0.sessionId == sid }
-                openMissionTab(sid == snapshot.mission.sessionId ? "" : tab?.id ?? "")
+                if note.userInfo?["terminal"] as? Bool == true {
+                    MissionTabChoice.shared.flipped = ChiefPlacement.flippedForTerminal(
+                        preference: client.context.settings.commChat)
+                }
+                openMissionTab(tab)
             } else if let row = focusableRow(sid) {
                 show(row)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
@@ -3417,6 +3431,9 @@ struct PanelView: View {
                     // have changed, so its `onChange` may never fire.
                     routeTerminals(to: row.agent.id)
                 }
+            } else {
+                // Named by nothing on the snapshot: stay, never land elsewhere.
+                Trace.log("show session — gone \(sid.prefix(8))")
             }
         }
     }
@@ -3623,8 +3640,9 @@ struct PanelView: View {
                               "where": place, "tab": word])
     }
 
-    /// A mission-tier portrait: its own conversation, the main tab's
-    /// included (`FleetMapPress.target`), opened by the non-toggling
+    /// Open the session a press names: a face on the Map, a row using this
+    /// Mac, a banner, a waiting entry. One of Lead Agents' is its own
+    /// conversation, the main tab's included (`FleetMapPress.target`), opened by the non-toggling
     /// `openMissionTab`. Never the rail tile's `pressMission()`, which closes
     /// the view when Lead Agents already shows.
     private func pressMissionRow(_ row: SectionRow) {
@@ -3701,7 +3719,7 @@ struct PanelView: View {
             state.reviewMergeAllArmed = true
             if state.rowFolded(.done) { state.toggleRowFold(.done) }
         case "mission_control":
-            openMissionComm()
+            goPlace(.leads)
         case "model_router":
             NotificationCenter.default.post(name: .panelOpenSettings,
                                             object: SettingsSectionID.models.rawValue)
@@ -3721,7 +3739,7 @@ struct PanelView: View {
             missions: missionLiveRows,
             onOpenItem: { item in PanelUsage.shared.stamp(.dashboard); open(item: item) },
             dismiss: dismissals.controls(available: client.snapshot.inbox.available),
-            onOpenAgent: { row in PanelUsage.shared.stamp(.dashboard); show(row) },
+            onOpenAgent: { row in PanelUsage.shared.stamp(.dashboard); pressMissionRow(row) },
             onOpenTerminal: { row in
                 guard row.agent.ownTerminal else {
                     actions.jump(row.agent, client: client)
@@ -3741,10 +3759,6 @@ struct PanelView: View {
             onCardVerb: { card, verb in dashboardCardVerb(card, verb) },
             mapPane: { expanded in
                 AnyView(dashboardMap(expanded: expanded))
-            },
-            onMission: {
-                PanelUsage.shared.stamp(.dashboard)
-                openMissionTab(MissionTabChoice.shared.selected)
             },
             // The rail's choice, read here where the page is built, so the
             // pinned call site in the body keeps its spelling.
@@ -3829,22 +3843,46 @@ struct PanelView: View {
     /// projects and the settings sections.
     private var paletteEntries: [CommandPalette.Entry] {
         let snap = client.snapshot
-        let rows = liveRows + finishedRows + abandonedRows
+        // Lead Agents' own sessions are listed by their conversations.
+        let rows = (liveRows + finishedRows + abandonedRows)
+            .filter { !isMissionSession($0.agent.sessionId) }
         let tiles = ProjectRailRules.tiles(onBoard: snap.board.projects,
-                                           waiting: needs.items.map(\.project),
+                                           waiting: needs.projects,
                                            working: snap.agents.running.map(\.project),
                                            selected: board.projectFilter)
         return CommandPalette.entries(
             selected: selectedAgent?.nickname,
             agents: rows.map { CommandPalette.AgentFact(
                 id: $0.agent.id, name: $0.agent.nickname,
-                project: $0.agent.project, state: $0.category.title.lowercased()) },
+                project: $0.agent.project, state: $0.category.title.lowercased()) }
+                + conversationFacts,
             cards: snap.board.cards.map { CommandPalette.CardFact(
                 id: $0.id, root: $0.root, title: $0.title,
                 column: BoardColumn(rawValue: $0.column)?.title ?? $0.column,
                 project: $0.project) },
             projects: tiles.map { CommandPalette.ProjectFact(name: $0.name, number: $0.number) },
             settings: SettingsSectionID.allCases.map { (id: $0.rawValue, title: $0.title) })
+    }
+
+    /// Lead Agents, the Chief Agent, the Delivery Lead, Support Agents and
+    /// Scout by name, each opening its own conversation.
+    private var conversationFacts: [CommandPalette.AgentFact] {
+        let mission = client.snapshot.mission
+        let agents = client.snapshot.agents
+        let titles = MissionTabRules.titles(mainSession: mission.sessionId, tabs: mission.tabs) {
+            agents.row(session: $0)?.0.name
+        }
+        return FleetMapPress.conversations(in: mission).map { tab, session in
+            let row = agents.row(session: session)
+            let label = MissionTabRules.label(tab, tabs: mission.tabs, mainName: mission.mainName,
+                                              titles: titles)
+            let nickname = row?.0.nickname ?? ""
+            return CommandPalette.AgentFact(
+                id: session, name: nickname.isEmpty ? label : nickname,
+                project: missionPlace(for: tab).title + (nickname.isEmpty ? "" : " · \(label)"),
+                state: row.flatMap { Category(rawValue: $0.1)?.title.lowercased() } ?? "",
+                tab: tab)
+        }
     }
 
     /// Run what the palette chose, once its sheet is gone. Every case is a
@@ -3877,6 +3915,11 @@ struct PanelView: View {
         case .agent(let id):
             if let row = (liveRows + finishedRows + abandonedRows).first(where: { $0.agent.id == id }) {
                 show(row)
+            }
+        case .conversation(let tab):
+            // Closed since the list was drawn: stay, never the main one instead.
+            if FleetMapPress.conversations(in: client.snapshot.mission).contains(where: { $0.tab == tab }) {
+                openMissionTab(tab)
             }
         case .card(let id, let root):
             if let card = client.snapshot.board.cards.first(where: { $0.id == id && $0.root == root }) {

@@ -53,6 +53,40 @@ def test_the_script_and_the_daemon_agree(name, text, want, tmp_path):
     assert _script_namespace()["_quiet_report"](text) is want
 
 
+YOUR_TURN = {
+    True: [
+        "The film script is open in a new tab.",
+        "Done. When you refresh, the page returns.",
+        "Set.\n```\nwhy? please\n```\nThe `a?b` flag is on.",
+        "See https://x.example/a?b=1 and [it](https://x.example/?q=2).",
+        'The slide now says "Which one?" and \u201cshall we\u201d.',
+    ],
+    False: [
+        "Which one should I put on the slide?", "Which one\uff1f",
+        "Tell me which slide.", "I am waiting for your\napproval.",
+        "Let me know.", "Please open it.", "I am blocked: no key.",
+        "I need your password.", "Your call.", "Choose A or B.",
+        "I can\u2019t continue without the file.", "Say the word.",
+        "> Which one do we want?", "```\nWhich one?", "Do it `now? or later",
+        'A 5" screen or a 6 one?', "Look: https://x.example/a?",
+        "Gotowe. Potwierd\u017a wyb\u00f3r.", "", "  \n", "```\ncode\n```",
+        "Done.\n<!-- bob-tldr: pick -->", "Done.\n<!-- bob-actions: A | B -->",
+    ],
+}
+
+
+@pytest.mark.parametrize("want", [True, False])
+def test_your_turn_is_only_what_surely_asks_nothing(want):
+    script = _script_namespace()["_asks_nothing"]
+    for text in YOUR_TURN[want]:
+        assert (ss.asks_nothing(text), script(text)) == (want, want), text
+    began = time.monotonic()
+    for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for "):
+        script(piece * (200_000 // len(piece)))
+    assert time.monotonic() - began < 2.0
+    assert ss.asks_nothing(None) is False
+
+
 def _seen():
     return {"hook": {}, "event": "Stop", "session_id": "s", "project": "p",
             "pid": 1, "provider": "claude", "tool_name": "", "cwd": "/x",
@@ -64,14 +98,16 @@ def test_protocol_sends_the_verdict_not_the_words(key):
     hook = {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x",
             key: REPORT}
     msg = protocol.hook_payload_to_daemon_message(hook)
-    assert msg["quiet_report"] is True
+    assert msg["quiet_report"] is True and msg["asks_nothing"] is True
+    sent = _script_namespace()["_on_stop"](hook, _seen())
+    assert sent["asks_nothing"] is True and "Work done" not in json.dumps(sent)
     assert "Work done" not in json.dumps(msg)
 
 
 def test_no_message_means_no_key():
     msg = protocol.hook_payload_to_daemon_message(
         {"hook_event_name": "Stop", "session_id": "s", "cwd": "/x"})
-    assert "quiet_report" not in msg
+    assert "quiet_report" not in msg and "asks_nothing" not in msg
 
 
 def _stop(**extra):

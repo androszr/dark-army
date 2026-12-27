@@ -43,8 +43,7 @@ def send(daemon, route: str) -> str:
     except RuntimeError:
         return "no_loop"
     title, kind = ROUTES[route]
-    waiting = (getattr(daemon, "_agents_snapshot_cache", None) or {}).get("waiting") or []
-    body = {"title": title, "badge": len(waiting), "kind": kind, "route": route}
+    body = {"title": title, "badge": daemon._needs_you_count(), "kind": kind, "route": route}
     sent = 0
     for device_id in relay.channel_ids():
         if relay.push_token(device_id) is None:

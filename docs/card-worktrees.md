@@ -1644,7 +1644,10 @@ card and window and the phone's card screen). Dark Army's own next round
 after an overtaken merge joins at the front. The line rides the persisted
 `review-merge.json` (a missing `root` is counted in every line until the
 next pass fills it). Each waiting card publishes `review_merge_place`
-(1 = next) and a `merge_line` naming it, "queued, 2nd in line".
+(1 = next) and a `merge_line` naming it, "queued, 2nd in line". Both boards
+say that place as the card's state ("Second in line for review"); a held press
+with no place yet says "Waiting for review", and "In review" is only for a card
+whose review runs. `review_merge_running` is true for a waiting card too.
 
 **The card says so.** Decoration (`_decorate_merge`) publishes `merge_state`
 (`merging` while the task runs), `merge_line` (composed on the daemon, with

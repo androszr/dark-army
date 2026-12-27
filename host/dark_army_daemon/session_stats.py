@@ -1485,6 +1485,66 @@ def quiet_report(text) -> bool:
     return True
 
 
+#: What a closing message says when it wants something of the person. The
+#: list only ever adds alarms: anything it cannot tell reads as asking.
+_ASK_RE = re.compile(
+    # A question mark, the full-width one too, or a letter outside plain
+    # English: the phrases below cannot read another language.
+    r"[?\uff1f]|(?![a-z])[^\W\d_]"
+    r"|\b(?:shall|should|may|can|could) (?:i|we)\b|\b(?:do|would) you\b"
+    r"|\bwant me to\b|\blet me know\b|\btell me\b|\bplease\b"
+    r"|\bsay (?:the word|yes|so|go)\b|\bup to you\b|\bunless you\b"
+    r"|\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead)\b"
+    r"|\bneeds? you|\bwait(?:ing)? (?:for|on) (?:you|approval)"
+    r"|\b(?:confirm|approve|choose|decide)\b|\bblocked\b"
+    r"|\bi(?:['\u2019]m| am) stuck\b"
+    r"|\bcan(?:['\u2019]t|not| not) (?:continue|go on|proceed)\b", re.I)
+_CODE_RE = re.compile(r"`[^`]+`")
+_ADDRESS_RE = re.compile(r"https?://\S+")
+_QUOTED_RE = re.compile(r"\u201c[^\u201c\u201d]*\u201d")
+
+
+def _plain_words(text):
+    """The message less closed code fences, inline code, link addresses and
+    words in double quotation marks. Whatever is not surely closed stays."""
+    out, held, fenced = [], [], False
+    for line in text.splitlines():
+        bare = line.strip()
+        if fenced:
+            held.append(line)
+            if bare == "```":
+                held, fenced = [], False
+        elif bare.startswith("```"):
+            held, fenced = [line], True
+        else:
+            out.append(line)
+    said = []
+    for line in out + held:
+        if line.count("`") % 2 == 0:
+            line = _CODE_RE.sub(" ", line)
+        line = _ADDRESS_RE.sub(
+            lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\"").endswith("?")
+            else " ", line)
+        parts = line.split('"')
+        if len(parts) % 2:
+            line = " ".join(parts[::2])
+        said.append(_QUOTED_RE.sub(" ", line))
+    return " ".join(" ".join(said).split())
+
+
+def asks_nothing(text) -> bool:
+    """Whether a turn's last message surely asks the person nothing, so the
+    row reads "your turn" and no card is raised. Only positive proof counts:
+    a marker, a question mark, an asking phrase, another language or a
+    message with no words of its own is False. `NOTIFY_SCRIPT` holds a copy,
+    pinned by the table in `test_stop_quiet_verdict.py`."""
+    if (not isinstance(text, str) or _TLDR_RE.search(text)
+            or _ACTIONS_RE.search(text)):
+        return False
+    said = _plain_words(text)
+    return bool(said) and not _ASK_RE.search(said)
+
+
 def quiet_close_out(text: str) -> bool:
     """Whether *text* ends a run on the close-out helper's "left open" line
     with neither `bob-tldr` nor `bob-actions` — finished, waiting on nobody.

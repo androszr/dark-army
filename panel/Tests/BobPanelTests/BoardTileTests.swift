@@ -46,9 +46,87 @@ final class BoardTileTests: XCTestCase {
     }
 
     private func view(_ card: BoardCard, _ facts: BoardTileFacts,
-                      face: BoardRowDensity.Face = .tile) -> BoardCardView {
+                      face: BoardRowDensity.Face = .tile, hover: Bool = false) -> BoardCardView {
         BoardCardView(client: DaemonClient(), state: BoardState(), facts: facts,
-                      card: card, chrome: Self.chrome(), face: face)
+                      card: card, chrome: Self.chrome(), face: face, drawsHover: hover)
+    }
+
+    private final class Frames { var values: [String: CGRect] = [:] }
+
+    /// Where a one-line card draws its title and its state.
+    private func line(_ card: BoardCard, _ facts: BoardTileFacts, width: CGFloat,
+                      hover: Bool = false) throws -> (title: CGRect, state: CGRect) {
+        _ = NSApplication.shared
+        let frames = Frames()
+        let window = DemoWindow(size: NSSize(width: width, height: 60)) {
+            self.view(card, facts, face: .line, hover: hover)
+                .coordinateSpace(name: BoardView.scrollSpace)
+                .environment(\.boardFrameReport) { key, frame in frames.values[key] = frame }
+        }
+        defer { window.close() }
+        window.settle(0.05)
+        return (try XCTUnwrap(frames.values["title:t"]), try XCTUnwrap(frames.values["state:t"]))
+    }
+
+    private static let long = String(repeating: "Halve the made-up garden tests ", count: 8)
+
+    /// No title is cut beside empty room, no state either, and a score costs
+    /// neither of them a point. A text's whole width is its own in a very
+    /// wide row.
+    func testALineCutsNothingBesideEmptyRoom() throws {
+        let samples: [(title: String, state: String)] = [
+            (Self.long, "Waits"), ("Tidy up", "Waits for " + Self.long), (Self.long, Self.long)]
+        for sample in samples {
+            for project in [true, false] {
+                var card = Self.card { $0.title = sample.title }
+                var one = facts(card)
+                one.reading = Self.reading(.waitsForCard, short: sample.state)
+                one.showsProjectChip = project
+                let whole = try line(card, one, width: 5000)
+                for width in [CGFloat(420), 700, 1000, 1400] {
+                    let at = "\(sample.state.prefix(9)) \(project) \(width)"
+                    card.priority = ""
+                    let drawn = try line(card, one, width: width)
+                    card.priority = "100"
+                    let scored = try line(card, one, width: width)
+                    XCTAssertEqual(scored.title, drawn.title, at)
+                    XCTAssertEqual(scored.state, drawn.state, at)
+                    let end = width - 6 - BoardCardView.verbColumn - 8 - BoardCardView.hoverSlot - 8
+                    if drawn.title.width < whole.title.width - 1 {
+                        XCTAssertLessThanOrEqual(end - drawn.state.minX,
+                                                 max(112, drawn.state.width + 24) + 0.5, at)
+                    }
+                    if drawn.state.width < whole.state.width - 1 {
+                        let used = drawn.title.maxX + (project ? 138 : 0)
+                        XCTAssertLessThanOrEqual(drawn.state.minX - used, 24, at)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Short states start at one place down the list, the pointer moves
+    /// nothing, and a held press's countdown is whole.
+    func testShortStatesStandInOneColumnAndThePointerMovesNothing() throws {
+        let card = Self.card { $0.title = Self.long; $0.priority = "97" }
+        var one = facts(card)
+        var starts: [CGFloat] = []
+        for word in ["Waits", "Idea", "Ready to start", "Ready to merge", "Checking the work"] {
+            one.reading = Self.reading(.idea, short: word)
+            let still = try line(card, one, width: 1000)
+            let under = try line(card, one, width: 1000, hover: true)
+            XCTAssertEqual(still.title, under.title, word)
+            XCTAssertEqual(still.state, under.state, word)
+            starts.append(still.state.minX)
+        }
+        XCTAssertLessThanOrEqual(starts.max()! - starts.min()!, 0.5, "\(starts)")
+        let press = LookPresses.Press(id: "card:t:start", words: "Starting",
+                                      since: Date())
+        let held = facts(card, press: press)
+        let whole = try line(card, held, width: 5000).state.width
+        for width in [CGFloat(216), 420, 700, 1000] {
+            XCTAssertEqual(try line(card, held, width: width).state.width, whole, accuracy: 0.5)
+        }
     }
 
     private func height(_ view: BoardCardView, width: CGFloat) -> NSSize {
@@ -71,6 +149,40 @@ final class BoardTileTests: XCTestCase {
             XCTAssertTrue(labels.contains(card.title), "\(kind): \(labels)")
             XCTAssertTrue(labels.contains("State \(kind.rawValue)"), "\(kind): \(labels)")
             window.close()
+        }
+    }
+
+    /// A branch with no card is a card's line high, and its question, run and
+    /// refusal are readable under it, in a narrow board too.
+    func testABranchWithNoCardIsOneCardLine() {
+        _ = NSApplication.shared
+        var branch = DeployBranch()
+        branch.name = "idea/a-made-up-branch"
+        branch.subject = Self.long
+        branch.ahead = 3
+        branch.sha = "abcdef012345"
+        func line(armed: Bool = false, run: String? = nil, refusal: String = "")
+        -> DeployBranchLine {
+            DeployBranchLine(branch: branch, offered: true, armed: armed, sending: false,
+                             run: run, runInk: .red, refusal: refusal,
+                             arm: {}, merge: {}, cancel: {})
+        }
+        let card = Self.card { $0.title = Self.long }
+        let plain = facts(card)
+        for width in [CGFloat(216), 420, 1000] {
+            let high = NSHostingController(rootView: line().frame(width: width))
+                .sizeThatFits(in: NSSize(width: width, height: 500)).height
+            XCTAssertEqual(high, height(view(card, plain, face: .line), width: width).height)
+            let window = DemoWindow(size: NSSize(width: width, height: 200)) {
+                line(armed: true, run: "Reviewing the branch…", refusal: "No places are free.")
+            }
+            defer { window.close() }
+            window.settle(0.1)
+            let labels = window.labels()
+            for words in ["abcdef0", "3 commits", "Review, fix and merge?", "Cancel",
+                          "Reviewing the branch…", "No places are free."] {
+                XCTAssertTrue(labels.contains(words), "\(width) \(words): \(labels)")
+            }
         }
     }
 

@@ -65,7 +65,7 @@ struct WindowSidebar: View {
                       selected: Set<String>) -> [ProjectRailRules.Tile] {
         ProjectRailRules.tiles(
             onBoard: snapshot.board.projects,
-            waiting: needs.items.map(\.project),
+            waiting: needs.projects,
             working: ProjectRailRules.split(snapshot.agents.running,
                                             mission: snapshot.mission).projects,
             selected: selected)

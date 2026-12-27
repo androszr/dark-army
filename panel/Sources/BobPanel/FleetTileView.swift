@@ -104,6 +104,7 @@ struct FleetTileView: View, Equatable {
     private var spoken: String {
         var parts = [tile.name, tile.word]
         if tile.needsYou { parts.append("needs you") }
+        if !tile.refusal.isEmpty { parts.append(tile.refusal) }
         if !tile.help.isEmpty { parts.append(tile.help) }
         return parts.joined(separator: ", ")
     }
@@ -120,6 +121,10 @@ struct FleetTileView: View, Equatable {
                     FleetWords(text: tile.detail, size: 10, face: .mono,
                                color: tile.handoff ? Theme.attention : Theme.dim,
                                lines: 2, onPress: onPress)
+                }
+                if !tile.refusal.isEmpty {
+                    FleetWords(text: tile.refusal, size: 10, color: Theme.attention,
+                               lines: 3, onPress: onPress)
                 }
                 if tile.gone {
                     Color.clear.frame(height: Self.restartHeight).allowsHitTesting(false)
