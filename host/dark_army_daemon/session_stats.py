@@ -1660,6 +1660,45 @@ def asks_person(text) -> bool:
                 or _wants(_plain_words(text)))
 
 
+#: A block headed for the Chief Agent (`chief.ASK_MARKER`,
+#: `chief.SETTLE_MARKER`): it and what follows are not the person's.
+_TO_CHIEF_RE = re.compile(
+    r"^[ \t>*_#]{0,12}(?:question for the chief agent"
+    r"|for the chief agent to settle)\b", re.I | re.M)
+_MARK_RE = re.compile(r"[?\uff1f]")
+#: A sentence that opens by asking for an answer. An offer ("Tell me if you
+#: want it") and an order in a report ("Open the app") are not one.
+_REQUEST_RE = re.compile(
+    r"(?:^[ \t>*_#+-]{0,12}(?:\d{1,3}[.)] {1,3})?[*_]{0,2}"
+    r"|[.!:;)*\u2014\u2013-] {1,3}[*_]{0,2})"
+    r"(?:(?:so|now|then|just|please),? ){0,2}"
+    r"(?:tell me (?:which|what|whether|how|when|where|who|your)\b"
+    r"|let me know\b(?! (?:if|when|once)\b)"
+    r"|(?:reply|answer) (?:with|yes|no|`)"
+    r"|(?:pick|choose) (?:one|between|from|which)\b"
+    r"|(?:say|type) (?:(?:yes|no|go|which)\b|`|the word\b)"
+    r"|give me (?:the|your|an?)\b|send me (?:the|your)\b"
+    r"|your (?:call|choice|decision)(?=[*_]{0,2}(?:[.!:]|$))"
+    r"|i need (?:you to|your|an? (?:password|key|code|answer|decision|yes))\b"
+    r"|(?:i(?:['\u2019]m| am) )?(?:still |now )?"
+    r"(?:waiting (?:(?:for|on) your|for you to)"
+    r"|awaiting (?:your|input))\b)", re.I | re.M)
+
+
+def asks_outright(text) -> bool:
+    """`asks_person` for a staff row, whose reports are full of asking words
+    ("needs you", "please", "until you say") that ask nothing: a marker, a
+    question mark or a sentence that asks for an answer. Only what stands
+    before a block headed for the Chief Agent is read. `NOTIFY_SCRIPT` holds a
+    copy, pinned the same way."""
+    if not isinstance(text, str):
+        return False
+    text = _TO_CHIEF_RE.split(text, 1)[0]
+    said = _plain_words(text)
+    return bool(_TLDR_RE.search(text) or _ACTIONS_RE.search(text)
+                or _MARK_RE.search(said) or _REQUEST_RE.search(said))
+
+
 def quiet_close_out(text: str) -> bool:
     """Whether *text* ends a run on the close-out helper's "left open" line
     with neither `bob-tldr` nor `bob-actions` — finished, waiting on nobody.
