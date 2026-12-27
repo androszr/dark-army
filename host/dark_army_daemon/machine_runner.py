@@ -11,6 +11,7 @@ test names; nothing a test prints is passed on.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -44,6 +45,9 @@ REQUIREMENTS = ("host/requirements.txt", "host/requirements-dev.txt")
 STAMP = "dark-army-stamp"
 #: Most failed tests named: more are never looked at one by one.
 NAMED = 50
+#: What a checkout and its tests have on any Mac. The program itself keeps 077,
+#: so this counts only below a run's own 0700 folder.
+OPEN = 0o022
 _RUN = re.compile(r"^[0-9a-f]{16}$")
 _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _ASLEEP = re.compile(r"^test_[a-z0-9_]+\.py$")
@@ -121,7 +125,7 @@ def git(*args: str, **kwargs) -> str:
         env=tool_env(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
                      GIT_TERMINAL_PROMPT="0"),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        timeout=kwargs.get("timeout", 120))
+        timeout=kwargs.get("timeout", 120), umask=kwargs.get("umask", -1))
     if done.returncode:
         raise Stop("not_ready")
     return done.stdout.decode("utf-8", "replace").strip()
@@ -294,9 +298,11 @@ def keep(commit: str) -> None:
 
 
 def testing(tree: Path, folder: Path, head: dict) -> tuple:
-    """The command there is, and its small clean environment."""
+    """The command there is, and its small clean environment. A name that
+    changes what a test sees does not belong here: `DARK_ARMY_ANALYTICS` is
+    left out, for no test reads the file that holds a real key."""
     env = tool_env(DARK_ARMY_SUITE_LOCK=str(folder / "line" / "suite.lock"),
-                   PYTHONPYCACHEPREFIX=str(folder / "pycache"), DARK_ARMY_ANALYTICS="0")
+                   PYTHONPYCACHEPREFIX=str(folder / "pycache"))
     if head["asleep"]:
         env["DARK_ARMY_TOOLING_ASLEEP"] = " ".join(head["asleep"])
     env["DARK_ARMY_BUDGET_ELSEWHERE"] = "1"  # judged where main and the limits are
@@ -315,7 +321,8 @@ class Run:
         self.percent, self.last, self.names, self.why = 0, "", [], ""
         self.proc = subprocess.Popen(argv, cwd=str(tree / "host"), env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, start_new_session=True)
+                                     stderr=subprocess.STDOUT, start_new_session=True,
+                                     umask=OPEN)
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -365,7 +372,8 @@ def run(head: dict, ear: Ear) -> None:
     try:
         say(**answer)
         receive(ear, folder, "refs/runs/" + head["id"])
-        git("worktree", "add", "-q", "--detach", str(tree), head["commit"])
+        git("worktree", "add", "-q", "--detach", str(tree), head["commit"],
+            umask=OPEN)
         ids = [head["commit"], head["tree"]]
 
         def here() -> list:
@@ -380,9 +388,8 @@ def run(head: dict, ear: Ear) -> None:
         looked = began
         while going.proc.poll() is None:
             say(beat=True, percent=going.percent)
-            until = time.monotonic() + BEAT
-            while time.monotonic() < until and going.proc.poll() is None:
-                time.sleep(0.05)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                going.proc.wait(timeout=BEAT)
             if time.monotonic() - looked > 60:
                 looked = time.monotonic()
                 charging, percent = machine_watch.power()
@@ -431,9 +438,11 @@ def pip(argv: list, ear_gone: list) -> None:
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                             stderr=subprocess.DEVNULL, start_new_session=True)
     while proc.poll() is None:
-        time.sleep(0.2)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=0.2)
         if ear_gone:
-            os.killpg(proc.pid, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):  # it just ended
+                os.killpg(proc.pid, signal.SIGKILL)
             raise Stop("lost")
     if proc.returncode:
         raise Stop("tools")
