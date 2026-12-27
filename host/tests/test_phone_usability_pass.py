@@ -130,7 +130,10 @@ def test_receipt_taps_only_on_a_real_first_press():
     client = _read("Client.swift")
     post = client.split("func post(action:")[1].split("func enqueue(")[0]
     assert "let tap = firstPress && action != PhoneActions.terminalInput" in post
-    assert post.count("if tap { receipts.tapAccepted() }") == 2
+    # Accepted, and put in line (a Start's 409 with `queued`), on each leg;
+    # never without the first-press gate.
+    assert post.count("if tap { receipts.tapAccepted() }") == 4
+    assert post.count("receipts.tapAccepted()") == 4
     assert post.count("receipts.tapRefusal(") == 3
     assert "AwayKeys.slowDown" in post.split("let tap")[1]
 
