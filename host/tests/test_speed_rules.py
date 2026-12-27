@@ -91,6 +91,9 @@ def test_the_panel_suite_stays_split_and_out_of_sight():
         assert "swift test --skip-build" not in text, f"{name} ({RULES})"
     package = (REPO / "panel/Package.swift").read_text(encoding="utf-8")
     assert 'dependencies: ["BobPanel", "QuietWindows"]' in package, RULES
+    quiet = (REPO / "panel/Tests/QuietWindows/QuietWindows.m").read_text(encoding="utf-8")
+    # A card cut before this setting must not drop it in a clean merge.
+    assert 'setenv("AG_ASYNC_LAYOUTS", "0", 0)' in quiet, RULES
 
 
 def test_the_daemon_keeps_its_savings():
