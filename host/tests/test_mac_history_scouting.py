@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAC = ROOT / "panel" / "Sources" / "BobPanel"
 PAGES = ("HistoryView.swift", "HistoryInsightsViews.swift", "HistoryDeskViews.swift",
-         "ScoutingPane.swift", "ScoutingPageState.swift", "ScoutingWords.swift")
+         "ScoutingPane.swift", "ScoutingPageState.swift", "ScoutingWords.swift",
+         "ScoutPlace.swift")
 
 
 def _read(name: str) -> str:
