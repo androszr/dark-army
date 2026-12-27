@@ -397,6 +397,15 @@ final class ConversationLiveTests: XCTestCase {
         XCTAssertTrue(ConversationLive.echoes(
             receipts: [reply("a", "keep going")],
             sessionId: "s", turns: turns, now: 1004).isEmpty)
+        // The same words in another order are this message, and one turn
+        // answers for one message only.
+        let long = "please look at the whole of the release notes, which I pressed"
+        let damaged = [user(5, "please look at the whole of the release noteshich I pressed, w",
+                            ts: 1003)]
+        let left = ConversationLive.echoes(
+            receipts: [reply("a", long), reply("b", long, at: 1001)],
+            sessionId: "s", turns: damaged, now: 1004)
+        XCTAssertEqual(left.map(\.id), ["b"])
     }
 
     func testAWrappedTurnStillCounts() {
