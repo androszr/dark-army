@@ -1258,6 +1258,57 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         return not (_TLDR_RE.search(text) or _ACTIONS_RE.search(text))
 
 
+    # session_stats.asks_nothing's rule, pinned the same way.
+    _ASK_RE = re.compile(
+        # A question mark, the full-width one too, or a letter outside plain
+        # English: the phrases below cannot read another language.
+        r"[?\\uff1f]|(?![a-z])[^\\W\\d_]"
+        r"|\\b(?:shall|should|may|can|could) (?:i|we)\\b|\\b(?:do|would) you\\b"
+        r"|\\bwant me to\\b|\\blet me know\\b|\\btell me\\b|\\bplease\\b"
+        r"|\\bsay (?:the word|yes|so|go)\\b|\\bup to you\\b|\\bunless you\\b"
+        r"|\\byour (?:call|decision|choice|word|ok|okay|approval|go-ahead)\\b"
+        r"|\\bneeds? you|\\bwait(?:ing)? (?:for|on) (?:you|approval)"
+        r"|\\b(?:confirm|approve|choose|decide)\\b|\\bblocked\\b"
+        r"|\\bi(?:['\\u2019]m| am) stuck\\b"
+        r"|\\bcan(?:['\\u2019]t|not| not) (?:continue|go on|proceed)\\b", re.I)
+    _CODE_RE = re.compile(r"`[^`]+`")
+    _ADDRESS_RE = re.compile(r"https?://\\S+")
+    _QUOTED_RE = re.compile(r"\\u201c[^\\u201c\\u201d]*\\u201d")
+
+
+    def _plain_words(text):
+        out, held, fenced = [], [], False
+        for line in text.splitlines():
+            bare = line.strip()
+            if fenced:
+                held.append(line)
+                if bare == "```":
+                    held, fenced = [], False
+            elif bare.startswith("```"):
+                held, fenced = [line], True
+            else:
+                out.append(line)
+        said = []
+        for line in out + held:
+            if line.count("`") % 2 == 0:
+                line = _CODE_RE.sub(" ", line)
+            line = _ADDRESS_RE.sub(
+                lambda m: " ?" if m.group(0).rstrip(")].,;:!*_>'\\"").endswith("?")
+                else " ", line)
+            parts = line.split('"')
+            if len(parts) % 2:
+                line = " ".join(parts[::2])
+            said.append(_QUOTED_RE.sub(" ", line))
+        return " ".join(" ".join(said).split())
+
+
+    def _asks_nothing(text):
+        if _TLDR_RE.search(text) or _ACTIONS_RE.search(text):
+            return False
+        said = _plain_words(text)
+        return bool(said) and not _ASK_RE.search(said)
+
+
     def _on_stop(hook, seen):
         reason = _get(hook, "reason", default=None)
         if seen["event"] == "Stop" and reason in _STOP_TEARDOWN:
@@ -1270,6 +1321,7 @@ NOTIFY_SCRIPT = textwrap.dedent('''\
         last = _get(hook, "last_assistant_message", "lastAssistantMessage")
         if isinstance(last, str) and last:
             extra["quiet_report"] = _quiet_report(last)
+            extra["asks_nothing"] = _asks_nothing(last)
         return _card(seen, "Stop", "Waiting for input", extra or None)
 
 

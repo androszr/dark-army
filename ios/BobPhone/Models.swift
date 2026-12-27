@@ -2039,6 +2039,9 @@ struct Agent: Decodable, Identifiable {
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
     var withWho = ""
+    /// Its last turn asked nothing: a quiet row says "your turn" and is no
+    /// alarm (`your_turn`, published only there). False on an older daemon.
+    var yourTurn = false
     var branch = ""
     var question = AgentQuestion()
     /// Every question of that same dialog, in order — the flat `question` is
@@ -2139,6 +2142,7 @@ struct Agent: Decodable, Identifiable {
         case messageQueue = "message_queue"
         case finishWord = "finish_word"
         case withWho = "with_who"
+        case yourTurn = "your_turn"
         case interactionNote = "interaction_note"
         case askNote = "ask_note"
         case canType = "can_type"
@@ -2196,6 +2200,7 @@ struct Agent: Decodable, Identifiable {
         messageQueue = c.maybe(.messageQueue)
         finishWord = c.value(.finishWord, "")
         withWho = c.value(.withWho, "")
+        yourTurn = c.value(.yourTurn, false)
         branch = c.value(.branch, "")
         question = c.value(.question, AgentQuestion())
         questions = c.value(.questions, [])

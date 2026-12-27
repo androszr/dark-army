@@ -945,6 +945,9 @@ struct Agent: Decodable, Identifiable, Equatable {
     /// Lead's name, or "Chief" (`with_who`, published only on a quiet row).
     /// Drawn verbatim; empty on an older daemon.
     var withWho = ""
+    /// Its last turn asked nothing: a quiet row says "your turn" and is no
+    /// alarm (`your_turn`, published only there). False on an older daemon.
+    var yourTurn = false
     var reviewReports: [CodexReviewReport] = []
     var reviewReportsOmitted = 0
     /// The answers this agent said it is waiting on, from the `bob-actions`
@@ -999,6 +1002,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         case finishWord = "finish_word"
         case waitingReason = "waiting_reason"
         case withWho = "with_who"
+        case yourTurn = "your_turn"
         case reviewReports = "review_reports"
         case reviewReportsOmitted = "review_reports_omitted"
         case replyOptions = "reply_options"
@@ -1099,6 +1103,7 @@ struct Agent: Decodable, Identifiable, Equatable {
         finishWord = c.value(.finishWord, "")
         waitingReason = c.value(.waitingReason, "")
         withWho = c.value(.withWho, "")
+        yourTurn = c.value(.yourTurn, false)
         reviewReports = c.value(.reviewReports, [])
         reviewReportsOmitted = c.value(.reviewReportsOmitted, 0)
         replyOptions = c.value(.replyOptions, [])

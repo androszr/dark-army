@@ -640,7 +640,8 @@ struct AgentDetailHeader: View {
                         // plain word.
                         if let mark = AgentStateMark(bucket: category.rawValue) {
                             StateMarkView(mark: mark, size: 11)
-                            Text(mark.word)
+                            Text(category == .sleeping && !ProcessRow.quietWords(agent).isEmpty
+                                 ? ProcessRow.quietWords(agent) : mark.word)
                                 .font(Theme.mono(11, weight: .medium))
                                 .foregroundStyle(StateMarkView.colour(mark))
                         } else {

@@ -259,8 +259,7 @@ enum FleetTiles {
     private static func state(_ row: Row) -> (AgentStateMark?, String) {
         let category: Category = row.category == .finished && row.agent.alive == true
             ? .sleeping : row.category
-        let with = category == .sleeping
-            ? ProcessRow.withWords(row.agent.withWho) : ""
+        let with = category == .sleeping ? ProcessRow.quietWords(row.agent) : ""
         return (AgentStateMark(bucket: category.rawValue),
                 with.isEmpty
                     ? ProcessRow.stateWord(category: category, finishWord: row.agent.finishWord)

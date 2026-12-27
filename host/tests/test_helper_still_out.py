@@ -397,8 +397,8 @@ def test_a_dismissal_outlasts_an_idle_reminder_but_not_a_new_turn(
 
 # --- the re-ask ----------------------------------------------------------------
 
-def _held_then_gone(world, monkeypatch, d):
-    _send(d, _msg())
+def _held_then_gone(world, monkeypatch, d, **extra):
+    _send(d, _msg(**extra))
     assert not _raised(d)
     _release_now(monkeypatch)
     world.say(_note("a1", parked=False))
@@ -643,12 +643,12 @@ def test_line_a_run_past_the_hour_holds_only_while_it_is_there(
         assert _raised(d)
 
 
-def _taken_back_world(world, monkeypatch, between=None):
+def _taken_back_world(world, monkeypatch, between=None, asks=True):
     """A held turn released because its work was out of sight, then seen."""
     d = _daemon(world, tool_snag={"n": 2})
     d._analytics = _Tracker()
     _parked_helper(world)
-    _held_then_gone(world, monkeypatch, d)
+    _held_then_gone(world, monkeypatch, d, asks_nothing=asks)
     assert _raised(d)
     if between is not None:
         between(d)
@@ -656,6 +656,17 @@ def _taken_back_world(world, monkeypatch, between=None):
     world.child(WORKING)
     _recheck(d)
     return d
+
+
+def test_withdrawn_never_when_the_turn_asked(world, monkeypatch):
+    """A held turn always settles on its card, whatever its last words were;
+    one that asked is not taken back."""
+    d = _taken_back_world(world, monkeypatch, asks=False)
+    assert _raised(d)
+    monkeypatch.setattr("dark_army_daemon.suite_line.in_line",
+                        lambda pid: True)
+    assert d._in_test_line({"pid": 5}) is True
+    assert d._in_test_line(d._session_states["s"]) is False
 
 
 def test_withdrawn_when_the_work_is_seen_again(world, monkeypatch):
