@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import BobPhone
 
@@ -103,7 +104,25 @@ final class SocketAddressTests: XCTestCase {
         XCTAssertEqual(answer?.socketAddress, "")
     }
 
-    private func stored() -> (PairingStore, PairingRecord) {
+    /// GitHub builds the app unsigned, and iOS refuses an unsigned app the
+    /// Keychain, the one place these two tests' address is kept. Only that
+    /// refusal skips them; a signed build, as on a Mac, always runs them.
+    private func needKeychain() throws {
+        let probe: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "socket-address-tests",
+            kSecAttrAccount as String: "probe",
+            kSecValueData as String: Data([1]),
+        ]
+        SecItemDelete(probe as CFDictionary)
+        let status = SecItemAdd(probe as CFDictionary, nil)
+        SecItemDelete(probe as CFDictionary)
+        try XCTSkipIf(status == errSecMissingEntitlement,
+                      "this build is unsigned, so iOS refuses it the Keychain (\(status))")
+    }
+
+    private func stored() throws -> (PairingStore, PairingRecord) {
+        try needKeychain()
         let store = PairingStore()
         var record = mac.record
         record.host = "10.0.0.3"
@@ -113,8 +132,8 @@ final class SocketAddressTests: XCTestCase {
         return (store, record)
     }
 
-    func testPromoteAndLearnHostsKeepIt() {
-        let (store, _) = stored()
+    func testPromoteAndLearnHostsKeepIt() throws {
+        let (store, _) = try stored()
         store.promote(host: "10.0.0.9")
         XCTAssertEqual(store.storedSocketAddress(), PretendMac.socketAddress)
         store.learnHosts(["10.0.0.11"])
@@ -122,8 +141,8 @@ final class SocketAddressTests: XCTestCase {
         store.clear()
     }
 
-    func testAnotherPairingsTokenDoesNotWriteIt() {
-        let (store, _) = stored()
+    func testAnotherPairingsTokenDoesNotWriteIt() throws {
+        let (store, _) = try stored()
         store.persistSocketAddress(token: "somebody-else", address: "wss://other.example")
         XCTAssertEqual(store.storedSocketAddress(), PretendMac.socketAddress)
         store.clear()

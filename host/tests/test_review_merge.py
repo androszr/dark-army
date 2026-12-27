@@ -216,6 +216,9 @@ async def test_stop_arms_nothing(daemon, repo, monkeypatch):
     assert d._card_verdict("rm-2", stop) == ("", True)
     # ... unless that turn asks something too, or its reminder follows one.
     assert d._card_verdict("rm-2", dict(stop, asks_person=True)) == ("", False)
+    # The staff rows' stricter verdict is not an ordinary session's.
+    assert d._card_verdict("rm-2", dict(stop, asks_person=True,
+                                        asks_outright=False)) == ("", False)
     assert d._card_verdict("rm-2", dict(stop, hook="Notification")) == ("", False)
     assert d._card_verdict("rm-2", stop) == ("", True)
     # A machine's line does not change that, and typing to it does.

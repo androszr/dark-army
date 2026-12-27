@@ -26,7 +26,9 @@ build ignores them.
   The test tool and the daemon write it under `test-machines/state.lock`.
 - `test-machine-runs.jsonl`: the last 500 runs. No name, address or words from
   the other Mac.
-- `test-machines/<id>/`: `key`, `key.pub`, `known_hosts`.
+- `test-machines/<id>/`: `key`, `key.pub`, `known_hosts`, and
+  `trial-failed.txt`: which tests failed in the last trial, at most 50 names. The
+  next trial and *Remove* clear it.
 - `<suite lock>.machine-<id>.<n>`: held by `flock` while run `n` goes there. The
   lock is the truth; its line only says what goes.
 
@@ -47,6 +49,10 @@ review's, a run with limits of its own and every other command stay here.
    for the merge below. Nothing is written in the real repository.
 3. There the code is checked out anew, its ids are compared before and after,
    and the folder is removed. Closing the connection ends everything there.
+   The code and its tests have the ordinary umask (022) inside a folder that is
+   the login's alone (0700). Their environment is small and switches
+   nothing off that a test looks at, analytics included: a test keeps its state in
+   a temporary folder, where no real key is.
 4. **Only a clear answer counts**: these ids, whole numbers, at least one test
    passed, and about as many tests as this Mac's last merge check had, when one
    is known. Anything else runs here, in the place in the line it would have had.
@@ -132,7 +138,8 @@ lie open to the air). It needs Xcode, Python 3.11 or newer and node.
 Then in Dark Army: add it by `login@name`; paste the one line it shows in
 Terminal there, as the test login; compare the code that line prints with the one
 Dark Army shows; press Check, Prepare and Try. The trial is one whole run of
-`main`; after it the machine is on.
+`main`; after it the machine is on. A trial that fails names the first three
+tests and the file with the rest.
 
 The line adds one entry, `restrict ssh-ed25519 … dark-army:<id>`, to
 `~/.ssh/authorized_keys` there. Removing the machine deletes its key here and

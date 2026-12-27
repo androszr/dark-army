@@ -1,38 +1,110 @@
 # The front page's pictures
 
-Every picture in this folder, except the four under `showcase/`, is drawn by
-Dark Army's own screens from one made-up working day, and retaken with one command. None is a screenshot of
+Every picture in this folder is drawn by Dark Army's own screens from one
+made-up working day, and retaken with one command. None is a screenshot of
 anybody's real work, and none is edited by hand: the fix for a wrong picture
-is a change to the day and a re-run, never a change to the PNG.
+is a change to the day or to the composing step and a re-run, never a change
+to the PNG.
 
 ## The story
 
-`panel/Tests/Fixtures/demo-shots.json` is the day. Three invented projects —
-`pocket-weather` (a weather app), `trailhead-api` (a hiking-trails service)
-and `inkwell` (a notes app), each at `/Users/you/Code/<project>`. Seven agents
-from the cast: Vex, Forge (Claude) and Hex (Codex) working, Cipher waiting on
-a question about temperature units on the card he is building, Ledger and Nyx (Grok) resting, Relay
-finished. Eleven cards across the four rows, one open card with a plan, running
-cards with their cost and time, Forge's card carrying a one-way DECISION he
-parked on it (whether `/trails` keeps answering `?page=` while cursors roll
-out), one Prep card a Dark Army workflow filed (its FOLLOW-UP badge; every other
-card is the person's own), a Done card waiting on a person's check, and usage
-meters in the middle of their range. Cipher is the one waiting because
-his is the one face the menu-bar strip has art for.
+`panel/Tests/Fixtures/readme-day.json` is the day, at 9:41 in the morning.
+Three invented projects, `pocket-weather` (a weather app), `trailhead-api` (a
+hiking-trails service) and `inkwell` (a notes app), each at
+`/Users/you/Code/<project>`. It is a calm day seen from above: nothing waits
+for a person. Vex, Forge, Hex and Cipher build cards and Nyx reviews a finished
+one; Ledger rests and Relay has finished. The Chief Agent, a Lead Agent, the
+Delivery Lead and Scout are open and quiet, and the Chief Agent's chat says what
+landed since yesterday and what is next. Fourteen cards stand across the four
+rows, three of them merged. Limits, spend and load are in the middle of their
+range. Three invented Macs are testing machines.
+
+One picture, `agent-question.png`, is about answering. It lays the day's
+`asking` frame over the calm one: Cipher waits on a question about temperature
+units.
+
+| Picture | Shows |
+|---|---|
+| `hero.png` | the menu bar with the strip, the Dashboard and the iPhone's Board beside it |
+| `menubar-strip.png` | the strip alone |
+| `agent-question.png` | the Agents page with Cipher's question open |
+| `board.png` | the Board with its four rows open |
+| `card.png` | a card's window on its Plan tab |
+| `chief-agent.png` | the Chief Agent's page |
+| `limits.png` | the Dashboard scrolled down to the limits and this Mac's last hour |
+| `testing-machines.png` | the Testing Machines page |
+| `phone.png` | the iPhone's Dashboard (scrolled to its end), Board and Chief Agent tabs |
+| `first-run.png` | the Dashboard on a first launch |
 
 ## Retake them
 
 ```bash
-host/.venv/bin/python tools/demo_shots.py all
+host/.venv/bin/python tools/demo_shots.py all --phone <folder with the iPhone's screens>
 ```
 
-Needs Xcode (the panel's `swift test`) and the host venv (Pillow and PyObjC
-come from `host/requirements-dev.txt`). It takes a few minutes, most of it the
-panel build. Each step runs alone too: `check`, `strip`, `panel`, `compose`;
-`--work <dir>` keeps the layers for a look.
+Run it after any redesign of a screen above. It needs Xcode (the panel's `swift
+test`) and the host venv (Pillow and PyObjC come from
+`host/requirements-dev.txt`), and takes a few minutes, most of it the panel
+build. Each step runs alone too: `check`, `strip`, `panel`, `compose`;
+`--work <dir>` keeps the screens for a look.
 
-The run ends with `live app untouched: <n> processes, same pids` — every
-Dark Army process that was up before it started is up after, same pid.
+The run ends with `live app untouched: <n> processes, same pids`: every Dark
+Army process that was up before it started is up after, same pid.
+
+No step holds a cut-out. Screens are opened by the window's own navigation, and
+the whole window goes into the picture, except the agent's page, which runs off
+the bottom at `AGENT_SHOWN_PT`. `limits.png` scrolls the Dashboard by a fixed
+number of points. The window
+sizes in `panel/Tests/BobPanelTests/DemoPictures.swift` are chosen so that
+nothing is cut mid-card at the bottom, so look at the bottom edges after a
+redesign.
+
+### The iPhone's screens
+
+They come from the phone's own views, `DemoShotsTests.testRenderPhoneShots`, on
+a throwaway simulator that `gate.sh simulator-own` makes and deletes (a `simctl
+create` by hand is refused). It goes through the test queue, like every phone
+test (`docs/machine-load.md`, *A phone of your own*), and `/abs/out` must be an
+absolute folder, the one then given to `--phone`:
+
+```bash
+python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator-own --like 'iPhone 17 Pro' -- sh -c '
+  out=/abs/out; rm -f "$out/finished"
+  (until [ -e "$out/finished" ]; do
+     for want in "$out"/*.want; do
+       [ -e "$want" ] && xcrun simctl io "$DARK_ARMY_SIMULATOR_OWN" screenshot "${want%.want}.png" && rm "$want"
+     done; sleep 0.2
+   done) &
+  TEST_RUNNER_BOB_DEMO_SHOTS_OUT="$out" xcodebuild test -project ios/BobPhone.xcodeproj \
+    -scheme BobPhone -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN" \
+    -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
+    -skipPackagePluginValidation
+  status=$?; touch "$out/finished"; wait; exit $status'
+```
+
+The loop beside the test takes each picture with the throwaway simulator's own
+screenshot when the test asks for one (a `.want` file). Only that picture has
+the tab bar's real glass, which blurs what lies behind it.
+
+`-skipPackagePluginValidation` is required: SwiftTerm's build-tool plugin
+must otherwise be enabled by hand first, and the run fails at the build.
+
+Without `--phone` the tool draws an iPhone marked *Stand-in*, writes
+`stand_in` into `shots.json`, and both `check` and `host/tests/test_demo_shots.py`
+stay red, so a stand-in cannot be merged. The status bar (over the
+simulator's own) and the iPhone's frame are drawn by the tool; everything between
+them is the app.
+
+## How good they have to be
+
+- Every screen is drawn at three pixels a point and scaled down once, never up;
+  the tool refuses to enlarge.
+- The hero is at least 2640 px wide, shown at 880; every other picture has at
+  least two pixels for each one shown.
+- Full colour, never a palette. At most 2.5 MB for the hero, 1.5 MB for the
+  others. Too heavy means showing less, not fewer colours.
+- Rounded pictures have clear corners and no outline of the page's colour, so
+  they sit on GitHub's light and dark pages alike.
 
 ## What it never touches
 
@@ -47,7 +119,6 @@ Dark Army process that was up before it started is up after, same pid.
   fails on any `/api/events` request or any write.
 - **Your state folder.** The strip is drawn in its own short-lived process
   whose `HOME` is a fresh temporary folder, checked before anything is drawn.
-
 - **Glass is drawn by the window server.** `NSView.cacheDisplay` draws no
   Liquid Glass, so `DemoShotsTests` reads each off-screen window's image as
   the window server composites it (`CGWindowListCreateImage`, looked up by
@@ -57,8 +128,11 @@ Dark Army process that was up before it started is up after, same pid.
 
 ## Change the story
 
-Edit `panel/Tests/Fixtures/demo-shots.json`, then run `check` before
-anything else:
+Edit `panel/Tests/Fixtures/readme-day.json`, then run `check` before
+anything else. Its neighbour `demo-shots.json` is a different day, the one the
+Mac's and the phone's behaviour tests stand on: no picture here is drawn from
+it, and a picture never needs it changed. `check` guards both, since both are
+public.
 
 ```bash
 host/.venv/bin/python tools/demo_shots.py check
@@ -69,8 +143,10 @@ than `/Users/you`, contains this machine's account, host or computer name or
 the git author's name or email (worked out at run time and never written
 down, plus `tools/public-export.json`'s list where that file exists), names a
 project outside `metadata.projects` or a nickname outside `identity.NAMES`,
-gives any row a pid, a terminal or a capability beyond Cipher's typing, or
-whose strip counts differ from the frame's own buckets. Every clock in the
+gives any row a pid, a terminal or a capability beyond Cipher's typing, seats
+a staff member (`staff_names()`) anywhere but the day's own staff tabs, holds a
+chat of a row the day does not have, gives a testing machine an address other
+than `tests@<name>.local`, or whose strip counts differ from the frame's own buckets. Every clock in the
 day is written against `metadata.base_epoch`; each harness moves them all to
 the moment of the run, so "waiting 1m" reads as a minute on any day.
 
@@ -79,12 +155,14 @@ the moment of the run, so "waiting 1m" reads as a minute on any day.
 | Guarantee | Held by |
 |---|---|
 | The day is made up and holds nothing of this machine's | `tools/demo_shots.py check`, `host/tests/test_demo_shots.py` |
+| No name of this Mac or its owner can be read in a picture | `test_no_name_in_the_pictures_and_the_card_holds_nothing_back` (the Mac's own text recognition) |
 | The strip is drawn by the real ladder walk at its top rung, inside its width budget | `strip`; `test_the_strip_draws_a_real_picture_at_the_top_rung` |
 | The day decodes through the real models and tells the story | `DemoShotsTests.testDemoDayDecodes` (Mac), `DemoShotsTests.testDemoDayDecodesOnPhone` (phone) |
-| The card window is opened the way a person opens it, and its Save is not held | `DemoShotsTests.testTheOpenCardWindowHoldsNothingBack` (the always-on hold check), `test_the_card_window_picture_holds_nothing_back` (the Mac's text recognition on `board.png`) |
+| The card window is opened the way a person opens it, and its Save is not held | `DemoShotsTests.testTheOpenCardWindowHoldsNothingBack`, and the text recognition on `card.png` |
 | Nothing reached the daemon | the request log, checked by the Mac render and by `panel` |
-| No hidden metadata, even sizes, 800 KiB at most | `compose`; `test_every_picture_*` |
-| Four pictures, each with a description, drawn at 2x | `shots.json`; `test_the_manifest_names_exactly_the_four_pictures` |
+| Sharp enough, light enough, full colour | `test_every_picture_is_sharp_and_not_too_heavy` |
+| No hidden metadata | `compose`; `test_every_picture_*` |
+| The README shows exactly these pictures, with their own descriptions, and no stand-in | `test_the_manifest_and_the_readme_carry_exactly_these_pictures` |
 | The running app was left alone | the pid comparison at the end of `all` |
 
 **The strip test under load.** On 8 Dec 2026, with the full host suite
@@ -96,97 +174,25 @@ message before touching the 120 s timeout.
 
 ## Using them
 
-`shots.json` holds each picture's `alt`, `display_width` (half its pixel
-width, at most 880) and the day's digest. Embed a picture with exactly its
-own fields:
+`shots.json` holds each picture's `alt`, `display_width` (at most 880) and the
+day's digest. Embed a picture with exactly its own fields:
 
 ```html
 <img src="docs/images/<file>" alt="<alt>" width="<display_width>">
 ```
 
-## The showcase slides
-
-`showcase/` holds four slides in the Signal design system, redrawn from the
-Reddit showcase deck (`user-data/reddit-showcase/slides/`, left as it was).
-The new deck lives in the git-ignored `user-data/readme-showcase/slides/`:
-its frame takes its colours, radii and type from a copy of
-`design-system/workshop/tokens.css`, and every picture of the app in it is a
-real render of this folder's made-up day — the Mac panel's layers from
-`DemoShotsTests`, the iPhone screens from the phone's own views drawn in a
-simulator. Only the macOS menu bar around the real strip, the generic
-terminals on the problem slide and the iPhone bezel and status bar are drawn
-by the deck. The phone screens (Fleet, Board and Cipher's sheet on Main,
-with his card's journey) come from `DemoShotsTests.testRenderPhoneShots` on a
-throwaway simulator that `gate.sh simulator-own` makes and deletes (a
-`simctl create` by hand is refused); the folder must be absolute. It goes
-through the test queue, like every phone test (`docs/machine-load.md`, *A phone
-of your own*):
-
-```bash
-python3 tools/suite_lock.py --label phone -- bash .claude/skills/buildidea/gate.sh simulator-own --like 'iPhone 17 Pro' -- sh -c '
-  TEST_RUNNER_BOB_DEMO_SHOTS_OUT=/abs/out xcodebuild test -project ios/BobPhone.xcodeproj \
-    -scheme BobPhone -destination "platform=iOS Simulator,id=$DARK_ARMY_SIMULATOR_OWN" \
-    -only-testing:BobPhoneTests/DemoShotsTests CODE_SIGNING_ALLOWED=NO \
-    -skipPackagePluginValidation'
-```
-
-`-skipPackagePluginValidation` is required: SwiftTerm's build-tool plugin
-must otherwise be enabled by hand first, and the run fails at the build.
-
-Copy the three PNGs into the deck's `img/`; `phone-fleet-rows.png` is the
-Fleet screen cut from y = 966 px to 1970 px (an iPhone 17 Pro render: the header
-and the first four tiles). The README copies come from a second render:
-
-```bash
-host/.venv/bin/python tools/showcase_ingest.py           # needs Chrome and the deck
-host/.venv/bin/python tools/showcase_ingest.py --check   # the committed four alone
-```
-
-It switches off the footer line `.foot .brand::after` in `base.css`, shrinks
-to 1200 px and saves a palette PNG under 300 KB, choosing the palette by fast
-octree so small colours — the window's traffic lights, a red `wait` — keep
-their hue. `host/tests/test_showcase_images.py` pins the set, the size, the
-footer (no flag red, no name read by the Mac's text recognition) and the
-README embeds. Never edit these by hand either: re-run the tool.
-
-When the deck is not on the machine, the phone screens alone can be
-refreshed in the committed hero and phone slides: render the phone shots as
-above, scale each to the old screen's rectangle (302 x 657 px at x = 88, 449,
-810, y = 298 on `walk-away-from-the-desk.png`; 267 x 580 px at 852, 472 on
-`hero-mission-control.png`), paste it under a rounded mask, keep the old
-status bar strip (the top 7.4 % of the screen) and bake the result with
-`showcase_ingest._bake`. The app pictures beside them can be refreshed the
-same way, each scaled into the old picture's rectangle on the committed slide:
-
-| Slide | Picture | Rectangle (px) | From |
-|---|---|---|---|
-| `hero-mission-control.png` | the Mac window, inside its 1 px outline, under a 15 px rounded mask | 975 x 620 at 82, 453 | `window-inbox.png` (the 1180 x 748 pt layer from `tools/demo_shots.py --work`) |
-| `hero-mission-control.png` | the phone in front of it, bezel and all, put back from the old slide | rounded 52 px, 838, 458 to 1132, 1064 | the old slide |
-| `hero-mission-control.png` | the menu-bar strip, right end at the old strip's right, 24 px high | old strip 737, 412 to 915, 435 on `#131B18` | `strip.png` (same work folder) |
-| `five-terminals-one-of-you.png` | the menu-bar strip, 25 px high | old strip 646, 352 to 840, 376 on `#151B19` | `strip.png` |
-| `five-terminals-one-of-you.png` | the Fleet rows: the phone's Fleet cut from y = 966 to 1970 px (the header and four tiles), scaled to 408 px high and centred, 9 px rounded mask | 498 x 408 at 629, 407 | `phone-fleet.png` |
-
-The tiles are taller than the old one-line rows, so the box holds four agents
-where it held five. `write-it-once.png` is not refreshed this way: its pictures
-are expanded board cards the panel no longer draws (one click now opens the
-card), so it waits for the deck. The frame and the type stay as they were, so
-the deck still owns everything else.
-
 ## The look a person still takes
 
-1. Open the `docs/images` folder in Finder.
-2. Open `agent-question.png` in Preview and zoom to 200%.
-3. Read every project name, row name, branch, card title, message and number.
-4. Expect only the made-up projects (pocket-weather, trailhead-api, inkwell)
-   and cast names, with no name, folder, email, computer name or project of
-   your own.
-5. Check that no text is half-scrambled, nothing is cut off at an edge, and
-   the shadow and dark background look even.
-6. Repeat steps 2 to 5 for the other three pictures.
-7. If any picture fails, write down which one and what you saw; the fix is a
-   change to the demo day and a re-run, never an edit to the picture.
+1. Open the README on GitHub, once with the light look and once with the dark.
+2. Look at the hero for five seconds. It should be clear what the app does.
+3. Open each picture at full size.
+4. Read every project name, card title, message and number. Expect only the
+   made-up projects, cast names and invented computers.
+5. Check that no word is cut, nothing is still loading, and corners and shadows
+   are clean on both pages.
+6. If a picture fails, write down which one and what you saw; the fix is a
+   change to the day or the tool and a re-run.
 
-Why not automated: the checks prove no known private string is in the day and
-the request log proves nothing live was drawn, but whether made-up content
-reads as believable and a frame looks polished is a person's judgement about
-a real picture.
+Why not automated: the checks prove that no known private word is there and
+that the pixels are sharp, but whether a picture looks great is a person's
+judgement.

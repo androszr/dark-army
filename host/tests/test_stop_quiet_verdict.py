@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from dark_army_daemon import protocol
+from dark_army_daemon import chief, protocol
 from dark_army_daemon import session_stats as ss
 from dark_army_daemon.daemon import BobDaemon
 from dark_army_menubar.hooks import NOTIFY_SCRIPT
@@ -70,6 +70,12 @@ ASKS = {
         "Run `./build.sh --install` and check the menu bar.",
         "Done. Two steps left:\n1. Open the app\n2. Check the menu bar",
         "I need a password to continue.",
+        "Say `go` and I'll start.", "Type `yes` to continue.",
+        "Say the word and I'll push it.", "I'm waiting for you to say go.",
+        "I still need your approval.", "I'm waiting for you.",
+        "Done. Please confirm that I may push.",
+        "Which colour do you want?\n\nFor the Chief Agent to settle: may I"
+        " press it?",
     ],
     False: [
         "", "  \n", "```\ncode\n```", "The build failed with 3 errors.",
@@ -82,18 +88,50 @@ ASKS = {
     ],
 }
 
+#: An order alone: a card's session asks with it, a staff report does not.
+ORDERS = {t for t in ASKS[True] if t.startswith(
+    ("Please open", "Press Allow", "Run `./build.sh", "Done. Two steps"))}
+
+#: Ordinary staff reports: asking words, and no question for the person.
+STAFF_REPORTS = (
+    "I won't press or hand on 4d until you say the pause is over.",
+    "**Needs you**\n- The stale card: please dismiss it.",
+    "Nothing new needs you.\n\n1. Open the app\n2. Check the menu bar",
+    "Tell me if you want step 11 queued too.",
+    "Done.\nFor the Chief Agent to settle: may I press it?",
+)
+
 
 @pytest.mark.parametrize("want", [True, False])
 def test_asks_person_is_only_a_clear_question(want):
-    script = _script_namespace()["_asks_person"]
+    names = _script_namespace()
+    script, outright = names["_asks_person"], names["_asks_outright"]
     for text in ASKS[want]:
         assert (ss.asks_person(text), script(text)) == (want, want), text
+        staff = want and text not in ORDERS
+        assert (ss.asks_outright(text), outright(text)) == (staff, staff), text
+    if not want:
+        return  # The rest is the same for both rows: once is enough.
+    assert len(ORDERS) == 4
+    # The older heading silences a card's session whole; a staff row still
+    # reads what stands above it.
+    above = "Which colour?\nQuestion for the Chief Agent: may I?"
+    assert (ss.asks_person(above), script(above)) == (False, False)
+    assert (ss.asks_outright(above), outright(above)) == (True, True)
+    counts = [chief.waiting_line(items, prompts, questions)
+              for items in ([], [{}], [{"ready": "merge"}, {"ready": "plan"}])
+              for prompts in range(3) for questions in range(3)]
+    for text in (*STAFF_REPORTS, *counts):
+        assert (ss.asks_person(text), script(text)) == (True, True), text
+        assert (ss.asks_outright(text), outright(text)) == (False, False), text
     began = time.monotonic()
     for piece in ("```a\n", '"` ', "https://x", "\u201c", "wait for ", "- ",
-                  "* 1. ", "then "):
-        script(piece * (200_000 // len(piece)))
+                  "* 1. ", "then ", "so ", ". ** "):
+        script(piece * (100_000 // len(piece)))
+        outright(piece * (100_000 // len(piece)))
     assert time.monotonic() - began < 2.0
     assert ss.asks_person(None) is False
+    assert ss.asks_outright(None) is False and outright(None) is False
 
 
 def _seen():
@@ -110,6 +148,7 @@ def test_protocol_sends_the_verdict_not_the_words(key):
     assert msg["quiet_report"] is True and "asks_nothing" not in msg
     sent = _script_namespace()["_on_stop"](hook, _seen())
     assert sent["asks_person"] is msg["asks_person"] is False
+    assert sent["asks_outright"] is msg["asks_outright"] is False
     assert "Work done" not in json.dumps(sent)
     assert "Work done" not in json.dumps(msg)
 

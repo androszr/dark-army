@@ -206,7 +206,7 @@ python tools/portrait_ingest.py --check
 python tools/app_icon_bake.py
 ```
 
-Front-page pictures are generated too: `tools/demo_shots.py all` (contract in `docs/images/SHOTS.md`); never hand-edit a PNG under `docs/images/`; `docs/images/showcase/` is baked by `tools/showcase_ingest.py` from the git-ignored deck (`docs/images/SHOTS.md`, *The showcase slides*).
+Front-page pictures are generated too: `tools/demo_shots.py all` (contract in `docs/images/SHOTS.md`), and again after a redesign of a screen they show; never hand-edit a PNG under `docs/images/`.
 
 ## Signal tokens and workshop
 
