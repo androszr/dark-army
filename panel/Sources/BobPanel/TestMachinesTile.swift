@@ -144,7 +144,7 @@ struct TestMachinesTile: View {
             let empty = section.machines.isEmpty
             let lines = empty ? [] : Self.lines(section, vitals: snapshot.vitals,
                                                 power: snapshot.power)
-            let testing = section.machines.filter { $0.state == .testing }.count
+            let testing = lines.filter { $0.state == .testing }.count
             Button(action: open) {
                 LookCard {
                     if empty { quiet } else { full(lines, testing: testing) }
