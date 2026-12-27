@@ -60,6 +60,8 @@ _LOG_TAIL_BYTES = 256_000
 _CARRIED = (b"merge check: skipped ", b"merge check: carried ")
 _RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
                            re.MULTILINE)
+_TIMING_RED = re.compile(r"^merge check: timing test failed, not counted: "
+                         r"(\S.*)$", re.MULTILINE)
 _RERUN_CARD = re.compile(r"^merge check: needs its own card: (\S.*)$",
                          re.MULTILINE)
 _RERUNS_MOST = 20
@@ -880,8 +882,8 @@ class MergeLanesMixin:
 
     @staticmethod
     def _lane_reruns_sync(log_path: str) -> tuple:
-        """`(tests that passed only when run again, those that need a card of
-        their own)`, off the end of a passed check's log. **Executor.**"""
+        """`(failed tests that did not stop the merge, those that need a card
+        of their own)`, off the end of a passed check's log. **Executor.**"""
         try:
             fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as handle:
@@ -890,9 +892,11 @@ class MergeLanesMixin:
                 text = handle.read().decode("utf-8", "replace")
         except OSError:
             return [], []
-        return tuple(
+        passed, needs = (
             list(dict.fromkeys(found.findall(text)))[:_RERUNS_MOST]
             for found in (_RERUN_PASSED, _RERUN_CARD))
+        return passed + [name + " (a timing test)" for name in dict.fromkeys(
+            _TIMING_RED.findall(text))], needs
 
     @staticmethod
     def _lane_carried_sync(log_path: str) -> int:

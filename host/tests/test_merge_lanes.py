@@ -966,10 +966,12 @@ async def test_a_landing_that_ran_tests_again_says_so_and_files_one_card(side):
     side.monkeypatch.setattr(side.d, "_board_call", spy)
     log = os.path.join(side.repo, "check.log")
     with open(log, "w") as handle:
-        handle.write("merge check: passed on rerun: tests/test_a.py::test_b\n"
+        handle.write("merge check: timing test failed, not counted: tests/test_a.py::test_c\n"
+                     "merge check: passed on rerun: tests/test_a.py::test_b\n"
                      "merge check: needs its own card: tests/test_a.py::test_b\n")
     passed, needs = side.d._lane_reruns_sync(log)
-    assert passed == needs == ["tests/test_a.py::test_b"]
+    assert needs == ["tests/test_a.py::test_b"]
+    assert passed == [*needs, "tests/test_a.py::test_c (a timing test)"]
     for _ in range(2):
         await side.d._lane_note_reruns(a, passed, needs)
     assert "tests/test_a.py::test_b" in said[0][2]

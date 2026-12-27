@@ -442,10 +442,11 @@ LANDING_WAITING_LINE = "Reviewed. Waiting to land, {0} in line."
 LANDED_FIRST_NOTE = ('Looked at again: "{0}" landed first and changed the '
                      'same part.')
 #: A second round after red checks: `.format(check, log)`.
-#: What the card says of a landing whose failed tests passed when run again.
+#: What the card says of a landing that went on past a failed test.
 RERUN_NOTE = (
-    "The Mac was overloaded during the merge check. What failed passed three "
-    "times when run again alone, so the merge went on: {0}")
+    "The merge check had failed tests that did not stop the merge. On an "
+    "overloaded Mac each passed three times when run again alone, except a "
+    "timing test, which is never counted: {0}")
 RERUN_CARD_TITLE = "Test that fails when the Mac is busy: {0}"
 RERUN_CARD_SUMMARY = (
     "It failed three times in a week in merge checks on a busy Mac and passed "

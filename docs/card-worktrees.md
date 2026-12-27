@@ -1011,7 +1011,9 @@ and the line falls back to `MERGING_NOTE` when the checks end.
 writes `LANDING_TEXT` there as `.dark-army/merge-check.sh`, only where no file
 is; `ensure_all` still skips the checkout, and the text is Dark Army's own
 (run without a trust answer) in that root alone. It runs
-`tools/landing_check.py` **of the merge commit**: the whole host suite, always,
+`tools/landing_check.py` **of the merge commit**: the whole host suite, always
+(the test tools' own tests only when woken: `docs/ship-efficiency.md`, *Tests of
+the test tools*),
 and the Mac and phone suites when `panel/`/`ios/` differ between the old main
 line (`HEAD^1`) and the merge commit (the phone's when `ios/` does): whenever
 the card touched that app, so its reviewer runs no whole suite (26 Dec 2026),

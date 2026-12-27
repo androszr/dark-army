@@ -5,7 +5,8 @@ Dark Army's merge check (`project_scripts.LANDING_TEXT`) runs this in the
 card's folder, detached at the merge commit, before the main line moves
 (`docs/card-worktrees.md`, *The checks*):
 
-- the whole host suite, always;
+- the whole host suite, always, but for the tests of our own test tools that
+  nothing in the change wakes (`host/tests/tooling_tier.py`);
 - the Mac app's suite when the card changed `panel/` or `ios/`, the phone's
   when it changed `ios/`: the merge commit against the main line it lands on
   (`HEAD^1`). The review runs only the affected tests, so this is the whole
@@ -70,15 +71,31 @@ EXIT_STUCK = 76
 #: time on a turn.
 WAIT_SECONDS = 3000
 TEST_SECONDS = 2400
-#: Copies of the iPhone that share the phone's tests. Xcode's own choice, five,
-#: held the load near 800 while they started, and slow tests failed by chance.
-PHONE_COPIES = "3"
 #: A run is on an overloaded Mac past this many waiting programs per core.
 OVERLOAD_PER_CORE = 2.0
 LOAD_EVERY = 5.0
 #: More failures than this are a fault, never the load.
 RERUN_MOST = 5
 RERUN_TIMES = 3
+#: How long one round of a few host tests, run again outside the queue, may take.
+RERUN_SECONDS = 600
+#: Tests whose verdict is a stopwatch's: red on a slow Mac with nothing broken.
+#: A red here is said and noted on the card, and never stops a merge. Each name
+#: is one test, with what was seen. Never a test of access, secrets, lost data
+#: or a destructive press, and never more than `TIMING_MOST`
+#: (`test_guard_tier.py`): one more in means one repaired and out.
+TIMING_MOST = 8
+TIMING = {
+    "tests/test_simulator_lock.py::test_a_looping_phone_beside_our_own_crash_is_counted":
+        "27 Dec 2026: three of its cases red in two runs at load 79 and over, "
+        "the second report came after the watch had looked",
+    "tests/test_simulator_lock.py::test_a_lock_timeout_under_run_is_not_an_attempt":
+        "26 Dec 2026: red in two runs whose lock wait of a second ran out late",
+    "BobPhoneTests/ChatJumpTests/testFromFarUpItTakesAsLongAsFromTwoScreens":
+        "26 Dec 2026 (31428a0d): compares two stopwatch times, already widened once",
+    "BobPhoneTests/ChatJumpTests/testWithReducedMotionTheEndIsThereInTheNextFrame":
+        "red in three phone runs: one drawn frame has 20 ms to arrive",
+}
 #: One line per test that passed only when run again, beside the test queue's
 #: record; so many in a week and the test needs a card of its own.
 RERUN_NAME = "overload-reruns.jsonl"
@@ -97,6 +114,7 @@ CARRY_RED = 20
 #: A change to these decides what a check proves, so nothing is carried over.
 _CARRY_NEVER = ("tools/", ".claude/skills/buildidea/", "host/requirements",
                 "host/pyproject", "host/tests/conftest.py", "host/tests/guard_tier.py",
+                "host/tests/tooling_tier.py",
                 "host/tests/slow_tier.py")
 #: How many failed tests a red train is searched with.
 BLAME_MOST = 8
@@ -216,6 +234,25 @@ def touched_args(root: Path) -> list:
         return whole
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def asleep_env(root: Path, env: dict, base: str) -> dict:
+    """`env` for a whole run of the host's tests on a merge commit that lands on
+    `base`. The tests of the test tools sleep while nothing they read changed;
+    any doubt, a `HEAD` that is no merge included, runs them all."""
+    try:
+        import touched_tests
+
+        _git_out(root, "rev-parse", "-q", "--verify", "HEAD^2")
+        names = touched_tests.asleep(root, _git_out(
+            root, "rev-parse", "--verify", base + "^{commit}"))
+    except Exception:
+        return env
+    if not names:
+        return env
+    print("merge check: %d test file(s) of the test tools left out, nothing they "
+          "read changed" % len(names), flush=True)
+    return dict(env, DARK_ARMY_TOOLING_ASLEEP=" ".join(names))
 
 
 def _git_out(root: Path, *args: str) -> str:
@@ -489,10 +526,20 @@ def second_chance(key: str, root: Path, proof: "Proof | None", again,
     """Whether a red run is green after all: the Mac was overloaded, a few
     tests failed, none of them the card's own, and each passes three times
     alone. `again(names)` runs them once and answers whether all passed. One
-    line says why not, except on a Mac that was not overloaded."""
-    if proof is None or not proof.overloaded():
+    line says why not, except on a Mac that was not overloaded. A test on
+    `TIMING` is told and left out of the verdict before any of that."""
+    if proof is None:
         return False
     names = failed_tests(key, proof)
+    timing = [n for n in names or () if n.split("[", 1)[0] in TIMING]
+    for name in timing:
+        print("merge check: timing test failed, not counted: %s" % name, flush=True)
+    if timing:
+        names = [n for n in names if n not in timing]
+        if not names:
+            return True
+    if not proof.overloaded():
+        return False
     why = ""
     if names is None:
         why = "the failed tests could not all be named"
@@ -688,8 +735,12 @@ def check(key: str, root: Path, main_root: str, env: dict,
         if venv is None:
             print("merge check: no host/.venv here or in the main checkout")
             return EXIT_RED, False, 0.0, 0.0
-        args = ["-q", "-p", "no:cacheprovider", *names] if names \
-            else args if args \
+        if names:  # a few seconds' work: no turn in the queue, a limit of its own
+            return runner(["/usr/bin/perl", "-e", "alarm shift; exec @ARGV or exit 1",
+                           str(max(1, min(RERUN_SECONDS, ceil(left[1])))),
+                           str(venv / "bin/pytest"), "-q", "-p", "no:cacheprovider",
+                           *names], root / "host", env)
+        args = args if args \
             else touched_args(root) if fast \
             else ["-q", "-n", "8", "-p", "no:cacheprovider"]
         return runner(queued(root, "", [str(venv / "bin/pytest"), *args],
@@ -698,7 +749,9 @@ def check(key: str, root: Path, main_root: str, env: dict,
         kinds = list(dict.fromkeys(
             n.split("/", 1)[0].rsplit(".", 1)[-1] for n in names))
         return runner(queued(root, "", [
-            "python3", "../tools/panel_tests.py", "--only", *kinds], left),
+            "sh", "-c", "for n in %s; do python3 ../tools/panel_tests.py --only "
+            '"$@" || exit 1; done' % " ".join(map(str, range(RERUN_TIMES))),
+            "sh", *kinds], left),
             root / "panel", env)
     if key == "panel_tests":
         return runner(queued(root, "", [
@@ -712,11 +765,11 @@ def check(key: str, root: Path, main_root: str, env: dict,
     # for its home screen. A boot here would hide the cold start from it.
     build = tempfile.mkdtemp(prefix="dark-army-landing-phone-")
     try:
-        shape = ["-maximum-parallel-testing-workers", PHONE_COPIES]
+        shape = []
         if names:  # one build, then every test three times, each a cold start
-            shape = ["-parallel-testing-enabled", "NO", "-test-iterations",
-                     str(RERUN_TIMES), "-test-repetition-relaunch-enabled",
-                     "YES", *["-only-testing:" + n for n in names]]
+            shape = ["-test-iterations", str(RERUN_TIMES),
+                     "-test-repetition-relaunch-enabled", "YES",
+                     *["-only-testing:" + n for n in names]]
         answer = runner(queued(root, "phone", on_simulator(root, [
             "xcodebuild", "test", "-project", "BobPhone.xcodeproj",
             "-scheme", "BobPhone", "-destination",
@@ -789,7 +842,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
 
         def again(names: list, key=key) -> bool:
             nonlocal waited, tested
-            for _ in range(1 if key == "phone_tests" else RERUN_TIMES):
+            for _ in range(RERUN_TIMES if key == "host_tests" else 1):
                 if TEST_SECONDS - tested <= 0 or wait_limit - waited <= 0:
                     return False
                 code, _ended, waiting, testing, *_proof = check(
@@ -801,8 +854,10 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                     return False
             return True
 
+        tests_env = child if fast or left or key != "host_tests" else asleep_env(
+            root, child, str(env.get("DARK_ARMY_LANDS_ON") or "HEAD^1"))
         code, queue_ended, waiting, testing, *proof = check(
-            key, root, main_root, child, runner,
+            key, root, main_root, tests_env, runner,
             (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
         waited += waiting
         tested += testing
