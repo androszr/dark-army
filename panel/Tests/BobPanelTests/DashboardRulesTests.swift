@@ -21,6 +21,30 @@ final class DashboardRulesTests: XCTestCase {
                         .map(\.sessionId), ["a1", "b1"])
     }
 
+    private func mapRow(_ id: String, started: Double) throws -> Agent {
+        try JSONDecoder().decode(Agent.self, from: Data(
+            #"{"session_id":"\#(id)","started_at":\#(started),"origin_by":"mission"}"#.utf8))
+    }
+
+    func testTheMapKeepsAFinishedLeadInItsPlace() throws {
+        let mission = try JSONDecoder().decode(MissionSection.self, from: Data(
+            (#"{"available":true,"alive":true,"session_id":"a","tabs":["#
+             + #"{"id":"t1","session_id":"b","alive":true},"#
+             + #"{"id":"t2","session_id":"c","alive":true},"#
+             + #"{"id":"tc","session_id":"k","alive":true,"chief":true}]}"#).utf8))
+        let a = try mapRow("a", started: 1), b = try mapRow("b", started: 2)
+        let c = try mapRow("c", started: 3), k = try mapRow("k", started: 4)
+        let gone = try mapRow("gone", started: 0)
+        let row = { SectionRow(agent: $0, category: BobPanel.Category.running) }
+        let before = DashboardRules.mapRows(project: [], missions: [a, b, c].map(row),
+                                            finished: [], mission: mission)
+        let after = DashboardRules.mapRows(project: [], missions: [a, c].map(row),
+                                           finished: [gone, b, k], mission: mission)
+        XCTAssertEqual(before.map(\.agent.sessionId), ["a", "b", "c"])
+        XCTAssertEqual(after.map(\.agent.sessionId), ["a", "b", "c", "k"])
+        XCTAssertEqual(after.map(\.category), [.running, .finished, .running, .finished])
+    }
+
     func testAnOlderDaemonDrawsNoGauges() {
         XCTAssertEqual(DashboardRules.gauges(vitals: VitalsSection(), power: PowerSection()), [])
     }

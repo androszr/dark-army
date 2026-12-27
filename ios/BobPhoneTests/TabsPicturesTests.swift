@@ -469,9 +469,12 @@ final class TabsPicturesTests: XCTestCase {
                                        section: one.section, menuNeedsYou: one.needs),
                                   scheme: .dark)
             defer { close(window) }
+            // Until it is so, not a fixed pause: a busy Mac draws a push late.
+            wait(upTo: 60) { titles(window).count > 1 }
             wait(2.0)
             choice.handle(.open(name), on: one.slot)
-            wait(2.0)
+            wait(upTo: 60) { titles(window).last == "project" }
+            wait(0.5)
             XCTAssertEqual(titles(window).last, "project", "\(one): \(titles(window))")
         }
     }
@@ -496,11 +499,18 @@ final class TabsPicturesTests: XCTestCase {
             gate.unlocked = pressed
             let window = try show(Pressed(gate: gate, client: client), scheme: .dark)
             defer { close(window) }
+            // Until it is so, not a fixed pause: a busy Mac draws a push late.
+            let bottom = pressed ? 2 : 1
+            wait(upTo: 60) { titles(window).count >= bottom }
+            XCTAssertGreaterThanOrEqual(titles(window).count, bottom,
+                                        "pressed \(pressed): the page under the link never came")
             wait(2.0)
             gate.unlocked = false
             wait(0.5)
             PhoneRouter.shared.open(try XCTUnwrap(URL(string: "bobphone://designSystem")))
-            wait(3.0)
+            wait(upTo: 60) { titles(window).last == "Design system" }
+            // Still there once everything settled, not only passed through.
+            wait(1.0)
             XCTAssertEqual(titles(window).last, "Design system", "pressed \(pressed): \(titles(window))")
         }
     }

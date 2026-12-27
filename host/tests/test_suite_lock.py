@@ -270,6 +270,30 @@ def _queued(lock: Path, marks: Path, name: str, *flags: str) -> subprocess.Popen
     return proc
 
 
+def _suspend(proc: subprocess.Popen, lock: Path) -> None:
+    """Suspend a waiter between two of its looks. A stop signal lands late on a
+    busy Mac: the waiter may still freshen its ticket, or freeze in the middle
+    of a look holding the turn lock, which nobody gets past. So wait until it
+    has really stopped, and let it go on when it holds that lock."""
+    def stopped() -> bool:
+        state = subprocess.run(["/bin/ps", "-o", "state=", "-p", str(proc.pid)],
+                               capture_output=True, text=True, timeout=30).stdout
+        return state.strip().startswith("T")
+
+    def between_looks() -> bool:
+        proc.send_signal(signal.SIGSTOP)
+        _until(stopped, timeout=60)
+        with open(str(lock) + ".turn", "a+") as turn:
+            try:
+                fcntl.flock(turn, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return True
+            except BlockingIOError:
+                proc.send_signal(signal.SIGCONT)
+                return False
+
+    _until(between_looks, timeout=60)
+
+
 def _started(marks: Path) -> list:
     if not marks.is_file():
         return []
@@ -338,7 +362,7 @@ def test_order_a_suspended_waiter_is_passed_over_not_removed(lock, tmp_path):
     try:
         stopped = _queued(lock, marks, "a")
         (name,) = _tickets(lock)
-        stopped.send_signal(signal.SIGSTOP)
+        _suspend(stopped, lock)
         old = time.time() - 120
         os.utime(_queue(lock) / name, (old, old))
         second = _queued(lock, marks, "b")
@@ -962,7 +986,7 @@ def test_front_does_not_wait_for_a_suspended_builder(lock, tmp_path):
     try:
         builder = _join(lock, marks, "b0")
         name = _ticket_of(lock, builder)
-        builder.send_signal(signal.SIGSTOP)
+        _suspend(builder, lock)
         old = time.time() - 120
         os.utime(_queue(lock) / name, (old, old))
         front = _join(lock, marks, "f0", "--front")
