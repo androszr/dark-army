@@ -111,8 +111,10 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
 Before a host run's readings make a change red, its dearest charged tests (8, in
 60 s) are timed again, alone, and the lower reading counts. One the change did
 not add that cannot be timed again is said and not charged. One that was there and
-has no reference time yet (it came after the last ratchet) is timed as it was
-before the change too, and only the difference counts. An excess under
+has no reference time (it took 0.05 s or less at the last ratchet, or came after
+it) is timed as it was before the change too, and only the difference counts; where
+that cannot be timed it is said and not charged. What such tests gain in steps of
+under half a second is priced at the next ratchet. An excess under
 0.005 s is nothing.
 
 ## Where it goes red

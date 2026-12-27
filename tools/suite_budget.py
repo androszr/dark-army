@@ -44,6 +44,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import zlib
 from pathlib import Path
 
@@ -1072,7 +1073,15 @@ def read_again(root, found, measured, before, base, known):
     if unpriced:
         with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as dest:
             if base_tree(root, base, dest):
+                for args in (("init", "-q"), ("add", "-A", "-f"),
+                             ("-c", "user.name=t", "-c", "user.email=t@example.com",
+                              "commit", "-q", "--no-verify", "-m", "base")):
+                    _git(dest, *args)  # many tests ask git about their tree
                 was = time_again(dest, unpriced, _python(root))
+                until = time.monotonic() + (0 if was else AGAIN_SECONDS)
+                for key in unpriced:  # one of them red there: each by itself
+                    if time.monotonic() < until:
+                        was.update(time_again(dest, [key], _python(root)))
     measured, lines = dict(measured), []
     for key in dearest:
         if key in again and (key in was or key not in unpriced):
@@ -1082,7 +1091,8 @@ def read_again(root, found, measured, before, base, known):
         elif key in before:
             measured[key] = 0.0
             lines.append("test budget: warning: slow in this run and not timed "
-                         "again, so not counted: %s" % key)
+                         "%s, so not counted: %s"
+                         % ("as it was before" if key in again else "again", key))
     return measured, lines
 
 

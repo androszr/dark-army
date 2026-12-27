@@ -373,6 +373,10 @@ def test_a_test_made_slower_in_place_is_added_time(repo, monkeypatch):
     was[ids[0]] = 1.9  # it took that long before the change
     assert not _red(repo, ids=ids, measured=measured)
     was.clear()
+    with monkeypatch.context() as lost:  # how it was cannot be timed
+        lost.setattr(sb, "base_tree", lambda *_: False)
+        red, lines = sb.judge(repo, ids=ids, measured=measured)
+        assert not red and "not timed as it was before" in "\n".join(lines)
     again[ids[0]] = 0.1  # it was the Mac that was busy
     assert not _red(repo, ids=ids, measured=measured)
     again.clear()  # not timed again: said, and no red for a test it did not add
