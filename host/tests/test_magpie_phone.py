@@ -8,6 +8,8 @@ import json
 import plistlib
 import re
 import textwrap
+import time
+import types
 from pathlib import Path
 
 import pytest
@@ -187,7 +189,11 @@ def test_a_send_follows_magpie_to_filed(magpie):
     assert d.wakes > wakes
 
 
-def test_an_ask_answers_with_numbered_sources(magpie):
+def test_an_ask_answers_with_numbered_sources(magpie, monkeypatch):
+    # The module's clock stands still, so the counted seconds are the code's
+    # and not how long a loaded Mac took to run the fake program.
+    monkeypatch.setattr(daemon_magpie, "time", types.SimpleNamespace(
+        monotonic=lambda: 1000.0, time=time.time))
     d = Daemon()
     status, body = run(d, "magpie_ask", {"question": "what about retail?"})
     assert status == 200 and body["ok"] and body["id"].startswith("a-")
