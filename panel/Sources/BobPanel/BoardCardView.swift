@@ -784,7 +784,7 @@ struct BoardCardMenuItems: View {
     /// answer no key.
     private func words(_ entry: BoardCardMenu.Entry) -> Text {
         guard keys, let key = entry.key else { return Text(entry.title) }
-        return Text(entry.title) + Text("   " + key).foregroundStyle(.secondary)
+        return Text(entry.title) + Text("   " + key).foregroundStyle(Look.muted)
     }
 
     private func press(_ entry: BoardCardMenu.Entry) {
