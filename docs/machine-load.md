@@ -777,7 +777,8 @@ tests can run sealed. Nothing else is open:
   `stat`). It is never read, changed or linked, and nothing else there is seen.
 - A new folder named `close-out-test-<32 hex>` may be made, used and removed in
   `/private/tmp/claude-<uid>`, where the first 16 hex are the box's own random
-  tag (`DARK_ARMY_FAULT_BOX_TAG`, which `test_ship_close_out.py` reads). A file
+  tag (`DARK_ARMY_FAULT_BOX_TAG`). `test_ship_close_out.py` used it and now
+  keeps its folders under pytest's own `tmp_path`, so it no longer needs it. A file
   or link of that name may not; nothing else there changes. A folder another
   program makes there, before or during a run, has no such tag and is refused,
   and a test folder already there when the seal is built is refused by name.

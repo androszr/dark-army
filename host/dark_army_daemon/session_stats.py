@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -1704,6 +1705,98 @@ def resolve_transcript(session_id: str, projects_dir: Path = CLAUDE_PROJECTS_DIR
     while len(_TRANSCRIPT_PATHS) > _TRANSCRIPT_CACHE_MAX:
         _TRANSCRIPT_PATHS.popitem(last=False)
     return found
+
+
+#: A project folder changed this recently is probed again whatever its
+#: signature says: two changes inside one timestamp step would leave it as it was.
+_RACY_FOLDER_NS = 2_000_000_000
+
+
+class TranscriptIndex:
+    """What one sweep pass has already found in every projects folder, so that
+    a repeated search (before each delete) costs one `stat` per folder instead
+    of one per folder and session.
+
+    A folder is probed for every asked id when it is new, when its
+    ``(dev, inode, mtime_ns, ctime_ns)`` moved (a file added or removed moves
+    the mtime, a permission change the ctime), when it was changed just before
+    the last look, or when that look failed; otherwise only for ids not asked
+    last time. The first search of a fresh index probes everything."""
+
+    def __init__(self) -> None:
+        self._sids: frozenset = frozenset()
+        # project folder -> (signature, {sid: path found}) from the last search
+        self._folders: dict = {}
+
+    def search(self, sids: Iterable, dirs: Iterable) -> tuple[dict, bool]:
+        """`find_transcripts` over what this index already holds."""
+        sids = frozenset(sids)
+        new = sids - self._sids
+        seen: dict = {}
+        complete = True
+        for root in dirs:
+            try:
+                with os.scandir(root) as it:
+                    entries = list(it)
+            except FileNotFoundError:
+                continue
+            except (OSError, TypeError, ValueError):
+                complete = False
+                continue
+            for entry in entries:
+                if entry.path in seen:
+                    continue
+                looked = time.time_ns()
+                try:
+                    st = entry.stat()
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    complete = False
+                    continue
+                if not stat.S_ISDIR(st.st_mode):
+                    continue
+                signature = (st.st_dev, st.st_ino, st.st_mtime_ns,
+                             st.st_ctime_ns)
+                old = self._folders.get(entry.path)
+                if old is not None and old[0] == signature:
+                    probe, hits = new, {s: p for s, p in old[1].items()
+                                        if s in sids}
+                else:
+                    probe, hits = sids, {}
+                clean = max(st.st_mtime_ns, st.st_ctime_ns) < looked - _RACY_FOLDER_NS
+                for sid in probe:
+                    path = os.path.join(entry.path, sid + ".jsonl")
+                    try:
+                        os.stat(path)
+                    except (FileNotFoundError, NotADirectoryError):
+                        continue
+                    except (OSError, ValueError):
+                        complete = clean = False
+                        continue
+                    hits[sid] = path
+                seen[entry.path] = (signature if clean else None, hits)
+        self._folders, self._sids = seen, sids
+        found: dict[str, list[str]] = {}
+        for _, hits in seen.values():
+            for sid, path in hits.items():
+                found.setdefault(sid, []).append(path)
+        return {sid: tuple(paths) for sid, paths in found.items()}, complete
+
+
+def find_transcripts(sids: Iterable, dirs: Iterable,
+                     index: Optional[TranscriptIndex] = None
+                     ) -> tuple[dict, bool]:
+    """Every transcript of each of `sids` under `dirs` (``projects`` folders),
+    for a caller about to delete: `resolve_transcript` answers one, possibly a
+    remembered older one. `resolve_transcript`'s caches are not read or written.
+
+    Answers ``({sid: (path, ...)}, complete)``. Not complete when a folder that
+    exists cannot be listed or searched; a missing folder is empty. Each
+    projects folder is listed once and ``<folder>/<sid>.jsonl`` checked by
+    name. With the `index` of an earlier search, only what may have changed is
+    checked. `sids` must be session ids already whitelisted by the caller."""
+    return (index or TranscriptIndex()).search(sids, dirs)
 
 
 class StatsCache:

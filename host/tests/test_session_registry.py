@@ -1,9 +1,13 @@
 """Reading Claude Code's live-session registry. It is another program's state
 directory, so the tests are mostly about being unbothered by what we find."""
 import json
+import os
 
+import pytest
+
+from dark_army_daemon import session_registry
 from dark_army_daemon.session_registry import (
-    MAX_FILES, RegistryEntry, read_registry,
+    MAX_FILES, RegistryEntry, read_registry, read_registry_strict,
 )
 
 
@@ -127,3 +131,83 @@ def test_the_file_bound_is_per_folder(tmp_path):
     _write(other, 5)
     found = read_registry(main, extra_dirs=[other])
     assert len(found) == MAX_FILES + 1
+
+
+# -- the strict reading, which says whether it saw everything ------------------
+
+
+def test_strict_is_complete_for_an_empty_and_a_missing_folder(tmp_path):
+    reading = read_registry_strict([tmp_path, tmp_path / "nope"])
+    assert reading == ((), True, "")
+
+
+def test_strict_reads_every_folder_and_keeps_a_repeated_id(tmp_path):
+    main = tmp_path / "main"
+    other = tmp_path / "other"
+    main.mkdir()
+    other.mkdir()
+    _write(main, 1, sessionId="shared")
+    _write(other, 2, sessionId="shared")
+    (other / "secret.key").write_text("not json, never opened")
+    reading = read_registry_strict([main, other])
+    assert reading.complete
+    assert [e.pid for e in reading.entries] == [1, 2]
+
+
+def test_strict_a_file_that_vanished_is_complete(tmp_path, monkeypatch):
+    _write(tmp_path, 1)
+    real = os.listdir
+    monkeypatch.setattr(session_registry.os, "listdir",
+                        lambda p: real(p) + ["999.json"])
+    reading = read_registry_strict([tmp_path])
+    assert reading.complete and len(reading.entries) == 1
+
+
+def test_strict_an_unlistable_folder_is_not_complete(tmp_path):
+    (tmp_path / "file").write_text("x")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        for folder in (tmp_path / "file", locked):
+            reading = read_registry_strict([folder])
+            assert not reading.complete and reading.reason, folder
+    finally:
+        locked.chmod(0o700)
+
+
+@pytest.mark.parametrize("body", [
+    '{"sessionId": "sid-2", "pi', "[]", "[" * 100_000,
+    '{"sessionId": "sid-2"}', '{"sessionId": "sid-2", "pid": "3"}',
+    '{"sessionId": "sid-2", "pid": true}', '{"sessionId": "sid-2", "pid": 0}',
+    '{"pid": 3}', '{"sessionId": 7, "pid": 3}',
+])
+def test_strict_a_damaged_or_unusable_file_is_not_complete(tmp_path, body):
+    _write(tmp_path, 1)
+    (tmp_path / "2.json").write_text(body)
+    reading = read_registry_strict([tmp_path])
+    assert not reading.complete and reading.reason
+    assert str(tmp_path) not in reading.reason
+    assert [e.session_id for e in reading.entries] == ["sid-1"]
+
+
+def test_strict_a_fifo_is_not_complete_and_does_not_block(tmp_path):
+    os.mkfifo(tmp_path / "2.json")
+    assert not read_registry_strict([tmp_path]).complete
+
+
+def test_strict_one_file_over_the_limit_is_not_complete(tmp_path):
+    for n in range(MAX_FILES):
+        _write(tmp_path, n + 1)
+    assert read_registry_strict([tmp_path]).complete
+    _write(tmp_path, MAX_FILES + 1)
+    reading = read_registry_strict([tmp_path])
+    assert not reading.complete and len(reading.entries) == MAX_FILES
+
+
+def test_strict_a_directory_named_like_a_file_leaks_no_handle(tmp_path):
+    (tmp_path / "2.json").mkdir()
+    before = len(os.listdir("/dev/fd"))
+    for _ in range(20):
+        assert not read_registry_strict([tmp_path]).complete
+    assert len(os.listdir("/dev/fd")) == before

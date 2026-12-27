@@ -2374,7 +2374,11 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         # timer by a dedicated worker (`_scratch_sweeper`). Inert under pytest:
         # `default_roots()` is None there, so no test reaches the real folders.
         self._scratch = scratch_sweep.ScratchSweeper(
-            scratch_sweep.default_roots(), owner_alive=_still_our_process)
+            scratch_sweep.default_roots(), owner_alive=_still_our_process,
+            resolve=lambda sid: self._claude_transcript(sid),
+            records=lambda sids, index: self._claude_transcripts(sids, index),
+            needs_record=lambda sid: self._scratch_needs_record(sid),
+            running=lambda: self._scratch_running_sessions())
         self._scratch_executor = None
         self._scratch_task: Optional[asyncio.Task] = None
         self._maintenance_task: Optional[asyncio.Task] = None
@@ -11769,6 +11773,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         return ss.resolve_transcript(
             sid, extra_dirs=BobDaemon._account_dirs(self, "projects"))
 
+    def _claude_transcripts(self, sids, index=None) -> tuple[dict, bool]:
+        """Every transcript of each of `sids` in every account, plus the path
+        its own hooks reported: ``({sid: (path, ...)}, complete)``. For the
+        scratch sweep, which must see all of them where `_claude_transcript`
+        answers one. Called on the scratch worker."""
+        sids = tuple(sids)
+        paths, complete = ss.find_transcripts(
+            sids, [ss.CLAUDE_PROJECTS_DIR,
+                   *BobDaemon._account_dirs(self, "projects")], index)
+        states = getattr(self, "_session_states", None) or {}
+        for sid in sids:
+            claimed = str((states.get(sid) or {}).get("transcript_path") or "")
+            if (claimed.endswith(".jsonl") and os.path.isfile(claimed)
+                    and claimed not in paths.get(sid, ())):
+                paths[sid] = (*paths.get(sid, ()), claimed)
+        return paths, complete
+
     def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
         """Publish `model_role`, `model_line` and `model_off_plan` on a row
         whose launch had a plan (`agent_models.model_note`); the keys stay
@@ -17926,6 +17947,33 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
     def _scratch_live_ids(self) -> frozenset:
         """Every session id Dark Army holds as live, read on the loop."""
         return frozenset(self._session_states) | frozenset(self._agent_records)
+
+    def _scratch_needs_record(self, sid: str) -> bool:
+        """Can live session `sid` have a scratchpad record? False only for a
+        Codex or Grok row or tombstone and a background roster row with no
+        process: none of those writes one, and waiting for it would hold the
+        numbered folders for ever. Called on the scratch worker: `dict.get`
+        reads only."""
+        state = self._session_states.get(sid)
+        if state is not None:
+            return state.get("provider") not in ("codex", "grok")
+        record = self._agent_records.get(sid)
+        if record is not None:
+            return not (record.is_background and record.pid is None)
+        tomb = self._finished.get(sid)
+        stub = tomb.get("stub") if isinstance(tomb, dict) else None
+        if isinstance(stub, dict) and stub.get("provider") in ("codex", "grok"):
+            return False
+        return True
+
+    def _scratch_running_sessions(self) -> session_registry.RegistryReading:
+        """Every account's running-session list, read afresh (never
+        `_registry_cached`): `_evict_stale_sessions` forgets sessions that are
+        still running. Called on the scratch worker; `launch_accounts` is
+        replaced whole, never mutated."""
+        return session_registry.read_registry_strict(
+            [session_registry.SESSIONS_DIR,
+             *BobDaemon._account_dirs(self, "sessions")])
 
     async def _scratch_live_ids_async(self) -> frozenset:
         return self._scratch_live_ids()

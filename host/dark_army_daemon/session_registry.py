@@ -33,9 +33,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 logger = logging.getLogger("dark-army")
 
@@ -45,6 +47,8 @@ SESSIONS_DIR = Path.home() / ".claude" / "sessions"
 # directory is cleaned as sessions exit. If it ever holds thousands, something is
 # wrong upstream and the snapshot path must not pay for it.
 MAX_FILES = 256
+# The strict reading's bound on one file; a real one is a few hundred bytes.
+MAX_FILE_BYTES = 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -133,4 +137,73 @@ def _read_folder(sessions_dir: Path) -> dict[str, RegistryEntry]:
     return out
 
 
-__all__ = ["RegistryEntry", "read_registry", "SESSIONS_DIR", "MAX_FILES"]
+class RegistryReading(NamedTuple):
+    """Every entry found, and whether that is every session there is."""
+
+    entries: tuple
+    complete: bool
+    reason: str        # why not, in words that name no path; "" when complete
+
+
+def read_registry_strict(folders) -> RegistryReading:
+    """`read_registry` for a caller about to delete: it must know whether a
+    session could be missing. Not complete when a folder that exists cannot be
+    listed, a file cannot be read or parsed, an entry has no usable id or pid,
+    or a folder holds more than `MAX_FILES`. A missing folder is empty, and a
+    file gone between listing and reading is a session that ended. An id found
+    twice keeps both entries. Never raises for what is on disk."""
+    entries: list[RegistryEntry] = []
+    problems: set[str] = set()
+    for folder in folders:
+        try:
+            names = sorted(n for n in os.listdir(folder) if n.endswith(".json"))
+        except FileNotFoundError:
+            continue
+        except OSError:
+            problems.add("a list could not be listed")
+            continue
+        if len(names) > MAX_FILES:
+            problems.add("a list holds more files than are read")
+        for name in names[:MAX_FILES]:
+            try:
+                raw = json.loads(_read_regular(os.path.join(folder, name)))
+            except FileNotFoundError:
+                continue
+            except OSError:
+                problems.add("a file could not be read")
+                continue
+            except (ValueError, RecursionError):
+                problems.add("a file could not be parsed")
+                continue
+            entry = _entry_from(raw) if isinstance(raw, dict) else None
+            if (entry is None or not isinstance(raw.get("sessionId"), str)
+                    or isinstance(raw.get("pid"), bool)
+                    or entry.pid is None or entry.pid <= 0):
+                problems.add("an entry had no usable id or pid")
+                continue
+            entries.append(entry)
+    return RegistryReading(tuple(entries), not problems,
+                           "; ".join(sorted(problems)))
+
+
+def _read_regular(path: str) -> bytes:
+    """The bytes of a regular file of bounded size; OSError otherwise. Opened
+    ``O_NONBLOCK`` so a FIFO cannot stall the caller."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        # Before `fdopen`, which refuses a directory without closing it.
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        handle = os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+    with handle:
+        data = handle.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise OSError("file too large")
+    return data
+
+
+__all__ = ["RegistryEntry", "RegistryReading", "read_registry",
+           "read_registry_strict", "SESSIONS_DIR", "MAX_FILES"]

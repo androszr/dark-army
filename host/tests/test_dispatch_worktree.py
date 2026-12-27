@@ -514,7 +514,7 @@ async def test_the_mark_ended_seam_removes_a_done_cards_folder(
                               "column_name": "done"}, bump=False)
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
     assert not os.path.exists(card["worktree_path"])
     got = store.get(card["id"])
     # The folder is gone and the card keeps the memory of its branch: a
@@ -537,7 +537,7 @@ async def test_a_dirty_folder_is_kept_and_the_card_says_so(
                               "column_name": "done"}, bump=False)
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
     assert os.path.isdir(card["worktree_path"])
     got = store.get(card["id"])
     assert got["worktree_path"] == card["worktree_path"]
@@ -681,7 +681,7 @@ async def test_an_ignored_scout_report_is_carried_home_and_the_folder_goes(
                               "column_name": "done"}, bump=False)
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
     assert not os.path.exists(card["worktree_path"])
     with open(os.path.join(repo, "scout", "r", "report.md")) as fh:
         assert fh.read() == "# findings\n"
@@ -887,7 +887,7 @@ async def test_two_cards_of_one_project_work_in_two_folders_and_leave_two_branch
     d._board_missing_since[two["id"]] = time.time() - 10_000
     d._reconcile_board({})
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
 
     for cwd in cwds:
         assert not os.path.exists(cwd)
@@ -2085,7 +2085,7 @@ async def _done(d, store, card):
                               "column_name": "done"}, bump=False)
     _end(d, store, card["id"], "s1")
     await d._flush_work_records()
-    await _released(d)
+    await _release_ended(d)
 
 
 @pytest.mark.asyncio
