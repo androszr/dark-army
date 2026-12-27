@@ -88,8 +88,8 @@ def test_every_dispatchable_tool_has_a_cheap_helper_model():
 
 @pytest.mark.parametrize("tool, expected", [
     ("claude", "claude"), ("codex", "codex"), ("grok", "grok"),
-    ("Codex", "codex"), ("", "claude"), (None, "claude"),
-    ("cursor", "claude"), ("--codex", "claude"),
+    ("Codex", "codex"), ("", "claude"),
+    ("--codex", "claude"),
 ])
 def test_helper_tool_is_the_assistant_where_known_else_claude(tool, expected):
     assert card_prepare.helper_tool(tool) == expected

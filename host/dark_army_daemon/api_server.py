@@ -75,6 +75,7 @@ from . import (access_log, agent_report, attachments, bearings, board,
                terminal_stream,
                vtgrid,
                work_record, workspace)
+from .daemon_test_machines import ACTIONS as test_machine_actions
 from .paths import STATE_DIR, ensure_state_dir
 
 logger = logging.getLogger("dark-army.api")
@@ -381,6 +382,7 @@ _OMITTABLE_SECTIONS = (
     "needs_you", "power", "vitals", "rebuild", "review", "fleet_activity", "spend",
     "flags", "accounts", "maintenance", "setting_asks", "local_model",
     "magpie", "model_router", "local_split", "factory", "work_road",
+    "test_machines",
 )
 # Sections the Mac panel reads on the loopback door and no sealed door ever
 # carries. `phone_picture` is the one seam both phone sites call. `spend` is
@@ -391,7 +393,7 @@ _OMITTABLE_SECTIONS = (
 # tool names, call seq/end, counts and hand-off words only, never a clock,
 # path, command or key; `docs/fleet-map-contract.md`).
 _LOOPBACK_ONLY_SECTIONS = ("spend", "setting_asks", "model_router",
-                           "local_split")
+                           "local_split", "test_machines")
 
 
 # What the phone's picture may weigh, counted the way the sealed envelope
@@ -1185,6 +1187,11 @@ class ApiServer:
             # apps draw (`work_road.py`). No path or command rides here.
             "work_road": self._daemon.work_road_snapshot()
             if hasattr(self._daemon, "work_road_snapshot") else {},
+            # The other Macs that run tests (`docs/testing-machines.md`): names,
+            # rounded readings and runs. No address, key, path or fingerprint,
+            # and loopback-only.
+            "test_machines": self._daemon.test_machines_snapshot()
+            if hasattr(self._daemon, "test_machines_snapshot") else {},
             # Today's spend at API prices for the panel's dashboard
             # (`spend_today.py`), composed on the executor and memoised.
             # `available` is stated; loopback-only, like `fleet_activity`.
@@ -2168,6 +2175,25 @@ class ApiServer:
                 status, ctype, body = await self._answer_questions(*answers)
                 await self._respond(writer, status, ctype, body)
                 return
+            machine_action = self._test_machine_request(request)
+            if machine_action is not None:
+                status, ctype, body = await self._test_machine_action(
+                    *machine_action)
+                await self._respond(writer, status, ctype, body)
+                return
+            if request.path == "/api/test-machines" and request.method == "GET":
+                # The Testing Machines page: addresses and the line with a
+                # public key ride here, so it takes the desk token although a
+                # read, as `/api/history-week` does.
+                if not self._authorised(request):
+                    await self._respond(writer, 403, "application/json",
+                                        b'{"error":"forbidden"}')
+                    return
+                page = getattr(self._daemon, "test_machines_page", None)
+                body = await page() if page is not None else {}
+                await self._respond(writer, 200, "application/json",
+                                    json.dumps(body).encode())
+                return
             # The dashboard's processes box: an ungated loopback read like
             # `/api/vitals-history`, awaited on the executor because it runs
             # `ps` and `ioreg` (`process_census.py`). Past `_loopback_host`;
@@ -2365,6 +2391,9 @@ class ApiServer:
     def _vitals_history(self) -> dict:
         """`/api/vitals-history`'s body; an empty hour from a daemon that
         keeps none."""
+        look = getattr(self._daemon, "note_test_machines_look", None)
+        if look is not None:  # the dashboard is on show
+            look()
         if hasattr(self._daemon, "vitals_history_snapshot"):
             return self._daemon.vitals_history_snapshot()
         return {"interval_s": 15, "samples": []}
@@ -3477,6 +3506,34 @@ class ApiServer:
         ok, detail, extra = await self._daemon.free_scratch_space()
         body = {"ok": bool(ok), "detail": detail or ""}
         body.update(extra or {})
+        return (200 if ok else 409), "application/json", json.dumps(body).encode()
+
+    #: The testing machines' verbs: which Mac our code is sent to and run on.
+    #: Desk token only; on none of `LAN_ACTIONS`, `REMOTE_ACTIONS`,
+    #: `SESSION_ACTIONS` or the bot's list, so no phone, bot or agent.
+    TEST_MACHINE_ACTIONS = test_machine_actions
+
+    def _test_machine_request(self, request: _Request):
+        """`(action, payload)` of an authorised testing-machine POST, else
+        None. `_scratch_request`'s shape: a session token falls through to
+        `_route`'s 403."""
+        if request.path != "/api/action" or request.method != "POST":
+            return None
+        if not self._authorised(request):
+            return None
+        payload = request.json()
+        action = payload.get("action")
+        if action not in self.TEST_MACHINE_ACTIONS:
+            return None
+        return str(action), payload
+
+    async def _test_machine_action(self, action: str, payload: dict):
+        if action not in self.TEST_MACHINE_ACTIONS \
+                or not hasattr(self._daemon, "test_machine_action"):
+            return 404, "application/json", b'{"error":"not found"}'
+        ok, detail, machine = await self._daemon.test_machine_action(
+            action, payload)
+        body = {"ok": bool(ok), "detail": detail or "", "id": machine or ""}
         return (200 if ok else 409), "application/json", json.dumps(body).encode()
 
     #: Take back a waiting message, or send an undelivered one again

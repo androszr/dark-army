@@ -10,6 +10,7 @@ findings file, the picks state, Continue, the step ledger, done.
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 
@@ -106,14 +107,22 @@ def _git(root, *args):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-@pytest.fixture
-def project(tmp_path):
-    """A clone with an upstream: one commit ahead, one untracked file."""
-    remote = tmp_path / "remote.git"
+_CLONES: list = []
+
+
+def _built_once(folder):
+    """A clone and its upstream. Five files use `project`, so the first test to
+    ask in a process builds the pair, and every test gets a copy of its own."""
+    remote = folder / "remote.git"
     remote.mkdir()
     _git(remote, "init", "-q", "--bare", "-b", "main")
-    root = tmp_path / "proj"
-    _git(tmp_path, "clone", "-q", str(remote), str(root))
+    root = folder / "proj"
+    _git(folder, "clone", "-q", "--template=", str(remote), str(root))
+    for repo in (remote, root):
+        # A copy keeps mtimes, not inodes or ctimes; no detached maintenance.
+        _git(repo, "config", "core.trustctime", "false")
+        _git(repo, "config", "core.checkStat", "minimal")
+        _git(repo, "config", "maintenance.auto", "false")
     (root / "a.txt").write_text("one\n")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "first")
@@ -122,7 +131,19 @@ def project(tmp_path):
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "second")
     (root / "c.txt").write_text("three\n")
-    return root
+    return folder
+
+
+@pytest.fixture
+def project(tmp_path, tmp_path_factory):
+    """A clone with an upstream: one commit ahead, one untracked file."""
+    if not _CLONES:
+        _CLONES.append(_built_once(tmp_path_factory.mktemp("clone-template")))
+    for name in ("remote.git", "proj"):
+        shutil.copytree(_CLONES[0] / name, tmp_path / name, symlinks=True)
+    config = tmp_path / "proj" / ".git" / "config"
+    config.write_text(config.read_text().replace(str(_CLONES[0]), str(tmp_path)))
+    return tmp_path / "proj"
 
 
 def _tree(root):

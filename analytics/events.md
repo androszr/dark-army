@@ -127,7 +127,7 @@ anonymous `distinct_id`.
 | `settings_opened` | the Settings window opens | — | How often are settings changed? | live |
 | `permission_answer_pressed` | Allow or Deny pressed on a panel prompt | `allow` | How many prompts are answered at the desk? | live |
 | `ask_answered_in_place` | A held answer from a Needs you card on the Mac ends: sent, refused, or the ask was already gone (panel) | `where` (`band` / `list` / `map` / `queue` / `agent` / `chat` / `menu`), `kind` (`question` / `permission` / `choices` / `queue`), `via` (`key` / `click`), `outcome` (`sent` / `refused` / `gone`) | Do people answer where they read, by key or by click, and how often is the ask gone first? | live |
-| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? (`screen: library_plans` is the Library on its plans, `reports` on its scout reports; `agents` is the Agents page; `via: inbox` = the top bar's waiting tally, since 21 Dec 2026) | live |
+| `panel_screen_viewed` | a panel view or rail pair leaves the front (moved off, or the window went away); dwells under 1 s are not sent | `screen`, `previous`, `rail`, `via`, `ended`, `duration_seconds`, `arrow_moves` | Which views and rail tabs are used, reached how, and for how long? (`screen: library_plans` is the Library on its plans, `reports` on its scout reports; `agents` is the Agents page; `test_machines` is the other Macs that run tests; `via: inbox` = the top bar's waiting tally, since 21 Dec 2026) | live |
 | `panel_window_shown` | the panel window comes on screen from away | `how`, `cold` | How is the panel opened: strip, banner, Dock or the board? | live |
 | `panel_window_hidden` | the panel window is put away | `how`, `duration_seconds` | How long is the panel kept open, and how is it closed? | live |
 | `card_window_closed` | a card's window closes or swaps to another card | `column`, `duration_seconds`, `verbs` | How long are cards read, and are verbs pressed from the window? | live |
@@ -303,6 +303,13 @@ An enum, a count and a duration only; never a link, a question or an answer
 |---|---|---|---|---|
 | `magpie_link_sent` | the phone's `magpie_add` is answered | `outcome` (`ok` / `refused` / `failed`), `refusal_code` (`magpie_off`, `magpie_missing`, `bad_link`, `too_many`, `enqueue_failed` or `none`), `surface` (`phone`) | Is the phone's Magpie used to send links, and what refuses it? | live |
 | `magpie_question_asked` | a `magpie_ask` ends or is refused | `outcome` (`answered` / `failed` / `timed_out` / `refused`), `sources_count`, `seconds` | Do the phone's questions to the knowledge base get answered, and how long do they take? | live |
+
+### Testing machines
+
+| Event | When it fires | Properties | Question it answers | Status |
+|---|---|---|---|---|
+| `test_machine_step` | a step of setting up another Mac ends (`daemon_test_machines.py`) | `step` (`address` / `trust` / `checks` / `prepare` / `trial` / `removed`), `ok`, `machines` | How far do people get with a second Mac? | live |
+| `test_machine_run_ended` | a run sent to another Mac has ended, or came back to this one | `kind` (`cards` / `merges` / `panel` / `phone`), `result` (`passed` / `failed` / `nothing`), `why` (`machine_link.WHY_HERE` / `none`), `compared` (`matched` / `wrong_yes` / `only_there` / `none`), `minutes` | Does a second Mac carry the work, and does it ever say yes wrongly? | live |
 
 ### Crew check
 

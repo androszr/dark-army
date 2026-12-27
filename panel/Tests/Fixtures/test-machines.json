@@ -1,0 +1,575 @@
+{
+ "now": 1766842200,
+ "section": {
+  "available": true,
+  "usable": true,
+  "serial": 7,
+  "machines": [
+   {
+    "id": "a1b2c3d4",
+    "name": "MacBook Air",
+    "on": true,
+    "state": "testing",
+    "why": "",
+    "reading": {
+     "cpu": 90,
+     "chip_c": 92,
+     "memory": 60,
+     "thermal": "normal",
+     "charging": true,
+     "battery": 95,
+     "disk_gb": 76,
+     "lid_closed": true,
+     "old_since": null
+    },
+    "runs": [
+     {
+      "kind": "merges",
+      "card": "c-retry",
+      "title": "Retry button on failed links",
+      "since": 1766841640,
+      "percent": 60,
+      "commit": "4f2a91c07b3e5d6f8a9b0c1d2e3f4a5b6c7d8e9f",
+      "compare": true,
+      "trial": false
+     }
+    ],
+    "last": {
+     "at": 1766833200,
+     "result": "passed",
+     "seconds": 927
+    },
+    "trust": {
+     "matching": 7,
+     "needed": 10,
+     "alone": false
+    }
+   }
+  ],
+  "here": {
+   "reading": {
+    "cpu": 70,
+    "chip_c": 78,
+    "memory": 80,
+    "thermal": "normal",
+    "charging": null,
+    "battery": null,
+    "disk_gb": null,
+    "lid_closed": null,
+    "old_since": null
+   },
+   "runs": [
+    {
+     "kind": "merges",
+     "card": "c-retry",
+     "title": "Retry button on failed links",
+     "since": 1766841640,
+     "percent": 45,
+     "commit": "4f2a91c07b3e5d6f8a9b0c1d2e3f4a5b6c7d8e9f",
+     "compare": false,
+     "trial": false
+    }
+   ],
+   "waiting": 2
+  }
+ },
+ "page": {
+  "machines": [
+   {
+    "id": "a1b2c3d4",
+    "address": "dark-army-tests@macbook-air.local",
+    "cores": 8,
+    "runs_at_once": 1,
+    "runs_most": 2,
+    "side_by_side": 0,
+    "side_most": 8,
+    "when": "free",
+    "kinds": {
+     "cards": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "merges": {
+      "on": true,
+      "tried": true,
+      "words": ""
+     },
+     "panel": {
+      "on": false,
+      "tried": false,
+      "words": "Not tried on this Mac yet"
+     },
+     "phone": {
+      "on": false,
+      "tried": false,
+      "words": "Not tried on this Mac yet"
+     }
+    },
+    "fingerprint_seen": "SHA256:gSTv8Pc4mWq0b1rJxY7tKfL2dNs9EoUz5aVhCiQ3hsAM",
+    "paste_line": "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample00 dark-army:a1b2c3d4' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+    "step": "done",
+    "checks": [
+     {
+      "id": "reachable",
+      "state": "ok",
+      "words": "It answers",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "trusted",
+      "state": "ok",
+      "words": "It is the Mac you trusted",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "login",
+      "state": "ok",
+      "words": "A separate, ordinary login",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "screen",
+      "state": "ok",
+      "words": "Signed in on its screen",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "xcode",
+      "state": "ok",
+      "words": "Xcode is there",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "python",
+      "state": "ok",
+      "words": "Python is there",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "node",
+      "state": "bad",
+      "words": "Node is missing",
+      "fix": "Install it there, for every user.",
+      "copy": "brew install node"
+     },
+     {
+      "id": "ruby",
+      "state": "ok",
+      "words": "Ruby is there",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "disk",
+      "state": "ok",
+      "words": "Enough room on its disk",
+      "fix": "",
+      "copy": ""
+     },
+     {
+      "id": "sleep",
+      "state": "warn",
+      "words": "It may fall asleep",
+      "fix": "An administrator can stop that with this line in Terminal there. A closed Mac must then lie open to the air.",
+      "copy": "sudo pmset -a disablesleep 1"
+     },
+     {
+      "id": "charger",
+      "state": "ok",
+      "words": "On its charger",
+      "fix": "",
+      "copy": ""
+     }
+    ],
+    "job": null,
+    "hour": [
+     [
+      1766838600,
+      5,
+      45
+     ],
+     [
+      1766838660,
+      5,
+      45
+     ],
+     [
+      1766838720,
+      5,
+      46
+     ],
+     [
+      1766838780,
+      5,
+      46
+     ],
+     [
+      1766838840,
+      5,
+      47
+     ],
+     [
+      1766838900,
+      10,
+      47
+     ],
+     [
+      1766838960,
+      10,
+      48
+     ],
+     [
+      1766839020,
+      10,
+      48
+     ],
+     [
+      1766839080,
+      10,
+      49
+     ],
+     [
+      1766839140,
+      10,
+      49
+     ],
+     [
+      1766839200,
+      5,
+      50
+     ],
+     [
+      1766839260,
+      5,
+      50
+     ],
+     [
+      1766839320,
+      5,
+      51
+     ],
+     [
+      1766839380,
+      5,
+      51
+     ],
+     [
+      1766839440,
+      5,
+      52
+     ],
+     [
+      1766839500,
+      15,
+      52
+     ],
+     [
+      1766839560,
+      15,
+      53
+     ],
+     [
+      1766839620,
+      15,
+      53
+     ],
+     [
+      1766839680,
+      15,
+      54
+     ],
+     [
+      1766839740,
+      15,
+      54
+     ],
+     [
+      1766839800,
+      null,
+      55
+     ],
+     [
+      1766839860,
+      null,
+      null
+     ],
+     [
+      1766839920,
+      70,
+      56
+     ],
+     [
+      1766839980,
+      70,
+      56
+     ],
+     [
+      1766840040,
+      70,
+      57
+     ],
+     [
+      1766840100,
+      85,
+      57
+     ],
+     [
+      1766840160,
+      85,
+      58
+     ],
+     [
+      1766840220,
+      85,
+      58
+     ],
+     [
+      1766840280,
+      85,
+      59
+     ],
+     [
+      1766840340,
+      85,
+      59
+     ],
+     [
+      1766840400,
+      90,
+      60
+     ],
+     [
+      1766840460,
+      90,
+      60
+     ],
+     [
+      1766840520,
+      90,
+      61
+     ],
+     [
+      1766840580,
+      90,
+      61
+     ],
+     [
+      1766840640,
+      90,
+      62
+     ],
+     [
+      1766840700,
+      95,
+      62
+     ],
+     [
+      1766840760,
+      95,
+      63
+     ],
+     [
+      1766840820,
+      95,
+      63
+     ],
+     [
+      1766840880,
+      95,
+      64
+     ],
+     [
+      1766840940,
+      95,
+      64
+     ],
+     [
+      1766841000,
+      90,
+      65
+     ],
+     [
+      1766841060,
+      90,
+      65
+     ],
+     [
+      1766841120,
+      90,
+      66
+     ],
+     [
+      1766841180,
+      90,
+      66
+     ],
+     [
+      1766841240,
+      90,
+      67
+     ],
+     [
+      1766841300,
+      85,
+      67
+     ],
+     [
+      1766841360,
+      85,
+      68
+     ],
+     [
+      1766841420,
+      85,
+      68
+     ],
+     [
+      1766841480,
+      85,
+      69
+     ],
+     [
+      1766841540,
+      85,
+      69
+     ],
+     [
+      1766841600,
+      95,
+      70
+     ],
+     [
+      1766841660,
+      95,
+      70
+     ],
+     [
+      1766841720,
+      95,
+      71
+     ],
+     [
+      1766841780,
+      95,
+      71
+     ],
+     [
+      1766841840,
+      95,
+      72
+     ],
+     [
+      1766841900,
+      90,
+      72
+     ],
+     [
+      1766841960,
+      90,
+      73
+     ],
+     [
+      1766842020,
+      90,
+      73
+     ],
+     [
+      1766842080,
+      90,
+      74
+     ],
+     [
+      1766842140,
+      90,
+      74
+     ]
+    ]
+   }
+  ],
+  "runs": [
+   {
+    "at": 1766662200,
+    "machine": "a1b2c3d4",
+    "kind": "cards",
+    "card": "",
+    "commit": "8d2a91c07b3e",
+    "seconds": 927,
+    "result": "passed",
+    "passed": 29073,
+    "skipped": 12,
+    "why_here": "",
+    "compared": "",
+    "trial": true,
+    "title": ""
+   },
+   {
+    "at": 1766752200,
+    "machine": "",
+    "kind": "cards",
+    "card": "c-old",
+    "commit": "7c2a91c07b3e",
+    "seconds": 640,
+    "result": "failed",
+    "passed": 29001,
+    "skipped": 12,
+    "why_here": "secret_file",
+    "compared": "",
+    "trial": false,
+    "title": ""
+   },
+   {
+    "at": 1766838500,
+    "machine": "a1b2c3d4",
+    "kind": "merges",
+    "card": "c-names",
+    "commit": "6b2a91c07b3e",
+    "seconds": 910,
+    "result": "passed",
+    "passed": 29070,
+    "skipped": 12,
+    "why_here": "",
+    "compared": "matched",
+    "trial": false,
+    "title": "Names for codes in the chat"
+   },
+   {
+    "at": 1766839800,
+    "machine": "",
+    "kind": "cards",
+    "card": "c-wide",
+    "commit": "5a2a91c07b3e",
+    "seconds": 560,
+    "result": "passed",
+    "passed": 29073,
+    "skipped": 12,
+    "why_here": "busy",
+    "compared": "",
+    "trial": false,
+    "title": "Wider machine box"
+   },
+   {
+    "at": 1766841600,
+    "machine": "a1b2c3d4",
+    "kind": "cards",
+    "card": "c-retry",
+    "commit": "4f2a91c07b3e",
+    "seconds": 900,
+    "result": "passed",
+    "passed": 29073,
+    "skipped": 12,
+    "why_here": "",
+    "compared": "",
+    "trial": false,
+    "title": "Retry button on failed links"
+   }
+  ],
+  "leftovers": []
+ }
+}

@@ -79,6 +79,8 @@ class MergeTrainMixin:
                     merges.argv_status(path), path)
                 if not ok or status.strip():
                     return merges.DIRTY_FOLDER_REFUSAL
+        if self._limits_yes(str(card.get("id") or "")):
+            return "the person's yes to more tests is for this card alone"
         if merges.one_way_ship(card):
             return merges.REVIEW_BATCH_ONE_WAY_REFUSAL
         return self._batch_card_broken_sync(card, "train", holds, "final", (),
@@ -266,8 +268,6 @@ class MergeTrainMixin:
                 everyone, {"alone": True} if again else {"unrepeated": True})
         else:
             marks = {c: {"alone": True} for c in maybe}
-        label = await loop.run_in_executor(
-            None, self._lane_failed_check_sync, log, failure)
         for rider in job.riders:
             if rider.commit not in fault:
                 rider.result = ("again", marks.get(rider.commit) or {})
@@ -275,10 +275,11 @@ class MergeTrainMixin:
             own = await loop.run_in_executor(
                 None, self._train_log_copy_sync, log,
                 merges.merge_log_path(job.root, rider.cid))
+            said, landing_note = await loop.run_in_executor(
+                None, self._lane_red_notes_sync, log, failure, own)
             await self._merge_stop(
-                rider.cid, "checks_failed",
-                merges.CHECKS_FAILED_NOTE.format(failure, own), reason="red")
-            rider.result = ("red", merges.LANDING_RED_NOTE.format(label, own))
+                rider.cid, "checks_failed", said, reason="red")
+            rider.result = ("red", landing_note)
         logger.info("a train of %d is red: %d at fault, %d alone next",
                     len(everyone), len(fault & set(everyone)),
                     sum(1 for m in marks.values() if m.get("alone")))
@@ -290,7 +291,8 @@ class MergeTrainMixin:
 
     @staticmethod
     def _train_blamed_sync(log: str) -> tuple:
-        """`(at fault, may be at fault)`: merge commits. **Executor.**"""
+        """`(at fault, may be at fault)`: merge commits, from the check's last
+        lines alone: a test's output stands above them. **Executor.**"""
         try:
             fd = os.open(log, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as handle:
@@ -299,6 +301,12 @@ class MergeTrainMixin:
                 text = handle.read().decode("utf-8", "replace")
         except OSError:
             return set(), set()
+        last = []
+        for line in reversed(text.rstrip("\n").split("\n")):
+            if not (_BLAMED.match(line) or _MAYBE.match(line)):
+                break
+            last.append(line)
+        text = "\n".join(last)
         fault = set(_BLAMED.findall(text))
         return fault, set(_MAYBE.findall(text)) - fault
 

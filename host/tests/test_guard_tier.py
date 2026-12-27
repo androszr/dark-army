@@ -97,7 +97,9 @@ def test_a_file_excused_from_safety_says_why():
 
 def test_every_protected_name_is_a_file_that_exists():
     for name in sorted(guard_tier.PROTECTED_EXTRA):
-        assert name.startswith("test_") and (HERE / name).is_file(), name
+        file, _, one = name.partition("::")
+        assert file.startswith("test_") and (HERE / file).is_file(), name
+        assert not one or "def %s(" % one in (HERE / file).read_text(), name
     for path in sorted(guard_tier.PROTECTED_CODE):
         assert path.startswith("host/dark_army_") and (ROOT / path).is_file(), path
     for path in sorted(guard_tier.PROTECTED_SWIFT):

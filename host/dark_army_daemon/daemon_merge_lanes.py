@@ -54,8 +54,6 @@ PASSED_SECONDS = 4 * 3600.0
 _CACHE_MAX = 200
 #: Cards remembered as reviewed without the whole suite, oldest dropped.
 _SKIPPED_MAX = 500
-_FAILED_CHECK = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b",
-                           re.MULTILINE)
 _LOG_TAIL_BYTES = 256_000
 _CARRIED = (b"merge check: skipped ", b"merge check: carried ")
 _RERUN_PASSED = re.compile(r"^merge check: passed on rerun: (\S.*)$",
@@ -947,8 +945,11 @@ class MergeLanesMixin:
             logger.warning("could not note the tests run again", exc_info=True)
 
     @staticmethod
-    def _lane_failed_check_sync(log_path: str, fallback: str) -> str:
-        """Which check the log says failed first, in words. **Executor.**"""
+    def _lane_red_notes_sync(log_path: str, failure: str,
+                             shown: str = "") -> tuple:
+        """`merges.red_notes` of a log, `shown` being the path to name in them.
+        **Executor.**"""
+        text = ""
         try:
             fd = os.open(log_path, os.O_RDONLY | os.O_NOFOLLOW)
             with os.fdopen(fd, "rb") as handle:
@@ -956,9 +957,8 @@ class MergeLanesMixin:
                 handle.seek(max(0, size - _LOG_TAIL_BYTES))
                 text = handle.read().decode("utf-8", "replace")
         except OSError:
-            return fallback
-        found = _FAILED_CHECK.search(text)
-        return merges.check_label(found.group(1)) if found else fallback
+            pass
+        return merges.red_notes(text, failure, shown or log_path)
 
     async def _lane_put_back(self, cid: str, path: str, branch: str) -> None:
         """The folder back on its branch after a landing that records no

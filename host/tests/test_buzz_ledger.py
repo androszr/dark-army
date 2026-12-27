@@ -409,6 +409,12 @@ def test_no_ledger_means_no_line_and_no_error(monkeypatch):
 
 # ── (h) the Mac-presence probe ───────────────────────────────────────────────
 
+@pytest.fixture
+def real_idle_probe(monkeypatch):
+    """Off in every other test (`conftest.py`)."""
+    monkeypatch.setattr(bl, "mac_idle_seconds", _REAL_IDLE_PROBE)
+
+
 def _fake_quartz(seconds):
     mod = types.ModuleType("Quartz")
     mod.kCGEventSourceStateHIDSystemState = 1
@@ -417,17 +423,18 @@ def _fake_quartz(seconds):
     return mod
 
 
-def test_the_idle_probe_reads_quartz(monkeypatch):
+def test_the_idle_probe_reads_quartz(monkeypatch, real_idle_probe):
     monkeypatch.setitem(sys.modules, "Quartz", _fake_quartz(37.5))
     assert bl.mac_idle_seconds() == 37.5
 
 
-def test_the_idle_probe_is_none_where_quartz_cannot_be_imported(monkeypatch):
+def test_the_idle_probe_is_none_where_quartz_cannot_be_imported(
+        monkeypatch, real_idle_probe):
     monkeypatch.setitem(sys.modules, "Quartz", None)
     assert bl.mac_idle_seconds() is None
 
 
-def test_the_idle_probe_is_none_where_the_call_raises(monkeypatch):
+def test_the_idle_probe_is_none_where_the_call_raises(monkeypatch, real_idle_probe):
     mod = _fake_quartz(0.0)
 
     def boom(state, kind):

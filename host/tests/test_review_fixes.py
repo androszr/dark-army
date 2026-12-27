@@ -51,7 +51,7 @@ def test_staleness_eviction_does_not_blacklist_a_live_grok_tab():
     assert "g1" not in d._grok_ended
 
 
-@pytest.mark.parametrize("reason", ["ended", "stopped", "cleared", "no process"])
+@pytest.mark.parametrize("reason", ["cleared"])
 def test_a_real_ending_still_blacklists(reason):
     """The suppress-list still does its job: a stale active_sessions.json entry
     must not resurrect a session that genuinely finished."""

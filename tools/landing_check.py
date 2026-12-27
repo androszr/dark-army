@@ -18,6 +18,11 @@ single-parent commit against `HEAD^` instead: `ruff check .`, the host tests
 `full`), the Mac app's whole suite when `panel/` or `ios/` changed and the
 phone's when `ios/` did. Any other value of the variable runs everything.
 
+Before any suite, in every scope, the test budget is checked on the commit
+(`tools/suite_budget.py landing --base HEAD^1`, `docs/test-budget.md`), and a
+green Swift suite's times are checked after it. Both run the main line's own
+copy of that tool, so no change is judged by a rule it wrote.
+
 It says which check is running in the words `merges.CheckProgress` reads.
 The phone's suite also takes its simulator's own lock, once it has its turn
 (`docs/machine-load.md`, *One simulator at a time*).
@@ -34,6 +39,10 @@ A suite that passed whole on an earlier merge commit of the same branch is not
 run whole again for a small change since (`carried`): an app the change does not
 touch is left out, and the host runs what `tools/touched_tests.py` picks beside
 the tests that were red. Any doubt runs the whole suite.
+
+While a whole host run goes, another Mac of the person's may test the same
+commit (`shadow`, `docs/testing-machines.md`). This Mac alone decides, and
+never waits for it.
 
 A merge train (`DARK_ARMY_LANDS_ON`, the main line's tip under several merge
 commits) is checked whole, once, and judged against that tip. When it is red,
@@ -121,6 +130,7 @@ BLAME_MOST = 8
 #: Files that no test's subject is.
 _NOT_CODE = (".md", ".json", ".txt", ".jsonl", ".png", ".html")
 _ID = re.compile(r"^[A-Za-z0-9_./-]+$")
+_TIMED = re.compile(r"Test [Cc]ase '.*seconds\)|^panel (?:time|class): ")
 #: The wait under an app that has not said it allows both (it kills the whole
 #: check at 1,800 s).
 OLD_DAEMON_WAIT_SECONDS = 900
@@ -149,6 +159,7 @@ def environment(env) -> dict:
            if k not in ("DARK_ARMY_ROOT", "DARK_ARMY_WORKTREE",
                         "DARK_ARMY_CARD_ID", "DARK_ARMY_BRANCH",
                         "DARK_ARMY_CHECK_SECONDS", "DARK_ARMY_LANDS_ON",
+                        "DARK_ARMY_BUDGET_BASE",
                         "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT")}
     path = [p for p in out.get("PATH", "").split(os.pathsep) if p]
     out["PATH"] = os.pathsep.join(
@@ -414,18 +425,23 @@ class Proof:
     """What a run left to judge a failure by: the busiest minute of the Mac
     while it tested, and the lines that name what failed."""
 
-    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |merge check: at fault: "
-                      r"|=* ?\d+ (failed|passed|error))")
+    KEPT = re.compile(r"^(FAILED |ERROR |panel tests: |test budget: red|"
+                      r"test budget: \w+ is over: |"
+                      r"merge check: at fault: |=* ?\d+ (failed|passed|error))")
 
     def __init__(self) -> None:
         self.load = 0.0
         self.lines: list = []
+        #: The lines that time a Swift test (`suite_budget.TIME_LINE`).
+        self.times: list = []
         self.phone: "list | None" = None
 
     def hear(self, line: bytes) -> None:
         text = line.decode("utf-8", "replace").rstrip()
         if self.KEPT.match(text):
             self.lines.append(text)
+        if _TIMED.search(text):
+            self.times.append(text)
 
     def watch(self, over: threading.Event) -> None:
         while True:
@@ -444,6 +460,8 @@ def failed_tests(key: str, proof: Proof) -> "list | None":
     """The names of every test that failed, or None when they cannot all be
     named (a crash, a build error, a cut output)."""
     if key == "host_tests":
+        if "test budget: red" in proof.lines:
+            return None
         names = [line.split(" ", 1)[1].split(" - ", 1)[0] for line in proof.lines
                  if line.startswith(("FAILED ", "ERROR ")) and "::" in line]
         end = next((line for line in reversed(proof.lines)
@@ -688,6 +706,60 @@ def run(argv: list, cwd: Path, env: dict) -> "tuple[int, bool, float, float, Pro
     return code, code in seen, 0.0, spent, proof
 
 
+def shadow(root: Path, env: dict) -> "Path | None":
+    """Start `tools/other_mac.py follow` for this commit when a machine of the
+    person's may test merges, and answer the file it waits for. It has its own
+    session and no pipe of ours, everything slow is its own, and no fault of
+    it is one of the check."""
+    try:
+        folder = suite_lock.lock_path().parent
+        listed = json.loads((folder / "test-machines.json").read_text(encoding="utf-8"))
+        if not any(m.get("on") is True and m["kinds"].get("merges") is True
+                   for m in listed["machines"]):
+            return None
+        commit = _git_out(root, "rev-parse", "--verify", "HEAD")
+        home = folder / "test-machines"
+        verdict = home / ("verdict-%s-%d.json" % (commit[:12], os.getpid()))
+        log = os.open(str(home / "follow.log"),
+                      os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            subprocess.Popen(
+                [sys.executable, str(root.resolve() / "tools/other_mac.py"), "follow",
+                 "--commit", commit, "--root", str(root.resolve()),
+                 "--verdict", str(verdict)],
+                env=env, cwd="/", stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                start_new_session=True)
+        finally:
+            os.close(log)
+        return verdict
+    except Exception:  # no machine is ever a reason
+        return None
+
+
+def leave_verdict(path: "Path | None", root: Path, green: bool,
+                  proof: "Proof | None") -> None:
+    """What this Mac said of the commit, for the shadow to compare."""
+    if path is None or proof is None:
+        return
+    try:
+        end = next(line for line in reversed(proof.lines) if re.match(r"^=* ?\d+ ", line))
+        commit, tree = _git_out(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+        spare = path.with_suffix(".tmp")
+        counts = {word: int(n) for n, word in re.findall(
+            r"(\d+) (passed|failed|error|skipped|xfailed|xpassed)", end)}
+        if not green and not counts.keys() & {"failed", "error"}:
+            return  # red on the test budget alone, which is judged only here
+        # A green with a red in it passed at its second chance.
+        spare.write_text(json.dumps({
+            "commit": commit, "tree": tree, "green": green,
+            "total": sum(counts.values()), "skipped": counts.get("skipped", 0),
+            "passed": sum(counts.get(k, 0) for k in ("passed", "failed", "error"))}),
+            encoding="utf-8")
+        os.replace(str(spare), str(path))
+    except Exception:  # no machine is ever a reason
+        pass
+
+
 def iphone(env: dict, root: "Path | None" = None) -> str:
     """The iPhone to test on, `""` with none. The gate helper names it, since
     it leaves out a phone that keeps crashing; its refusal is final. Without
@@ -784,6 +856,102 @@ def check(key: str, root: Path, main_root: str, env: dict,
         shutil.rmtree(build, ignore_errors=True)
 
 
+def budget_tool(root: Path, base: str = "HEAD^1") -> "str | None":
+    """The main line's own `suite_budget.py`, or the commit's where git says
+    main has none yet. None when there is neither. Git failing is an error,
+    never a reason to take the commit's own."""
+    first = len(_git_out(root, "rev-list", "--parents", "-n1", "HEAD").split()) == 1
+    if not first and _git_out(root, "ls-tree", "--name-only", base, "--", "tools/suite_budget.py"):
+        return _git_out(root, "show", base + ":tools/suite_budget.py")
+    try:
+        return (root / "tools/suite_budget.py").read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def over_budget(root: Path, env: dict, runner, rule: str = "HEAD^1",
+                main_root: str = "") -> bool:
+    """The test budget's own gate (`docs/test-budget.md`): a gate and no
+    test, so never run again and never carried over. `rule` is the commit
+    whose copy of the tool judges. It reads the tests' source, so it runs under
+    the main checkout's Python: an older one cannot read newer syntax, and one in
+    the card's own folder is the card's to swap."""
+    try:
+        tool = budget_tool(root, rule)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("merge check: test_budget failed (%s)" % error, flush=True)
+        return True
+    if tool is None:
+        return False
+    python = Path(main_root, "host/.venv/bin/python") if main_root else None
+    print("merge check: test budget", flush=True)
+    with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as held:
+        script = Path(held, "suite_budget.py")
+        script.write_text(tool, encoding="utf-8")
+        code = runner([str(python) if python and python.exists()
+                       else sys.executable, str(script), "--root", str(root),
+                       "landing", "--base", "HEAD^1"], root, env)[0]
+    if code != 0:
+        print("merge check: test_budget failed (exit %d)" % code, flush=True)
+    return code != 0
+
+
+def train_over_budget(root: Path, env: dict, runner, base: str,
+                      main_root: str = "") -> bool:
+    """The same gate for a train: every card's merge commit against its own
+    first parent, by main's rule, so none rides on what another took out. The
+    lines name who owes; the folder is put back where it stood."""
+    env = {**env, "PYTHONDONTWRITEBYTECODE": "1"}
+    over: list = []
+    try:
+        stood = _git_out(root, "rev-parse", "HEAD")
+        cards = _git_out(root, "rev-list", "--first-parent", "--reverse",
+                         base + "..HEAD").split()
+        if not cards:
+            raise OSError("no card to judge")
+        try:
+            for commit in cards:
+                _git_out(root, "checkout", "-q", "--detach", commit)
+                if over_budget(root, env, runner, base, main_root):
+                    over.append(commit)
+        finally:
+            _git_out(root, "checkout", "-q", "--detach", stood)
+    except (OSError, subprocess.SubprocessError) as error:
+        print("merge check: test_budget failed (%s)" % error, flush=True)
+        return True
+    for commit in over:
+        print("merge check: at fault: %s" % commit, flush=True)
+    return bool(over)
+
+
+_OWES = re.compile(r"test budget: \w+ is over: ")
+
+
+def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1",
+              owed: "list | None" = None) -> bool:
+    """After a green Swift suite, the budget's time rule on the lines it
+    passed on. What is owed is added to `owed`."""
+    times = getattr(proof[0], "times", None) if proof else None
+    try:
+        tool = budget_tool(root, base) if times else None
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if tool is None:
+        return False
+    rule: dict = {"__name__": "main_lines_budget", "__file__": "suite_budget.py"}
+    exec(compile(tool, "suite_budget.py", "exec"), rule)
+    red, said = rule["swift_time"](
+        root, "panel" if key == "panel_tests" else "phone", times, base)
+    for line in said:
+        print("merge check: %s" % line)
+    if red and owed is not None:
+        owed += [line for line in said if _OWES.match(line)]
+    if red:
+        print("merge check: test_budget failed (more test time added than "
+              "removed in %s)" % key, flush=True)
+    return red
+
+
 def blame(key: str, root: Path, main_root: str, env: dict, runner,
           left: "tuple[float, float]", base: str,
           names: "list | None") -> tuple:
@@ -807,8 +975,12 @@ def blame(key: str, root: Path, main_root: str, env: dict, runner,
                 sys.executable, str(root / "tools/train_blame.py"), base,
                 str(venv / "bin/pytest"), *names[:BLAME_MOST]], left),
             root / "host", env)
-        return [line for line in (proof[0].lines if proof else ())
-                if line.startswith("merge check: ")], waited, tested
+        # Its own last words only: a test can print such a line as well.
+        lines = list(proof[0].lines) if proof else []
+        told: list = []
+        while lines and lines[-1].startswith("merge check: at fault: "):
+            told.insert(0, lines.pop())
+        return told, waited, tested
     except (OSError, ValueError, subprocess.SubprocessError):
         return [], 0.0, 0.0
 
@@ -825,8 +997,14 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     train = base != "HEAD^1"
     keys = fast_gates(root) if fast else gates(root, base)
     print("merge check: %d gate(s) to check" % len(keys))
+    if train:
+        child["DARK_ARMY_BUDGET_BASE"] = base  # for the host run's own look
+    if train_over_budget(root, child, runner, base, main_root) if train \
+            else over_budget(root, child, runner, main_root=main_root):
+        return EXIT_RED
     red = untested = False
     blamed: list = []
+    owed: list = []
     wait_limit = wait_budget(env)
     waited = tested = 0.0
     for key in keys:
@@ -856,15 +1034,33 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
 
         tests_env = child if fast or left or key != "host_tests" else asleep_env(
             root, child, str(env.get("DARK_ARMY_LANDS_ON") or "HEAD^1"))
+        beside = shadow(root, tests_env) \
+            if key == "host_tests" and not fast and not left else None
         code, queue_ended, waiting, testing, *proof = check(
             key, root, main_root, tests_env, runner,
             (wait_limit - waited, TEST_SECONDS - tested), fast, args=left)
         waited += waiting
         tested += testing
         whole = not fast and not left and not train
-        if code == 0:
+
+        def passed(key=key, whole=whole, left=left, proof=proof,
+                   beside=beside) -> None:
+            """A green suite is timed before it is written down as green, so a
+            second check never carries over a run the budget refused. A fast
+            track runs a Swift suite whole too."""
+            nonlocal red
+            leave_verdict(beside, root, True, proof[0] if proof else None)
+            slow = key != "host_tests" and not left \
+                and over_time(root, key, proof, base, owed)
+            red = red or slow
+            if slow and train:
+                blamed.extend(blame(key, root, main_root, child, runner,
+                                    (0.0, 0.0), base, None)[0])
             if whole:
-                note_whole(root, key, branch, [])
+                note_whole(root, key, branch, None if slow else [])
+
+        if code == 0:
+            passed()
             continue
         # Ended with the testing budget spent: the tests ran too long.
         too_long = queue_ended and code == EXIT_STUCK and tested >= TEST_SECONDS
@@ -874,16 +1070,19 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                   "lock did not let it finish" % key, flush=True)
         elif not queue_ended and second_chance(
                 key, root, proof[0] if proof else None, again, base):
-            if whole:
-                note_whole(root, key, branch, [])
+            passed()
             continue
         else:
             red = True
+            if not queue_ended:
+                leave_verdict(beside, root, False, proof[0] if proof else None)
             if whole:
                 names = failed_tests(key, proof[0]) if proof \
                     and not queue_ended and key == "host_tests" else None
                 note_whole(root, key, branch, names if names
                            and len(names) <= CARRY_RED else None)
+            owed += [line for line in (proof[0].lines if proof else ())
+                     if _OWES.match(line)]
             print("merge check: %s failed (exit %d)" % (key, code), flush=True)
             if too_long:
                 print("merge check: the tests ran past %d minutes"
@@ -898,7 +1097,7 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
                 tested += testing
     if red:
         # Last, where the app reads them, below every suite's own output.
-        for line in blamed:
+        for line in [*owed, *blamed]:
             print(line, flush=True)
         return EXIT_RED
     if untested:
