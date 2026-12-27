@@ -73,7 +73,7 @@ SHORTCUTS = (
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
-    "hide", "quit", "refresh", "main_press",
+    "hide", "quit", "refresh", "main_press", "expand_field", "attach_file",
 )
 #: A banner of the window's frame and what was pressed on it
 #: (`WindowBanners`).
@@ -300,6 +300,9 @@ PANEL_EVENTS: dict = {
     "chief_ask_answered": {"via": _set(("option", "chat", "dismiss"))},
     "comm_link_lost_shown": {"surface": _set(COMM_SURFACES)},
     "comm_completion_used": {"kind": _set(COMM_COMPLETIONS)},
+    # The one message field (`docs/comm-composer.md`).
+    "comm_field_expanded": {"surface": _set(("chief", "lead", "agent"))},
+    "comm_attach_used": {"how": _set(("file", "picture", "paste", "drop", "draft"))},
     # A picture in a chat opened large, or in Preview. No name, path or count.
     "comm_picture_opened": {"surface": _set(("mac",)),
                             "from": _set(("person", "agent")),

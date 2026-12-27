@@ -1,106 +1,5 @@
 import SwiftUI
 
-/// Answering an idle session without leaving the panel.
-///
-/// Shared by the old row and the attention strip. Drawn only when the
-/// snapshot says Dark Army can reach this session. A button only where the
-/// agent named a choice; Send stays disabled on an empty field. Hidden
-/// by the caller when a prompt is up or the row is not stopped.
-struct ReplyBar: View {
-    let agent: Agent
-    @ObservedObject var actions: RowActions
-    let client: DaemonClient
-    /// Dictation, the one client fact this bar draws.
-    @ObservedObject var bar: AnswerBarBox
-    var onFocusChange: (Bool) -> Void = { _ in }
-
-    @State private var replyText = ""
-    @FocusState private var fieldFocused: Bool
-
-    /// The route the daemon says the next reply takes, in the placeholder
-    /// and the Send button's help — so nobody guesses whether the channel
-    /// was needed. The daemon names the route; the panel describes it.
-    static func placeholder(replyVia: String) -> String {
-        replyVia == "typed" ? "Reply — typed into its terminal…" : "Reply…"
-    }
-
-    static func sendHelp(replyVia: String) -> String {
-        if replyVia == "codex" { return "Sent directly to this Codex session" }
-        return replyVia == "typed"
-            ? "Typed onto this session's own input line"
-            : "Sent through Dark Army's channel"
-    }
-
-    #if DEBUG
-    /// How many times a reply bar's `body` ran (`AnswerBarRedrawTests`).
-    @MainActor static var bodyEvaluations = 0
-    #endif
-
-    var body: some View {
-        #if DEBUG
-        let _ = Self.bodyEvaluations += 1
-        #endif
-        let typed = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sending = actions.isSending(agent)
-        return HStack(spacing: 6) {
-            TextField(Self.placeholder(replyVia: agent.replyVia),
-                      text: $replyText, axis: .vertical)
-                .wrappingBox(lines: 1...4)
-                .font(.system(size: 11.5))
-                .focused($fieldFocused)
-                .onSubmit(send)
-                .disabled(sending)
-            if bar.facts.dictation {
-                DictateButton(focus: { fieldFocused = true })
-                    .controlSize(.small)
-            }
-            if sending {
-                // `.caret`, not `.line`: a sentence here would squeeze the
-                // field a person is typing into.
-                AgentChatterView(.caret, wait: .sending, seed: agent.id,
-                                 spoken: "Sending your reply")
-                    .id(agent.id)
-            } else if typed.isEmpty, !agent.replyOptions.isEmpty {
-                ForEach(agent.replyOptions, id: \.self) { option in
-                    Button(option) { send(option) }
-                        .clickable()
-                }
-            } else {
-                Button("Send", action: send)
-                    .clickable()
-                    .disabled(typed.isEmpty)
-                    .help(Self.sendHelp(replyVia: agent.replyVia))
-            }
-        }
-        .controlSize(.small)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 8)
-        .onChange(of: fieldFocused) { _, focused in
-            onFocusChange(focused)
-        }
-    }
-
-    private func send() {
-        actions.reply(agent, text: replyText, client: client)
-        replyText = ""
-    }
-
-    private func send(_ option: String) {
-        actions.reply(agent, text: option, client: client)
-        replyText = ""
-    }
-}
-
-/// A frame about another agent redraws no reply: `CommAnswers`' own key.
-extension ReplyBar: Equatable {
-    static func == (l: ReplyBar, r: ReplyBar) -> Bool {
-        CommAnswers.steady(l.agent) == CommAnswers.steady(r.agent)
-            && ObjectIdentifier(l.actions) == ObjectIdentifier(r.actions)
-            && ObjectIdentifier(l.client) == ObjectIdentifier(r.client)
-            && l.bar === r.bar
-    }
-}
-
 /// The wrap-up slot under a stopped session. When the session is the
 /// planning run of a Prep card it flagged as needing no work
 /// (`BoardCard.noWorkDue`), the slot's one verb is **Delete card & close
@@ -236,7 +135,7 @@ struct WrapUpBar: View {
     let agent: Agent
     @ObservedObject var actions: RowActions
     let client: DaemonClient
-    /// Horizontal margin. 14 on the old row, matching `ReplyBar`; 0 on the
+    /// Horizontal margin. 14 on the old row; 0 on the
     /// attention tile, which already carries its own.
     var inset: CGFloat = 14
 

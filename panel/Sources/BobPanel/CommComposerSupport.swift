@@ -99,6 +99,13 @@ enum CommDrafts {
         NotificationCenter.default.post(name: restored, object: session)
     }
 
+    /// The unsent messages of every other conversation, newest first.
+    static func others(than session: String) -> [(session: String, text: String)] {
+        load().filter { $0.key != session }
+            .sorted { $0.value.at > $1.value.at }
+            .map { ($0.key, $0.value.text) }
+    }
+
     /// Tests: forget what was read so the next read comes from `defaults`.
     /// A write still waiting is dropped with it.
     static func reset() {
@@ -782,6 +789,9 @@ struct CommPhaseBar: View {
     let phase: CommChat.Phase
     let detail: String
     var ticking: Bool = true
+    /// *Clear chat…*, in the `···` at the end; nil draws no `···`.
+    var clear: (() -> Void)? = nil
+    var name = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func tint(_ phase: CommChat.Phase) -> Color {
@@ -816,15 +826,32 @@ struct CommPhaseBar: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .modifier(PhasePillLook(tint: tint, needsYou: phase == .needsYou))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(detail.isEmpty ? CommChat.phaseWord(phase).capitalized
+                                    : "\(CommChat.phaseWord(phase).capitalized), \(detail)")
                 Spacer(minLength: 0)
+                if let clear { more(clear) }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 6)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(detail.isEmpty ? CommChat.phaseWord(phase).capitalized
-                                : "\(CommChat.phaseWord(phase).capitalized), \(detail)")
             sweep(tint)
         }
+    }
+
+    private func more(_ clear: @escaping () -> Void) -> some View {
+        Menu {
+            Button("Clear chat…", role: .destructive, action: clear)
+        } label: {
+            Image(systemName: "ellipsis")
+                .foregroundStyle(Look.muted)
+                .frame(width: Look.Size.small, height: Look.Size.small)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .clickable()
+        .accessibilityLabel("More for \(name)")
     }
 
     /// Two points: a moving glow while working (still under Reduce Motion

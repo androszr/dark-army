@@ -76,7 +76,7 @@ HELP_SITES = {
     "FleetTileView.swift": 1,
     "ProcessTable.swift": 3,
     "ProviderSwitch.swift": 2,
-    "RowBars.swift": 5,
+    "RowBars.swift": 4,
     "SettingsRows.swift": 4,
     # A terminal tab's whole name on hover, and its × says which terminal it
     # closes (25 Dec 2026: these two moved from `TerminalsPane` and
@@ -101,7 +101,7 @@ HELP_SITES = {
 #: `AgentChatterView(` call sites outside the shared file, per app
 #: (`test_agent_chatter.py`, `docs/agent-chatter.md`).
 #:
-#: panel — 8, plus the card window's refining caret (3 Oct 2026), plus
+#: panel — 7 (Comm's rail left with its view, 27 Dec 2026), plus the card window's refining caret (3 Oct 2026), plus
 #: `LoadingLine`'s caret beside every loading sentence (Q9, 6 Dec 2026). Comm's
 #: chat drew Lead Agents thinking under the replies (MissionChatPane,
 #: 5 Dec 2026); the cyber composer took it out the same day. +1 the session
@@ -138,7 +138,7 @@ HELP_SITES = {
 #: pages became parts of Your Mac, which draws no typed line.
 #: Phone 22 to 21 (26 Dec 2026, step 8b): Checks for you pulls with the
 #: system's spinner, as the other redesigned pages do.
-CHATTER_CALL_SITES = {"panel": 10, "phone": 21}
+CHATTER_CALL_SITES = {"panel": 9, "phone": 21}
 
 #: How many `.lineLimit(` caps each phone file may carry
 #: (`test_phone_text_in_full.py`, which pairs each with its reason). A file

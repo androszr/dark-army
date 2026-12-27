@@ -20,6 +20,8 @@ enum WindowCommand: Hashable {
     case minimise, hide, quit
     /// Read the page again, press its one button, copy what is chosen.
     case refresh, mainPress, copyPath
+    /// The message field with the caret: large or small, and a file for it.
+    case expandField, attachFile
 }
 
 /// A chord: a key code for the keys a layout moves (digits, Tab, brackets),
@@ -131,6 +133,10 @@ enum WindowCommands {
     /// nothing outside the page they act on.
     static let pageKeys: Set<WindowCommand> = [.refresh, .mainPress, .copyPath]
 
+    /// Keys a message field with the caret has; anywhere else they are the
+    /// press's own.
+    static let fieldKeys: Set<WindowCommand> = [.expandField, .attachFile]
+
     static let table: [Row] = places + projects + agents + going + window
 
     private static let places: [Row] = WindowPlace.views.map { place in
@@ -216,6 +222,9 @@ enum WindowCommands {
         Row(command: .actualSize, title: "Actual Size",
             keys: [.command("0", code: WindowKey.digitCodes[0])], menu: .view,
             group: .window, analytics: "text_actual"),
+        Row(command: .expandField, title: "Expand message field",
+            keys: [.command("e", option: true, code: 14)], menu: .view, group: .window,
+            analytics: "expand_field"),
         Row(command: .fullScreen, title: "Full Screen",
             keys: [.command("f", control: true)], menu: .view, group: .window,
             analytics: "full_screen"),
@@ -233,6 +242,9 @@ enum WindowCommands {
             menu: .file, group: .window, analytics: "new_card"),
         Row(command: .newTerminal, title: "New Terminal", keys: [.command("t")],
             menu: .file, group: .window, analytics: "new_terminal"),
+        Row(command: .attachFile, title: "Attach a File…",
+            keys: [.command("a", shift: true, code: 0)], menu: .file, group: .window,
+            analytics: "attach_file"),
         Row(command: .closeTerminal, title: "Close Terminal\u{2026}",
             keys: [.command("w", shift: true)], menu: .file, group: .window,
             analytics: "wrap_up"),
@@ -267,7 +279,8 @@ enum WindowCommands {
                         terminal: Bool = false) -> WindowCommand? {
         for row in table where !appKitOwn.contains(row.command) {
             for key in row.keys {
-                if terminal, !passesTerminal(key) || pageKeys.contains(row.command) { continue }
+                if terminal, !passesTerminal(key) || pageKeys.contains(row.command)
+                    || fieldKeys.contains(row.command) { continue }
                 if key.matches(keyCode: keyCode, characters: characters,
                                command: command, option: option,
                                control: control, shift: shift) {
@@ -292,6 +305,8 @@ struct WindowCommandState: Equatable {
     var pageCovered = false
     /// The Terminals view shows a tab a close or a stop can be asked of.
     var closableTab = false
+    /// A message field has the caret.
+    var messageField = false
 
     /// Whether a command can do anything now.
     func enabled(_ command: WindowCommand) -> Bool {
@@ -304,6 +319,7 @@ struct WindowCommandState: Equatable {
         case .refresh, .copyPath: return pageKeys
         case .mainPress: return pageKeys && !pageCovered
         case .closeTerminal: return closableTab
+        case .expandField, .attachFile: return messageField
         default: return true
         }
     }

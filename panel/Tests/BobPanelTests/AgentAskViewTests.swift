@@ -113,29 +113,4 @@ final class AgentAskViewTests: XCTestCase {
         XCTAssertEqual(presses.held.map(\.words), ["You answered: Right"])
         XCTAssertEqual(sent, 0)
     }
-
-    /// The reply stands where nothing else takes the words, and never under a
-    /// question that is typed at or a permission.
-    func testTheReplyField() throws {
-        func reply(channel: Bool = true, types: Bool = true, asks: Bool = true,
-                   prompted: Bool = false, _ category: BobPanel.Category = .waiting) throws -> Bool {
-            let snap = picture {
-                $0.channel = channel
-                $0.canType = types
-                if asks { $0.questions = [question("Which way?", ["Left", "Right"])] }
-            }
-            let prompt = prompted ? try JSONDecoder().decode(PermissionPrompt.self, from: Data(
-                #"{"request_id":"r","session_id":"s-1","tool_name":"Bash"}"#.utf8)) : nil
-            return AgentSummary<EmptyView>.showsReply(
-                agent: try XCTUnwrap(snap.agents.row(session: "s-1")?.0), category: category,
-                prompt: prompt, ask: AskModel.ask(session: "s-1", in: snap))
-        }
-        XCTAssertFalse(try reply())
-        XCTAssertTrue(try reply(types: false), "the channel is the only way to answer")
-        XCTAssertFalse(try reply(channel: false, types: false))
-        XCTAssertTrue(try reply(asks: false))
-        XCTAssertTrue(try reply(asks: false, .sleeping))
-        XCTAssertFalse(try reply(asks: false, .running))
-        XCTAssertFalse(try reply(asks: false, prompted: true))
-    }
 }

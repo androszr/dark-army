@@ -29,6 +29,10 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
             .store(in: &watching)
+        MessageFieldFocus.shared.changed
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refresh() }
+            .store(in: &watching)
         keys.$terminalFocused.removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -71,6 +75,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         let menu = make("File")
         add(.newCard, to: menu)
         add(.newTerminal, to: menu)
+        add(.attachFile, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
         // Aimed here, not at the first responder: a hosted terminal's view
@@ -91,7 +96,7 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         menu.addItem(.separator())
         for command in [WindowCommand.sidebar, .column] { add(command, to: menu) }
         menu.addItem(.separator())
-        for command in [WindowCommand.bigger, .smaller, .actualSize, .fullScreen] {
+        for command in [WindowCommand.bigger, .smaller, .actualSize, .expandField, .fullScreen] {
             add(command, to: menu)
         }
         return menu
@@ -169,7 +174,8 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         for (item, command, key) in items {
             let terminalOwns = keys.terminalFocused
                 && (!(key.map(WindowCommands.passesTerminal) ?? true)
-                    || WindowCommands.pageKeys.contains(command))
+                    || WindowCommands.pageKeys.contains(command)
+                    || WindowCommands.fieldKeys.contains(command))
             if otherWindowIsKey || sheetUp || terminalOwns || !nav.commandState.enabled(command) {
                 item.keyEquivalent = ""
             } else {

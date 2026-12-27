@@ -67,7 +67,8 @@ hand, never a number.
 **One key table.** `WindowCommands` names every window key, its menu and its
 analytics word: ⌘1 to ⌘7 the seven views (Agents is ⌘7: it came last and moved no key), ⌃1 to ⌃9 the projects, ⌘[ ⌘] back
 and forward, ⌘J the next waiting, ⇧⌘N the list, ⌘K and ⌘F, ⌥⌘0 the column,
-⌃⌘S the sidebar, ⌘/ the shortcut sheet. The key monitor, the File, View and
+⌃⌘S the sidebar, ⌘/ the shortcut sheet, and, only while a message field has
+the caret, ⌥⌘E larger or smaller and ⇧⌘A a file (`docs/comm-composer.md`). The key monitor, the File, View and
 Go menus (`WindowMenus`), the sheet and the finder read it. A hosted terminal
 lets every ⌘ chord through except the line-editing keys, copy, paste and
 select all; ⌃ digits stay the terminal's. So **⌘K no longer clears a
@@ -778,7 +779,7 @@ pins the counts.
 `plans/2026-12-07-answer-bars-own-agent-only.md`). `AgentVerbBars` and every bar in `RowBars.swift` hold the client for
 presses only (`let client`) and read dictation and rebuild from
 `client.answerBars` (`AnswerBarBox`, fed from `context`'s `didSet`, published
-only when a fact moved). `AgentVerbBars` and `ReplyBar` are `Equatable` on
+only when a fact moved). `AgentVerbBars` is `Equatable` on
 `CommAnswers.steady` (the row's clocks and meters left out, closures
 excluded) and the client's identity, and
 each caller applies `.equatable()`, so a frame about another agent redraws no

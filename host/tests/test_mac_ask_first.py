@@ -75,7 +75,7 @@ def test_no_new_window_wide_key_monitor():
 
 
 def test_a_direct_answer_drops_the_held_one():
-    for name, count in (("Triage.swift", 4), ("MissionChatPane.swift", 2),
+    for name, count in (("Triage.swift", 4), ("MissionChatPane.swift", 3),
                         ("TalkController.swift", 2)):
         assert _code(_read(name)).count("AskPresses.shared.drop(session:") == count, name
 

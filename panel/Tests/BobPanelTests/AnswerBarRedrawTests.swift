@@ -133,7 +133,7 @@ final class AnswerBarRedrawTests: XCTestCase {
     private func counters() -> [Int] {
         #if DEBUG
         return [MissionChatPane.bodyEvaluations, AgentVerbBars.bodyEvaluations,
-                ReplyBar.bodyEvaluations, RebuildBar.bodyEvaluations]
+                RebuildBar.bodyEvaluations]
         #else
         return []
         #endif
@@ -143,7 +143,6 @@ final class AnswerBarRedrawTests: XCTestCase {
         #if DEBUG
         MissionChatPane.bodyEvaluations = 0
         AgentVerbBars.bodyEvaluations = 0
-        ReplyBar.bodyEvaluations = 0
         RebuildBar.bodyEvaluations = 0
         #endif
     }
@@ -287,28 +286,6 @@ final class AnswerBarRedrawTests: XCTestCase {
         #endif
     }
 
-    func testDictationRedrawsTheReplyBar() throws {
-        var ask: PermissionPrompt?
-        ask = nil
-        let (client, host) = hostedDetail(tab: nil, reply: true)
-        // No ask: the reply bar is the one that draws.
-        feed(client, tick: 1, ask: ask, reply: true)
-        drawn(host)
-        #if DEBUG
-        XCTAssertTrue(PumpWait.until { ReplyBar.bodyEvaluations >= 1 }, "no reply bar drew")
-        #endif
-        settle(host)
-        zero()
-        client.context.settings.macwhisperInstalled = true
-        client.context.settings.accessibilityTrusted = true
-        client.context.settings.dictationShortcutLabel = "⌥D"
-        XCTAssertTrue(client.answerBars.facts.dictation)
-        #if DEBUG
-        XCTAssertTrue(PumpWait.until { ReplyBar.bodyEvaluations >= 1 },
-                      "turning dictation on never redrew the reply bar")
-        #endif
-    }
-
     func testAnUnrelatedContextChangeRedrawsNoBar() throws {
         let (client, host) = hostedDetail(tab: nil, rebuild: true)
         client.context.canRebuild = true
@@ -324,7 +301,6 @@ final class AnswerBarRedrawTests: XCTestCase {
         XCTAssertEqual(sends, 0)
         #if DEBUG
         XCTAssertEqual(AgentVerbBars.bodyEvaluations, 0)
-        XCTAssertEqual(ReplyBar.bodyEvaluations, 0)
         XCTAssertEqual(RebuildBar.bodyEvaluations, 0)
         #endif
     }
@@ -422,17 +398,6 @@ final class AnswerBarRedrawTests: XCTestCase {
         XCTAssertEqual(facts.rebuildLabel, "Rebuild")
         XCTAssertEqual(facts.rebuildOutcome, "failed")
         XCTAssertTrue(facts.rebuilding)
-        var tables: [DaemonClient.Settings] = [DaemonClient.Settings(), DaemonClient.Settings(),
-                                               DaemonClient.Settings()]
-        tables[1].macwhisperInstalled = true
-        tables[2].macwhisperInstalled = true
-        tables[2].accessibilityTrusted = true
-        tables[2].dictationShortcutLabel = "⌥D"
-        for settings in tables {
-            var ctx = DaemonClient.PanelContext()
-            ctx.settings = settings
-            XCTAssertEqual(AnswerBarFacts(ctx).dictation, DictateButton.available(settings))
-        }
     }
 }
 

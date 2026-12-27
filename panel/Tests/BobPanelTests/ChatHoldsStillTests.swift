@@ -530,6 +530,32 @@ final class ChatHoldsStillTests: XCTestCase {
         var body: some View { Color.clear.frame(height: above.height) }
     }
 
+    /// The field growing to its last line, made large and small again, and
+    /// folding what stands above it: a reader up in the chat keeps the words
+    /// they read, one at the end keeps the last.
+    func testTheFieldChangingItsHeightMovesNoWords() throws {
+        for scrolledUp in [true, false] {
+            let chat = open(chief: true)
+            defer { CommDrafts.set(session, "") }
+            if scrolledUp { scrollUp(chat) }
+            let field = try XCTUnwrap(all(CyberNSTextView.self, in: chat.host).first)
+            func check(_ what: String, _ change: () -> Void) {
+                if scrolledUp { assertHolds(chat, what, change) }
+                else { assertFollows(chat, what, change) }
+            }
+            XCTAssertTrue(chat.window.makeFirstResponder(field))
+            settle(chat.host)
+            check("the first letter") {
+                field.insertText("a", replacementRange: field.selectedRange())
+            }
+            check("fourteen lines") {
+                for _ in 0..<13 { field.insertText("\na", replacementRange: field.selectedRange()) }
+            }
+            check("large") { MessageFieldFocus.shared.expand() }
+            check("small again") { MessageFieldFocus.shared.expand() }
+        }
+    }
+
     // MARK: - The button
 
     /// SwiftUI builds its accessibility tree only for a client that asked

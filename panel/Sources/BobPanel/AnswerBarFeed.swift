@@ -14,9 +14,6 @@ struct AnswerBarFacts: Equatable {
     var rebuildLabel = "Rebuild & Reload"
     var rebuilding = false
     var rebuildOutcome = ""
-    /// `DictateButton.available` on the pushed settings, the one rule the
-    /// chat's `CommRowFacts` also uses.
-    var dictation = false
 
     init() {}
 
@@ -25,11 +22,10 @@ struct AnswerBarFacts: Equatable {
         rebuildLabel = context.rebuildLabel
         rebuilding = context.settings.rebuilding
         rebuildOutcome = context.rebuildOutcome
-        dictation = DictateButton.available(context.settings)
     }
 }
 
-/// One client's bar facts, observed by `ReplyBar` and `RebuildBar`. Per
+/// One client's bar facts, observed by `RebuildBar`. Per
 /// client, never shared: hosted tests make several clients in one process.
 @MainActor
 final class AnswerBarBox: ObservableObject {

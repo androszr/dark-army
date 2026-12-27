@@ -235,7 +235,14 @@ extension AppDelegate {
                 shift: chordFlags.contains(.shift)) {
                 // A page's keys stay with a field that has the caret, and
                 // with whoever owns them where the page has none.
-                if !WindowCommands.pageKeys.contains(command)
+                let field = WindowCommands.fieldKeys.contains(command)
+                if field {
+                    if self.windowNav.commandState.enabled(command),
+                       self.panel?.attachedSheet == nil {
+                        self.keys.send(.window(command))
+                        return nil
+                    }
+                } else if !WindowCommands.pageKeys.contains(command)
                     || (!self.keys.editing
                         && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
                         && self.windowNav.commandState.enabled(command)) {
@@ -329,7 +336,7 @@ extension AppDelegate {
                     // Ends typing, or clears the search that is left: a
                     // filter is a thing you back out of even when the field
                     // no longer has focus. A focused reply field's caret
-                    // lives inside `ReplyBar`, so it is resigned here too.
+                    // lives inside its own view, so it is resigned here too.
                     self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
                 case .closeList:
@@ -350,7 +357,7 @@ extension AppDelegate {
             // is never consumed here.
             guard !modified else { return event }
 
-            // A focused ReplyBar or filter keeps the caret. Arrows and
+            // A focused message field or filter keeps the caret. Arrows and
             // Enter used to sit above this guard and retarget the waiter
             // (destroying the draft) while Space was already gated.
             guard !self.keys.editing else { return event }

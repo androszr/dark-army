@@ -11,7 +11,7 @@ import XCTest
 /// over a journal handed straight to the feed (`CommChatFeed.adopt`, which
 /// also keeps the feed from reading the Mac). Then the counters the plan
 /// names are read: the pane's body, the renderer's parses, the field's
-/// updates and wakes, and the draft's writes to disk. Counts, never
+/// updates, and the draft's writes to disk. Counts, never
 /// durations: a hosted test under fleet load is slow but still counts true.
 @MainActor
 final class CommChatRedrawTests: XCTestCase {
@@ -28,8 +28,8 @@ final class CommChatRedrawTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        // Tear the hosted pane down, so nothing of one test (a send's
-        // late `sentAt` reset, a refused send's words put back) lands in
+        // Tear the hosted pane down, so nothing of one test (a refused
+        // send's words put back) lands in
         // the next test's counters.
         window?.contentView = nil
         window?.orderOut(nil)
@@ -101,14 +101,7 @@ final class CommChatRedrawTests: XCTestCase {
         client.apply(snap, normalized: "frame-\(frames)-\(otherIdle)", via: "test")
     }
 
-    /// A window whose key state the test sets: a test process is often
-    /// never the active app, so a real window cannot be made key on demand.
-    private final class KeyWindow: NSWindow {
-        var key = true
-        override var isKeyWindow: Bool { key }
-    }
-
-    private func hostedChat(bubbles: Int = 60, window made: NSWindow? = nil)
+    private func hostedChat(bubbles: Int = 60)
         -> (DaemonClient, NSHostingView<MissionChatPane>) {
         _ = NSApplication.shared
         let client = DaemonClient()
@@ -117,8 +110,8 @@ final class CommChatRedrawTests: XCTestCase {
         let pane = MissionChatPane(session: session, client: client, status: "ready",
                                    name: "Redraw", canSend: true, chips: false)
         let host = NSHostingView(rootView: pane)
-        let window = made ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
-                                      styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                              styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
@@ -139,13 +132,11 @@ final class CommChatRedrawTests: XCTestCase {
         return (client, host)
     }
 
-    /// Everything the tests count, as one value to hold still. `wakes` is
-    /// left out where the caret breathes (a key window's overlay ticks).
-    private func counters(wakes: Bool = true) -> [Int] {
+    /// Everything the tests count, as one value to hold still.
+    private func counters() -> [Int] {
         #if DEBUG
         return [MissionChatPane.bodyEvaluations, Markdown.parses, Markdown.inlines,
-                CyberTextFieldMac.updates, wakes ? CyberFieldOverlay.wakes : 0,
-                CommDrafts.writes]
+                CyberTextFieldMac.updates, CommDrafts.writes]
         #else
         return []
         #endif
@@ -153,10 +144,9 @@ final class CommChatRedrawTests: XCTestCase {
 
     /// Wait until the counters (and the field's words) have held still.
     private func settle(_ host: NSView, _ f: CyberFieldNSView? = nil,
-                        wakes: Bool = true,
                         _ what: String = "the chat never held still") {
         XCTAssertTrue(PumpWait.quiet(host: host) {
-            [self.counters(wakes: wakes), [f?.textView.string.count ?? 0]]
+            [self.counters(), [f?.textView.string.count ?? 0]]
         }, what)
     }
 
@@ -182,7 +172,6 @@ final class CommChatRedrawTests: XCTestCase {
         Markdown.parses = 0
         Markdown.inlines = 0
         CyberTextFieldMac.updates = 0
-        CyberFieldOverlay.wakes = 0
         CommDrafts.writes = 0
         #endif
     }
@@ -191,7 +180,7 @@ final class CommChatRedrawTests: XCTestCase {
         #if DEBUG
         let line = "\(name): body=\(MissionChatPane.bodyEvaluations) parses=\(Markdown.parses) "
             + "inlines=\(Markdown.inlines) updates=\(CyberTextFieldMac.updates) "
-            + "wakes=\(CyberFieldOverlay.wakes) writes=\(CommDrafts.writes)"
+            + "writes=\(CommDrafts.writes)"
         print("COMM-REDRAW \(line)")
         return line
         #else
@@ -259,8 +248,7 @@ final class CommChatRedrawTests: XCTestCase {
         let start = clip.bounds.origin.y
         let target = start > reach / 2 ? max(0, start - 4000) : min(reach, start + 4000)
         XCTAssertGreaterThan(abs(target - start), 2000, "the scroll must travel")
-        // Hosting's own tail (a late pane body, a late field update, the
-        // overlay's wake) must land before counting starts.
+        // Hosting's own tail (a late pane body, a late field update) must land before counting starts.
         settle(host, nil, "the chat never held still after hosting")
         zero()
         var travelled: CGFloat = 0
@@ -306,7 +294,6 @@ final class CommChatRedrawTests: XCTestCase {
         #if DEBUG
         XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
         XCTAssertEqual(CyberTextFieldMac.updates, 0, line)
-        XCTAssertEqual(CyberFieldOverlay.wakes, 0, line)
         #endif
     }
 
@@ -339,55 +326,6 @@ final class CommChatRedrawTests: XCTestCase {
         #endif
     }
 
-    // MARK: - The window giving up and taking key
-
-    /// The caret breathes again when the panel takes key back: the field
-    /// keeps the first responder across another window taking key, so no
-    /// focus change and no SwiftUI update would wake it — the window's own
-    /// key change must.
-    func testTheCaretBreathesAgainWhenTheWindowTakesKeyBack() throws {
-        let keyed = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
-                              styleMask: [.titled], backing: .buffered, defer: false)
-        let (_, host) = hostedChat(bubbles: 4, window: keyed)
-        let f = try XCTUnwrap(field(in: host))
-        XCTAssertTrue(keyed.makeFirstResponder(f.textView))
-        f.overlay.wake()
-        XCTAssertTrue(PumpWait.until { f.hasCaret }, "the caret never appeared")
-        settle(host, f, wakes: false)
-        XCTAssertTrue(f.hasCaret)
-        #if DEBUG
-        // Under Reduce Motion the caret holds still and runs no clock
-        // (`CyberFieldOverlay.wake`); GitHub's hosted runner has it on.
-        let breathes = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        XCTAssertEqual(f.overlay.ticking, breathes, "the caret breathes in the key window unless Reduce Motion is on")
-        #endif
-        // Another window takes key (Cmd-Tab, the card window, Settings).
-        keyed.key = false
-        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: keyed)
-        XCTAssertTrue(PumpWait.until { !f.hasCaret }, "the caret never went")
-        settle(host, f, wakes: false)
-        XCTAssertFalse(f.hasCaret)
-        #if DEBUG
-        XCTAssertFalse(f.overlay.ticking, "no caret, no clock, in a window without key")
-        #endif
-        // And gives it back: the field never lost the first responder.
-        zero()
-        keyed.key = true
-        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: keyed)
-        XCTAssertTrue(PumpWait.until { f.hasCaret }, "the caret never came back")
-        settle(host, f, wakes: false)
-        XCTAssertTrue(f.hasCaret, "the field kept the first responder")
-        let line = reading("key back")
-        #if DEBUG
-        XCTAssertGreaterThan(CyberFieldOverlay.wakes, 0, line)
-        XCTAssertEqual(f.overlay.ticking, breathes, "the caret breathes again unless Reduce Motion is on")
-        XCTAssertEqual(MissionChatPane.bodyEvaluations, 0, line)
-        XCTAssertEqual(CyberTextFieldMac.updates, 0, "no SwiftUI update was needed: \(line)")
-        #endif
-        XCTAssertEqual(f.placeholder.frame.minX, f.cell.width + 4,
-                       "the placeholder moved aside for the caret again")
-    }
-
     // MARK: - The draft on disk
 
     /// A draft left for a moment is on disk; a sent one is gone from it.
@@ -414,10 +352,9 @@ final class CommChatRedrawTests: XCTestCase {
         XCTAssertEqual(CommDrafts.text(session), "", "a sent draft is gone from disk")
         // Let the send's own work — a refused send's words put back —
         // finish inside this test, not the next one: take the hosted pane
-        // down (the edge sweep's late `sentAt` reset then lands on a view
-        // that no longer exists) and wait for the refusal's words.
+        // down and wait for the refusal's words.
         window?.contentView = nil
-        XCTAssertTrue(PumpWait.until(timeout: CyberField.enterTime + 0.4) {
+        XCTAssertTrue(PumpWait.until(timeout: 3) {
             CommDrafts.text(session) == "kept words"
         }, "the refused send's words never came back")
     }

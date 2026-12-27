@@ -45,10 +45,10 @@ def test_each_row_reopens_where_it_was_left_and_nothing_is_persisted():
 def test_summary_puts_the_question_first_and_the_card_tab_holds_the_rest():
     summary = _code(_read(PANEL / "AgentSummary.swift"))
     left = _block(summary, "private var left: some View")
-    order = [left.index(n) for n in ("asked", "ReplyBar(", "said", "steps")]
+    order = [left.index(n) for n in ("asked", "said", "steps")]
     assert order == sorted(order)
     body = _block(summary, "var body: some View")
-    # One layout that turns, never two trees: a written reply is kept.
+    # One layout that turns, never two trees: a typed answer is kept.
     assert "AnyLayout(HStackLayout(" in body and "AnyLayout(VStackLayout(" in body
     assert body.index("{ left }") < body.index("{ right }") < body.index("AgentVerbBars(")
     card = _code(_read(PANEL / "AgentCardTab.swift"))

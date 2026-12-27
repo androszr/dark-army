@@ -125,29 +125,14 @@ struct AgentSummary<Rails: View>: View {
 
     private var name: String { AgentPaneBar.name(agent) }
 
-    /// The reply field stands only where nothing else takes the words: no
-    /// permission is up, and an open question is either answered with named
-    /// choices, asks for words, or cannot be typed at from here.
-    static func showsReply(agent: Agent, category: Category, prompt: PermissionPrompt?,
-                           ask: Ask?) -> Bool {
-        guard prompt == nil, category == .waiting || category == .sleeping, agent.channel
-        else { return false }
-        guard let ask else { return true }
-        if ask.isChoices { return true }
-        switch ask.shape {
-        case .row, .readOnly: return true
-        default: return false
-        }
-    }
-
     var body: some View {
         let columns = wide
             ? AnyLayout(HStackLayout(alignment: .top, spacing: Look.Size.gap))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Look.Size.gap))
         ScrollView {
             VStack(alignment: .leading, spacing: Look.Size.gap) {
-                // One layout that turns, never two trees: the reply keeps its
-                // words when the window is resized.
+                // One layout that turns, never two trees: an answer being
+                // written keeps its words when the window is resized.
                 columns {
                     VStack(alignment: .leading, spacing: Look.Size.gap) { left }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,20 +167,8 @@ struct AgentSummary<Rails: View>: View {
     @ViewBuilder
     private var left: some View {
         asked
-        if Self.showsReply(agent: agent, category: category, prompt: prompt, ask: ask) {
-            ReplyBar(agent: replying, actions: actions, client: client,
-                     bar: client.answerBars, onFocusChange: onReplyFocus)
-                .equatable()
-        }
         said
         steps
-    }
-
-    /// The named choices are the ask's own buttons.
-    private var replying: Agent {
-        var row = agent
-        if ask?.isChoices == true { row.replyOptions = [] }
-        return row
     }
 
     @ViewBuilder

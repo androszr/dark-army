@@ -23,23 +23,14 @@ chat (`CommRecall`, kept for the panel's run, images expanded to their
 paths), ↓ on that same text empties it; both only when nothing else wants
 the key (`CyberKey`, `CyberTextFieldMac.onKey`).
 
-**The "…" menu.** Once the chat holds any bubble or echo
-(`CommRules.showsChips(messageCount:)`, byte-pinned with the phone) the chip
-row is not drawn; a 28 px "…" (hairline, radius 8) left of the pill opens
-`CommRules.menuLines(mission:)` — Needs me (Lead Agents only), Continue —
-a divider and *Clear chat* (danger), which types `/clear` at once on the
-Mac — picking it from the menu is the confirmation (18 Dec 2026); the phone
-still confirms with `CommRules.clearQuestion`. The phone has no chips and
-no "…": its phrases, pictures and *Clear chat…* are behind the plus of its
-message field (`docs/phone-contract.md`, *The Comm tab talks to Lead Agents*). Agent Terminal-tab chats get it
-too, without Needs me, which asks about the fleet. An empty chat keeps the
-chips. Stop is the send button.
+**Clear chat.** The Mac's `···` in the phase bar holds *Clear chat…*, which
+asks (`CommRules.clearQuestion`) and then types `/clear`. The phone's is
+behind the plus of its message field (`docs/phone-contract.md`, *The Comm tab
+talks to Lead Agents*). Stop is the send button.
 
 **`/` and `@` completion** (`CommCompletion.swift`). `/` at the start of the
-field, or `@` after whitespace, raises a popover over the pill (raised fill,
-radius 10, hairline, up to 8 rows, mono 12 name and muted sans 11
-description, the selected row mint at 14%, footer "↑↓ choose · ⏎ insert ·
-esc"); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. In the Chief
+field, or `@` after whitespace, raises a list over the field (up to 8 rows
+under a heading per kind, its keys at the foot; a word nothing matches is said); ↑↓ move, ⏎ / Tab insert, Esc dismisses without stopping. In the Chief
 Agent's chat his phrases head the `/` list and are sent, not inserted
 (*The Chief Agent's quick commands*). Rows come
 from loopback `GET /api/comm/complete` through `DaemonClient.commComplete`
@@ -47,8 +38,8 @@ from loopback `GET /api/comm/complete` through `DaemonClient.commComplete`
 Event `comm_completion_used {kind}`.
 
 **Picture tiles.** An `[image-N]` token the chat holds a file for draws as a
-44 px tile (radius 8, hairline, an × that takes the picture and its token out
-of the draft) in a strip above the pill; the send is unchanged
+tile (an × that takes the picture and its token out
+of the draft) in a strip above the words; the send is unchanged
 (`CommImageRefs.expand`), which puts a space between the path and any
 neighbour that is not white space; the space counts against the length limit.
 
@@ -77,6 +68,36 @@ Preview*, a close button; Escape or a press beside it closes it and that
 Escape reaches nothing else, the arrows walk the same message's pictures, and
 hiding the panel closes it. Pictures an agent sent open the same way. Events
 `comm_picture_opened` and `phone_comm_picture_opened`.
+
+## One message field (27 Dec 2026)
+
+Every chat on the Mac, the Chief Agent's, a lead's and any agent's Chat tab,
+draws the same `MessageField` (`MessageField.swift`), and nothing else in a
+chat takes words. What it offers, says and leaves out is `MessageFieldDesk`
+(`MessageFieldDesk.swift`, Foundation only, `MessageFieldDeskTests`).
+
+- **Where a message goes** is `MessageRoute.of(...)`: `terminal` (typed into
+  the terminal Dark Army holds), `reply` (the channel, `sendReply`), `later`
+  (the channel takes words only once the agent has stopped, or only after its
+  question: the words are kept and Send waits, saying why) or `none` (the
+  field cannot be written, says why and keeps its words; *Jump to terminal*
+  stands beside it where there is one). Stop is only ever on `terminal`.
+- **It grows by whole lines** (`FieldLines.swift`, the phone's file byte for
+  byte): 12 in the column, 14 elsewhere, fewer in a short pane, never half a
+  line. From the second line the words take the full width and the buttons go
+  under them. ⤢ or ⌥⌘E makes it six tenths of the pane and small again;
+  Escape makes it small first, and a question ends it. One text view lives
+  through all of it, so the words, the caret and the undo history stay.
+- **The briefcase** (`BriefcaseMenu`) attaches a file (⇧⌘A) or a picture,
+  pastes a screenshot and lists up to five drafts left in other chats
+  (`CommDrafts.others(than:)`); picking one opens the chat it was written in
+  and moves nothing.
+- **The two keys** are rows of `WindowCommands`, on only while a message
+  field has the caret (`MessageFieldFocus`), no sheet is up and no terminal
+  holds the keyboard.
+- **The count** shows once the field scrolls and turns to `1,840 / 2,000` near
+  the limit; over it, Send waits and the field points at the briefcase.
+- Events `comm_field_expanded {surface}` and `comm_attach_used {how}`.
 
 ## Reading and history (13 Dec 2026)
 
@@ -385,7 +406,8 @@ several-question answer draw none). Daemon side and refusals:
 
 ## The Chief Agent's quick commands open on "/" (22 Dec 2026)
 
-No row stands above his message box. Typing "/" in the box lists **Status &
+On the Mac only **Status & next** stands above his message field, while the
+field is empty and he asks nothing (`MessageFieldDesk.showsStatus`). Typing "/" in the box lists **Status &
 next** first, then **Go**, **Fix it**, **Leads?** and **Lineup**; letters
 after the slash narrow the list to the labels with a word starting with them
 ("l" leaves Leads? and Lineup). The rule is `CommRules.phraseQuery(in:)`
@@ -394,12 +416,14 @@ away) and `CommRules.chiefPhrases(matching:)`, over `CommRules.chiefChips`
 (`(key, label, question)`), byte-pinned across the Mac and the phone and
 restated by the host's `chief.STATUS_LINE` and `chief.CHIEF_CHIPS`
 (`test_comm_rules.py`). Picking one sends its line at once and empties the
-box; only his chat lists them.
+box, except **Fix it** on the Mac, which puts its line in the field to finish
+(`MessageFieldDesk.Phrase.fills`). A lead's chat on the Mac lists Needs me and
+Continue, any other agent's Continue (`MessageFieldDesk.phrases(chat:)`).
 
 - **Mac.** The phrases join the `/` list above the commands, eight rows in
   all (`CommComplete.merged`); a command typed in full stands above them.
-  Phrases and commands arrive together, and the footer reads "⏎ send" while
-  a phrase is selected.
+  Phrases and commands arrive together, and the foot reads "send" while
+  a phrase that goes at once is selected.
 - **Phone.** A list floats over the chat with its bottom edge on the dock's
   top edge (`CommView.phraseList`), so the chat does not move; a tap sends,
   and staged photos stay staged. The phone has no command or file completion.

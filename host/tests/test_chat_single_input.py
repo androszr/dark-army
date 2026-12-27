@@ -1,8 +1,8 @@
 """The Mac chat has one input field: its own message field.
 
 19 Dec 2026: a stopped hosted session drawn as a chat showed two text fields,
-the chat's own and the page's `ReplyBar`. The question above the field is
-asked for without its own line, and the reply stands on Summary alone. A lint
+the chat's own and the page's reply bar. The question above the field is
+asked for without its own line, and every reply is written in the chat. A lint
 over the Swift source, the pattern of `test_phone_typed_reply.py`.
 """
 from pathlib import Path
@@ -21,6 +21,6 @@ def test_the_chat_draws_no_second_field():
     src = _read("MissionChatPane.swift")
     bars = src.split("private func answerBars(_ a: CommAnswers)", 1)[1].split("\n    }\n", 1)[0]
     assert "AgentAskView(" in bars and "ownWords: .hidden" in bars
-    assert "ReplyBar(" not in src
-    assert "ReplyBar(" not in _read("AgentVerbBars.swift")
-    assert _read("AgentSummary.swift").count("ReplyBar(") == 1
+    assert src.count("MessageField(") == 1
+    for name in ("AgentVerbBars.swift", "AgentSummary.swift", "RowBars.swift"):
+        assert "ReplyBar" not in _read(name), name

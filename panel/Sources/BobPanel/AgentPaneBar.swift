@@ -65,7 +65,9 @@ enum AgentPaneBar {
     }
 
     static func readable(_ agent: Agent) -> Bool {
-        DetailTab.readable(hosted: agent.ownTerminal, provider: agent.provider)
+        // An agent that can only be written to through Dark Army keeps its chat.
+        agent.channel
+            || DetailTab.readable(hosted: agent.ownTerminal, provider: agent.provider)
     }
 
     static func intent(_ tab: DetailTab) -> TriageIntent {

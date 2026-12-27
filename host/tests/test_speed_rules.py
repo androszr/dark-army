@@ -19,7 +19,6 @@ RULES = "docs/machine-load.md, *Rules that keep Dark Army quick*"
 #: The clocks faster than twice a second, and why each may stay: every one
 #: ends by itself or draws only while the person watches that very thing.
 FAST_CLOCKS = {
-    "CyberComposer.swift": 2,    # the send's rain and edge, about a second
     "FleetMapView.swift": 1,     # the map, paused when nothing on it moves
     "Markdown.swift": 1,         # a reply being typed out, then still
     "MissionChatPane.swift": 1,  # the empty chat's rain

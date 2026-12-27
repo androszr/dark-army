@@ -89,10 +89,10 @@ def test_both_verbs_stay_disabled_until_the_snapshot_agrees():
     assert close.index("await settle") < close.index("closing = nil")
 
 
-def test_close_asks_one_question_and_end_keeps_its_inline_pair():
+def test_close_asks_one_question():
     """UI audit B2: neither can be undone. An extra tab's × and its menu put
     the one question at the tab (`armClose`), and `closeTab` runs only from
-    its answer. End keeps the rail's inline pair."""
+    its answer."""
     code = RAIL.read_text()
     assert "Really end?" not in code and "close? yes" not in code
     assert '"close"' not in code
@@ -113,21 +113,6 @@ def test_close_asks_one_question_and_end_keeps_its_inline_pair():
     # A refused + or rename on main is said under the row too.
     assert "if activeAlive, !note.isEmpty {" in _column()
     assert "if extra != nil, !note.isEmpty" not in _column()
-    # End: the trailing button arms, the pair below confirms.
-    rail = code[code.index("struct CommRail: View"):code.index("struct MissionTerminalColumn")]
-    controls = rail[rail.index("private var controls: some View"):rail.index("private var endConfirm")]
-    assert "Button(CommRules.endVerb) { endArmed = true }" in controls
-    assert ".disabled(working || endArmed)" in controls
-    assert "end()" not in controls
-    confirm = rail[rail.index("private var endConfirm: some View {"):]
-    confirm = confirm[:confirm.index("\n    }\n")]
-    assert "ArmedVerbStrip(prompt: CommRules.endQuestion, armed: true" in confirm
-    assert "cancel: { endArmed = false }" in confirm
-    assert "Button(CommRules.endVerb) { end() }" in confirm
-    assert "AlarmOutline(variant: .danger, size: 10)" in confirm
-    assert rail.index("controls\n") < rail.index("endConfirm\n")
-    end = rail[rail.index("private func end() {"):]
-    assert "guard !working, endArmed else { return }" in end[:end.index("\n    }\n")]
     bars = (RAIL.parent / "RowBars.swift").read_text()
     assert "\nstruct ArmedVerbStrip<Control: View>: View {" in bars
 

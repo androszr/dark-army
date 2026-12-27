@@ -321,7 +321,7 @@ struct PanelView: View {
     @State private var adhocRefusal = ""
     @State private var adhocWorking = false
     @FocusState private var filterFocused: Bool
-    /// The strip's ReplyBar is a second claimant on Space. OR'd into
+    /// An open agent's field is a second claimant on Space. OR'd into
     /// `keys.editing` with the filter so a focused field never also unfolds.
     @State private var stripEditing = false
     /// Held so the key handler can bring a selection into view. The proxy only
@@ -1298,7 +1298,7 @@ struct PanelView: View {
         case .endEditing:
             // Only the flags. The caret is released by the monitor resigning
             // first responder on the window — the reply field's `@FocusState`
-            // lives inside `ReplyBar`, and reaching down into it from here is
+            // lives inside its own view, and reaching down into it from here is
             // exactly the two-copies-of-one-state mistake `RowActions` records.
             filterFocused = false
             board.searchFocused = false
@@ -1516,6 +1516,10 @@ struct PanelView: View {
             mainPress(for: nav.spot.place)?.action()
         case .copyPath:
             copyChosenPath()
+        case .expandField:
+            MessageFieldFocus.shared.expand()
+        case .attachFile:
+            MessageFieldFocus.shared.attach()
         case .newCard:
             board.openComposer(defaultProject: boardMirror.projectFilter.count == 1
                                    ? boardMirror.projectFilter.first ?? "" : "",
@@ -1738,7 +1742,7 @@ struct PanelView: View {
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
             pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
-            closableTab: closableTab)
+            closableTab: closableTab, messageField: MessageFieldFocus.shared.active)
     }
 
     /// Everything that follows a move, however it was made.
@@ -2866,6 +2870,9 @@ struct PanelView: View {
     private func setStripEditing(_ focused: Bool) {
         stripEditing = focused
         keys.editing = focused || filterFocused || board.searchFocused
+        if nav.commandState.messageField != MessageFieldFocus.shared.active {
+            publishCommandState()
+        }
     }
 
     /// Which rung a click on a row's body climbs.
@@ -3454,6 +3461,7 @@ struct PanelView: View {
                 let tab = snapshot.mission.tabs.first { $0.sessionId == sid }
                 openMissionTab(sid == snapshot.mission.sessionId ? "" : tab?.id ?? "")
             } else if let row = focusableRow(sid) {
+                if note.userInfo?["chat"] as? Bool == true { detailMemory.setTab(.chat, for: sid) }
                 show(row)
                 if note.userInfo?["terminal"] as? Bool == true, row.agent.ownTerminal {
                     terminalRequest = TerminalRequest(

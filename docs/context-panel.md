@@ -705,11 +705,8 @@ tab: with `TerminalsPane.missionShown` the strip reads LEAD AGENTS, draws
 no project tabs and no git switch, and the pane draws `MissionTerminalColumn`
 alone, full width. The + may ask Claude or Local, and a local tab wears LOCAL
 (`docs/local-model.md`, *Lead Agents on the local model*). The project tabs list only the rail's chosen projects
-(`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). `CommRail` (drawn nowhere since 30 Nov) was the status line, the four quick-question chips, a
-`TextEditor` composer with the card composer's `DictateButton` gate, Send
-(`client.terminalInput(session:text:)`, the text route), Open where it is
-off or ended, and an armed-then-confirmed End (`missionOpen` /
-`missionEnd` on `BoardClient`, `X-Bob-Token` through `post`). The column is
+(`ProjectRailRules.terminalsInScope`, `gitRootsInScope`). Open and End are
+`missionOpen` / `missionEnd` on `BoardClient`, `X-Bob-Token` through `post`. The column is
 a second `TerminalPane` for the mission session drawn **only** there —
 `AgentDetailPane` only on Agents — so one pane states `panel_terminal` for
 that session at a time and the pty's width keeps one owner. **Or a chat**
@@ -725,8 +722,10 @@ every second while `running`, a send waits or **within 30 s of a send or the
 tab's focus** (`CommChat.followPause`'s `sinceActive`, held in `CommPace`),
 else every four, only while shown, and sends on `terminal_input`. A dialog is answered in the chat by
 `AgentAskView` above the field; in an agent's page the raw screen is its
-Terminal tab. The field is the
-cyber composer (`CyberField.swift` byte-equal, `test_cyber_field.py`). Source of truth is
+Terminal tab. The field is
+`MessageField`, one in every chat (`docs/comm-composer.md`, *One message
+field*); its line rule `FieldLines.swift` is byte-equal with the phone's
+(`test_mac_message_field.py`). Source of truth is
 `snapshot.mission` (`MissionSection`, `TerminalModels.swift`; absent carries,
 present-but-undecodable throws, `Snapshot.Section.mission`)
 and `snapshot.agents.row(session:)`; `Agent.stub(sessionId:)` is what the

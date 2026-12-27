@@ -438,7 +438,6 @@ def test_both_chats_draw_the_state_the_step_and_the_receipts():
     # The phone's bar says the state in words (`ChatPageRules.stateWords`).
     assert "ChatPageRules.stateWords(" in (PHONE / "ChatHeader.swift").read_text()
     assert "ChatPageRules.stateWords(" in header
-    assert "CommChat.phaseHint(" in mac
     # The phone's field names whom it speaks to (`MessageFieldRules`).
     assert "MessageFieldRules.placeholder(" in (PHONE / "MessageField.swift").read_text()
 
@@ -666,28 +665,26 @@ def test_the_mac_strip_names_the_mac_not_answering():
     pane = (PANEL / "MissionChatPane.swift").read_text()
     assert "CommLinkStrip(down: log.linkDown" in pane
     assert "comm_link_lost_shown" in pane
-    assert "CommChat.sendWaitsPlaceholder" in pane
-    shared = (PANEL / "CommChat.swift").read_text()
-    assert 'static let sendWaitsPlaceholder = "Dark Army is not answering"' in shared
+    assert "linkDown: log.linkDown" in pane, "the field says it too"
 
 
 def test_the_mac_composer_keeps_up_with_the_terminal():
-    """13 Dec 2026: the caret is in the composer on mount, Escape reaches it
-    before the panel's key monitor backs out, chips fold into "…" once the
-    chat has words, and `/` `@` completion reads the loopback route."""
+    """13 Dec 2026: Escape reaches the field before the panel's key monitor
+    backs out, and `/` `@` completion reads the loopback route. The caret is
+    asked for, never assumed; clearing the chat asks first."""
+    field = (PANEL / "MessageField.swift").read_text()
     pane = (PANEL / "MissionChatPane.swift").read_text()
-    # The caret is asked for, never assumed (B1/F1): no bare auto-focus.
-    assert "DispatchQueue.main.async { focused = true }" not in pane
-    assert "CommFocusGesture.mayAutoFocus()" in pane
-    assert "CommFocusRules.escape(stopShown: stopShown, engaged: engagement.engaged)" in pane
-    assert ".keyboardShortcut(.escape" not in pane, "the monitor consumes Escape first"
-    assert "CommRules.showsChips(messageCount: hasMessages ? 1 : 0), chips" in pane
-    assert "if hasMessages { moreMenu }" in pane
-    # 18 Dec 2026: picking Clear chat from the menu clears; no second strip.
-    assert 'Button("Clear chat", role: .destructive) { press(CommRules.clearLine) }' in pane
-    assert "ArmedVerbStrip(prompt: CommRules.clearQuestion" not in pane
-    assert "CommRecall.step(key, draft: draft, session: session)" in pane
-    assert 'PanelAnalytics.track("comm_completion_used"' in pane
+    assert "DispatchQueue.main.async { focused = true }" not in field
+    assert "CommFocusGesture.mayAutoFocus()" in field
+    assert "CommFocusRules.escape(" in field and "engagement.engaged" in field
+    assert ".keyboardShortcut(.escape" not in field, "the monitor consumes Escape first"
+    assert "CommRecall.step(" in field
+    assert 'PanelAnalytics.track("comm_completion_used"' in field
+    ask = pane[pane.index("private func askToClear()"):]
+    ask = ask[:ask.index("\n    }\n")]
+    assert "title: CommRules.clearQuestion" in ask
+    assert "perform: { press(CommRules.clearLine) }" in ask
+    assert pane.count("CommRules.clearLine") == 1, "nothing clears without asking"
     monitor = (PANEL / "KeyMonitor.swift").read_text()
     assert monitor.index("as? CyberNSTextView") < monitor.index("switch RailLayout.escapeRung(")
     complete = (PANEL / "CommCompletion.swift").read_text()
@@ -716,9 +713,8 @@ def test_the_caret_is_asked_for_and_escape_stops_only_for_a_person_in_the_field(
     assert "otherFieldHasCaret" in focus
     main = (PANEL / "main.swift").read_text()
     assert 'NSUserInterfaceItemIdentifier("bob-panel")' in main
-    pane = (PANEL / "MissionChatPane.swift").read_text()
-    assert "engagement.engaged = true" in pane
-    assert "onEngage: { [engagement] in engagement.engaged = true }" in pane
+    field = (PANEL / "MessageField.swift").read_text()
+    assert "onEngage: { [engagement] in engagement.engaged = true }" in field
     cyber = (PANEL / "CyberComposer.swift").read_text()
     assert "override func mouseDown(with event: NSEvent)" in cyber
     # The gestures that ask for a chat's caret.
