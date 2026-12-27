@@ -72,7 +72,7 @@ class LeadFreshMixin:
         keystroke."""
         for tab, entry, _term, sid in self._open_lead_tabs():
             if (entry.get("chief") or entry.get("support")
-                    or entry.get("delivery")
+                    or entry.get("delivery") or entry.get("scout")
                     or entry.get("local_model") or entry.get("router_model")):
                 continue
             if ((handle and str(entry.get("handle") or "") == handle)

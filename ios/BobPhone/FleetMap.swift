@@ -149,6 +149,10 @@ enum FleetMap {
             if mission.tabs.contains(where: { $0.support && $0.sessionId == sessionId }) {
                 return .support
             }
+            // Scout: an agent of his own, never one of Lead Agents.
+            if mission.tabs.contains(where: { $0.scout && $0.sessionId == sessionId }) {
+                return .agent
+            }
             if mission.tabs.contains(where: { $0.delivery && $0.sessionId == sessionId }) {
                 return .delivery
             }

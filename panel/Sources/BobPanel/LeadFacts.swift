@@ -76,7 +76,8 @@ enum LeadFacts {
         if mission.alive && !mission.sessionId.isEmpty {
             open.append(("main", mission.sessionId, mission.mainName))
         }
-        for tab in mission.tabs where !tab.chief && !tab.support && !tab.delivery && tab.alive {
+        for tab in mission.tabs
+        where !tab.chief && !tab.support && !tab.delivery && !tab.scout && tab.alive {
             open.append((tab.id, tab.sessionId, tab.name))
         }
         let titles = MissionTabRules.titles(

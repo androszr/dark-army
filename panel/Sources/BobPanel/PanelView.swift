@@ -165,6 +165,7 @@ struct PanelView: View {
     /// The Scouting page's list, ticks and add field, and its Refresh.
     @State private var scouting = ScoutingPageState()
     @State private var scoutingReload = 0
+    @State private var scoutOpening = false
     /// The project tab the overview is showing. Keyed by the `ProjectTab`
     /// itself (a name) rather than by index, so a vanished
     /// neighbour cannot slide the highlight onto someone else.
@@ -1566,6 +1567,13 @@ struct PanelView: View {
                     openMissionTab(id)
                 }
             }
+        case .scout:
+            if let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission) {
+                openMissionTab(tab.id)
+            } else {
+                nav.go(.scout)
+                openScout()
+            }
         case .terminals:
             aimTerminals(at: selected)
             nav.go(.terminals)
@@ -1575,6 +1583,76 @@ struct PanelView: View {
         default:
             nav.go(place)
         }
+    }
+
+    /// Open Scout's conversation beside his list, which shows meanwhile.
+    private func openScout() {
+        guard !scoutOpening else { return }
+        scoutOpening = true
+        nav.agentNotes[.scout] = nil
+        Task { @MainActor in
+            defer { scoutOpening = false }
+            let result = await client.scoutOpen()
+            guard result.ok else {
+                nav.agentNotes[.scout] = result.detail.isEmpty
+                    ? "Scout could not be opened." : result.detail
+                return
+            }
+            let id = result.detail
+            await client.awaitMissionTab(id)
+            // His daily reading may just have been switched on.
+            scoutingReload += 1
+            if nav.spot.place == .scout { openMissionTab(id) }
+        }
+    }
+
+    /// One Lead Agents, Chief Agent, Support Agents or Scout conversation.
+    private var missionColumn: some View {
+        // The terminal alone, full width: the
+        // composer rail beside it is gone (30 Nov
+        // 2026) — the terminal is where you type.
+        MissionTerminalColumn(
+            client: client,
+            onInputFocus: { setStripEditing($0) },
+            onTerminalFocus: { keys.terminalFocused = $0 },
+            answers: { missionAnswers($0) },
+            covered: dashboardOpen,
+            onChief: { openChiefFromBanner(surface: "column") },
+            onRenaming: { keys.tabRenaming = $0 },
+            onKeyboard: { keys.tabRowFocused = $0 },
+            desk: leadDesk)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Scout's place: his conversation and the Scouting list beside it.
+    private var scoutPlace: some View {
+        ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
+                   note: scoutOpening ? "Opening Scout." : nav.agentNotes[.scout] ?? "",
+                   onOpen: { openScout() },
+                   chat: { missionColumn },
+                   ideas: { scoutingList })
+    }
+
+    private var scoutingList: some View {
+        ScoutingPane(client: client, page: scouting,
+                     loadKey: scoutingLoadKey,
+                     onRefresh: { scoutingReload += 1 },
+                     onBoard: { goBack() },
+                     boardTitle: backTitle,
+                     onOpenCard: { id in
+                         if let card = client.snapshot.board.cards
+                             .first(where: { $0.id == id }) {
+                             board.openEditor(card, client: client)
+                         } else {
+                             // A card the live board no longer
+                             // carries: read it whole.
+                             Task { @MainActor in
+                                 if let card = await client.boardCard(id) {
+                                     board.openEditor(card, client: client)
+                                 }
+                             }
+                         }
+                     })
     }
 
     /// The place a picked agent opens on, decided before the move so the
@@ -1590,6 +1668,7 @@ struct PanelView: View {
         let mission = client.snapshot.mission
         if ProjectRailRules.isChief(tab, mission: mission) { return .chief }
         if ProjectRailRules.isSupport(tab, mission: mission) { return .support }
+        if ProjectRailRules.isScout(tab, mission: mission) { return .scout }
         if ProjectRailRules.isDelivery(tab, mission: mission) { return .delivery }
         return .leads
     }
@@ -1730,7 +1809,10 @@ struct PanelView: View {
         let cards = client.snapshot.board.cards
             .filter { $0.isScout && $0.prompt.hasPrefix("Scouting page: ") }
             .map { "\($0.id):\($0.column):\($0.linkState):\($0.dispatchError.isEmpty)" }
-        return "\(scoutingReload)\u{1}" + cards.sorted().joined(separator: "\u{1}")
+        // His round ending is when a new day's ideas are on the list.
+        let tab = ProjectRailRules.scoutTab(in: client.snapshot.mission)?.sessionId ?? ""
+        let his = client.snapshot.agents.row(session: tab)?.1 ?? ""
+        return "\(scoutingReload)\u{1}\(his)\u{1}" + cards.sorted().joined(separator: "\u{1}")
     }
 
     /// The Library's page.
@@ -1830,27 +1912,6 @@ struct PanelView: View {
                     }
                 }
             }
-            if case .scouting = workspacePane {
-                ScoutingPane(client: client, page: scouting,
-                             loadKey: scoutingLoadKey,
-                             onRefresh: { scoutingReload += 1 },
-                             onBoard: { goBack() },
-                             boardTitle: backTitle,
-                             onOpenCard: { id in
-                                 if let card = client.snapshot.board.cards
-                                     .first(where: { $0.id == id }) {
-                                     board.openEditor(card, client: client)
-                                 } else {
-                                     // A card the live board no longer
-                                     // carries: read it whole.
-                                     Task { @MainActor in
-                                         if let card = await client.boardCard(id) {
-                                             board.openEditor(card, client: client)
-                                         }
-                                     }
-                                 }
-                             })
-            }
             if case .terminals = workspacePane {
                 TerminalsPane(entries: scopedTerminalEntries,
                               project: $terminalsProject,
@@ -1882,20 +1943,11 @@ struct PanelView: View {
                               client: client,
                               onClose: { goBack() },
                               mission: {
-                                  // The terminal alone, full width: the
-                                  // composer rail beside it is gone (30 Nov
-                                  // 2026) — the terminal is where you type.
-                                  MissionTerminalColumn(
-                                      client: client,
-                                      onInputFocus: { setStripEditing($0) },
-                                      onTerminalFocus: { keys.terminalFocused = $0 },
-                                      answers: { missionAnswers($0) },
-                                      covered: dashboardOpen,
-                                      onChief: { openChiefFromBanner(surface: "column") },
-                                      onRenaming: { keys.tabRenaming = $0 },
-                                      onKeyboard: { keys.tabRowFocused = $0 },
-                                      desk: leadDesk)
-                                  .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                  if nav.spot.place == .scout {
+                                      scoutPlace
+                                  } else {
+                                      missionColumn
+                                  }
                               }) { sid in
                     if let row = liveRows.first(where: { $0.agent.sessionId == sid }) {
                         agentDetail(row, terminal: true)
@@ -2163,6 +2215,7 @@ struct PanelView: View {
                            mission: MissionSection) -> String? {
         let isChief = ProjectRailRules.isChief(chosen, mission: mission)
         let isSupport = ProjectRailRules.isSupport(chosen, mission: mission)
+        let isScout = ProjectRailRules.isScout(chosen, mission: mission)
         let isDelivery = ProjectRailRules.isDelivery(chosen, mission: mission)
         switch place {
         case .chief:
@@ -2171,8 +2224,10 @@ struct PanelView: View {
             return isDelivery ? nil : ProjectRailRules.deliveryTab(in: mission)?.id
         case .support:
             return isSupport ? nil : ProjectRailRules.supportTab(in: mission)?.id
+        case .scout:
+            return isScout ? nil : ProjectRailRules.scoutTab(in: mission)?.id
         case .leads:
-            guard isChief || isSupport || isDelivery else { return nil }
+            guard isChief || isSupport || isDelivery || isScout else { return nil }
             return mission.tabs.contains { $0.id == lastLead } ? lastLead : ""
         default:
             return nil
@@ -2389,7 +2444,8 @@ struct PanelView: View {
         PanelUsage.shared.navigation(
             dashboardOpen: dashboardOpen, pane: workspacePane,
             terminalsMission: terminalsMission, terminalsGit: terminalsShowGit,
-            railTab: tab.rawValue, railHidden: !columnShown)
+            railTab: tab.rawValue, railHidden: !columnShown,
+            scout: nav.spot.place == .scout)
     }
 
     /// The one place the wide pane is decided. History covers the board
@@ -2461,7 +2517,7 @@ struct PanelView: View {
         switch workspacePane {
         case .detail: return !agentBesideBoard
         case .history: return true
-        case .reports, .autopilot, .scouting, .terminals, .agents: return true
+        case .reports, .autopilot, .terminals, .agents: return true
         case .board: return false
         }
     }
@@ -3736,7 +3792,7 @@ struct PanelView: View {
         case .reports: goPlace(.library, via: .dashboard)
         case .autopilot: goPlace(.autopilot, via: .dashboard)
         case .history: goPlace(.history, via: .dashboard)
-        case .scouting: goPlace(.scouting, via: .dashboard)
+        case .scouting: goPlace(.scout, via: .dashboard)
         default: break
         }
     }

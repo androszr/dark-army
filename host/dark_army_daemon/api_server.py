@@ -3186,6 +3186,10 @@ class ApiServer:
                       "scouting here", "sources": [], "pending": []}
         else:
             report = await handler()
+            scout = getattr(self._daemon, "scout_view", None)
+            if scout is not None:
+                # Scout's day beside the list (`docs/scout-agent.md`).
+                report = dict(report, scout=scout())
         return 200, "application/json", json.dumps(
             report, allow_nan=False).encode()
 
@@ -3193,7 +3197,7 @@ class ApiServer:
     MISSION_ACTIONS = ("mission_open", "mission_end",
                        "mission_tab_open", "mission_tab_close",
                        "mission_tab_rename", "support_open", "chief_open",
-                       "delivery_open",
+                       "scout_open", "scout_set", "delivery_open",
                        "chief_ask_dismiss", "chief_queue_answer",
                        "chief_queue_snooze")
 
@@ -3319,6 +3323,15 @@ class ApiServer:
             # The rail's Chief Agent tile and the phone's Chief Agent tab: no
             # payload field is read; at most one Chief Agent, found alive or opened.
             ok, detail = await self._daemon.open_mission_tab(chief=True)
+        elif action == "scout_open":
+            # The Scout row: found alive or opened, no field read. Desk only.
+            ok, detail = await self._daemon.scout_open()
+        elif action == "scout_set":
+            # The person's three settings for him, from his page. Desk only.
+            payload = request.json() if request is not None else {}
+            payload = payload if isinstance(payload, dict) else {}
+            ok, detail = await self._daemon.scout_set(
+                payload.get("field"), payload.get("value"))
         elif action == "delivery_open":
             # The Delivery Lead's row on the Mac and the phone: no payload
             # field is read; at most one, found alive or opened.
@@ -5695,7 +5708,9 @@ class ApiServer:
             # Claude, judged by the verified sender and never a payload name.
             payload = {k: v for k, v in payload.items() if k != "model"}
         if action in self._LAN_BOARD:
-            return await self._board_action(action, payload, by="phone")
+            bot = bool(device_id) and devices.is_bot(device_id)
+            return await self._board_action(
+                action, payload, by="bot" if bot else "phone")
         if action == "hide_session":
             session_id = payload.get("session_id")
             if not isinstance(session_id, str) or not session_id.strip():
@@ -8046,6 +8061,16 @@ class ApiServer:
         """
         return {k: str(payload.get(k) or "") for k in keys if k in payload}
 
+    async def _person_starts(self, by: str, start, card_ids=(),
+                             epic_id: str = "", root: str = "") -> tuple:
+        """The person's own Start: `start()` run as their press, so a card
+        Scout ordered may go (`docs/scout-agent.md`). The paired bot's press
+        is not theirs."""
+        press = getattr(self._daemon, "scout_person_start", None)
+        if press is None or by == "bot":
+            return await start()
+        return await press(start, card_ids, epic_id=epic_id, root=root)
+
     async def _board_action(self, action: str, payload: dict,
                             by: str = "mac"):
         """Run one board write and answer with its outcome. `by` is which
@@ -8131,7 +8156,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.start_project(root)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_project(root), root=root)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_trip_resume":
@@ -8152,7 +8178,8 @@ class ApiServer:
             root = str(payload.get("root") or "").strip()
             if not root:
                 return 400, "application/json", b'{"error":"no root"}'
-            ok, detail = await self._daemon.speed_up_stop(root, by=by)
+            ok, detail = await self._daemon.speed_up_stop(
+                root, by="phone" if by == "bot" else by)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("knowledge_confirm", "knowledge_stale", "knowledge_edit"):
@@ -8215,7 +8242,8 @@ class ApiServer:
             ids = self._card_ids(payload)
             if ids is None:
                 return 400, "application/json", b'{"error":"no card_ids"}'
-            ok, detail = await self._daemon.start_cards(ids)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.start_cards(ids), ids)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action in ("board_epic_create", "board_epic_rename",
@@ -8252,7 +8280,9 @@ class ApiServer:
                 elif action == "board_epic_delete":
                     ok, detail = await self._daemon.epic_delete(epic_id)
                 else:
-                    ok, detail = await self._daemon.start_epic(epic_id)
+                    ok, detail = await self._person_starts(
+                        by, lambda: self._daemon.start_epic(epic_id),
+                        epic_id=epic_id)
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_merge_batch":
@@ -8382,9 +8412,10 @@ class ApiServer:
             body = json.dumps({"ok": card is not None, "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body
         if action == "board_dispatch":
-            ok, detail = await self._daemon.dispatch_card(
-                card_id, allow_unplanned=skip_plan_gate,
-                own_terminal=own_terminal)
+            ok, detail = await self._person_starts(
+                by, lambda: self._daemon.dispatch_card(
+                    card_id, allow_unplanned=skip_plan_gate,
+                    own_terminal=own_terminal), [card_id])
             body = json.dumps({"ok": ok, "detail": detail}).encode()
             return (200 if ok else 409), "application/json", body
         if action == "board_refine":
@@ -8506,6 +8537,9 @@ class ApiServer:
             card, detail = await self._daemon.approve_card_plan(
                 card_id, str(payload.get("plan_path") or ""),
                 str(payload.get("plan_digest") or ""))
+            approved = getattr(self._daemon, "scout_plan_approved", None)
+            if approved is not None and by != "bot":
+                await approved(card)
             body = json.dumps({"ok": card is not None,
                                "detail": detail}).encode()
             return (200 if card is not None else 409), "application/json", body

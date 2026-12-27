@@ -515,9 +515,11 @@ struct MissionTab: Decodable, Equatable, Identifiable {
     /// The Delivery Lead's tab, a read-only page of its own; false from an
     /// older Mac.
     var delivery = false
+    /// Scout's tab (`scout_agent.py`); false from an older Mac.
+    var scout = false
 
     enum CodingKeys: String, CodingKey {
-        case id, alive, name, support, chief, delivery
+        case id, alive, name, support, chief, delivery, scout
         case sessionId = "session_id"
         case openedAt = "opened_at"
         case localModel = "local_model"
@@ -543,6 +545,7 @@ struct MissionTab: Decodable, Equatable, Identifiable {
         localModel = (try? c.decodeIfPresent(String.self, forKey: .localModel)) ?? ""
         support = (try? c.decodeIfPresent(Bool.self, forKey: .support)) ?? false
         chief = (try? c.decodeIfPresent(Bool.self, forKey: .chief)) ?? false
+        scout = (try? c.decodeIfPresent(Bool.self, forKey: .scout)) ?? false
         delivery = (try? c.decodeIfPresent(Bool.self, forKey: .delivery)) ?? false
     }
 }

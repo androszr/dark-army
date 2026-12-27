@@ -27,7 +27,7 @@ coral label lists it, `docs/panel-window-contract.md`). His question shows once,
 dock (`CommAskStub`); his chat mounts once (`ChiefPlacement`), fleet tiles in its slot while he is in the middle (`FleetTiles.swift`). 340pt by default, dragged 300–560 (`panel-window-contract.md`, *The window's frame*). The
 agents' list is a page of its own (the sidebar's **Agents**, `AgentsPage`); agents open from it, the Map, the coral label's list or a banner tap;
 nothing selects itself on open, arrows walk agents only while one is open,
-⌃Tab walks the eight views (`Tab` stays, always `.agents`).
+⌃Tab walks the seven views (`Tab` stays, always `.agents`).
 
 **The dashboard covers the wide pane only** (`DashboardView.swift`,
 `DashboardModels.swift`; the column stays usable): the sidebar's first
@@ -176,7 +176,7 @@ box `@State` cannot invalidate on. Nothing that needs a human is ever held
 
 **Everything waiting on a person is one list** (`Inbox.swift`, `InboxView.swift` retired 21 Dec 2026: the Mac counts it and lists it on the dashboard).
 The right side has no tabs now (the Chief column, above); Reports,
-Autopilot, History and Scouting are segments of the top bar's view switch
+Autopilot and History are segments of the top bar's view switch
 (`Tab.tucked`), a second press back to the board; ⌃Tab walks the board and those four.
 No Review or Worktrees page: a review run's Needs you entry opens its
 terminal row; a card's folder and branch are on its card.

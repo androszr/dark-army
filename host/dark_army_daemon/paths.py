@@ -217,6 +217,10 @@ RUN_HEALTH_PATH = STATE_DIR / 'run-health.json'
 # Card ids and idea ids, so 0600 with titles.json. Not in the nightly backup:
 # losing it only shows deleted ideas again.
 SCOUTING_STATE_PATH = STATE_DIR / "scouting.json"
+# Scout's own record (scout_agent.py): his sources, what he has seen, his days
+# and the cards he ordered. Card ids, so 0600. Losing it repeats some reading
+# and holds his unstarted cards for the person's press; it starts nothing.
+SCOUT_AGENT_PATH = STATE_DIR / "scout-agent.json"
 # Learned command facts (repo_facts.py): the commands agents typed, keyed by
 # project root. The hint file is the confirmed subset keyed by the enrolment
 # digest, which the hook script reads at SessionStart. Tool usage per
@@ -485,6 +489,9 @@ _PRIVATE_FILES = (MAINTENANCE_PATH.name, FAST_TRACKS_PATH.name,
                   # The Scouting page's deleted and planned ideas
                   # (scouting.py): idea keys and card ids, the same ring.
                   "scouting.json",
+                  # Scout's sources, days and ordered cards (scout_agent.py):
+                  # card ids, the same ring.
+                  "scout-agent.json",
                   # Learned command facts and the hint file the hook script
                   # reads (repo_facts.py): command strings and enrolment
                   # digests; and the per-project MCP usage (tool_usage.py):

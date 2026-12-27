@@ -69,7 +69,7 @@ def test_mac_pages_start_folded_and_open_on_a_click():
                 text.index("private func ideaRow")]
     assert "page.openSources.contains(source.id)" in body
     assert "if isOpen {" in body and "ForEach(source.ideas)" in body
-    assert ".onAppear { page.openSources = [] }" in text
+    assert ".onAppear {\n            page.openSources = []\n" in text
     state = (ROOT / "panel/Sources/BobPanel/ScoutingPageState.swift").read_text()
     assert "@Published var openSources: Set<String> = []" in state
 
