@@ -50,6 +50,20 @@ final class TerminalBeatTests: XCTestCase {
         XCTAssertEqual(sent.last, "")
     }
 
+    /// A closed window's session is not read, though its view never said it went.
+    func testAClosedWindowIsNotReadEvenWhereItsViewStays() {
+        beat.note(visible: true)
+        beat.shown(second, session: "b", kind: .terminal, window: "b")
+        beat.key("b")
+        XCTAssertEqual(beat.said, "b")
+        beat.closed("b")
+        turn()
+        XCTAssertEqual(sent, ["b", ""])
+        beat.used(second)
+        XCTAssertEqual(beat.said, "")
+        XCTAssertTrue(beat.panes.isEmpty)
+    }
+
     func testHiddenAndCoveredSayNothingIsRead() {
         beat.note(visible: true)
         beat.shown(terminal, session: "a", kind: .terminal, window: "")

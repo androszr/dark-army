@@ -37,6 +37,17 @@ final class FieldHandle: ObservableObject {
     var quote: (String) -> Void = { _ in }
     /// Nil where nothing can be written.
     var drop: (([NSItemProvider]) -> Void)?
+
+    /// The field left the screen: what it gave holds its view, and the view
+    /// holds this. It gives them again when it is back.
+    func release() {
+        expand = {}
+        attach = {}
+        focus = {}
+        phrase = { _ in }
+        quote = { _ in }
+        drop = nil
+    }
 }
 
 /// The field with the caret, for ⌥⌘E and ⇧⌘A (`WindowCommands`).
@@ -212,6 +223,7 @@ struct MessageField: View, Equatable {
             MessageShape(under: under) {
                 if !pictures.isEmpty {
                     CommImageStrip(session: session, numbers: pictures) { number in
+                        mic.leave()
                         draft = CommThumbs.removing(number, from: draft)
                     }
                     .layoutValue(key: FieldPartKey.self, value: .pictures)
@@ -225,7 +237,7 @@ struct MessageField: View, Equatable {
                                   fixedHeight: large ? largeHeight(pictures: !pictures.isEmpty) : nil,
                                   // A hold writes the words itself; none typed meanwhile
                                   // would be kept.
-                                  editable: route.writes && !mic.listening,
+                                  editable: route.writes && !mic.holding,
                                   accessibilityLabel: "Message for \(MessageFieldDesk.short(name))",
                                   dropFolder: folder, dropScope: session,
                                   onSubmit: { submit() },
@@ -255,7 +267,7 @@ struct MessageField: View, Equatable {
                         .layoutValue(key: FieldPartKey.self, value: .count)
                         .accessibilityLabel("\(length) of \(CommRules.maxChars) characters")
                 }
-                if under, !mic.listening {
+                if under, !mic.holding {
                     sizeButton
                         .layoutValue(key: FieldPartKey.self, value: .size)
                         .accessibilitySortPriority(2)
@@ -289,7 +301,7 @@ struct MessageField: View, Equatable {
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
             }
-            if mic.listening {
+            if mic.holding {
                 Text(mic.line)
                     .lookFont(.detail)
                     .foregroundStyle(mic.away ? Look.warning : Look.muted)
@@ -350,10 +362,14 @@ struct MessageField: View, Equatable {
             CommDrafts.flush()
             MessageFieldFocus.shared.release(self.handle)
             self.handle.focused = false
+            self.handle.release()
+            menu.release()
             onInputFocus(false)
         }
         .onReceive(NotificationCenter.default.publisher(for: CommDrafts.restored)) { note in
             guard note.object as? String == session else { return }
+            // A hold would write its own words over these.
+            mic.leave()
             draft = CommDrafts.text(session)
         }
     }
@@ -393,7 +409,11 @@ struct MessageField: View, Equatable {
             say: { [handle] words, settings in handle.say(words, settings: settings) },
             decide: decide ?? { ChiefTalkDecision.after(words: $0, canAsk: ready, questions: []) },
             pick: pick,
-            submit: { submit() })
+            submit: { submit() },
+            keep: { [session] words, before, written in
+                CommDrafts.keepSpoken(words, before: before, written: written,
+                                      chat: ChatUnsent.shared.whereNow(session))
+            })
     }
 
     private var sizeButton: some View {
@@ -429,7 +449,7 @@ struct MessageField: View, Equatable {
                     .background(Circle().fill(Look.accent))
             }
             .buttonStyle(LookBareStyle(shape: Circle()))
-            .disabled(button == .waits)
+            .disabled(button == .waits || mic.holding)
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityLabel("Send to \(who)")
             .accessibilityHint(route.help)
@@ -485,13 +505,14 @@ struct MessageField: View, Equatable {
             focused = true
         }
         handle.phrase = { key in
-            guard route.sends,
+            guard route.sends, !mic.holding,
                   let phrase = MessageFieldDesk.phrases(chat: chat).first(where: { $0.key == key })
             else { return }
             sendPhrase(phrase)
         }
         handle.quote = { words in
             guard route.writes else { return }
+            mic.leave()
             draft = MessageFieldDesk.quoting(words, after: draft)
             caret.at = (draft as NSString).length
             engagement.engaged = true
@@ -520,6 +541,7 @@ struct MessageField: View, Equatable {
     /// Paths or a picture's token at the caret the field last had.
     private func insert(_ text: String, how: String) {
         guard !text.isEmpty else { return }
+        mic.leave()
         draft = CommDrop.inserting(text, into: draft, at: caret.at)
         engagement.engaged = true
         focused = true
@@ -532,8 +554,11 @@ struct MessageField: View, Equatable {
             MessageFieldDesk.Draft(session: $0.session, text: $0.text,
                                    who: drafts.who($0.session) ?? "")
         }
+        let unsent = ChatUnsent.shared.ofGone(than: session, who: drafts.who)
+            .prefix(MessageFieldDesk.mostDrafts)
+            .map { MessageFieldDesk.Draft(session: "", text: $0.text, who: "", unsent: $0.id) }
         menu.show(MessageFieldDesk.briefcase(canPaste: CommDrop.holdsAttachment(.general),
-                                             drafts: Array(others))) { row in
+                                             drafts: Array(others), unsent: unsent)) { row in
             switch row {
             case .file: pickFiles(pictures: false)
             case .picture: pickFiles(pictures: true)
@@ -570,17 +595,30 @@ struct MessageField: View, Equatable {
     /// is gone, the words move here and only then leave the old place.
     private func take(_ picked: MessageFieldDesk.Draft) {
         Self.attached("draft")
+        if !picked.unsent.isEmpty { return takeUnsent(picked.unsent) }
         guard picked.who.isEmpty else {
             drafts.open(picked.session)
             return
         }
         let words = CommImageRefs.expand(CommDrafts.text(picked.session), scope: picked.session)
         guard !words.isEmpty else { return }
+        mic.leave()
         draft = draft.isEmpty ? words : draft + "\n" + words
         CommDrafts.set(session, draft)
         CommDrafts.set(picked.session, "")
         CommImageRefs.forget(picked.session)
         CommDrafts.flush()
+        focused = true
+    }
+
+    /// A message an agent that is gone never got: in this field after what is
+    /// typed, and only then gone from where it was kept. A press sends it.
+    private func takeUnsent(_ id: String) {
+        guard let record = ChatUnsent.shared.find(id)?.record, record.state == .unsent else { return }
+        ChatUnsent.track(.edit, record)
+        CommDrafts.append(session, CommImageRefs.attached(record.text, paths: record.pictures,
+                                                          scope: session))
+        ChatUnsent.shared.remove(id)
         focused = true
     }
 
@@ -600,7 +638,7 @@ struct MessageField: View, Equatable {
     }
 
     private func insertCompletion() {
-        guard let item = completion.chosen, let trigger = completion.trigger else { return }
+        guard !mic.holding, let item = completion.chosen, let trigger = completion.trigger else { return }
         guard item.phrase.isEmpty else {
             completion.close()
             // The list can outlive the words it was drawn for, so the field
@@ -647,6 +685,8 @@ struct MessageField: View, Equatable {
 
     /// The field's keys, before it acts on them. True when taken.
     private func handle(_ key: CyberKey) -> Bool {
+        // The words are the hold's until it is done.
+        if mic.holding { return key != .escape }
         if completion.isOpen {
             switch key {
             case .up: completion.move(-1); return true
@@ -689,6 +729,7 @@ struct MessageField: View, Equatable {
     // MARK: sending
 
     private func submit() {
+        guard !mic.holding else { return }
         // A phrase finished without a change is a pressed line, not an answer
         // in the person's own words.
         if route.sends, let phrase = MessageFieldDesk.phrases(chat: chat).first(where: {
@@ -879,6 +920,9 @@ final class BriefcaseMenu: NSObject {
         }
         return menu
     }
+
+    /// What a row does holds the field's view: gone with the field.
+    func release() { act = { _ in } }
 
     @objc private func pick(_ item: NSMenuItem) {
         guard rows.indices.contains(item.tag) else { return }

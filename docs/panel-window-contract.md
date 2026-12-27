@@ -756,7 +756,8 @@ the bottom, at most 720 wide and 60 % of the height, then it scrolls. It keeps n
 hint. A mouse press or a typed key in the terminal folds it to *Answer here*; a caret the pane took by itself does not, and a new question opens it. **A key belongs to one of them.** The bar takes the keyboard only by a press on it (*Answer
 here*, or beside its answers), and the terminal lets go of the caret first (`TerminalHandle.letGo`); nothing in it has a window-wide shortcut. While it has the keyboard the
 pane claims no caret (`askHolds`), also when the window comes back to the front. Escape on the bar gives the terminal the caret (`lookKeysLeft`), and that Escape held down
-is not typed at the agent (`TerminalFocus.stillHandedOver`). A Lead's terminal has the same bar. An ended session has one row under it: *Close terminal*, by the one close
+is not typed at the agent (`TerminalFocus.stillHandedOver`). A question that goes away with the keyboard gives it back to the terminal, where nobody else has taken it
+(`TerminalHandle.back`); for half a second after that no typed key reaches the agent (`TerminalFocus.quiet`), and while nobody has it, an answer on its way included, no letter or Return is a key of the window's (`meantForQuestion`). So too when another question follows: that one waits for its own press. A Lead's terminal has the same bar. An ended session has one row under it: *Close terminal*, by the one close
 question below, and, with a `workReport`, *Open the report*.
 
 **The pages** (`TerminalsPage`): not heard yet, no terminals open (with *New terminal*), all of them in windows of their own, a project whose folder is not known (*Show the
@@ -767,7 +768,7 @@ its row comes, unless another was chosen meanwhile (`AdhocArrival`).
 
 **One voice.** The daemon keeps one session as "being read" (`panel_terminal`), so `TerminalBeat.shared` alone sends it: panes and the standing chats
 (`MissionFocusHeartbeat`) only say *shown*, *used* and *gone*. It names the pane used last in the window with the keys, else in the one that had them last, a terminal
-before a chat where none was used; at once on a change and every two seconds while something is read. Hidden and covered say `""`; a hand-over between two panes never does.
+before a chat where none was used, and forgets a closed window's panes itself (`closed`); at once on a change and every two seconds while something is read. Hidden and covered say `""`; a hand-over between two panes never does.
 
 **A terminal in its own window** (`TerminalWindows`, *Move to a new window* in a tab's menu, never a Lead's): the panel's process and `DaemonClient`, at least 480 × 320, at
 most six, the seventh refused in words under the row. One session is drawn in one place: its tab leaves the row, and any other place says *This terminal is in its own window*

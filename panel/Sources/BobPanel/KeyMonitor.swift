@@ -16,7 +16,8 @@ extension AppDelegate {
     /// hears the window's own keys. Nil: taken.
     private func terminalKey(_ event: NSEvent, in window: NSWindow?,
                              triage: (TriageIntent) -> Void) -> NSEvent? {
-        if TerminalFocus.stillHandedOver(keyCode: event.keyCode, isRepeat: event.isARepeat),
+        if TerminalFocus.stillHandedOver(keyCode: event.keyCode, isRepeat: event.isARepeat,
+                                         command: event.modifierFlags.contains(.command)),
            TerminalFocus.holdsCaret(window) { return nil }
         switch TerminalKeys.verdict(
             keyCode: event.keyCode,
@@ -406,6 +407,11 @@ extension AppDelegate {
                                          characters: event.charactersIgnoringModifiers,
                                          controlFocused: FocusedControls.shared.holdsFocus) {
                 return event
+            }
+            // The question over a terminal let go of the keyboard and the
+            // terminal does not have it yet: a letter for it never triages.
+            if TerminalFocus.meantForQuestion(keyCode: event.keyCode, in: terminalWindow) {
+                return nil
             }
             // An arrow moves the selection, so it ends the focused control's
             // claim and takes the focus off it: the selection and the focus

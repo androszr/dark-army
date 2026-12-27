@@ -202,6 +202,57 @@ final class MessageFieldTests: XCTestCase {
         XCTAssertTrue(PumpWait.until { handle.note == nil })
     }
 
+    private final class Probe {}
+
+    /// The field gone, what it gave is gone too: nothing it held stays alive.
+    func testAFieldThatIsGoneIsLetGo() throws {
+        let handle = FieldHandle()
+        weak var probe: Probe?
+        try autoreleasepool {
+            let held = Probe()
+            probe = held
+            let host = NSHostingView(rootView: AnyView(Host(
+                stage: Stage(), session: session, chat: .agent, handle: handle,
+                press: { _ in _ = held }, send: { _ in _ = held; return true })))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 700),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFront(nil)
+            self.window = window
+            XCTAssertTrue(PumpWait.until { handle.drop != nil }, "the field never came")
+            host.rootView = AnyView(Color.clear)
+            XCTAssertTrue(PumpWait.until { handle.drop == nil }, "it still gives its closures")
+            window.contentView = nil
+        }
+        XCTAssertTrue(PumpWait.until { probe == nil }, "something still holds the field")
+    }
+
+    /// A message put back during a hold of the microphone is not written over.
+    func testAnEditDuringAHoldIsKept() throws {
+        #if DEBUG
+        let listener = MicListener()
+        listener.transcript = "half a"
+        MessageMicModel.listenerForTests = { listener }
+        defer { MessageMicModel.listenerForTests = nil }
+        CommDrafts.set(session, "typed")
+        let (_, _, field) = try open()
+        func probe(_ view: NSView) -> HoldProbeView? {
+            if let hit = view as? HoldProbeView { return hit }
+            return view.subviews.lazy.compactMap(probe).first
+        }
+        let mic = try XCTUnwrap(probe(window!.contentView!))
+        mic.onDown?()
+        XCTAssertTrue(PumpWait.until { CommDrafts.text(self.session) == "typed half a" })
+        CommDrafts.append(session, "Keep the old wording")
+        XCTAssertTrue(PumpWait.until { field.textView.string.hasSuffix("Keep the old wording") })
+        mic.onUp?()
+        settle(field)
+        XCTAssertEqual(CommDrafts.text(session), "typed half a\nKeep the old wording")
+        XCTAssertEqual(sent, [])
+        #endif
+    }
+
     /// The keys belong to a field with the caret, and to nobody after it.
     func testTheKeysFollowTheCaret() throws {
         let (_, _, field) = try open()

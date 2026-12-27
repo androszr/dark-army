@@ -70,6 +70,8 @@ final class TerminalFrameTests: XCTestCase {
                                                     link: link),
                           caret: uses.caret, uses: uses.count, ask: uses.ask,
                           onCaret: { uses.handle.take() }, onLetGo: { uses.handle.letGo() },
+                          onBack: { uses.handle.back() }, nowhere: { uses.handle.nowhere },
+                          onNobody: { uses.handle.nobody($0) },
                           onHold: { uses.handle.hold($0) },
                           onClose: onClose, onReport: onReport, presses: presses) {
                 StillTerminal(text: "> Add a migration")
@@ -77,7 +79,7 @@ final class TerminalFrameTests: XCTestCase {
         }
     }
 
-    private func question(_ client: DaemonClient) throws -> Ask {
+    private func question(_ client: DaemonClient, id: String = "q1") throws -> Ask {
         var agent = Agent.stub(sessionId: "s1")
         agent.nickname = "Ledger"
         agent.ownTerminal = true
@@ -85,7 +87,7 @@ final class TerminalFrameTests: XCTestCase {
         var asked = AgentQuestion()
         asked.text = "Which name stays?"
         asked.options = ["Keep the old one", "Take the new one"]
-        asked.id = "q1"
+        asked.id = id
         agent.questions = [asked]
         var snap = Snapshot()
         snap.generatedAt = 1
@@ -236,6 +238,83 @@ final class TerminalFrameTests: XCTestCase {
         window.settle(0.4)
         window.window.sendEvent(try press("1", code: 18))
         XCTAssertEqual(sent.bytes, [])
+    }
+
+    /// Answered elsewhere while it had the keyboard: the terminal has it back,
+    /// so no typed letter becomes a key of the window. Had the person gone to
+    /// another field, that keeps it. A question that follows waits for its
+    /// own press.
+    func testTheTerminalHasTheKeysBackWhenTheQuestionGoes() throws {
+        for (elsewhere, another) in [(false, false), (true, false), (false, true)] {
+            let uses = Uses()
+            mount(uses)
+            let view = try terminal()
+            uses.handle.view = view
+            window.window.makeFirstResponder(view)
+            uses.caret = true
+            uses.ask = try question(DaemonClient())
+            window.settle(0.4)
+            uses.count += 1
+            window.settle(0.4)
+            XCTAssertTrue(window.press { $0.contains("Answer here") })
+            window.settle(0.4)
+            uses.caret = false
+            window.settle(0.3)
+            XCTAssertTrue(view.askHolds)
+            let other = NSTextView(frame: NSRect(x: 0, y: 0, width: 50, height: 20))
+            if elsewhere {
+                window.host.addSubview(other)
+                XCTAssertTrue(window.window.makeFirstResponder(other))
+                window.settle(0.3)
+            }
+            uses.ask = another ? try question(DaemonClient(), id: "q2") : nil
+            window.settle(0.3)
+            XCTAssertFalse(view.askHolds)
+            XCTAssertTrue(window.window.firstResponder === (elsewhere ? other : view))
+            XCTAssertFalse(TerminalFocus.meantForQuestion(keyCode: 1, in: window.window))
+            TerminalFocus.quiet(false)
+            window.close()
+        }
+    }
+
+    /// A question that never had the keyboard gives the terminal nothing.
+    func testAQuestionWithoutTheKeysGivesNoneBack() throws {
+        let uses = Uses()
+        mount(uses)
+        uses.handle.view = try terminal()
+        window.window.makeFirstResponder(nil)
+        uses.ask = try question(DaemonClient())
+        window.settle(0.4)
+        uses.ask = nil
+        window.settle(0.3)
+        XCTAssertFalse(window.window.firstResponder === uses.handle.view)
+    }
+
+    /// A key meant for the question that just left reaches nobody.
+    func testTheTerminalIsQuietForHalfASecond() {
+        defer { TerminalFocus.quiet(false) }
+        let now = Date()
+        func kept(_ after: Double, isRepeat: Bool = false, command: Bool = false) -> Bool {
+            TerminalFocus.stillHandedOver(keyCode: 18, isRepeat: isRepeat, command: command,
+                                          now: now.addingTimeInterval(after))
+        }
+        TerminalFocus.quiet(now: now)
+        XCTAssertTrue(kept(0.1))
+        XCTAssertFalse(kept(0.2, command: true), "the window's own keys go on")
+        XCTAssertTrue(kept(0.49))
+        XCTAssertTrue(kept(0.9, isRepeat: true), "the same key, still down")
+        XCTAssertFalse(kept(0.9))
+        TerminalFocus.quiet(now: now)
+        TerminalFocus.quiet(false)
+        XCTAssertFalse(kept(0.1), "a press on the terminal ends it")
+        // Until the terminal has the caret, a letter is no key of the window's.
+        let ours = NSWindow(), other = NSWindow()
+        TerminalFocus.nobody(true, in: ours)
+        XCTAssertTrue(TerminalFocus.meantForQuestion(keyCode: 1, in: ours))
+        XCTAssertFalse(TerminalFocus.meantForQuestion(keyCode: 126, in: ours), "the arrows walk")
+        XCTAssertFalse(TerminalFocus.meantForQuestion(keyCode: 1, in: other))
+        TerminalFocus.nobody(false, in: ours)
+        XCTAssertFalse(TerminalFocus.meantForQuestion(keyCode: 1, in: ours))
     }
 
     func testThePaneClaimsNoCaretFromTheQuestion() {

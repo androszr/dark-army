@@ -84,11 +84,7 @@ final class TerminalBeat {
     /// nothing came.
     func gone(_ id: UUID) {
         panes.removeAll { $0.id == id }
-        if now.isEmpty {
-            DispatchQueue.main.async { [weak self] in self?.settle() }
-        } else {
-            settle()
-        }
+        settleSoon()
     }
 
     func key(_ window: String) {
@@ -101,7 +97,18 @@ final class TerminalBeat {
     func closed(_ window: String) {
         guard !window.isEmpty else { return }
         keys.removeAll { $0 == window }
-        settle()
+        // Its panes are not waited for: a view that is let go late would leave
+        // a closed window's session read, and its alerts silent.
+        panes.removeAll { $0.window == window }
+        settleSoon()
+    }
+
+    private func settleSoon() {
+        if now.isEmpty {
+            DispatchQueue.main.async { [weak self] in self?.settle() }
+        } else {
+            settle()
+        }
     }
 
     /// Hidden, covered and back again: said at once.
