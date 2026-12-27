@@ -403,6 +403,12 @@ def test_only_the_persons_yes_to_exactly_this_lets_it_grow(repo, monkeypatch):
     assert red(yes)  # a limit above what was asked for
     _write(repo, {new: None})
     assert red(yes)  # and no limit without the tests
+    # Both sides of a merge moved it: main's numbers and this branch's raise.
+    sides = {"merge-base": "x", "x": 10, "HEAD": 12, "MERGE_HEAD": 9}
+    monkeypatch.setattr(sb, "_git", lambda root, *args: sides.get(args[0]))
+    monkeypatch.setattr(sb, "_at", lambda root, at, rel: _budget(sides[at]))
+    assert sb.settle(repo)[0] == 0
+    assert sb.load_budget(repo)["host"] == {"ceiling": 11, "promise": 3, "seconds": 100}
 
 
 def test_the_opening_numbers_are_set_only_before_main_has_any(
@@ -471,6 +477,7 @@ def test_an_old_branch_that_adds_is_red_at_its_merge(real):
     _git(real, "merge", "-q", "--no-ff", "-m", "m", "card")
     _git(real, "checkout", "-q", "--detach")
     assert _red(real)
+    assert "merge main into it first" in "\n".join(sb.judge(real)[1])
     # The change that brings the limits owes nothing for what came before them,
     # and is held to its own numbers.
     _git(real, "checkout", "-q", "-B", "first", "card")

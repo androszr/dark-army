@@ -82,6 +82,9 @@ OPTIONS = {
         "NSSpeechRecognitionUsageDescription": (
             "Dark Army turns what you say into text on this Mac; nothing is "
             "sent elsewhere."),
+        # The testing machines (`docs/testing-machines.md`).
+        "NSLocalNetworkUsageDescription": (
+            "Dark Army reaches the Macs you add to run tests on them."),
     },
     # `cryptography` is listed whole rather than left to the import walker:
     # its `_rust` extension and lazy submodule imports are exactly what the

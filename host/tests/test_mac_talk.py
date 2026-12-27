@@ -93,10 +93,10 @@ def test_the_panel_plist_carries_both_usage_strings():
         assert "this Mac" in plist[key]
 
 
-def test_setup_py_carries_both_usage_strings_inside_options():
+def test_setup_py_carries_the_usage_strings_inside_options():
     text = (ROOT / "host" / "setup.py").read_text(encoding="utf-8")
     options = text[text.index("OPTIONS = {"):]
-    for key in USAGE_KEYS:
+    for key in (*USAGE_KEYS, "NSLocalNetworkUsageDescription"):  # the daemon's own
         assert f'"{key}"' in options.split('"plist": {', 1)[1].split("},", 1)[0]
 
 

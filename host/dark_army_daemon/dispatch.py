@@ -2230,6 +2230,8 @@ def merge_fix_prompt(card: dict, *, branch: str, worktree: str, trunk: str,
         parts.append("What happened: the project's merge checks failed.")
         if log:
             parts.append("The checks' log: " + str(log))
+        if str(detail).startswith(merges.TEST_LIMIT_NOTE.partition("{")[0]):
+            parts.append(merges.TEST_LIMIT_ORDERS)
     else:
         parts.append("What happened: merging the main line into this branch "
                      "stopped on conflicts.")

@@ -268,8 +268,6 @@ class MergeTrainMixin:
                 everyone, {"alone": True} if again else {"unrepeated": True})
         else:
             marks = {c: {"alone": True} for c in maybe}
-        label = await loop.run_in_executor(
-            None, self._lane_failed_check_sync, log, failure)
         for rider in job.riders:
             if rider.commit not in fault:
                 rider.result = ("again", marks.get(rider.commit) or {})
@@ -277,10 +275,11 @@ class MergeTrainMixin:
             own = await loop.run_in_executor(
                 None, self._train_log_copy_sync, log,
                 merges.merge_log_path(job.root, rider.cid))
+            said, landing_note = await loop.run_in_executor(
+                None, self._lane_red_notes_sync, log, failure, own)
             await self._merge_stop(
-                rider.cid, "checks_failed",
-                merges.CHECKS_FAILED_NOTE.format(failure, own), reason="red")
-            rider.result = ("red", merges.LANDING_RED_NOTE.format(label, own))
+                rider.cid, "checks_failed", said, reason="red")
+            rider.result = ("red", landing_note)
         logger.info("a train of %d is red: %d at fault, %d alone next",
                     len(everyone), len(fault & set(everyone)),
                     sum(1 for m in marks.values() if m.get("alone")))

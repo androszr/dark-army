@@ -10,6 +10,7 @@ test time, as it adds.
     python3 tools/suite_budget.py suggest --refresh [--record <record.rows.jsonl>]
     python3 tools/suite_budget.py ratchet [--times DUMP] [--panel-log L] [--phone-log L]
     python3 tools/suite_budget.py opening
+    python3 tools/suite_budget.py settle
     python3 tools/suite_budget.py protected --since <commit>
     python3 tools/suite_budget.py targets
     python3 tools/suite_budget.py swift --log <file> [--suite panel|phone]
@@ -1133,7 +1134,7 @@ def limits_raised(root, base, budget):
     return out
 
 
-def _over(suite, cases, seconds):
+def _over(root, suite, cases, seconds):
     cases = max(0, cases)
     seconds = max(0.0, seconds)
     how = "test budget: python3 tools/suite_budget.py suggest --cases %d " \
@@ -1141,7 +1142,12 @@ def _over(suite, cases, seconds):
         "test budget: the tests must come from the %s suite's own files" % suite
     return [
         "test budget: %s is over: still owes %d tests and %.2f s"
-        % (suite, cases, seconds), how,
+        % (suite, cases, seconds)] + ([
+        "test budget: this branch is older than the limits and has no %s yet: "
+        "merge main into it first, then use the commands below" % TOOL]
+        if _git(root, "rev-parse", "-q", "--verify", "HEAD^2")
+        and not _git(root, "ls-tree", "--name-only", "HEAD^2", "--", TOOL)
+        else []) + [how,
         "test budget: only the person may let it grow: python3 "
         "tools/suite_budget.py ask-raise --suite %s --reason \"...\"" % suite]
 
@@ -1257,7 +1263,7 @@ def _judge(root, base, suites, ids, measured, timed, protected):
                              % (suite, count - ceiling))
         if cases > 0 or seconds > 1e-6:
             red = True
-            lines += _over(suite, cases, seconds)
+            lines += _over(root, suite, cases, seconds)
     if protected and base is not None:
         gone = protected_gone(root, base, changed)
         if gone:
@@ -1358,7 +1364,7 @@ def swift_time(root, suite, lines, base):
     found.cost += extra
     if extra > 0 and net > 1e-6 \
             and not allowed(approvals(root), suite, found):
-        return True, out + _over(suite, found.cases, net)
+        return True, out + _over(root, suite, found.cases, net)
     return False, out
 
 
@@ -1473,6 +1479,29 @@ def ask_raise(root, suite, reason, seconds=0.0):
         "files it with dark_army_queue_ask, card_id test-limits. Until the "
         "person presses yes the change stays red; on a no, put the limit back."
         % BUDGET]
+
+
+def settle(root):
+    """`(exit code, lines)`. A merge stopped on two changed `budget.json`: the
+    other side's numbers plus what this branch moved since they parted, so a
+    raise is asked for once and a lowered limit stays lowered."""
+    parted = _git(root, "merge-base", "HEAD", "MERGE_HEAD")
+    if not parted:
+        return 1, ["test budget: no merge is going on here"]
+    old, mine, theirs = (base_budget(root, at) for at in (
+        parted.strip(), "HEAD", "MERGE_HEAD"))
+    if not theirs:
+        return 1, ["test budget: the other side has no limits: keep these"]
+    for suite, held in theirs.items():
+        for name in ("ceiling", "seconds"):
+            was, now = ((side.get(suite) or {}).get(name) for side in (old, mine))
+            if name in held and was is not None and now is not None:
+                held[name] = round(held[name] + now - was, 2)
+    _write(Path(root) / BUDGET, {"version": 1, "suites": theirs})
+    return 0, ["test budget: %s: ceiling %s, %s s"
+               % (suite, held.get("ceiling"), held.get("seconds"))
+               for suite, held in theirs.items()] + [
+        "test budget: now `git add %s` and finish the merge" % BUDGET]
 
 
 def ratchet(root, dump=None, panel_log=None, phone_log=None):
@@ -1633,6 +1662,7 @@ def main(argv=None, root=None):
     verbs.add_parser("card")
     verbs.add_parser("targets")
     verbs.add_parser("opening")
+    verbs.add_parser("settle")
     verbs.add_parser("check").add_argument("--collect", action="store_true")
     verbs.add_parser("landing").add_argument("--base", required=True)
     one = verbs.add_parser("ask-raise")
@@ -1666,8 +1696,8 @@ def _run(given, root):
         red, lines = judge(root, base=getattr(given, "base", None))
         print("\n".join(lines))
         return 1 if red else 0
-    if given.verb == "opening":
-        code, lines = opening(root)
+    if given.verb in ("opening", "settle"):
+        code, lines = (opening if given.verb == "opening" else settle)(root)
         print("\n".join(lines))
         return code
     if given.verb == "ask-raise":

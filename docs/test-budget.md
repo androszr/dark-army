@@ -115,7 +115,10 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
   `suite_budget.py landing --base HEAD^1`. It is a gate, not a test: never run
   again, never carried over from an earlier check. The first parent's own copy
   of the tool judges, so a change to the rule holds from the next merge on, and
-  a change that edits the rule is named in the output for the reviewer. Not so
+  a change that edits the rule is named in the output for the reviewer. It runs
+  under the host venv's Python where there is one. A card over the limit says so
+  in its own sentence, and whoever repairs it is told what it owes and how
+  (`merges.red_notes`). Not so
   `landing_check.py` and `train_blame.py`, which run as the merge commit has them: an edit
   there could switch this gate, or any suite, off in the same merge, and only
   the reviewer reading the diff stands there. Nor `times.json`: an edited price
@@ -164,6 +167,9 @@ an id a push scanner would take for a key.
 4. Never a protected one. `python3 tools/suite_budget.py protected --since
    <commit>` must say `gone: 0`.
 
+A merge that stops on `budget.json`: `python3 tools/suite_budget.py settle`
+writes main's numbers plus what this branch moved, then `git add` it.
+
 In a merge conflict with a removal, take the removal, unless the other card
 changed what the test asserts.
 
@@ -179,6 +185,7 @@ changed what the test asserts.
 | `suggest --refresh [--record <file>]` | rebuild `retire_next.json` from `tools/fault_check.py record` |
 | `ratchet [--times DUMP] [--panel-log L] [--phone-log L]` | new reference times and lower ceilings |
 | `opening` | the first limits, only while main has none |
+| `settle` | `budget.json` of a merge both sides changed it in |
 | `protected --since <commit>` | protected tests that are gone |
 | `targets` | counts beside limits |
 | `swift --log <file>` | the time rule on a Swift run's log |

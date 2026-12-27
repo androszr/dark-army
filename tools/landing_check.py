@@ -868,29 +868,35 @@ def budget_tool(root: Path, base: str = "HEAD^1") -> "str | None":
         return None
 
 
-def over_budget(root: Path, env: dict, runner, rule: str = "HEAD^1") -> bool:
+def over_budget(root: Path, env: dict, runner, rule: str = "HEAD^1",
+                main_root: str = "") -> bool:
     """The test budget's own gate (`docs/test-budget.md`): a gate and no
     test, so never run again and never carried over. `rule` is the commit
-    whose copy of the tool judges."""
+    whose copy of the tool judges. It reads the tests' source, so it runs under
+    the host's own Python: an older one cannot read newer syntax."""
     try:
         tool = budget_tool(root, rule)
     except (OSError, subprocess.SubprocessError) as error:
-        print("merge check: test budget failed (%s)" % error, flush=True)
+        print("merge check: test_budget failed (%s)" % error, flush=True)
         return True
     if tool is None:
         return False
+    venv = venv_of(root, main_root)
+    python = venv / "bin/python" if venv else None
     print("merge check: test budget", flush=True)
     with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as held:
         script = Path(held, "suite_budget.py")
         script.write_text(tool, encoding="utf-8")
-        code = runner([sys.executable, str(script), "--root", str(root),
+        code = runner([str(python) if python and python.exists()
+                       else sys.executable, str(script), "--root", str(root),
                        "landing", "--base", "HEAD^1"], root, env)[0]
     if code != 0:
-        print("merge check: test budget failed (exit %d)" % code, flush=True)
+        print("merge check: test_budget failed (exit %d)" % code, flush=True)
     return code != 0
 
 
-def train_over_budget(root: Path, env: dict, runner, base: str) -> bool:
+def train_over_budget(root: Path, env: dict, runner, base: str,
+                      main_root: str = "") -> bool:
     """The same gate for a train: every card's merge commit against its own
     first parent, by main's rule, so none rides on what another took out. The
     lines name who owes; the folder is put back where it stood."""
@@ -905,12 +911,12 @@ def train_over_budget(root: Path, env: dict, runner, base: str) -> bool:
         try:
             for commit in cards:
                 _git_out(root, "checkout", "-q", "--detach", commit)
-                if over_budget(root, env, runner, rule=base):
+                if over_budget(root, env, runner, base, main_root):
                     over.append(commit)
         finally:
             _git_out(root, "checkout", "-q", "--detach", stood)
     except (OSError, subprocess.SubprocessError) as error:
-        print("merge check: test budget failed (%s)" % error, flush=True)
+        print("merge check: test_budget failed (%s)" % error, flush=True)
         return True
     for commit in over:
         print("merge check: at fault: %s" % commit, flush=True)
@@ -934,8 +940,8 @@ def over_time(root: Path, key: str, proof: list, base: str = "HEAD^1") -> bool:
     for line in said:
         print("merge check: %s" % line)
     if red:
-        print("merge check: %s added more test time than it removed" % key,
-              flush=True)
+        print("merge check: test_budget failed (more test time added than "
+              "removed in %s)" % key, flush=True)
     return red
 
 
@@ -986,8 +992,8 @@ def main(root: "Path | None" = None, env=None, runner=run) -> int:
     print("merge check: %d gate(s) to check" % len(keys))
     if train:
         child["DARK_ARMY_BUDGET_BASE"] = base  # for the host run's own look
-    if train_over_budget(root, child, runner, base) if train \
-            else over_budget(root, child, runner):
+    if train_over_budget(root, child, runner, base, main_root) if train \
+            else over_budget(root, child, runner, main_root=main_root):
         return EXIT_RED
     red = untested = False
     blamed: list = []

@@ -22,7 +22,7 @@ import secrets
 import time
 import unicodedata
 
-from . import chief, paths
+from . import chief, merges, paths
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +32,7 @@ CARD_ID = "test-limits"
 RAISES_ENV = "DARK_ARMY_TEST_RAISES"
 YES, NO = "Yes, raise it", "No, keep the limit"
 MAX_RAISES = 50
-PARTS = {"host": "the main part", "panel": "the Mac window",
-         "phone": "the iPhone", "other": "the helper scripts"}
+PARTS = merges.LIMIT_PARTS
 _WISH = re.compile(
     r"(host|panel|phone|other) \+(\d{1,4}) tests \+(\d{1,4}\.\d\d) s "
     r"on (\S{1,200}) as ([0-9a-f]{64}) because (.+)")

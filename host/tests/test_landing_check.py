@@ -867,7 +867,7 @@ def test_a_green_swift_log_over_the_time_limit(tree, monkeypatch, capsys):
     _git(tree, "merge", "-q", "--no-ff", "-m", "merge", "card")
     for _ in range(2):
         assert lc.main(tree, ENV, runner) == 1
-        assert "panel_tests added more test time" in capsys.readouterr().out
+        assert "test_budget failed (more test time" in capsys.readouterr().out
     assert ran[0][-3:] == ["landing", "--base", "HEAD^1"]
     slow, base = lc._git_out(tree, "rev-parse", "HEAD", "HEAD^1").split()
     _commit(tree, "c.txt")  # the same slow line, and no test added
@@ -928,6 +928,14 @@ def test_the_limits_go_first_by_the_main_lines_own_rule(
     monkeypatch.setattr(lc.os, "getloadavg", lambda: (999.0,) * 3)
     env = dict(ENV, DARK_ARMY_CHECK_SCOPE=scope)
     assert lc.main(tree, env, runner) == lc.EXIT_RED
-    assert len(ran) == 1 and "test budget failed" in capsys.readouterr().out
+    assert len(ran) == 1 and "test_budget failed" in capsys.readouterr().out
+    assert ran[0][0] == sys.executable
     monkeypatch.setattr(lc, "_git_out", lambda *a: (_ for _ in ()).throw(OSError()))
     assert lc.over_budget(tree, env, runner) and len(ran) == 1  # git failed
+    venv = tree.parent / "py"  # the host's own Python, where there is one
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to(sys.executable)
+    monkeypatch.setattr(lc, "venv_of", lambda *a: venv)
+    monkeypatch.setattr(lc, "budget_tool", lambda *a: "")
+    assert not lc.over_budget(tree, env, runner)
+    assert ran[-1][0] == str(venv / "bin/python")
