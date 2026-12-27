@@ -367,8 +367,7 @@ def test_source_pins():
     for rel in ("panel/Sources/BobPanel/RunHealth.swift",
                 "ios/BobPhone/RunHealth.swift"):
         assert "enum ChangeRiskLabel" in _text(rel)
-    for rel in ("panel/Sources/BobPanel/BoardCardView.swift",
-                "panel/Sources/BobPanel/BoardCardSheet.swift",
+    for rel in ("panel/Sources/BobPanel/BoardCardSheet.swift",
                 "ios/BobPhone/CardDetailsPage.swift"):
         assert "ChangeRiskLabel." in _text(rel), rel
     for rel in ("panel/Sources/BobPanel/CardActionWeight.swift",

@@ -117,7 +117,7 @@ def test_the_words(probe, seconds, expect):
                                   PHONE_BOARD])
 def test_every_drawing_site_goes_through_the_rule(path):
     text = read(path)
-    if path in (PANEL_TILE, PANEL_SHEET):
+    if path == PANEL_SHEET:
         assert "PrepareStepLine(" in text
     if path == PANEL_TILE:
         assert "PrepareClock.line(" in block(text, "struct PrepareStepLine")

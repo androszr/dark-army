@@ -8,9 +8,11 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
-from dark_army_daemon import channel_server, daemon_handoff_verbs as hv
+from dark_army_daemon import (channel_server, daemon_handoff_verbs as hv,
+                              lead_permission, lead_route)
 from tests.test_mission_control import (  # noqa: F401 — fixtures
     checkout, daemon)
+from tests.test_lead_words import Words
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -22,7 +24,8 @@ def _lead_on_handoff(d, monkeypatch, card=None):
     monkeypatch.setattr(d, "_board", object())
     monkeypatch.setattr(d, "_board_call", AsyncMock(return_value=card or {
         "id": "c1", "title": "T", "column_name": "backlog",
-        "session_id": "s-card", "decision_question": "Which one?"}))
+        "session_id": "s-card", "link_state": "live",
+        "decision_question": "Which one?"}))
     events: list = []
     monkeypatch.setattr(d, "track_event",
                         lambda e, p=None, **kw: events.append((e, p)))
@@ -42,7 +45,10 @@ async def test_every_action_refuses_without_a_live_hand_off(daemon, monkeypatch)
     for sid in ("lead-tab-without-handoff", "bob", "someone-else", ""):
         for action in hv.ACTIONS:
             ok, detail, _ = await d.handoff_action(sid, action, {"card_id": "c1"})
-            assert not ok and detail == hv.HANDOFF_REFUSAL
+            # The Chief Agent's one card action asks for the person's word.
+            assert not ok and detail == (
+                hv.WORD_REFUSAL if (sid, action) == ("bob", "message")
+                else hv.HANDOFF_REFUSAL)
     assert start.await_count == 0
     assert events == []
 
@@ -780,3 +786,103 @@ async def test_order_merges_refuses_a_card_that_left_while_it_was_checked(
     ok, detail, _ = await _order(d, [b, a])
     assert not ok and "left the merge line" in detail
     assert d._merge_hand_order == {}
+
+
+# --- the Chief Agent's message -------------------------------------------------
+
+
+@pytest.fixture
+def chief_words(daemon, monkeypatch):
+    d, _ = daemon
+    return Words(d, monkeypatch)
+
+
+async def _chief(w, action="message", **args):
+    args.setdefault("card_id", "c1")
+    ok, detail, _ = await w.d.handoff_action("bob", action, args)
+    return ok, detail
+
+
+@pytest.mark.asyncio
+async def test_chief_message_is_delivered_with_the_persons_words(chief_words):
+    w = chief_words
+    ok, detail = await _chief(w, text="Wait longer.",
+                              persons_word="give it two hours")
+    assert ok, detail
+    assert w.typed[0].endswith(
+        "A note from the Chief Agent, not an answer. Anything you have asked "
+        "the person is still unanswered. Wait longer. The person said: "
+        "\u201cgive it two hours\u201d")
+    assert w.d._session_states["s-card"]["turn_by"] == "lead"
+
+
+@pytest.mark.asyncio
+async def test_chief_message_needs_the_persons_word(chief_words):
+    ok, detail = await _chief(chief_words, text="Wait longer.")
+    assert not ok and detail == hv.WORD_REFUSAL
+    assert not chief_words.typed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["start", "answer", "pick", "close",
+                                    "review_only"])
+async def test_chief_message_is_his_only_card_action(chief_words, action):
+    ok, detail = await _chief(chief_words, action, persons_word="yes",
+                              text="x", picks=[1])
+    assert not ok and detail == hv.HANDOFF_REFUSAL
+
+
+@pytest.mark.asyncio
+async def test_chief_message_to_the_review(chief_words):
+    w = chief_words
+    w.d._board_state["cards"][0].update(column_name="done",
+                                        link_state="ended")
+    w.d._consults["c1"] = {"session_id": "s-rev", "purpose": "review"}
+    w.d._session_states["s-rev"] = {"state": "working", "open_ask": False,
+                                    "turn_no": 1, "last_event": 0.0}
+    ok, detail = await _chief(w, text="Wait longer.", target="review",
+                              persons_word="give it two hours")
+    assert ok, detail
+    assert w.pids == [5151] and "from the Chief Agent" in w.typed[0]
+
+
+@pytest.mark.asyncio
+async def test_chief_message_makes_nobody_a_coordinator(chief_words):
+    w = chief_words
+    ok, detail = await _chief(w, text="x", persons_word="two hours")
+    assert ok, detail
+    assert "c1" not in w.d._chief_state().get("coordinating", {})
+
+
+@pytest.mark.asyncio
+async def test_chief_message_never_answers_a_question(chief_words):
+    w = chief_words
+    w.stopped("Which colour? Say one.")
+    w.state["open_ask"] = True
+    ok, detail = await _chief(w, text="x", persons_word="the blue one",
+                              question="Which colour?")
+    assert not ok and detail == hv.CHIEF_NOTE_ONLY_REFUSAL
+    assert not w.typed and w.state["open_ask"] is True
+
+
+@pytest.mark.asyncio
+async def test_chief_message_stops_with_the_dispatch_switch(chief_words):
+    w = chief_words
+    w.d.board_dispatch_enabled = False
+    ok, detail = await _chief(w, text="x", persons_word="two hours")
+    assert not ok and detail == lead_permission.SWITCHED_OFF_WORDS
+    assert not w.typed
+
+
+def test_chief_message_target_is_on_the_schema_and_forwarded(monkeypatch):
+    schema = channel_server.HANDOFF_TOOL["inputSchema"]["properties"]
+    assert schema["target"]["enum"] == list(lead_route.TARGETS)
+    seen: list = []
+    server = channel_server.ChannelServer.__new__(channel_server.ChannelServer)
+    server.port, server.secret = 1, "s"
+    monkeypatch.setattr(server, "call_daemon",
+                        lambda msg: seen.append(msg) or {"ok": True},
+                        raising=False)
+    server._call_handoff_action({"action": "message", "card_id": "c1",
+                                 "target": "review"})
+    assert seen[0]["args"]["target"] == "review"
