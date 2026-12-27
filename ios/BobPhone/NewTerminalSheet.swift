@@ -26,6 +26,8 @@ struct NewTerminalSheet: View {
     @State private var startTask: Task<Void, Never>?
     /// The new agent, when its prompt could not be typed: Open stays here.
     @State private var openedSession = ""
+    /// Why the last try's first message is still here (`ChatDrafts`).
+    @State private var kept = ""
     /// The scope the written press queues under.
     @State private var scope = ""
 
@@ -38,6 +40,11 @@ struct NewTerminalSheet: View {
             tool: tool, models: board.localModels + board.routerModels,
             terminalSupported: client.snapshot.localModel.terminalSupported)
     }
+    private var drafts: ChatDrafts { client.chatDrafts }
+    private var hasWords: Bool {
+        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    static let mayBeUntyped = "The last terminal you started may not have this first message yet. Look at it before you start another."
     private var held: LookPresses.Press? {
         presses.current?.id == Self.pressId ? presses.current : nil
     }
@@ -51,11 +58,17 @@ struct NewTerminalSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text(PhoneAdhocTerminal.title)
-                    .lookFont(.headline)
-                    .foregroundStyle(Look.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                HStack(alignment: .firstTextBaseline, spacing: Look.Size.gap) {
+                    Text(PhoneAdhocTerminal.title)
+                        .lookFont(.headline)
+                        .foregroundStyle(Look.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    // The way out where a swipe is refused; the words stay.
+                    DecryptButton("Close") { dismiss() }
+                        .buttonStyle(.look(.plain, .small))
+                }
 
                 LookSegments(items: board.tools.map { name in
                     (id: name, title: board.isInstalled(name)
@@ -91,6 +104,7 @@ struct NewTerminalSheet: View {
                 LookField("First message, if you like", text: $prompt, many: true,
                           mic: "terminal.first")
 
+                if !kept.isEmpty, !working, refusal.isEmpty { line(kept, Look.warning) }
                 if !refusal.isEmpty {
                     line(refusal, Look.warning)
                         .accessibilityLabel("Dark Army says: \(refusal)")
@@ -123,7 +137,14 @@ struct NewTerminalSheet: View {
             .padding(Look.Size.edge)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Closed by its button alone while it works or holds typed words.
+        .interactiveDismissDisabled(working || hasWords)
         .onAppear {
+            client.openChatDrafts()
+            if prompt.isEmpty {
+                prompt = drafts.text(ChatDrafts.newTerminalKey)
+                kept = drafts.draft(ChatDrafts.newTerminalKey).reason
+            }
             if root.isEmpty {
                 root = PhoneAdhocTerminal.defaultRoot(active: activeProject, enrolled: enrolled)
             }
@@ -139,7 +160,12 @@ struct NewTerminalSheet: View {
         }
         .onChange(of: root) { _, _ in drop() }
         .onChange(of: localModel) { _, _ in drop() }
-        .onChange(of: prompt) { _, _ in drop() }
+        .onChange(of: prompt) { _, words in
+            drop()
+            // The saved words coming back are no edit: their reason stays.
+            if words != drafts.text(ChatDrafts.newTerminalKey) { kept = "" }
+            drafts.setText(words, for: ChatDrafts.newTerminalKey)
+        }
         .onDisappear {
             PhoneAnalytics.shared.popOverlay("new_terminal")
             // Closing the sheet during the five seconds drops the press.
@@ -172,12 +198,15 @@ struct NewTerminalSheet: View {
         DictationEngine.shared.stop()
         guard PhoneAdhocTerminal.canStart(root: root, tool: tool), !working else { return }
         refusal = ""
+        kept = ""
+        drafts.dismissReason(ChatDrafts.newTerminalKey)
         let chosenRoot = root
         let chosenTool = tool
         let chosenModel = PhoneAdhocTerminal.model(
             tool: tool, picked: localModel,
             models: board.localModels + board.routerModels)
         let first = PhoneAdhocTerminal.promptLine(prompt)
+        let typedWords = prompt
         let fields = chosenModel.isEmpty
             ? ["root": chosenRoot, "tool": chosenTool]
             : ["root": chosenRoot, "tool": chosenTool, "model": chosenModel]
@@ -205,13 +234,21 @@ struct NewTerminalSheet: View {
                     return
                 }
                 scope = written
-                follow(root: chosenRoot, first: first, before: before, pressedAt: pressedAt)
+                // On disk before the wait: the lock ends this sheet and its
+                // wait, and the message is still to be typed.
+                if !first.isEmpty {
+                    client.chatDrafts.restore(text: "", paths: [], reason: Self.mayBeUntyped,
+                                              to: ChatDrafts.newTerminalKey)
+                    client.chatDrafts.flushNow()
+                }
+                follow(root: chosenRoot, first: first, words: typedWords,
+                       before: before, pressedAt: pressedAt)
             }
         }
     }
 
     /// Waits for the Mac's answer, then for the new agent's row.
-    private func follow(root chosenRoot: String, first: String,
+    private func follow(root chosenRoot: String, first: String, words: String,
                         before atPress: Set<String>, pressedAt atTime: Double) {
         working = true
         let label = enrolled.first(where: { $0.root == chosenRoot })?.label ?? ""
@@ -244,6 +281,10 @@ struct NewTerminalSheet: View {
                 note: client.queueNote(for: written)?.text ?? "") {
                 working = false
                 refusal = halt
+                // Not started, so nothing waits for the message.
+                if client.queuedState(action: spawn, for: written) != .stuck {
+                    drafts.dismissReason(ChatDrafts.newTerminalKey)
+                }
                 return
             }
             // The Mac says `started`; the agent's row arrives with its first
@@ -271,6 +312,10 @@ struct NewTerminalSheet: View {
             }
             if !first.isEmpty {
                 let refused = await typePrompt(first, into: session)
+                // Typed on the Mac, and only now gone from here.
+                if refused == nil {
+                    client.chatDrafts.sent(ChatDrafts.newTerminalKey, text: words, paths: [])
+                }
                 guard !Task.isCancelled else { return }
                 if let refused {
                     refusal = "Started, but your first prompt was not typed: \(refused)"

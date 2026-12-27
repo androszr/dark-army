@@ -21,7 +21,8 @@ final class AnswerDrafts: ObservableObject {
         var step = 0
         /// "Something else…" is open, kept while the sheet's pages change.
         var writing = false
-        /// What is typed there, so leaving for Chat or Details loses nothing.
+        /// What is typed there, so leaving for Chat or Details loses nothing;
+        /// `PhoneClient.setOwnWords` saves the same words to disk.
         var words = ""
     }
 

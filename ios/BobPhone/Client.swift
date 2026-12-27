@@ -263,8 +263,57 @@ final class PhoneClient: ObservableObject {
     let chatDrafts = ChatDrafts()
 
     /// Read the drafts file, from a view that exists only once unlocked.
+    /// Every screen that reads or writes a draft calls it first; a second
+    /// call costs nothing.
     func openChatDrafts() {
         if let token = record?.token { chatDrafts.open(pairingToken: token) }
+    }
+
+    /// Sessions whose half-typed answer moved to Chat, until their sheet
+    /// says so.
+    @Published private(set) var wordsMoved: Set<String> = []
+    static let wordsMovedLine = "Your words are in Chat."
+
+    /// The line for this session's sheet, once.
+    func takeWordsMoved(session: String) -> String {
+        guard wordsMoved.contains(session) else { return "" }
+        wordsMoved.remove(session)
+        return Self.wordsMovedLine
+    }
+
+    /// "Something else…" as it is typed: beside the picks for the sheet, and
+    /// in the drafts file so neither a lock nor iOS ending the app takes it.
+    func setOwnWords(_ words: String, session: String, question: String) {
+        answerDrafts.setWords(AnswerDrafts.key(sessionId: session, questionId: question), words)
+        chatDrafts.setText(words, for: ChatDrafts.ownKey(session, question))
+    }
+
+    /// The saved words of a question that is still open, back in its box.
+    func restoreOwnWords(session: String, question: String) {
+        openChatDrafts()
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        let saved = chatDrafts.text(ChatDrafts.ownKey(session, question))
+        guard !saved.isEmpty, answerDrafts.entry(key).words.isEmpty else { return }
+        answerDrafts.setWords(key, saved)
+        answerDrafts.setWriting(key, true)
+    }
+
+    /// Sent: gone from both, and from the file at once.
+    func clearOwnWords(session: String, question: String) {
+        let key = AnswerDrafts.key(sessionId: session, questionId: question)
+        answerDrafts.setWords(key, "")
+        answerDrafts.setWriting(key, false)
+        chatDrafts.clear(ChatDrafts.ownKey(session, question))
+        chatDrafts.flushNow()
+    }
+
+    private func gatherOwnWords() {
+        let a = snapshot.agents
+        let open = Set((a.waiting + a.running + a.sleeping).map {
+            ChatDrafts.ownKey($0.sessionId, $0.question.id)
+        })
+        let moved = chatDrafts.gatherOwnWords(keeping: open)
+        if !moved.isEmpty { wordsMoved.formUnion(moved) }
     }
 
     enum Status: Equatable {
@@ -2649,7 +2698,7 @@ final class PhoneClient: ObservableObject {
     /// snapshot-driven cadence as `pruneSettling`. The keys kept are exactly
     /// the ones a live `AnswerBox` could be reading: each listed agent's
     /// current flat question id, which is what the box keys on.
-    private func pruneAnswerDrafts() {
+    func pruneAnswerDrafts() {
         let a = snapshot.agents
         var keys = Set<String>()
         for agent in a.waiting + a.running + a.sleeping {
@@ -2657,6 +2706,7 @@ final class PhoneClient: ObservableObject {
                                          questionId: agent.question.id))
         }
         answerDrafts.prune(keeping: keys)
+        gatherOwnWords()
     }
 
     /// The Mac said where it is. Anything this record does not already hold
@@ -4700,6 +4750,7 @@ final class PhoneClient: ObservableObject {
         // new pairing's token.
         PushRegistrar.shared.forgetBanked()
         chatDrafts.drop()
+        wordsMoved = []
         // A merge's result is about this Mac's cards.
         UserDefaults.standard.removeObject(forKey: MergeRunRule.key)
         UserDefaults.standard.removeObject(forKey: MergeRunRule.notesKey)
