@@ -48,10 +48,10 @@ final class WindowCommandTests: XCTestCase {
                        .app(.copy))
     }
 
-    func testTheSheetHasSixGroups() {
+    func testTheSheetHasSevenGroups() {
         XCTAssertEqual(TriageLegend.groups.map(\.title),
                        ["Places", "Projects", "Agents", "Going", "Window",
-                        "On the selected agent"])
+                        "On the chosen card", "On the selected agent"])
         XCTAssertFalse(TriageLegend.line.contains("⌘P"))
     }
 

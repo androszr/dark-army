@@ -595,19 +595,29 @@ on the board tile, the card window and the phone alike.
   case (`CardSectionTitle`), the shared `CardSections` words re-cased at the
   draw.
 
+## Searching and picking cards
+
+**The search is the toolbar's** (`BoardSearchField`). Filters, the project, one goal and the card a jump named are labels in it (`BoardSearchTokens`); the
+toolbar's line counts what matches. A narrow window keeps the icon, which opens the same field. *Clear search* takes words, filters and goal, never the project.
+
+**One table names the board's keys** (`BoardKeys`): the monitor, a card's list, File ▸ Card and the shortcut sheet read it. `BoardKeys.takes` is the one guard:
+none act while a field, a terminal, a sheet, a question, a list or another window has the keyboard. Nothing in a closed menu holds a key. A key goes through the
+same code as the drag or the press it stands for, and repeats only to move. Escape goes field, quick look, search, choice, one per press.
+
+**The choice** (`BoardPick`) is one ringed card and the picked ones: ⌘-click takes or lets go, ⇧-click takes a run in one column, *Select…* shows a column's
+boxes. A new snapshot never moves it to a neighbour. The bar at the bottom (`BoardPickBar`) offers the one step the cards share (`RowSelection.shared`), counts
+and sends only those on screen that can take it, and holds the press five seconds with Undo. ⌘↩ presses it, else the chosen card's own button. The quick look is
+drawn over the board and takes no press.
+
 ## A card says one state
 
-In `docs/context-panel.md`, the board's drawing. A line's title and state share
-the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
-the shorter is drawn whole and the other gets the rest, so nothing is cut
-beside empty room. Short states share a column (112pt; 48 in the Queue, where
-the short one is "Ready"). Resting the pointer on a title shows it whole.
+In `docs/context-panel.md`, the board's drawing. A line's title and state share the room through `BoardLineRoom` (`BoardCardView.swift`), a queued line's too:
+the shorter is drawn whole and the other gets the rest, so nothing is cut beside empty room. Short states share a column (112pt; 48 in the Queue, where the
+short one is "Ready"). Resting the pointer on a title shows it whole.
 
-**The score is on every form** as a quiet "P 97": in the slot Jump and the
-three dots appear in, so it costs the words nothing and gives way under the
-pointer or the keyboard; before the state in the Queue, which has no such slot.
-"" is not scored and draws nothing, "0" is a score, and VoiceOver hears
-"priority 97" after the title.
+**The score is on every form** as a quiet "P 97": in the slot Jump and the three dots appear in, so it costs the words nothing and gives way under the pointer
+or the keyboard; before the state in the Queue, which has no such slot. "" is not scored and draws nothing, "0" is a score, and VoiceOver hears "priority 97"
+after the title.
 
 ## The user sizes the window; content scrolls inside it
 
@@ -1041,22 +1051,15 @@ newest; their own send and a session change go there too
 
 ## The Queue column
 
-A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**,
-between Backlog and In progress, on both boards. The Mac composes what each
-line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`,
-and `board.queue_lines` (queued of the limit, places taken). The order is
-`board_queue.line_order`, the drain's own: ready scouts, ready code, then the
-cards that cannot start, so **the lowest card that can start is the next one**.
+A queued card (`queue_state`) keeps its stored column and is drawn in **Queue**, between Backlog and In progress, on both boards. The Mac composes what each
+line says: `queue_place` (1 = next, per project), `queue_ready`, `queue_wait`, and `board.queue_lines` (queued of the limit, places taken). The order is
+`board_queue.line_order`, the drain's own: ready scouts, ready code, then the cards that cannot start, so **the lowest card that can start is the next one**.
 `queue_column_supported` absent (an older Mac) draws the board as before.
 
-One group per project, the next card at the bottom, every card drawn
-(`BoardQueueLine`, byte-equal on both clients, which also works out every
-move's `before_id`). A line says its place, `Next`, the card's marks and, for a
-card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out,
-drag and drop, a context menu and VoiceOver actions; a drop from Backlog or
-Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
-`queue_column_supported`, as is the phone's; the phone's move buttons are also
-absent without `queue_writable`.
+One group per project, the next card at the bottom, every card drawn (`BoardQueueLine`, byte-equal on both clients, which also works out every move's
+`before_id`). A line says its place, `Next`, the card's marks and, for a card that waits, the Mac's words. The Mac's line has Later, Sooner and Take out, drag
+and drop, a context menu and VoiceOver actions; a drop from Backlog or Prep joins the queue (`BoardQueueDrop`). The Mac's row is absent without
+`queue_column_supported`, as is the phone's; the phone's move buttons are also absent without `queue_writable`.
 
 ## The board shows columns or one stage
 

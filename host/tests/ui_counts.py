@@ -188,7 +188,7 @@ EXACT_COUNTS = (
     ("panel", "KeyMonitor.swift", None, "TriageKeys.intent(", 1, True),
     # Also `test_detail_tabs.py`'s one chord rung.
     ("panel", "KeyMonitor.swift", None, "TriageKeys.detailChord(", 1, True),
-    ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 1, True),
+    ("panel", "KeyMonitor.swift", None, "TriageKeys.handsToControl(", 2, True),
     ("panel", "Triage.swift", None, "case toggleKeys", 1, True),
     ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "StopBar(", 1, True),
     ("panel", "ProcessTable.swift", "struct StdoutPane: View {", "DeleteBar(", 1, True),

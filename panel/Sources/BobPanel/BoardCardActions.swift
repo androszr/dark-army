@@ -683,9 +683,12 @@ struct BoardCardActions {
     /// The right-click list of a card, as it stands now.
     func menu(_ card: BoardCard) -> [BoardCardMenu.Entry] {
         let card = current(card.id) ?? card
-        return BoardCardMenu.rightClick(
-            card: card, facts: facts(card),
-            main: CardMainVerb.of(card, board: BoardChrome(board)))
+        let main = CardMainVerb.of(card, board: BoardChrome(board))
+        return BoardKeys.keyed(
+            BoardCardMenu.rightClick(card: card, facts: facts(card), main: main),
+            main: main.map(CardMainVerb.word),
+            column: BoardColumn.holding(card, supported: board.queueColumnSupported),
+            shown: BoardColumn.shown(for: board))
     }
 
     /// One entry of the list, pressed.
@@ -695,7 +698,11 @@ struct BoardCardActions {
         switch act {
         case .open:
             state.disarm()
+            state.pick.choose(id)
             state.openEditor(card, client: client)
+        case .select:
+            state.disarm()
+            state.pickOne(card)
         case .verb(let verb):
             press(verb, card, via: via)
         case .jump:

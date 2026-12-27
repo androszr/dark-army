@@ -6,7 +6,7 @@ import SwiftUI
 /// A search phrase that names exactly one card: `#card` followed by the
 /// leading hex digits of a card id.
 ///
-/// Pure statics, `BoardSearchBar`'s testability shape. It is an ordinary
+/// Pure statics, `BoardSearchTokens`' testability shape. It is an ordinary
 /// search — it rides `state.query`, the × CLEAR button and Escape clear it,
 /// and typing over it makes it a text search again — so "the narrowing never
 /// lifts itself" holds by construction: nothing but the user writes `query`
@@ -138,7 +138,10 @@ struct BoardView: View {
     /// reported its frame, and the board read as empty. A second press on
     /// the same card reported no *new* frame either, so it did nothing.
     @State private var revealEpoch = 0
-    @FocusState private var searchFieldFocused: Bool
+    /// Where the drawn cards stand (`BoardSpots`).
+    @State private var spots = BoardSpots()
+    /// The quick look's card on the board, once it has been scrolled to.
+    @State private var lookAt: CGRect?
     /// The drafts list. `@State` on the view is enough — the sheet is modal,
     /// and its own arms live inside it for `BoardCardSheet`'s stated reason:
     /// a shared `BoardState` slot would leave something behind it armed after
@@ -238,7 +241,6 @@ struct BoardView: View {
             } else if board.isStoreEmpty {
                 empty
             } else {
-                searchBar
                 createRow
                 mergeTripBanners
                 if visible.anyVisible || board.doneCount > 0 {
@@ -251,7 +253,7 @@ struct BoardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Look.canvas)
         .onChange(of: board) { _, new in
-            noteReviewMergeAllBusy(new.cards.filter(ReviewMergeAll.busy).map(\.id))
+            state.noteReviewMergeAllBusy(new)
             state.reconcile(with: new)
             // A card that left the board takes its question with it.
             if let question = state.cardAsk,
@@ -319,7 +321,16 @@ struct BoardView: View {
         .onChange(of: state.query) { _, _ in dropHiddenAsk() }
         .onChange(of: state.projectFilter) { _, _ in dropHiddenAsk() }
         .onChange(of: state.facets) { _, _ in dropHiddenAsk() }
-        .onDisappear { state.cardAsk = nil }
+        .onChange(of: state.goalFilter) { _, _ in dropHiddenAsk() }
+        .onChange(of: visible.total, initial: true) { _, now in
+            if state.matchCount != now { state.matchCount = now }
+        }
+        .onReceive(state.keyPresses) { act($0) }
+        .onAppear { state.columnsOnScreen = { columnsOnScreen() } }
+        .onDisappear {
+            state.cardAsk = nil
+            state.columnsOnScreen = nil
+        }
     }
 
     private var actions: BoardCardActions {
@@ -422,7 +433,7 @@ struct BoardView: View {
     /// one `#card` phrase naming them all, take the caret out of the field.
     private func narrow(to cards: [BoardCard]) {
         for card in cards { state.includeProjectInFilter(card.project) }
-        searchFieldFocused = false
+        state.searchFocused = false
         state.query = CardToken.query(forIds: cards.map(\.id))
         revealEpoch &+= 1
     }
@@ -437,11 +448,11 @@ struct BoardView: View {
         // Narrow the board to this one card, the way a search does. This
         // overwrites whatever the user had typed — deliberate: the press is an
         // explicit aim at this card, and `PanelView.showCard` already behaves
-        // this way. Only the user takes it back off (× CLEAR, Escape, typing
+        // this way. Only the user takes it back off (its label, Escape, typing
         // over it); no card move and no session ending lifts it.
         // The caret leaves the field too: a press is not typing, and a caret
         // left in it would make the next letters edit the token.
-        searchFieldFocused = false
+        state.searchFocused = false
         state.query = CardToken.query(for: card)
         // Its stage, or its column opened, whatever the width says.
         if !state.compactCards { state.show(stage: holding(card)) }
@@ -631,190 +642,6 @@ struct BoardView: View {
             .background(Theme.well)
     }
 
-    /// The chip's words while a `#card` phrase is up, or nil where the query
-    /// is ordinary text: the one card's title (or that it is gone), or how
-    /// many cards a phrase naming several narrows to.
-    ///
-    /// Computed from the query each frame; no stored state. Resolution is the
-    /// **first** match in snapshot order, which is deterministic.
-    private var pinnedCardTitle: String? {
-        guard let tokens = CardToken.parseAll(state.query) else { return nil }
-        if tokens.count > 1 { return CardToken.chipLabel(count: tokens.count) }
-        let title = board.cards.first {
-            CardToken.matches(token: tokens[0], cardId: $0.id)
-        }?.title ?? ""
-        return CardToken.chipLabel(resolvedTitle: title.isEmpty ? nil : title)
-    }
-
-    /// Always on once there is a card to find. A board you cannot search
-    /// is a pile, and this one is already past that.
-    private var searchBar: some View {
-        let chrome = BoardSearchBar.chrome(queryEmpty: state.query.isEmpty)
-        return VStack(spacing: 0) {
-        GlassGroup(spacing: 8) {
-        HStack(spacing: 8) {
-            GlassCluster(horizontal: 12, vertical: 5) {
-            HStack(spacing: 8) {
-            Text(">")
-                .font(Theme.mono(12, weight: .medium))
-                .foregroundStyle(Theme.phosphor)
-            TextField("grep title, summary…", text: $state.query)
-                .textFieldStyle(.plain)
-                .font(Theme.mono(12))
-                .foregroundStyle(Theme.phosphorBright)
-                .focused($searchFieldFocused)
-                .frame(maxWidth: BoardSearchBar.fieldMaxWidth, alignment: .leading)
-            }
-            }
-            if let title = pinnedCardTitle {
-                // Non-interactive: it says *why* the board looks narrow. The
-                // clear affordance is the × beside it, unchanged.
-                Text(title)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.phosphor)
-                    .lineLimit(1)
-                    .padding(.horizontal, AlarmOutline.hPad)
-                    .padding(.vertical, AlarmOutline.vPad)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 3)
-                            .stroke(Theme.phosphor.opacity(0.5),
-                                    lineWidth: AlarmOutline.stroke)
-                    }
-            }
-            if chrome.showClear {
-                Button {
-                    state.query = ""
-                    searchFieldFocused = false
-                } label: {
-                    Text(BoardSearchBar.clearLabel)
-                }
-                .buttonStyle(AlarmOutline(color: Theme.phosphor, size: 10))
-                .clickable()
-            }
-            filterMenu
-            Spacer(minLength: 16)
-        }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        filterChips
-        }
-        .backgroundUnlessGlass(Theme.bar)
-        .onChange(of: searchFieldFocused) { _, focused in
-            state.searchFocused = focused
-        }
-        .onChange(of: state.searchFocused) { _, focused in
-            if !focused { searchFieldFocused = false }
-        }
-    }
-
-    /// The height the chip row takes under the search bar.
-    private static let chipRowHeight: CGFloat = 30
-
-    /// The Filter beside the search (`BoardFacets`): who added a card, its
-    /// kind, area, assistant and "needs you". The Added-by section is drawn
-    /// only where the daemon composes a source.
-    private var filterMenu: some View {
-        Menu {
-            if board.cardSourceSupported {
-                Section("Added by") {
-                    ForEach(BoardFacets.sources, id: \.self) { value in
-                        facetItem(.source, value, BoardFacets.sourceName(value))
-                    }
-                }
-            }
-            Section("Kind") {
-                ForEach(BoardFacets.kinds, id: \.self) { value in
-                    facetItem(.kind, value,
-                              BoardFacets.chipLabel(.kind, value))
-                }
-            }
-            Section("Area") {
-                ForEach(BoardFacets.areaSlugs, id: \.self) { slug in
-                    facetItem(.area, slug, Areas.name(slug))
-                }
-            }
-            if !board.tools.isEmpty {
-                Section("Assistant") {
-                    ForEach(board.tools, id: \.self) { tool in
-                        facetItem(.tool, tool,
-                                  BoardFacets.chipLabel(.tool, tool))
-                    }
-                }
-            }
-            Section("Needs you") {
-                facetItem(.needsYou, "needs_you", "Needs you")
-            }
-            if !state.facets.isEmpty {
-                Divider()
-                Button("Clear filters") { state.clearFacets() }
-            }
-        } label: {
-            Text(state.facets.isEmpty
-                 ? "FILTER" : "FILTER \(state.facets.activeCount)")
-                .font(Theme.mono(10, weight: .medium))
-                .foregroundStyle(Theme.phosphor)
-                .fixedSizeWhenGlass()
-                .padding(.horizontal, AlarmOutline.hPad)
-                .padding(.vertical, AlarmOutline.vPad / 2)
-                .modifier(FilterChipLook())
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .clickable()
-        .accessibilityLabel("Filter the board")
-        .accessibilityHint("Narrow the board by who added a card, its kind, area or assistant, or whether it needs you")
-    }
-
-    @ViewBuilder
-    private func facetItem(_ facet: BoardFacets.Facet, _ value: String,
-                           _ title: String) -> some View {
-        Button {
-            state.toggleFacet(facet, value)
-        } label: {
-            if state.facets.has(facet: facet, value: value) {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
-    }
-
-    /// One removable chip per active choice. A row that scrolls sideways
-    /// rather than clipping or overlapping the search box.
-    @ViewBuilder
-    private var filterChips: some View {
-        let chips = BoardFacets.chips(state.facets, areaName: Areas.name)
-        if !chips.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(chips, id: \.self) { chip in
-                        Button {
-                            state.toggleFacet(chip.facet, chip.value)
-                        } label: {
-                            Text("× \(chip.label)")
-                                .font(Theme.mono(10))
-                                .foregroundStyle(Theme.phosphor)
-                                .padding(.horizontal, AlarmOutline.hPad)
-                                .padding(.vertical, 3)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .stroke(Theme.phosphor.opacity(0.5),
-                                                lineWidth: AlarmOutline.stroke)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .clickable()
-                        .accessibilityLabel("Remove the \(chip.label) filter")
-                    }
-                }
-                .padding(.horizontal, 14)
-            }
-            .frame(height: Self.chipRowHeight)
-        }
-    }
-
     /// Hairline lives here so the chrome block has exactly one rule under
     /// it, not two a band apart.
     private var createRow: some View {
@@ -864,25 +691,28 @@ struct BoardView: View {
     }
 
     private var noMatches: some View {
-        VStack(spacing: 6) {
-            Text("no cards match")
-                .font(Theme.prose(15, weight: .semibold))
-                .foregroundStyle(Theme.phosphor)
+        VStack(spacing: 8) {
+            Text("No cards match")
+                .lookFont(.lead, .semibold)
+                .foregroundStyle(Look.text)
             Text(CardToken.parseAll(state.query).map {
-                    $0.count > 1 ? "those cards are no longer on the board."
-                                 : "that card is no longer on the board."
+                    $0.count > 1 ? "Those cards are no longer on the board."
+                                 : "That card is no longer on the board."
                  }
-                 ?? (state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                     && !state.facets.isEmpty
-                     ? BoardFacets.noMatchLine(state.facets)
-                     : "“\(state.query)” is not in a title or a summary."))
-                .font(Theme.mono(11))
-                .foregroundStyle(Theme.faint)
+                 ?? (BoardSearchTokens.typed(state.query)
+                     ? "\u{201C}\(state.query)\u{201D} is not in a title or a summary."
+                     : "Take a label out of the search field to see more."))
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+                .multilineTextAlignment(.center)
+            if state.searching {
+                Button("Clear search") { state.clearSearch() }
+                    .buttonStyle(.look(.plain))
+                    .clickable()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(24)
-        .background(Theme.well)
-        .scanlinesUnlessGlass()
     }
 
     private var doneCount: Int { board.doneCount }
@@ -933,6 +763,14 @@ struct BoardView: View {
             scrolls.width = max(0, width - Double(Self.margin) * 2)
             if shape != was { shapeSteps &+= 1 }
         }
+        .background { BoardSpot(spots: spots, id: nil) }
+        .overlay { quickLook }
+        .overlay(alignment: .bottom) { pickBar }
+        .onReceive(NotificationCenter.default.publisher(
+            for: NSScrollView.willStartLiveScrollNotification)) { _ in
+            // The look stands beside its card, and the card is leaving.
+            if state.look != nil { state.look = nil }
+        }
         // Another project's board starts at its top: the old offset can lie
         // past the end of the new, shorter list.
         .onChange(of: state.projectFilter) { _, _ in
@@ -941,6 +779,116 @@ struct BoardView: View {
     }
 
     private static let margin: CGFloat = 12
+
+    // MARK: - Keys and picking
+
+    /// The open columns and their cards as they stand, top first.
+    private func columnsOnScreen() -> [BoardPick.Column] {
+        refreshVisible()
+        let epicIds = Set(board.epics.map(\.id))
+        let searching = !state.query.isEmpty
+        return displayed.filter(isOpen).map { column in
+            let all = visible.cards(column)
+            if column == .queue {
+                let ids = BoardQueueRow.groups(all, chosen: nil, board: board).flatMap { project in
+                    BoardQueueRow.drawn(all.filter { $0.project == project },
+                                        held: state.queueHeld[project]).map(\.card.id)
+                }
+                return .init(id: column.rawValue, cards: ids)
+            }
+            let shown = BoardVisible.shown(
+                all, column: column,
+                expanded: state.rowCompact(column) || state.expandedRows.contains(column),
+                searching: searching).cards
+            let plan = BoardRowPlan(shown, waiting: state.waitingCards, epicIds: epicIds,
+                                    grouped: BoardEpics.groups(column.rawValue) && !epicIds.isEmpty)
+            return .init(id: column.rawValue,
+                         cards: plan.drawn(column: column, folds: state.epicFolds,
+                                           searching: searching))
+        }
+    }
+
+    /// One of the board's own keys.
+    private func act(_ action: BoardKeys.Action) {
+        if case .move(let way) = action { return choose(way) }
+        guard let card = state.chosenCard(in: board) else {
+            // With no card chosen the stage keys show another stage.
+            if case .stage(let forward) = action,
+               let next = BoardKeys.stage(after: stage, forward: forward,
+                                          shown: BoardColumn.shown(for: board)) {
+                state.show(stage: next)
+            }
+            return
+        }
+        // Its question, or the word a held press leaves, is drawn at the card.
+        if action != .look { bringIntoView(card.id) }
+        switch action {
+        case .move, .press: break
+        case .open: actions.perform(.open, card, via: .key)
+        case .look: state.look = state.look == nil ? card.id : nil
+        case .jump: actions.perform(.jump, card, via: .key)
+        case .stage(let forward):
+            guard let next = BoardKeys.stage(after: holding(card), forward: forward,
+                                             shown: BoardColumn.shown(for: board)) else { return }
+            release(card, on: .column(next), via: .key)
+        case .order(let up):
+            if holding(card) == .queue {
+                // The lowest card is next: up the column is later.
+                actions.queue(card, up ? .later : .sooner, via: .key)
+            } else {
+                actions.perform(.nudge(up: up), card, via: .key)
+            }
+        case .copyTitle: actions.perform(.copyTitle, card, via: .key)
+        case .remove: actions.press(.remove, card, via: .key)
+        }
+    }
+
+    private func choose(_ way: BoardPick.Way) {
+        let columns = columnsOnScreen()
+        let shape: BoardPick.Shape = arrangement == .lines ? .lines
+            : (arrangement == .stage ? .stage : .columns)
+        guard let next = state.pick.moved(
+            way, in: columns, shape: shape, waiting: state.waitingCards,
+            frames: shape == .lines ? [:] : spots.frames(columns.flatMap(\.cards)))
+        else { return }
+        state.pick.choose(next)
+        bringIntoView(next)
+        if state.look != nil { state.look = next }
+    }
+
+    private func bringIntoView(_ id: String) {
+        spots.show(id, above: arrangement == .lines ? BoardCardView.lineHeight : 0)
+    }
+
+    /// The bar for several cards, above the Undo while a press is held.
+    @ViewBuilder
+    private var pickBar: some View {
+        if state.pick.several {
+            BoardPickBar(actions: BoardPickActions(state: state, client: client, presses: presses),
+                         held: presses.current?.id.hasPrefix("board:") == true)
+                .padding(.horizontal, 12)
+                .padding(.bottom, presses.current == nil ? 14 : 66)
+        }
+    }
+
+    private var quickLook: some View {
+        ZStack {
+            if let id = state.look, let at = lookAt,
+               let card = board.cards.first(where: { $0.id == id }) {
+                BoardLookPlace(card: at) {
+                    BoardQuickLook(card: card, facts: BoardTileFacts(
+                        card: card, state: state, chrome: feed.chrome, board: board,
+                        row: { feed.rows[$0] }, now: feed.frameTime, rowsAt: feed.rowsTime),
+                                   column: holding(card))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .onChange(of: state.look) { _, id in
+            // Read once the card has been scrolled to.
+            DispatchQueue.main.async { lookAt = id.flatMap { spots.frame($0) } }
+        }
+    }
 
     private func columns(open: [String], strips: [String]) -> some View {
         BoardColumnsLayout(columns: displayed.map(\.rawValue), strips: Set(strips)) {
@@ -1326,7 +1274,7 @@ struct BoardView: View {
     }
 
     /// What stands under a heading: what an empty column is for, the one
-    /// project's controls, select mode's bar, and Done's questions.
+    /// project's controls, and Done's questions.
     @ViewBuilder
     private func headingExtras(_ column: BoardColumn, folded: Bool = false) -> some View {
         // The caption shows only while the column is empty, and says what
@@ -1338,11 +1286,6 @@ struct BoardView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if !folded { projectControl(column) }
-        // A selecting column keeps its bar when folded: the ticks survive the
-        // fold, so the count and Cancel must too.
-        if state.selectingRow == column {
-            rowBatchControl(column)
-        }
         if column == .done && !folded {
             reviewMergeAllControl
             if doneCount > 0 && board.hasSafeDoneClearToken {
@@ -1382,7 +1325,7 @@ struct BoardView: View {
     /// Whether the row offers Select at all — Dark Army may start sessions
     /// and two of its drawn cards could be ticked. Absent, never inert.
     private func offersSelect(_ column: BoardColumn, chrome: BoardChrome) -> Bool {
-        !RowSelection.verb(column, count: 0).isEmpty && chrome.dispatchEnabled
+        RowSelection.step(column) != nil && chrome.dispatchEnabled
             && RowSelection.offersSelect(column, cards: visible.cards(column),
                                          chrome: chrome)
     }
@@ -1394,7 +1337,7 @@ struct BoardView: View {
     @ViewBuilder
     private func columnMenuItems(_ column: BoardColumn) -> some View {
         let canSelect = offersSelect(column, chrome: feed.chrome)
-            && state.selectingRow != column
+            && state.pick.column != column.rawValue
         let mergeAll = column == .done && state.reviewMergeAllBatch.isEmpty
             && !ReviewMergeAll.ids(board.cards).isEmpty
         let clearDone = column == .done && doneCount > 0
@@ -1402,7 +1345,8 @@ struct BoardView: View {
         if canSelect {
             Button("Select\u{2026}") {
                 open(column)
-                state.enterRowSelection(column)
+                state.select(in: column.rawValue,
+                             holding: Set(visible.cards(column).map(\.id)))
             }
             .clickable()
         }
@@ -1457,7 +1401,8 @@ struct BoardView: View {
     /// Whether `columnMenuItems` has anything to list.
     private func hasMenu(_ column: BoardColumn) -> Bool {
         arrangement == .columns || column == .queue
-            || (offersSelect(column, chrome: feed.chrome) && state.selectingRow != column)
+            || (offersSelect(column, chrome: feed.chrome)
+                && state.pick.column != column.rawValue)
             || (column == .done
                 && ((state.reviewMergeAllBatch.isEmpty && !ReviewMergeAll.ids(board.cards).isEmpty)
                     || (doneCount > 0 && board.hasSafeDoneClearToken
@@ -1498,47 +1443,6 @@ struct BoardView: View {
         }
         Button("Clear done in every project…") { armDone(doneScope) }
             .clickable()
-    }
-
-    /// The row's select mode — Select…, then Refine n together / Cancel — for
-    /// the rows `RowSelection` gives a verb (Prep, here). Drawn while that
-    /// row is selecting, and otherwise only where Dark Army may start
-    /// sessions and the row shows at least two cards that could be ticked:
-    /// absent, never inert. Another row's select mode hides this one's
-    /// SELECT, so one selection is ever on screen.
-    @ViewBuilder
-    private func rowBatchControl(_ column: BoardColumn) -> some View {
-        let chrome = feed.chrome
-        let selecting = state.selectingRow == column
-        if RowSelection.verb(column, count: 0).isEmpty {
-            EmptyView()
-        } else if selecting || offersSelect(column, chrome: chrome) {
-            // Another row's SELECT stays drawn while one row selects: taking
-            // it away shortened that heading and moved every card below it
-            // (28 Sep 2026). Pressing it moves select mode to that row, which
-            // `enterRowSelection` already does cleanly.
-            RowBatchControl(
-                column: column,
-                count: state.rowSelection.count,
-                selecting: selecting,
-                refusal: state.rowBatchRefusal,
-                onSelect: { state.enterRowSelection(column) },
-                onCancel: { state.exitRowSelection() },
-                onDisarm: { state.rowBatchArmed = false },
-                onFire: {
-                    // Backlog arms first and fires on the second press — a
-                    // batch Start opens a terminal, the single START's
-                    // argument; Prep's Refine fires at once, as its tile's
-                    // Refine does.
-                    if column == .backlog {
-                        state.pressStartSelected(board: board, client: client)
-                    } else {
-                        state.refineSelected(board: board, client: client)
-                    }
-                },
-                armed: column == .backlog && state.rowBatchArmed)
-            .padding(.top, 4)
-        }
     }
 
     /// The one project's control a heading carries: Start project under
@@ -1603,6 +1507,7 @@ struct BoardView: View {
             .equatable()
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { revealProbe(card) }
+            .background { BoardSpot(spots: spots, id: card.id) }
             .modifier(BoardFrameReport(key: card.id))
             // The payload is the card id, not the card: a drop is resolved
             // against the *current* snapshot on the way in, so a card that
@@ -1631,9 +1536,12 @@ struct BoardView: View {
             board: board, cards: cards, lines: lines,
             singleProject: state.singleProject,
             revealed: state.revealedCard, refusals: state.refusals,
-            needsYou: needs, held: state.queueHeld,
+            needsYou: needs, held: state.queueHeld, pick: state.pick,
+            spot: { AnyView(BoardSpot(spots: spots, id: $0.id)) },
             open: { card in
                 state.disarm()
+                if state.picks(card.id, NSEvent.modifierFlags) { return }
+                state.pick.choose(card.id)
                 state.openEditor(card, client: client)
             },
             actions: actions,
@@ -1661,7 +1569,7 @@ struct BoardView: View {
     /// Start, with the same questions first. With a free place it starts at
     /// once; otherwise the daemon queues it at the back. With the launcher
     /// off the daemon refuses in words.
-    private func join(_ card: BoardCard) {
+    private func join(_ card: BoardCard, via: CardVia) {
         state.disarm()
         if card.isRefining {
             state.refuse(card.id, "this card is being refined — wait for the planner")
@@ -1674,13 +1582,13 @@ struct BoardView: View {
         }
         if board.dispatchEnabled && card.planPath.isEmpty && !card.isScout {
             state.askCard(BoardCardAsk(
-                cardId: card.id, verb: .startUnplanned, via: .drop,
+                cardId: card.id, verb: .startUnplanned, via: via,
                 move: PendingMove(cardId: card.id,
                                   column: BoardColumn.inProgress.rawValue,
                                   beforeId: nil, dispatches: true)))
             return
         }
-        actions.heldStart(card, via: .drop)
+        actions.heldStart(card, via: via)
     }
 
     /// The "No epic" section a row with epics ends in: its own foldable
@@ -1844,17 +1752,6 @@ struct BoardView: View {
                           chrome: feed.chrome,
                           face: BoardRowDensity.face(compact: compact))
         }
-        // What waits for the person stands above every group.
-        let waits = state.waitingCards
-        let first = cards.filter { waits.contains($0.id) }
-        let rest = cards.filter { !waits.contains($0.id) }
-        // Autopilot cards first, one band per goal (`BoardAutopilot`); the
-        // person's own cards keep the row's usual layout below them.
-        let auto = BoardAutopilot.split(rest.map {
-            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
-        })
-        let autoIds = Set(auto.bands.flatMap(\.ids))
-        let ownCards = rest.filter { !autoIds.contains($0.id) }
         let epicIds = Set(board.epics.map(\.id))
         // The fold store is shared with the epics and pruned to what is
         // known, so every autopilot band on the board counts as known.
@@ -1866,16 +1763,15 @@ struct BoardView: View {
             BoardColumn.allCases.map { BoardAutopilot.foldKey(goal: goal, row: $0.rawValue) }
         })
         let grouped = BoardEpics.groups(column.rawValue) && !epicIds.isEmpty
-        let sections: [BoardEpics.Section] = grouped
-            ? BoardEpics.sections(ownCards.map {
-                BoardEpics.Member(id: $0.id, epic: $0.epicId,
-                                  rank: BoardEpics.rank($0.epicRank))
-            }, known: epicIds)
-            : [.loose(ownCards.map(\.id))]
+        // What waits for the person stands above every group; then one band
+        // per goal, and the person's own cards below them.
+        let plan = BoardRowPlan(cards, waiting: state.waitingCards, epicIds: epicIds,
+                                grouped: grouped)
+        let sections = plan.sections
         let byId = Dictionary(items.map { ($0.card.id, $0) },
                               uniquingKeysWith: { first, _ in first })
         let tally = grouped ? EpicTally(row: all, board: board.cards) : EpicTally()
-        let above = first.compactMap { byId[$0.id] }
+        let above = plan.first.compactMap { byId[$0] }
         return VStack(alignment: .leading, spacing: 0) {
             if !above.isEmpty {
                 RowCardStack(compact: compact, oneColumn: arrangement == .columns, items: above) {
@@ -1883,7 +1779,7 @@ struct BoardView: View {
                 }
                 .padding(.bottom, arrangement == .stage ? 8 : 0)
             }
-            ForEach(auto.bands, id: \.goal) { band in
+            ForEach(plan.bands, id: \.goal) { band in
                 autopilotSection(band.goal, column: column,
                                  mine: band.ids.compactMap { byId[$0] },
                                  compact: compact, known: known)
@@ -1892,7 +1788,7 @@ struct BoardView: View {
                 switch section {
                 case .loose(let ids):
                     let mine = ids.compactMap { byId[$0] }
-                    if !auto.bands.isEmpty && !BoardEpics.hasEpics(sections) {
+                    if !plan.bands.isEmpty && !BoardEpics.hasEpics(sections) {
                         if !mine.isEmpty {
                             looseSection(column, all: all, mine: mine, compact: compact,
                                          known: known, title: BoardAutopilot.ownTitle)
@@ -1970,7 +1866,9 @@ struct BoardView: View {
                             .buttonStyle(AlarmOutline(variant: .quiet, size: 11))
                             .clickable()
                         Button("Review & merge \(ids.count)") {
-                            reviewMergeAll(ids)
+                            PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row,
+                                                       column: BoardColumn.done.rawValue)
+                            Task { await state.reviewMergeAll(ids, client: client) }
                         }
                         .buttonStyle(AlarmOutline(variant: .primary, size: 11))
                         .clickable()
@@ -1985,62 +1883,6 @@ struct BoardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 10)
-        }
-    }
-
-    /// Records the batch's cards seen at work, and ends the batch once every
-    /// card in it is finished (and the presses have all gone out).
-    private func noteReviewMergeAllBusy(_ busy: [String]) {
-        guard !state.reviewMergeAllBatch.isEmpty else { return }
-        state.reviewMergeAllSeenBusy.formUnion(busy.filter(state.reviewMergeAllBatch.contains))
-        endReviewMergeAllIfFinished()
-    }
-
-    private func endReviewMergeAllIfFinished() {
-        guard !state.reviewMergeAllBatch.isEmpty, !state.reviewMergeAllSending else { return }
-        let p = ReviewMergeAll.progress(
-            batch: state.reviewMergeAllBatch, cards: board.cards,
-            seenBusy: state.reviewMergeAllSeenBusy, refused: state.reviewMergeAllRefusedIds)
-        if p.done >= p.total {
-            state.reviewMergeAllBatch = []
-            state.reviewMergeAllSeenBusy = []
-            state.reviewMergeAllRefusedIds = []
-        }
-    }
-
-    private func reviewMergeAll(_ ids: [String]) {
-        PanelUsage.shared.cardVerb(.reviewMergeAll, via: .row, column: BoardColumn.done.rawValue)
-        state.reviewMergeAllArmed = false
-        state.reviewMergeAllSending = true
-        state.reviewMergeAllRefusals = []
-        state.reviewMergeAllBatch = ids
-        state.reviewMergeAllSeenBusy = []
-        state.reviewMergeAllRefusedIds = []
-        let titles = Dictionary(board.cards.map { ($0.id, $0.title) },
-                                uniquingKeysWith: { a, _ in a })
-        Task { @MainActor in
-            var refused: [String] = []
-            for id in ids {
-                state.refusals[id] = ""
-                let result = await client.boardReviewMerge(id)
-                if !result.ok {
-                    state.refusals[id] = result.detail
-                    refused.append("\(titles[id] ?? id): \(result.detail)")
-                    state.reviewMergeAllRefusedIds.insert(id)
-                }
-            }
-            state.reviewMergeAllRefusals = refused
-            state.reviewMergeAllSending = false
-            await client.refresh()
-            endReviewMergeAllIfFinished()
-            // The refusals are news about this press, not a standing state:
-            // they clear on their own unless a newer press replaced them.
-            guard !refused.isEmpty else { return }
-            try? await Task.sleep(
-                nanoseconds: ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000)
-            if state.reviewMergeAllRefusals == refused {
-                state.reviewMergeAllRefusals = []
-            }
         }
     }
 
@@ -2172,7 +2014,12 @@ struct BoardView: View {
         guard let id = ids.first,
               let card = board.cards.first(where: { $0.id == id })
         else { return }
-        if queueDrop(card, on: target) { return }
+        release(card, on: target, via: .drop)
+    }
+
+    /// What letting the card go there does, whoever asked: a drag or a key.
+    private func release(_ card: BoardCard, on target: BoardDropTarget, via: CardVia) {
+        if queueDrop(card, on: target, via: via) { return }
         switch target {
         case .card(let targetId):
             // A release over another card lands *before* it, in its row:
@@ -2182,11 +2029,11 @@ struct BoardView: View {
             // target; cards no longer wait on cards.)
             guard let target = board.cards.first(where: { $0.id == targetId })
             else { return }
-            place(card, into: holding(target), beforeId: targetId)
+            place(card, into: holding(target), beforeId: targetId, via: via)
         case .gap(let column, let beforeId):
-            place(card, into: column, beforeId: beforeId)
+            place(card, into: column, beforeId: beforeId, via: via)
         case .column(let column), .heading(let column):
-            drop(card, into: column)
+            drop(card, into: column, via: via)
         }
     }
 
@@ -2196,7 +2043,8 @@ struct BoardView: View {
 
     /// The Queue column's part of a release (`BoardQueueDrop.action`).
     /// False where the ordinary drop should carry on.
-    private func queueDrop(_ card: BoardCard, on target: BoardDropTarget) -> Bool {
+    private func queueDrop(_ card: BoardCard, on target: BoardDropTarget,
+                           via: CardVia) -> Bool {
         var under: BoardCard?
         let column: BoardColumn
         switch target {
@@ -2219,9 +2067,9 @@ struct BoardView: View {
             }
             trade(card, on: under)
         case .unqueue:
-            actions.takeOut(card, via: .drop)
+            actions.takeOut(card, via: via)
         case .join:
-            join(card)
+            join(card, via: via)
         case .refuse(let words):
             state.disarm()
             state.refuse(card.id, words)
@@ -2257,14 +2105,14 @@ struct BoardView: View {
     /// `BoardCardActions.move`, which holds the plan gate and the other
     /// guards: a drop that starts is held with Undo like the Start button.
     private func place(_ card: BoardCard, into column: BoardColumn,
-                       beforeId: String) {
+                       beforeId: String, via: CardVia) {
         state.disarm()
         // A queued card is drawn in Queue, so it is never "already here".
         if holding(card) == column {
             actions.reorder(card, column: column, beforeId: beforeId)
             return
         }
-        actions.move(card, to: column, beforeId: beforeId, via: .drop)
+        actions.move(card, to: column, beforeId: beforeId, via: via)
     }
 
     /// A card released over a column. **This is the board's one dispatch
@@ -2275,7 +2123,7 @@ struct BoardView: View {
     /// with no assistant is refused in words; a card with a session, or a
     /// board that may not launch, only moves; an unplanned card is asked about
     /// first (`BoardCardActions.move`).
-    private func drop(_ card: BoardCard, into column: BoardColumn) {
+    private func drop(_ card: BoardCard, into column: BoardColumn, via: CardVia) {
         state.disarm()
         // A release over the row the card is already in is an **append**:
         // in a wrapping grid the empty space a same-row release lands on —
@@ -2286,10 +2134,10 @@ struct BoardView: View {
         // the reorder verb with the append slot, the same thing the strip
         // under the grid sends; a card already last is a no-op there.
         guard holding(card) != column else {
-            place(card, into: column, beforeId: "")
+            place(card, into: column, beforeId: "", via: via)
             return
         }
-        actions.move(card, to: column, via: .drop)
+        actions.move(card, to: column, via: via)
     }
 
     /// The column's order — `BoardVisible.cardOrder`, where the one pass
@@ -2596,22 +2444,5 @@ struct BoardRowRedraw<Content: View>: View {
     var body: some View {
         refresh()
         return content()
-    }
-}
-
-/// The board's FILTER chip: a glass capsule where glass is on, the 3pt
-/// outline it always was where it is off.
-private struct FilterChipLook: ViewModifier {
-    func body(content: Content) -> some View {
-        GlassReader { on in
-            if on {
-                content.glassOnly(in: Capsule(style: .continuous), interactive: true)
-            } else {
-                content.overlay {
-                    RoundedRectangle(cornerRadius: 3)
-                        .stroke(Theme.phosphor.opacity(0.5), lineWidth: AlarmOutline.stroke)
-                }
-            }
-        }
     }
 }

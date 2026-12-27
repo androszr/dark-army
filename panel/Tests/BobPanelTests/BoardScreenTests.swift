@@ -108,6 +108,23 @@ final class BoardScreenTests: XCTestCase {
         XCTAssertEqual(Set(slot.value.cards(.inProgress).prefix(2).map(\.id)), [id(5), id(41)])
     }
 
+    func testAKeyWalksToACardAndTheLookFollows() {
+        let (window, _, state) = mount(NSSize(width: 1440, height: 900))
+        defer { window.close() }
+        state.keyPresses.send(.move(.down))
+        XCTAssertEqual(state.pick.chosen, id(41), "the card that waits")
+        state.keyPresses.send(.look)
+        XCTAssertEqual(state.look, id(41))
+        state.keyPresses.send(.move(.down))
+        XCTAssertEqual(state.look, state.pick.chosen)
+        XCTAssertNotEqual(state.look, id(41))
+        window.settle(0.2)
+        XCTAssertEqual(state.matchCount, 82)
+        // What a search hides, no key acts on.
+        state.query = "nothing says this"
+        XCTAssertNil(state.chosenCard(in: board()))
+    }
+
     /// Pictures of the board's shapes, beside the signed-off drawings.
     func testPictures() throws {
         guard let folder = ProcessInfo.processInfo.environment["DARK_ARMY_LOOK_OUT"]
@@ -125,6 +142,16 @@ final class BoardScreenTests: XCTestCase {
             ("drop", NSSize(width: 1240, height: 820), { state in
                 _ = state.drag.carry(snapshot.board.cards.first { $0.column == "backlog" }?.id ?? "")
                 state.noteHover(.column(.inProgress), hovering: true)
+            }),
+            ("search-none", NSSize(width: 1240, height: 820), { $0.query = "nothing says this" }),
+            ("look", NSSize(width: 1240, height: 820), { state in
+                state.keyPresses.send(.move(.down))
+                state.keyPresses.send(.look)
+            }),
+            ("several", NSSize(width: 1240, height: 820), { state in
+                let ids = snapshot.board.cards.filter { $0.column == "backlog" }.map(\.id)
+                state.select(in: "backlog", holding: Set(ids))
+                for id in ids.prefix(3) { state.pick.toggle(id) }
             }),
         ]
         for (name, size, change) in shots {

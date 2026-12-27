@@ -295,6 +295,16 @@ final class PanelUsage {
         track("panel_shortcut_used", ["shortcut": name])
     }
 
+    /// A key of the board (`BoardKeys`).
+    func boardKey(_ action: BoardKeys.Action) {
+        stamp(.key)
+        if let name = BoardKeys.analytics(action) {
+            track("panel_shortcut_used", ["shortcut": name])
+        } else if case .move = action {
+            arrowMoves += 1
+        }
+    }
+
     // MARK: the composer
 
     private var composerStart: Date?

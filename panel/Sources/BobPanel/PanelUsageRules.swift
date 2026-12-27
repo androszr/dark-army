@@ -106,6 +106,7 @@ enum CardVerbEvent: String {
     case moveUp = "move_up"
     case moveDown = "move_down"
     case copyTitle = "copy_title"
+    case mergeBatch = "merge_batch"
 }
 
 enum CardVia: String {
@@ -117,6 +118,7 @@ enum CardVia: String {
     case row = "row"
     case library = "library"
     case contextMenu = "context_menu"
+    case key = "key"
 }
 
 enum SessionVerb: String {

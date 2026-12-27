@@ -83,6 +83,10 @@ struct BoardQueueRow: View {
     let needsYou: Set<String>
     /// The order a drop left, by project (`BoardState.queueHeld`).
     var held: [String: BoardQueueRules.Held] = [:]
+    /// The keyboard's card and the picked ones.
+    var pick = BoardPick()
+    /// Marks where a card stands.
+    var spot: (BoardCard) -> AnyView = { _ in AnyView(EmptyView()) }
     let open: (BoardCard) -> Void
     let actions: BoardCardActions
     /// The question a queued card is asking, drawn at its line.
@@ -252,6 +256,16 @@ struct BoardQueueRow: View {
             }
         }
         .background { probe(card) }
+        .background { spot(card) }
+        .overlay { ring(card) }
+        .overlay(alignment: .topLeading) {
+            if pick.column == BoardColumn.queue.rawValue || pick.ticked.contains(card.id) {
+                BoardTickBox(ticked: pick.ticked.contains(card.id)) { open(card) }
+                    .padding(3)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Look.card))
+                    .offset(x: -6, y: -6)
+            }
+        }
         .modifier(BoardFrameReport(key: card.id))
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { ids, _ in
@@ -268,6 +282,15 @@ struct BoardQueueRow: View {
             face.draggable(carry(card.id))
         } else {
             face
+        }
+    }
+
+    @ViewBuilder
+    private func ring(_ card: BoardCard) -> some View {
+        if pick.chosen == card.id || pick.ticked.contains(card.id) {
+            RoundedRectangle(cornerRadius: lines ? 0 : Look.Radius.card, style: .continuous)
+                .strokeBorder(Look.accent, lineWidth: 2)
+                .allowsHitTesting(false)
         }
     }
 
@@ -365,7 +388,7 @@ struct BoardQueueRow: View {
                 .focusable(!keyboardSuppressed, interactions: .activate)
                 .accessibilityLabel(spoken(card, place: place, mark: mark, refusal: refusal))
                 .accessibilityActions {
-                    BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                    BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
                 }
                 // A button that cannot act is absent.
                 ForEach(moves(card, in: whole), id: \.self) { one in
@@ -523,7 +546,7 @@ private struct BoardQueueBlock: View {
             .focusable(!keyboardSuppressed, interactions: .activate)
             .accessibilityLabel(spoken)
             .accessibilityActions {
-                BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
             }
             if !refusal.isEmpty {
                 BoardQueueRefusal(words: refusal) { actions.putAway(card.id) }

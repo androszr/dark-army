@@ -46,11 +46,11 @@ CARD_VERBS = (
     "message", "manual_passed", "manual_failed", "manual_clear",
     "start_when_planned", "start_batch", "refine_batch", "start_epic",
     "review_merge_all", "clear_done", "leave_batch", "move_prep", "move_up",
-    "move_down", "copy_title",
+    "move_down", "copy_title", "merge_batch",
 )
 CARD_VIA = ("tile", "card_window", "menu", "drop", "batch", "row",
             "library",
-            "context_menu")
+            "context_menu", "key")
 SESSION_VERBS = (
     "jump", "dismiss", "stop", "delete", "close_terminal", "low_priority",
     "switch_local",
@@ -72,6 +72,7 @@ SHORTCUTS = (
     "go_scout", "forward",
     "next_waiting", "needs_list", "search_view", "chief_column", "sidebar",
     "text_bigger", "text_smaller", "text_actual", "full_screen", "flags",
+    "board_stage", "board_order", "board_delete", "board_look",
     "settings", "new_card", "new_terminal", "close_window", "minimise",
     "hide", "quit", "refresh", "main_press",
 )
@@ -137,7 +138,8 @@ HARD_RULES_VIA = ("settings", "goal_card", "card_window", "maintenance",
                   "start_when_planned", "composer")
 #: The board filter's facets and the values a choice may name
 #: (`BoardFacets.eventFacet` / `eventValue`); the phone's set, byte for byte.
-FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear")
+FILTER_FACETS = ("source", "kind", "area", "tool", "needs_you", "clear",
+                 "project", "goal")
 FILTER_VALUES = (
     "owner", "workflow", "analytics", "papercut", "build", "scout", "goal",
     "backbone", "desk", "pocket", "ledger", "play", "conductor", "gate",

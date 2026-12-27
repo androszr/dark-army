@@ -93,13 +93,14 @@ enum WindowCommands {
     /// ours (AppKit's own).
     enum Menu: Equatable { case app, file, view, go, none }
 
-    /// The shortcut sheet's six groups, in order.
+    /// The shortcut sheet's groups, in order.
     enum SheetGroup: String, CaseIterable {
         case places = "Places"
         case projects = "Projects"
         case agents = "Agents"
         case going = "Going"
         case window = "Window"
+        case card = "On the chosen card"
         case selected = "On the selected agent"
     }
 
@@ -288,6 +289,9 @@ struct WindowCommandState: Equatable {
     var canNewTerminal = false
     /// The place on show has a Refresh, a main button and a path (the Library).
     var pageKeys = false
+    /// The Board is on show: its main button is the chosen card's, or the
+    /// bar's (`BoardPickActions.mainPress`).
+    var boardKeys = false
     /// Something is drawn over the page, so its main button waits.
     var pageCovered = false
     /// The Terminals view shows a tab a close or a stop can be asked of.
@@ -302,7 +306,7 @@ struct WindowCommandState: Equatable {
         case .project(let n): return n <= projects.count
         case .newTerminal: return canNewTerminal
         case .refresh, .copyPath: return pageKeys
-        case .mainPress: return pageKeys && !pageCovered
+        case .mainPress: return (pageKeys || boardKeys) && !pageCovered
         case .closeTerminal: return closableTab
         default: return true
         }

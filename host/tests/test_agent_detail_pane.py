@@ -143,7 +143,8 @@ def test_escape_ladder_reads_rail_layout_in_order():
     ladder = _block(main, "switch RailLayout.escapeRung(")
     ending = ladder.index("case .endEditing")
     order = [ending] + [ladder.index("case .%s" % name) for name in
-                        ("closeList", "closeColumn",
+                        ("closeList", "closeColumn", "closeLook",
+                         "clearSearch", "clearChoice",
                          "deselect", "popDrill", "back")]
     assert order == sorted(order)
     # Escape never puts the window away: the last rung goes Back.

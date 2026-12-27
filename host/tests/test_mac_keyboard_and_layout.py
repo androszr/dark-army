@@ -124,7 +124,8 @@ def probe(tmp_path_factory) -> dict[str, str | list[str]]:
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     palette = _read(PALETTE).replace("import Foundation", "")
     place = _read(PANEL / "WindowPlace.swift").replace("import Foundation", "")
-    commands = _read(PANEL / "WindowCommands.swift").replace("import Foundation", "")
+    commands = "\n".join(_read(PANEL / name).replace("import Foundation", "")
+                         for name in ("WindowCommands.swift", "BoardPick.swift", "BoardKeys.swift"))
     source = folder / "PaletteProbe.swift"
     source.write_text("\n".join(["import Foundation", intent, verbs, place, commands, keys,
                                    palette, HARNESS]))
@@ -274,11 +275,11 @@ def test_the_palette_draws_an_empty_state_and_keycaps():
 # --- the grouped shortcut sheet ----------------------------------------------
 
 
-def test_the_sheet_has_six_groups_from_the_one_table(probe):
+def test_the_sheet_has_seven_groups_from_the_one_table(probe):
     groups = probe["GROUP"]
     titles = [g.split("|", 1)[0] for g in groups]
     assert titles == ["Places", "Projects", "Agents", "Going", "Window",
-                      "On the selected agent"]
+                      "On the chosen card", "On the selected agent"]
     named = [k for g in groups for k in g.split("|", 1)[1].split(",")]
     for row in probe["ROW"]:
         assert named.count(row) == 1, row

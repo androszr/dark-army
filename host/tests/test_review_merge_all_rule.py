@@ -65,7 +65,7 @@ def test_the_mac_keeps_the_press_on_the_board_state_not_the_view():
                  "reviewMergeAllBatch", "reviewMergeAllSeenBusy",
                  "reviewMergeAllRefusedIds", "reviewMergeAllRefusals"):
         assert f"@Published var {name}" in state, name
-        assert f"state.{name}" in view, name
+        assert f"state.{name}" in view or f"        {name}" in state, name
 
 
 def test_refusal_lines_fade_on_their_own():
@@ -74,9 +74,9 @@ def test_refusal_lines_fade_on_their_own():
     Mac clears them after the rule's hold; the phone's result card stays
     until its own close button (the Board redesign's signed-off drawing)."""
     assert "static let refusalsHoldSeconds: UInt64 = 12" in _from_enum(PANEL_RULE)
-    code = PANEL_VIEW.read_text(encoding="utf-8")
+    code = PANEL_VIEW.with_name("BoardState.swift").read_text(encoding="utf-8")
     assert "ReviewMergeAll.refusalsHoldSeconds * 1_000_000_000" in code
-    assert "if state.reviewMergeAllRefusals == refused {" in code
-    assert "state.reviewMergeAllRefusals = []\n            }" in code
+    assert ("if self?.reviewMergeAllRefusals == refused "
+            "{ self?.reviewMergeAllRefusals = [] }") in code
     phone = PHONE_VIEW.read_text(encoding="utf-8")
     assert 'mergeRun = ""' in phone

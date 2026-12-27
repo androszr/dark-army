@@ -1,29 +1,54 @@
 import Foundation
 
-/// The rule behind a board row's select mode: which cards may be ticked, which
-/// may join a selection already started, and what the row's one batch button
-/// says.
+/// What several cards can do together, and which of them can.
 ///
-/// **Keyed on the row, not on the verb.** A select mode belongs to a
-/// `BoardColumn`; the verb it fires is that row's own. Prep refines several
-/// cards in one planning session (`board_refine_batch`,
-/// `plans/2026-09-25-batch-refine-prep-cards.md`); Backlog starts several
-/// planned cards in one session, worked one at a time (`board_start_batch`,
-/// `plans/2026-09-25-batch-implement-backlog-cards.md`). Every other row
-/// ticks nothing, so a select control there is absent rather than inert.
+/// **Keyed on the column, not on the verb.** Prep plans several cards in one
+/// session (`board_refine_batch`); Backlog starts several planned cards in
+/// one session, worked one at a time (`board_start_batch`); Done sends each
+/// card to Review & merge, whatever its project. Queue and In progress have
+/// no step for several.
 ///
 /// Foundation only, so the whole rule is a table in `RowSelectionTests`. The
-/// daemon re-checks every term against the store at the moment of the press;
-/// this only hides a tick that could not succeed.
+/// daemon re-checks every term against the store at the moment of the press.
 enum RowSelection {
     /// A batch is at least two cards: one card is the row's ordinary verb.
     static let minimum = 2
 
-    /// Whether this card may be ticked in `column`'s select mode at all.
+    /// The one step several cards of a column share.
+    enum Step: String {
+        case plan, start, merge
+
+        /// "Plan 3 together".
+        func words(_ count: Int) -> String {
+            switch self {
+            case .plan: return "Plan \(count) together"
+            case .start: return "Start \(count) together"
+            case .merge: return "Merge \(count)"
+            }
+        }
+
+        /// What the held press says while it can be taken back.
+        func held(_ count: Int) -> String {
+            switch self {
+            case .plan: return "Planning \(count) cards"
+            case .start: return "Starting \(count) cards"
+            case .merge: return "Reviewing and merging \(count) cards"
+            }
+        }
+
+        var undo: UndoAction {
+            switch self {
+            case .plan: return .plan
+            case .start: return .start
+            case .merge: return .merge
+            }
+        }
+    }
+
+    /// Whether this card can take its column's step for several.
     ///
-    /// `.prep` is today's Refine button, term for term — the tile's own
-    /// `canRefine` delegates here, so the tick and the button can never
-    /// disagree about a card.
+    /// `.prep` is today's Refine button, term for term — the card's own
+    /// button delegates here, so the two can never disagree about a card.
     static func tickable(_ column: BoardColumn, card: BoardCard,
                          chrome: BoardChrome) -> Bool {
         switch column {
@@ -49,49 +74,42 @@ enum RowSelection {
                 && !card.isRefining
                 && card.queueState.isEmpty
                 && card.batch == nil
-        case .queue, .inProgress, .done:
+        case .done:
+            return chrome.dispatchEnabled && !ReviewMergeAll.ids([card]).isEmpty
+        case .queue, .inProgress:
             return false
         }
     }
 
-    /// Whether this card may join a selection that already holds `selected`:
-    /// tickable, and in the same project folder as the first card ticked —
-    /// one session works in one folder.
-    static func admits(_ column: BoardColumn, card: BoardCard,
-                       given selected: [BoardCard], chrome: BoardChrome) -> Bool {
-        guard tickable(column, card: card, chrome: chrome) else { return false }
-        guard let first = selected.first(where: { $0.id != card.id }) else {
-            return true
-        }
-        return card.root == first.root
-    }
-
-    /// The label on the row's batch button while it is selecting.
-    static func verb(_ column: BoardColumn, count: Int) -> String {
+    static func step(_ column: BoardColumn) -> Step? {
         switch column {
-        case .prep:
-            return "Refine \(count) together"
-        case .backlog:
-            return "Start \(count) together"
-        case .queue, .inProgress, .done:
-            return ""
+        case .prep: return .plan
+        case .backlog: return .start
+        case .done: return .merge
+        case .queue, .inProgress: return nil
         }
     }
 
-    /// The armed label of a row's batch button, where the row arms before
-    /// it fires (Backlog: a batch Start opens a terminal and spends money,
-    /// the single START's argument). Empty where the row does not arm.
-    static func confirm(_ column: BoardColumn, count: Int) -> String {
-        switch column {
-        case .backlog:
-            return "Start \(count) cards?"
-        case .prep, .queue, .inProgress, .done:
-            return ""
+    /// The step these cards share, the ones that can take it, and otherwise
+    /// why there is none.
+    static func shared(_ cards: [BoardCard], chrome: BoardChrome,
+                       supported: Bool) -> (step: Step?, ids: [String], why: String) {
+        guard cards.count >= minimum else { return (nil, [], "Choose at least two cards") }
+        let none = "These cards have no next step in common"
+        let columns = Set(cards.map { BoardColumn.holding($0, supported: supported) })
+        guard columns.count == 1, let column = columns.first, let step = step(column)
+        else { return (nil, [], none) }
+        let fit = cards.filter { tickable(column, card: $0, chrome: chrome) }
+        guard fit.count >= minimum else { return (nil, [], none) }
+        // One session works in one folder; a merge is each card's own.
+        if step != .merge, Set(fit.map(\.root)).count > 1 {
+            return (nil, [], "Choose cards of one project")
         }
+        return (step, fit.map(\.id), "")
     }
 
-    /// Whether a row offers select mode at all: some verb, and at least
-    /// `minimum` cards that could be ticked right now.
+    /// Whether a column offers Select: a step, and at least `minimum` cards
+    /// that could take it now.
     static func offersSelect(_ column: BoardColumn, cards: [BoardCard],
                              chrome: BoardChrome) -> Bool {
         cards.filter { tickable(column, card: $0, chrome: chrome) }.count

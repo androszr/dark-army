@@ -133,6 +133,9 @@ enum TriageLegend {
             if group == .projects {
                 keys.insert(Key(glyph: "⌃1–⌃9", word: "One project"), at: 0)
             }
+            if group == .card {
+                keys += BoardKeys.sheet.map { Key(glyph: $0.glyph, word: $0.word) }
+            }
             if group == .selected {
                 keys += TriageKeys.leading.map { Key(glyph: $0.glyph, word: $0.word) }
                 keys += TriageKeys.table.map {

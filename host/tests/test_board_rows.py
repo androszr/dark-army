@@ -123,7 +123,7 @@ def test_a_folded_heading_still_takes_a_drop_and_the_rules_are_untouched():
     assert "fallback: .gap(column, beforeId: beforeId)" in gap
     for fn in ("private func handleDrop(_ ids: [String], fallback: BoardDropTarget)",
                "private func place(_ card: BoardCard, into column: BoardColumn,",
-               "private func drop(_ card: BoardCard, into column: BoardColumn)"):
+               "private func drop(_ card: BoardCard, into column: BoardColumn, via: CardVia)"):
         assert fn in code, fn
 
 

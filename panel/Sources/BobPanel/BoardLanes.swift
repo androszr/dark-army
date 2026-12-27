@@ -88,25 +88,3 @@ enum BoardColumn: String, CaseIterable, Identifiable {
         board.queueColumnSupported ? allCases : allCases.filter { $0 != .queue }
     }
 }
-
-/// What the board's search bar draws right now. Pure so the test target can
-/// pin it without a view: the clear chip belongs to the text you typed and
-/// to nothing else.
-enum BoardSearchBar {
-    struct Chrome: Equatable {
-        var showClear: Bool
-    }
-
-    static func chrome(queryEmpty: Bool) -> Chrome {
-        Chrome(showClear: !queryEmpty)
-    }
-
-    /// The chip's words. Bright and bordered, because the faint glyph it
-    /// replaced was easy to miss.
-    static let clearLabel = "× CLEAR"
-
-    /// The cap that keeps the chip against the search box. A `TextField` in
-    /// an `HStack` is width-greedy: uncapped, it carries the chip all the way
-    /// to the divider and recreates the adjacency this bar exists to remove.
-    static let fieldMaxWidth: CGFloat = 420
-}

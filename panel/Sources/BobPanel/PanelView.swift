@@ -834,7 +834,10 @@ struct PanelView: View {
             onShortcuts: { perform(.shortcuts) },
             onFlags: { perform(.flags) },
             onSettings: { perform(.settings) },
-            onSearchFocus: { setStripEditing($0) },
+            onSearchFocus: { typing in
+                setStripEditing(typing)
+                if place == .board { board.searchFocused = typing }
+            },
             onNewTerminal: offersAdhocTerminal ? { perform(.newTerminal) } : nil,
             listShown: $needsShown,
             list: {
@@ -914,7 +917,13 @@ struct PanelView: View {
 
     /// The page's one marked button, what ⌘↩ presses.
     private func mainPress(for place: WindowPlace) -> LookVerb? {
-        place == .library && !pageCovered ? LibraryActions(state: library, client: client).mainPress : nil
+        guard !pageCovered else { return nil }
+        switch place {
+        case .library: return LibraryActions(state: library, client: client).mainPress
+        case .board where nav.spot.agent == nil:
+            return BoardPickActions(state: board, client: client).mainPress
+        default: return nil
+        }
     }
 
     /// The Needs you list, Find anything or the floating Chief column is drawn
@@ -1289,9 +1298,6 @@ struct PanelView: View {
         case .clearFilter:
             // The search of the page on show, and no other's.
             if page == .reports { library.search.text = "" }
-            if RailLayout.boardSearchOnShow(spot: nav.spot, query: board.query) {
-                board.query = ""
-            }
             filter = ""
             filterFocused = false
             board.searchFocused = false
@@ -1491,7 +1497,8 @@ struct PanelView: View {
         case .searchView:
             var findsAnything = false
             if case .find = placeBar(for: nav.spot.place).search { findsAnything = true }
-            if findsAnything || nav.toolbarCompact {
+            // The Board keeps its own search in a narrow bar too.
+            if findsAnything || (nav.toolbarCompact && nav.spot.place != .board) {
                 openFind()
             } else {
                 searchRequest += 1
@@ -1737,7 +1744,8 @@ struct PanelView: View {
         nav.commandState = WindowCommandState(
             needs: needs.count, canBack: nav.canBack, canForward: nav.canForward,
             projects: projects.map(\.name), canNewTerminal: offersAdhocTerminal,
-            pageKeys: nav.spot.place == .library, pageCovered: pageCovered,
+            pageKeys: nav.spot.place == .library,
+            boardKeys: RailLayout.boardOnShow(nav.spot), pageCovered: pageCovered,
             closableTab: closableTab)
     }
 

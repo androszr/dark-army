@@ -121,7 +121,7 @@ struct BoardCardView: View {
         Self.bodyEvaluations += 1
         if facts.ask != nil { Self.askDrawn.insert(card.id) } else { Self.askDrawn.remove(card.id) }
         if facts.dropTargeted { Self.dropTargetedDrawn.insert(card.id) } else { Self.dropTargetedDrawn.remove(card.id) }
-        if facts.verb != nil && facts.selectingRow == nil { Self.verbDrawn.insert(card.id) } else { Self.verbDrawn.remove(card.id) }
+        if facts.verb != nil && !facts.ticking { Self.verbDrawn.insert(card.id) } else { Self.verbDrawn.remove(card.id) }
         #endif
         return Group {
             if face == .line { lineFace } else { tileFace }
@@ -184,9 +184,7 @@ struct BoardCardView: View {
         if !reading.timeLeft.isEmpty { parts.append(reading.timeLeft) }
         if let held = facts.held { parts.append(held.words) }
         if !facts.refusal.isEmpty { parts.append(facts.refusal) }
-        if facts.selectingRow != nil {
-            parts.append(facts.ticked ? "selected" : "not selected")
-        }
+        if facts.ticking { parts.append(facts.ticked ? "selected" : "not selected") }
         return parts.joined(separator: ", ")
     }
 
@@ -205,8 +203,8 @@ struct BoardCardView: View {
             .overlay(alignment: .topLeading) {
                 // Outside the layout: inline it narrowed every title in the
                 // row the moment select mode began (28 Sep 2026).
-                if let row = facts.selectingRow {
-                    rowTick(row)
+                if facts.ticking {
+                    BoardTickBox(ticked: facts.ticked) { pressCard() }
                         .padding(3)
                         .background(RoundedRectangle(cornerRadius: 3).fill(Look.card))
                         .offset(x: -6, y: -6)
@@ -293,11 +291,14 @@ struct BoardCardView: View {
         .modifier(CardSpoken(card: card, label: spoken, actions: actions, open: open))
     }
 
+    /// The keyboard's card and the picked ones wear the same ring.
+    private var marked: Bool { facts.chosen || facts.ticked }
+
     private var ring: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Radius.card, style: .continuous)
         return shape
-            .strokeBorder(Look.accent, lineWidth: facts.revealed ? 2 : 1)
-            .opacity(facts.revealed || facts.dropTargeted || facts.ticked ? 1 : 0)
+            .strokeBorder(Look.accent, lineWidth: marked || facts.revealed ? 2 : 1)
+            .opacity(facts.revealed || facts.dropTargeted || marked ? 1 : 0)
             .shadow(color: Look.accent.color(.dark, moreContrast: false)
                         .opacity(facts.revealed ? 0.45 : 0),
                     radius: facts.revealed ? 16 : 0)
@@ -312,13 +313,9 @@ struct BoardCardView: View {
     private var lineFace: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                if facts.selectingRow != nil {
-                    Image(systemName: facts.ticked ? "checkmark.square" : "square")
-                        .lookFont(.detail)
-                        .foregroundStyle(facts.ticked ? Look.accent : Look.muted)
-                        .opacity(facts.tickAdmitted ? 1 : 0.4)
+                if facts.ticking {
+                    BoardTickBox(ticked: facts.ticked) { pressCard() }
                         .frame(width: 14)
-                        .accessibilityHidden(true)
                 }
                 portrait(size: 18)
                     .frame(width: 24)
@@ -378,17 +375,17 @@ struct BoardCardView: View {
                 }
             }
             .overlay {
-                if facts.revealed {
+                if facts.revealed || marked {
                     Rectangle().strokeBorder(Look.accent, lineWidth: 2)
                         .allowsHitTesting(false)
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { pressCard(line: true) }
+            .onTapGesture { pressCard() }
             .clickable()
             .focusable(!keyboardSuppressed, interactions: .activate)
             .reportsKeyboardFocus(keys: [.return, .space],
-                                  onPress: { pressCard(line: true) })
+                                  onPress: { open() })
             refusalRow
                 .padding(.leading, 40)
         }
@@ -523,7 +520,7 @@ struct BoardCardView: View {
     /// The card's one button, outlined, in `CardVerbWords`' words.
     @ViewBuilder
     private var verbButton: some View {
-        if let verb = facts.verb, facts.selectingRow == nil {
+        if let verb = facts.verb, !facts.ticking {
             let word = CardMainVerb.word(verb)
             LookVerbButton(verb: LookVerb(
                 id: BoardCardActions.pressID(card.id, word.rawValue),
@@ -569,48 +566,19 @@ struct BoardCardView: View {
         }
     }
 
-    /// The tick box leading the card while its row is in select mode. Faint
-    /// and inert where the card could not join the selection
-    /// (`RowSelection.admits`).
-    private func rowTick(_ row: BoardColumn) -> some View {
-        let ticked = facts.ticked
-        let admitted = facts.tickAdmitted
-        return Button {
-            state.toggleRowSelection(card, chrome: chrome)
-        } label: {
-            Image(systemName: ticked ? "checkmark.square" : "square")
-                .lookFont(.detail, .semibold)
-                .foregroundStyle(ticked ? Look.accent : Look.muted)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!admitted)
-        .clickable(admitted)
-        // Backlog's batch verb starts sessions; Prep's refines.
-        .accessibilityLabel(row == .backlog ? "Select for batch start"
-                                            : "Select for batch refine")
-        .accessibilityValue(ticked ? "selected" : "not selected")
-        .accessibilityHint(!admitted ? "This card cannot join this batch"
-                           : row == .backlog ? "Ticks this card to start with the others"
-                           : "Ticks this card to refine with the others")
-    }
-
     // MARK: - Presses
 
     private func open() {
         state.disarm()
+        state.pick.choose(card.id)
         state.openEditor(card, client: client)
     }
 
-    /// A click on the card opens its window. In select mode a line, or a
-    /// tile whose card may be ticked, is the tick.
-    private func pressCard(line: Bool = false) {
+    /// A click opens the card's window and leaves the keyboard on it. With ⌘ or
+    /// ⇧, or where the column draws tick boxes, it picks the card.
+    private func pressCard() {
         state.disarm()
-        if facts.selectingRow != nil {
-            if facts.tickAdmitted { state.toggleRowSelection(card, chrome: chrome) }
-            return
-        }
-        open()
+        if !state.picks(card.id, NSEvent.modifierFlags) { open() }
     }
 
     /// The label rule, pure so a test can hold it. `""` for the tool is the
@@ -645,6 +613,25 @@ struct BoardCardView: View {
         }
         if !effort.isEmpty { label += " · " + effort }
         return label
+    }
+}
+
+/// The box that picks a card for a step with others.
+struct BoardTickBox: View {
+    let ticked: Bool
+    let press: () -> Void
+
+    var body: some View {
+        Button(action: press) {
+            Image(systemName: ticked ? "checkmark.square.fill" : "square")
+                .lookFont(.detail, .semibold)
+                .foregroundStyle(ticked ? Look.accent : Look.muted)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickable()
+        .accessibilityLabel("Pick this card")
+        .accessibilityValue(ticked ? "selected" : "not selected")
     }
 }
 
@@ -710,7 +697,7 @@ private struct CardSpoken: ViewModifier {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { open() }
             .accessibilityActions {
-                BoardCardMenuItems(card: card, actions: actions, via: .menu)
+                BoardCardMenuItems(card: card, actions: actions, via: .menu, keys: false)
             }
     }
 }
@@ -735,6 +722,8 @@ struct BoardCardMenuItems: View {
     let card: BoardCard
     let actions: BoardCardActions
     let via: CardVia
+    /// Whether each entry names its key; the spoken actions do not.
+    var keys = true
 
     var body: some View {
         ForEach(actions.menu(card)) { entry in
@@ -766,10 +755,17 @@ struct BoardCardMenuItems: View {
     @ViewBuilder
     private func label(_ entry: BoardCardMenu.Entry) -> some View {
         if let symbol = entry.symbol {
-            Label(entry.title, systemImage: symbol)
+            Label { words(entry) } icon: { Image(systemName: symbol) }
         } else {
-            Text(entry.title)
+            words(entry)
         }
+    }
+
+    /// The key is drawn as words, never bound: a list that is closed must
+    /// answer no key.
+    private func words(_ entry: BoardCardMenu.Entry) -> Text {
+        guard keys, let key = entry.key else { return Text(entry.title) }
+        return Text(entry.title) + Text("   " + key).foregroundStyle(.secondary)
     }
 
     private func press(_ entry: BoardCardMenu.Entry) {

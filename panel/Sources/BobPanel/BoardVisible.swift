@@ -28,6 +28,9 @@ struct BoardVisible: Equatable {
     /// the number the Done heading should say.
     var narrowed = false
 
+    /// How many cards the whole board shows.
+    var total: Int { byColumn.values.reduce(0) { $0 + $1.count } }
+
     /// One row's cards; empty for a row with none.
     func cards(_ column: BoardColumn) -> [BoardCard] {
         byColumn[column] ?? []
@@ -77,7 +80,7 @@ struct BoardVisible: Equatable {
                         waiting: Set<String> = []) -> BoardVisible {
         var out = BoardVisible()
         out.narrowed = !state.projectFilter.isEmpty
-            || !state.facets.isEmpty
+            || !state.facets.isEmpty || !state.goalFilter.isEmpty
             || !state.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // A card that reached the remote has moved on to Live
         // (`board.live.off_done`): Done's rows leave it out.
@@ -207,6 +210,7 @@ struct BoardVisible: Equatable {
             let waiting: Set<String>
             let projectFilter: Set<String>
             let facets: BoardFacets.Selection
+            let goal: String
             let query: String
         }
 
@@ -217,12 +221,13 @@ struct BoardVisible: Equatable {
             let waits = waiting(board, rows: rows, known: state.waitingCards)
             state.waitingCards = waits
             let now = Inputs(board: board, waiting: waits, projectFilter: state.projectFilter,
-                             facets: state.facets, query: state.query)
+                             facets: state.facets, goal: state.goalFilter,
+                             query: state.query)
             guard now != inputs || (heldBack && !hold) else { return }
             var next = BoardVisible.compute(board: board, state: state, waiting: waits)
             heldBack = false
             if hold, let was = inputs, was.projectFilter == now.projectFilter,
-               was.facets == now.facets, was.query == now.query {
+               was.facets == now.facets, was.goal == now.goal, was.query == now.query {
                 for (column, cards) in next.byColumn where column != .queue {
                     let live = cards.map(\.id)
                     let kept = BoardStageRule.steady(live, held: value.cards(column).map(\.id))
@@ -235,5 +240,52 @@ struct BoardVisible: Equatable {
             inputs = now
             value = next
         }
+    }
+}
+
+/// How one row stands: what waits for the person, one band per goal, then its
+/// epics and the loose cards. The tiles and the arrow keys read the same one.
+struct BoardRowPlan {
+    var first: [String] = []
+    var bands: [(goal: String, ids: [String])] = []
+    var sections: [BoardEpics.Section] = []
+
+    init(_ cards: [BoardCard], waiting: Set<String>, epicIds: Set<String>, grouped: Bool) {
+        first = cards.map(\.id).filter(waiting.contains)
+        let rest = cards.filter { !waiting.contains($0.id) }
+        bands = BoardAutopilot.split(rest.map {
+            BoardAutopilot.Member(id: $0.id, kind: $0.kind, goalId: $0.goalId)
+        }).bands
+        let inBands = Set(bands.flatMap(\.ids))
+        let own = rest.filter { !inBands.contains($0.id) }
+        sections = grouped
+            ? BoardEpics.sections(own.map {
+                BoardEpics.Member(id: $0.id, epic: $0.epicId, rank: BoardEpics.rank($0.epicRank))
+            }, known: epicIds)
+            : [.loose(own.map(\.id))]
+    }
+
+    /// Whether the loose cards stand under a heading of their own.
+    var looseHeaded: Bool { !bands.isEmpty || BoardEpics.hasEpics(sections) }
+
+    /// The cards with a tile, top first: a folded group's have none.
+    func drawn(column: BoardColumn, folds: Set<String>, searching: Bool) -> [String] {
+        func folded(_ key: String) -> Bool {
+            BoardEpics.drawnFolded(key, folds: folds, searching: searching)
+        }
+        var out = first
+        for band in bands
+        where !folded(BoardAutopilot.foldKey(goal: band.goal, row: column.rawValue)) {
+            out += band.ids
+        }
+        for section in sections {
+            switch section {
+            case .loose(let ids):
+                if !looseHeaded || !folded(BoardEpics.looseKey(column.rawValue)) { out += ids }
+            case .epic(let id, let ids):
+                if !folded(id) { out += ids }
+            }
+        }
+        return out
     }
 }

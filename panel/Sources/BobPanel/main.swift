@@ -1033,6 +1033,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                 window: { [weak self] in self?.panel },
                                 show: { [weak self] in self?.show(x: nil, y: nil) })
         windowMenus = menus
+        let card = { [weak self] () -> (BoardCard, BoardCardActions)? in
+            guard let self, RailLayout.boardOnShow(self.windowNav.spot),
+                  let card = self.boardState.chosenCard(in: self.client.snapshot.board)
+            else { return nil }
+            return (card, BoardCardActions(state: self.boardState, client: self.client))
+        }
+        menus.card.entries = { card().map { $0.1.menu($0.0) } ?? [] }
+        menus.card.press = { act in
+            if let (card, actions) = card() { actions.perform(act, card, via: .menu) }
+        }
 
         let appMenu = NSMenu()
         appMenu.addItem(NSMenuItem(

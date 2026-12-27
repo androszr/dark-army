@@ -458,12 +458,11 @@ Backlog, Done; `board_refine_batch`, `board_start_batch`,
 **The phone's Board shows one stage at a time**, a card swiping
 both ways: `docs/phone-contract.md`.
 
-**The Mac board's ticks outlive looking away too**: a
-search, a project change or a fold keeps select mode and its ticks, the
-batch button counts every ticked card drawn or not, and a tick never
-moves a tile (`BoardTileFacts`, `BoardVisible.rowTileCap`).
+**The Mac board's picked cards outlive looking away too**: a search, a
+project change or a fold keeps them; the bar counts and sends only those on
+screen (`docs/panel-window-contract.md`, *Searching and picking cards*).
 
-**Each card shows who added it, and the board has a Filter beside its search** (13 Dec 2026): "Added by …" on the card window and `FILTER` with chips on the Mac; `docs/card-sources.md`.
+**Each card shows who added it, and the board's search holds its filters** (13 Dec 2026): "Added by …" on the card window and labels in the search field on the Mac; `docs/card-sources.md`.
 
 **Typing and dragging publish nothing on `BoardState`** (14 Nov 2026): `CardEditorState` and `BoardDragState` hold the draft and the hover (`BoardScrollRedrawTests`).
 

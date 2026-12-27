@@ -85,7 +85,8 @@ def triage_probe(tmp_path_factory) -> dict:
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
     intent += "\n" + "\n".join(
         _read(PANEL / name).replace("import Foundation", "")
-        for name in ("WindowPlace.swift", "WindowCommands.swift"))
+        for name in ("WindowPlace.swift", "WindowCommands.swift",
+                     "BoardPick.swift", "BoardKeys.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = (
@@ -332,7 +333,8 @@ def test_the_focused_control_verdict_by_running_it(tmp_path):
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
     intent += "\n" + "\n".join(
         _read(PANEL / name).replace("import Foundation", "")
-        for name in ("WindowPlace.swift", "WindowCommands.swift"))
+        for name in ("WindowPlace.swift", "WindowCommands.swift",
+                     "BoardPick.swift", "BoardKeys.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = (
@@ -425,7 +427,8 @@ def test_an_arrow_ends_the_focused_controls_claim(tmp_path):
     intent = _block(_read(TRIAGE), "enum TriageIntent: Equatable {")
     intent += "\n" + "\n".join(
         _read(PANEL / name).replace("import Foundation", "")
-        for name in ("WindowPlace.swift", "WindowCommands.swift"))
+        for name in ("WindowPlace.swift", "WindowCommands.swift",
+                     "BoardPick.swift", "BoardKeys.swift"))
     verbs = _block(_read(VERBS), "enum Verbs {")
     keys = _read(TRIAGE_KEYS).replace("import Foundation", "")
     harness = ("for c in CommandLine.arguments.dropFirst() {\n"

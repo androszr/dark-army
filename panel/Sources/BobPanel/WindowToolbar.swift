@@ -6,7 +6,6 @@ struct PlaceBar {
     var title: String
     var detail: String = ""
     var search: Search = .find
-    var tokens: [LookSearchToken] = []
     var segments: [(id: String, title: String)] = []
     var segment: Binding<String>? = nil
     var buttons: [LookBarButton] = []
@@ -104,6 +103,8 @@ struct WindowToolbar: View {
     let list: () -> AnyView
 
     @State private var limitsShown = false
+    /// The board's search as a pop-up, where the bar has no room for a field.
+    @State private var boardSearchShown = false
     @State private var moreShown = false
     @State private var width: CGFloat = 0
 
@@ -150,7 +151,7 @@ struct WindowToolbar: View {
     var body: some View {
         HStack(spacing: 0) {
             navButtons
-            LookToolbar(title: bar.title, detail: bar.detail.isEmpty ? nil : bar.detail,
+            LookToolbar(title: bar.title, detail: detail.isEmpty ? nil : detail,
                         after: bar.freshness.map {
                             AnyView(PlaceFreshness(readAt: $0.readAt, loading: $0.loading,
                                                    failed: $0.failed))
@@ -165,6 +166,14 @@ struct WindowToolbar: View {
                 if !bar.buttons.isEmpty { LookBarGroup(bar.buttons) }
                 LookBarGroup(tools)
                     .popover(isPresented: $moreShown, arrowEdge: .bottom) { moreList }
+                    .background {
+                        Color.clear.popover(isPresented: $boardSearchShown, arrowEdge: .bottom) {
+                            BoardSearchField(client: client, board: board, needs: needs,
+                                             startsTyping: true, onFocus: onSearchFocus)
+                                .frame(width: 340)
+                                .padding(12)
+                        }
+                    }
             }
         }
         // Measured on what is offered, not on what the row asks for, so a
@@ -173,11 +182,26 @@ struct WindowToolbar: View {
         .frame(height: Look.Size.toolbar)
         .background(WindowDragArea())
         .onChange(of: compact, initial: true) { _, now in onCompact(now) }
+        .onChange(of: searchRequest) { _, _ in
+            if compact, searchesBoard { boardSearchShown = true }
+        }
         .onGeometryChange(for: Bool.self) { proxy in
             proxy.size.width < WindowLayout.compactToolbarBelow
         } action: { narrow in
             width = narrow ? 1 : WindowLayout.compactToolbarBelow
         }
+    }
+
+    private var searchesBoard: Bool {
+        if case .board = bar.search { return true }
+        return false
+    }
+
+    /// The page's line; how many cards match while the board is searched.
+    private var detail: String {
+        guard searchesBoard else { return bar.detail }
+        return BoardSearchTokens.matchLine(board.matchCount, narrowed: board.searching)
+            ?? bar.detail
     }
 
     private var navButtons: some View {
@@ -250,11 +274,10 @@ struct WindowToolbar: View {
     private var search: some View {
         switch bar.search {
         case .board:
-            LookSearchField(prompt: "Search cards", text: $board.query,
-                            tokens: .constant(bar.tokens),
-                            key: WindowCommands.glyph(.searchView),
-                            focusRequest: searchRequest, onFocus: onSearchFocus)
-                .frame(minWidth: Self.searchFloor, maxWidth: 240)
+            BoardSearchField(client: client, board: board, needs: needs,
+                             focusRequest: searchRequest, onFocus: onSearchFocus)
+                .frame(minWidth: Self.searchFloor,
+                       maxWidth: board.searching || !board.projectFilter.isEmpty ? 420 : 240)
         case .page(let page):
             PageSearchField(page: page, focusRequest: searchRequest, onFocus: onSearchFocus)
                 .frame(minWidth: Self.searchFloor, maxWidth: 240)
@@ -315,7 +338,12 @@ struct WindowToolbar: View {
 
     private var tools: [LookBarButton] {
         var out: [LookBarButton] = []
-        if compact {
+        if compact, searchesBoard {
+            out.append(LookBarButton(id: "search", symbol: "magnifyingglass",
+                                     label: "Search cards — \(WindowCommands.glyph(.searchView))",
+                                     isOn: board.searching,
+                                     action: { boardSearchShown = true }))
+        } else if compact {
             out.append(LookBarButton(id: "search", symbol: "magnifyingglass",
                                      label: "Find Anything — \(WindowCommands.glyph(.find))",
                                      action: onFind))

@@ -12,6 +12,30 @@ extension AppDelegate {
         askUp && (boardOnShow || inPopover)
     }
 
+    /// What has the keyboard, as the board's keys ask it. A sheet, another
+    /// window and a focused terminal were all handed their key above.
+    func boardContext(_ event: NSEvent) -> BoardKeys.Context {
+        let window = event.window ?? NSApp.keyWindow
+        return BoardKeys.Context(
+            boardShown: windowNav.spot.place == .board,
+            agentOpen: windowNav.spot.agent != nil,
+            field: keys.editing || DictationFocus.isEditing(window),
+            terminal: keys.terminalFocused || TerminalFocus.holdsCaret(window),
+            sheet: panel?.attachedSheet != nil,
+            question: boardState.cardAsk != nil,
+            popup: keys.listOpen || windowNav.commandState.pageCovered
+                || BoardMenuWatch.shared.open,
+            otherWindow: window != nil && window !== panel)
+    }
+
+    /// ⌘↩ on the Board is a key of the board: once a press, and only while
+    /// it has a button to press.
+    private func boardLets(_ command: WindowCommand, _ event: NSEvent) -> Bool {
+        guard command == .mainPress, RailLayout.boardOnShow(windowNav.spot) else { return true }
+        return !event.isARepeat && BoardKeys.takes(boardContext(event))
+            && BoardPickActions(state: boardState, client: client).mainPress != nil
+    }
+
     func installKeyMonitor() {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -238,7 +262,8 @@ extension AppDelegate {
                 if !WindowCommands.pageKeys.contains(command)
                     || (!self.keys.editing
                         && !DictationFocus.isEditing(event.window ?? NSApp.keyWindow)
-                        && self.windowNav.commandState.enabled(command)) {
+                        && self.windowNav.commandState.enabled(command)
+                        && self.boardLets(command, event)) {
                     self.keys.send(.window(command))
                     return nil
                 }
@@ -309,13 +334,14 @@ extension AppDelegate {
                 // text box is given up first, then the list under the coral
                 // label, the floating Chief column, an open report, the open
                 // agent and the drill; then Back. It never hides the window.
+                let onBoard = RailLayout.boardOnShow(self.windowNav.spot)
                 switch RailLayout.escapeRung(editing: self.keys.editing,
-                                             filterActive: self.keys.filterActive
-                                                 || RailLayout.boardSearchOnShow(
-                                                    spot: self.windowNav.spot,
-                                                    query: self.boardState.query),
+                                             filterActive: self.keys.filterActive,
                                              listOpen: self.keys.listOpen,
                                              columnOpen: self.windowNav.column.overlayOpen,
+                                             boardLook: onBoard && self.boardState.look != nil,
+                                             boardSearching: onBoard && self.boardState.searching,
+                                             boardPicked: onBoard && !self.boardState.pick.isEmpty,
                                              detailOpen: self.keys.detailOpen,
                                              drilledIn: self.keys.drilledIn) {
                 case .endEditing:
@@ -323,12 +349,20 @@ extension AppDelegate {
                     // filter is a thing you back out of even when the field
                     // no longer has focus. A focused reply field's caret
                     // lives inside `ReplyBar`, so it is resigned here too.
+                    if onBoard, self.boardState.searchFocused { self.boardState.clearWords() }
                     self.keys.escapeText()
                     self.panel?.makeFirstResponder(nil)
                 case .closeList:
                     self.keys.send(.closeList)
                 case .closeColumn:
                     self.windowNav.column.overlayOpen = false
+                case .closeLook:
+                    self.boardState.look = nil
+                case .clearSearch:
+                    self.boardState.clearSearch()
+                case .clearChoice:
+                    self.boardState.pick.clear()
+                    self.boardState.pickRefusal = ""
                 case .deselect:
                     self.keys.send(.deselect)
                 case .popDrill:
@@ -336,6 +370,28 @@ extension AppDelegate {
                 case .back:
                     self.keys.send(.leavePlace)
                 }
+                return nil
+            }
+            // **The board's own keys** (`BoardKeys`, the one table), before
+            // the agents' arrows and letters. A control Tabbed onto keeps
+            // Return and Space, as below.
+            let flags = event.modifierFlags
+            if let action = BoardKeys.action(
+                keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                command: flags.contains(.command), option: flags.contains(.option),
+                control: flags.contains(.control), shift: flags.contains(.shift),
+                repeats: event.isARepeat),
+               BoardKeys.takes(self.boardContext(event)),
+               modified || !TriageKeys.handsToControl(
+                keyCode: event.keyCode, characters: event.charactersIgnoringModifiers,
+                controlFocused: FocusedControls.shared.holdsFocus) {
+                // The choice and the keyboard focus are never two cards.
+                if TriageKeys.endsControlFocus(keyCode: event.keyCode) {
+                    FocusedControls.shared.clear()
+                    self.panel?.makeFirstResponder(nil)
+                }
+                PanelUsage.shared.boardKey(action)
+                self.boardState.keyPresses.send(action)
                 return nil
             }
             // **Tab is AppKit's**: a plain Tab or ⇧Tab walks the keyboard

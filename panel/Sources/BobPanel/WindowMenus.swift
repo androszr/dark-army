@@ -15,6 +15,8 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// Who has the keys; a test stands in for AppKit.
     var keyWindow: () -> NSWindow? = { NSApp.keyWindow }
     private var watching: [AnyCancellable] = []
+    /// File ▸ Card.
+    let card = CardMenu()
 
     init(nav: WindowNav, keys: KeyRouter, window: @escaping () -> NSWindow?,
          show: @escaping () -> Void) {
@@ -70,6 +72,9 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
     func fileMenu() -> NSMenu {
         let menu = make("File")
         add(.newCard, to: menu)
+        menu.addItem(card.item { [weak self] in
+            self.map { !$0.otherWindowIsKey && !$0.sheetUp } ?? false
+        })
         add(.newTerminal, to: menu)
         add(.closeTerminal, to: menu)
         menu.addItem(.separator())
@@ -220,5 +225,100 @@ final class WindowMenus: NSObject, NSMenuDelegate, NSMenuItemValidation {
         if window()?.isVisible != true { show() }
         nav.noteAsked()
         keys.send(.window(command), fromMenu: true)
+    }
+}
+
+/// File ▸ Card: the chosen card's own list, built as the menu opens.
+/// **It answers no key while it is closed**: the board's keys are the
+/// monitor's (`BoardKeys`), which knows whether somebody is typing, and an
+/// item left with its key would fire over a field or a terminal.
+@MainActor
+final class CardMenu: NSObject, NSMenuDelegate {
+    static let none = "Choose a card first"
+
+    /// The chosen card's list, or nothing.
+    var entries: () -> [BoardCardMenu.Entry] = { [] }
+    var press: (BoardCardMenu.Act) -> Void = { _ in }
+    private var allowed: () -> Bool = { true }
+    private let menu = NSMenu(title: "Card")
+    private var acts: [BoardCardMenu.Act] = []
+
+    func item(allowed: @escaping () -> Bool) -> NSMenuItem {
+        self.allowed = allowed
+        menu.delegate = self
+        menu.autoenablesItems = false
+        fill([])
+        let item = NSMenuItem(title: "Card", action: nil, keyEquivalent: "")
+        item.submenu = menu
+        return item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) { fill(allowed() ? entries() : []) }
+
+    func menuDidClose(_ menu: NSMenu) { Self.dropKeys(menu) }
+
+    func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent,
+                              target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+                              action: UnsafeMutablePointer<Selector?>) -> Bool { false }
+
+    private static func dropKeys(_ menu: NSMenu) {
+        for item in menu.items {
+            item.keyEquivalent = ""
+            if let inner = item.submenu { dropKeys(inner) }
+        }
+    }
+
+    private func fill(_ entries: [BoardCardMenu.Entry]) {
+        menu.removeAllItems()
+        acts = []
+        guard !entries.isEmpty else {
+            let line = NSMenuItem(title: Self.none, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+            return
+        }
+        add(entries, to: menu)
+    }
+
+    private func add(_ entries: [BoardCardMenu.Entry], to menu: NSMenu) {
+        for entry in entries {
+            let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
+            if !entry.children.isEmpty {
+                let inner = NSMenu(title: entry.title)
+                inner.autoenablesItems = false
+                add(entry.children, to: inner)
+                item.submenu = inner
+            } else if let act = entry.act {
+                item.action = #selector(pressed(_:))
+                item.target = self
+                item.tag = acts.count
+                acts.append(act)
+                item.state = entry.ticked ? .on : .off
+                Self.key(entry.key, on: item)
+            }
+            menu.addItem(item)
+        }
+    }
+
+    /// The table's key, as AppKit writes it.
+    private static func key(_ glyph: String?, on item: NSMenuItem) {
+        guard let key = BoardKeys.table.first(where: { $0.glyph == glyph }),
+              let code = key.keyCodes.min() else { return }
+        let characters: [UInt16: Int] = [
+            123: NSLeftArrowFunctionKey, 124: NSRightArrowFunctionKey,
+            125: NSDownArrowFunctionKey, 126: NSUpArrowFunctionKey,
+            36: 13, 49: 32, 51: 8,
+        ]
+        item.keyEquivalent = key.character
+            ?? characters[code].flatMap(UnicodeScalar.init).map(String.init) ?? ""
+        var mask: NSEvent.ModifierFlags = []
+        if key.command { mask.insert(.command) }
+        if key.option { mask.insert(.option) }
+        item.keyEquivalentModifierMask = mask
+    }
+
+    @objc private func pressed(_ sender: NSMenuItem) {
+        guard acts.indices.contains(sender.tag) else { return }
+        press(acts[sender.tag])
     }
 }

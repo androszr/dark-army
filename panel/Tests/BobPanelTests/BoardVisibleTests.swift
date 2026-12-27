@@ -122,11 +122,11 @@ final class BoardVisibleTests: XCTestCase {
     /// card being read off the screen on every tick (28 Sep 2026).
     func testTickingNeverReordersTheSelectingRow() {
         let state = openState()
-        state.enterRowSelection(.backlog)
-        state.rowSelection = ["b3", "b2"]
+        state.pick.column = "backlog"
+        state.pick.ticked = ["b3", "b2"]
         let visible = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(visible.cards(.backlog).map(\.id), ["b1", "b2", "b3"])
-        state.exitRowSelection()
+        state.pick.clear()
         let plain = BoardVisible.compute(board: board, state: state)
         XCTAssertEqual(plain.cards(.backlog).map(\.id), ["b1", "b2", "b3"])
     }
@@ -139,8 +139,8 @@ final class BoardVisibleTests: XCTestCase {
         slot.refresh(board: board, state: state)
         XCTAssertEqual(slot.value.cards(.backlog).count, 3)
         slot.value = BoardVisible()                     // a sentinel
-        state.enterRowSelection(.backlog)
-        state.rowSelection = ["b1"]
+        state.pick.column = "backlog"
+        state.pick.ticked = ["b1"]
         state.armed = "b2"
         slot.refresh(board: board, state: state)
         XCTAssertFalse(slot.value.anyVisible, "nothing the pass reads changed")
