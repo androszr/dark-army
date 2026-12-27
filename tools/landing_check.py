@@ -873,7 +873,8 @@ def over_budget(root: Path, env: dict, runner, rule: str = "HEAD^1",
     """The test budget's own gate (`docs/test-budget.md`): a gate and no
     test, so never run again and never carried over. `rule` is the commit
     whose copy of the tool judges. It reads the tests' source, so it runs under
-    the host's own Python: an older one cannot read newer syntax."""
+    the main checkout's Python: an older one cannot read newer syntax, and one in
+    the card's own folder is the card's to swap."""
     try:
         tool = budget_tool(root, rule)
     except (OSError, subprocess.SubprocessError) as error:
@@ -881,8 +882,7 @@ def over_budget(root: Path, env: dict, runner, rule: str = "HEAD^1",
         return True
     if tool is None:
         return False
-    venv = venv_of(root, main_root)
-    python = venv / "bin/python" if venv else None
+    python = Path(main_root, "host/.venv/bin/python") if main_root else None
     print("merge check: test budget", flush=True)
     with tempfile.TemporaryDirectory(prefix="dark-army-budget-") as held:
         script = Path(held, "suite_budget.py")

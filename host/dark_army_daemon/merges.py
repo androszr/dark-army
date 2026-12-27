@@ -258,11 +258,13 @@ TEST_LIMIT_ORDERS = (
     "tests. Only where the work cannot do with fewer, run `ask-raise` and give "
     "the line it prints in your answer: the Chief Agent asks the person with "
     "it.")
-_LIMIT_OWED_RE = re.compile(r"^(?:merge check: )?test budget: (\w+) is over: "
-                            r"still owes (\d+) tests and (\d+\.\d+) s$", re.M)
+#: A test can print such a line too, so only these shapes reach a person.
+_LIMIT_OWED_RE = re.compile(
+    r"^(?:merge check: )?test budget: (host|panel|phone|other) is over: "
+    r"still owes ([0-9]{1,6}) tests and ([0-9]{1,6}\.[0-9]{1,2}) s$", re.M)
 LIMIT_PARTS = {"host": "the main part", "panel": "the Mac window",
                "phone": "the iPhone", "other": "the helper scripts"}
-_FAILED_CHECK_RE = re.compile(r"^merge check: ([A-Za-z0-9_.-]+) failed\b", re.M)
+_FAILED_CHECK_RE = re.compile(r"^merge check: ([A-Za-z0-9_.-]{1,40}) failed\b", re.M)
 #: The fix helper is in the folder / is not.
 HELPER_AT_WORK_SUFFIX = " An assistant is working on it in the card's folder."
 #: Another session (not Dark Army's Fix assistant) holds the folder open.

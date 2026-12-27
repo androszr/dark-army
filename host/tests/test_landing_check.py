@@ -932,10 +932,12 @@ def test_the_limits_go_first_by_the_main_lines_own_rule(
     assert ran[0][0] == sys.executable
     monkeypatch.setattr(lc, "_git_out", lambda *a: (_ for _ in ()).throw(OSError()))
     assert lc.over_budget(tree, env, runner) and len(ran) == 1  # git failed
-    venv = tree.parent / "py"  # the host's own Python, where there is one
-    (venv / "bin").mkdir(parents=True)
-    (venv / "bin/python").symlink_to(sys.executable)
-    monkeypatch.setattr(lc, "venv_of", lambda *a: venv)
-    monkeypatch.setattr(lc, "budget_tool", lambda *a: "")
-    assert not lc.over_budget(tree, env, runner)
-    assert ran[-1][0] == str(venv / "bin/python")
+    monkeypatch.setattr(lc, "budget_tool", lambda *a: "raise SystemExit(1)")
+    for home in (tree, tree.parent / "main"):  # the card's own Python, and main's
+        bin_ = home / "host/.venv/bin"
+        bin_.mkdir(parents=True, exist_ok=True)
+        for name in ("python", "pytest"):
+            (bin_ / name).write_text("#!/bin/sh\nexit 0\n")
+            (bin_ / name).chmod(0o755)
+    assert lc.over_budget(tree, env, runner)  # no say for the card's
+    assert not lc.over_budget(tree, env, runner, main_root=str(tree.parent / "main"))

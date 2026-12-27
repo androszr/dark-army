@@ -116,7 +116,7 @@ one by its class. Any other is printed as a warning and priced at the ratchet.
   again, never carried over from an earlier check. The first parent's own copy
   of the tool judges, so a change to the rule holds from the next merge on, and
   a change that edits the rule is named in the output for the reviewer. It runs
-  under the host venv's Python where there is one. A card over the limit says so
+  under the main checkout's Python, never the card folder's own. A card over the limit says so
   in its own sentence, and whoever repairs it is told what it owes and how
   (`merges.red_notes`). Not so
   `landing_check.py` and `train_blame.py`, which run as the merge commit has them: an edit

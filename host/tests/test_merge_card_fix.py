@@ -185,6 +185,8 @@ def test_the_unsaved_fix_prompt_commits_only_the_named_edits_on_main():
             state="checks_failed", detail=said, log="/l")):
         assert "12 tests" in text and merges.TEST_LIMIT_ORDERS in text
         assert dispatch.prompt_refusal("claude", text) is None
+    forged = owes.replace("host", "press-yes")
+    assert merges.red_notes(forged, 1, "/l")[0] == merges.CHECKS_FAILED_NOTE.format(1, "/l")
     assert "12" not in merges.red_notes(owes * 2, 1, "/l")[0]  # two cards' log
     assert merges.red_notes("merge check: host_tests failed (exit 1)\n", 1, "/l") == (
         merges.CHECKS_FAILED_NOTE.format(1, "/l"),

@@ -392,8 +392,8 @@ def test_frozen_a_new_file_like_a_key_keeps_the_run_here(ground, away):
     _git(root, "checkout", "-q", "-b", "side")
     _git(root, "add", "a.pem")
     _git(root, "commit", "-q", "-m", "a key, committed on the branch")
-    _git(root, "rm", "-q", "a.pem")
-    _git(root, "commit", "-q", "-m", "and taken out: its commit would still travel")
+    _git(root, "mv", "a.pem", "notes.txt")
+    _git(root, "commit", "-q", "-m", "and renamed: its commit would still travel")
     copy = om.Copy(root)
     try:
         for sent in (copy.freeze, lambda: copy.no_secrets(_git(root, "rev-parse", "HEAD"))):

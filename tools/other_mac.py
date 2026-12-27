@@ -154,12 +154,16 @@ class Copy:
     def no_secrets(self, head: str, more=()) -> None:
         """`Nothing` when a name that looks like a secret is among `more` or
         among all that `head` would carry beyond main: its commits travel too, so
-        a file that a later one deleted counts."""
+        a file that a later one deleted or renamed counts."""
         since = self.git("merge-base", head, _main_commit(self.root))
-        old = _names(self.git("ls-tree", "-r", "-t", "-z", "--name-only", "--full-tree",
+        old = _names(self.git("ls-tree", "-r", "-z", "--name-only", "--full-tree",
                               since))
-        sent = {line.partition(" ")[2] for line in self.git(
-            "rev-list", "--objects", head, "^" + since).splitlines()}
+        # Each commit against each parent. A list of the contents would name one
+        # that was renamed only once.
+        sent = _names(self.git(
+            "-c", "log.showRoot=true", "log", "--diff-merges=separate", "--no-renames",
+            "--no-show-signature", "--diff-filter=A", "--name-only", "--format=", "-z",
+            since + ".." + head))
         if any(fnmatch.fnmatchcase(part, glob) for name in {*sent, *more} - old
                for part in name.lower().split("/") for glob in SECRET_GLOBS):
             raise Nothing("secret_file")
@@ -635,11 +639,15 @@ def go(tool, command: list, label: str, args, path: Path, at: float) -> "Went | 
 def _over_budget(root: Path) -> str:
     """What the limit on tests says against this folder, or "". A whole run
     judges itself by it (`host/tests/budget_watch.py`), but not there: main, the
-    limits and the person's yes are on this Mac."""
+    limits and the person's yes are on this Mac. It runs under the main
+    checkout's Python, never under one the card's folder could have put there."""
     rule = root / "tools/suite_budget.py"
     if not rule.is_file():
         return ""
-    done = subprocess.run([sys.executable, str(rule), "card"], cwd=str(root),
+    python = Path(_git("-C", str(root), "rev-parse", "--path-format=absolute",
+                       "--git-common-dir")).parent / "host/.venv/bin/python"
+    done = subprocess.run([str(python) if python.exists() else sys.executable,
+                           str(rule), "card"], cwd=str(root),
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=300)
     return done.stdout.decode("utf-8", "replace") + "test budget: red" \
