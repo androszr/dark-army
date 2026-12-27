@@ -292,7 +292,8 @@ each role loads and proves every relocated paragraph still has a home;
 ## Key Constraints
 
 - **Notification limit**: 8 at once (oldest dropped).
-- **Cast art**: two trees (`docs/menubar-strip-contract.md`).
+- **Cast art**: two trees, stated under *Cast Pipeline* and
+  `docs/menubar-strip-contract.md`; never in `host/setup.py`'s resource list.
 
 ## How a request becomes work
 
