@@ -1021,6 +1021,9 @@ struct PanelView: View {
         .onReceive(MissionTabChoice.shared.$flipped) { leadFlipped = $0 }
         .onReceive(MissionTabChoice.shared.$selected) { id in
             leadSelected = id
+            // A tab closed meanwhile names no place, and is no main Lead.
+            guard id.isEmpty || client.snapshot.mission.tabs.contains(where: { $0.id == id })
+            else { return }
             if missionPlace(for: id) == .leads { lastLeadTab = id }
             if terminalsMission { nav.follow(missionPlace(for: id)) }
         }
@@ -1543,7 +1546,8 @@ struct PanelView: View {
             openChiefFromBanner(surface: "rail")
         case .leads:
             let chosen = MissionTabChoice.shared.selected
-            openMissionTab(missionPlace(for: chosen) == .leads ? chosen : "")
+            let listed = client.snapshot.mission.tabs.contains { $0.id == chosen }
+            openMissionTab(listed && missionPlace(for: chosen) == .leads ? chosen : "")
         case .delivery:
             PanelAnalytics.track("delivery_opened", ["surface": "palette"])
             if let tab = ProjectRailRules.deliveryTab(in: client.snapshot.mission) {
@@ -1636,6 +1640,40 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Whether the conversation an agent's place was showing has closed.
+    /// `MissionTabRules.selection` answers the main Lead then, whose words
+    /// and composer would stand under this one's name.
+    static func conversationClosed(at place: WindowPlace, chosen: String,
+                                   mission: MissionSection) -> Bool {
+        guard mission.available else { return false }
+        if !chosen.isEmpty, !mission.tabs.contains(where: { $0.id == chosen }) { return true }
+        switch place {
+        case .chief: return !ProjectRailRules.isChief(chosen, mission: mission)
+        case .delivery: return !ProjectRailRules.isDelivery(chosen, mission: mission)
+        case .support: return !ProjectRailRules.isSupport(chosen, mission: mission)
+        default: return false
+        }
+    }
+
+    /// Drawn in place of the conversation, so no composer is on screen.
+    private var closedConversation: some View {
+        let place = nav.spot.place
+        let lead = place == .leads
+        return VStack(spacing: 10) {
+            Text("This conversation has closed.")
+                .lookFont(.body)
+                .foregroundStyle(Look.muted)
+            Button(lead ? "Open the main Lead" : "Open \(place.title)") {
+                if lead { openMissionTab("") } else { goPlace(place) }
+            }
+            .buttonStyle(AlarmOutline(color: Theme.accent))
+            .clickable()
+            .reportsKeyboardFocus()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+    }
+
     /// Scout's place: his conversation and the Scouting list beside it.
     private var scoutPlace: some View {
         ScoutPlace(open: ProjectRailRules.isScout(leadSelected, mission: snapshot.mission),
@@ -1696,6 +1734,16 @@ struct PanelView: View {
             // The Agents page opens an abandoned one too.
             return agents.row(session: id) != nil
                 || agents.abandoned.contains { $0.sessionId == id }
+        }
+        nav.isOpen = { [client] place in
+            let mission = client.snapshot.mission
+            switch place {
+            case .chief: return ProjectRailRules.chiefTab(in: mission) != nil
+            case .delivery: return ProjectRailRules.deliveryTab(in: mission) != nil
+            case .support: return ProjectRailRules.supportTab(in: mission) != nil
+            // Scout's place has his list and says itself that he is closed.
+            default: return true
+            }
         }
         if nav.moves == 0 { openWhereItBelongs() }
         publishCommandState()
@@ -1957,6 +2005,10 @@ struct PanelView: View {
                               mission: {
                                   if nav.spot.place == .scout {
                                       scoutPlace
+                                  } else if Self.conversationClosed(
+                                      at: nav.spot.place, chosen: leadSelected,
+                                      mission: snapshot.mission) {
+                                      closedConversation
                                   } else {
                                       missionColumn
                                   }
@@ -2240,7 +2292,8 @@ struct PanelView: View {
             return isScout ? nil : ProjectRailRules.scoutTab(in: mission)?.id
         case .leads:
             guard isChief || isSupport || isDelivery || isScout else { return nil }
-            return mission.tabs.contains { $0.id == lastLead } ? lastLead : ""
+            // Closed meanwhile, it is said to be (`conversationClosed`).
+            return lastLead
         default:
             return nil
         }

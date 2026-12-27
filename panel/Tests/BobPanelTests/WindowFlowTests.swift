@@ -237,6 +237,29 @@ final class WindowFlowTests: XCTestCase {
                 defer { CensusProtocol.sessions = [] }
                 return self.clickOpen(one.name)
             }),
+            // Its row alone is on the fleet, stopped at a prompt.
+            ("the waiting list", .library, { one in
+                let kept = self.client.snapshot
+                var asking = kept
+                asking.board.cards = []
+                asking.board.mergeTrips = []
+                asking.notifications = []
+                asking.agents.waiting = []
+                asking.agents.sleeping = []
+                asking.agents.running = kept.agents.running.filter { $0.sessionId == one.session }
+                asking.permissions = [try DemoShotsTests.decode([
+                    "request_id": "ask-\(one.session)", "session_id": one.session,
+                    "tool_name": "Bash",
+                ], as: PermissionPrompt.self)]
+                self.client.snapshot = asking
+                self.window.settle(0.2)
+                self.press(.window(.nextWaiting))
+                self.client.snapshot = kept
+                return true
+            }),
+            ("the Map", .dashboard, { one in
+                self.window.press { $0.contains("\(one.name), ") && !$0.contains("of one core") }
+            }),
             ("a banner", .library, { one in self.focus.send(one.session); return true }),
             ("a link", .library, { one in requestShowSession(one.session); return true }),
             ("a jump to its terminal", .history, { one in
@@ -309,6 +332,34 @@ final class WindowFlowTests: XCTestCase {
         post(.panelShowSession, "s-gone", ["terminal": true])
         window.settle(0.3)
         XCTAssertEqual(nav.spot, WindowSpot(.library))
+
+        // A conversation closed meanwhile: Back skips its place…
+        func close(_ tab: String) {
+            client.snapshot.mission.tabs.removeAll { $0.id == tab }
+            window.settle(0.3)
+        }
+        let closed = "This conversation has closed."
+        requestShowSession("s-delivery")
+        window.settle(0.3)
+        nav.go(.history)
+        close("delivery")
+        press(.window(.back))
+        XCTAssertEqual(nav.spot, WindowSpot(.library))
+        // …or, on Lead Agents, says so and offers no other Lead's composer…
+        requestShowSession("s-charlie")
+        window.settle(0.3)
+        XCTAssertFalse(window.words().contains(closed))
+        nav.go(.history)
+        close("charlie")
+        press(.window(.back))
+        XCTAssertEqual(nav.spot, WindowSpot(.leads))
+        XCTAssertTrue(window.words().contains(closed))
+        // …and so does one that closes while it is on show.
+        requestShowSession("s-support")
+        window.settle(0.3)
+        close("support")
+        XCTAssertEqual(nav.spot, WindowSpot(.support))
+        XCTAssertTrue(window.words().contains(closed))
     }
 
     func testAMoveAskedForWhileAwayBeatsTheOpeningRule() throws {
