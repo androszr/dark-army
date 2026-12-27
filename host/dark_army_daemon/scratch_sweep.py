@@ -18,12 +18,13 @@ inside, and every check is re-run at the moment of deletion. What may go:
   (``scratchpad/`` in the older layout, ``tasks/``, ``started/``, ``images/``
   in both);
 - ``claude-<uid>/s/<digits>`` — the newer layout's scratchpad, tied to its
-  session by the ``environment`` attachment record in the session's own
-  transcript (``snapshot.scratchpadDirectory``), which the daemon's resolver
-  finds under any account. While a live Claude session is not *placed* that
-  way, no unclaimed numbered folder is touched. A session Claude Code still
-  lists as running, under any account, is owned even after Dark Army forgot
-  it; while a list cannot be read, no folder nobody's end named is touched;
+  session by the ``environment`` attachment record in the session's
+  transcripts (``snapshot.scratchpadDirectory``). Every transcript of a live
+  session, under every account, is read, and a folder any of them names is
+  its own. While a live Claude session is not *placed* that way, no numbered
+  folder is touched. A session Claude Code still lists as running, under any
+  account, is owned even after Dark Army forgot it; while a list or a
+  transcript folder cannot be read, nothing is touched;
 - ``/private/tmp/da-dd-*`` — loose DerivedData written straight into the
   shared temporary folder, which belongs to nobody.
 
@@ -67,6 +68,7 @@ from typing import Callable, Iterable, Optional
 import psutil
 
 from .session_registry import RegistryReading
+from .session_stats import TranscriptIndex
 
 logger = logging.getLogger("dark-army.scratch")
 
@@ -639,12 +641,14 @@ def _no_running() -> RegistryReading:
 
 @dataclass
 class _Claim:
-    """What one live session's transcript has said about its scratchpad."""
+    """What one transcript of one live session has said about its
+    scratchpad."""
     transcript: str
     offset: int = 0
     folder: Optional[Path] = None
     named: Optional[bool] = None    # None: no value yet; else is the last usable
     complete: bool = False          # the last read reached the end of the file
+    gone: bool = False              # no such file any more: no longer a record
 
 
 class ScratchSweeper:
@@ -659,7 +663,8 @@ class ScratchSweeper:
                  mono: Callable[[], float] = time.monotonic,
                  resolve: Callable[[str], str] = _unresolved,
                  needs_record: Callable[[str], bool] = _every_session,
-                 running: Callable[[], RegistryReading] = _no_running):
+                 running: Callable[[], RegistryReading] = _no_running,
+                 records: Optional[Callable] = None):
         self.roots = roots
         self._owner_alive = owner_alive
         self._held = held
@@ -668,6 +673,9 @@ class ScratchSweeper:
         self._resolve = resolve
         self._needs_record = needs_record
         self._running = running
+        # (sids, index) -> ({sid: every transcript}, complete); `resolve`'s one
+        # answer for a sweeper built without it.
+        self._records = records or self._resolved_records
         # The unplaced sessions the timer last logged.
         self._held_logged: frozenset = frozenset()
         # Why the timer last found the running-session lists incomplete.
@@ -675,9 +683,9 @@ class ScratchSweeper:
         self._lock = threading.Lock()
         self._pending: deque[_Ended] = deque(maxlen=MAX_PENDING)
         self._stop = threading.Event()
-        # sid -> the live sessions' own scratchpads, read incrementally so a
-        # long transcript is read once.
-        self._scratch_by_sid: dict[str, _Claim] = {}
+        # sid -> transcript -> the live sessions' own scratchpads, read
+        # incrementally so a long transcript is read once.
+        self._scratch_by_sid: dict[str, dict[str, _Claim]] = {}
         # path -> wall-clock time before which a young orphan is not re-walked.
         self._next_look: dict[str, float] = {}
         # path -> wall-clock time before which a candidate refused as held, or
@@ -812,12 +820,12 @@ class ScratchSweeper:
         real = os.path.realpath(folder)
         if real in protected:
             return "owner_alive"
-        # `sid` is empty only for an orphan: nobody's end named it, so it may
-        # be a running session's that a short list does not show.
-        if not sid and problem:
+        # Whether or not an ended session named it (`sid`), it may be a
+        # running session's too: one a short list or search does not show,
+        if problem:
             return "lists_unreadable"
-        # Or the folder of a session whose record was not found.
-        if not sid and _is_numbered(folder, self.roots) and self._unplaced(live, listed):
+        # or one whose record was not found.
+        if _is_numbered(folder, self.roots) and self._unplaced(live, listed):
             return "unplaced_owner"
         if s.forbidden:
             return "forbidden"
@@ -829,15 +837,25 @@ class ScratchSweeper:
             return "held"
         return None
 
-    def _protected(self, entries: list[_Ended], live: frozenset) -> frozenset:
+    def _protected(self, entries: list[_Ended], live: frozenset
+                   ) -> tuple[frozenset, str]:
         """Real paths of the folders of ended sessions whose own process is
-        still its harness: guard 5 holds for the folder at any quiet, so the
-        orphan step never takes one at 5 minutes."""
+        still its harness, named by any of its records: guard 5 holds for the
+        folder at any quiet, so the orphan step never takes one at 5 minutes.
+        And why the search may be short ("" when it is complete)."""
         out: set[str] = set()
-        for e in entries:
-            if e.sid not in live and self._alive(e):
-                out.update(os.path.realpath(f) for f in self._ended_folders(e))
-        return frozenset(out)
+        alive = [e for e in entries if e.sid not in live and self._alive(e)]
+        if not alive:
+            return frozenset(), ""
+        found, problem = self._find([e.sid for e in alive])
+        for e in alive:
+            out.update(os.path.realpath(f) for f in self._ended_folders(e))
+            for path in found.get(e.sid, ()):
+                value, _ = scratch_from_transcript(path)
+                owned = owned_folder(value, e.sid, self.roots) if value else None
+                if owned is not None:
+                    out.add(os.path.realpath(owned))
+        return frozenset(out), problem
 
     def _pass(self, entries: list[_Ended], keep: list[_Ended],
               live_ids, idle_seconds: float = IDLE_SECONDS,
@@ -853,15 +871,18 @@ class ScratchSweeper:
             logger.debug("Scratch: live ids unavailable; nothing removed", exc_info=True)
             keep.extend(entries)
             return []
-        self._log_lists(problem, press)
-        self._refresh_memo(live)
+        # One per pass: the searches before each delete check only what moved.
+        index = TranscriptIndex()
+        search_problem = self._refresh_memo(live, index=index)
         now = self._clock()
         settle_cutoff = now - SETTLE_SECONDS
         idle_cutoff = now - idle_seconds
         candidates: list[_Candidate] = []
         seen: set[str] = set()
         waiting: dict[str, list[Path]] = {}
-        protected = self._protected(entries, live)
+        protected, protected_problem = self._protected(entries, live)
+        problem = problem or search_problem or protected_problem
+        self._log_lists(problem, press)
 
         # Ended sessions first.
         for e in entries:
@@ -885,7 +906,8 @@ class ScratchSweeper:
                     continue
                 s = survey(folder, settle_cutoff, self._stop)
                 reason = self._verdict(folder, live, frozenset(), s,
-                                       settle_cutoff, e.sid, protected)
+                                       settle_cutoff, e.sid, protected,
+                                       problem, listed)
                 if reason == "forbidden":
                     # Logged once and let go: the idle sweep logs it at most
                     # every 12 hours after this.
@@ -960,10 +982,12 @@ class ScratchSweeper:
                 except Exception:
                     logger.info("Scratch: kept %s (live sessions unknown)", c.path)
                     continue
+                search_problem = self._refresh_memo(now_live, only_new=True,
+                                                    index=index)
+                now_problem = now_problem or search_problem
                 if now_problem and not problem:
                     problem = now_problem
                     self._log_lists(problem, press)
-                self._refresh_memo(now_live, only_new=True)
                 reason = self._verdict(c.path, now_live, held, c.survey,
                                        c.cutoff, c.sid, protected,
                                        now_problem, now_listed)
@@ -993,15 +1017,16 @@ class ScratchSweeper:
         return removed
 
     def _log_lists(self, problem: str, press: bool) -> None:
-        """One line for a pass whose running-session lists are incomplete: on
+        """One line for a pass whose running-session lists or transcript
+        search are incomplete: on
         a press always, on the timer only when the reason changes."""
         if not press:
             if problem == self._lists_logged:
                 return
             self._lists_logged = problem
         if problem:
-            logger.info("Scratch: kept every leftover folder: a running-session "
-                        "list is incomplete (%s)", problem)
+            logger.info("Scratch: kept every folder: a running-session list or "
+                        "transcript folder is incomplete (%s)", problem)
 
     def _log_held_back(self, count: int, unplaced: frozenset,
                        press: bool) -> None:
@@ -1032,12 +1057,13 @@ class ScratchSweeper:
         alive_recent, listed, problem = self._owners(
             tuple(recent_owners or ()))
         live |= alive_recent
-        self._refresh_memo(live)
+        search_problem = self._refresh_memo(live)
         now = self._clock()
         cutoff = now - SETTLE_SECONDS
         now_mono = self._mono()
         entries = [e for e in self.pending() if now_mono - e.at <= PENDING_MAX_SECONDS]
-        protected = self._protected(entries, live)
+        protected, protected_problem = self._protected(entries, live)
+        problem = problem or search_problem or protected_problem
         held = self._held()
 
         # key -> (folder, ended sid); the ended sessions' folders first.
@@ -1104,34 +1130,69 @@ class ScratchSweeper:
             return ""
         return value if isinstance(value, str) else ""
 
-    def _refresh_memo(self, live: frozenset, only_new: bool = False) -> None:
-        for sid in live:
-            if not isinstance(sid, str) or not _SID.match(sid):
-                continue
-            claim = self._scratch_by_sid.get(sid)
-            if only_new and claim is not None:
-                continue
-            # Asked again each full refresh (one `stat` in the common case):
-            # a session handed to another account writes a new transcript.
-            path = self._safe_resolve(sid)
-            if claim is None:
-                if not path:
+    def _resolved_records(self, sids, index=None) -> tuple[dict, bool]:
+        """`records` for a sweeper built with `resolve` alone."""
+        found = {sid: self._safe_resolve(sid) for sid in sids}
+        return {sid: (path,) for sid, path in found.items() if path}, True
+
+    def _find(self, sids, index: Optional[TranscriptIndex] = None
+              ) -> tuple[dict, str]:
+        """Every transcript of `sids`, and why some may be missing ("" when
+        the search is complete)."""
+        try:
+            found, complete = self._records(tuple(sids), index)
+        except Exception:
+            logger.debug("Scratch: transcript search failed", exc_info=True)
+            return {}, "the transcripts could not be searched"
+        return found, "" if complete else "a transcript folder could not be listed"
+
+    def _refresh_memo(self, live: frozenset, only_new: bool = False,
+                      index: Optional[TranscriptIndex] = None) -> str:
+        """Search again for every live session's transcripts and read what
+        they name; answers why the search may be short. With `only_new` (before
+        a delete) a record read short is not read on."""
+        sids = [s for s in live if isinstance(s, str) and _SID.match(s)]
+        found, problem = self._find(sids, index)
+        for sid in sids:
+            claims = self._scratch_by_sid.get(sid, {})
+            paths = found.get(sid, ())
+            for path in paths:
+                if path not in claims:
+                    claims[path] = _Claim(path)
+                elif only_new and not claims[path].complete:
                     continue
-                claim = self._scratch_by_sid[sid] = _Claim(path)
-            elif path and path != claim.transcript:
-                claim.transcript, claim.offset, claim.named = path, 0, None
-            value, claim.offset, claim.complete = _read_claim(claim.transcript,
-                                                              claim.offset)
-            if value:
-                owned = owned_folder(value, sid, self.roots)
-                claim.folder = owned or claim.folder
-                claim.named = _usable(value, owned, self.roots)
+                self._read_record(sid, claims[path])
+            # Known before and not found now: still a record while the file
+            # is there, and its folder stays the session's either way.
+            for path, claim in claims.items():
+                if path in paths or (only_new and not claim.complete):
+                    continue
+                self._read_record(sid, claim)
+            if claims:
+                self._scratch_by_sid[sid] = claims
+        return problem
+
+    def _read_record(self, sid: str, claim: _Claim) -> None:
+        value, claim.offset, claim.complete = _read_claim(claim.transcript,
+                                                          claim.offset)
+        try:
+            os.stat(claim.transcript)
+            claim.gone = False
+        except FileNotFoundError:
+            claim.gone = True
+        except (OSError, ValueError):
+            claim.gone = False
+        if value:
+            owned = owned_folder(value, sid, self.roots)
+            claim.folder = owned or claim.folder
+            claim.named = _usable(value, owned, self.roots)
 
     def _unplaced(self, live: frozenset,
                   listed: frozenset = frozenset()) -> frozenset:
         """The live sessions that may own a numbered folder nothing names yet:
-        each needs a record (every id in `listed` does) and is not *placed* — its transcript read to the
-        end and either naming a usable scratchpad, or naming none while its
+        each needs a record (every id in `listed` does) and is not *placed*.
+        Placed: it has a record and every one of them was read to the end and
+        either names a usable scratchpad, or names none while the session's
         older-layout scratchpad exists."""
         out: set[str] = set()
         for sid in live:
@@ -1145,14 +1206,18 @@ class ScratchSweeper:
                 needs = True
             if not needs:
                 continue
-            claim = self._scratch_by_sid.get(sid)
-            if claim is not None and claim.complete:
-                if claim.named:
-                    continue
-                if claim.named is None and _has_scratchpad(sid, self.roots):
-                    continue
-            out.add(sid)
+            records = [c for c in self._scratch_by_sid.get(sid, {}).values()
+                       if not c.gone]
+            if not records or not all(self._placed(sid, c) for c in records):
+                out.add(sid)
         return frozenset(out)
+
+    def _placed(self, sid: str, claim: _Claim) -> bool:
+        if not claim.complete:
+            return False
+        if claim.named is None:
+            return _has_scratchpad(sid, self.roots)
+        return claim.named
 
     def _prune_memo(self, live: frozenset, keep: list[_Ended]) -> None:
         wanted = set(live) | {e.sid for e in keep}
@@ -1160,14 +1225,14 @@ class ScratchSweeper:
             del self._scratch_by_sid[sid]
 
     def _owned_by_live(self, folder: Path, live: frozenset) -> bool:
-        """A live session's own per-session folder, or the scratchpad a live
-        session's transcript names."""
+        """A live session's own per-session folder, or a scratchpad any of a
+        live session's transcripts names."""
         if folder.name in live:
             return True
         real = os.path.realpath(folder)
         for sid in live:
-            claim = self._scratch_by_sid.get(sid)
-            if (claim is not None and claim.folder is not None
-                    and os.path.realpath(claim.folder) == real):
-                return True
+            for claim in self._scratch_by_sid.get(sid, {}).values():
+                if (claim.folder is not None
+                        and os.path.realpath(claim.folder) == real):
+                    return True
         return False

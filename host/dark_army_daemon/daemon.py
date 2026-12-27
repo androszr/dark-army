@@ -2360,6 +2360,7 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
         self._scratch = scratch_sweep.ScratchSweeper(
             scratch_sweep.default_roots(), owner_alive=_still_our_process,
             resolve=lambda sid: self._claude_transcript(sid),
+            records=lambda sids, index: self._claude_transcripts(sids, index),
             needs_record=lambda sid: self._scratch_needs_record(sid),
             running=lambda: self._scratch_running_sessions())
         self._scratch_executor = None
@@ -11746,6 +11747,23 @@ class BobDaemon(BoardVerbsMixin, CardSizeMixin, IssueVerbsMixin,
             return claimed
         return ss.resolve_transcript(
             sid, extra_dirs=BobDaemon._account_dirs(self, "projects"))
+
+    def _claude_transcripts(self, sids, index=None) -> tuple[dict, bool]:
+        """Every transcript of each of `sids` in every account, plus the path
+        its own hooks reported: ``({sid: (path, ...)}, complete)``. For the
+        scratch sweep, which must see all of them where `_claude_transcript`
+        answers one. Called on the scratch worker."""
+        sids = tuple(sids)
+        paths, complete = ss.find_transcripts(
+            sids, [ss.CLAUDE_PROJECTS_DIR,
+                   *BobDaemon._account_dirs(self, "projects")], index)
+        states = getattr(self, "_session_states", None) or {}
+        for sid in sids:
+            claimed = str((states.get(sid) or {}).get("transcript_path") or "")
+            if (claimed.endswith(".jsonl") and os.path.isfile(claimed)
+                    and claimed not in paths.get(sid, ())):
+                paths[sid] = (*paths.get(sid, ()), claimed)
+        return paths, complete
 
     def _compose_model_note(self, sid, entry, stub, stats, by) -> None:
         """Publish `model_role`, `model_line` and `model_off_plan` on a row

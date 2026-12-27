@@ -34,8 +34,11 @@ def _sid() -> str:
 
 @pytest.fixture(autouse=True)
 def _no_real_session_list(monkeypatch, tmp_path):
-    """A real daemon here reads the running-session lists: never the real one."""
-    from dark_army_daemon import session_registry
+    """A real daemon here reads the running-session lists and searches the
+    transcripts: never the real ones."""
+    from dark_army_daemon import session_registry, session_stats
+    monkeypatch.setattr(session_stats, "CLAUDE_PROJECTS_DIR",
+                        tmp_path / "default" / "projects")
     monkeypatch.setattr(session_registry, "SESSIONS_DIR",
                         tmp_path / "default" / "sessions")
 
@@ -1234,7 +1237,9 @@ def _lists(complete=True, reason="", entries=()):
     return lambda: RegistryReading(tuple(entries), complete, reason)
 
 
-def test_an_incomplete_list_still_clears_a_session_seen_to_end(roots, caplog):
+def test_an_incomplete_list_keeps_even_a_session_seen_to_end(roots, caplog):
+    """The ended session's folder may be shared with a running session the
+    short list does not show, so it waits too and stays pending."""
     sid = _sid()
     ended = _leftover(roots, 10 * MIN)
     ended = ended.rename(ended.parent / sid)
@@ -1252,7 +1257,8 @@ def test_an_incomplete_list_still_clears_a_session_seen_to_end(roots, caplog):
         assert len(lines()) == 1 and str(roots.claude) not in lines()[0]
         s.run_pass(_no_live, idle_seconds=sw.SETTLE_SECONDS)
         assert len(lines()) == 2
-    assert not ended.exists() and orphan.exists()
+    assert ended.exists() and orphan.exists()
+    assert [e.sid for e in s.pending()] == [sid]
 
 
 def test_a_reading_that_raises_keeps_the_leftovers(roots):
@@ -1315,3 +1321,261 @@ async def test_forgotten_listed_session_holds_beside_a_pidless_roster_row(
         assert not old.exists()
     finally:
         daemon._scratch_pool().shutdown(wait=True)
+
+
+# ── two records under one id, and the end path ──────────────────────────────
+
+
+def _older_record(monkeypatch, tmp_path, roots, sid, age):
+    """A second, older transcript for `sid` in the default account, naming its
+    own numbered folder and already remembered by `resolve_transcript`."""
+    from dark_army_daemon import session_stats
+    folder = _numbered(roots, 10, age)
+    project = tmp_path / "default" / "projects" / "p"
+    project.mkdir(parents=True)
+    path = project / (sid + ".jsonl")
+    path.write_text(_record(str(folder / "scratchpad")) + "\n",
+                    encoding="utf-8")
+    os.utime(path, (NOW - HOUR, NOW - HOUR))
+    session_stats._TRANSCRIPT_PATHS[sid] = str(path)
+    return folder
+
+
+async def _two_records_run(monkeypatch, tmp_path, roots, how, alive):
+    _process(monkeypatch, alive)
+    age = _PASSES[how][1]
+    daemon, current, unclaimed = _account_daemon(
+        monkeypatch, tmp_path, roots, age)
+    try:
+        (sid,) = daemon._session_states
+        older = _older_record(monkeypatch, tmp_path, roots, sid, age)
+        _forget(daemon)
+        _register(tmp_path / "second" / "sessions", sid)
+        await _one_run(daemon, monkeypatch, how)
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+    return older, current, unclaimed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_two_records_keep_the_current_folder(
+        monkeypatch, tmp_path, roots, how):
+    older, current, unclaimed = await _two_records_run(
+        monkeypatch, tmp_path, roots, how, alive=True)
+    assert current.exists() and older.exists()
+    assert not unclaimed.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_two_records_of_a_dead_session_lose_both_folders(
+        monkeypatch, tmp_path, roots, how):
+    older, current, unclaimed = await _two_records_run(
+        monkeypatch, tmp_path, roots, how, alive=False)
+    assert not current.exists() and not older.exists()
+    assert not unclaimed.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_two_records_unreadable_projects_folder_removes_nothing(
+        monkeypatch, tmp_path, roots, how):
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    projects = tmp_path / "second" / "projects"
+    try:
+        old = _leftover(roots, age)
+        loose = _tree(roots.tmp / "da-dd-x", age)
+        projects.chmod(0)
+        assert await _one_run(daemon, monkeypatch, how) == 0
+        for folder in (own, unclaimed, old, loose):
+            assert folder.exists(), folder
+    finally:
+        projects.chmod(0o700)
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_two_records_one_naming_nothing_holds_the_numbered_folders(
+        monkeypatch, tmp_path, roots, how):
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        (sid,) = daemon._session_states
+        second = tmp_path / "default" / "projects" / "q"
+        second.mkdir(parents=True)
+        (second / (sid + ".jsonl")).write_text('{"type": "user"}\n')
+        old = _leftover(roots, age)
+        await _one_run(daemon, monkeypatch, how)
+        assert own.exists() and unclaimed.exists()
+        assert not old.exists()
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_two_records_one_appearing_during_a_pass_keeps_its_folder(
+        monkeypatch, tmp_path, roots, how):
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, own, unclaimed = _account_daemon(monkeypatch, tmp_path, roots, age)
+    try:
+        (sid,) = daemon._session_states
+        (later,) = (tmp_path / "second" / "projects" / "p").iterdir()
+        text = later.read_text()
+        later.unlink()
+        older = _older_record(monkeypatch, tmp_path, roots, sid, age)
+        old = _leftover(roots, age)
+
+        def held():
+            # The candidates are gathered; the second record appears only now.
+            later.write_text(text)
+            return frozenset()
+
+        daemon._scratch._held = held
+        if how == "press":
+            # Not `_one_run`: its report would be measured before the record
+            # appears.
+            ok, words, _extra = await daemon.free_scratch_space()
+            assert ok, words
+        else:
+            await _one_run(daemon, monkeypatch, how)
+        assert own.exists() and older.exists()
+        assert not old.exists()
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("why", ["two_records", "unplaced", "lists_unreadable"])
+@pytest.mark.parametrize("how", ["timer", "press"])
+async def test_end_path_keeps_a_running_sessions_folder(
+        monkeypatch, tmp_path, roots, how, why):
+    """Session A ended; running session B's record names the same numbered
+    folder. It stays, and A stays pending, until B has closed."""
+    _process(monkeypatch, True)
+    age = _PASSES[how][1]
+    daemon, shared, _unclaimed = _account_daemon(
+        monkeypatch, tmp_path, roots, age)
+    try:
+        (running,) = daemon._session_states
+        (transcript,) = (tmp_path / "second" / "projects" / "p").iterdir()
+        record = _record(str(shared / "scratchpad")) + "\n"
+        ended = _sid()
+        theirs = tmp_path / ("a-%s.jsonl" % ended)
+        theirs.write_text(record, encoding="utf-8")
+        daemon._scratch.note_ended(ended, None, "claude", str(theirs), "ended")
+        damaged = tmp_path / "second" / "sessions" / "7.json"
+        if why == "two_records":
+            _older_record(monkeypatch, tmp_path, roots, running, age)
+        elif why == "unplaced":
+            pad = json.dumps({"type": "assistant", "pad": "y" * 1000})
+            transcript.write_text("\n".join([pad] * 8) + "\n" + record,
+                                  encoding="utf-8")
+            monkeypatch.setattr(sw, "MAX_TRANSCRIPT_SCAN_BYTES", 2048)
+        else:
+            # B is known only through a list that does not parse.
+            daemon._session_states.clear()
+            damaged.parent.mkdir()
+            damaged.write_text('{"sessionId": "half')
+        old = _leftover(roots, age)
+        await _one_run(daemon, monkeypatch, how)
+        assert shared.exists()
+        assert [e.sid for e in daemon._scratch.pending()] == [ended]
+        assert old.exists() is (why == "lists_unreadable")
+        daemon._session_states.clear()
+        if damaged.exists():
+            damaged.unlink()
+        await _one_run(daemon, monkeypatch, how)
+        assert not shared.exists()
+        assert daemon._scratch.pending() == []
+    finally:
+        daemon._scratch_pool().shutdown(wait=True)
+
+
+def test_find_transcripts_answers_every_record_and_says_when_short(tmp_path):
+    from dark_army_daemon.session_stats import find_transcripts
+    sid = _sid()
+    for account in ("a", "b"):
+        (tmp_path / account / "p").mkdir(parents=True)
+        (tmp_path / account / "p" / (sid + ".jsonl")).write_text("")
+    dirs = [tmp_path / "a", tmp_path / "b", tmp_path / "missing"]
+    found, complete = find_transcripts([sid, _sid()], dirs)
+    assert complete
+    assert sorted(found) == [sid] and len(found[sid]) == 2
+    (tmp_path / "b").chmod(0)
+    try:
+        found, complete = find_transcripts([sid], dirs)
+    finally:
+        (tmp_path / "b").chmod(0o700)
+    assert not complete and len(found[sid]) == 1
+
+
+def _projects(tmp_path, count):
+    root = tmp_path / "projects"
+    folders = [root / ("p%d" % i) for i in range(count)]
+    for folder in folders:
+        folder.mkdir(parents=True)
+    return root, folders
+
+
+def test_the_checks_before_a_delete_do_not_scale_with_projects_times_ids(
+        roots, tmp_path, monkeypatch):
+    from dark_army_daemon import session_stats
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 0)
+    projects, _folders = _projects(tmp_path, 20)
+    sids = frozenset(_sid() for _ in range(5))
+    candidates = [_leftover(roots, 13 * HOUR) for _ in range(10)]
+    probes = []
+    real = os.stat
+
+    def counting(path, *args, **kwargs):
+        if str(path).startswith(str(projects) + os.sep):
+            probes.append(path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", counting)
+    s = _sweeper(roots, records=lambda ids, index:
+                 session_stats.find_transcripts(ids, [projects], index))
+    s.run_pass(lambda: sids)
+    assert not any(c.exists() for c in candidates)
+    # The pass's first search alone: nothing moved before any delete.
+    assert len(probes) == 20 * 5
+
+
+@pytest.mark.parametrize("change", ["file", "folder", "sid", "unsearchable"])
+def test_an_indexed_search_sees_what_changed(tmp_path, monkeypatch, change):
+    from dark_army_daemon import session_stats
+    monkeypatch.setattr(session_stats, "_RACY_FOLDER_NS", 0)
+    projects, (first, second) = _projects(tmp_path, 2)
+    sid, other = _sid(), _sid()
+    (second / (other + ".jsonl")).write_text("")
+    index = session_stats.TranscriptIndex()
+    assert index.search([sid], [projects]) == ({}, True)
+    time.sleep(0.01)
+    wanted = [sid]
+    if change == "file":
+        expected = first / (sid + ".jsonl")
+        expected.write_text("")
+    elif change == "folder":
+        (projects / "later").mkdir()
+        expected = projects / "later" / (sid + ".jsonl")
+        expected.write_text("")
+    elif change == "sid":
+        wanted, expected = [sid, other], second / (other + ".jsonl")
+    else:
+        first.chmod(0)
+        try:
+            assert index.search(wanted, [projects]) == ({}, False)
+            assert index.search(wanted, [projects]) == ({}, False)
+        finally:
+            first.chmod(0o700)
+        return
+    found, complete = index.search(wanted, [projects])
+    assert complete
+    assert [p for paths in found.values() for p in paths] == [str(expected)]
