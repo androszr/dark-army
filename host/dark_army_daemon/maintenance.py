@@ -69,7 +69,7 @@ PREF_HOUR = "maintenance_hour"
 # ── the sentences ──────────────────────────────────────────────────────
 
 DISPATCH_OFF_HOLD = ("Not running — Dark Army is not allowed to start "
-                     "sessions (see the ⋯ menu)")
+                     "sessions (turn it on in Settings ▸ Board)")
 MASTER_OFF_HOLD = "Off — scheduled maintenance is switched off"
 CHORE_OFF_HOLD = "Off — this chore is switched off"
 TERMINAL_OPEN_HOLD = ("Waiting — last run's terminal is still open; close it "

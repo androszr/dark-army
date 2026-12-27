@@ -944,8 +944,8 @@ OFF_ROSTER_STAGE_REFUSAL = ("this card names a helper this project does not "
 # place a refusal can be *heard*: the five board verbs ride a `tools/call`, and
 # an unanswered one is a session waiting for ever. Everything else on the hook
 # socket is fire-and-forget and simply goes nowhere.
-ENROLLMENT_REFUSAL = ("this project is not enrolled with Dark Army — enrol it from "
-                      "Dark Army's panel (⋯ → Projects) to use the board from here")
+ENROLLMENT_REFUSAL = ("this project is not enrolled with Dark Army — add it in "
+                      "Dark Army's Settings ▸ Projects to use the board from here")
 
 # The two knowledge verbs' own refusals. Both name what did *not* happen: a
 # model told only "refused" will try again with a project name, which is the

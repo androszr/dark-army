@@ -698,6 +698,14 @@ NOT_INSTALLED_REFUSAL = (
     "{tool} is not installed on this Mac "
     "(Dark Army looked on PATH and at its usual install sites)"
 )
+
+
+def not_installed(tool: str) -> str:
+    """`NOT_INSTALLED_REFUSAL`, with where to get Claude Code."""
+    words = NOT_INSTALLED_REFUSAL.format(tool=tool)
+    if tool == "claude":
+        words += ". Get Claude Code at code.claude.com, then try again"
+    return words
 _installed_cache: tuple[float, dict[str, bool]] | None = None
 
 

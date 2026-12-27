@@ -6144,7 +6144,7 @@ class BoardVerbsMixin:
         # The preference first, above everything: the refusal has to be in one
         # place, or a surface that forgot to check it would route around it.
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -6229,7 +6229,7 @@ class BoardVerbsMixin:
         if not self._is_mission_session(session_id):
             return None, "only Lead Agents can ask Dark Army to start a card"
         if not self.board_dispatch_enabled:
-            return None, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return None, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         card_id = str(card_id or "").strip()
         if not card_id or len(card_id) > 64:
             return None, "name the card by its id"
@@ -6609,7 +6609,7 @@ class BoardVerbsMixin:
         # the same sentence `dispatch_card` refuses with: a second wording
         # here would be a second place to forget.
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         wanted = dispatch.normalise_root(root)
@@ -6978,7 +6978,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, card["tool"])
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=card['tool'])
+            return False, dispatch.not_installed(card['tool'])
 
         # The card's own effort is judged against the model this launch will
         # really use — its own, else the main slot's — because `guard()` can
@@ -8261,7 +8261,7 @@ class BoardVerbsMixin:
         `dark_army_attach_plan`, which Grok and Codex can call.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8282,8 +8282,8 @@ class BoardVerbsMixin:
         found = await loop.run_in_executor(None, enrollment.root_enrolled, root)
         if found:
             return ""
-        return ("this project is not enrolled with Dark Army — enrol it from the ⋯ "
-                "menu → Projects before starting work in it")
+        return ("this project is not enrolled with Dark Army — add it in "
+                "Settings ▸ Projects before starting work in it")
 
     async def _attach_named_plan(self, card: dict):
         """Attach the plan a Prep card's notes lead with. The card, or `None`.
@@ -8375,7 +8375,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, tool)
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
+            return False, dispatch.not_installed(tool)
 
         # Same argv shape Start already uses (`argv_for`): grok and codex
         # get `--` in front of the prompt. The card's own model is Start's
@@ -8533,7 +8533,7 @@ class BoardVerbsMixin:
         read. Nothing about a single Refine changes.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8638,7 +8638,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, tool)
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
+            return False, dispatch.not_installed(tool)
         root = str(cards[0].get("root") or "")
         b_model, b_effort, b_fallback, b_picked = self._role_launch(
             root, tool, "refine")
@@ -8708,7 +8708,7 @@ class BoardVerbsMixin:
         a waiting card writes no diary line.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         async with self._dispatch_lock:
@@ -8950,7 +8950,7 @@ class BoardVerbsMixin:
             # The launcher switch removes this too: a card moving into In
             # progress under a session is work Dark Army put in front of it.
             return (False,
-                    "Dark Army is not allowed to start sessions (see the ⋯ menu)",
+                    "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)",
                     None)
         async with self._dispatch_lock:
             return await self._advance_batch_locked(session_id)
@@ -9175,7 +9175,7 @@ class BoardVerbsMixin:
                 "card_ask", sid, {"card_id": card_id, "text": text})
 
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         async with self._dispatch_lock:
             return await self._ask_card_consult_locked(card, text)
 
@@ -9234,7 +9234,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+            return False, dispatch.not_installed("claude")
         brief = dispatch.consult_brief(card, text)
         # A consult is always claude, so it takes claude's main-session slot
         # for this project — the same seam as Start and Refine.
@@ -9820,7 +9820,7 @@ class BoardVerbsMixin:
             # `dispatch_card`'s own first line, and the same switch: this is
             # Dark Army-as-launcher, and "off" has to mean off for every route to
             # it, not just for the button on a card.
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             # One spelling of the folder from here down. The guard judges, the
@@ -9864,7 +9864,7 @@ class BoardVerbsMixin:
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))
             if not executable:
-                return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
+                return False, dispatch.not_installed(tool)
             argv = (dispatch.argv_for(str(tool), executable, prompt)
                     if prompt else dispatch.adhoc_argv(str(tool), executable))
             if resume:
@@ -10151,7 +10151,7 @@ class BoardVerbsMixin:
         `board_parallel`. Blocking work goes through the executor.
         """
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             if not self._pty.connected:
@@ -10343,7 +10343,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude"), None
+            return False, dispatch.not_installed("claude"), None
         session_id = str(uuid.uuid4())
         # The role's model, thinking level and fallback (`ROLE_TABLE`). A
         # router or local tab brings its own `--model`, so the role adds none.
@@ -10517,7 +10517,7 @@ class BoardVerbsMixin:
             delivery = single == "delivery"
         local_model = "" if (support or single) else str(local_model or "")
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         async with self._dispatch_lock:
             loop = asyncio.get_running_loop()
             tag = ""
@@ -14992,7 +14992,7 @@ class BoardVerbsMixin:
         through the batch path. `(ok, detail)`. A single Start on a member is
         untouched."""
         if not self.board_dispatch_enabled:
-            return False, "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+            return False, "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
         if self._board is None:
             return False, "the board is not open"
         epic = await self._board_call("get_epic", str(epic_id or ""))
@@ -22239,7 +22239,7 @@ class BoardVerbsMixin:
         executable = await loop.run_in_executor(
             None, dispatch.resolve_executable, "claude")
         if not executable:
-            return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool="claude")
+            return False, dispatch.not_installed("claude")
         m_model, m_effort, m_fallback, m_picked = self._role_launch(
             root, "claude", "review")
         argv = dispatch.with_fallback(dispatch.argv_for(

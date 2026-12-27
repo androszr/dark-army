@@ -427,7 +427,7 @@ class CardSizeMixin:
                 None, dispatch.resolve_executable, tool)
             if not executable:
                 return await self._queue_hard_refusal(
-                    card, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool),
+                    card, dispatch.not_installed(tool),
                     queued_replay)
         if str(card.get("queue_state") or "") != "queued":
             updated, detail = await self._board_call(

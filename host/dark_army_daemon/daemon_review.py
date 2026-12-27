@@ -46,7 +46,7 @@ logger = logging.getLogger("dark-army.review")
 # Held across `_review_publish`'s build and rebind (see there).
 _PUBLISH_LOCK = threading.Lock()
 
-DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (see the ⋯ menu)"
+DISPATCH_OFF_REFUSAL = "Dark Army is not allowed to start sessions (turn it on in Settings ▸ Board)"
 REVIEW_BUSY_REFUSAL = "a review of this project is already running"
 REVIEW_STEPS_REFUSAL = "that step is not one this project offers"
 REVIEW_NOT_PICKS_REFUSAL = "this review is not waiting on your picks"
@@ -365,7 +365,7 @@ class ReviewVerbsMixin:
             executable = await loop.run_in_executor(
                 None, dispatch.resolve_executable, str(tool))
             if not executable:
-                return False, dispatch.NOT_INSTALLED_REFUSAL.format(tool=tool)
+                return False, dispatch.not_installed(tool)
             run_id = secrets.token_hex(4)
             now = time.time()
             rec = review_run.new_record(
