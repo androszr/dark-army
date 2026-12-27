@@ -464,7 +464,9 @@ reason, through a relaunch.
 - A record holds each picture's path, never `[image-N]`: those numbers start
   again after a send.
 - No answer may mean it arrived: the reason says so, and the record goes when
-  the journal shows the message at or after the time it was sent.
+  the journal shows the message at or after the time it was sent
+  (`CommChat.heard`): one turn for one message, and none that is a bubble's.
+  A message sent again is timed by the press, not by the answer.
 - Too long with its pictures' paths: it stays in the field with the reason
   under it, and nothing is recorded.
 - **A conversation that is not up** (`MessageRoute.opening`, `ChatOpener`): the

@@ -928,7 +928,8 @@ struct MissionChatPane: View {
         while !Task.isCancelled {
             await feed.pull(session, client: client)
             feed.prune(session)
-            ChatUnsent.shared.landed(session, turns: log.turns)
+            ChatUnsent.shared.landed(session, turns: log.turns,
+                                     taken: Set((feed.echoes[session] ?? []).compactMap(\.turn)))
             let waiting = echoes.count
             let pause = CommChat.followPause(running: running, waiting: waiting,
                                              sinceActive: pace.sinceActive)
@@ -1745,26 +1746,17 @@ struct MissionChatPane: View {
         // Words that answer an open question drop an answer still held here.
         if record.answers || route != .terminal { AskPresses.shared.drop(session: sid) }
         Task { @MainActor in
-            let result: ActionResult
-            if record.answers {
-                result = await client.answerQuestionInOwnWords(
-                    sid, questionId: record.question, text: CommRules.line(from: record.text))
-            } else if case .reply = route, let answers {
-                result = await answers.actions.sendReply(answers.agent, text: record.text, client: client)
-            } else {
-                result = await client.terminalInput(session: sid, text: record.text)
-            }
-            if again {
-                if result.ok {
-                    feed.addEcho(CommChat.Echo(id: record.id, text: record.text,
-                                               sentAt: Date().timeIntervalSince1970, taken: true),
-                                 session: sid)
+            await ChatUnsent.shared.send(record, again: again, session: sid, feed: feed) {
+                if record.answers {
+                    return await client.answerQuestionInOwnWords(
+                        sid, questionId: record.question, text: CommRules.line(from: record.text))
                 }
-            } else {
-                feed.settleEcho(record.id, session: sid, accepted: result.ok)
+                if case .reply = route, let answers {
+                    return await answers.actions.sendReply(answers.agent, text: record.text,
+                                                           client: client)
+                }
+                return await client.terminalInput(session: sid, text: record.text)
             }
-            // Refused: the words stand above the field, never lost.
-            ChatUnsent.shared.settle(record.id, result)
             await feed.pull(sid, client: client)
         }
     }

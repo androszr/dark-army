@@ -259,12 +259,48 @@ final class ChatUnsent: ObservableObject {
         write(next)
     }
 
-    /// One nobody confirmed that stands in the journal after all, written
-    /// when it was sent and not before (`CommChat.landed`).
-    func landed(_ chat: String, turns: [CommChat.Turn]) {
-        for record in records(chat) where record.state == .unsent && record.cause == .unreachable {
-            let echo = CommChat.Echo(id: record.id, text: record.text, sentAt: record.at)
-            if CommChat.landed(echo, turns: turns.filter { $0.ts >= record.at - 1 }) { remove(record.id) }
+    /// The write of one message and what its answer changes: the bubble in
+    /// its chat, and this list. One sent again is timed by the press, not by
+    /// the answer: the journal can show it before Dark Army has answered.
+    func send(_ record: Record, again: Bool, session: String, feed: CommChatFeed,
+              now: () -> Double = { Date().timeIntervalSince1970 },
+              write: () async -> ActionResult) async {
+        let pressed = now()
+        let result = await write()
+        if !again {
+            feed.settleEcho(record.id, session: session, accepted: result.ok)
+        } else if result.ok {
+            feed.addEcho(CommChat.Echo(id: record.id, text: record.text, sentAt: pressed,
+                                       taken: true), session: session)
+        }
+        // Refused: the words stand above the field, never lost.
+        settle(record.id, result)
+    }
+
+    /// The turns that answered for a message here, so none answers for two.
+    private var spent: Set<String> = []
+    private static func mark(_ chat: String, _ turn: CommChat.Turn) -> String {
+        "\(chat)|\(turn.ts)|\(turn.text)"
+    }
+
+    /// Those nobody confirmed that stand in the journal after all, by the
+    /// chat's own rule (`CommChat.heard`): written when they were sent and not
+    /// before, one turn for one message, and none that is a bubble's (`taken`).
+    func landed(_ chat: String, turns: [CommChat.Turn], taken: Set<Int> = []) {
+        let open = records(chat).filter { $0.state == .unsent && $0.cause == .unreachable }
+        guard !open.isEmpty else { return }
+        let free = turns.filter {
+            $0.ts > 0 && !taken.contains($0.seq) && !spent.contains(Self.mark(chat, $0))
+        }
+        // A second at most before the press, where a bubble's clock may differ more.
+        let sent = open.map {
+            CommChat.Sent(needle: CommChat.normalised($0.text),
+                          at: $0.at - 1 + CommChat.clockSlack, loose: true)
+        }
+        for (record, found) in zip(open, CommChat.heard(sent, turns: free)) {
+            guard let found else { continue }
+            spent.insert(Self.mark(chat, free[found]))
+            remove(record.id)
         }
     }
 

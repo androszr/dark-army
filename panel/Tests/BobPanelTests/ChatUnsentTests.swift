@@ -88,7 +88,22 @@ final class ChatUnsentTests: XCTestCase {
         XCTAssertEqual(Set(again.records("a").map(\.reason)), [ChatUnsent.closedReason])
     }
 
-    func testTryAgainPressedTwiceSendsOnce() {
+    func testTryAgainPressedTwiceSendsOnce() async throws {
+        // It arrives while Dark Army takes a minute to answer: the turn is
+        // older than the answer, and still takes its bubble away.
+        let slow = try XCTUnwrap(store.claim(refused("slow").id))
+        let feed = CommChatFeed()
+        let start = Date().timeIntervalSince1970
+        var clock = start - 60
+        await store.send(slow, again: true, session: "a", feed: feed, now: { clock }) {
+            clock = start
+            return ActionResult(ok: true, detail: "")
+        }
+        XCTAssertTrue(store.records("a").isEmpty)
+        XCTAssertEqual(feed.pending("a").map(\.text), ["slow"], "sent, until the chat shows it")
+        feed.adopt(turns: [.init(seq: 1, kind: "user", ts: start - 58, text: "slow")], session: "a")
+        XCTAssertTrue(feed.pending("a").isEmpty)
+
         let record = refused("again")
         XCTAssertNotNil(store.claim(record.id))
         XCTAssertNil(store.claim(record.id))
@@ -109,6 +124,20 @@ final class ChatUnsentTests: XCTestCase {
         _ = refused("yes")
         store.landed("a", turns: [turn(record.at + 60)])
         XCTAssertEqual(store.records("a").count, 1, "a refused one never arrived")
+        // One turn answers for one message, today and at the next look, and
+        // never for one that is a bubble's; a damaged copy is still it.
+        let long = "please look at the whole of the release notes, which I pressed"
+        for _ in 0..<2 { _ = refused(long, chat: "b", "The daemon did not answer.") }
+        let at = record.at + 5
+        let one = CommChat.Turn(seq: 1, kind: "user", ts: at, text: long)
+        store.landed("b", turns: [one], taken: [1])
+        XCTAssertEqual(store.records("b").count, 2)
+        for _ in 0..<2 { store.landed("b", turns: [one]) }
+        XCTAssertEqual(store.records("b").count, 1)
+        store.landed("b", turns: [one, .init(
+            seq: 2, kind: "user", ts: at + 1,
+            text: "please look at the whole of the release noteshich I pressed, w")])
+        XCTAssertTrue(store.records("b").isEmpty)
     }
 
     func testEditKeepsEachPicture() {

@@ -99,7 +99,8 @@ def test_no_written_message_is_lost():
     # So does an answer whose question left (`AskPresses.returnWords`).
     assert _users("CommDrafts.restore(") == ["AskPresses.swift", "PanelView.swift"]
     assert _users("_ = await client.answerQuestion(") == []
-    assert "settle(record.id, result)" in pane
+    assert "ChatUnsent.shared.send(record" in pane
+    assert "settle(record.id, result)" in SOURCES["ChatUnsent.swift"]
 
 
 def test_one_microphone_in_every_chat():
